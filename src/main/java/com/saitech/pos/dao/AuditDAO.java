@@ -1,0 +1,172 @@
+package com.saitech.pos.dao;
+
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.SessionManager;
+import com.saitech.pos.util.TenantContext;
+
+import java.sql.*;
+import java.time.LocalDate;
+import java.util.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Audit Trail DAO — logs all critical operations for regulatory compliance.
+ * Required by Indian Drugs & Cosmetics Act for pharmacy record-keeping.
+ */
+public class AuditDAO {
+    private static final Logger logger = LoggerFactory.getLogger(AuditDAO.class);
+
+    /**
+     * Log an audit action
+     */
+    public void log(String tableName, int recordId, String action, String description) {
+        String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id) " +
+                     "VALUES (?, ?, ?, ?, ?, ?, ?)";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, tableName);
+            ps.setInt(2, recordId);
+            ps.setString(3, action);
+            ps.setString(4, description);
+
+            if (SessionManager.getCurrentUser() != null) {
+                ps.setInt(5, SessionManager.getCurrentUser().getId());
+                ps.setString(6, SessionManager.getCurrentUser().getUsername());
+            } else {
+                ps.setNull(5, Types.INTEGER);
+                ps.setString(6, "SYSTEM");
+            }
+
+            ps.setInt(7, TenantContext.getCurrentTenantId());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            // Audit logging should never break the main flow
+            logger.error("Audit log error for table {}: {}", tableName, e.getMessage());
+        }
+    }
+
+    /**
+     * Log with old/new JSON values for detailed change tracking
+     */
+    public void logWithValues(String tableName, int recordId, String action,
+                              String oldValues, String newValues, String description) {
+        String sql = "INSERT INTO audit_log (table_name, record_id, action, old_values, new_values, " +
+                     "description, user_id, username, tenant_id) VALUES (?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?)";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, tableName);
+            ps.setInt(2, recordId);
+            ps.setString(3, action);
+            ps.setString(4, oldValues);
+            ps.setString(5, newValues);
+            ps.setString(6, description);
+
+            if (SessionManager.getCurrentUser() != null) {
+                ps.setInt(7, SessionManager.getCurrentUser().getId());
+                ps.setString(8, SessionManager.getCurrentUser().getUsername());
+            } else {
+                ps.setNull(7, Types.INTEGER);
+                ps.setString(8, "SYSTEM");
+            }
+
+            ps.setInt(9, TenantContext.getCurrentTenantId());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Audit log error: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Log login attempts
+     */
+    public void logLogin(String username, boolean success) {
+        String sql = "INSERT INTO audit_log (table_name, action, description, username, tenant_id) VALUES (?, ?, ?, ?, ?)";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, "app_user");
+            ps.setString(2, success ? "LOGIN" : "LOGIN_FAILED");
+            ps.setString(3, success ? "User logged in successfully" : "Failed login attempt");
+            ps.setString(4, username);
+            ps.setInt(5, TenantContext.getCurrentTenantId());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Audit log error: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Get audit logs with filters
+     */
+    public List<Map<String, Object>> getAuditLogs(LocalDate from, LocalDate to, 
+                                                    String tableFilter, String actionFilter, String userFilter) {
+        StringBuilder sql = new StringBuilder(
+            "SELECT id, table_name, record_id, action, description, username, created_at " +
+            "FROM audit_log WHERE created_at >= ? AND created_at < ? AND tenant_id = ? ");
+
+        List<Object> params = new ArrayList<>();
+        params.add(Timestamp.valueOf(from.atStartOfDay()));
+        params.add(Timestamp.valueOf(to.plusDays(1).atStartOfDay()));
+        params.add(TenantContext.getCurrentTenantId());
+
+        if (tableFilter != null && !tableFilter.isEmpty()) {
+            sql.append("AND table_name = ? ");
+            params.add(tableFilter);
+        }
+        if (actionFilter != null && !actionFilter.isEmpty()) {
+            sql.append("AND action = ? ");
+            params.add(actionFilter);
+        }
+        if (userFilter != null && !userFilter.isEmpty()) {
+            sql.append("AND username = ? ");
+            params.add(userFilter);
+        }
+
+        sql.append("ORDER BY created_at DESC LIMIT 500");
+
+        List<Map<String, Object>> results = new ArrayList<>();
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            for (int i = 0; i < params.size(); i++) {
+                ps.setObject(i + 1, params.get(i));
+            }
+
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", rs.getLong("id"));
+                row.put("table", rs.getString("table_name"));
+                row.put("recordId", rs.getInt("record_id"));
+                row.put("action", rs.getString("action"));
+                row.put("description", rs.getString("description"));
+                row.put("user", rs.getString("username"));
+                row.put("timestamp", rs.getTimestamp("created_at").toLocalDateTime());
+                results.add(row);
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving audit logs", e);
+        }
+        return results;
+    }
+
+    /**
+     * Get today's audit count (for dashboard)
+     */
+    public int getTodayAuditCount() {
+        String sql = "SELECT COUNT(*) FROM audit_log WHERE created_at >= CURRENT_DATE AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            // Silently return 0
+        }
+        return 0;
+    }
+}

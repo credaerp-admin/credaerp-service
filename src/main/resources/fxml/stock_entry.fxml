@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.text.Text?>
+
+<VBox spacing="20" styleClass="main-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.StockEntryController">
+    <padding>
+        <Insets top="20" right="20" bottom="20" left="20"/>
+    </padding>
+
+    <!-- Header -->
+    <HBox alignment="CENTER_LEFT" spacing="15">
+        <VBox HBox.hgrow="ALWAYS">
+            <Label text="Inward Stock Entry" styleClass="header-label"/>
+            <Label text="Add inventory manually or via bulk upload" styleClass="sub-header-label"/>
+        </VBox>
+        <ProgressIndicator fx:id="stockProgress" visible="false" prefWidth="25" prefHeight="25"/>
+        <Button text="Close" onAction="#handleClose" styleClass="secondary-button"/>
+    </HBox>
+
+    <TabPane tabClosingPolicy="UNAVAILABLE" VBox.vgrow="ALWAYS" styleClass="premium-tab-pane">
+        <Tab text="Single Item Entry">
+            <HBox spacing="20" style="-fx-padding: 20 0 0 0;">
+                <!-- Search & Selected Item Info -->
+                <VBox spacing="15" prefWidth="350" styleClass="card">
+                    <Label text="1. Select Item" styleClass="card-title"/>
+                    <HBox spacing="10">
+                        <TextField fx:id="itemSearchField" promptText="Name or Barcode..." HBox.hgrow="ALWAYS" onAction="#handleSearchItem"/>
+                        <Button fx:id="itemSearchBtn" text="🔍" onAction="#handleSearchItem" styleClass="icon-button"/>
+                    </HBox>
+                    <Separator/>
+                    <GridPane vgap="10" hgap="10">
+                        <columnConstraints>
+                            <ColumnConstraints prefWidth="100"/>
+                            <ColumnConstraints hgrow="ALWAYS"/>
+                        </columnConstraints>
+                        <Label text="Item Name:" styleClass="details-label" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
+                        <TextField fx:id="itemNameField" editable="false" styleClass="read-only-field" GridPane.rowIndex="0" GridPane.columnIndex="1"/>
+                        
+                        <Label text="Current Stock:" styleClass="details-label" GridPane.rowIndex="1" GridPane.columnIndex="0"/>
+                        <TextField fx:id="currentStockField" editable="false" styleClass="read-only-field" GridPane.rowIndex="1" GridPane.columnIndex="1"/>
+                    </GridPane>
+                    <Region VBox.vgrow="ALWAYS"/>
+                    <VBox spacing="10" alignment="BOTTOM_CENTER">
+                        <Label text="Check if correct item is selected before entering batch details" wrapText="true" style="-fx-font-size: 11px; -fx-text-fill: #94a3b8;"/>
+                    </VBox>
+                </VBox>
+
+                <!-- Batch Details -->
+                <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="card">
+                    <Label text="2. Batch &amp; Pricing" styleClass="card-title"/>
+                    <GridPane vgap="15" hgap="20">
+                        <columnConstraints>
+                            <ColumnConstraints prefWidth="120"/>
+                            <ColumnConstraints hgrow="ALWAYS"/>
+                            <ColumnConstraints prefWidth="120"/>
+                            <ColumnConstraints hgrow="ALWAYS"/>
+                        </columnConstraints>
+
+                        <Label text="Batch Number" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
+                        <TextField fx:id="batchNoField" promptText="e.g. B12344" GridPane.rowIndex="0" GridPane.columnIndex="1"/>
+                        
+                        <Label text="Expiry Date" GridPane.rowIndex="0" GridPane.columnIndex="2"/>
+                        <DatePicker fx:id="expiryDatePicker" maxWidth="Infinity" GridPane.rowIndex="0" GridPane.columnIndex="3"/>
+
+                        <Label text="Quantity" GridPane.rowIndex="1" GridPane.columnIndex="0"/>
+                        <TextField fx:id="quantityField" promptText="Qty to add" GridPane.rowIndex="1" GridPane.columnIndex="1"/>
+                        
+                        <Label text="Purchase Rate" GridPane.rowIndex="1" GridPane.columnIndex="2"/>
+                        <TextField fx:id="purchaseRateField" promptText="Rs.  0.00" GridPane.rowIndex="1" GridPane.columnIndex="3"/>
+
+                        <Label text="MRP" GridPane.rowIndex="2" GridPane.columnIndex="0"/>
+                        <TextField fx:id="mrpField" promptText="Rs.  0.00" GridPane.rowIndex="2" GridPane.columnIndex="1"/>
+                        
+                        <Label text="Selling Rate" GridPane.rowIndex="2" GridPane.columnIndex="2"/>
+                        <TextField fx:id="sellingRateField" promptText="Rs.  0.00" GridPane.rowIndex="2" GridPane.columnIndex="3"/>
+                    </GridPane>
+                    
+                    <Region VBox.vgrow="ALWAYS"/>
+                    
+                    <HBox alignment="CENTER_RIGHT" spacing="15">
+                        <Button fx:id="clearFormBtn" text="Clear Form" onAction="#clearForm" styleClass="secondary-button"/>
+                        <Button fx:id="addToStockBtn" text="Add to Inventory" onAction="#handleAddToStock" styleClass="primary-button" prefWidth="200"/>
+                    </HBox>
+                </VBox>
+            </HBox>
+        </Tab>
+
+        <Tab text="Bulk CSV Import">
+            <VBox alignment="CENTER" spacing="30" style="-fx-padding: 50 0 0 0;">
+                <VBox alignment="CENTER" spacing="10" maxWidth="600" styleClass="card">
+                    <Label text="Upload Inventory File" styleClass="card-title"/>
+                    <Label text="Allowed format: CSV (Comma Separated Values)" styleClass="details-label"/>
+                    <HBox spacing="10" alignment="CENTER">
+                        <Button text="📁 Select CSV File" onAction="#handleChooseFile" styleClass="secondary-button" prefWidth="250"/>
+                    </HBox>
+                    <Label fx:id="fileNameLabel" text="No file selected" style="-fx-font-style: italic; -fx-text-fill: #94a3b8;"/>
+                    
+                    <Separator prefWidth="400">
+                        <padding><Insets top="10" bottom="10"/></padding>
+                    </Separator>
+                    
+                    <VBox spacing="5" alignment="CENTER">
+                        <Label text="Column Order: ItemCode/Barcode, BatchNo, ExpiryDate (dd-MM-yyyy), Quantity, PurchaseRate, MRP, SellingRate" 
+                               style="-fx-font-size: 11px; -fx-text-fill: #64748b;"/>
+                    </VBox>
+                    
+                    <Button fx:id="bulkImportBtn" text="Start Bulk Import" onAction="#handleBulkUpload" styleClass="primary-button" prefWidth="300"/>
+                </VBox>
+            </VBox>
+        </Tab>
+    </TabPane>
+</VBox>

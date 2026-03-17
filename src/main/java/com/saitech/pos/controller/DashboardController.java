@@ -1,0 +1,247 @@
+package com.saitech.pos.controller;
+
+import com.saitech.pos.dao.DashboardDAO;
+import com.saitech.pos.dao.SaleDAO;
+import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.model.DashboardStats;
+import com.saitech.pos.model.SaleInvoice;
+import com.saitech.pos.model.ItemBatch;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.collections.FXCollections;
+import javafx.fxml.FXML;
+import javafx.fxml.Initializable;
+import javafx.scene.control.*;
+import javafx.scene.chart.*;
+import javafx.scene.layout.HBox;
+import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.animation.Animation;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
+import javafx.util.Duration;
+import java.math.BigDecimal;
+import java.util.Map;
+
+import java.net.URL;
+import java.util.ResourceBundle;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+
+public class DashboardController implements Initializable {
+    private static final Logger logger = LoggerFactory.getLogger(DashboardController.class);
+
+    @FXML
+    private Label inventoryQtyLabel, todaySaleLabel, todayPurchaseLabel, expiryLabel;
+    @FXML
+    private Label monthSaleLabel, customersLabel, vendorsLabel, profitLabel, valueAtRiskLabel;
+    @FXML
+    private BarChart<String, Number> salesChart, topItemsChart;
+    @FXML
+    private PieChart paymentPieChart;
+
+    @FXML
+    private HBox footerAlertBar;
+    @FXML
+    private Label footerAlertLabel;
+
+    @FXML
+    private TableView<SaleInvoice> recentSalesTable;
+    @FXML
+    private TableColumn<SaleInvoice, String> saleInvoiceCol, saleCustomerCol, saleAmountCol, saleTimeCol;
+
+    @FXML
+    private TableView<ItemBatch> expiryTable;
+    @FXML
+    private TableColumn<ItemBatch, String> expiryItemCol, expiryBatchCol, expiryDateCol, expiryQtyCol;
+
+    private DashboardDAO dashboardDAO = new DashboardDAO();
+    private SaleDAO saleDAO = new SaleDAO();
+    private ItemDAO itemDAO = new ItemDAO();
+    private Timeline refreshTimeline;
+
+    @Override
+    public void initialize(URL url, ResourceBundle rb) {
+        try {
+            setupTables();
+            refreshDashboard();
+            setupAutoRefresh();
+        } catch (Exception e) {
+            logger.error("Failed to initialize dashboard", e);
+            showAlert("Error", "Failed to initialize dashboard. Please check logs.");
+        }
+    }
+
+    private void setupTables() {
+        try {
+            // Recent Sales Table
+            saleInvoiceCol.setCellValueFactory(new PropertyValueFactory<>("invoiceNo"));
+            saleCustomerCol.setCellValueFactory(new PropertyValueFactory<>("customerName"));
+            saleAmountCol
+                    .setCellValueFactory(cellData -> new SimpleStringProperty("Rs. " + cellData.getValue().getNetAmount()));
+            saleTimeCol.setCellValueFactory(cellData -> {
+                LocalDateTime time = cellData.getValue().getInvoiceDate();
+                return new SimpleStringProperty(time.format(DateTimeFormatter.ofPattern("HH:mm:ss")));
+            });
+
+            // Expiry Table
+            expiryItemCol.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getItemName()));
+            expiryBatchCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
+            expiryDateCol.setCellValueFactory(new PropertyValueFactory<>("expiryDate"));
+            expiryQtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
+        } catch (Exception e) {
+            logger.error("Error setting up dashboard tables", e);
+        }
+    }
+
+    private void refreshDashboard() {
+        // Show "Refreshing" state if labels are already initialized
+        if (inventoryQtyLabel != null) {
+            inventoryQtyLabel.setText("Loading...");
+            todaySaleLabel.setText("...");
+            todayPurchaseLabel.setText("...");
+        }
+
+        javafx.concurrent.Task<DashboardData> loadTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected DashboardData call() throws Exception {
+                DashboardData data = new DashboardData();
+                data.stats = dashboardDAO.getDashboardStats();
+                data.topItems = dashboardDAO.getTopSellingItems(8);
+                data.riskValue = dashboardDAO.getExpiryValueRisk();
+                data.todaySales = saleDAO.getTodaySales();
+                data.expiringBatches = itemDAO.getExpiringSoonBatches(30);
+                return data;
+            }
+
+            @Override
+            protected void succeeded() {
+                DashboardData data = getValue();
+                updateUI(data);
+            }
+
+            @Override
+            protected void failed() {
+                logger.error("Failed to refresh dashboard stats", getException());
+                // Silently fail for auto-refresh, but log it
+            }
+        };
+
+        AppExecutor.runTask(loadTask);
+    }
+
+    private void updateUI(DashboardData data) {
+        DashboardStats stats = data.stats;
+
+        // Update Labels with null checks
+        inventoryQtyLabel.setText((stats.getTotalItems() + " / " + stats.getLowStockItems()));
+        todaySaleLabel.setText(String.format("Rs. %,.2f",
+                stats.getTodaySale() != null ? stats.getTodaySale() : java.math.BigDecimal.ZERO));
+        todayPurchaseLabel.setText(String.format("Rs. %,.2f",
+                stats.getTodayPurchase() != null ? stats.getTodayPurchase() : java.math.BigDecimal.ZERO));
+        expiryLabel.setText(stats.getExpiringSoonItems() + " Items");
+
+        monthSaleLabel.setText(String.format("Rs. %,.2f",
+                stats.getMonthSale() != null ? stats.getMonthSale() : java.math.BigDecimal.ZERO));
+        customersLabel.setText(String.valueOf(stats.getTotalCustomers()));
+        vendorsLabel.setText(String.valueOf(stats.getTotalVendors()));
+        profitLabel.setText(String.format("Rs. %,.2f",
+                stats.getGrossProfit() != null ? stats.getGrossProfit() : java.math.BigDecimal.ZERO));
+
+        // Sales Chart
+        salesChart.getData().clear();
+        XYChart.Series<String, Number> salesSeries = new XYChart.Series<>();
+        salesSeries.setName("Monthly Revenue");
+        if (stats.getMonthlySales() != null) {
+            stats.getMonthlySales().forEach((k, v) -> salesSeries.getData().add(new XYChart.Data<>(k,
+                    v != null ? v : java.math.BigDecimal.ZERO)));
+        }
+        salesChart.getData().add(salesSeries);
+
+        // Payment Pie
+        paymentPieChart.getData().clear();
+        if (stats.getPaymentModeSplit() != null) {
+            stats.getPaymentModeSplit()
+                    .forEach((k, v) -> paymentPieChart.getData().add(new PieChart.Data(k,
+                            v != null ? v.doubleValue() : 0.0)));
+        }
+
+        // Top Items Chart
+        topItemsChart.getData().clear();
+        XYChart.Series<String, Number> topItemsSeries = new XYChart.Series<>();
+        topItemsSeries.setName("Quantity Sold");
+        if (data.topItems != null) {
+            data.topItems.forEach((name, qty) -> topItemsSeries.getData().add(new XYChart.Data<>(name, qty)));
+        }
+        topItemsChart.getData().add(topItemsSeries);
+
+        // Value at Risk
+        valueAtRiskLabel.setText(String.format("Rs. %,.2f", data.riskValue != null ? data.riskValue : BigDecimal.ZERO));
+
+        // Tables
+        if (data.todaySales != null) {
+            recentSalesTable.setItems(FXCollections.observableArrayList(data.todaySales));
+        }
+        if (data.expiringBatches != null) {
+            expiryTable.setItems(FXCollections.observableArrayList(data.expiringBatches));
+        }
+
+        // Check License Expiry
+        checkLicenseExpiry();
+    }
+
+    // Helper class for bundled data
+    private static class DashboardData {
+        DashboardStats stats;
+        Map<String, BigDecimal> topItems;
+        BigDecimal riskValue;
+        List<SaleInvoice> todaySales;
+        List<ItemBatch> expiringBatches;
+    }
+
+    private void setupAutoRefresh() {
+        // Set up timeline to refresh dashboard every 5 minutes
+        refreshTimeline = new Timeline(new KeyFrame(Duration.minutes(5), event -> {
+            logger.info("Auto-refreshing dashboard stats...");
+            refreshDashboard();
+        }));
+        refreshTimeline.setCycleCount(Animation.INDEFINITE);
+        refreshTimeline.play();
+    }
+
+    private void checkLicenseExpiry() {
+        javafx.concurrent.Task<com.saitech.pos.model.LicenseInfo> licenseTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected com.saitech.pos.model.LicenseInfo call() throws Exception {
+                return com.saitech.pos.util.LicenseManager.getLicenseInfo();
+            }
+
+            @Override
+            protected void succeeded() {
+                com.saitech.pos.model.LicenseInfo license = getValue();
+                if (license != null && license.isExpiringSoon()) {
+                    footerAlertBar.setVisible(true);
+                    footerAlertBar.setManaged(true);
+                    footerAlertLabel.setText("Your license is expiring soon! Expiry Date: " + 
+                        license.getExpiryDate() + " (" + license.getDaysRemaining() + " days remaining). Please renew soon.");
+                } else {
+                    footerAlertBar.setVisible(false);
+                    footerAlertBar.setManaged(false);
+                }
+            }
+        };
+        AppExecutor.runTask(licenseTask);
+    }
+
+    private void showAlert(String title, String content) {
+        javafx.application.Platform.runLater(() -> {
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle(title);
+            alert.setHeaderText(null);
+            alert.setContentText(content);
+            alert.showAndWait();
+        });
+    }
+}

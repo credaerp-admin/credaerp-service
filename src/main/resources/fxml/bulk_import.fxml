@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.geometry.Insets?>
+
+<VBox xmlns="http://javafx.com/javafx"
+      xmlns:fx="http://javafx.com/fxml"
+      fx:controller="com.saitech.pos.controller.BulkImportController"
+      spacing="20" prefWidth="500">
+    <padding>
+        <Insets top="25" right="25" bottom="25" left="25"/>
+    </padding>
+
+    <Label text="Bulk Import Medicine Master" style="-fx-font-size: 20px; -fx-font-weight: bold;"/>
+
+    <HBox spacing="10" alignment="CENTER_LEFT">
+        <Button fx:id="selectFileBtn" text="Select CSV File" onAction="#handleSelectFile" styleClass="btn-primary"/>
+        <Label fx:id="fileNameLabel" text="No file selected" style="-fx-text-fill: #666;"/>
+    </HBox>
+
+    <VBox spacing="10" fx:id="mappingContainer" visible="false">
+        <Label text="Map CSV Columns" style="-fx-font-weight: bold;"/>
+        <GridPane hgap="15" vgap="10">
+            <Label text="Brand Name (Required):" GridPane.columnIndex="0" GridPane.rowIndex="0"/>
+            <ComboBox fx:id="brandColCombo" promptText="Select Column" GridPane.columnIndex="1" GridPane.rowIndex="0" prefWidth="200"/>
+
+            <Label text="Generic Name:" GridPane.columnIndex="0" GridPane.rowIndex="1"/>
+            <ComboBox fx:id="genericColCombo" promptText="Select Column" GridPane.columnIndex="1" GridPane.rowIndex="1" prefWidth="200"/>
+
+            <Label text="HSN Code:" GridPane.columnIndex="0" GridPane.rowIndex="2"/>
+            <ComboBox fx:id="hsnColCombo" promptText="Select Column" GridPane.columnIndex="1" GridPane.rowIndex="2" prefWidth="200"/>
+
+            <Label text="Category:" GridPane.columnIndex="0" GridPane.rowIndex="3"/>
+            <ComboBox fx:id="categoryColCombo" promptText="Select Column" GridPane.columnIndex="1" GridPane.rowIndex="3" prefWidth="200"/>
+
+            <Label text="Manufacturer:" GridPane.columnIndex="0" GridPane.rowIndex="4"/>
+            <ComboBox fx:id="manufacturerColCombo" promptText="Select Column" GridPane.columnIndex="1" GridPane.rowIndex="4" prefWidth="200"/>
+        </GridPane>
+    </VBox>
+
+    <VBox spacing="10" fx:id="progressContainer" visible="false">
+        <ProgressBar fx:id="progressBar" prefWidth="Infinity" progress="0.0"/>
+        <Label fx:id="statusLabel" text="Ready to import..."/>
+    </VBox>
+
+    <HBox spacing="10" alignment="CENTER_RIGHT">
+        <Button fx:id="cancelBtn" text="Cancel" onAction="#handleCancel"/>
+        <Button fx:id="importButton" text="Start Import" onAction="#handleImport" disable="true" styleClass="btn-success"/>
+    </HBox>
+
+</VBox>

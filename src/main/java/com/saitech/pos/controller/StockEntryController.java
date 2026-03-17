@@ -1,0 +1,434 @@
+package com.saitech.pos.controller;
+
+import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.dao.PurchaseDAO;
+import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.model.Item;
+import com.saitech.pos.model.ItemBatch;
+import com.saitech.pos.model.PurchaseInvoice;
+import com.saitech.pos.model.PurchaseItem;
+import com.saitech.pos.util.SessionManager;
+import javafx.collections.FXCollections;
+import javafx.fxml.FXML;
+import javafx.scene.control.*;
+import javafx.stage.FileChooser;
+import javafx.stage.Stage;
+
+import java.io.File;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+public class StockEntryController {
+
+    @FXML
+    private TextField itemSearchField;
+    @FXML
+    private TextField itemNameField;
+    @FXML
+    private TextField currentStockField;
+    @FXML
+    private TextField batchNoField;
+    @FXML
+    private DatePicker expiryDatePicker;
+    @FXML
+    private TextField quantityField;
+    @FXML
+    private TextField purchaseRateField;
+    @FXML
+    private TextField mrpField;
+    @FXML
+    private TextField sellingRateField;
+    @FXML
+    private Label fileNameLabel;
+    @FXML
+    private ProgressIndicator stockProgress;
+    @FXML
+    private Button addStockBtn; // Need this ID in FXML or handle by container
+    @FXML
+    private Button bulkImportBtn; // Need this ID in FXML or handle by container
+
+    private ItemDAO itemDAO = new ItemDAO();
+    private PurchaseDAO purchaseDAO = new PurchaseDAO();
+    private Item selectedItem;
+    private File selectedFile;
+
+    @FXML
+    public void initialize() {
+        expiryDatePicker.setValue(LocalDate.now().plusYears(1));
+    }
+
+    @FXML
+    private void handleSearchItem() {
+        String searchText = itemSearchField.getText().trim();
+        if (searchText.isEmpty()) {
+            showAlert("Search Required", "Please enter item name or barcode to search.");
+            return;
+        }
+
+        setUIBusy(true);
+        javafx.concurrent.Task<Item> searchTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected Item call() throws Exception {
+                // Try barcode first
+                Item item = itemDAO.findByBarcode(searchText);
+                if (item == null) {
+                    // Search by name
+                    List<Item> items = itemDAO.searchItems(searchText);
+                    if (!items.isEmpty()) {
+                        if (items.size() == 1) {
+                            return items.get(0);
+                        } else {
+                            // Needs to show dialog on UI thread later
+                            return null; // Handle this case in succeeded
+                        }
+                    }
+                }
+                return item;
+            }
+
+            @Override
+            protected void succeeded() {
+                setUIBusy(false);
+                Item item = getValue();
+                if (item != null) {
+                    selectItem(item);
+                } else {
+                    // Re-run search logic to handle dialogues
+                    List<Item> items = itemDAO.searchItems(searchText);
+                    if (items.isEmpty()) {
+                        showAlert("Not Found", "No item found with the given search criteria.");
+                    } else {
+                        showItemSelectionDialog(items);
+                    }
+                }
+            }
+
+            @Override
+            protected void failed() {
+                setUIBusy(false);
+                showAlert("Error", "Failed to search for item.");
+            }
+        };
+        AppExecutor.runTask(searchTask);
+    }
+
+    private void showItemSelectionDialog(List<Item> items) {
+        ChoiceDialog<Item> dialog = new ChoiceDialog<>(items.get(0), items);
+        dialog.setTitle("Select Item");
+        dialog.setHeaderText("Multiple items found");
+        dialog.setContentText("Choose the item:");
+
+        Optional<Item> result = dialog.showAndWait();
+        result.ifPresent(this::selectItem);
+    }
+
+    private void selectItem(Item item) {
+        this.selectedItem = item;
+        itemNameField.setText(item.getName() + " (" + item.getBarcode() + ")");
+        currentStockField.setText(String.valueOf(item.getCurrentStock()));
+
+        // Auto-fill selling rate from item master
+        if (item.getSellingRate() != null) {
+            sellingRateField.setText(item.getSellingRate().toString());
+        }
+    }
+
+    @FXML
+    private void handleAddToStock() {
+        if (selectedItem == null) {
+            showAlert("No Item Selected", "Please search and select an item first.");
+            return;
+        }
+
+        // Validate inputs
+        if (batchNoField.getText().trim().isEmpty()) {
+            showAlert("Batch Required", "Please enter batch number.");
+            return;
+        }
+
+        if (expiryDatePicker.getValue() == null) {
+            showAlert("Expiry Required", "Please select expiry date.");
+            return;
+        }
+
+        if (quantityField.getText().trim().isEmpty()) {
+            showAlert("Quantity Required", "Please enter quantity.");
+            return;
+        }
+
+        int quantity;
+        try {
+            quantity = Integer.parseInt(quantityField.getText().trim());
+            if (quantity <= 0) throw new NumberFormatException();
+        } catch (NumberFormatException e) {
+            showAlert("Invalid Quantity", "Please enter a valid positive number.");
+            return;
+        }
+
+        BigDecimal purchaseRate = BigDecimal.ZERO;
+        if (!purchaseRateField.getText().trim().isEmpty()) {
+            try {
+                purchaseRate = new BigDecimal(purchaseRateField.getText().trim());
+            } catch (NumberFormatException e) {
+                showAlert("Invalid Purchase Rate", "Please enter a valid number.");
+                return;
+            }
+        }
+
+        BigDecimal mrp = BigDecimal.ZERO;
+        if (!mrpField.getText().trim().isEmpty()) {
+            try {
+                mrp = new BigDecimal(mrpField.getText().trim());
+            } catch (NumberFormatException e) {
+                showAlert("Invalid MRP", "Please enter a valid number.");
+                return;
+            }
+        }
+
+        BigDecimal sellingRateVal = BigDecimal.ZERO;
+        if (!sellingRateField.getText().trim().isEmpty()) {
+            try {
+                sellingRateVal = new BigDecimal(sellingRateField.getText().trim());
+            } catch (NumberFormatException e) {
+                showAlert("Invalid Selling Rate", "Please enter a valid number.");
+                return;
+            }
+        }
+        final BigDecimal sellingRate = sellingRateVal;
+
+        // Create a purchase invoice for this stock entry
+        PurchaseInvoice invoice = new PurchaseInvoice();
+        invoice.setInvoiceNo("STK-" + System.currentTimeMillis());
+        invoice.setVendorId(0); // Direct stock entry, no vendor
+        invoice.setVendorName("Direct Stock Entry");
+        invoice.setInvoiceDate(LocalDate.now());
+        invoice.setPaymentMode("Cash");
+        invoice.setPaymentStatus("Paid");
+        invoice.setNotes("Manual stock entry");
+        invoice.setCreatedBy(SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0);
+
+        List<PurchaseItem> items = new ArrayList<>();
+        PurchaseItem purchaseItem = new PurchaseItem();
+        purchaseItem.setItemId(selectedItem.getId());
+        purchaseItem.setItemName(selectedItem.getName());
+        purchaseItem.setBatchNo(batchNoField.getText().trim());
+        purchaseItem.setExpiryDate(expiryDatePicker.getValue());
+        purchaseItem.setQuantity(quantity);
+        purchaseItem.setPurchaseRate(purchaseRate);
+        purchaseItem.setMrp(mrp);
+        purchaseItem.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
+        items.add(purchaseItem);
+
+        invoice.setItems(items);
+        invoice.setTotalAmount(purchaseRate.multiply(new BigDecimal(quantity)));
+        invoice.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
+
+        // Save to database
+        setUIBusy(true);
+        javafx.concurrent.Task<Integer> saveTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected Integer call() throws Exception {
+                int invoiceId = purchaseDAO.savePurchase(invoice);
+                if (invoiceId > 0 && sellingRate.compareTo(BigDecimal.ZERO) > 0) {
+                    selectedItem.setSellingRate(sellingRate);
+                    itemDAO.saveItem(selectedItem);
+                }
+                return invoiceId;
+            }
+
+            @Override
+            protected void succeeded() {
+                setUIBusy(false);
+                if (getValue() > 0) {
+                    showAlert("Success", "Stock added successfully!\nInvoice No: " + invoice.getInvoiceNo());
+                    clearForm();
+                } else {
+                    showAlert("Error", "Failed to add stock. Please try again.");
+                }
+            }
+
+            @Override
+            protected void failed() {
+                setUIBusy(false);
+                showAlert("Error", "Failed to add stock.");
+            }
+        };
+        AppExecutor.runTask(saveTask);
+    }
+
+    @FXML
+    private void handleChooseFile() {
+        FileChooser fileChooser = new FileChooser();
+        fileChooser.setTitle("Select Stock Entry CSV File");
+        fileChooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter("CSV Files", "*.csv")
+        );
+
+        selectedFile = fileChooser.showOpenDialog(itemSearchField.getScene().getWindow());
+        if (selectedFile != null) {
+            fileNameLabel.setText(selectedFile.getName());
+        }
+    }
+
+    @FXML
+    private void handleBulkUpload() {
+        if (selectedFile == null) {
+            showAlert("No File Selected", "Please select a CSV file first.");
+            return;
+        }
+
+        setUIBusy(true);
+        javafx.concurrent.Task<String> bulkTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected String call() throws Exception {
+                int successCount = 0;
+                int errorCount = 0;
+                StringBuilder errors = new StringBuilder();
+
+                try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(selectedFile))) {
+                    String line;
+                    // Skip header if present
+                    line = br.readLine();
+                    if (line != null && line.toLowerCase().contains("item")) {
+                        line = br.readLine(); // Read first data line
+                    }
+
+                    while (line != null && !line.trim().isEmpty()) {
+                        try {
+                            String[] data = line.split(",");
+                            if (data.length >= 6) {
+                                // Parse CSV: ItemCode/Barcode, BatchNo, ExpiryDate, Quantity, PurchaseRate, MRP, SellingRate
+                                String itemCode = data[0].trim();
+                                String batchNo = data[1].trim();
+                                LocalDate expiryDate = LocalDate.parse(data[2].trim(), DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+                                int quantity = Integer.parseInt(data[3].trim());
+                                BigDecimal purchaseRate = new BigDecimal(data[4].trim());
+                                BigDecimal mrp = new BigDecimal(data[5].trim());
+                                BigDecimal sellingRate = data.length > 6 ? new BigDecimal(data[6].trim()) : BigDecimal.ZERO;
+
+                                // Find item
+                                Item item = itemDAO.findByBarcode(itemCode);
+                                if (item == null) {
+                                    List<Item> items = itemDAO.searchItems(itemCode);
+                                    if (!items.isEmpty()) {
+                                        item = items.get(0);
+                                    }
+                                }
+
+                                if (item != null) {
+                                    // Create purchase invoice
+                                    PurchaseInvoice invoice = new PurchaseInvoice();
+                                    invoice.setInvoiceNo("BLK-" + System.currentTimeMillis() + "-" + successCount);
+                                    invoice.setVendorId(0);
+                                    invoice.setVendorName("Bulk Upload");
+                                    invoice.setInvoiceDate(LocalDate.now());
+                                    invoice.setPaymentMode("Cash");
+                                    invoice.setPaymentStatus("Paid");
+                                    invoice.setNotes("Bulk stock upload");
+
+                                    List<PurchaseItem> items = new ArrayList<>();
+                                    PurchaseItem purchaseItem = new PurchaseItem();
+                                    purchaseItem.setItemId(item.getId());
+                                    purchaseItem.setItemName(item.getName());
+                                    purchaseItem.setBatchNo(batchNo);
+                                    purchaseItem.setExpiryDate(expiryDate);
+                                    purchaseItem.setQuantity(quantity);
+                                    purchaseItem.setPurchaseRate(purchaseRate);
+                                    purchaseItem.setMrp(mrp);
+                                    purchaseItem.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
+                                    items.add(purchaseItem);
+
+                                    invoice.setItems(items);
+                                    invoice.setTotalAmount(purchaseRate.multiply(new BigDecimal(quantity)));
+                                    invoice.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
+
+                                    if (purchaseDAO.savePurchase(invoice) > 0) {
+                                        if (sellingRate.compareTo(BigDecimal.ZERO) > 0) {
+                                            item.setSellingRate(sellingRate);
+                                            itemDAO.saveItem(item);
+                                        }
+                                        successCount++;
+                                    } else {
+                                        errorCount++;
+                                        errors.append("Failed to save item: ").append(itemCode).append("\n");
+                                    }
+                                } else {
+                                    errorCount++;
+                                    errors.append("Item not found: ").append(itemCode).append("\n");
+                                }
+                            }
+                        } catch (Exception e) {
+                            errorCount++;
+                            errors.append("Error processing line: ").append(line).append(" - ").append(e.getMessage()).append("\n");
+                        }
+                        line = br.readLine();
+                    }
+                }
+
+                String resultMsg = String.format("Bulk upload completed.\nSuccessful: %d\nFailed: %d", successCount, errorCount);
+                if (errorCount > 0) {
+                    resultMsg += "\n\nErrors:\n" + (errors.length() > 500 ? errors.substring(0, 500) + "..." : errors.toString());
+                }
+                return resultMsg;
+            }
+
+            @Override
+            protected void succeeded() {
+                setUIBusy(false);
+                showAlert("Bulk Upload Result", getValue());
+                fileNameLabel.setText("No file selected");
+                selectedFile = null;
+            }
+
+            @Override
+            protected void failed() {
+                setUIBusy(false);
+                showAlert("Error", "Failed to process bulk upload file.");
+            }
+        };
+        AppExecutor.runTask(bulkTask);
+    }
+
+    @FXML
+    private void clearForm() {
+        itemSearchField.clear();
+        itemNameField.clear();
+        currentStockField.clear();
+        batchNoField.clear();
+        expiryDatePicker.setValue(LocalDate.now().plusYears(1));
+        quantityField.clear();
+        purchaseRateField.clear();
+        mrpField.clear();
+        sellingRateField.clear();
+        selectedItem = null;
+    }
+
+    @FXML
+    private void handleClose() {
+        ((Stage) itemSearchField.getScene().getWindow()).close();
+    }
+
+    private void setUIBusy(boolean busy) {
+        if (stockProgress != null) stockProgress.setVisible(busy);
+        itemSearchField.setDisable(busy);
+        batchNoField.setDisable(busy);
+        quantityField.setDisable(busy);
+        purchaseRateField.setDisable(busy);
+        mrpField.setDisable(busy);
+        sellingRateField.setDisable(busy);
+    }
+
+    private void showAlert(String title, String content) {
+        javafx.application.Platform.runLater(() -> {
+            Alert alert = new Alert(Alert.AlertType.INFORMATION);
+            alert.setTitle(title);
+            alert.setHeaderText(null);
+            alert.setContentText(content);
+            alert.showAndWait();
+        });
+    }
+}

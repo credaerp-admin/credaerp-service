@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="15" style="-fx-background-color: white; -fx-padding: 25; -fx-background-radius: 10;" prefWidth="900" prefHeight="600" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ExpiryRegisterController">
+
+    <Label text="📊 Expiry Register - Batch-wise Expiry Report" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: #2c3e50;" />
+
+    <Separator />
+
+    <HBox spacing="20" alignment="CENTER_LEFT">
+        <HBox spacing="5">
+            <Label text="From:" />
+            <DatePicker fx:id="fromDatePicker" />
+        </HBox>
+        <HBox spacing="5">
+            <Label text="To:" />
+            <DatePicker fx:id="toDatePicker" />
+        </HBox>
+        <Button text="Generate Report" onAction="#handleGenerate" styleClass="action-button, success" />
+        <Button text="Export to CSV" onAction="#handleExport" styleClass="action-button, secondary" />
+    </HBox>
+
+    <TableView fx:id="expiryRegisterTable" VBox.vgrow="ALWAYS">
+        <columns>
+            <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="200" />
+            <TableColumn fx:id="batchNoCol" text="Batch No" prefWidth="120" />
+            <TableColumn fx:id="manufacturerCol" text="Manufacturer" prefWidth="150" />
+            <TableColumn fx:id="expiryDateCol" text="Expiry Date" prefWidth="100" />
+            <TableColumn fx:id="quantityCol" text="Quantity" prefWidth="80" />
+            <TableColumn fx:id="purchaseRateCol" text="Purchase Rate" prefWidth="100" />
+            <TableColumn fx:id="mrpCol" text="MRP" prefWidth="100" />
+            <TableColumn fx:id="valueCol" text="Total Value" prefWidth="120" />
+            <TableColumn fx:id="statusCol" text="Status" prefWidth="100" />
+        </columns>
+    </TableView>
+
+    <HBox spacing="10" alignment="CENTER_RIGHT">
+        <Label fx:id="summaryLabel" text="Total Batches: 0 | Total Value: Rs. 0.00" style="-fx-font-weight: bold;" />
+        <Button text="Close" onAction="#handleClose" styleClass="action-button, danger" />
+    </HBox>
+</VBox>

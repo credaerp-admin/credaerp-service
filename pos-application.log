@@ -1,0 +1,826 @@
+2026-03-17 19:40:25.075 [main] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 19:40:25.118 [main] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 19:40:25.144 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 19:40:25.674 [main] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@5a755cc1
+2026-03-17 19:40:25.676 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 19:45:19.765 [main] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 19:45:19.783 [main] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 19:45:19.793 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 19:45:20.171 [main] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@6ce86ce1
+2026-03-17 19:45:20.175 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 19:45:47.592 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 19:45:47.601 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 19:45:47.611 [JavaFX Application Thread] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 19:45:47.625 [JavaFX Application Thread] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 19:45:47.641 [JavaFX Application Thread] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 19:45:49.364 [JavaFX Application Thread] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@4a4461d0
+2026-03-17 19:45:49.366 [JavaFX Application Thread] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 19:45:50.094 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 19:45:50.183 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 19:45:57.935 [Thread-4] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 19:45:57.935 [Thread-4] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown initiated...
+2026-03-17 19:45:57.941 [Thread-4] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown completed.
+2026-03-17 19:46:09.405 [main] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 19:46:09.424 [main] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 19:46:09.435 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 19:46:10.029 [main] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@6ce86ce1
+2026-03-17 19:46:10.032 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 19:49:30.615 [main] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 19:49:30.633 [main] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 19:49:30.641 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 19:49:30.986 [main] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@6ce86ce1
+2026-03-17 19:49:30.989 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 19:49:55.664 [main] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 19:49:55.714 [main] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 19:49:55.728 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 19:49:56.298 [main] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@9ebe38b
+2026-03-17 19:49:56.302 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 19:55:09.015 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> BaseE2ETest.setupSpec() starting
+2026-03-17 19:55:09.040 [main] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 19:55:09.056 [main] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 19:55:09.065 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 19:55:09.484 [main] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@38089a5a
+2026-03-17 19:55:09.487 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 19:55:09.491 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> BaseE2ETest.setupSpec() finished. pos.test.mode=true
+2026-03-17 19:55:10.713 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> Starting testAuthenticationFlow()
+2026-03-17 19:58:58.334 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> Initializing BaseE2ETest static block
+2026-03-17 19:58:58.343 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> BaseE2ETest.setupSpec() starting
+2026-03-17 19:58:59.791 [main] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 19:58:59.805 [main] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 19:58:59.813 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 19:59:00.463 [main] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@29ca3d04
+2026-03-17 19:59:00.467 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 19:59:00.475 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> BaseE2ETest.setupSpec() finished. pos.test.mode=true
+2026-03-17 19:59:00.611 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> Starting testAuthenticationFlow()
+2026-03-17 19:59:15.371 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> Initializing BaseE2ETest static block
+2026-03-17 19:59:15.378 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> BaseE2ETest.setupSpec() starting
+2026-03-17 19:59:16.068 [main] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 19:59:16.078 [main] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 19:59:16.083 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 19:59:16.816 [main] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@29ca3d04
+2026-03-17 19:59:16.818 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 19:59:16.822 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> BaseE2ETest.setupSpec() finished. pos.test.mode=true
+2026-03-17 19:59:16.908 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> Starting testAuthenticationFlow()
+2026-03-17 20:01:39.829 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=null
+2026-03-17 20:01:39.837 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:01:39.838 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:01:39.846 [JavaFX Application Thread] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 20:01:39.859 [JavaFX Application Thread] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 20:01:39.869 [JavaFX Application Thread] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 20:01:41.652 [JavaFX Application Thread] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@1befcc4
+2026-03-17 20:01:41.654 [JavaFX Application Thread] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 20:01:41.859 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:01:41.946 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:01:42.014 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:01:42.133 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:01:44.252 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:02:00.933 [JavaFX Application Thread] INFO  com.saitech.pos.util.AppExecutor - Initializing AppExecutor with pool size: 8
+2026-03-17 20:02:00.957 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:02:03.382 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:02:03.598 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:02:03.600 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:02:03.600 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:02:03.600 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:02:03.600 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:02:03.601 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:02:03.601 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:02:03.601 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:02:03.601 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:02:03.601 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:02:03.601 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:02:03.601 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:02:03.602 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:02:03.602 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:02:03.602 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:02:05.294 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:02:09.439 [JavaFX Application Thread] INFO  c.s.p.c.InvoiceHistoryController - InvoiceHistoryController initialized.
+2026-03-17 20:07:03.893 [JavaFX Application Thread] INFO  c.s.p.controller.DashboardController - Auto-refreshing dashboard stats...
+2026-03-17 20:07:48.384 [JavaFX Application Thread] INFO  c.s.p.c.InvoiceHistoryController - InvoiceHistoryController initialized.
+2026-03-17 20:12:03.894 [JavaFX Application Thread] INFO  c.s.p.controller.DashboardController - Auto-refreshing dashboard stats...
+2026-03-17 20:16:35.277 [JavaFX Application Thread] INFO  c.s.p.controller.ClinicalController - Refreshing clinical data from 2026-02-15 to 2026-03-17
+2026-03-17 20:17:03.898 [JavaFX Application Thread] INFO  c.s.p.controller.DashboardController - Auto-refreshing dashboard stats...
+2026-03-17 20:17:05.296 [JavaFX Application Thread] INFO  c.s.p.controller.ClinicalController - Refreshing clinical data from 2026-02-15 to 2026-03-17
+2026-03-17 20:18:26.592 [Thread-4] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:18:26.594 [Thread-4] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown initiated...
+2026-03-17 20:18:26.599 [Thread-4] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown completed.
+2026-03-17 20:18:32.121 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=null
+2026-03-17 20:18:32.127 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:18:32.129 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:18:32.136 [JavaFX Application Thread] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 20:18:32.146 [JavaFX Application Thread] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 20:18:32.153 [JavaFX Application Thread] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 20:18:33.524 [JavaFX Application Thread] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@f7a94fc
+2026-03-17 20:18:33.526 [JavaFX Application Thread] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 20:18:33.664 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:18:33.724 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:18:33.789 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:18:33.859 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:18:35.047 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:18:52.466 [JavaFX Application Thread] INFO  com.saitech.pos.util.AppExecutor - Initializing AppExecutor with pool size: 8
+2026-03-17 20:18:52.469 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:18:53.128 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:18:53.281 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:18:53.281 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:18:53.282 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:18:53.282 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:18:53.282 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:18:53.282 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:18:53.282 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:18:53.282 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:18:53.283 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:18:53.283 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:18:53.283 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:18:53.283 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:18:53.283 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:18:53.283 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:18:53.283 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:18:54.819 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:18:57.888 [JavaFX Application Thread] INFO  c.s.p.c.InvoiceHistoryController - InvoiceHistoryController initialized.
+2026-03-17 20:20:47.837 [Thread-4] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:20:47.839 [Thread-4] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown initiated...
+2026-03-17 20:20:47.844 [Thread-4] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown completed.
+2026-03-17 20:21:08.028 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> Initializing BaseE2ETest static block
+2026-03-17 20:21:08.031 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] setupSpec() starting
+2026-03-17 20:21:08.043 [main] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 20:21:08.061 [main] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 20:21:08.074 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 20:21:09.920 [main] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@2c4d1ac
+2026-03-17 20:21:09.930 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 20:21:09.936 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] setupSpec() finished
+2026-03-17 20:21:11.093 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:21:11.107 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:21:11.107 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:21:11.109 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:21:11.249 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:21:11.324 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:21:11.348 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:21:11.356 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:21:12.819 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:21:16.671 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:21:16.671 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:21:16.671 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:21:16.671 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:21:16.803 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:21:16.810 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:21:16.812 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:21:16.812 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:21:16.925 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:21:17.446 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:21:17.446 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:21:17.446 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:21:17.446 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:21:17.486 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:21:17.498 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:21:17.499 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:21:17.499 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:21:17.592 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:21:18.096 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:21:18.097 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:21:18.097 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:21:18.097 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:21:18.227 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:21:18.248 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:21:18.249 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:21:18.249 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:21:18.332 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:21:18.833 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:21:18.834 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:21:18.834 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:21:18.834 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:21:18.878 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:21:18.885 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:21:18.886 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:21:18.886 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:21:18.966 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:21:19.453 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:21:19.453 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:21:19.453 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:21:19.453 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:21:19.493 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:21:19.504 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:21:19.505 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:21:19.506 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:21:19.593 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:21:21.713 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:21:21.713 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:21:21.713 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:21:21.713 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:21:23.898 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:21:24.615 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:21:24.616 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:21:24.616 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:21:24.789 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:21:25.384 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:21:25.385 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:21:25.385 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:21:25.385 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:21:27.463 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:21:28.031 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:21:28.050 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:21:28.050 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:21:28.179 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:21:28.896 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:21:28.897 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:21:28.897 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:21:28.897 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:21:29.639 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:21:29.684 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:21:29.690 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:21:29.695 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:21:29.841 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:21:30.348 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:21:30.348 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:21:30.348 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:21:30.349 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:21:30.401 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:21:30.408 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:21:30.409 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:21:30.410 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:21:30.480 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:21:30.984 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:21:30.984 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:21:30.984 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:21:30.985 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:21:31.040 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:21:31.049 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:21:31.050 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:21:31.050 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:21:31.118 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:21:31.710 [Thread-6] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:21:31.711 [Thread-10] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:21:31.712 [Thread-6] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown initiated...
+2026-03-17 20:21:31.710 [Thread-16] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:21:31.713 [Thread-9] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:21:31.714 [Thread-14] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:21:31.716 [Thread-12] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:21:31.722 [Thread-7] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:21:31.724 [Thread-8] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:21:31.727 [Thread-11] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:21:31.729 [Thread-13] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:21:31.730 [Thread-15] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:21:31.731 [Thread-6] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown completed.
+2026-03-17 20:21:56.198 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> Initializing BaseE2ETest static block
+2026-03-17 20:21:56.203 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] setupSpec() starting
+2026-03-17 20:21:56.213 [main] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 20:21:56.227 [main] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 20:21:56.236 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 20:21:56.667 [main] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@2c4d1ac
+2026-03-17 20:21:56.673 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 20:21:56.680 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] setupSpec() finished
+2026-03-17 20:21:57.877 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:21:57.893 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:21:57.894 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:21:57.895 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:21:58.082 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:21:58.193 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:21:58.241 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:21:58.256 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:21:59.890 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:22:03.559 [JavaFX Application Thread] INFO  com.saitech.pos.util.AppExecutor - Initializing AppExecutor with pool size: 8
+2026-03-17 20:22:03.570 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:22:04.151 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:22:04.151 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:22:04.152 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:22:04.152 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:22:04.401 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:22:04.418 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:22:04.419 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:22:04.420 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:22:04.531 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:22:05.050 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:22:05.050 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:22:05.051 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:22:05.051 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:22:05.149 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:22:05.223 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:22:05.233 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:22:05.235 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:22:05.235 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:22:05.337 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:22:05.570 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:22:05.572 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:22:05.574 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:22:05.574 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:22:05.574 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:22:05.575 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:22:05.575 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:22:05.575 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:22:05.575 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:22:05.575 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:22:05.575 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:22:05.575 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:22:05.576 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:22:05.576 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:22:05.576 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:22:06.114 [JavaFX Application Thread] ERROR com.saitech.pos.util.AppLogger - [CRITICAL] [UncaughtException] Uncaught exception in thread: JavaFX Application Thread
+java.lang.NullPointerException: Cannot invoke "javafx.stage.Stage.setScene(javafx.scene.Scene)" because "stage" is null
+	at com.saitech.pos.controller.LoginController.loadMainScreen(LoginController.java:158)
+	at com.saitech.pos.controller.LoginController$1.succeeded(LoginController.java:99)
+	at javafx.concurrent.Task.setState(Task.java:726)
+	at javafx.concurrent.Task$TaskCallable.lambda$call$1(Task.java:1437)
+	at com.sun.javafx.application.PlatformImpl.lambda$runLater$10(PlatformImpl.java:457)
+	at java.base/java.security.AccessController.doPrivileged(AccessController.java:399)
+	at com.sun.javafx.application.PlatformImpl.lambda$runLater$11(PlatformImpl.java:456)
+	at com.sun.glass.ui.InvokeLaterDispatcher$Future.run$$$capture(InvokeLaterDispatcher.java:96)
+	at com.sun.glass.ui.InvokeLaterDispatcher$Future.run(InvokeLaterDispatcher.java)
+2026-03-17 20:22:07.192 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:22:07.193 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:22:07.193 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:22:07.193 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:22:07.329 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:22:07.335 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:22:07.336 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:22:07.336 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:22:07.406 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:22:07.990 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:22:07.991 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:22:07.991 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:22:07.991 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:22:08.038 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:22:08.044 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:22:08.045 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:22:08.045 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:22:08.101 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:22:08.651 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:22:08.651 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:22:08.651 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:22:08.651 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:22:08.692 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:22:08.696 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:22:08.697 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:22:08.697 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:22:08.747 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:22:11.714 [AppWorker-6] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:22:11.910 [AppWorker-6] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:22:11.943 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:22:11.944 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:22:11.944 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:22:11.944 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:22:11.944 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:22:11.945 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:22:11.945 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:22:11.945 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:22:11.945 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:22:11.945 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:22:11.945 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:22:11.946 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:22:11.946 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:22:11.946 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:22:11.947 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:22:13.007 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:22:14.105 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:22:14.105 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:22:14.105 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:22:14.105 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:22:14.141 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:22:14.147 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:22:14.148 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:22:14.148 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:22:14.602 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:22:15.151 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:22:15.152 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:22:15.152 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:22:15.152 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:22:15.235 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:22:15.240 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:22:15.241 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:22:15.241 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:22:15.288 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:22:15.797 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:22:15.798 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:22:15.798 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:22:15.798 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:22:15.881 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:22:15.887 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:22:15.887 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:22:15.887 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:22:15.931 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:22:16.461 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:22:16.461 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:22:16.461 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:22:16.461 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:22:16.524 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:22:16.528 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:22:16.529 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:22:16.529 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:22:16.569 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:22:17.087 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@30c3f384
+2026-03-17 20:22:17.087 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:22:17.087 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:22:17.087 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:22:17.126 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:22:17.135 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:22:17.137 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:22:17.137 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:22:17.179 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:22:17.766 [Thread-7] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:22:17.766 [Thread-11] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:22:17.766 [Thread-6] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:22:17.767 [Thread-7] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown initiated...
+2026-03-17 20:22:17.768 [Thread-10] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:22:17.769 [Thread-14] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:22:17.770 [Thread-15] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:22:17.776 [Thread-9] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:22:17.778 [Thread-12] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:22:17.779 [Thread-8] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:22:17.779 [Thread-7] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown completed.
+2026-03-17 20:22:17.780 [Thread-16] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:22:17.780 [Thread-13] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:36:18.294 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> Initializing BaseE2ETest static block
+2026-03-17 20:36:18.299 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] setupSpec() starting
+2026-03-17 20:36:18.310 [main] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 20:36:18.330 [main] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 20:36:18.344 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 20:36:18.878 [main] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@2c4d1ac
+2026-03-17 20:36:18.881 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 20:36:18.889 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] setupSpec() finished
+2026-03-17 20:36:20.654 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@6eac6231
+2026-03-17 20:36:20.670 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:36:20.670 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:36:20.671 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:36:21.556 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:36:21.619 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:36:21.638 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:36:21.648 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:36:23.333 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:36:27.035 [JavaFX Application Thread] INFO  com.saitech.pos.util.AppExecutor - Initializing AppExecutor with pool size: 8
+2026-03-17 20:36:27.038 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:36:28.237 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:36:28.517 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:36:28.517 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:36:28.518 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:36:28.518 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:36:28.518 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:36:28.518 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:36:28.518 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:36:28.518 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:36:28.519 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:36:28.519 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:36:28.519 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:36:28.519 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:36:28.519 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:36:28.519 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:36:28.519 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:36:31.445 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:36:43.109 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@6eac6231
+2026-03-17 20:36:43.109 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:36:43.109 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:36:43.109 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:36:43.197 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:36:43.290 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:36:43.293 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:36:43.293 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:36:43.352 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:36:46.452 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:36:46.642 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:36:46.666 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:36:46.666 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:36:46.666 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:36:46.666 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:36:46.666 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:36:46.667 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:36:46.667 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:36:46.667 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:36:46.667 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:36:46.668 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:36:46.668 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:36:46.668 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:36:46.668 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:36:46.668 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:36:46.668 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:36:47.509 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:36:49.032 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@6eac6231
+2026-03-17 20:36:49.033 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:36:49.033 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:36:49.033 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:36:49.103 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:36:49.132 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:36:49.133 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:36:49.133 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:36:49.195 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:36:52.184 [AppWorker-6] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:36:52.322 [AppWorker-6] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:36:52.336 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:36:52.337 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:36:52.337 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:36:52.337 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:36:52.337 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:36:52.337 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:36:52.337 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:36:52.337 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:36:52.338 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:36:52.338 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:36:52.338 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:36:52.338 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:36:52.338 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:36:52.338 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:36:52.338 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:36:53.047 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:37:01.271 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@6eac6231
+2026-03-17 20:37:01.272 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:37:01.272 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:37:01.272 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:37:01.329 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:37:01.336 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:37:01.337 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:37:01.337 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:37:01.375 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:37:04.345 [AppWorker-8] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:37:04.544 [AppWorker-8] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:37:04.593 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:37:04.593 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:37:04.593 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:37:04.593 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:37:04.593 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:37:04.593 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:37:04.593 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:37:04.593 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:37:04.593 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:37:04.594 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:37:04.594 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:37:04.594 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:37:04.594 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:37:04.594 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:37:04.594 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:37:05.248 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:37:06.958 [JavaFX Application Thread] INFO  c.s.p.c.InvoiceHistoryController - InvoiceHistoryController initialized.
+2026-03-17 20:37:07.909 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@6eac6231
+2026-03-17 20:37:07.909 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:37:07.909 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:37:07.909 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:37:07.975 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:37:07.980 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:37:07.981 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:37:07.981 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:37:08.015 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:37:10.970 [AppWorker-7] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:37:11.127 [AppWorker-7] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:37:11.192 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:37:11.192 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:37:11.193 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:37:11.193 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:37:11.193 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:37:11.193 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:37:11.193 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:37:11.193 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:37:11.193 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:37:11.193 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:37:11.193 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:37:11.193 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:37:11.193 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:37:11.193 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:37:11.194 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:37:11.809 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:37:14.006 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@6eac6231
+2026-03-17 20:37:14.006 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:37:14.007 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:37:14.007 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:37:14.059 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:37:14.063 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:37:14.064 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:37:14.064 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:37:14.100 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:37:17.196 [AppWorker-4] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:37:17.365 [AppWorker-4] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:37:17.377 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:37:17.377 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:37:17.377 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:37:17.377 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:37:17.377 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:37:17.377 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:37:17.378 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:37:17.378 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:37:17.378 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:37:17.378 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:37:17.378 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:37:17.378 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:37:17.378 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:37:17.378 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:37:17.378 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:37:18.092 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:37:19.721 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@6eac6231
+2026-03-17 20:37:19.721 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:37:19.721 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:37:19.722 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:37:19.762 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:37:19.772 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:37:19.772 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:37:19.773 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:37:19.804 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:37:22.685 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:37:22.871 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:37:22.889 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:37:22.890 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:37:22.890 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:37:22.890 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:37:22.890 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:37:22.890 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:37:22.890 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:37:22.890 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:37:22.890 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:37:22.891 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:37:22.891 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:37:22.891 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:37:22.891 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:37:22.891 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:37:22.891 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:37:23.599 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:37:25.790 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@6eac6231
+2026-03-17 20:37:25.790 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:37:25.790 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:37:25.790 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:37:25.823 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:37:25.829 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:37:25.832 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:37:25.832 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:37:25.861 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:37:28.827 [AppWorker-7] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:37:28.961 [AppWorker-7] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:37:29.022 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:37:29.023 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:37:29.023 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:37:29.023 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:37:29.023 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:37:29.023 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:37:29.023 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:37:29.023 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:37:29.023 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:37:29.023 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:37:29.024 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:37:29.024 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:37:29.024 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:37:29.024 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:37:29.024 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:37:29.666 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:37:31.878 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@6eac6231
+2026-03-17 20:37:31.878 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:37:31.878 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:37:31.878 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:37:31.995 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:37:32.040 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:37:32.041 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:37:32.041 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:37:32.073 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:37:35.092 [AppWorker-4] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:37:35.251 [AppWorker-4] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:37:35.261 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:37:35.261 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:37:35.261 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:37:35.261 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:37:35.261 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:37:35.261 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:37:35.261 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:37:35.262 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:37:35.262 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:37:35.262 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:37:35.262 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:37:35.262 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:37:35.262 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:37:35.262 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:37:35.262 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:37:35.986 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:37:37.613 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@6eac6231
+2026-03-17 20:37:37.613 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:37:37.613 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:37:37.614 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:37:37.641 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:37:37.645 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:37:37.646 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:37:37.646 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:37:37.671 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:37:40.553 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:37:40.749 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:37:40.803 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:37:40.803 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:37:40.803 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:37:40.803 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:37:40.803 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:37:40.804 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:37:40.804 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:37:40.804 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:37:40.804 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:37:40.804 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:37:40.804 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:37:40.804 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:37:40.804 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:37:40.804 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:37:40.804 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:37:41.370 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:37:45.310 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@6eac6231
+2026-03-17 20:37:45.310 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:37:45.311 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:37:45.311 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:37:45.344 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:37:45.349 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:37:45.350 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:37:45.350 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:37:45.374 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:37:48.297 [AppWorker-4] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:37:48.440 [AppWorker-4] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:37:48.462 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:37:48.462 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:37:48.462 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:37:48.462 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:37:48.463 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:37:48.463 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:37:48.463 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:37:48.463 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:37:48.463 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:37:48.463 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:37:48.463 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:37:48.463 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:37:48.463 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:37:48.463 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:37:48.463 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:37:49.119 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:37:51.473 [Thread-12] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:37:51.474 [Thread-12] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown initiated...
+2026-03-17 20:37:51.476 [Thread-13] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:37:51.476 [Thread-6] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:37:51.478 [Thread-16] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:37:51.478 [Thread-9] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:37:51.478 [Thread-14] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:37:51.482 [Thread-7] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:37:51.485 [Thread-11] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:37:51.485 [Thread-12] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown completed.
+2026-03-17 20:37:51.486 [Thread-15] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:37:51.486 [Thread-10] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:37:51.487 [Thread-8] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:38:09.862 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> Initializing BaseE2ETest static block
+2026-03-17 20:38:09.867 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] setupSpec() starting
+2026-03-17 20:38:09.876 [main] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 20:38:09.889 [main] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 20:38:09.897 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 20:38:10.264 [main] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@42b02722
+2026-03-17 20:38:10.267 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 20:38:10.272 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] setupSpec() finished
+2026-03-17 20:38:11.524 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@744d20c6
+2026-03-17 20:38:11.539 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:38:11.539 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:38:11.541 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:38:11.716 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:38:11.771 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:38:11.792 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:38:11.800 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:38:13.096 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:38:16.616 [JavaFX Application Thread] INFO  com.saitech.pos.util.AppExecutor - Initializing AppExecutor with pool size: 8
+2026-03-17 20:38:16.619 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:38:17.908 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:38:18.057 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:38:18.058 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:38:18.058 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:38:18.058 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:38:18.058 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:38:18.058 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:38:18.059 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:38:18.059 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:38:18.059 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:38:18.059 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:38:18.059 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:38:18.059 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:38:18.059 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:38:18.060 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:38:18.060 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:38:20.222 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:38:31.997 [Thread-6] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:38:31.998 [Thread-6] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown initiated...
+2026-03-17 20:38:32.004 [Thread-6] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown completed.
+2026-03-17 20:42:33.750 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> Initializing BaseE2ETest static block
+2026-03-17 20:42:33.755 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] setupSpec() starting
+2026-03-17 20:42:33.767 [main] INFO  com.saitech.pos.util.Constants - Loaded configuration from external file: /Users/saikatmac/ArogyaPOS/config.properties
+2026-03-17 20:42:33.783 [main] INFO  com.saitech.pos.util.DatabaseUtil - Initializing HikariCP connection pool for database: jdbc:postgresql://localhost:5432/pos_db
+2026-03-17 20:42:33.792 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-03-17 20:42:34.319 [main] INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@42b02722
+2026-03-17 20:42:34.323 [main] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-03-17 20:42:34.327 [main] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] setupSpec() finished
+2026-03-17 20:42:35.461 [JavaFX Application Thread] INFO  com.saitech.pos.e2e.BaseE2ETest - >>> [Test Harness] start() called with stage: javafx.stage.Stage@744d20c6
+2026-03-17 20:42:35.482 [JavaFX Application Thread] INFO  com.saitech.pos.App - >>> App.start() called on thread: JavaFX Application Thread. pos.test.mode=true
+2026-03-17 20:42:35.482 [JavaFX Application Thread] INFO  com.saitech.pos.App - Application started.
+2026-03-17 20:42:35.483 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Starting database initialization...
+2026-03-17 20:42:35.750 [JavaFX Application Thread] INFO  c.saitech.pos.dao.MedicineMasterDAO - Medicine Master Data schema initialized successfully (empty table, ready for CSV import).
+2026-03-17 20:42:35.830 [JavaFX Application Thread] INFO  c.s.pos.util.DatabaseInitializer - Database initialization completed successfully.
+2026-03-17 20:42:35.850 [JavaFX Application Thread] INFO  com.saitech.pos.App - Database connection healthy.
+2026-03-17 20:42:35.861 [JavaFX Application Thread] INFO  com.saitech.pos.App - Bypassing setup/license checks because test mode is active.
+2026-03-17 20:42:37.182 [JavaFX Application Thread] INFO  com.saitech.pos.App - Primary stage shown. Login screen FXML loaded.
+2026-03-17 20:42:40.680 [JavaFX Application Thread] INFO  com.saitech.pos.util.AppExecutor - Initializing AppExecutor with pool size: 8
+2026-03-17 20:42:40.683 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - Login attempt for username: admin
+2026-03-17 20:42:41.992 [AppWorker-1] INFO  com.saitech.pos.dao.UserDAO - User admin authenticated successfully.
+2026-03-17 20:42:42.122 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Applying role-based access for user: admin with role: ADMIN
+2026-03-17 20:42:42.123 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Dashboard'
+2026-03-17 20:42:42.123 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'POS Terminal'
+2026-03-17 20:42:42.124 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Inventory'
+2026-03-17 20:42:42.124 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Inventory' access: true
+2026-03-17 20:42:42.124 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Purchase'
+2026-03-17 20:42:42.124 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Purchase' access: true
+2026-03-17 20:42:42.124 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Reports & Analytics'
+2026-03-17 20:42:42.124 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Reports' access: true
+2026-03-17 20:42:42.124 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Clinical Analytics'
+2026-03-17 20:42:42.124 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Stock Forecasting'
+2026-03-17 20:42:42.124 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Settings'
+2026-03-17 20:42:42.125 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Button 'Settings' access: true
+2026-03-17 20:42:42.125 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Customers'
+2026-03-17 20:42:42.125 [JavaFX Application Thread] DEBUG c.s.pos.controller.MainController - Checking nav button: 'Vendors'
+2026-03-17 20:42:44.127 [JavaFX Application Thread] INFO  c.s.pos.controller.MainController - Global keyboard shortcuts registered (F1-F9, Ctrl+L)
+2026-03-17 20:42:57.519 [Thread-6] INFO  com.saitech.pos.App - Application shutting down. Cleaning up resources...
+2026-03-17 20:42:57.520 [Thread-6] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown initiated...
+2026-03-17 20:42:57.526 [Thread-6] INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown completed.

@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="15" style="-fx-background-color: white; -fx-padding: 25; -fx-background-radius: 10;" prefWidth="700" prefHeight="700" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.CompanyProfileController">
+
+    <Label text="🏥 Pharmacy Profile" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: #2c3e50;" />
+    <Label text="Manage pharmacy name, GSTIN, address, and license details" style="-fx-text-fill: #7f8c8d; -fx-font-size: 13px;" />
+
+    <Separator />
+
+    <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" style="-fx-background-color: transparent;">
+        <VBox spacing="15" style="-fx-padding: 10;">
+
+            <TitledPane text="Basic Information" expanded="true">
+                <GridPane hgap="10" vgap="10" style="-fx-padding: 10;">
+                    <columnConstraints>
+                        <ColumnConstraints prefWidth="120" />
+                        <ColumnConstraints hgrow="ALWAYS" />
+                    </columnConstraints>
+
+                    <Label text="Pharmacy Name *" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                    <TextField fx:id="pharmacyNameField" promptText="Enter pharmacy name" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+
+                    <Label text="Address Line 1" GridPane.rowIndex="1" GridPane.columnIndex="0" />
+                    <TextField fx:id="addressLine1Field" promptText="Address line 1" GridPane.rowIndex="1" GridPane.columnIndex="1" />
+
+                    <Label text="Address Line 2" GridPane.rowIndex="2" GridPane.columnIndex="0" />
+                    <TextField fx:id="addressLine2Field" promptText="Address line 2" GridPane.rowIndex="2" GridPane.columnIndex="1" />
+
+                    <Label text="City" GridPane.rowIndex="3" GridPane.columnIndex="0" />
+                    <TextField fx:id="cityField" promptText="City" GridPane.rowIndex="3" GridPane.columnIndex="1" />
+
+                    <Label text="State" GridPane.rowIndex="4" GridPane.columnIndex="0" />
+                    <TextField fx:id="stateField" promptText="State" GridPane.rowIndex="4" GridPane.columnIndex="1" />
+
+                    <Label text="Pincode" GridPane.rowIndex="5" GridPane.columnIndex="0" />
+                    <TextField fx:id="pincodeField" promptText="Pincode" GridPane.rowIndex="5" GridPane.columnIndex="1" />
+                </GridPane>
+            </TitledPane>
+
+            <TitledPane text="Contact Information" expanded="true">
+                <GridPane hgap="10" vgap="10" style="-fx-padding: 10;">
+                    <columnConstraints>
+                        <ColumnConstraints prefWidth="120" />
+                        <ColumnConstraints hgrow="ALWAYS" />
+                    </columnConstraints>
+
+                    <Label text="Phone" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                    <TextField fx:id="phoneField" promptText="Landline number" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+
+                    <Label text="Mobile" GridPane.rowIndex="1" GridPane.columnIndex="0" />
+                    <TextField fx:id="mobileField" promptText="Mobile number" GridPane.rowIndex="1" GridPane.columnIndex="1" />
+
+                    <Label text="Email" GridPane.rowIndex="2" GridPane.columnIndex="0" />
+                    <TextField fx:id="emailField" promptText="Email address" GridPane.rowIndex="2" GridPane.columnIndex="1" />
+
+                    <Label text="Website" GridPane.rowIndex="3" GridPane.columnIndex="0" />
+                    <TextField fx:id="websiteField" promptText="Website URL" GridPane.rowIndex="3" GridPane.columnIndex="1" />
+                </GridPane>
+            </TitledPane>
+
+            <TitledPane text="License &amp; Registration" expanded="true">  <!-- Fixed &amp; -->
+                <GridPane hgap="10" vgap="10" style="-fx-padding: 10;">
+                    <columnConstraints>
+                        <ColumnConstraints prefWidth="120" />
+                        <ColumnConstraints hgrow="ALWAYS" />
+                    </columnConstraints>
+
+                    <Label text="GST No" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                    <TextField fx:id="gstNoField" promptText="GST number" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+
+                    <Label text="Drug License No" GridPane.rowIndex="1" GridPane.columnIndex="0" />
+                    <TextField fx:id="drugLicenseNoField" promptText="Drug license number" GridPane.rowIndex="1" GridPane.columnIndex="1" />
+
+                    <Label text="FSSAI No" GridPane.rowIndex="2" GridPane.columnIndex="0" />
+                    <TextField fx:id="fssaiNoField" promptText="FSSAI license number" GridPane.rowIndex="2" GridPane.columnIndex="1" />
+
+                    <Label text="CIN No" GridPane.rowIndex="3" GridPane.columnIndex="0" />
+                    <TextField fx:id="cinNoField" promptText="Company Identification Number" GridPane.rowIndex="3" GridPane.columnIndex="1" />
+
+                    <Label text="PAN No" GridPane.rowIndex="4" GridPane.columnIndex="0" />
+                    <TextField fx:id="panNoField" promptText="PAN number" GridPane.rowIndex="4" GridPane.columnIndex="1" />
+                </GridPane>
+            </TitledPane>
+
+            <TitledPane text="Bill Settings" expanded="true">
+                <VBox spacing="10" style="-fx-padding: 10;">
+                    <Label text="Footer Message" />
+                    <TextArea fx:id="footerMessageField" promptText="Thank you message, return policy, etc." prefRowCount="3" wrapText="true" />
+
+                    <HBox spacing="20">
+                        <CheckBox fx:id="showGstOnBillCheck" text="Show GST on Bill" selected="true" />
+                        <CheckBox fx:id="showLicenseOnBillCheck" text="Show License on Bill" selected="true" />
+                    </HBox>
+                </VBox>
+            </TitledPane>
+        </VBox>
+    </ScrollPane>
+
+    <Separator />
+
+    <HBox spacing="10" alignment="CENTER_RIGHT">
+        <Button text="Save Settings" onAction="#handleSave" style="-fx-background-color: #27ae60; -fx-text-fill: white; -fx-padding: 8 20; -fx-font-weight: bold;" />
+        <Button text="Close" onAction="#handleClose" style="-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-padding: 8 20;" />
+    </HBox>
+</VBox>

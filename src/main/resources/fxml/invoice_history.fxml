@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="20" styleClass="main-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.InvoiceHistoryController">
+    <padding>
+        <Insets top="20" right="20" bottom="20" left="20"/>
+    </padding>
+
+    <!-- Header -->
+    <HBox alignment="CENTER_LEFT" spacing="15">
+        <VBox HBox.hgrow="ALWAYS">
+            <Label text="Sales Invoice History" styleClass="header-label"/>
+            <Label text="Review, reprint, or manage past patient transactions" styleClass="sub-header-label"/>
+        </VBox>
+        <ProgressIndicator fx:id="historyProgress" visible="false" prefWidth="25" prefHeight="25"/>
+        <Button text="Import Reference Data" visible="false" managed="false" onAction="#handleSearch" styleClass="secondary-button" style="-fx-border-color: -t-primary;"/>
+    </HBox>
+
+    <HBox spacing="20" VBox.vgrow="ALWAYS">
+        <!-- Sidebar Filters -->
+        <VBox spacing="15" prefWidth="300" styleClass="card">
+            <Label text="Filter History" styleClass="card-title"/>
+            
+            <VBox spacing="10">
+                <Label text="Search Record" styleClass="details-label"/>
+                <TextField fx:id="searchField" promptText="Invoice No or Patient Name..." styleClass="premium-text-field"/>
+            </VBox>
+            
+            <Separator/>
+            
+            <VBox spacing="10">
+                <Label text="Date Range" styleClass="details-label"/>
+                <VBox spacing="8">
+                    <DatePicker fx:id="startDate" promptText="Start Date" maxWidth="Infinity"/>
+                    <DatePicker fx:id="endDate" promptText="End Date" maxWidth="Infinity"/>
+                </VBox>
+            </VBox>
+            
+            <Region VBox.vgrow="ALWAYS"/>
+            
+            <VBox spacing="10">
+                <Button text="🔍 Apply Filters" onAction="#handleSearch" maxWidth="Infinity" styleClass="action-button, search-button"/>
+                <Button text="Reset Views" maxWidth="Infinity" styleClass="secondary-button"/>
+            </VBox>
+        </VBox>
+
+        <!-- Main Content Table -->
+        <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="card">
+            <HBox alignment="CENTER_LEFT">
+                <Label text="Recent Transactions" styleClass="card-title" HBox.hgrow="ALWAYS"/>
+                <Region HBox.hgrow="ALWAYS"/>
+                <HBox spacing="10">
+                    <Button text="🖨️ Reprint" onAction="#handleReprint" styleClass="secondary-button"/>
+                    <Button text="🔄 Process Return" onAction="#handleReturn" styleClass="secondary-button" style="-fx-text-fill: #F59E0B;"/>
+                    <Button text="❌ Cancel" onAction="#handleCancel" styleClass="secondary-button" style="-fx-text-fill: #EF4444;"/>
+                </HBox>
+            </HBox>
+            
+            <TableView fx:id="invoiceTable" VBox.vgrow="ALWAYS">
+                <columns>
+                    <TableColumn fx:id="invoiceNoCol" text="Invoice No" prefWidth="150"/>
+                    <TableColumn fx:id="dateCol" text="Date &amp; Time" prefWidth="180"/>
+                    <TableColumn fx:id="customerCol" text="Patient Name" prefWidth="200"/>
+                    <TableColumn fx:id="amountCol" text="Net Amount" prefWidth="120"/>
+                    <TableColumn fx:id="statusCol" text="Status" prefWidth="100"/>
+                </columns>
+                <columnResizePolicy>
+                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                </columnResizePolicy>
+            </TableView>
+        </VBox>
+    </HBox>
+</VBox>

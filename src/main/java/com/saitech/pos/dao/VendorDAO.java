@@ -1,0 +1,183 @@
+package com.saitech.pos.dao;
+
+import com.saitech.pos.model.Vendor;
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.TenantContext;
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class VendorDAO {
+    private static final Logger logger = LoggerFactory.getLogger(VendorDAO.class);
+
+    public List<Vendor> getAllVendors() {
+        List<Vendor> vendors = new ArrayList<>();
+        String sql = "SELECT id, name, contact_person, phone, email, address, gst_no, registration_no, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor " +
+                     "WHERE tenant_id = ? ORDER BY name";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    vendors.add(mapResultSetToVendor(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in VendorDAO", e);
+        }
+        return vendors;
+    }
+
+    public List<Vendor> searchVendors(String query) {
+        List<Vendor> vendors = new ArrayList<>();
+        String sql = "SELECT id, name, contact_person, phone, email, address, gst_no, registration_no, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor " +
+                "WHERE (name ILIKE ? OR contact_person ILIKE ? OR phone ILIKE ? OR email ILIKE ?) AND tenant_id = ? " +
+                "ORDER BY name LIMIT 20";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, "%" + query + "%");
+            ps.setString(2, "%" + query + "%");
+            ps.setString(3, "%" + query + "%");
+            ps.setString(4, "%" + query + "%");
+            ps.setInt(5, TenantContext.getCurrentTenantId());
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                vendors.add(mapResultSetToVendor(rs));
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in VendorDAO", e);
+        }
+        return vendors;
+    }
+
+    public Vendor getVendorById(int id) {
+        String sql = "SELECT id, name, contact_person, phone, email, address, gst_no, registration_no, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor " +
+                "WHERE id = ? AND tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return mapResultSetToVendor(rs);
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in VendorDAO", e);
+        }
+        return null;
+    }
+
+    public boolean saveVendor(Vendor vendor) {
+        if (vendor.getId() == 0) {
+            return insertVendor(vendor);
+        } else {
+            return updateVendor(vendor);
+        }
+    }
+
+    private boolean insertVendor(Vendor vendor) {
+        String sql = "INSERT INTO vendor (name, contact_person, phone, email, address, gst_no, registration_no, opening_balance, credit_limit, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, vendor.getName());
+            ps.setString(2, vendor.getContactPerson());
+            ps.setString(3, vendor.getPhone());
+            ps.setString(4, vendor.getEmail());
+            ps.setString(5, vendor.getAddress());
+            ps.setString(6, vendor.getGstNo());
+            ps.setString(7, vendor.getRegistrationNo());
+            ps.setBigDecimal(8, vendor.getOpeningBalance());
+            ps.setBigDecimal(9, vendor.getCreditLimit());
+            ps.setInt(10, TenantContext.getCurrentTenantId());
+
+            int affected = ps.executeUpdate();
+            if (affected > 0) {
+                ResultSet keys = ps.getGeneratedKeys();
+                if (keys.next()) vendor.setId(keys.getInt(1));
+                return true;
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in VendorDAO", e);
+        }
+        return false;
+    }
+
+    private boolean updateVendor(Vendor vendor) {
+        String sql = "UPDATE vendor SET name=?, contact_person=?, phone=?, email=?, address=?, gst_no=?, registration_no=?, opening_balance=?, credit_limit=? WHERE id=? AND tenant_id=?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, vendor.getName());
+            ps.setString(2, vendor.getContactPerson());
+            ps.setString(3, vendor.getPhone());
+            ps.setString(4, vendor.getEmail());
+            ps.setString(5, vendor.getAddress());
+            ps.setString(6, vendor.getGstNo());
+            ps.setString(7, vendor.getRegistrationNo());
+            ps.setBigDecimal(8, vendor.getOpeningBalance());
+            ps.setBigDecimal(9, vendor.getCreditLimit());
+            ps.setInt(10, vendor.getId());
+            ps.setInt(11, TenantContext.getCurrentTenantId());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            logger.error("Database error in VendorDAO", e);
+        }
+        return false;
+    }
+
+    public boolean updateOutstandingBalance(int vendorId, java.math.BigDecimal amount) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return updateOutstandingBalance(conn, vendorId, amount);
+        } catch (SQLException e) {
+            logger.error("Error updating vendor outstanding balance", e);
+            return false;
+        }
+    }
+
+    public boolean updateOutstandingBalance(Connection conn, int vendorId, java.math.BigDecimal amount) throws SQLException {
+        String sql = "UPDATE vendor SET outstanding_balance = outstanding_balance + ? WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setBigDecimal(1, amount);
+            ps.setInt(2, vendorId);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    public boolean deleteVendor(int id) {
+        String sql = "DELETE FROM vendor WHERE id = ? AND tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            logger.error("Database error in VendorDAO", e);
+        }
+        return false;
+    }
+
+    private Vendor mapResultSetToVendor(ResultSet rs) throws SQLException {
+        Vendor vendor = new Vendor();
+        vendor.setId(rs.getInt("id"));
+        vendor.setName(rs.getString("name"));
+        vendor.setContactPerson(rs.getString("contact_person"));
+        vendor.setPhone(rs.getString("phone"));
+        vendor.setEmail(rs.getString("email"));
+        vendor.setAddress(rs.getString("address"));
+        vendor.setGstNo(rs.getString("gst_no"));
+        vendor.setRegistrationNo(rs.getString("registration_no"));
+        vendor.setOpeningBalance(rs.getBigDecimal("opening_balance"));
+        vendor.setOutstandingBalance(rs.getBigDecimal("outstanding_balance"));
+        vendor.setCreditLimit(rs.getBigDecimal("credit_limit"));
+        vendor.setCreatedAt(rs.getString("created_at"));
+        return vendor;
+    }
+}

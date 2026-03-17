@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.chart.*?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.text.Font?>
+
+<VBox spacing="20" style="-fx-background-color: -t-bg;" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ClinicalController">
+    <padding><Insets top="25" right="25" bottom="25" left="25"/></padding>
+
+    <!-- Header Section -->
+    <HBox alignment="CENTER_LEFT" spacing="15">
+        <Label text="👨‍⚕️" style="-fx-font-size: 28px;" />
+        <VBox>
+            <Label text="Clinical &amp; Doctor Analytics" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
+            <Label text="Analyze prescription patterns and medical practitioner performance" style="-fx-text-fill: -color-text-muted; -fx-font-size: 13px;" />
+        </VBox>
+        <Region HBox.hgrow="ALWAYS" />
+        <HBox spacing="10" alignment="CENTER_RIGHT">
+            <DatePicker fx:id="startDatePicker" prefWidth="150" />
+            <DatePicker fx:id="endDatePicker" prefWidth="150" />
+            <Button fx:id="refreshBtn" text="🔄 Refresh" onAction="#refreshData" styleClass="action-button" style="-fx-background-color: -color-primary; -fx-text-fill: white;" />
+        </HBox>
+    </HBox>
+
+    <HBox spacing="20" prefHeight="350">
+        <!-- Top Doctors Chart -->
+        <VBox styleClass="kpi-card" HBox.hgrow="ALWAYS" style="-fx-padding: 15;">
+            <Label text="Top Prescribing Doctors (by Revenue)" style="-fx-font-weight: 800; -fx-padding: 0 0 10 0;" />
+            <BarChart fx:id="doctorRevenueChart" animated="false" VBox.vgrow="ALWAYS">
+                <xAxis><CategoryAxis label="Doctor" /></xAxis>
+                <yAxis><NumberAxis label="Revenue (Rs. )" /></yAxis>
+            </BarChart>
+        </VBox>
+
+        <!-- Prescription Volume Pie -->
+        <VBox styleClass="kpi-card" prefWidth="400" style="-fx-padding: 15;">
+            <Label text="Prescription Volume Distribution" style="-fx-font-weight: 800; -fx-padding: 0 0 10 0;" />
+            <PieChart fx:id="volumePieChart" animated="false" VBox.vgrow="ALWAYS" />
+        </VBox>
+    </HBox>
+
+    <!-- Detailed Performance Table -->
+    <VBox styleClass="kpi-card" VBox.vgrow="ALWAYS" style="-fx-padding: 0;">
+        <HBox style="-fx-padding: 15 20; -fx-background-color: #F8FAFC; -fx-background-radius: 8 8 0 0; -fx-border-width: 0 0 1 0; -fx-border-color: -color-border;">
+            <Label text="Doctor Performance Metrics" style="-fx-font-weight: 800; -fx-font-size: 16px;" />
+            <Region HBox.hgrow="ALWAYS" />
+            <Button fx:id="exportBtn" text="📥 Export CSV" onAction="#exportToCSV" style="-fx-background-color: transparent; -fx-text-fill: -color-primary; -fx-font-weight: 700;" />
+        </HBox>
+        
+        <TableView fx:id="doctorTable" VBox.vgrow="ALWAYS">
+            <columns>
+                <TableColumn fx:id="nameColumn" text="Doctor Name" prefWidth="250" />
+                <TableColumn fx:id="visitsColumn" text="Total Prescriptions" prefWidth="150" />
+                <TableColumn fx:id="revenueColumn" text="Total Revenue (Rs. )" prefWidth="150" />
+                <TableColumn fx:id="apvColumn" text="Avg Prescription Value (Rs. )" prefWidth="180" />
+            </columns>
+            <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
+        </TableView>
+    </VBox>
+</VBox>

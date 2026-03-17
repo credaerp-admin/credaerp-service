@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="20" styleClass="main-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.StockAdjustmentController">
+    <padding>
+        <Insets top="20" right="20" bottom="20" left="20"/>
+    </padding>
+
+    <!-- Header -->
+    <HBox alignment="CENTER_LEFT" spacing="15">
+        <VBox HBox.hgrow="ALWAYS">
+            <Label text="Physical Stock Adjustment" styleClass="header-label"/>
+            <Label text="Reconcile system stock with actual physical count" styleClass="sub-header-label"/>
+        </VBox>
+        <HBox spacing="10" alignment="CENTER_RIGHT">
+            <ProgressIndicator fx:id="adjustmentProgress" visible="false" prefWidth="30" prefHeight="30"/>
+            <Button text="Refresh List" onAction="#handleRefresh" styleClass="secondary-button"/>
+            <Button text="Close" onAction="#handleClose" styleClass="secondary-button"/>
+        </HBox>
+    </HBox>
+
+    <HBox spacing="20" VBox.vgrow="ALWAYS">
+        <!-- Controls & Summary -->
+        <VBox spacing="15" prefWidth="300" styleClass="card">
+            <Label text="Search Items" styleClass="card-title"/>
+            <HBox spacing="10">
+                <TextField fx:id="searchField" promptText="Name or Batch..." HBox.hgrow="ALWAYS" onAction="#handleSearch"/>
+                <Button text="🔍" onAction="#handleSearch" styleClass="icon-button"/>
+            </HBox>
+            
+            <Separator/>
+            
+            <VBox spacing="15">
+                <Label text="Adjustment Info" styleClass="card-title"/>
+                <VBox spacing="5">
+                    <Label text="Reason / Narrative" styleClass="details-label"/>
+                    <TextField fx:id="reasonField" promptText="e.g. Damage, Donation, Found"/>
+                </VBox>
+                <VBox spacing="5">
+                    <Label text="Reference Number" styleClass="details-label"/>
+                    <TextField fx:id="referenceField" promptText="Optional Ref #"/>
+                </VBox>
+            </VBox>
+            
+            <Region VBox.vgrow="ALWAYS"/>
+            
+            <VBox spacing="10">
+                <Button fx:id="saveBtn" text="Save All Adjustments" onAction="#handleSaveAdjustments" maxWidth="Infinity" styleClass="primary-button"/>
+                <Label text="Tip: Double-click 'Physical Count' column to edit" style="-fx-font-size: 11px; -fx-text-fill: #94a3b8;" wrapText="true"/>
+            </VBox>
+        </VBox>
+
+        <!-- Adjustment Table -->
+        <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="card">
+            <Label text="Live Inventory Reconciliation" styleClass="card-title"/>
+            <TableView fx:id="stockTable" VBox.vgrow="ALWAYS" editable="true">
+                <columns>
+                    <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="250"/>
+                    <TableColumn fx:id="batchNoCol" text="Batch No" prefWidth="120"/>
+                    <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="100"/>
+                    <TableColumn fx:id="systemStockCol" text="System Qty" prefWidth="100"/>
+                    <TableColumn fx:id="physicalStockCol" text="Physical Qty" prefWidth="100"/>
+                    <TableColumn fx:id="differenceCol" text="Difference" prefWidth="100"/>
+                    <TableColumn fx:id="actionCol" text="Reset" prefWidth="80"/>
+                </columns>
+                <columnResizePolicy>
+                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                </columnResizePolicy>
+            </TableView>
+        </VBox>
+    </HBox>
+</VBox>

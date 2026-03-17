@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.chart.*?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<ScrollPane fitToWidth="true" style="-fx-background-color: transparent;" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.DashboardController">
+    <VBox spacing="20" style="-fx-background-color: -t-bg;">
+        <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
+
+        <!-- Section Header -->
+        <HBox alignment="CENTER_LEFT" spacing="12">
+            <Label text="Dashboard Overview" style="-fx-font-size: 22px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;" />
+            <Region HBox.hgrow="ALWAYS" />
+            <Label text="Last updated: Real-time" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
+        </HBox>
+
+        <!-- Row 1: Primary KPI Cards -->
+        <HBox spacing="16" HBox.hgrow="ALWAYS">
+            <!-- Inventory Card - Blue Accent -->
+            <VBox styleClass="kpi-card, kpi-card-accent-blue" HBox.hgrow="ALWAYS" prefWidth="250">
+                <HBox alignment="CENTER_LEFT" spacing="14">
+                    <VBox alignment="CENTER" style="-fx-background-color: -t-info-light; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 48; -fx-min-height: 48;">
+                        <Label text="📦" style="-fx-font-size: 22px;" />
+                    </VBox>
+                    <VBox spacing="2">
+                        <Label text="INVENTORY STOCK" styleClass="kpi-title" />
+                        <Label fx:id="inventoryQtyLabel" text="0 / 0" styleClass="kpi-value" />
+                        <Label text="Total / Low Stock Items" styleClass="kpi-subtitle" />
+                    </VBox>
+                </HBox>
+            </VBox>
+
+            <!-- Today Sale Card - Green Accent -->
+            <VBox styleClass="kpi-card, kpi-card-accent-green" HBox.hgrow="ALWAYS" prefWidth="250">
+                <HBox alignment="CENTER_LEFT" spacing="14">
+                    <VBox alignment="CENTER" style="-fx-background-color: -t-success-light; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 48; -fx-min-height: 48;">
+                        <Label text="💰" style="-fx-font-size: 22px;" />
+                    </VBox>
+                    <VBox spacing="2">
+                        <Label text="TODAY'S SALE" styleClass="kpi-title" />
+                        <Label fx:id="todaySaleLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-text-fill: -t-success;" />
+                        <Label text="Updated in real-time" styleClass="kpi-subtitle" />
+                    </VBox>
+                </HBox>
+            </VBox>
+
+            <!-- Today Purchase Card - Orange Accent -->
+            <VBox styleClass="kpi-card, kpi-card-accent-orange" HBox.hgrow="ALWAYS" prefWidth="250">
+                <HBox alignment="CENTER_LEFT" spacing="14">
+                    <VBox alignment="CENTER" style="-fx-background-color: -t-warning-light; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 48; -fx-min-height: 48;">
+                        <Label text="📥" style="-fx-font-size: 22px;" />
+                    </VBox>
+                    <VBox spacing="2">
+                        <Label text="TODAY'S PURCHASE" styleClass="kpi-title" />
+                        <Label fx:id="todayPurchaseLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-text-fill: -t-warning;" />
+                        <Label text="Inward stock value" styleClass="kpi-subtitle" />
+                    </VBox>
+                </HBox>
+            </VBox>
+
+            <!-- Expiry Alert Card - Red Accent -->
+            <VBox styleClass="kpi-card, kpi-card-accent-red" HBox.hgrow="ALWAYS" prefWidth="250" style="-fx-background-color: -t-danger-light;">
+                <HBox alignment="CENTER_LEFT" spacing="14">
+                    <VBox alignment="CENTER" style="-fx-background-color: -t-surface; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 48; -fx-min-height: 48;">
+                        <Label text="⚠️" style="-fx-font-size: 22px;" />
+                    </VBox>
+                    <VBox spacing="2">
+                        <Label text="EXPIRY ALERT" styleClass="kpi-title" style="-fx-text-fill: -t-danger;" />
+                        <Label fx:id="expiryLabel" text="0 Items" styleClass="kpi-value" style="-fx-text-fill: -t-danger;" />
+                        <Label text="Expiring in 30 days" styleClass="kpi-subtitle" style="-fx-text-fill: #b91c1c;" />
+                    </VBox>
+                </HBox>
+            </VBox>
+        </HBox>
+
+        <!-- Row 2: Secondary KPI Cards -->
+        <HBox spacing="16" HBox.hgrow="ALWAYS">
+            <!-- Month Sale Card -->
+            <VBox styleClass="kpi-card" HBox.hgrow="ALWAYS" prefWidth="250">
+                <HBox alignment="CENTER_LEFT" spacing="14">
+                    <VBox alignment="CENTER" style="-fx-background-color: -t-info-light; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
+                        <Label text="📊" style="-fx-font-size: 18px;" />
+                    </VBox>
+                    <VBox spacing="2">
+                        <Label text="MONTHLY SALE" styleClass="kpi-title" />
+                        <Label fx:id="monthSaleLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-font-size: 22px;" />
+                    </VBox>
+                </HBox>
+            </VBox>
+
+            <!-- Customers Card -->
+            <VBox styleClass="kpi-card" HBox.hgrow="ALWAYS" prefWidth="250">
+                <HBox alignment="CENTER_LEFT" spacing="14">
+                    <VBox alignment="CENTER" style="-fx-background-color: #fdf4ff; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
+                        <Label text="👥" style="-fx-font-size: 18px;" />
+                    </VBox>
+                    <VBox spacing="2">
+                        <Label text="PATIENT REGISTRY" styleClass="kpi-title" />
+                        <Label fx:id="customersLabel" text="0" styleClass="kpi-value" style="-fx-font-size: 22px;" />
+                    </VBox>
+                </HBox>
+            </VBox>
+
+            <!-- Vendors Card -->
+            <VBox styleClass="kpi-card" HBox.hgrow="ALWAYS" prefWidth="250">
+                <HBox alignment="CENTER_LEFT" spacing="14">
+                    <VBox alignment="CENTER" style="-fx-background-color: #fff7ed; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
+                        <Label text="🏭" style="-fx-font-size: 18px;" />
+                    </VBox>
+                    <VBox spacing="2">
+                        <Label text="ACTIVE SUPPLIERS" styleClass="kpi-title" />
+                        <Label fx:id="vendorsLabel" text="0" styleClass="kpi-value" style="-fx-font-size: 22px;" />
+                    </VBox>
+                </HBox>
+            </VBox>
+
+            <!-- Profit Card -->
+            <VBox styleClass="kpi-card, kpi-card-accent-green" HBox.hgrow="ALWAYS" prefWidth="250" style="-fx-background-color: -t-success-light;">
+                <HBox alignment="CENTER_LEFT" spacing="14">
+                    <VBox alignment="CENTER" style="-fx-background-color: -t-surface; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
+                        <Label text="📈" style="-fx-font-size: 18px;" />
+                    </VBox>
+                    <VBox spacing="2">
+                        <Label text="EST. GROSS PROFIT" styleClass="kpi-title" style="-fx-text-fill: #065f46;" />
+                        <Label fx:id="profitLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-font-size: 22px; -fx-text-fill: -t-success;" />
+                    </VBox>
+                </HBox>
+            </VBox>
+
+            <!-- Value at Risk Card - Red Accent -->
+            <VBox styleClass="kpi-card, kpi-card-accent-red" HBox.hgrow="ALWAYS" prefWidth="250" style="-fx-background-color: #fff1f2;">
+                <HBox alignment="CENTER_LEFT" spacing="14">
+                    <VBox alignment="CENTER" style="-fx-background-color: #ffe4e6; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
+                        <Label text="📉" style="-fx-font-size: 18px;" />
+                    </VBox>
+                    <VBox spacing="2">
+                        <Label text="VAL. AT RISK (EXP)" styleClass="kpi-title" style="-fx-text-fill: #9f1239;" />
+                        <Label fx:id="valueAtRiskLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-font-size: 22px; -fx-text-fill: #e11d48;" />
+                    </VBox>
+                </HBox>
+            </VBox>
+        </HBox>
+
+        <!-- Charts Section (Row 3) -->
+        <HBox spacing="16" VBox.vgrow="ALWAYS">
+            <!-- Bar Chart (Monthly Revenue) -->
+            <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card">
+                <Label text="Monthly Revenue Analytics" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
+                <BarChart fx:id="salesChart" animated="true" HBox.hgrow="ALWAYS" prefHeight="300" legendVisible="false">
+                    <xAxis><CategoryAxis side="BOTTOM" /></xAxis>
+                    <yAxis><NumberAxis side="LEFT" /></yAxis>
+                </BarChart>
+            </VBox>
+
+            <!-- Pie Chart (Payment Split) -->
+            <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card" prefWidth="380">
+                <Label text="Payment Collection Split" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
+                <PieChart fx:id="paymentPieChart" animated="true" HBox.hgrow="ALWAYS" prefHeight="300" />
+            </VBox>
+        </HBox>
+
+        <!-- Charts Section (Row 4: BI Analytics) -->
+        <HBox spacing="16" VBox.vgrow="ALWAYS">
+             <!-- Top Selling Medicines Bar Chart -->
+             <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card">
+                <Label text="Fast Moving Medicines (Last 30 Days)" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
+                <BarChart fx:id="topItemsChart" animated="true" HBox.hgrow="ALWAYS" prefHeight="300" legendVisible="false">
+                    <xAxis><CategoryAxis side="BOTTOM" label="Medicine Name" /></xAxis>
+                    <yAxis><NumberAxis side="LEFT" label="Quantity Sold" /></yAxis>
+                </BarChart>
+            </VBox>
+        </HBox>
+
+        <!-- Recent Transactions & Expiry Tables (Row 5) -->
+        <HBox spacing="16" VBox.vgrow="ALWAYS">
+            <!-- Recent Sales -->
+            <VBox spacing="0" HBox.hgrow="ALWAYS" styleClass="kpi-card" style="-fx-padding: 0;">
+                <HBox alignment="CENTER_LEFT" style="-fx-padding: 18 20 12 20;">
+                    <Label text="Recent Transactions" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
+                    <Region HBox.hgrow="ALWAYS" />
+                    <Label text="Today" styleClass="badge, badge-info" />
+                </HBox>
+                <TableView fx:id="recentSalesTable" prefHeight="250" styleClass="table-view" style="-fx-border-width: 1 0 0 0; -fx-background-radius: 0 0 14 14; -fx-border-radius: 0;">
+                    <columns>
+                        <TableColumn fx:id="saleInvoiceCol" text="Invoice No" prefWidth="120" />
+                        <TableColumn fx:id="saleCustomerCol" text="Patient Name" prefWidth="180" />
+                        <TableColumn fx:id="saleAmountCol" text="Net Amount" prefWidth="120" />
+                        <TableColumn fx:id="saleTimeCol" text="Time" prefWidth="100" />
+                    </columns>
+                </TableView>
+            </VBox>
+
+            <!-- Expiry Alerts -->
+            <VBox spacing="0" HBox.hgrow="ALWAYS" styleClass="kpi-card" style="-fx-padding: 0;">
+                <HBox alignment="CENTER_LEFT" style="-fx-padding: 18 20 12 20;">
+                    <Label text="Critical — Expiring Stock" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-danger;" />
+                    <Region HBox.hgrow="ALWAYS" />
+                    <Label text="Action Required" styleClass="badge, badge-danger" />
+                </HBox>
+                <TableView fx:id="expiryTable" prefHeight="250" styleClass="table-view" style="-fx-border-width: 1 0 0 0; -fx-background-radius: 0 0 14 14; -fx-border-radius: 0;">
+                    <columns>
+                        <TableColumn fx:id="expiryItemCol" text="Medicine Name" prefWidth="200" />
+                        <TableColumn fx:id="expiryBatchCol" text="Batch No" prefWidth="100" />
+                        <TableColumn fx:id="expiryDateCol" text="Expiry Date" prefWidth="100" />
+                        <TableColumn fx:id="expiryQtyCol" text="Units Left" prefWidth="80" />
+                    </columns>
+                </TableView>
+            </VBox>
+        </HBox>
+
+        <!-- Footer Alert Bar -->
+        <HBox fx:id="footerAlertBar" alignment="CENTER" spacing="10" style="-fx-background-color: #fef2f2; -fx-background-radius: 10; -fx-padding: 10;" visible="false" managed="false">
+            <Label text="⚠️" style="-fx-font-size: 16px;" />
+            <Label fx:id="footerAlertLabel" text="License Alert Message" style="-fx-text-fill: #991b1b; -fx-font-weight: 700;" />
+        </HBox>
+    </VBox>
+</ScrollPane>

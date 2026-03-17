@@ -1,0 +1,204 @@
+package com.saitech.pos.dao;
+
+import com.saitech.pos.model.Customer;
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.TenantContext;
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class CustomerDAO {
+    private static final Logger logger = LoggerFactory.getLogger(CustomerDAO.class);
+
+    public List<Customer> getAllCustomers() {
+        List<Customer> customers = new ArrayList<>();
+        String sql = "SELECT * FROM customer WHERE tenant_id = ? ORDER BY name";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    customers.add(mapResultSetToCustomer(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in CustomerDAO", e);
+        }
+        return customers;
+    }
+
+    public List<Customer> searchCustomers(String query) {
+        List<Customer> customers = new ArrayList<>();
+        String sql = "SELECT * FROM customer WHERE (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) AND tenant_id = ? ORDER BY name LIMIT 50";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, "%" + query + "%");
+            ps.setString(2, "%" + query + "%");
+            ps.setString(3, "%" + query + "%");
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                customers.add(mapResultSetToCustomer(rs));
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in CustomerDAO", e);
+        }
+        return customers;
+    }
+
+    public Customer getCustomerById(int id) {
+        String sql = "SELECT * FROM customer WHERE id = ? AND tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return mapResultSetToCustomer(rs);
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in CustomerDAO", e);
+        }
+        return null;
+    }
+
+    public Customer getCustomerByPhone(String phone) {
+        String sql = "SELECT * FROM customer WHERE phone = ? AND tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, phone);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return mapResultSetToCustomer(rs);
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in CustomerDAO", e);
+        }
+        return null;
+    }
+
+    public boolean saveCustomer(Customer customer) {
+        if (customer.getId() == 0) {
+            return insertCustomer(customer);
+        } else {
+            return updateCustomer(customer);
+        }
+    }
+
+    private boolean insertCustomer(Customer customer) {
+        if (customer == null || customer.getName() == null || customer.getName().trim().isEmpty()) {
+            logger.warn("Validation failed: Customer name cannot be null or empty.");
+            return false;
+        }
+        
+        String sql = "INSERT INTO customer (name, phone, email, address, pincode, doctor_name, gst_no, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, customer.getName());
+            ps.setString(2, customer.getPhone());
+            ps.setString(3, customer.getEmail());
+            ps.setString(4, customer.getAddress());
+            ps.setString(5, customer.getPincode());
+            ps.setString(6, customer.getDoctorName());
+            ps.setString(7, customer.getGstNo());
+            ps.setInt(8, TenantContext.getCurrentTenantId());
+
+            int affected = ps.executeUpdate();
+            if (affected > 0) {
+                ResultSet keys = ps.getGeneratedKeys();
+                if (keys.next())
+                    customer.setId(keys.getInt(1));
+                return true;
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in CustomerDAO", e);
+        }
+        return false;
+    }
+
+    private boolean updateCustomer(Customer customer) {
+        if (customer == null || customer.getId() <= 0 || customer.getName() == null || customer.getName().trim().isEmpty()) {
+            logger.warn("Validation failed for update: Customer ID > 0 and name are required.");
+            return false;
+        }
+
+        String sql = "UPDATE customer SET name=?, phone=?, email=?, address=?, pincode=?, doctor_name=?, gst_no=? WHERE id=? AND tenant_id=?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, customer.getName());
+            ps.setString(2, customer.getPhone());
+            ps.setString(3, customer.getEmail());
+            ps.setString(4, customer.getAddress());
+            ps.setString(5, customer.getPincode());
+            ps.setString(6, customer.getDoctorName());
+            ps.setString(7, customer.getGstNo());
+            ps.setInt(8, customer.getId());
+            ps.setInt(9, TenantContext.getCurrentTenantId());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            logger.error("Database error in CustomerDAO", e);
+        }
+        return false;
+    }
+
+    public boolean deleteCustomer(int id) {
+        String sql = "DELETE FROM customer WHERE id = ? AND tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            logger.error("Database error in CustomerDAO", e);
+        }
+        return false;
+    }
+
+    public boolean updateCreditBalance(int customerId, java.math.BigDecimal amount) {
+        String sql = "UPDATE customer SET credit_balance = credit_balance + ? WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setBigDecimal(1, amount);
+            ps.setInt(2, customerId);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            int affected = ps.executeUpdate();
+            if (affected > 0) {
+                logger.info("Updated credit balance for customer {} by {}", customerId, amount);
+                return true;
+            }
+        } catch (SQLException e) {
+            logger.error("Database error updating credit balance for customer: {}", customerId, e);
+        }
+        return false;
+    }
+
+    private Customer mapResultSetToCustomer(ResultSet rs) throws SQLException {
+        Customer customer = new Customer();
+        customer.setId(rs.getInt("id"));
+        customer.setName(rs.getString("name"));
+        customer.setPhone(rs.getString("phone")); // database column is phone
+        customer.setEmail(rs.getString("email"));
+        customer.setAddress(rs.getString("address"));
+        customer.setPincode(rs.getString("pincode"));
+        customer.setDoctorName(rs.getString("doctor_name"));
+        customer.setGstNo(rs.getString("gst_no"));
+        try {
+            customer.setCreditBalance(rs.getBigDecimal("credit_balance"));
+        } catch (SQLException e) {
+            // column might not exist if schema isn't updated, default to zero
+            customer.setCreditBalance(java.math.BigDecimal.ZERO);
+        }
+        customer.setCreatedAt(rs.getString("created_at"));
+        return customer;
+    }
+}

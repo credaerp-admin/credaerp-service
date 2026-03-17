@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="15" style="-fx-background-color: white; -fx-padding: 25; -fx-background-radius: 10;" prefWidth="900" prefHeight="600" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.UserManagementController">
+
+    <Label text="👤 User Management" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: #2c3e50;" />
+    <Label text="Manage staff accounts, roles, and access permissions" style="-fx-text-fill: #7f8c8d; -fx-font-size: 13px;" />
+
+    <Separator />
+
+    <HBox spacing="20" VBox.vgrow="ALWAYS">
+        <!-- User List Table -->
+        <VBox spacing="10" HBox.hgrow="ALWAYS">
+            <Label text="Registered Users" style="-fx-font-weight: bold;" />
+            <TableView fx:id="userTable" VBox.vgrow="ALWAYS">
+                <columns>
+                    <TableColumn fx:id="idCol" text="ID" prefWidth="50" />
+                    <TableColumn fx:id="usernameCol" text="Username" prefWidth="120" />
+                    <TableColumn fx:id="fullNameCol" text="Full Name" prefWidth="150" />
+                    <TableColumn fx:id="roleCol" text="Role" prefWidth="100" />
+                    <TableColumn fx:id="statusCol" text="Status" prefWidth="80" />
+                    <TableColumn fx:id="actionCol" text="Actions" prefWidth="120" />
+                </columns>
+            </TableView>
+        </VBox>
+
+        <!-- User Form -->
+        <VBox spacing="15" prefWidth="350" style="-fx-background-color: #F8FAFC; -fx-padding: 20; -fx-background-radius: 8;">
+            <Label text="User Details" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
+
+            <VBox spacing="5">
+                <Label text="Username *" />
+                <TextField fx:id="usernameField" promptText="Enter username" />
+            </VBox>
+
+            <VBox spacing="5">
+                <Label text="Password *" />
+                <PasswordField fx:id="passwordField" promptText="Enter password" />
+            </VBox>
+
+            <VBox spacing="5">
+                <Label text="Full Name *" />
+                <TextField fx:id="fullNameField" promptText="Enter full name" />
+            </VBox>
+
+            <VBox spacing="5">
+                <Label text="Role" />
+                <ComboBox fx:id="roleCombo" prefWidth="Infinity" />
+            </VBox>
+
+            <VBox spacing="5">
+                <CheckBox fx:id="activeCheckBox" text="Active" selected="true" />
+            </VBox>
+
+            <HBox spacing="10" alignment="CENTER_RIGHT">
+                <Button fx:id="cancelButton" text="Cancel" onAction="#handleCancel" style="-fx-background-color: #95a5a6; -fx-text-fill: white; -fx-padding: 8 20;" />
+                <Button fx:id="saveButton" text="Save User" onAction="#handleSave" style="-fx-background-color: #27ae60; -fx-text-fill: white; -fx-padding: 8 20; -fx-font-weight: bold;" />
+            </HBox>
+        </VBox>
+    </HBox>
+
+    <HBox spacing="10" alignment="CENTER_RIGHT">
+        <Button text="Close" onAction="#handleClose" style="-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-padding: 8 20;" />
+    </HBox>
+</VBox>

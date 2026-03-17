@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="0" prefWidth="700" prefHeight="750" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.PrinterSettingsController" style="-fx-background-color: #f1f5f9;">
+
+    <!-- Header Area -->
+    <VBox spacing="8" style="-fx-background-color: white; -fx-padding: 25; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.05), 10, 0, 0, 5);">
+        <HBox alignment="CENTER_LEFT" spacing="15">
+            <Label text="🖨️" style="-fx-font-size: 32px;" />
+            <VBox>
+                <Label text="Printer &amp; Receipt Configuration" style="-fx-font-size: 22px; -fx-font-weight: 800; -fx-text-fill: #0f172a;" />
+                <Label text="Configure hardware devices and receipt branding for your pharmacy." style="-fx-text-fill: #64748b; -fx-font-size: 14px;" />
+            </VBox>
+        </HBox>
+    </VBox>
+
+    <Separator />
+
+    <fx:define>
+        <ToggleGroup fx:id="printerTypeGroup" />
+    </fx:define>
+
+    <!-- Content Area with Scroll -->
+    <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" style="-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0;">
+        <VBox spacing="30" style="-fx-padding: 30;">
+            
+            <!-- Section 1: Device Configuration -->
+            <VBox spacing="20" style="-fx-background-color: white; -fx-padding: 25; -fx-background-radius: 12; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.04), 8, 0, 0, 2); -fx-border-color: #e2e8f0; -fx-border-radius: 12; -fx-border-width: 1;">
+                <Label text="DEVICE CONFIGURATION" style="-fx-font-weight: 800; -fx-text-fill: #1066c2; -fx-font-size: 12px; -fx-letter-spacing: 1.5px;" />
+                
+                <VBox spacing="15">
+                    <!-- Default Printer -->
+                    <VBox spacing="8">
+                        <Label text="Default Printer" style="-fx-text-fill: #334155; -fx-font-weight: 700; -fx-font-size: 13px;" />
+                        <HBox spacing="10" alignment="CENTER_LEFT">
+                            <ComboBox fx:id="printerCombo" HBox.hgrow="ALWAYS" maxWidth="Infinity" prefHeight="45" promptText="Select your printer from the list..." style="-fx-background-color: #f8fafc; -fx-border-color: #cbd5e1; -fx-border-radius: 8;" />
+                            <Button onAction="#handleRefreshPrinters" prefHeight="45" prefWidth="45" style="-fx-background-color: #f1f5f9; -fx-border-color: #cbd5e1; -fx-border-radius: 8; -fx-cursor: hand;" text="🔄" />
+                        </HBox>
+                    </VBox>
+
+                    <!-- Paper Size -->
+                    <VBox spacing="8">
+                        <Label text="Paper Size" style="-fx-text-fill: #334155; -fx-font-weight: 700; -fx-font-size: 13px;" />
+                        <ComboBox fx:id="paperSizeCombo" prefWidth="Infinity" prefHeight="45" style="-fx-background-color: #f8fafc; -fx-border-color: #cbd5e1; -fx-border-radius: 8;" />
+                    </VBox>
+
+                    <!-- Printer Type -->
+                    <VBox spacing="12">
+                        <Label text="Hardware Interface Type" style="-fx-text-fill: #334155; -fx-font-weight: 700; -fx-font-size: 13px;" />
+                        <HBox spacing="30">
+                            <RadioButton fx:id="thermalPrinterRadio" text="Thermal Printer (Roll)" toggleGroup="$printerTypeGroup" selected="true" style="-fx-text-fill: #1e293b; -fx-font-weight: 600;" />
+                            <RadioButton fx:id="normalPrinterRadio" text="Standard Printer (A4/Letter)" toggleGroup="$printerTypeGroup" style="-fx-text-fill: #1e293b; -fx-font-weight: 600;" />
+                        </HBox>
+                    </VBox>
+                </VBox>
+            </VBox>
+
+            <!-- Section 2: Printing Behavior -->
+            <VBox spacing="20" style="-fx-background-color: white; -fx-padding: 25; -fx-background-radius: 12; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.04), 8, 0, 0, 2); -fx-border-color: #e2e8f0; -fx-border-radius: 12; -fx-border-width: 1;">
+                <Label text="PRINTING BEHAVIOR" style="-fx-font-weight: 800; -fx-text-fill: #1066c2; -fx-font-size: 12px; -fx-letter-spacing: 1.5px;" />
+                
+                <VBox spacing="20">
+                    <HBox spacing="15" alignment="CENTER_LEFT">
+                        <VBox spacing="8" HBox.hgrow="SOMETIMES">
+                            <Label text="Base Font Size" style="-fx-text-fill: #334155; -fx-font-weight: 700; -fx-font-size: 13px;" />
+                            <HBox spacing="10" alignment="CENTER_LEFT">
+                                <TextField fx:id="fontSizeField" text="11" prefWidth="80" prefHeight="45" style="-fx-background-color: #f8fafc; -fx-border-color: #cbd5e1; -fx-border-radius: 8;" />
+                                <Label text="pixels" style="-fx-text-fill: #64748b;" />
+                            </HBox>
+                        </VBox>
+                        <Label text="ⓘ Recommended: 9-12px for Thermal, 11-14px for A4." wrapText="true" style="-fx-text-fill: #64748b; -fx-font-size: 12px; -fx-font-style: italic;" maxWidth="250" />
+                    </HBox>
+
+                    <VBox spacing="12">
+                        <Label text="Receipt Options" style="-fx-text-fill: #334155; -fx-font-weight: 700; -fx-font-size: 13px;" />
+                        <FlowPane hgap="25" vgap="15">
+                            <CheckBox fx:id="printLogoCheck" text="Print Pharmacy Logo" style="-fx-text-fill: #1e293b;" />
+                            <CheckBox fx:id="printGstCheck" text="Print GST Summary" selected="true" style="-fx-text-fill: #1e293b;" />
+                            <CheckBox fx:id="printLicenseCheck" text="Print Drug License" selected="true" style="-fx-text-fill: #1e293b;" />
+                            <CheckBox fx:id="printDoctorCheck" text="Print Prescribing Doctor" selected="true" style="-fx-text-fill: #1e293b;" />
+                            <CheckBox fx:id="silentPrintCheck" text="Skip Print Dialog (Silent)" style="-fx-text-fill: #d97706; -fx-font-weight: 800;" />
+                        </FlowPane>
+                    </VBox>
+                </VBox>
+            </VBox>
+
+            <!-- Section 3: Branding Content -->
+            <VBox spacing="20" style="-fx-background-color: white; -fx-padding: 25; -fx-background-radius: 12; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.04), 8, 0, 0, 2); -fx-border-color: #e2e8f0; -fx-border-radius: 12; -fx-border-width: 1;">
+                <Label text="RECEIPT BRANDING" style="-fx-font-weight: 800; -fx-text-fill: #1066c2; -fx-font-size: 12px; -fx-letter-spacing: 1.5px;" />
+                
+                <VBox spacing="15">
+                    <VBox spacing="8">
+                        <Label text="Receipt Header Template" style="-fx-text-fill: #334155; -fx-font-weight: 700; -fx-font-size: 13px;" />
+                        <TextArea fx:id="headerTextArea" prefRowCount="3" wrapText="true" promptText="Your Pharmacy Name &amp; Full Address..." style="-fx-background-color: #f8fafc; -fx-border-color: #cbd5e1; -fx-border-radius: 8;" />
+                    </VBox>
+                    
+                    <VBox spacing="8">
+                        <Label text="Receipt Footer Template" style="-fx-text-fill: #334155; -fx-font-weight: 700; -fx-font-size: 13px;" />
+                        <TextArea fx:id="footerTextArea" prefRowCount="3" wrapText="true" promptText="Terms, Conditions &amp; Seasonal Greetings..." style="-fx-background-color: #f8fafc; -fx-border-color: #cbd5e1; -fx-border-radius: 8;" />
+                    </VBox>
+                </VBox>
+            </VBox>
+        </VBox>
+    </ScrollPane>
+
+    <!-- Footer Controls -->
+    <HBox spacing="15" alignment="CENTER_RIGHT" style="-fx-background-color: #f8fafc; -fx-padding: 20; -fx-border-color: #e2e8f0; -fx-border-width: 1 0 0 0;">
+        <Button fx:id="testPrintBtn" text="Preview Print" onAction="#handleTestPrint" prefHeight="45" style="-fx-background-color: white; -fx-border-color: #cbd5e1; -fx-border-radius: 8; -fx-text-fill: #475569; -fx-font-weight: 700; -fx-padding: 0 25; -fx-cursor: hand;" />
+        <Button fx:id="saveBtn" text="Save Configuration" onAction="#handleSave" prefHeight="45" style="-fx-background-color: #1066c2; -fx-text-fill: white; -fx-background-radius: 8; -fx-font-weight: 800; -fx-padding: 0 35; -fx-cursor: hand;" />
+        <Button fx:id="cancelBtn" text="Cancel" onAction="#handleClose" prefHeight="45" style="-fx-background-color: transparent; -fx-text-fill: #64748b; -fx-font-weight: 600; -fx-padding: 0 20; -fx-cursor: hand;" />
+    </HBox>
+</VBox>

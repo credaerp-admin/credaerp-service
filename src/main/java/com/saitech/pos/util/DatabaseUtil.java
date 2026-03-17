@@ -1,0 +1,124 @@
+package com.saitech.pos.util;
+
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.ResultSet;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class DatabaseUtil {
+    private static final Logger logger = LoggerFactory.getLogger(DatabaseUtil.class);
+    private static final HikariDataSource dataSource;
+
+    static {
+        HikariConfig config = new HikariConfig();
+        config.setJdbcUrl(Constants.DB_URL);
+        config.setUsername(Constants.DB_USER);
+        config.setPassword(Constants.DB_PASSWORD);
+        config.setDriverClassName("org.postgresql.Driver");
+        config.setMaximumPoolSize(Constants.DB_POOL_MAX_SIZE);
+        config.setMinimumIdle(Constants.DB_POOL_MIN_IDLE);
+        config.setConnectionTimeout(30000);
+        config.setIdleTimeout(600000);
+        config.setMaxLifetime(1800000);
+
+        // PostgreSQL specific settings
+        config.addDataSourceProperty("cachePrepStmts", "true");
+        config.addDataSourceProperty("prepStmtCacheSize", "250");
+        config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
+
+        logger.info("Initializing HikariCP connection pool for database: {}", Constants.DB_URL);
+        dataSource = new HikariDataSource(config);
+    }
+
+    private static final int MAX_RETRY_ATTEMPTS = 3;
+    private static final long RETRY_BASE_DELAY_MS = 500;
+
+    public static Connection getConnection() throws SQLException {
+        SQLException lastException = null;
+        for (int attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
+            try {
+                return dataSource.getConnection();
+            } catch (SQLException e) {
+                lastException = e;
+                if (attempt < MAX_RETRY_ATTEMPTS) {
+                    long delay = RETRY_BASE_DELAY_MS * (long) Math.pow(2, attempt - 1);
+                    logger.warn("Database connection attempt {} failed, retrying in {}ms: {}", 
+                        attempt, delay, e.getMessage());
+                    try {
+                        Thread.sleep(delay);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw e;
+                    }
+                }
+            }
+        }
+        logger.error("Database connection failed after {} attempts", MAX_RETRY_ATTEMPTS);
+        throw lastException;
+    }
+
+    public static void closePool() {
+        if (dataSource != null && !dataSource.isClosed()) {
+            dataSource.close();
+        }
+    }
+
+    /**
+     * Check if database connection is healthy
+     */
+    public static boolean isConnectionHealthy() {
+        try (Connection conn = getConnection()) {
+            return conn.isValid(3);
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
+    public static long getDatabaseSize() {
+        String sql = "SELECT pg_database_size(current_database()) as size";
+        try (Connection conn = getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            if (rs.next()) {
+                return rs.getLong("size");
+            }
+        } catch (SQLException e) {
+            logger.error("Error getting database size", e);
+        }
+        return 0;
+    }
+
+    public static String getLastBackupTime() {
+        String sql = "SELECT MAX(created_at) as last_backup FROM backup_history";
+        try (Connection conn = getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            if (rs.next()) {
+                Timestamp ts = rs.getTimestamp("last_backup");
+                if (ts != null) {
+                    return ts.toLocalDateTime().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"));
+                }
+            }
+        } catch (SQLException e) {
+            // Table might not exist yet, return null
+        }
+        return null;
+    }
+
+    /**
+     * Get active connection count from pool
+     */
+    public static int getActiveConnections() {
+        if (dataSource != null && !dataSource.isClosed()) {
+            return dataSource.getHikariPoolMXBean().getActiveConnections();
+        }
+        return 0;
+    }
+}

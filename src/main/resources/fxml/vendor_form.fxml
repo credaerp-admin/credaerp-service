@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="20" styleClass="form-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.VendorFormController">
+    <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" style="-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0;">
+        <VBox spacing="20">
+            <padding>
+                <Insets top="25" right="25" bottom="25" left="25"/>
+            </padding>
+            <!-- Header Section -->
+            <VBox spacing="5" style="-fx-padding: 0 0 10 0;">
+                <Label text="Supplier Profile Management" styleClass="header-label"/>
+                <Label text="Manage vendor identities, GST compliance, and procurement channels" styleClass="sub-header-label"/>
+            </VBox>
+
+            <VBox spacing="20" VBox.vgrow="ALWAYS">
+                <!-- Identity & Point of Contact Section -->
+                <VBox spacing="15" styleClass="card">
+                    <Label text="Vendor Identity &amp; Contact" styleClass="card-title-small"/>
+                    <GridPane hgap="15" vgap="12">
+                        <columnConstraints>
+                            <ColumnConstraints percentWidth="60" />
+                            <ColumnConstraints percentWidth="40" />
+                        </columnConstraints>
+                        
+                        <VBox spacing="5" GridPane.columnIndex="0">
+                            <Label text="Vendor/Company Name *" styleClass="details-label"/>
+                            <TextField fx:id="nameField" promptText="Enter registered company name" styleClass="premium-text-field"/>
+                        </VBox>
+                        
+                        <VBox spacing="5" GridPane.columnIndex="1">
+                            <Label text="Point of Contact" styleClass="details-label"/>
+                            <TextField fx:id="contactPersonField" promptText="Primary contact person" styleClass="premium-text-field"/>
+                        </VBox>
+                        
+                        <VBox spacing="5" GridPane.rowIndex="1">
+                            <Label text="Contact Number *" styleClass="details-label"/>
+                            <TextField fx:id="phoneField" promptText="10-digit primary phone" styleClass="premium-text-field"/>
+                        </VBox>
+                        
+                        <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
+                            <Label text="Email Address" styleClass="details-label"/>
+                            <TextField fx:id="emailField" promptText="vendor@company.com" styleClass="premium-text-field"/>
+                        </VBox>
+                    </GridPane>
+                </VBox>
+
+                <!-- Compliance & Location Section -->
+                <VBox spacing="15" styleClass="card">
+                    <Label text="Statutory Compliance &amp; Address" styleClass="card-title-small"/>
+                    <GridPane hgap="15" vgap="12">
+                        <columnConstraints>
+                            <ColumnConstraints percentWidth="100" />
+                        </columnConstraints>
+                        
+                        <VBox spacing="5" GridPane.columnIndex="0">
+                            <Label text="GSTIN Number" styleClass="details-label"/>
+                            <TextField fx:id="gstNoField" promptText="e.g. 27AAAAA0000A1Z5" styleClass="premium-text-field"/>
+                        </VBox>
+
+                        <VBox spacing="5" GridPane.columnIndex="1">
+                            <Label text="Registration No." styleClass="details-label"/>
+                            <TextField fx:id="registrationNoField" promptText="Enter trade license or reg no." styleClass="premium-text-field"/>
+                        </VBox>
+                        
+                        <VBox spacing="5" GridPane.rowIndex="1">
+                            <Label text="Opening Balance" styleClass="details-label"/>
+                            <TextField fx:id="openingBalanceField" promptText="0.00" styleClass="premium-text-field"/>
+                        </VBox>
+                        
+                        <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
+                            <Label text="Credit Limit" styleClass="details-label"/>
+                            <TextField fx:id="creditLimitField" promptText="0.00" styleClass="premium-text-field"/>
+                        </VBox>
+
+                        <VBox spacing="5" GridPane.rowIndex="2">
+                            <Label text="Current Outstanding Balance" styleClass="details-label"/>
+                            <TextField fx:id="outstandingBalanceField" editable="false" promptText="0.00" style="-fx-background-color: #f8f9fa; -fx-text-fill: #dc3545; -fx-font-weight: bold;" styleClass="premium-text-field"/>
+                        </VBox>
+                        
+                        <VBox spacing="5" GridPane.rowIndex="3" GridPane.columnSpan="2">
+                            <Label text="Registered Business Address" styleClass="details-label"/>
+                            <TextArea fx:id="addressArea" prefHeight="80" promptText="Enter full business address" wrapText="true" styleClass="premium-text-area"/>
+                        </VBox>
+                    </GridPane>
+                </VBox>
+            </VBox>
+        </VBox>
+    </ScrollPane>
+
+    <Region VBox.vgrow="ALWAYS"/>
+
+    <!-- Footer Actions -->
+    <HBox spacing="12" alignment="CENTER_RIGHT" style="-fx-padding: 10 25 25 25;">
+        <Button fx:id="cancelBtn" text="Cancel" onAction="#handleCancel" styleClass="secondary-button"/>
+        <Button fx:id="saveBtn" text="Update Supplier Profile" onAction="#handleSave" styleClass="primary-button"/>
+    </HBox>
+</VBox>

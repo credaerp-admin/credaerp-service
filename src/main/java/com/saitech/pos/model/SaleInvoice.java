@@ -1,0 +1,37 @@
+package com.saitech.pos.model;
+
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class SaleInvoice {
+    private int id;
+    private String invoiceNo;
+    private int customerId;
+    private String customerName;
+    private String customerPhone;
+    private LocalDateTime invoiceDate;
+    private BigDecimal totalAmount;        // Total MRP
+    private BigDecimal discountAmount;     // Total discount
+    private BigDecimal taxableAmount;      // Total item price after discount
+    private BigDecimal cgstAmount;         // Total CGST
+    private BigDecimal sgstAmount;         // Total SGST
+    private BigDecimal taxAmount;          // Total tax (CGST + SGST)
+    private BigDecimal netAmount;          // Final amount
+    private String paymentMode;
+    private String paymentStatus;
+    private String doctorName;
+    private String status;
+    private String notes;
+    private String appliedCreditNoteNo;
+    private BigDecimal appliedCreditAmount;
+    private int createdBy;
+    private String createdAt;
+    private List<SaleItem> items;
+}

@@ -1,0 +1,554 @@
+package com.saitech.pos.dao;
+
+import com.saitech.pos.model.Item;
+import com.saitech.pos.model.ItemBatch;
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.TenantContext;
+import java.sql.*;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class ItemDAO {
+    private static final Logger logger = LoggerFactory.getLogger(ItemDAO.class);
+    private AuditDAO auditDAO = new AuditDAO();
+
+    public List<Item> searchItems(String query) {
+        List<Item> items = new ArrayList<>();
+        // Use ILIKE for case-insensitive search in PostgreSQL
+        String sql = "SELECT i.*, b.name as brand_name, c.name as category_name, " +
+                "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, " +
+                "ds.name as drug_schedule_name " +
+                "FROM item i " +
+                "LEFT JOIN brand b ON i.brand_id = b.id " +
+                "LEFT JOIN category c ON i.category_id = c.id " +
+                "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id " +
+                "LEFT JOIN tax t ON i.tax_id = t.id " +
+                "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id " +
+                "WHERE (i.name ILIKE ? OR i.barcode ILIKE ? OR i.generic_name ILIKE ?) " +
+                "AND i.is_active = true AND i.tenant_id = ? " +
+                "ORDER BY i.name LIMIT 20";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            String searchPattern = "%" + query + "%";
+            ps.setString(1, searchPattern);
+            ps.setString(2, searchPattern);
+            ps.setString(3, searchPattern);
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    items.add(mapResultSetToItem(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error searching items with query: {}", query, e);
+        }
+        return items;
+    }
+
+    public Item findByBarcode(String barcode) {
+        String sql = "SELECT i.*, b.name as brand_name, c.name as category_name, " +
+                "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, " +
+                "ds.name as drug_schedule_name " +
+                "FROM item i " +
+                "LEFT JOIN brand b ON i.brand_id = b.id " +
+                "LEFT JOIN category c ON i.category_id = c.id " +
+                "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id " +
+                "LEFT JOIN tax t ON i.tax_id = t.id " +
+                "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id " +
+                "WHERE i.barcode = ? AND i.is_active = true AND i.tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, barcode);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToItem(rs);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error finding item by barcode: {}", barcode, e);
+        }
+        return null;
+    }
+
+    public List<Item> getAllItems() {
+        return getItemsPaginated(0, 500); // Default limit to prevent memory overflow
+    }
+
+    public List<Item> getItemsPaginated(int offset, int limit) {
+        List<Item> items = new ArrayList<>();
+        String sql = "SELECT i.*, b.name as brand_name, c.name as category_name, " +
+                "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, " +
+                "ds.name as drug_schedule_name " +
+                "FROM item i " +
+                "LEFT JOIN brand b ON i.brand_id = b.id " +
+                "LEFT JOIN category c ON i.category_id = c.id " +
+                "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id " +
+                "LEFT JOIN tax t ON i.tax_id = t.id " +
+                "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id " +
+                "WHERE i.is_active = true AND i.tenant_id = ? " +
+                "ORDER BY i.name LIMIT ? OFFSET ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setInt(2, limit);
+            ps.setInt(3, offset);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    items.add(mapResultSetToItem(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving paginated items", e);
+        }
+        return items;
+    }
+
+    public int getTotalItemCount() {
+        String sql = "SELECT COUNT(*) FROM item WHERE is_active = true AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting items", e);
+        }
+        return 0;
+    }
+
+    public Item getItemById(int id) {
+        String sql = "SELECT i.*, b.name as brand_name, c.name as category_name, " +
+                "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, " +
+                "ds.name as drug_schedule_name " +
+                "FROM item i " +
+                "LEFT JOIN brand b ON i.brand_id = b.id " +
+                "LEFT JOIN category c ON i.category_id = c.id " +
+                "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id " +
+                "LEFT JOIN tax t ON i.tax_id = t.id " +
+                "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id " +
+                "WHERE i.id = ? AND i.tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToItem(rs);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving item by ID: {}", id, e);
+        }
+        return null;
+    }
+
+    public boolean saveItem(Item item) {
+        if (item.getId() == 0) {
+            return insertItem(item);
+        } else {
+            return updateItem(item);
+        }
+    }
+
+    private boolean insertItem(Item item) {
+        if (item == null || item.getName() == null || item.getName().trim().isEmpty() || item.getMrp() == null) {
+            logger.warn("Validation failed: Item name and MRP cannot be null or empty.");
+            return false;
+        }
+
+        String sql = "INSERT INTO item (name, barcode, generic_name, hsn_code, brand_id, category_id, " +
+                "manufacturer_id, unit_id, tax_id, reorder_level, current_stock, mrp, purchase_rate, selling_rate, " +
+                "is_prescription_required, drug_schedule_id, ratio, is_loose_sale, net_content, markup_percentage, note, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, item.getName());
+            ps.setString(2, item.getBarcode());
+            ps.setString(3, item.getGenericName());
+            ps.setString(4, item.getHsnCode());
+            ps.setObject(5, item.getBrandId() > 0 ? item.getBrandId() : null);
+            ps.setObject(6, item.getCategoryId() > 0 ? item.getCategoryId() : null);
+            ps.setObject(7, item.getManufacturerId() > 0 ? item.getManufacturerId() : null);
+            ps.setObject(8, item.getUnitId() > 0 ? item.getUnitId() : null);
+            ps.setObject(9, item.getTaxId() > 0 ? item.getTaxId() : null);
+            ps.setInt(10, item.getReorderLevel());
+            ps.setInt(11, item.getCurrentStock());
+            ps.setBigDecimal(12, item.getMrp());
+            ps.setBigDecimal(13, item.getPurchaseRate());
+            ps.setBigDecimal(14, item.getSellingRate());
+            ps.setBoolean(15, item.isPrescriptionRequired());
+            ps.setObject(16, item.getDrugScheduleId() > 0 ? item.getDrugScheduleId() : null);
+            ps.setBigDecimal(17, item.getRatio());
+            ps.setBoolean(18, item.isLooseSale());
+            ps.setString(19, item.getNetContent());
+            ps.setBigDecimal(20, item.getMarkupPercentage());
+            ps.setString(21, item.getNote());
+            ps.setInt(22, TenantContext.getCurrentTenantId());
+
+            int affected = ps.executeUpdate();
+            if (affected > 0) {
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    if (keys.next())
+                        item.setId(keys.getInt(1));
+                }
+                auditDAO.log("item", item.getId(), "INSERT", "Created item: " + item.getName());
+                return true;
+            }
+        } catch (SQLException e) {
+            logger.error("Error inserting item: {}", item.getName(), e);
+        }
+        return false;
+    }
+
+    private boolean updateItem(Item item) {
+        if (item == null || item.getId() <= 0 || item.getName() == null || item.getName().trim().isEmpty() || item.getMrp() == null) {
+            logger.warn("Validation failed for update: Item ID must be > 0 and Name/MRP cannot be null or empty.");
+            return false;
+        }
+
+        String sql = "UPDATE item SET name=?, barcode=?, generic_name=?, hsn_code=?, brand_id=?, category_id=?, " +
+                "manufacturer_id=?, unit_id=?, tax_id=?, reorder_level=?, current_stock=?, mrp=?, " +
+                "purchase_rate=?, selling_rate=?, is_prescription_required=?, drug_schedule_id=?, " +
+                "ratio=?, is_loose_sale=?, net_content=?, markup_percentage=?, note=? " +
+                "WHERE id=? AND tenant_id=?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, item.getName());
+            ps.setString(2, item.getBarcode());
+            ps.setString(3, item.getGenericName());
+            ps.setString(4, item.getHsnCode());
+            ps.setObject(5, item.getBrandId() > 0 ? item.getBrandId() : null);
+            ps.setObject(6, item.getCategoryId() > 0 ? item.getCategoryId() : null);
+            ps.setObject(7, item.getManufacturerId() > 0 ? item.getManufacturerId() : null);
+            ps.setObject(8, item.getUnitId() > 0 ? item.getUnitId() : null);
+            ps.setObject(9, item.getTaxId() > 0 ? item.getTaxId() : null);
+            ps.setInt(10, item.getReorderLevel());
+            ps.setInt(11, item.getCurrentStock());
+            ps.setBigDecimal(12, item.getMrp());
+            ps.setBigDecimal(13, item.getPurchaseRate());
+            ps.setBigDecimal(14, item.getSellingRate());
+            ps.setBoolean(15, item.isPrescriptionRequired());
+            ps.setObject(16, item.getDrugScheduleId() > 0 ? item.getDrugScheduleId() : null);
+            ps.setBigDecimal(17, item.getRatio());
+            ps.setBoolean(18, item.isLooseSale());
+            ps.setString(19, item.getNetContent());
+            ps.setBigDecimal(20, item.getMarkupPercentage());
+            ps.setString(21, item.getNote());
+            ps.setInt(22, item.getId());
+            ps.setInt(23, TenantContext.getCurrentTenantId());
+            boolean success = ps.executeUpdate() > 0;
+            if (success) {
+                auditDAO.log("item", item.getId(), "UPDATE", "Updated item: " + item.getName());
+            }
+            return success;
+        } catch (SQLException e) {
+            logger.error("Error updating item: {}", item.getId(), e);
+        }
+        return false;
+    }
+
+    public boolean deleteItem(int id) {
+        String sql = "UPDATE item SET is_active = false WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            boolean success = ps.executeUpdate() > 0;
+            if (success) {
+                auditDAO.log("item", id, "DELETE", "Soft deleted item with ID: " + id);
+            }
+            return success;
+        } catch (SQLException e) {
+            logger.error("Error deleting item: {}", id, e);
+        }
+        return false;
+    }
+
+    public List<ItemBatch> getBatchesForItem(int itemId) {
+        List<ItemBatch> batches = new ArrayList<>();
+        String sql = "SELECT ib.*, i.name as item_name FROM item_batch ib " +
+                "JOIN item i ON ib.item_id = i.id " +
+                "WHERE ib.item_id = ? AND ib.quantity > 0 AND i.tenant_id = ? " +
+                "ORDER BY ib.expiry_date";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, itemId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ItemBatch batch = new ItemBatch();
+                    batch.setId(rs.getInt("id"));
+                    batch.setItemId(rs.getInt("item_id"));
+                    batch.setItemName(rs.getString("item_name"));
+                    batch.setBatchNo(rs.getString("batch_no"));
+                    batch.setExpiryDate(rs.getDate("expiry_date").toLocalDate());
+                    batch.setQuantity(rs.getInt("quantity"));
+                    batch.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
+                    batch.setMrp(rs.getBigDecimal("mrp"));
+                    batches.add(batch);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving batches for item: {}", itemId, e);
+        }
+        return batches;
+    }
+
+    public boolean updateStock(int itemId, int quantity, boolean isAddition) {
+        String sql = "UPDATE item SET current_stock = current_stock " + (isAddition ? "+" : "-") + " ? WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, quantity);
+            ps.setInt(2, itemId);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            logger.error("Error updating stock for item ID: {}", itemId, e);
+        }
+        return false;
+    }
+
+    private Item mapResultSetToItem(ResultSet rs) throws SQLException {
+        Item item = new Item();
+        item.setId(rs.getInt("id"));
+        item.setName(rs.getString("name"));
+        item.setBarcode(rs.getString("barcode"));
+        item.setGenericName(rs.getString("generic_name"));
+        item.setHsnCode(rs.getString("hsn_code"));
+        item.setBrandId(rs.getInt("brand_id"));
+        item.setBrandName(rs.getString("brand_name"));
+        item.setCategoryId(rs.getInt("category_id"));
+        item.setCategoryName(rs.getString("category_name"));
+        item.setManufacturerId(rs.getInt("manufacturer_id"));
+        item.setManufacturerName(rs.getString("manufacturer_name"));
+        item.setUnitId(rs.getInt("unit_id"));
+        item.setTaxId(rs.getInt("tax_id"));
+        item.setTaxName(rs.getString("tax_name"));
+        item.setTaxPercentage(rs.getBigDecimal("tax_percentage"));
+        item.setReorderLevel(rs.getInt("reorder_level"));
+        item.setCurrentStock(rs.getInt("current_stock"));
+        item.setMrp(rs.getBigDecimal("mrp"));
+        item.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
+        item.setSellingRate(rs.getBigDecimal("selling_rate"));
+        item.setRatio(rs.getBigDecimal("ratio"));
+        item.setLooseSale(rs.getBoolean("is_loose_sale"));
+        item.setNetContent(rs.getString("net_content"));
+        item.setMarkupPercentage(rs.getBigDecimal("markup_percentage"));
+        item.setNote(rs.getString("note"));
+        item.setPrescriptionRequired(rs.getBoolean("is_prescription_required"));
+        item.setDrugScheduleId(rs.getInt("drug_schedule_id"));
+        item.setDrugScheduleName(rs.getString("drug_schedule_name"));
+        item.setActive(rs.getBoolean("is_active"));
+        return item;
+    }
+
+    public List<ItemBatch> getExpiringSoonBatches(int days) {
+        List<ItemBatch> batches = new ArrayList<>();
+        LocalDate expiryThreshold = LocalDate.now().plusDays(days);
+
+        String sql = "SELECT ib.*, i.name as item_name FROM item_batch ib " +
+                "JOIN item i ON ib.item_id = i.id " +
+                "WHERE ib.expiry_date <= ? AND ib.quantity > 0 AND i.tenant_id = ? " +
+                "ORDER BY ib.expiry_date";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDate(1, Date.valueOf(expiryThreshold));
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ItemBatch batch = new ItemBatch();
+                    batch.setId(rs.getInt("id"));
+                    batch.setItemId(rs.getInt("item_id"));
+                    batch.setItemName(rs.getString("item_name"));
+                    batch.setBatchNo(rs.getString("batch_no"));
+                    batch.setExpiryDate(rs.getDate("expiry_date").toLocalDate());
+                    batch.setQuantity(rs.getInt("quantity"));
+                    batch.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
+                    batch.setMrp(rs.getBigDecimal("mrp"));
+                    batches.add(batch);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving expiring batches for days: {}", days, e);
+        }
+        return batches;
+    }
+    public boolean removeExpiredStock(List<ItemBatch> expiredBatches, int userId) {
+        Connection conn = null;
+        try {
+            conn = DatabaseUtil.getConnection();
+            conn.setAutoCommit(false);
+
+            String sqlUpdateBatch = "UPDATE item_batch SET quantity = 0 WHERE id = ? AND tenant_id = ?";
+            String sqlUpdateMaster = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ?";
+            String sqlAudit = "INSERT INTO stock_adjustment_log (batch_id, item_id, old_quantity, new_quantity, difference, reason, adjusted_by, tenant_id) " +
+                    "VALUES (?, ?, ?, 0, ?, ?, ?, ?)";
+
+            try (PreparedStatement psBatch = conn.prepareStatement(sqlUpdateBatch);
+                 PreparedStatement psMaster = conn.prepareStatement(sqlUpdateMaster);
+                 PreparedStatement psAudit = conn.prepareStatement(sqlAudit)) {
+
+                int tenantId = TenantContext.getCurrentTenantId();
+
+                for (ItemBatch batch : expiredBatches) {
+                    // 1. Update batch
+                    psBatch.setInt(1, batch.getId());
+                    psBatch.setInt(2, tenantId);
+                    psBatch.addBatch();
+
+                    // 2. Update master
+                    psMaster.setInt(1, batch.getQuantity());
+                    psMaster.setInt(2, batch.getItemId());
+                    psMaster.setInt(3, tenantId);
+                    psMaster.addBatch();
+
+                    // 3. Audit log
+                    psAudit.setInt(1, batch.getId());
+                    psAudit.setInt(2, batch.getItemId());
+                    psAudit.setInt(3, batch.getQuantity());
+                    psAudit.setInt(4, -batch.getQuantity());
+                    psAudit.setString(5, "Auto-removal of expired stock");
+                    psAudit.setInt(6, userId);
+                    psAudit.setInt(7, tenantId);
+                    psAudit.addBatch();
+                }
+
+                psBatch.executeBatch();
+                psMaster.executeBatch();
+                psAudit.executeBatch();
+            }
+
+            conn.commit();
+            return true;
+        } catch (SQLException e) {
+            if (conn != null) {
+                try { conn.rollback(); } catch (SQLException ex) { logger.error("Rollback failed", ex); }
+            }
+            logger.error("Error removing expired stock", e);
+            return false;
+        } finally {
+            if (conn != null) {
+                try {
+                    if (conn != null) {
+                        conn.setAutoCommit(true);
+                        conn.close();
+                    }
+                } catch (SQLException e) {}
+            }
+        }
+    }
+    public List<com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem> getAllBatchesForAdjustment() {
+        List<com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem> items = new ArrayList<>();
+        String sql = "SELECT ib.*, i.name as item_name FROM item_batch ib " +
+                "JOIN item i ON ib.item_id = i.id " +
+                "WHERE ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ? " +
+                "ORDER BY i.name, ib.expiry_date";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(1, tenantId);
+            ps.setInt(2, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem item = new com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem();
+                    item.setBatchId(rs.getInt("id"));
+                    item.setItemId(rs.getInt("item_id"));
+                    item.setItemName(rs.getString("item_name"));
+                    item.setBatchNo(rs.getString("batch_no"));
+                    item.setExpiryDate(rs.getDate("expiry_date") != null ?
+                            rs.getDate("expiry_date").toLocalDate() : null);
+                    item.setSystemStock(rs.getInt("quantity"));
+                    item.setPhysicalStock(rs.getInt("quantity"));
+                    item.setDifference(0);
+                    items.add(item);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error loading stock batches for adjustment", e);
+        }
+        return items;
+    }
+
+    public boolean saveStockAdjustments(List<com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem> adjustmentList, String reason, String reference, int userId) {
+        Connection conn = null;
+        try {
+            conn = DatabaseUtil.getConnection();
+            conn.setAutoCommit(false);
+
+            String sqlBatch = "UPDATE item_batch SET quantity = ? WHERE id = ? AND tenant_id = ?";
+            String sqlItem = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ?";
+            String sqlLog = "INSERT INTO stock_adjustment_log " +
+                    "(batch_id, item_id, old_quantity, new_quantity, difference, reason, reference, adjusted_by, adjustment_date, tenant_id) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+            try (PreparedStatement psBatch = conn.prepareStatement(sqlBatch);
+                 PreparedStatement psItem = conn.prepareStatement(sqlItem);
+                 PreparedStatement psLog = conn.prepareStatement(sqlLog)) {
+
+                int tenantId = TenantContext.getCurrentTenantId();
+
+                for (com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem item : adjustmentList) {
+                    if (item.getDifference() == 0) continue;
+
+                    // 1. Update batch
+                    psBatch.setInt(1, item.getPhysicalStock());
+                    psBatch.setInt(2, item.getBatchId());
+                    psBatch.setInt(3, tenantId);
+                    psBatch.addBatch();
+
+                    // 2. Update master
+                    psItem.setInt(1, item.getDifference());
+                    psItem.setInt(2, item.getItemId());
+                    psItem.setInt(3, tenantId);
+                    psItem.addBatch();
+
+                    // 3. Log
+                    psLog.setInt(1, item.getBatchId());
+                    psLog.setInt(2, item.getItemId());
+                    psLog.setInt(3, item.getSystemStock());
+                    psLog.setInt(4, item.getPhysicalStock());
+                    psLog.setInt(5, item.getDifference());
+                    psLog.setString(6, reason);
+                    psLog.setString(7, reference);
+                    psLog.setInt(8, userId);
+                    psLog.setDate(9, java.sql.Date.valueOf(LocalDate.now()));
+                    psLog.setInt(10, tenantId);
+                    psLog.addBatch();
+                }
+
+                psBatch.executeBatch();
+                psItem.executeBatch();
+                psLog.executeBatch();
+            }
+
+            conn.commit();
+            return true;
+        } catch (SQLException e) {
+            if (conn != null) {
+                try { conn.rollback(); } catch (SQLException ex) { logger.error("Rollback failed", ex); }
+            }
+            logger.error("Error saving stock adjustments", e);
+            return false;
+        } finally {
+            if (conn != null) {
+                try { conn.setAutoCommit(true); conn.close(); } catch (SQLException e) {}
+            }
+        }
+    }
+}

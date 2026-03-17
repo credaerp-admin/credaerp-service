@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<DialogPane xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ItemSearchController">
+    <headerText>Search Items</headerText>
+    <content>
+        <VBox spacing="10" prefWidth="700" prefHeight="500">
+            <padding><Insets top="10" right="10" bottom="10" left="10"/></padding>
+
+            <TextField fx:id="searchField" promptText="Search by name, barcode or generic name..." />
+
+            <TableView fx:id="itemTable" VBox.vgrow="ALWAYS">
+                <columns>
+                    <TableColumn fx:id="idCol" text="ID" prefWidth="50" />
+                    <TableColumn fx:id="nameCol" text="Name" prefWidth="200" />
+                    <TableColumn fx:id="barcodeCol" text="Barcode" prefWidth="120" />
+                    <TableColumn fx:id="genericCol" text="Generic" prefWidth="150" />
+                    <TableColumn fx:id="stockCol" text="Stock" prefWidth="80" />
+                    <TableColumn fx:id="mrpCol" text="MRP" prefWidth="100" />
+                </columns>
+            </TableView>
+        </VBox>
+    </content>
+    <buttonTypes>
+        <ButtonType fx:constant="OK" />
+        <ButtonType fx:constant="CANCEL" />
+    </buttonTypes>
+</DialogPane>

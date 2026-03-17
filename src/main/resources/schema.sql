@@ -1,0 +1,658 @@
+-- Enterprise Medical POS Schema (PostgreSQL)
+-- Idempotent script for automated environment setup
+
+-- ======================================================
+-- 1. EXTENSIONS & FUNCTIONS
+-- ======================================================
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+-- ======================================================
+-- 2. MASTER / LOOKUP TABLES (Dependencies for other tables)
+-- ======================================================
+
+-- Roles
+CREATE TABLE IF NOT EXISTS role (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(50) NOT NULL UNIQUE,
+    description VARCHAR(200),
+    tenant_id INTEGER DEFAULT 1
+);
+
+-- Drug Schedule (Regulatory Compliance)
+CREATE TABLE IF NOT EXISTS drug_schedule (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(50) NOT NULL UNIQUE, -- H, H1, X, G, Narcotics
+    description TEXT,
+    warning_message TEXT,
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Tax Master
+CREATE TABLE IF NOT EXISTS tax (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(50) NOT NULL,
+    percentage DECIMAL(5,2) NOT NULL,
+    is_default BOOLEAN DEFAULT false,
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Unit Master
+CREATE TABLE IF NOT EXISTS unit (
+    id SERIAL PRIMARY KEY,
+    unit_code VARCHAR(20) UNIQUE,
+    name VARCHAR(50) NOT NULL,
+    symbol VARCHAR(10),
+    short_name VARCHAR(10),
+    description TEXT,
+    is_loose_unit BOOLEAN DEFAULT false,
+    is_packing_unit BOOLEAN DEFAULT false,
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Brand Master
+CREATE TABLE IF NOT EXISTS brand (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL UNIQUE,
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Manufacturer Master
+CREATE TABLE IF NOT EXISTS manufacturer (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL UNIQUE,
+    contact_person VARCHAR(100),
+    phone VARCHAR(20),
+    email VARCHAR(100),
+    address TEXT,
+    gst_no VARCHAR(50),
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Category Master (Self-Referencing)
+CREATE TABLE IF NOT EXISTS category (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL UNIQUE,
+    parent_id INTEGER REFERENCES category(id),
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Generic Content / Salt Composition
+CREATE TABLE IF NOT EXISTS generic_content (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(500) NOT NULL UNIQUE,
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Rack Master (Store Store Location)
+CREATE TABLE IF NOT EXISTS rack (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    location VARCHAR(200),
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Item Group
+CREATE TABLE IF NOT EXISTS item_group (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Doctor Master
+CREATE TABLE IF NOT EXISTS doctor (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(150) NOT NULL,
+    registration_no VARCHAR(50),
+    specialization VARCHAR(100),
+    phone VARCHAR(20),
+    email VARCHAR(100),
+    address TEXT,
+    clinic_name VARCHAR(200),
+    hospital VARCHAR(200),
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Invoice Counter
+CREATE TABLE IF NOT EXISTS invoice_counter (
+    id SERIAL PRIMARY KEY,
+    counter_type VARCHAR(20) NOT NULL, -- SALE, PURCHASE, RETURN
+    financial_year VARCHAR(10) NOT NULL, -- e.g., '2526' for Apr 2025 - Mar 2026
+    last_number INTEGER NOT NULL DEFAULT 0,
+    prefix VARCHAR(20) NOT NULL DEFAULT 'SALE-',
+    tenant_id INTEGER DEFAULT 1,
+    UNIQUE(counter_type, financial_year, tenant_id)
+);
+
+-- ======================================================
+-- 3. SEED DATA FOR MASTER TABLES
+-- ======================================================
+
+-- Default Roles
+INSERT INTO role (name, description) VALUES 
+('ADMIN', 'Full system access'),
+('STAFF', 'Limited access for sales and inventory')
+ON CONFLICT (name) DO NOTHING;
+
+-- Default Drug Schedules
+INSERT INTO drug_schedule (name, description, warning_message) VALUES 
+('H', 'Prescription Drugs', 'Schedule H Drug - Warning: To be sold by retail on the prescription of a Registered Medical Practitioner only.'),
+('H1', 'Restricted Antibiotics', 'Schedule H1 Drug - Warning: Dangerous to take this preparation except in accordance with the medical advice.'),
+('X', 'Narcotics & Psychotropic', 'Schedule X Drug - Warning: To be sold by retail on the prescription of a Registered Medical Practitioner only. Signature required.'),
+('G', 'Medical Supervision', 'Schedule G Drug - Warning: It is dangerous to take this preparation except under medical supervision.')
+ON CONFLICT (name) DO NOTHING;
+
+-- ======================================================
+-- 4. CORE ENTITY TABLES (Users, Customers, Vendors)
+-- ======================================================
+
+-- Users
+CREATE TABLE IF NOT EXISTS app_user (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    full_name VARCHAR(100) NOT NULL,
+    role_id INTEGER REFERENCES role(id),
+    email VARCHAR(100),
+    phone VARCHAR(20),
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Customers
+CREATE TABLE IF NOT EXISTS customer (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    phone VARCHAR(20) UNIQUE,
+    email VARCHAR(100),
+    address TEXT,
+    pincode VARCHAR(10),
+    doctor_name VARCHAR(150),
+    gst_no VARCHAR(50),
+    credit_limit DECIMAL(10,2) DEFAULT 0,
+    credit_balance DECIMAL(10,2) DEFAULT 0.00,
+    current_balance DECIMAL(10,2) DEFAULT 0,
+    loyalty_points INTEGER DEFAULT 0,
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Vendors
+CREATE TABLE IF NOT EXISTS vendor (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    contact_person VARCHAR(100),
+    phone VARCHAR(20) NOT NULL,
+    email VARCHAR(100),
+    address TEXT,
+    gst_no VARCHAR(50),
+    registration_no VARCHAR(50),
+    opening_balance DECIMAL(12,2) DEFAULT 0,
+    outstanding_balance DECIMAL(12,2) DEFAULT 0,
+    credit_limit DECIMAL(12,2) DEFAULT 0,
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ======================================================
+-- 5. INVENTORY TABLES
+-- ======================================================
+
+-- Item / Medicine
+CREATE TABLE IF NOT EXISTS item (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    barcode VARCHAR(100) UNIQUE,
+    generic_name VARCHAR(500),
+    hsn_code VARCHAR(50),
+    brand_id INTEGER REFERENCES brand(id),
+    category_id INTEGER REFERENCES category(id),
+    manufacturer_id INTEGER REFERENCES manufacturer(id),
+    unit_id INTEGER REFERENCES unit(id),
+    tax_id INTEGER REFERENCES tax(id),
+    drug_schedule_id INTEGER REFERENCES drug_schedule(id),
+    rack_id INTEGER REFERENCES rack(id),
+    item_group_id INTEGER REFERENCES item_group(id),
+    reorder_level INTEGER DEFAULT 10,
+    current_stock INTEGER DEFAULT 0,
+    mrp DECIMAL(10,2) NOT NULL,
+    purchase_rate DECIMAL(10,2) NOT NULL,
+    selling_rate DECIMAL(10,2) NOT NULL,
+    ratio DECIMAL(10,2),
+    is_loose_sale BOOLEAN DEFAULT false,
+    net_content VARCHAR(50),
+    markup_percentage DECIMAL(5,2),
+    note TEXT,
+    is_prescription_required BOOLEAN DEFAULT false,
+    is_active BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Item Batch Tracking
+CREATE TABLE IF NOT EXISTS item_batch (
+    id SERIAL PRIMARY KEY,
+    item_id INTEGER REFERENCES item(id) NOT NULL,
+    batch_no VARCHAR(100) NOT NULL,
+    expiry_date DATE NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 0,
+    purchase_rate DECIMAL(10,2) NOT NULL,
+    mrp DECIMAL(10,2) NOT NULL,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(item_id, batch_no)
+);
+
+-- ======================================================
+-- 6. TRANSACTIONAL TABLES (Sales, Purchases)
+-- ======================================================
+
+-- Sales Invoice
+CREATE TABLE IF NOT EXISTS sales_invoice (
+    id SERIAL PRIMARY KEY,
+    invoice_no VARCHAR(50) NOT NULL UNIQUE,
+    customer_id INTEGER REFERENCES customer(id),
+    doctor_id INTEGER REFERENCES doctor(id),
+    doctor_name VARCHAR(150),
+    invoice_date TIMESTAMP NOT NULL,
+    total_amount DECIMAL(12,2) NOT NULL,
+    discount_percent DECIMAL(5,2) DEFAULT 0,
+    discount_amount DECIMAL(10,2) DEFAULT 0,
+    taxable_amount DECIMAL(12,2) DEFAULT 0,
+    tax_amount DECIMAL(12,2) DEFAULT 0,
+    cgst_amount DECIMAL(12,2) DEFAULT 0,
+    sgst_amount DECIMAL(12,2) DEFAULT 0,
+    net_amount DECIMAL(12,2) NOT NULL,
+    payment_mode VARCHAR(50) NOT NULL,
+    payment_status VARCHAR(50) DEFAULT 'Paid',
+    status VARCHAR(20) DEFAULT 'Active',
+    applied_credit_note_no VARCHAR(100),
+    applied_credit_amount DECIMAL(12,2) DEFAULT 0,
+    notes TEXT,
+    created_by INTEGER REFERENCES app_user(id),
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Sales Item Details
+CREATE TABLE IF NOT EXISTS sales_item (
+    id SERIAL PRIMARY KEY,
+    sales_id INTEGER REFERENCES sales_invoice(id) ON DELETE CASCADE,
+    item_id INTEGER REFERENCES item(id),
+    batch_no VARCHAR(100),
+    hsn_code VARCHAR(15),
+    expiry_date DATE,
+    quantity INTEGER NOT NULL,
+    rate DECIMAL(10,2) NOT NULL,
+    mrp DECIMAL(10,2) DEFAULT 0,
+    item_price DECIMAL(10,2) DEFAULT 0,
+    purchase_rate DECIMAL(10,2) DEFAULT 0,
+    discount_percent DECIMAL(5,2) DEFAULT 0,
+    discount_amount DECIMAL(10,2) DEFAULT 0,
+    tax_percent DECIMAL(5,2) DEFAULT 0,
+    taxable_value DECIMAL(10,2) DEFAULT 0,
+    tax_amount DECIMAL(10,2) DEFAULT 0,
+    cgst_amount DECIMAL(10,2) DEFAULT 0,
+    sgst_amount DECIMAL(10,2) DEFAULT 0,
+    net_amount DECIMAL(10,2) NOT NULL,
+    tenant_id INTEGER DEFAULT 1
+);
+
+-- Purchase Invoice
+CREATE TABLE IF NOT EXISTS purchase_invoice (
+    id SERIAL PRIMARY KEY,
+    invoice_no VARCHAR(50) NOT NULL UNIQUE,
+    vendor_id INTEGER REFERENCES vendor(id),
+    invoice_date DATE NOT NULL,
+    total_amount DECIMAL(12,2) NOT NULL,
+    discount_percent DECIMAL(5,2) DEFAULT 0,
+    discount_amount DECIMAL(10,2) DEFAULT 0,
+    tax_amount DECIMAL(12,2) DEFAULT 0,
+    net_amount DECIMAL(12,2) NOT NULL,
+    payment_mode VARCHAR(50),
+    payment_status VARCHAR(50) DEFAULT 'Pending',
+    notes TEXT,
+    created_by INTEGER REFERENCES app_user(id),
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Purchase Item Details
+CREATE TABLE IF NOT EXISTS purchase_item (
+    id SERIAL PRIMARY KEY,
+    purchase_id INTEGER REFERENCES purchase_invoice(id) ON DELETE CASCADE,
+    item_id INTEGER REFERENCES item(id),
+    item_name VARCHAR(200),
+    batch_no VARCHAR(100),
+    expiry_date DATE,
+    quantity INTEGER NOT NULL,
+    loose_quantity INTEGER DEFAULT 0,
+    free_quantity INTEGER DEFAULT 0,
+    rate DECIMAL(10,2) NOT NULL,
+    purchase_rate DECIMAL(10,2) DEFAULT 0,
+    mrp DECIMAL(10,2) DEFAULT 0,
+    tax_percent DECIMAL(5,2) DEFAULT 0,
+    tax_amount DECIMAL(10,2) DEFAULT 0,
+    net_amount DECIMAL(10,2) NOT NULL,
+    tenant_id INTEGER DEFAULT 1
+);
+
+-- ======================================================
+-- 7. RETURNS & ADJUSTMENTS
+-- ======================================================
+
+-- Sales Return
+CREATE TABLE IF NOT EXISTS sales_return (
+    id SERIAL PRIMARY KEY,
+    return_no VARCHAR(50) NOT NULL UNIQUE,
+    sales_id INTEGER REFERENCES sales_invoice(id),
+    return_date TIMESTAMP NOT NULL,
+    total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    tax_amount DECIMAL(12,2) DEFAULT 0,
+    cgst_amount DECIMAL(12,2) DEFAULT 0,
+    sgst_amount DECIMAL(12,2) DEFAULT 0,
+    net_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    reason TEXT,
+    redeemable_amount DECIMAL(12,2),
+    credit_status VARCHAR(20) DEFAULT 'Available',
+    created_by INTEGER REFERENCES app_user(id),
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Sales Return Item
+CREATE TABLE IF NOT EXISTS sales_return_item (
+    id SERIAL PRIMARY KEY,
+    return_id INTEGER REFERENCES sales_return(id) ON DELETE CASCADE,
+    sales_item_id INTEGER,
+    item_id INTEGER REFERENCES item(id),
+    batch_no VARCHAR(100),
+    quantity INTEGER NOT NULL,
+    rate DECIMAL(10,2) NOT NULL DEFAULT 0,
+    tax_percent DECIMAL(5,2) DEFAULT 0,
+    tax_amount DECIMAL(10,2) DEFAULT 0,
+    cgst_amount DECIMAL(10,2) DEFAULT 0,
+    sgst_amount DECIMAL(10,2) DEFAULT 0,
+    net_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
+    tenant_id INTEGER DEFAULT 1
+);
+
+-- Purchase Return / Debit Note
+CREATE TABLE IF NOT EXISTS purchase_return (
+    id SERIAL PRIMARY KEY,
+    return_no VARCHAR(50) NOT NULL UNIQUE,
+    purchase_id INTEGER REFERENCES purchase_invoice(id),
+    vendor_id INTEGER REFERENCES vendor(id),
+    return_date TIMESTAMP NOT NULL,
+    total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    tax_amount DECIMAL(12,2) DEFAULT 0,
+    net_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    reason TEXT,
+    created_by INTEGER REFERENCES app_user(id),
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Purchase Return Item
+CREATE TABLE IF NOT EXISTS purchase_return_item (
+    id SERIAL PRIMARY KEY,
+    return_id INTEGER REFERENCES purchase_return(id) ON DELETE CASCADE,
+    purchase_item_id INTEGER,
+    item_id INTEGER REFERENCES item(id),
+    batch_no VARCHAR(100),
+    quantity INTEGER NOT NULL,
+    rate DECIMAL(10,2) NOT NULL DEFAULT 0,
+    tax_amount DECIMAL(10,2) DEFAULT 0,
+    net_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
+    tenant_id INTEGER DEFAULT 1
+);
+
+-- Stock Adjustment Log
+CREATE TABLE IF NOT EXISTS stock_adjustment_log (
+    id SERIAL PRIMARY KEY,
+    batch_id INTEGER REFERENCES item_batch(id),
+    item_id INTEGER REFERENCES item(id),
+    old_quantity INTEGER NOT NULL,
+    new_quantity INTEGER NOT NULL,
+    difference INTEGER NOT NULL,
+    reason TEXT,
+    reference VARCHAR(100),
+    adjusted_by INTEGER REFERENCES app_user(id),
+    adjustment_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    tenant_id INTEGER DEFAULT 1
+);
+
+-- ======================================================
+-- 8. MANAGEMENT & REGULATORY TABLES
+-- ======================================================
+
+-- Vendor Payments
+CREATE TABLE IF NOT EXISTS vendor_payment (
+    id SERIAL PRIMARY KEY,
+    vendor_id INTEGER REFERENCES vendor(id),
+    payment_date DATE NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    payment_mode VARCHAR(50) NOT NULL,
+    notes TEXT,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Shortage Tracking
+CREATE TABLE IF NOT EXISTS shortage (
+    id SERIAL PRIMARY KEY,
+    item_id INTEGER REFERENCES item(id),
+    requested_qty INTEGER DEFAULT 1,
+    status VARCHAR(20) DEFAULT 'Pending', -- Pending, Ordered, Fulfilled
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Audit Log
+CREATE TABLE IF NOT EXISTS audit_log (
+    id BIGSERIAL PRIMARY KEY,
+    table_name VARCHAR(100) NOT NULL,
+    record_id INTEGER,
+    action VARCHAR(20) NOT NULL, -- INSERT, UPDATE, DELETE, LOGIN, LOGOUT
+    old_values JSONB,
+    new_values JSONB,
+    description TEXT,
+    user_id INTEGER REFERENCES app_user(id),
+    username VARCHAR(50),
+    ip_address VARCHAR(50),
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Narcotics Register (Schedule X Tracking)
+CREATE TABLE IF NOT EXISTS narcotics_register (
+    id SERIAL PRIMARY KEY,
+    sale_invoice_id INTEGER REFERENCES sales_invoice(id),
+    item_id INTEGER REFERENCES item(id),
+    item_name VARCHAR(200),
+    batch_no VARCHAR(100),
+    quantity INTEGER NOT NULL,
+    customer_id INTEGER REFERENCES customer(id),
+    customer_name VARCHAR(100),
+    customer_address TEXT,
+    doctor_name VARCHAR(150) NOT NULL,
+    doctor_registration_no VARCHAR(50),
+    prescription_date DATE,
+    dispensed_by INTEGER REFERENCES app_user(id),
+    dispensed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    notes TEXT,
+    tenant_id INTEGER DEFAULT 1
+);
+
+-- Backup History
+CREATE TABLE IF NOT EXISTS backup_history (
+    id SERIAL PRIMARY KEY,
+    backup_type VARCHAR(50) DEFAULT 'FULL', -- FULL, INCREMENTAL
+    backup_path VARCHAR(500),
+    file_size BIGINT,
+    status VARCHAR(20) DEFAULT 'SUCCESS', -- SUCCESS, FAILED
+    created_by INTEGER REFERENCES app_user(id),
+    notes TEXT,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Expiry Return
+CREATE TABLE IF NOT EXISTS expiry_return (
+    id SERIAL PRIMARY KEY,
+    batch_id INTEGER REFERENCES item_batch(id),
+    item_id INTEGER REFERENCES item(id),
+    quantity INTEGER NOT NULL,
+    mrp DECIMAL(10,2) NOT NULL,
+    total_value DECIMAL(12,2) NOT NULL,
+    vendor_id INTEGER REFERENCES vendor(id),
+    credit_note_no VARCHAR(100),
+    remarks TEXT,
+    returned_by INTEGER REFERENCES app_user(id),
+    return_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    tenant_id INTEGER DEFAULT 1
+);
+
+-- License Info
+CREATE TABLE IF NOT EXISTS license_info (
+    id SERIAL PRIMARY KEY,
+    license_key TEXT NOT NULL,
+    pharmacy_name VARCHAR(200),
+    activation_date DATE,
+    expiry_date DATE NOT NULL,
+    hardware_fingerprint VARCHAR(64),
+    license_type VARCHAR(20) DEFAULT 'STANDARD', -- TRIAL, STANDARD, PREMIUM
+    max_users INTEGER DEFAULT 5,
+    last_validated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    tenant_id INTEGER DEFAULT 1
+);
+
+-- Company Settings
+CREATE TABLE IF NOT EXISTS company_settings (
+    id SERIAL PRIMARY KEY,
+    pharmacy_name VARCHAR(200) NOT NULL DEFAULT 'ArogyaPOS Pharmacy',
+    address TEXT,
+    city VARCHAR(100),
+    state VARCHAR(100) DEFAULT 'West Bengal',
+    pincode VARCHAR(10),
+    phone VARCHAR(20),
+    email VARCHAR(100),
+    website VARCHAR(200),
+    dl_no_1 VARCHAR(100),
+    dl_no_2 VARCHAR(100),
+    gstin VARCHAR(50),
+    fssai VARCHAR(50),
+    pan_no VARCHAR(20),
+    state_code VARCHAR(5) DEFAULT '19',
+    logo_path VARCHAR(500),
+    invoice_prefix VARCHAR(20) DEFAULT 'SALE-',
+    purchase_prefix VARCHAR(20) DEFAULT 'PUR-',
+    return_prefix VARCHAR(20) DEFAULT 'RET-',
+    financial_year_start INTEGER DEFAULT 4,
+    receipt_footer TEXT DEFAULT 'Thank you for your visit! Get Well Soon!',
+    terms_conditions TEXT,
+    is_gst_registered BOOLEAN DEFAULT true,
+    default_printer_name VARCHAR(255),
+    paper_size VARCHAR(50) DEFAULT 'Thermal 80mm',
+    print_font_size INTEGER DEFAULT 11,
+    is_silent_print BOOLEAN DEFAULT false,
+    print_logo BOOLEAN DEFAULT true,
+    print_gst BOOLEAN DEFAULT true,
+    print_license BOOLEAN DEFAULT true,
+    print_doctor BOOLEAN DEFAULT true,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO company_settings (pharmacy_name, address, city, state, pincode, phone, dl_no_1, gstin, fssai)
+SELECT 'ArogyaPOS Pharmacy', '123, Health Street, Sector 5', 'Kolkata', 'West Bengal', '700001', 
+        '+91 98765 43210', 'DL No: 20/WB/KOL/2026', 'GSTIN: 19ABCDE1234F1Z5', 'FSSAI: 12818019000000'
+WHERE NOT EXISTS (SELECT 1 FROM company_settings);
+
+-- ======================================================
+-- 9. VIEWS & INDEXES
+-- ======================================================
+
+CREATE OR REPLACE VIEW v_sales_profit AS
+SELECT 
+    si.invoice_no,
+    si.invoice_date,
+    s_item.item_id,
+    s_item.quantity,
+    s_item.rate as selling_price,
+    s_item.purchase_rate,
+    (s_item.net_amount - (s_item.purchase_rate * s_item.quantity)) as gross_profit
+FROM sales_invoice si
+JOIN sales_item s_item ON si.id = s_item.sales_id;
+
+CREATE INDEX IF NOT EXISTS idx_audit_log_table ON audit_log(table_name);
+CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(user_id);
+CREATE INDEX IF NOT EXISTS idx_audit_log_date ON audit_log(created_at);
+CREATE INDEX IF NOT EXISTS idx_narcotics_date ON narcotics_register(dispensed_at);
+CREATE INDEX IF NOT EXISTS idx_narcotics_item ON narcotics_register(item_id);
+
+CREATE INDEX IF NOT EXISTS idx_item_tenant ON item(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_item_name ON item(name);
+CREATE INDEX IF NOT EXISTS idx_item_barcode ON item(barcode);
+CREATE INDEX IF NOT EXISTS idx_item_generic ON item(generic_name);
+CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant ON sales_invoice(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_sales_invoice_date ON sales_invoice(invoice_date);
+CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant ON purchase_invoice(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_purchase_invoice_date ON purchase_invoice(invoice_date);
+CREATE INDEX IF NOT EXISTS idx_customer_tenant ON customer(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_vendor_tenant ON vendor(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_app_user_tenant ON app_user(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_audit_log_tenant ON audit_log(tenant_id);
+
+-- ======================================================
+-- 10. IDEMPOTENT MAINTENANCE (For existing databases)
+-- ======================================================
+-- These ensure that any missed columns from early prototypes are added safely.
+
+DO $$ 
+BEGIN 
+    -- Generic salt sync
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='item' AND column_name='drug_schedule_id') THEN
+        ALTER TABLE item ADD COLUMN drug_schedule_id INTEGER REFERENCES drug_schedule(id);
+    END IF;
+
+    -- Increase column lengths for medicine data
+    ALTER TABLE brand ALTER COLUMN name TYPE VARCHAR(255);
+    ALTER TABLE manufacturer ALTER COLUMN name TYPE VARCHAR(255);
+    ALTER TABLE category ALTER COLUMN name TYPE VARCHAR(255);
+    ALTER TABLE rack ALTER COLUMN name TYPE VARCHAR(255);
+    ALTER TABLE item_group ALTER COLUMN name TYPE VARCHAR(255);
+    ALTER TABLE generic_content ALTER COLUMN name TYPE VARCHAR(500);
+    ALTER TABLE item ALTER COLUMN name TYPE VARCHAR(255);
+    ALTER TABLE item ALTER COLUMN generic_name TYPE VARCHAR(500);
+END $$;

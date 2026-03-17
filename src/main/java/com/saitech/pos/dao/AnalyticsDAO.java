@@ -1,0 +1,445 @@
+package com.saitech.pos.dao;
+
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.*;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+public class AnalyticsDAO {
+    private static final Logger logger = LoggerFactory.getLogger(AnalyticsDAO.class);
+
+    public List<Map<String, Object>> getFastMovingItems(int days, int limit) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        String sql = "SELECT i.name, SUM(si.quantity) as total_qty, COUNT(DISTINCT sinv.id) as order_frequency " +
+                     "FROM sales_item si " +
+                     "JOIN item i ON si.item_id = i.id " +
+                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '" + days + " days') " +
+                     "AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                     "GROUP BY i.id, i.name " +
+                     "ORDER BY total_qty DESC LIMIT ?";
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(1, tenantId);
+            ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
+            ps.setInt(4, limit);
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                Map<String, Object> map = new HashMap<>();
+                map.put("name", rs.getString("name"));
+                map.put("qty", rs.getBigDecimal("total_qty"));
+                map.put("frequency", rs.getInt("order_frequency"));
+                items.add(map);
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving fast moving items", e);
+        }
+        return items;
+    }
+
+    public List<Map<String, Object>> getSlowMovingItems(int days, int limit) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        String sql = "SELECT i.name, SUM(si.quantity) as total_qty " +
+                     "FROM sales_item si " +
+                     "JOIN item i ON si.item_id = i.id " +
+                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '" + days + " days') " +
+                     "AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                     "GROUP BY i.id, i.name " +
+                     "ORDER BY total_qty ASC LIMIT ?";
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(1, tenantId);
+            ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
+            ps.setInt(4, limit);
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                Map<String, Object> map = new HashMap<>();
+                map.put("name", rs.getString("name"));
+                map.put("qty", rs.getBigDecimal("total_qty"));
+                items.add(map);
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving slow moving items", e);
+        }
+        return items;
+    }
+
+    public Map<String, BigDecimal> getCategoryWiseSales(int days) {
+        Map<String, BigDecimal> stats = new HashMap<>();
+        String sql = "SELECT c.name as category, SUM(si.net_amount) as total_sale " +
+                     "FROM sales_invoice si " +
+                     "JOIN sales_item sitem ON si.id = sitem.sales_id " +
+                     "JOIN item i ON sitem.item_id = i.id " +
+                     "JOIN category c ON i.category_id = c.id " +
+                     "WHERE si.invoice_date >= (CURRENT_DATE - INTERVAL '" + days + " days') " +
+                     "AND si.tenant_id = ? AND i.tenant_id = ? AND c.tenant_id = ? AND sitem.tenant_id = ? " +
+                     "GROUP BY c.name";
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(1, tenantId);
+            ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
+            ps.setInt(4, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    stats.put(rs.getString("category"), rs.getBigDecimal("total_sale"));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving category wise sales", e);
+        }
+        return stats;
+    }
+
+    public Map<Integer, BigDecimal> getAverageDailySales(int days) {
+        Map<Integer, BigDecimal> adsMap = new HashMap<>();
+        String sql = "SELECT item_id, SUM(quantity) / ? as ads " +
+                     "FROM sales_item si " +
+                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '" + days + " days') " +
+                     "AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                     "GROUP BY item_id";
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, days);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                adsMap.put(rs.getInt("item_id"), rs.getBigDecimal("ads"));
+            }
+        } catch (SQLException e) {
+            logger.error("Error calculating ADS", e);
+        }
+        return adsMap;
+    }
+
+    public List<Map<String, Object>> getInventoryIntelligence() {
+        List<Map<String, Object>> data = new ArrayList<>();
+        int tenantId = TenantContext.getCurrentTenantId();
+        
+        // Optimized: Calculate ADS and join with items in a single query
+        String sql = "SELECT i.id, i.name, i.current_stock, i.reorder_level, " +
+                     "COALESCE(s.ads, 0) as ads " +
+                     "FROM item i " +
+                     "LEFT JOIN (" +
+                     "    SELECT si.item_id, SUM(si.quantity) / 30.0 as ads " +
+                     "    FROM sales_item si " +
+                     "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "    WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days') " +
+                     "    AND si.tenant_id = ? AND sinv.tenant_id = ? " +
+                     "    GROUP BY si.item_id" +
+                     ") s ON i.id = s.item_id " +
+                     "WHERE i.is_active = true AND i.tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
+            
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int itemId = rs.getInt("id");
+                    BigDecimal stock = rs.getBigDecimal("current_stock");
+                    BigDecimal ads = rs.getBigDecimal("ads");
+                
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("id", itemId);
+                    map.put("name", rs.getString("name"));
+                    map.put("stock", stock);
+                    map.put("ads", ads);
+                    
+                    // Days of Cover (DOC)
+                    BigDecimal doc = ads.compareTo(BigDecimal.ZERO) > 0 ? 
+                                     stock.divide(ads, 1, java.math.RoundingMode.HALF_UP) : 
+                                     new BigDecimal(999); // Infinite cover
+                    map.put("doc", doc);
+                    
+                    // Risk Level
+                    String risk = "Low";
+                    if (doc.compareTo(new BigDecimal(3)) < 0) risk = "CRITICAL";
+                    else if (doc.compareTo(new BigDecimal(7)) < 0) risk = "High";
+                    else if (doc.compareTo(new BigDecimal(15)) < 0) risk = "Medium";
+                    map.put("risk", risk);
+                    
+                    // Suggestion: Build 21 days of stock
+                    BigDecimal suggestion = ads.multiply(new BigDecimal(21)).subtract(stock);
+                    map.put("suggestion", suggestion.compareTo(BigDecimal.ZERO) > 0 ? suggestion.setScale(0, java.math.RoundingMode.CEILING) : BigDecimal.ZERO);
+
+                    data.add(map);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving inventory intelligence", e);
+        }
+        return data;
+    }
+
+    public List<Map<String, Object>> getDoctorPerformance(int days) {
+        List<Map<String, Object>> data = new ArrayList<>();
+        String sql = "SELECT doctor_name, COUNT(id) as visit_count, SUM(net_amount) as total_revenue, " +
+                     "AVG(net_amount) as avg_value " +
+                     "FROM sales_invoice " +
+                     "WHERE invoice_date >= (CURRENT_DATE - INTERVAL '" + days + " days') " +
+                     "AND doctor_name IS NOT NULL AND doctor_name != '' " +
+                     "AND tenant_id = ? " +
+                     "GROUP BY doctor_name " +
+                     "ORDER BY total_revenue DESC";
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("doctor", rs.getString("doctor_name"));
+                    map.put("visits", rs.getInt("visit_count"));
+                    map.put("revenue", rs.getBigDecimal("total_revenue"));
+                    map.put("apv", rs.getBigDecimal("avg_value"));
+                    data.add(map);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving doctor performance", e);
+        }
+        return data;
+    }
+
+    /**
+     * Comprehensive movement analysis for all active items within a user-selected date range.
+     * Classifies every item as FAST, SLOW, or NON-MOVING based on average daily sales.
+     */
+    public List<Map<String, Object>> getMovementAnalysis(LocalDate startDate, LocalDate endDate) {
+        List<Map<String, Object>> results = new ArrayList<>();
+        long daysInRange = Math.max(ChronoUnit.DAYS.between(startDate, endDate), 1);
+
+        // Optimized Query: Aggregate sales first in a subquery, then left join with items.
+        // This avoids a massive intermediate result set when joining 250k+ items with all sales.
+        String sql = "SELECT i.name, i.current_stock, " +
+                     "COALESCE(s.total_qty, 0) as total_qty_sold, " +
+                     "COALESCE(s.frequency, 0) as order_frequency " +
+                     "FROM item i " +
+                     "LEFT JOIN (" +
+                     "    SELECT si.item_id, SUM(si.quantity) as total_qty, COUNT(DISTINCT sinv.id) as frequency " +
+                     "    FROM sales_item si " +
+                     "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "    WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
+                     "    AND si.tenant_id = ? AND sinv.tenant_id = ? " +
+                     "    GROUP BY si.item_id" +
+                     ") s ON i.id = s.item_id " +
+                     "WHERE i.is_active = true AND i.tenant_id = ? " +
+                     "ORDER BY total_qty_sold DESC";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setTimestamp(1, Timestamp.valueOf(startDate.atStartOfDay()));
+            ps.setTimestamp(2, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
+            ps.setInt(3, tenantId);
+            ps.setInt(4, tenantId);
+            ps.setInt(5, tenantId);
+
+            // First pass: collect all rows and compute overall average ADS for classification
+            List<Map<String, Object>> rawRows = new ArrayList<>();
+            BigDecimal totalAdsSum = BigDecimal.ZERO;
+            int itemsWithSales = 0;
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new HashMap<>();
+                    row.put("name", rs.getString("name"));
+                    row.put("stock", rs.getInt("current_stock"));
+                    int qtySold = rs.getBigDecimal("total_qty_sold").intValue();
+                    row.put("qty_sold", qtySold);
+                    row.put("frequency", rs.getInt("order_frequency"));
+
+                    BigDecimal ads = BigDecimal.ZERO;
+                    if (qtySold > 0) {
+                        ads = new BigDecimal(qtySold).divide(new BigDecimal(daysInRange), 2, RoundingMode.HALF_UP);
+                        totalAdsSum = totalAdsSum.add(ads);
+                        itemsWithSales++;
+                    }
+                    row.put("ads", ads);
+
+                    // Days of cover
+                    int stock = rs.getInt("current_stock");
+                    BigDecimal doc = ads.compareTo(BigDecimal.ZERO) > 0
+                            ? new BigDecimal(stock).divide(ads, 0, RoundingMode.HALF_UP)
+                            : new BigDecimal(999);
+                    row.put("doc", doc);
+
+                    rawRows.add(row);
+                }
+            }
+
+            // Compute average ADS threshold for FAST vs SLOW classification
+            BigDecimal avgAds = itemsWithSales > 0
+                    ? totalAdsSum.divide(new BigDecimal(itemsWithSales), 2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+
+            // Second pass: classify
+            for (Map<String, Object> row : rawRows) {
+                BigDecimal ads = (BigDecimal) row.get("ads");
+                String classification;
+                int sortOrder;
+                if (ads.compareTo(BigDecimal.ZERO) == 0) {
+                    classification = "NON-MOVING";
+                    sortOrder = 1;
+                } else if (ads.compareTo(avgAds) < 0) {
+                    classification = "SLOW";
+                    sortOrder = 2;
+                } else {
+                    classification = "FAST";
+                    sortOrder = 3;
+                }
+                row.put("classification", classification);
+                row.put("sort_order", sortOrder);
+                results.add(row);
+            }
+
+            // Sort: FAST first, then SLOW, then NON-MOVING
+            results.sort((a, b) -> Integer.compare((int) b.get("sort_order"), (int) a.get("sort_order")));
+
+        } catch (SQLException e) {
+            logger.error("Error generating movement analysis", e);
+        }
+        return results;
+    }
+
+    public List<Map<String, Object>> getReorderList() {
+        List<Map<String, Object>> items = new ArrayList<>();
+        String sql = "SELECT i.name, i.current_stock, i.reorder_level, m.name as manufacturer " +
+                     "FROM item i " +
+                     "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id " +
+                     "WHERE i.is_active = true AND i.current_stock <= i.reorder_level " +
+                     "AND i.tenant_id = ? " +
+                     "ORDER BY i.name ASC";
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                Map<String, Object> map = new HashMap<>();
+                map.put("name", rs.getString("name"));
+                map.put("stock", rs.getInt("current_stock"));
+                map.put("reorder_level", rs.getInt("reorder_level"));
+                map.put("manufacturer", rs.getString("manufacturer"));
+                items.add(map);
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving reorder list", e);
+        }
+        return items;
+    }
+
+    public List<Map<String, Object>> getTaxWiseSalesSummary(LocalDate start, LocalDate end) {
+        List<Map<String, Object>> summary = new ArrayList<>();
+        String sql = "SELECT tax_percent, SUM(taxable_value) as taxable_sum, " +
+                     "SUM(tax_amount) as tax_sum, SUM(net_amount) as total_sum " +
+                     "FROM sales_item si " +
+                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
+                     "AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                     "GROUP BY tax_percent ORDER BY tax_percent ASC";
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.valueOf(start.atStartOfDay()));
+            ps.setTimestamp(2, Timestamp.valueOf(end.atTime(23, 59, 59)));
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                Map<String, Object> map = new HashMap<>();
+                map.put("tax_percent", rs.getBigDecimal("tax_percent"));
+                map.put("taxable_value", rs.getBigDecimal("taxable_sum"));
+                map.put("tax_amount", rs.getBigDecimal("tax_sum"));
+                map.put("total", rs.getBigDecimal("total_sum"));
+                summary.add(map);
+            }
+        } catch (SQLException e) {
+            logger.error("Error calculating tax-wise summary", e);
+        }
+        return summary;
+    }
+
+    public List<Map<String, Object>> getReturnsRegister(LocalDate start, LocalDate end) {
+        List<Map<String, Object>> returns = new ArrayList<>();
+        
+        // Sales Returns
+        String sSql = "SELECT return_no, return_date, 'SALE' as type, net_amount, reason " +
+                      "FROM sales_return " +
+                      "WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?";
+        
+        // Purchase Returns
+        String pSql = "SELECT return_no, return_date, 'PURCHASE' as type, net_amount, reason " +
+                      "FROM purchase_return " +
+                      "WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?";
+        
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            // Fetch Sales Returns
+            try (PreparedStatement ps = conn.prepareStatement(sSql)) {
+                ps.setTimestamp(1, Timestamp.valueOf(start.atStartOfDay()));
+                ps.setTimestamp(2, Timestamp.valueOf(end.atTime(23, 59, 59)));
+                ps.setInt(3, TenantContext.getCurrentTenantId());
+                ResultSet rs = ps.executeQuery();
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("no", rs.getString("return_no"));
+                    map.put("date", rs.getTimestamp("return_date").toLocalDateTime());
+                    map.put("type", "SALE");
+                    map.put("amount", rs.getBigDecimal("net_amount"));
+                    map.put("reason", rs.getString("reason"));
+                    returns.add(map);
+                }
+            }
+            
+            // Fetch Purchase Returns
+            try (PreparedStatement ps = conn.prepareStatement(pSql)) {
+                ps.setTimestamp(1, Timestamp.valueOf(start.atStartOfDay()));
+                ps.setTimestamp(2, Timestamp.valueOf(end.atTime(23, 59, 59)));
+                ps.setInt(3, TenantContext.getCurrentTenantId());
+                ResultSet rs = ps.executeQuery();
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("no", rs.getString("return_no"));
+                    map.put("date", rs.getTimestamp("return_date").toLocalDateTime());
+                    map.put("type", "PURCHASE");
+                    map.put("amount", rs.getBigDecimal("net_amount"));
+                    map.put("reason", rs.getString("reason"));
+                    returns.add(map);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating returns register", e);
+        }
+        
+        // Sort by date desc
+        returns.sort((a, b) -> ((LocalDateTime) b.get("date")).compareTo((LocalDateTime) a.get("date")));
+        return returns;
+    }
+}

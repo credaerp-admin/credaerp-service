@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="25" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.MastersController" style="-fx-background-color: -t-bg;">
+    <padding><Insets top="30" right="30" bottom="30" left="30"/></padding>
+
+    <VBox spacing="5">
+        <Label text="⚙️ Global Master Settings" style="-fx-font-size: 24px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
+        <Label text="Configure system-wide master data and administrative preferences" style="-fx-text-fill: -color-text-muted; -fx-font-size: 14px;" />
+    </VBox>
+
+    <TilePane hgap="20" vgap="20" prefColumns="3" tileAlignment="TOP_LEFT">
+        <!-- User Management -->
+        <VBox fx:id="userSetupCard" spacing="10" styleClass="kpi-card" prefWidth="250" style="-fx-padding: 20; -fx-cursor: hand;" onMouseClicked="#handleUserSetup">
+            <Label text="👤 User Management" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -color-primary;" />
+            <Label text="Manage staff accounts, roles, and access permissions" wrapText="true" style="-fx-text-fill: -color-text-muted;" />
+        </VBox>
+
+        <!-- Company Profile -->
+        <VBox fx:id="companySetupCard" spacing="10" styleClass="kpi-card" prefWidth="250" style="-fx-padding: 20; -fx-cursor: hand;" onMouseClicked="#handleCompanySetup">
+            <Label text="🏥 Pharmacy Profile" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -color-primary;" />
+            <Label text="Manage pharmacy name, GSTIN, address, and license details" wrapText="true" style="-fx-text-fill: -color-text-muted;" />
+        </VBox>
+
+        <!-- Database Settings -->
+        <VBox spacing="10" styleClass="kpi-card" prefWidth="250" style="-fx-padding: 20; -fx-cursor: hand;" onMouseClicked="#handleDBSetup">
+            <Label text="💾 Backup &amp; Restore" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -color-primary;" />
+            <Label text="Configure automatic backups and data maintenance tasks" wrapText="true" style="-fx-text-fill: -color-text-muted;" />
+        </VBox>
+
+        <!-- Printer Settings -->
+        <VBox spacing="10" styleClass="kpi-card" prefWidth="250" style="-fx-padding: 20; -fx-cursor: hand;" onMouseClicked="#handlePrinterSetup">
+            <Label text="🖨️ Printer Settings" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -color-primary;" />
+            <Label text="Configure bill printers, thermal settings, and header format" wrapText="true" style="-fx-text-fill: -color-text-muted;" />
+        </VBox>
+
+        <!-- Loyalty Points -->
+        <VBox spacing="10" styleClass="kpi-card" prefWidth="250" style="-fx-padding: 20; -fx-cursor: hand;" onMouseClicked="#handleLoyaltySetup">
+            <Label text="🎁 Loyalty Program" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -color-primary;" />
+            <Label text="Configure point earning rates and redemption rules" wrapText="true" style="-fx-text-fill: -color-text-muted;" />
+        </VBox>
+
+        <!-- System Logs -->
+        <VBox fx:id="auditLogsCard" spacing="10" styleClass="kpi-card" prefWidth="250" style="-fx-padding: 20; -fx-cursor: hand;" onMouseClicked="#handleLogSetup">
+            <Label text="📋 Audit Logs" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -color-primary;" />
+            <Label text="View system activity, user logins, and transaction history" wrapText="true" style="-fx-text-fill: -color-text-muted;" />
+        </VBox>
+    </TilePane>
+</VBox>

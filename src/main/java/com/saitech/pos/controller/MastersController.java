@@ -1,0 +1,133 @@
+package com.saitech.pos.controller;
+
+import com.saitech.pos.util.AlertUtil;
+
+import javafx.fxml.FXML;
+import javafx.fxml.FXMLLoader;
+import javafx.fxml.Initializable;
+import javafx.scene.Scene;
+import javafx.scene.layout.VBox;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.net.URL;
+import java.util.ResourceBundle;
+
+public class MastersController implements Initializable {
+    private static final Logger logger = LoggerFactory.getLogger(MastersController.class);
+
+    @Override
+    public void initialize(URL url, ResourceBundle rb) {
+        // Initialization if needed
+    }
+
+    @FXML
+    private void handleUserSetup() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/user_management.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("User Management - Staff Accounts & Roles");
+            dialogStage.initModality(Modality.APPLICATION_MODAL); // Changed from WINDOW_MODAL
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error showing form in MasterSetupController", e);
+            AlertUtil.showError("Error", "Could not open form: " + e.getMessage());
+        }
+    }
+
+    @FXML
+    private void handleCompanySetup() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/company_profile.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Pharmacy Profile - Company Details");
+            dialogStage.initModality(Modality.APPLICATION_MODAL);
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error opening Pharmacy Profile dialog", e);
+            AlertUtil.showError("Error", "Could not open Pharmacy Profile: " + e.getMessage());
+        }
+    }
+
+    @FXML
+    private void handleDBSetup() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/database_settings.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Backup & Restore - Database Maintenance");
+            dialogStage.initModality(Modality.APPLICATION_MODAL);
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error opening Database Settings dialog", e);
+            AlertUtil.showError("Error", "Could not open Database Settings: " + e.getMessage());
+        }
+    }
+
+    @FXML
+    private void handlePrinterSetup() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/printer_settings.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Printer Settings - Bill Printing Configuration");
+            dialogStage.initModality(Modality.APPLICATION_MODAL);
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error opening Printer Settings dialog", e);
+            AlertUtil.showError("Error", "Could not open Printer Settings: " + e.getMessage());
+        }
+    }
+
+    @FXML
+    private void handleLoyaltySetup() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/loyalty_settings.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Loyalty Program - Points & Rewards Configuration");
+            dialogStage.initModality(Modality.APPLICATION_MODAL);
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error opening Loyalty Settings dialog", e);
+            AlertUtil.showError("Error", "Could not open Loyalty Settings: " + e.getMessage());
+        }
+    }
+
+    @FXML
+    private void handleLogSetup() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/audit_logs.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Audit Logs - System Activity History");
+            dialogStage.initModality(Modality.APPLICATION_MODAL);
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error opening Audit Logs dialog", e);
+            AlertUtil.showError("Error", "Could not open Audit Logs: " + e.getMessage());
+        }
+    }
+}

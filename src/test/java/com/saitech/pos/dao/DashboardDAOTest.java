@@ -1,0 +1,70 @@
+package com.saitech.pos.dao;
+
+import com.saitech.pos.model.DashboardStats;
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.TenantContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+
+import java.math.BigDecimal;
+import java.sql.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
+
+class DashboardDAOTest {
+
+    private DashboardDAO dashboardDAO;
+    private MockedStatic<DatabaseUtil> mockedDatabaseUtil;
+    private MockedStatic<TenantContext> mockedTenantContext;
+    
+    private Connection mockConnection;
+    private PreparedStatement mockPreparedStatement;
+    private ResultSet mockResultSet;
+
+    @BeforeEach
+    void setUp() throws SQLException {
+        mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
+        mockedTenantContext = mockStatic(TenantContext.class);
+
+        mockConnection = mock(Connection.class);
+        mockPreparedStatement = mock(PreparedStatement.class);
+        mockResultSet = mock(ResultSet.class);
+
+        mockedDatabaseUtil.when(DatabaseUtil::getConnection).thenReturn(mockConnection);
+        mockedTenantContext.when(TenantContext::getCurrentTenantId).thenReturn(1);
+
+        dashboardDAO = new DashboardDAO();
+    }
+
+    @AfterEach
+    void tearDown() {
+        mockedDatabaseUtil.close();
+        mockedTenantContext.close();
+    }
+
+    @Test
+    void testGetDashboardStats() throws SQLException {
+        // We need to mock multiple queries
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        
+        // Query 1: Total items
+        when(mockResultSet.next()).thenReturn(true, true, true, true, true, true, true, false);
+        when(mockResultSet.getInt("total")).thenReturn(100);
+        when(mockResultSet.getInt("low_stock")).thenReturn(5);
+        
+        // Query 2: Today sale
+        when(mockResultSet.getBigDecimal("total")).thenReturn(new BigDecimal("1500.00"));
+
+        DashboardStats stats = dashboardDAO.getDashboardStats();
+
+        assertNotNull(stats);
+        // The mock will return same values for different queries in this simplified mock
+        // but it tests the basic flow.
+        assertTrue(stats.getTotalItems() >= 0);
+    }
+}

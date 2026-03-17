@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="20" styleClass="main-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.AuditLogsController">
+    <padding>
+        <Insets top="20" right="20" bottom="20" left="20"/>
+    </padding>
+
+    <!-- Header -->
+    <HBox alignment="CENTER_LEFT" spacing="15">
+        <VBox HBox.hgrow="ALWAYS">
+            <Label text="System Audit Trails" styleClass="header-label"/>
+            <Label text="Track all critical operations and compliance logs" styleClass="sub-header-label"/>
+        </VBox>
+        <HBox spacing="10">
+            <Button fx:id="exportBtn" text="Export CSV" onAction="#handleExport" styleClass="secondary-button"/>
+            <Button fx:id="closeBtn" text="Close" onAction="#handleClose" styleClass="secondary-button"/>
+        </HBox>
+    </HBox>
+
+    <HBox spacing="20" VBox.vgrow="ALWAYS">
+        <!-- Sidebar Filters -->
+        <VBox spacing="15" prefWidth="280" styleClass="card">
+            <Label text="Log Filters" styleClass="card-title"/>
+            
+            <VBox spacing="10">
+                <Label text="Date Range" styleClass="details-label"/>
+                <VBox spacing="5">
+                    <DatePicker fx:id="fromDatePicker" promptText="From Date" maxWidth="Infinity"/>
+                    <DatePicker fx:id="toDatePicker" promptText="To Date" maxWidth="Infinity"/>
+                </VBox>
+            </VBox>
+            
+            <Separator/>
+            
+            <VBox spacing="10">
+                <Label text="User Account" styleClass="details-label"/>
+                <ComboBox fx:id="userCombo" maxWidth="Infinity" styleClass="premium-combo"/>
+            </VBox>
+            
+            <VBox spacing="10">
+                <Label text="Action Type" styleClass="details-label"/>
+                <ComboBox fx:id="actionCombo" maxWidth="Infinity" styleClass="premium-combo"/>
+            </VBox>
+            
+            <Region VBox.vgrow="ALWAYS"/>
+            
+            <VBox spacing="10">
+                <Button fx:id="applyFiltersBtn" text="Apply Filters" onAction="#handleSearch" maxWidth="Infinity" styleClass="primary-button"/>
+                <Label fx:id="summaryLabel" text="Total: 0 logs" style="-fx-font-size: 11px; -fx-text-fill: #94a3b8;" alignment="CENTER" maxWidth="Infinity"/>
+            </VBox>
+        </VBox>
+
+        <!-- Main Content -->
+        <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="card">
+            <Label text="Activity Log Stream" styleClass="card-title"/>
+            <TableView fx:id="logsTable" VBox.vgrow="ALWAYS">
+                <columns>
+                    <TableColumn fx:id="timestampCol" text="Date &amp; Time" prefWidth="180"/>
+                    <TableColumn fx:id="userCol" text="User" prefWidth="120"/>
+                    <TableColumn fx:id="actionCol" text="Operation" prefWidth="120"/>
+                    <TableColumn fx:id="detailsCol" text="Description / Record Details" prefWidth="400"/>
+                    <TableColumn fx:id="ipAddressCol" text="Source" prefWidth="150"/>
+                </columns>
+                <columnResizePolicy>
+                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                </columnResizePolicy>
+            </TableView>
+        </VBox>
+    </HBox>
+</VBox>

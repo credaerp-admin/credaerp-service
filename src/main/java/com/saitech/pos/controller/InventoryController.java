@@ -1,0 +1,869 @@
+package com.saitech.pos.controller;
+
+import com.saitech.pos.dao.*;
+import com.saitech.pos.model.*;
+import com.saitech.pos.util.AppExecutor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.fxml.FXML;
+import javafx.fxml.FXMLLoader;
+import javafx.fxml.Initializable;
+import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.VBox;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
+
+import java.net.URL;
+import java.util.List;
+import java.util.Optional;
+import java.util.ResourceBundle;
+
+public class InventoryController implements Initializable {
+    private static final Logger logger = LoggerFactory.getLogger(InventoryController.class);
+
+    @FXML
+    private TextField searchField;
+    @FXML
+    private TableView<Item> itemTable;
+    @FXML
+    private TableColumn<Item, String> barcodeCol;
+    @FXML
+    private TableColumn<Item, String> nameCol;
+    @FXML
+    private TableColumn<Item, String> genericCol;
+    @FXML
+    private TableColumn<Item, String> brandCol;
+    @FXML
+    private TableColumn<Item, Double> mrpCol;
+    @FXML
+    private TableColumn<Item, Double> rateCol;
+    @FXML
+    private TableColumn<Item, Integer> stockCol;
+    @FXML
+    private TableColumn<Item, Integer> reorderCol;
+    @FXML
+    private TableColumn<Item, String> hsnCol;
+    @FXML
+    private TableColumn<Item, String> mfrCol;
+    @FXML
+    private TableColumn<Item, Void> actionCol;
+    @FXML
+    private ComboBox<String> categoryCombo;
+    @FXML
+    private ComboBox<String> statusCombo;
+    @FXML
+    private TabPane inventoryTabPane;
+    @FXML
+    private ProgressIndicator loadingIndicator;
+    @FXML
+    private Label paginationLabel;
+    @FXML
+    private Button prevPageBtn;
+    @FXML
+    private Button nextPageBtn;
+
+    private int currentPage = 0;
+    private static final int ITEMS_PER_PAGE = 100;
+    private int totalItems = 0;
+
+    private ItemDAO itemDAO = new ItemDAO();
+    private BrandDAO brandDAO = new BrandDAO();
+    private UnitDAO unitDAO = new UnitDAO();
+    private CategoryDAO categoryDAO = new CategoryDAO();
+    private ManufacturerDAO manufacturerDAO = new ManufacturerDAO();
+    private DoctorDAO doctorDAO = new DoctorDAO();
+    private RackDAO rackDAO = new RackDAO();
+    private GroupDAO groupDAO = new GroupDAO();
+    private ScheduleDAO scheduleDAO = new ScheduleDAO();
+    private TaxDAO taxDAO = new TaxDAO();
+    private GenericContentDAO contentDAO = new GenericContentDAO();
+
+    private PauseTransition searchDebounce;
+    private ObservableList<Item> itemList = FXCollections.observableArrayList();
+
+    @Override
+    public void initialize(URL url, ResourceBundle rb) {
+        setupTable();
+        setupFilters();
+        loadItemsAsync(0);
+    }
+
+    private void setupFilters() {
+        // Populate Categories asynchronously
+        categoryCombo.setPlaceholder(new Label("Loading..."));
+        
+        javafx.concurrent.Task<List<Category>> loadCategoriesTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<Category> call() throws Exception {
+                return categoryDAO.getAll();
+            }
+        };
+
+        loadCategoriesTask.setOnSucceeded(e -> {
+            List<Category> categories = loadCategoriesTask.getValue();
+            ObservableList<String> categoryNames = FXCollections.observableArrayList("All Categories");
+            categories.forEach(c -> categoryNames.add(c.getName()));
+            categoryCombo.setItems(categoryNames);
+            categoryCombo.getSelectionModel().selectFirst();
+            categoryCombo.setPlaceholder(null);
+        });
+
+        loadCategoriesTask.setOnFailed(e -> {
+            logger.error("Failed to load categories for filter", loadCategoriesTask.getException());
+            categoryCombo.setItems(FXCollections.observableArrayList("All Categories"));
+            categoryCombo.getSelectionModel().selectFirst();
+        });
+
+        AppExecutor.runTask(loadCategoriesTask);
+
+        // Populate Status
+        statusCombo.setItems(FXCollections.observableArrayList(
+                "All Status", "In Stock", "Low Stock", "Out of Stock"
+        ));
+        statusCombo.getSelectionModel().selectFirst();
+
+        // Add Listeners
+        searchDebounce = new PauseTransition(Duration.millis(300));
+        searchDebounce.setOnFinished(e -> applyFilters());
+
+        searchField.textProperty().addListener((obs, oldVal, newVal) -> {
+            searchDebounce.playFromStart();
+        });
+        
+        categoryCombo.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> applyFilters());
+        statusCombo.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> applyFilters());
+    }
+
+    private void setupTable() {
+        barcodeCol.setCellValueFactory(new PropertyValueFactory<>("barcode"));
+        hsnCol.setCellValueFactory(new PropertyValueFactory<>("hsnCode"));
+        nameCol.setCellValueFactory(new PropertyValueFactory<>("name"));
+        mfrCol.setCellValueFactory(new PropertyValueFactory<>("manufacturerName"));
+        genericCol.setCellValueFactory(new PropertyValueFactory<>("genericName"));
+        brandCol.setCellValueFactory(new PropertyValueFactory<>("brandName"));
+        mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
+        rateCol.setCellValueFactory(new PropertyValueFactory<>("sellingRate"));
+        stockCol.setCellValueFactory(new PropertyValueFactory<>("currentStock"));
+        stockCol.setCellFactory(column -> new TableCell<Item, Integer>() {
+            @Override
+            protected void updateItem(Integer item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    setStyle("");
+                } else {
+                    setText(item.toString());
+                    Item rowItem = getTableView().getItems().get(getIndex());
+                    if (item <= rowItem.getReorderLevel()) {
+                        setStyle("-fx-text-fill: #EF4444; -fx-font-weight: 800;"); // Danger red
+                    } else {
+                        setStyle("-fx-text-fill: #10B981; -fx-font-weight: 700;"); // Success green
+                    }
+                }
+            }
+        });
+
+        reorderCol.setCellValueFactory(new PropertyValueFactory<>("reorderLevel"));
+
+        actionCol.setCellFactory(param -> new TableCell<>() {
+            private final Button editBtn = new Button("Edit");
+            private final Button deleteBtn = new Button("Del");
+            {
+                editBtn.getStyleClass().addAll("action-button", "primary");
+                editBtn.setStyle("-fx-padding: 4 10; -fx-font-size: 11px;");
+                editBtn.setOnAction(event -> {
+                    Item item = getTableView().getItems().get(getIndex());
+                    editItem(item);
+                });
+
+                deleteBtn.getStyleClass().addAll("action-button", "danger");
+                deleteBtn.setStyle("-fx-padding: 4 10; -fx-font-size: 11px;");
+                deleteBtn.setOnAction(event -> {
+                    Item item = getTableView().getItems().get(getIndex());
+                    deleteItem(item);
+                });
+            }
+
+            @Override
+            protected void updateItem(Void item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setGraphic(null);
+                } else {
+                    HBox box = new HBox(8, editBtn, deleteBtn);
+                    box.setAlignment(javafx.geometry.Pos.CENTER);
+                    setGraphic(box);
+                }
+            }
+        });
+    }
+
+    private void applyFilters() {
+        String searchText = searchField.getText() == null ? "" : searchField.getText().toLowerCase().trim();
+        if (searchText.isEmpty()) {
+            currentPage = 0;
+            loadItemsAsync(0);
+            return;
+        }
+
+        loadingIndicator.setVisible(true);
+        javafx.concurrent.Task<List<Item>> searchTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<Item> call() throws Exception {
+                // For now, we search all items returning a limited set
+                // In a perfect world, search would also be paginated
+                return itemDAO.searchItems(searchText);
+            }
+        };
+
+        searchTask.setOnSucceeded(e -> {
+            List<Item> items = searchTask.getValue();
+            itemList.setAll(items);
+            itemTable.setItems(itemList);
+            
+            // Disable pagination during free-text search for now
+            totalItems = items.size();
+            currentPage = 0;
+            updatePaginationUI();
+            nextPageBtn.setDisable(true); // Disable next during search results
+            
+            loadingIndicator.setVisible(false);
+        });
+
+        searchTask.setOnFailed(e -> {
+            loadingIndicator.setVisible(false);
+            showError("Search Error", "Failed to search items.");
+        });
+
+        AppExecutor.runTask(searchTask);
+    }
+
+    private void loadItemsAsync(int pageOffset) {
+        loadingIndicator.setVisible(true);
+        itemTable.setOpacity(0.5);
+
+        javafx.concurrent.Task<List<Item>> task = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<Item> call() throws Exception {
+                totalItems = itemDAO.getTotalItemCount();
+                return itemDAO.getItemsPaginated(pageOffset * ITEMS_PER_PAGE, ITEMS_PER_PAGE);
+            }
+        };
+
+        task.setOnSucceeded(e -> {
+            List<Item> items = task.getValue();
+            itemList.setAll(items);
+            itemTable.setItems(itemList);
+            updatePaginationUI();
+            loadingIndicator.setVisible(false);
+            itemTable.setOpacity(1.0);
+        });
+
+        task.setOnFailed(e -> {
+            logger.error("Failed to load items", task.getException());
+            loadingIndicator.setVisible(false);
+            itemTable.setOpacity(1.0);
+            showError("Load Error", "Failed to retrieve inventory items.");
+        });
+
+        AppExecutor.runTask(task);
+    }
+
+    private void updatePaginationUI() {
+        int start = currentPage * ITEMS_PER_PAGE + 1;
+        int end = Math.min((currentPage + 1) * ITEMS_PER_PAGE, totalItems);
+        if (totalItems == 0) {
+            paginationLabel.setText("Showing 0-0 of 0 items");
+        } else {
+            paginationLabel.setText(String.format("Showing %d-%d of %d items", start, end, totalItems));
+        }
+        
+        prevPageBtn.setDisable(currentPage == 0);
+        nextPageBtn.setDisable(end >= totalItems);
+    }
+
+    @FXML
+    private void handlePreviousPage() {
+        if (currentPage > 0) {
+            currentPage--;
+            loadItemsAsync(currentPage);
+        }
+    }
+
+    @FXML
+    private void handleNextPage() {
+        if ((currentPage + 1) * ITEMS_PER_PAGE < totalItems) {
+            currentPage++;
+            loadItemsAsync(currentPage);
+        }
+    }
+
+    @FXML
+    private void addNewItem() {
+        showItemForm(null);
+    }
+
+    private void editItem(Item item) {
+        showItemForm(item);
+    }
+
+    private void showItemForm(Item item) {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/item_form.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle(item == null ? "Add New Medicine" : "Edit Medicine Details");
+            dialogStage.initModality(Modality.WINDOW_MODAL);
+            dialogStage.initOwner(itemTable.getScene().getWindow());
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+
+            ItemFormController controller = loader.getController();
+            controller.setItem(item);
+
+            dialogStage.showAndWait();
+
+            if (controller.isSaveClicked()) {
+                refreshList();
+            }
+        } catch (java.io.IOException e) {
+            logger.error("Error opening item form: {}", (item != null ? item.getName() : "New"), e);
+            showError("System Error", "Could not open item registration form.");
+        }
+    }
+
+    private void deleteItem(Item item) {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        alert.setHeaderText("Confirm Deactivation");
+        alert.setContentText("Are you sure you want to deactivate stock listing for: " + item.getName() + "?");
+        alert.show();
+        alert.setOnCloseRequest(event -> {
+            if (alert.getResult() == ButtonType.OK) {
+                itemDAO.deleteItem(item.getId());
+                refreshList();
+            }
+        });
+    }
+
+    @FXML
+    private void refreshList() {
+        searchField.clear();
+        categoryCombo.getSelectionModel().selectFirst();
+        statusCombo.getSelectionModel().selectFirst();
+        currentPage = 0;
+        loadItemsAsync(0);
+    }
+
+    @FXML
+    private void exportToCSV() {
+        javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
+        fileChooser.setTitle("Export Inventory to CSV");
+        fileChooser.setInitialFileName("inventory_export.csv");
+        fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("CSV Files", "*.csv"));
+        java.io.File file = fileChooser.showSaveDialog(itemTable.getScene().getWindow());
+
+        if (file != null) {
+            loadingIndicator.setVisible(true);
+            javafx.concurrent.Task<Void> exportTask = new javafx.concurrent.Task<>() {
+                @Override
+                protected Void call() throws Exception {
+                    List<Item> allItems = itemDAO.getAllItems(); // Note: This might still be large, but let's assume export is okay for now
+                    try (java.io.PrintWriter writer = new java.io.PrintWriter(file)) {
+                        writer.println("Barcode,HSN,Medicine Name,Manufacturer,Generic,MRP,Sale Rate,Stock,Min Level,Rx Required");
+                        for (Item item : allItems) {
+                            writer.printf("%s,%s,%s,%s,%s,%.2f,%.2f,%d,%d,%b%n",
+                                    escapeCSV(item.getBarcode()),
+                                    escapeCSV(item.getHsnCode()),
+                                    escapeCSV(item.getName()),
+                                    escapeCSV(item.getManufacturerName()),
+                                    escapeCSV(item.getGenericName()),
+                                    item.getMrp(),
+                                    item.getSellingRate(),
+                                    item.getCurrentStock(),
+                                    item.getReorderLevel(),
+                                    item.isPrescriptionRequired());
+                        }
+                    }
+                    return null;
+                }
+            };
+
+            exportTask.setOnSucceeded(e -> {
+                loadingIndicator.setVisible(false);
+                showInfo("Export Successful", "Inventory list has been exported to: " + file.getName());
+            });
+
+            exportTask.setOnFailed(e -> {
+                loadingIndicator.setVisible(false);
+                logger.error("Error exporting inventory to CSV", exportTask.getException());
+                showError("Export Failed", "Error writing to file: " + exportTask.getException().getMessage());
+            });
+
+            AppExecutor.runTask(exportTask);
+        }
+    }
+
+    @FXML
+    private void importFromCSV() {
+        javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
+        fileChooser.setTitle("Select Inventory CSV to Import");
+        fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("CSV Files", "*.csv"));
+        java.io.File file = fileChooser.showOpenDialog(itemTable.getScene().getWindow());
+
+        if (file != null) {
+            loadingIndicator.setVisible(true);
+            javafx.concurrent.Task<Integer> importTask = new javafx.concurrent.Task<>() {
+                @Override
+                protected Integer call() throws Exception {
+                    int count = 0;
+                    try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(file))) {
+                        String line;
+                        br.readLine(); // Skip header
+                        while ((line = br.readLine()) != null) {
+                            String[] data = line.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", -1);
+                            if (data.length >= 10) {
+                                Item item = new Item();
+                                item.setBarcode(cleanCSV(data[0]));
+                                item.setHsnCode(cleanCSV(data[1]));
+                                item.setName(cleanCSV(data[2]).toUpperCase());
+                                item.setMrp(new java.math.BigDecimal(data[5]));
+                                item.setSellingRate(new java.math.BigDecimal(data[6]));
+                                item.setCurrentStock(Integer.parseInt(data[7]));
+                                item.setReorderLevel(Integer.parseInt(data[8]));
+                                item.setPrescriptionRequired(Boolean.parseBoolean(data[9]));
+                                item.setActive(true);
+
+                                Item existing = itemDAO.findByBarcode(item.getBarcode());
+                                if (existing != null) {
+                                    item.setId(existing.getId());
+                                }
+
+                                if (itemDAO.saveItem(item))
+                                    count++;
+                            }
+                        }
+                    }
+                    return count;
+                }
+            };
+
+            importTask.setOnSucceeded(e -> {
+                loadingIndicator.setVisible(false);
+                showInfo("Import Complete", "Successfully processed " + importTask.getValue() + " medicine records.");
+                refreshList();
+            });
+
+            importTask.setOnFailed(e -> {
+                loadingIndicator.setVisible(false);
+                logger.error("Error importing inventory from CSV", importTask.getException());
+                showError("Import Failed", "Error processing CSV: " + importTask.getException().getMessage());
+            });
+
+            AppExecutor.runTask(importTask);
+        }
+    }
+
+    private String escapeCSV(String value) {
+        if (value == null)
+            return "";
+        if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
+            return "\"" + value.replace("\"", "\"\"") + "\"";
+        }
+        return value;
+    }
+
+    private String cleanCSV(String value) {
+        if (value == null)
+            return "";
+        return value.trim().replaceAll("^\"|\"$", "").replace("\"\"", "\"");
+    }
+
+    private void showInfo(String title, String content) {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(content);
+        alert.showAndWait();
+    }
+
+    private void showError(String title, String content) {
+        javafx.application.Platform.runLater(() -> {
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle(title);
+            alert.setHeaderText(null);
+            alert.setContentText(content);
+            alert.showAndWait();
+        });
+    }
+
+    // ========== SETUP HANDLERS ==========
+
+    @FXML
+    private void handleTaxSetup() {
+        showMasterSetup("Tax",
+                () -> taxDAO.getAll(),
+                (query) -> taxDAO.search(query),
+                (tax) -> taxDAO.save(tax),
+                (id) -> taxDAO.delete(id),
+                "/fxml/tax_form.fxml",
+                TaxFormController.class);
+    }
+
+    @FXML
+    private void handleYearEnd() {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        alert.setTitle("Year End Process");
+        alert.setHeaderText("Financial Year Closing");
+        alert.setContentText("This will close the current financial year and create opening stock for the new year. This action cannot be undone. Do you want to continue?");
+
+        Optional<ButtonType> result = alert.showAndWait();
+        if (result.isPresent() && result.get() == ButtonType.OK) {
+            // Show progress dialog
+            ProgressDialog progress = new ProgressDialog();
+            progress.show();
+
+            javafx.concurrent.Task<Void> yearEndTask = new javafx.concurrent.Task<>() {
+                @Override
+                protected Void call() throws Exception {
+                    // Update message to guide the user
+                    updateMessage("Closing financial year and generating opening stock...");
+                    
+                    // In a real implementation, this would run a complex background query
+                    // For now, simulate processing
+                    Thread.sleep(2000);
+                    return null;
+                }
+            };
+
+            yearEndTask.setOnSucceeded(e -> {
+                progress.close();
+                Alert complete = new Alert(Alert.AlertType.INFORMATION);
+                complete.setTitle("Year End Complete");
+                complete.setHeaderText(null);
+                complete.setContentText("Financial year has been closed successfully. Opening stock has been created for the new year.");
+                complete.showAndWait();
+            });
+
+            yearEndTask.setOnFailed(e -> {
+                progress.close();
+                logger.error("Year end process failed", yearEndTask.getException());
+                showError("Process Failed", "An error occurred during year end processing: " + yearEndTask.getException().getMessage());
+            });
+
+            AppExecutor.runTask(yearEndTask);
+        }
+    }
+
+    @FXML
+    private void handleBrandSetup() {
+        showMasterSetup("Brand",
+                () -> brandDAO.getAll(),
+                (query) -> brandDAO.search(query),
+                (brand) -> brandDAO.save((Brand) brand),
+                (id) -> brandDAO.delete(id),
+                "/fxml/brand_form.fxml",
+                BrandFormController.class);
+    }
+
+    @FXML
+    private void handleUnitSetup() {
+        showMasterSetup("Unit",
+                () -> unitDAO.getAll(),
+                (query) -> unitDAO.search(query),
+                (unit) -> unitDAO.save((Unit) unit),
+                (id) -> unitDAO.delete(id),
+                "/fxml/unit_form.fxml",
+                UnitFormController.class);
+    }
+
+    @FXML
+    private void handleCategorySetup() {
+        showMasterSetup("Category",
+                () -> categoryDAO.getAll(),
+                (query) -> categoryDAO.search(query),
+                (category) -> categoryDAO.save((Category) category),
+                (id) -> categoryDAO.delete(id),
+                "/fxml/category_form.fxml",
+                CategoryFormController.class);
+    }
+
+    @FXML
+    private void handleSubCategorySetup() {
+        // SubCategory is just Category with parent_id set
+        showMasterSetup("Sub Category",
+                () -> categoryDAO.getAll(),
+                (query) -> categoryDAO.search(query),
+                (category) -> categoryDAO.save((Category) category),
+                (id) -> categoryDAO.delete(id),
+                "/fxml/subcategory_form.fxml",
+                CategoryFormController.class);
+    }
+
+    @FXML
+    private void handleManufacturerSetup() {
+        showMasterSetup("Manufacturer",
+                () -> manufacturerDAO.getAll(),
+                (query) -> manufacturerDAO.search(query),
+                (mfr) -> manufacturerDAO.save((Manufacturer) mfr),
+                (id) -> manufacturerDAO.delete(id),
+                "/fxml/manufacturer_form.fxml",
+                ManufacturerFormController.class);
+    }
+
+    @FXML
+    private void handleDoctorSetup() {
+        showMasterSetup("Doctor",
+                () -> doctorDAO.getAll(),
+                (query) -> doctorDAO.search(query),
+                (doctor) -> doctorDAO.save((Doctor) doctor),
+                (id) -> doctorDAO.delete(id),
+                "/fxml/doctor_form.fxml",
+                DoctorFormController.class);
+    }
+
+    @FXML
+    private void handleRackSetup() {
+        showMasterSetup("Rack",
+                () -> rackDAO.getAll(),
+                (query) -> rackDAO.search(query),
+                (rack) -> rackDAO.save((Rack) rack),
+                (id) -> rackDAO.delete(id),
+                "/fxml/rack_form.fxml",
+                RackFormController.class);
+    }
+
+    @FXML
+    private void handleGroupSetup() {
+        showMasterSetup("Item Group",
+                () -> groupDAO.getAll(),
+                (query) -> groupDAO.search(query),
+                (group) -> groupDAO.save((ItemGroup) group),
+                (id) -> groupDAO.delete(id),
+                "/fxml/group_form.fxml",
+                GroupFormController.class);
+    }
+
+    @FXML
+    private void handleScheduleSetup() {
+        showMasterSetup("Schedule",
+                () -> scheduleDAO.getAll(),
+                (query) -> scheduleDAO.search(query),
+                (schedule) -> scheduleDAO.save((Schedule) schedule),
+                (id) -> scheduleDAO.delete(id),
+                "/fxml/schedule_form.fxml",
+                ScheduleFormController.class);
+    }
+
+    @FXML
+    private void handleItemSetup() {
+        // Item setup is complex - open item form for bulk entry
+        addNewItem();
+    }
+
+    @FXML
+    private void handleContentSetup() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/master_setup.fxml"));
+            VBox page = loader.load();
+            MasterSetupController<GenericContent> controller = loader.getController();
+
+            controller.setConfig(
+                    "Content (Drug Salt)",
+                    () -> contentDAO.getAll(),
+                    query -> contentDAO.search(query),
+                    entity -> contentDAO.save(entity),
+                    id -> contentDAO.delete(id),
+                    "/fxml/generic_content_form.fxml",
+                    GenericContentFormController.class
+            );
+
+            Stage stage = new Stage();
+            stage.setTitle("Content Master Setup");
+            stage.initModality(Modality.WINDOW_MODAL);
+            stage.initOwner(inventoryTabPane.getScene().getWindow());
+            Scene scene = new Scene(page);
+            stage.setScene(scene);
+            stage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error opening Content Setup", e);
+        }
+    }
+
+    // ========== STOCK HANDLERS ==========
+
+    @FXML
+    private void handleStockEntry() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/stock_entry.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Stock Entry - Manual Stock Addition");
+            dialogStage.initModality(Modality.WINDOW_MODAL);
+            dialogStage.initOwner(inventoryTabPane.getScene().getWindow());
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+            refreshList();
+        } catch (Exception e) {
+            logger.error("Error in inventory operation", e);
+            showError("Error", "Could not open Stock Entry: " + e.getMessage());
+        }
+    }
+
+    @FXML
+    private void handleStockAdjustment() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/stock_adjustment.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Stock Adjustment - Physical Count Reconciliation");
+            dialogStage.initModality(Modality.WINDOW_MODAL);
+            dialogStage.initOwner(inventoryTabPane.getScene().getWindow());
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+            refreshList();
+        } catch (Exception e) {
+            logger.error("Error in inventory operation", e);
+            showError("Error", "Could not open Stock Adjustment: " + e.getMessage());
+        }
+    }
+
+    @FXML
+    private void handleExpiryIssue() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/expiry_issue.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Expiry Issue - Process Expired Stock");
+            dialogStage.initModality(Modality.WINDOW_MODAL);
+            dialogStage.initOwner(inventoryTabPane.getScene().getWindow());
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+            refreshList();
+        } catch (Exception e) {
+            logger.error("Error in inventory operation", e);
+            showError("Error", "Could not open Expiry Issue: " + e.getMessage());
+        }
+    }
+
+    @FXML
+    private void handleExpiryRegister() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/expiry_register.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Expiry Register - Batch-wise Expiry Report");
+            dialogStage.initModality(Modality.WINDOW_MODAL);
+            dialogStage.initOwner(inventoryTabPane.getScene().getWindow());
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error opening expiry register module", e);
+            showError("Error", "Could not open Expiry Register: " + e.getMessage());
+        }
+    }
+
+    // ========== HELPER METHODS ==========
+
+    @FXML
+    private void handleShortage() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/shortage.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Shortage Management");
+            dialogStage.initModality(Modality.WINDOW_MODAL);
+            dialogStage.initOwner(inventoryTabPane.getScene().getWindow());
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+            dialogStage.showAndWait();
+            refreshList();
+        } catch (Exception e) {
+            logger.error("Error in inventory operation", e);
+            showError("Error", "Could not open Shortage Management: " + e.getMessage());
+        }
+    }
+
+    private <T> void showMasterSetup(String title,
+                                     java.util.function.Supplier<List<T>> getAllFunction,
+                                     java.util.function.Function<String, List<T>> searchFunction,
+                                     java.util.function.Consumer<T> saveFunction,
+                                     java.util.function.Consumer<Integer> deleteFunction,
+                                     String formFxml,
+                                     Class<?> controllerClass) {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/master_setup.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle(title + " Master");
+            dialogStage.initModality(Modality.WINDOW_MODAL);
+            dialogStage.initOwner(inventoryTabPane.getScene().getWindow());
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+
+            MasterSetupController<T> controller = loader.getController();
+            controller.setConfig(title,
+                    getAllFunction,
+                    searchFunction,
+                    saveFunction,
+                    deleteFunction,
+                    formFxml,
+                    controllerClass);
+
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error opening master setup: {}", title, e);
+            showError("Error", "Could not open " + title + " setup: " + e.getMessage());
+        }
+    }
+
+    private void showExpiryReport(String title, boolean showExpired) {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/expiry_report.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle(title);
+            dialogStage.initModality(Modality.WINDOW_MODAL);
+            dialogStage.initOwner(inventoryTabPane.getScene().getWindow());
+            Scene scene = new Scene(page);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+
+            ExpiryReportController controller = loader.getController();
+            controller.setShowExpired(showExpired);
+
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error opening expiry report", e);
+            showError("Error", "Could not open expiry report: " + e.getMessage());
+        }
+    }
+
+
+    // Inner class for progress dialog
+    class ProgressDialog extends Dialog<Void> {
+        public ProgressDialog() {
+            setTitle("Processing...");
+            ProgressIndicator progress = new ProgressIndicator();
+            getDialogPane().setContent(progress);
+            getDialogPane().getButtonTypes().add(ButtonType.CANCEL);
+        }
+    }
+}

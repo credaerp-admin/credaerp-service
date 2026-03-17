@@ -1,0 +1,402 @@
+package com.saitech.pos.dao;
+
+import com.saitech.pos.model.User;
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.TenantContext;
+import java.sql.*;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.spec.KeySpec;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+import java.security.SecureRandom;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class UserDAO {
+    private static final Logger logger = LoggerFactory.getLogger(UserDAO.class);
+
+    // ========== AUTHENTICATION METHODS ==========
+
+    public User authenticate(String username, String password) {
+        logger.info("Login attempt for username: {}", username);
+
+        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at "
+                +
+                "FROM app_user u " +
+                "LEFT JOIN role r ON u.role_id = r.id " +
+                "WHERE u.username = ? AND u.is_active = true AND u.tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, username);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                String storedHash = rs.getString("password_hash");
+                boolean isAuthenticated = false;
+                boolean needsUpgrade = false;
+
+                // Check if it's the new PBKDF2 format (iterations:saltBase64:hashBase64)
+                if (storedHash != null && storedHash.contains(":")) {
+                    isAuthenticated = verifyPBKDF2Password(password, storedHash);
+                } else {
+                    // Fallback to legacy SHA-256 validation
+                    String legacyHash = hashLegacySHA256(password);
+                    if (legacyHash.equals(storedHash)) {
+                        isAuthenticated = true;
+                        needsUpgrade = true;
+                    }
+                }
+
+                if (isAuthenticated) {
+                    logger.info("User {} authenticated successfully.", username);
+                    User user = mapResultSetToUser(rs);
+
+                    // Transparently upgrade legacy passwords to PBKDF2 upon successful login
+                    if (needsUpgrade) {
+                        logger.info("Automatically upgrading password hash security for user: {}", username);
+                        upgradeUserPassword(conn, user.getId(), password);
+                    }
+                    return user;
+                } else {
+                    logger.warn("Authentication failed for user: {}", username);
+                }
+            } else {
+                logger.warn("Authentication failed for user: {}", username);
+            }
+        } catch (SQLException e) {
+            logger.error("Database error during authentication for user: {}", username, e);
+        }
+        return null;
+    }
+    
+    private void upgradeUserPassword(Connection conn, int userId, String rawPassword) {
+        String sql = "UPDATE app_user SET password_hash = ? WHERE id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, hashPassword(rawPassword));
+            ps.setInt(2, userId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Failed to upgrade legacy password for user ID: {}", userId, e);
+        }
+    }
+
+    // ========== USER MANAGEMENT METHODS ==========
+
+    public List<User> getAllUsers() {
+        List<User> users = new ArrayList<>();
+        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at "
+                +
+                "FROM app_user u " +
+                "LEFT JOIN role r ON u.role_id = r.id " +
+                "WHERE u.tenant_id = ? " +
+                "ORDER BY u.id";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+
+                while (rs.next()) {
+                    users.add(mapResultSetToUser(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in UserDAO.getAllUsers", e);
+        }
+        return users;
+    }
+
+    public User getUserById(int id) {
+        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at "
+                +
+                "FROM app_user u " +
+                "LEFT JOIN role r ON u.role_id = r.id " +
+                "WHERE u.id = ? AND u.tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return mapResultSetToUser(rs);
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in UserDAO.getUserById for id: {}", id, e);
+        }
+        return null;
+    }
+
+    public User getUserByUsername(String username) {
+        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at "
+                +
+                "FROM app_user u " +
+                "LEFT JOIN role r ON u.role_id = r.id " +
+                "WHERE u.username = ? AND u.tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, username);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return mapResultSetToUser(rs);
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in UserDAO.getUserByUsername for username: {}", username, e);
+        }
+        return null;
+    }
+
+    public boolean saveUser(User user) {
+        if (user.getId() == 0) {
+            return insertUser(user);
+        } else {
+            return updateUser(user);
+        }
+    }
+
+    private boolean insertUser(User user) {
+        String sql = "INSERT INTO app_user (username, password_hash, full_name, role_id, is_active, tenant_id) " +
+                "VALUES (?, ?, ?, (SELECT id FROM role WHERE name = ?), ?, ?)";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+
+            ps.setString(1, user.getUsername());
+            ps.setString(2, hashPassword(user.getPassword()));
+            ps.setString(3, user.getFullName());
+            ps.setString(4, user.getRole());
+            ps.setBoolean(5, user.isActive());
+            ps.setInt(6, TenantContext.getCurrentTenantId());
+
+            int affected = ps.executeUpdate();
+            if (affected > 0) {
+                ResultSet keys = ps.getGeneratedKeys();
+                if (keys.next()) {
+                    user.setId(keys.getInt(1));
+                }
+                logger.info("User inserted successfully: {}", user.getUsername());
+                return true;
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in UserDAO.insertUser for user: {}", user.getUsername(), e);
+        }
+        return false;
+    }
+
+    public boolean updateUser(User user) {
+        String sql = "UPDATE app_user SET username = ?, full_name = ?, role_id = (SELECT id FROM role WHERE name = ?), is_active = ? " +
+                "WHERE id = ? AND tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setString(1, user.getUsername());
+            ps.setString(2, user.getFullName());
+            ps.setString(3, user.getRole());
+            ps.setBoolean(4, user.isActive());
+            ps.setInt(5, user.getId());
+            ps.setInt(6, TenantContext.getCurrentTenantId());
+
+            int affected = ps.executeUpdate();
+            if (affected > 0) {
+                logger.info("User updated successfully: {}", user.getUsername());
+                return true;
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in UserDAO.updateUser for user id: {}", user.getId(), e);
+        }
+        return false;
+    }
+
+    public boolean resetPassword(int userId, String newPassword) {
+        String sql = "UPDATE app_user SET password_hash = ? WHERE id = ? AND tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setString(1, hashPassword(newPassword));
+            ps.setInt(2, userId);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+
+            int affected = ps.executeUpdate();
+            if (affected > 0) {
+                logger.info("Password reset successfully for user id: {}", userId);
+                return true;
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in UserDAO.resetPassword for user id: {}", userId, e);
+        }
+        return false;
+    }
+
+    public boolean deleteUser(int id) {
+        String sql = "DELETE FROM app_user WHERE id = ? AND tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            int affected = ps.executeUpdate();
+            if (affected > 0) {
+                logger.info("User deleted successfully: {}", id);
+                return true;
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in UserDAO.deleteUser for id: {}", id, e);
+        }
+        return false;
+    }
+
+    public boolean deactivateUser(int id) {
+        String sql = "UPDATE app_user SET is_active = false WHERE id = ? AND tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            int affected = ps.executeUpdate();
+            if (affected > 0) {
+                logger.info("User deactivated successfully: {}", id);
+                return true;
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in UserDAO.deactivateUser for id: {}", id, e);
+        }
+        return false;
+    }
+
+    public boolean activateUser(int id) {
+        String sql = "UPDATE app_user SET is_active = true WHERE id = ? AND tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            int affected = ps.executeUpdate();
+            if (affected > 0) {
+                logger.info("User activated successfully: {}", id);
+                return true;
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in UserDAO.activateUser for id: {}", id, e);
+        }
+        return false;
+    }
+
+    // ========== HELPER METHODS ==========
+
+    // Iterations for PBKDF2 (should be high enough to deter brute force)
+    private static final int ITERATIONS = 100000;
+    private static final int KEY_LENGTH = 256;
+
+    private String hashPassword(String password) {
+        try {
+            // Generate a secure random salt
+            SecureRandom random = new SecureRandom();
+            byte[] saltBytes = new byte[16];
+            random.nextBytes(saltBytes);
+
+            // Hash the password
+            KeySpec spec = new PBEKeySpec(password.toCharArray(), saltBytes, ITERATIONS, KEY_LENGTH);
+            SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+            byte[] hashBytes = factory.generateSecret(spec).getEncoded();
+
+            // Store format: iterations:saltBase64:hashBase64
+            String saltBase64 = Base64.getEncoder().encodeToString(saltBytes);
+            String hashBase64 = Base64.getEncoder().encodeToString(hashBytes);
+
+            return ITERATIONS + ":" + saltBase64 + ":" + hashBase64;
+        } catch (Exception e) {
+            logger.error("Error hashing password with PBKDF2", e);
+            throw new RuntimeException("Error hashing password", e);
+        }
+    }
+
+    private boolean verifyPBKDF2Password(String enteredPassword, String storedHash) {
+        try {
+            String[] parts = storedHash.split(":");
+            if (parts.length != 3) return false;
+
+            int iterations = Integer.parseInt(parts[0]);
+            byte[] salt = Base64.getDecoder().decode(parts[1]);
+            String expectedHash = parts[2];
+
+            KeySpec spec = new PBEKeySpec(enteredPassword.toCharArray(), salt, iterations, KEY_LENGTH);
+            SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+            byte[] hashBytes = factory.generateSecret(spec).getEncoded();
+            String actualHash = Base64.getEncoder().encodeToString(hashBytes);
+
+            return actualHash.equals(expectedHash);
+        } catch (Exception e) {
+            logger.error("Error verifying PBKDF2 password", e);
+            return false;
+        }
+    }
+
+    private String hashLegacySHA256(String password) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(password.getBytes());
+            StringBuilder hexString = new StringBuilder();
+            for (byte b : hash) {
+                String hex = Integer.toHexString(0xff & b);
+                if (hex.length() == 1)
+                    hexString.append('0');
+                hexString.append(hex);
+            }
+            return hexString.toString();
+        } catch (NoSuchAlgorithmException e) {
+            logger.error("Error hashing password with legacy algorithm", e);
+            throw new RuntimeException("Error hashing password", e);
+        }
+    }
+
+    private User mapResultSetToUser(ResultSet rs) throws SQLException {
+        User user = new User();
+        user.setId(rs.getInt("id"));
+        user.setUsername(rs.getString("username"));
+        user.setPassword(rs.getString("password_hash"));
+        user.setFullName(rs.getString("full_name"));
+        user.setRole(rs.getString("role"));
+        user.setActive(rs.getBoolean("is_active"));
+        user.setCreatedAt(rs.getString("created_at"));
+        return user;
+    }
+
+    // Initialize default roles if they don't exist
+    public void initializeRoles() {
+        String checkSql = "SELECT COUNT(*) FROM role";
+        String insertSql = "INSERT INTO role (name, description) VALUES (?, ?) ON CONFLICT (name) DO NOTHING";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             Statement checkStmt = conn.createStatement();
+             PreparedStatement insertStmt = conn.prepareStatement(insertSql)) {
+
+            ResultSet rs = checkStmt.executeQuery(checkSql);
+            if (rs.next() && rs.getInt(1) == 0) {
+                // Insert default roles
+                insertStmt.setString(1, "ADMIN");
+                insertStmt.setString(2, "Administrator with full access");
+                insertStmt.executeUpdate();
+
+                insertStmt.setString(1, "MANAGER");
+                insertStmt.setString(2, "Manager with elevated privileges");
+                insertStmt.executeUpdate();
+
+                insertStmt.setString(1, "CASHIER");
+                insertStmt.setString(2, "Cashier with basic POS access");
+                insertStmt.executeUpdate();
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+}

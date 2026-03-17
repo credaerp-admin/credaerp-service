@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="0" style="-fx-background-color: -t-bg;" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.PurchaseController">
+    <ScrollPane fitToHeight="true" fitToWidth="true" VBox.vgrow="ALWAYS" style="-fx-background-color: transparent; -fx-background: transparent;">
+        <TabPane fx:id="procurementTabPane" tabClosingPolicy="UNAVAILABLE" styleClass="main-tabs">
+        <!-- Purchase Entry Tab -->
+        <Tab text="🛒 Purchase Entry">
+            <VBox spacing="20">
+                <padding><Insets top="20" right="25" bottom="25" left="25"/></padding>
+
+                <!-- Header Section -->
+                <HBox alignment="CENTER_LEFT" spacing="15">
+                    <VBox>
+                        <Label text="Purchase Invoice Entry" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
+                        <Label text="Log vendor bills and update inventory batches" style="-fx-text-fill: -color-text-muted; -fx-font-size: 13px;" />
+                    </VBox>
+                    <ProgressIndicator fx:id="purchaseProgress" visible="false" prefWidth="30" prefHeight="30"/>
+                    <Region HBox.hgrow="ALWAYS" />
+                    <Button fx:id="newPurchaseBtn" text="➕ New Purchase" onAction="#newPurchase" styleClass="action-button, success" />
+                </HBox>
+
+                <HBox spacing="20" VBox.vgrow="ALWAYS">
+                    <!-- Invoice Details Panel -->
+                    <VBox spacing="15" styleClass="kpi-card" prefWidth="320" style="-fx-padding: 20;">
+                        <Label text="Invoice Details" style="-fx-font-size: 14px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
+                        <Separator style="-fx-opacity: 0.1;" />
+
+                        <VBox spacing="5">
+                            <HBox alignment="CENTER_LEFT" spacing="5">
+                                <Label text="Vendor / Supplier" style="-fx-font-size: 12px; -fx-font-weight: 600; -fx-text-fill: -color-text-muted;" />
+                                <Region HBox.hgrow="ALWAYS" />
+                                <Button onAction="#handleNewVendor" style="-fx-background-color: transparent; -fx-text-fill: -color-primary; -fx-padding: 0; -fx-cursor: hand;" text="+ New" />
+                            </HBox>
+                            <ComboBox fx:id="vendorComboBox" maxWidth="Infinity" promptText="Select Vendor" />
+                        </VBox>
+
+                        <VBox spacing="5">
+                            <Label text="Invoice Number" style="-fx-font-size: 12px; -fx-font-weight: 600; -fx-text-fill: -color-text-muted;" />
+                            <TextField fx:id="invoiceNoField" promptText="e.g. INV-2023-001" />
+                        </VBox>
+
+                        <VBox spacing="5">
+                            <Label text="Invoice Date" style="-fx-font-size: 12px; -fx-font-weight: 600; -fx-text-fill: -color-text-muted;" />
+                            <DatePicker fx:id="invoiceDatePicker" maxWidth="Infinity" />
+                        </VBox>
+
+                        <Region VBox.vgrow="ALWAYS" />
+
+                        <VBox spacing="10" style="-fx-background-color: -t-bg; -fx-padding: 15; -fx-background-radius: 8; -fx-border-color: -color-border; -fx-border-width: 1; -fx-border-radius: 8;">
+                            <HBox><Label text="Subtotal:" style="-fx-font-weight: 600;" /><Region HBox.hgrow="ALWAYS" /><Label fx:id="subtotalLabel" text="Rs. 0.00" style="-fx-font-weight: 800;" /></HBox>
+                            <HBox><Label text="Tax Amount:" style="-fx-font-weight: 600;" /><Region HBox.hgrow="ALWAYS" /><Label fx:id="taxLabel" text="Rs. 0.00" style="-fx-font-weight: 800;" /></HBox>
+                            <Separator style="-fx-opacity: 0.2;" />
+                            <VBox spacing="2">
+                                <Label text="NET PAYABLE:" style="-fx-font-weight: 800; -fx-text-fill: -color-primary; -fx-font-size: 11px;" />
+                                <Label fx:id="netTotalLabel" text="Rs. 0.00" style="-fx-font-weight: 800; -fx-font-size: 20px; -fx-text-fill: -fx-color-primary-dark;" />
+                            </VBox>
+                        </VBox>
+                        <Button fx:id="savePurchaseBtn" text="💾 Save Purchase" onAction="#savePurchase" styleClass="action-button" maxWidth="Infinity" style="-fx-padding: 12;" />
+                    </VBox>
+
+                    <!-- Item Entry Area - FIXED with scroller -->
+                    <VBox spacing="15" styleClass="kpi-card" HBox.hgrow="ALWAYS" style="-fx-padding: 20;">
+                        <ScrollPane vbarPolicy="NEVER" hbarPolicy="AS_NEEDED" style="-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0;">
+                            <HBox spacing="10" alignment="BOTTOM_LEFT" style="-fx-padding: 0 0 5 0;">
+                                <VBox spacing="5" prefWidth="250">
+                                    <Label text="Medicine / Item" style="-fx-font-size: 11px; -fx-font-weight: 700;" />
+                                    <TextField fx:id="itemSearchField" promptText="Search medicine..." />
+                                </VBox>
+                                <VBox spacing="5" prefWidth="100">
+                                    <Label text="Batch" style="-fx-font-size: 11px; -fx-font-weight: 700;" />
+                                    <TextField fx:id="batchField" />
+                                </VBox>
+                                <VBox spacing="5" prefWidth="120">
+                                    <Label text="Expiry" style="-fx-font-size: 11px; -fx-font-weight: 700;" />
+                                    <DatePicker fx:id="expiryDatePicker" />
+                                </VBox>
+                                <VBox spacing="5" prefWidth="60">
+                                    <Label text="Qty" style="-fx-font-size: 11px; -fx-font-weight: 700;" />
+                                    <TextField fx:id="qtyField" />
+                                </VBox>
+                                <VBox spacing="5" prefWidth="55">
+                                    <Label text="Free" style="-fx-font-size: 11px; -fx-font-weight: 700;" />
+                                    <TextField fx:id="freeQtyField" promptText="0" />
+                                </VBox>
+                                <VBox spacing="5" prefWidth="80">
+                                    <Label text="Rate" style="-fx-font-size: 11px; -fx-font-weight: 700;" />
+                                    <TextField fx:id="rateField" />
+                                </VBox>
+                                <VBox spacing="5" prefWidth="80">
+                                    <Label text="MRP" style="-fx-font-size: 11px; -fx-font-weight: 700;" />
+                                    <TextField fx:id="mrpField" />
+                                </VBox>
+                                <VBox spacing="5" prefWidth="60">
+                                    <Label text="Disc%" style="-fx-font-size: 11px; -fx-font-weight: 700;" />
+                                    <TextField fx:id="discountPercentField" promptText="0" />
+                                </VBox>
+                                <VBox spacing="5" prefWidth="60">
+                                    <Label text="Tax %" style="-fx-font-size: 11px; -fx-font-weight: 700;" />
+                                    <TextField fx:id="taxField" promptText="0" />
+                                </VBox>
+                                <Button fx:id="addPurchaseItemBtn" text="Add" onAction="#addPurchaseItem" styleClass="action-button, success" prefHeight="40" prefWidth="80" />
+                            </HBox>
+                        </ScrollPane>
+
+                        <TableView fx:id="purchaseTable" VBox.vgrow="ALWAYS" styleClass="table-view">
+                            <columns>
+                                <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="180" />
+                                <TableColumn fx:id="batchCol" text="Batch" prefWidth="80" />
+                                <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="80" />
+                                <TableColumn fx:id="qtyCol" text="Qty" prefWidth="50" />
+                                <TableColumn fx:id="freeQtyCol" text="Free" prefWidth="45" />
+                                <TableColumn fx:id="rateCol" text="Rate" prefWidth="70" />
+                                <TableColumn fx:id="mrpCol" text="MRP" prefWidth="70" />
+                                <TableColumn fx:id="discCol" text="Disc%" prefWidth="50" />
+                                <TableColumn fx:id="taxAmtCol" text="Tax" prefWidth="60" />
+                                <TableColumn fx:id="netCol" text="Total" prefWidth="80" />
+                                <TableColumn fx:id="actionCol" text="" prefWidth="50" />
+                            </columns>
+                            <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
+                        </TableView>
+                    </VBox>
+                </HBox>
+            </VBox>
+        </Tab>
+
+        <!-- Procurement Operations Tab -->
+        <Tab text="📋 Orders &amp; Returns">
+            <VBox spacing="20">
+                <padding><Insets top="25" right="25" bottom="25" left="25"/></padding>
+                <Label text="Purchase Orders &amp; Returns" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
+                <FlowPane hgap="20" vgap="20">
+                    <Button text="📦 Purchase Order" onAction="#handlePurchaseOrder" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button text="🔙 Purchase Return" onAction="#handlePurchaseReturn" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button text="📝 Debit Note" onAction="#handleDebitNote" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                </FlowPane>
+            </VBox>
+        </Tab>
+
+        <!-- Registers Tab -->
+        <Tab text="📊 Registers">
+            <VBox spacing="20">
+                <padding><Insets top="25" right="25" bottom="25" left="25"/></padding>
+                <Label text="Sourcing Registers &amp; History" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
+                <FlowPane hgap="20" vgap="20">
+                    <Button text="📜 Invoice Register" onAction="#handleInvoiceRegister" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button text="📉 Return Register" onAction="#handleReturnRegister" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button text="📑 Order Register" onAction="#handleOrderRegister" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                </FlowPane>
+            </VBox>
+        </Tab>
+
+        <!-- Vendor Management Tab -->
+        <Tab text="🏭 Vendors">
+            <VBox spacing="20">
+                <padding><Insets top="25" right="25" bottom="25" left="25"/></padding>
+                <Label text="Vendor &amp; Payment Management" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
+                <FlowPane hgap="20" vgap="20">
+                    <Button text="🏢 Vendor Master" onAction="#handleVendorMaster" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button text="💸 Vendor Payment" onAction="#handleVendorPayment" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                </FlowPane>
+            </VBox>
+        </Tab>
+    </TabPane>
+    </ScrollPane>
+</VBox>

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.text.Font?>
+
+<VBox alignment="CENTER" spacing="25" prefWidth="500" prefHeight="400"
+      xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="com.saitech.pos.controller.FirstBrandingController"
+      style="-fx-background-color: linear-gradient(to bottom right, #1a1a2e, #16213e); -fx-padding: 40; -fx-background-radius: 15;">
+
+    <VBox alignment="CENTER" spacing="10">
+        <Label text="🏥" style="-fx-font-size: 60px;" />
+        <Label text="Welcome to Your POS" style="-fx-text-fill: white; -fx-font-size: 28px; -fx-font-weight: 800;" />
+        <Label text="Let's personalize your experience" style="-fx-text-fill: #aab2bd; -fx-font-size: 14px;" />
+    </VBox>
+
+    <Separator style="-fx-opacity: 0.2;" />
+
+    <VBox spacing="15">
+        <Label text="Pharmacy Configuration" style="-fx-text-fill: #27ae60; -fx-font-weight: bold; -fx-font-size: 14px;" />
+        <TextField fx:id="pharmacyNameField" promptText="Pharmacy Name (e.g. Apollo Pharmacy)"
+                   style="-fx-background-color: rgba(255,255,255,0.1); -fx-text-fill: white; -fx-padding: 10; -fx-background-radius: 8;" />
+    </VBox>
+
+    <VBox fx:id="adminSetupBox" spacing="15">
+        <Label text="Initial Administrator Setup" style="-fx-text-fill: #3498db; -fx-font-weight: bold; -fx-font-size: 44px;" />
+        <TextField fx:id="adminFullNameField" promptText="Admin Full Name"
+                   style="-fx-background-color: rgba(255,255,255,0.1); -fx-text-fill: white; -fx-padding: 10; -fx-background-radius: 8;" />
+        <TextField fx:id="adminUsernameField" promptText="Admin Username"
+                   style="-fx-background-color: rgba(255,255,255,0.1); -fx-text-fill: white; -fx-padding: 10; -fx-background-radius: 8;" />
+        <PasswordField fx:id="adminPasswordField" promptText="Admin Password"
+                       style="-fx-background-color: rgba(255,255,255,0.1); -fx-text-fill: white; -fx-padding: 10; -fx-background-radius: 8;" />
+        <Label text="* Keep these credentials safe to log in." 
+               style="-fx-text-fill: #95a5a6; -fx-font-size: 11px; -fx-font-style: italic;" />
+    </VBox>
+
+    <HBox alignment="CENTER" spacing="20">
+        <Button fx:id="getStartedButton" text="🚀 Complete Setup" onAction="#handleSaveBranding"
+                style="-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 16px; -fx-font-weight: bold; -fx-padding: 12 40; -fx-background-radius: 10; -fx-cursor: hand;" />
+    </HBox>
+
+    <Label fx:id="statusLabel" text="" style="-fx-text-fill: #e74c3c; -fx-font-weight: bold;" />
+
+</VBox>

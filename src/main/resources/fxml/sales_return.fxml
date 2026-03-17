@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<ScrollPane fitToWidth="true" fitToHeight="true" style="-fx-background-color: transparent;" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.SalesReturnController">
+    <VBox spacing="20" style="-fx-background-color: -t-bg;">
+        <padding><Insets top="25" right="25" bottom="25" left="25"/></padding>
+
+        <HBox alignment="CENTER_LEFT" spacing="15">
+        <Label text="Sales Return / Credit Note" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" HBox.hgrow="ALWAYS" />
+        <Region HBox.hgrow="ALWAYS" />
+        <ProgressIndicator fx:id="returnProgress" visible="false" prefWidth="25" prefHeight="25"/>
+    </HBox>
+
+    <!-- Search Invoice Section -->
+    <HBox spacing="15" alignment="CENTER_LEFT">
+        <VBox spacing="5" HBox.hgrow="ALWAYS">
+            <Label text="Search Invoice" style="-fx-font-size: 12px; -fx-font-weight: 600; -fx-text-fill: -color-text-muted;" />
+            <HBox spacing="10">
+                <TextField fx:id="invoiceSearchField" promptText="Enter invoice number..." HBox.hgrow="ALWAYS" styleClass="text-field" />
+                <Button text="🔍 Search" onAction="#handleSearch" styleClass="action-button, search-button" prefWidth="120" />
+                <Button text="Clear" onAction="#handleClear" styleClass="action-button, danger" prefWidth="100" />
+            </HBox>
+        </VBox>
+    </HBox>
+
+    <Separator style="-fx-opacity: 0.1;" />
+
+    <!-- Original Invoice Items -->
+    <VBox spacing="10" VBox.vgrow="ALWAYS">
+        <Label text="Original Invoice Items" style="-fx-font-size: 14px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;" />
+        <TableView fx:id="originalItemsTable" VBox.vgrow="ALWAYS" prefHeight="160" minHeight="120" styleClass="table-view">
+            <columns>
+                <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="200" />
+                <TableColumn fx:id="batchCol" text="Batch No" prefWidth="120" />
+                <TableColumn fx:id="qtyCol" text="Qty" prefWidth="80" />
+                <TableColumn fx:id="mrpCol" text="MRP" prefWidth="100" />
+                <TableColumn fx:id="actionCol" text="Return" prefWidth="80" />
+            </columns>
+        </TableView>
+    </VBox>
+
+    <!-- Return Items -->
+    <VBox spacing="10" VBox.vgrow="ALWAYS">
+        <Label text="Items to Return" style="-fx-font-size: 14px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;" />
+        <TableView fx:id="returnItemsTable" VBox.vgrow="ALWAYS" prefHeight="160" minHeight="120" styleClass="table-view">
+            <columns>
+                <TableColumn fx:id="retItemNameCol" text="Item Name" prefWidth="200" />
+                <TableColumn fx:id="retBatchCol" text="Batch No" prefWidth="120" />
+                <TableColumn fx:id="retQtyCol" text="Qty" prefWidth="80" />
+                <TableColumn fx:id="retMrpCol" text="MRP" prefWidth="100" />
+                <TableColumn fx:id="retNetCol" text="Total" prefWidth="120" />
+                <TableColumn fx:id="retActionCol" text="" prefWidth="60" />
+            </columns>
+        </TableView>
+    </VBox>
+
+    <!-- Return Details -->
+    <HBox spacing="20" alignment="CENTER_RIGHT">
+        <VBox spacing="10" HBox.hgrow="ALWAYS">
+            <Label text="Return Reason" style="-fx-font-size: 12px; -fx-font-weight: 600; -fx-text-fill: -color-text-muted;" />
+            <TextArea fx:id="reasonField" promptText="Enter reason for return..." prefRowCount="3" wrapText="true" />
+        </VBox>
+
+        <VBox spacing="10" alignment="CENTER_RIGHT" prefWidth="300">
+            <HBox spacing="20">
+                <Label text="Return Total:" style="-fx-font-size: 16px; -fx-font-weight: 700;" />
+                <Label fx:id="returnTotalLabel" text="Rs. 0.00" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-danger;" />
+            </HBox>
+
+            <HBox spacing="10" alignment="CENTER_RIGHT">
+                <Button text="Cancel" onAction="#handleClear" styleClass="action-button, danger" prefWidth="120" />
+                <Button fx:id="processReturnBtn" text="Process Return" onAction="#handleSaveReturn" styleClass="action-button, success, process-return-button" prefWidth="150" />
+            </HBox>
+        </VBox>
+    </HBox>
+
+    <!-- Footer with instructions -->
+    <HBox spacing="10" style="-fx-padding: 10 0 0 0;">
+        <Label text="Note: Click 'Add' button next to items to add them to return list. Click '✖' to remove from return list."
+               style="-fx-text-fill: -color-text-muted; -fx-font-size: 11px;" />
+    </HBox>
+</VBox>
+</ScrollPane>

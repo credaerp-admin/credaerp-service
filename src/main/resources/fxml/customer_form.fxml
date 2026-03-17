@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="20" styleClass="form-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.CustomerFormController">
+    <padding>
+        <Insets top="25" right="25" bottom="25" left="25"/>
+    </padding>
+
+    <!-- Header Section -->
+    <VBox spacing="5">
+        <Label fx:id="formTitle" text="Patient Registration" styleClass="header-label"/>
+        <Label text="Register new patients for credit sales and mandatory narcotics tracking" styleClass="sub-header-label"/>
+    </VBox>
+
+    <!-- Main Form Content -->
+    <VBox spacing="20" VBox.vgrow="ALWAYS">
+        <!-- Identity Section -->
+        <VBox spacing="15" styleClass="card">
+            <Label text="Patient Identity &amp; Contact" styleClass="card-title-small"/>
+            <GridPane hgap="15" vgap="12">
+                <columnConstraints>
+                    <ColumnConstraints percentWidth="60" />
+                    <ColumnConstraints percentWidth="40" />
+                </columnConstraints>
+                
+                <VBox spacing="5" GridPane.columnIndex="0">
+                    <Label text="Full Name *" styleClass="details-label"/>
+                    <TextField fx:id="nameField" promptText="Enter patient's name" styleClass="premium-text-field"/>
+                </VBox>
+                
+                <VBox spacing="5" GridPane.columnIndex="1">
+                    <Label text="Mobile Number *" styleClass="details-label"/>
+                    <TextField fx:id="phoneField" promptText="10-digit number" styleClass="premium-text-field"/>
+                </VBox>
+                
+                <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnSpan="2">
+                    <Label text="Email Address (Optional)" styleClass="details-label"/>
+                    <TextField fx:id="emailField" promptText="patient@example.com" styleClass="premium-text-field"/>
+                </VBox>
+            </GridPane>
+        </VBox>
+
+        <!-- Medical/Location Section -->
+        <VBox spacing="15" styleClass="card">
+            <Label text="Medical Context &amp; Residence" styleClass="card-title-small"/>
+            <GridPane hgap="15" vgap="12">
+                <columnConstraints>
+                    <ColumnConstraints percentWidth="50" />
+                    <ColumnConstraints percentWidth="50" />
+                </columnConstraints>
+                
+                <VBox spacing="5" GridPane.columnIndex="0">
+                    <Label text="Consulting Doctor" styleClass="details-label"/>
+                    <TextField fx:id="doctorNameField" promptText="Prescribing doctor name" styleClass="premium-text-field"/>
+                </VBox>
+                
+                <VBox spacing="5" GridPane.columnIndex="1">
+                    <Label text="Pincode" styleClass="details-label"/>
+                    <TextField fx:id="pincodeField" promptText="6-digit area code" styleClass="premium-text-field"/>
+                </VBox>
+                
+                <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
+                    <Label text="GST Number" styleClass="details-label"/>
+                    <TextField fx:id="gstNoField" promptText="15-digit GSTIN" styleClass="premium-text-field"/>
+                </VBox>
+                
+                <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnSpan="2">
+                    <Label text="Address / Locality" styleClass="details-label"/>
+                    <TextField fx:id="addressField" promptText="Full residential address" styleClass="premium-text-field"/>
+                </VBox>
+            </GridPane>
+        </VBox>
+    </VBox>
+
+    <Region VBox.vgrow="ALWAYS"/>
+
+    <!-- Footer Actions -->
+    <HBox spacing="12" alignment="CENTER_RIGHT" style="-fx-padding: 10 0 0 0;">
+        <Button text="Discard" onAction="#handleCancel" styleClass="secondary-button"/>
+        <Button text="Complete Registration" onAction="#handleSave" styleClass="primary-button"/>
+    </HBox>
+</VBox>

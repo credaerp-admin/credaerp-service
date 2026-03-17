@@ -1,0 +1,88 @@
+package com.saitech.pos.dao;
+
+import com.saitech.pos.model.Tax;
+import com.saitech.pos.util.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+
+public class TaxDAO extends BaseDAO<Tax> {
+    private static final Logger logger = LoggerFactory.getLogger(TaxDAO.class);
+
+    @Override
+    protected String getTableName() {
+        return "tax";
+    }
+
+    @Override
+    protected Tax mapResultSetToEntity(ResultSet rs) throws SQLException {
+        Tax tax = new Tax();
+        tax.setId(rs.getInt("id"));
+        tax.setName(rs.getString("name"));
+        tax.setPercentage(rs.getBigDecimal("percentage"));
+        tax.setDefault(rs.getBoolean("is_default"));
+        tax.setDescription(rs.getString("description"));
+        tax.setCreatedAt(rs.getString("created_at"));
+        return tax;
+    }
+
+    @Override
+    protected int getId(Tax tax) {
+        return tax.getId();
+    }
+
+    @Override
+    protected void setId(Tax tax, int id) {
+        tax.setId(id);
+    }
+
+    @Override
+    protected String buildInsertQuery() {
+        return "INSERT INTO tax (name, percentage, is_default, description, tenant_id) VALUES (?, ?, ?, ?, ?)";
+    }
+
+    @Override
+    protected String buildUpdateQuery() {
+        return "UPDATE tax SET name = ?, percentage = ?, is_default = ?, description = ? WHERE id = ? AND tenant_id = ?";
+    }
+
+    @Override
+    protected void setInsertParameters(PreparedStatement ps, Tax tax) throws SQLException {
+        ps.setString(1, tax.getName());
+        ps.setBigDecimal(2, tax.getPercentage());
+        ps.setBoolean(3, tax.isDefault());
+        ps.setString(4, tax.getDescription());
+        ps.setInt(5, TenantContext.getCurrentTenantId());
+    }
+
+    @Override
+    protected void setUpdateParameters(PreparedStatement ps, Tax tax) throws SQLException {
+        ps.setString(1, tax.getName());
+        ps.setBigDecimal(2, tax.getPercentage());
+        ps.setBoolean(3, tax.isDefault());
+        ps.setString(4, tax.getDescription());
+        ps.setInt(5, tax.getId());
+        ps.setInt(6, TenantContext.getCurrentTenantId());
+    }
+
+    public Tax getDefaultTax() {
+        String sql = "SELECT * FROM " + getTableName() + " WHERE is_default = true AND tenant_id = ? LIMIT 1";
+
+        try (Connection conn = com.saitech.pos.util.DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToEntity(rs);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving default tax", e);
+        }
+        return null;
+    }
+}

@@ -1,0 +1,160 @@
+package com.saitech.pos.controller;
+
+import com.saitech.pos.dao.SaleDAO;
+import com.saitech.pos.model.SaleReturn;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.fxml.FXML;
+import javafx.fxml.Initializable;
+import javafx.scene.control.*;
+import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.VBox;
+import javafx.geometry.Insets;
+import java.net.URL;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.ResourceBundle;
+import java.util.stream.Collectors;
+
+public class ReturnHistoryController implements Initializable {
+
+    @FXML
+    private TextField searchField;
+    @FXML
+    private TableView<SaleReturn> returnTable;
+    @FXML
+    private TableColumn<SaleReturn, String> returnNoCol;
+    @FXML
+    private TableColumn<SaleReturn, LocalDateTime> dateCol;
+    @FXML
+    private TableColumn<SaleReturn, String> invoiceNoCol;
+    @FXML
+    private TableColumn<SaleReturn, Double> amountCol;
+    @FXML
+    private TableColumn<SaleReturn, String> reasonCol;
+
+    private SaleDAO saleDAO = new SaleDAO();
+    private ObservableList<SaleReturn> returnList = FXCollections.observableArrayList();
+
+    @Override
+    public void initialize(URL url, ResourceBundle rb) {
+        setupTable();
+        loadReturns();
+
+        searchField.textProperty().addListener((obs, oldVal, newVal) -> {
+            filterReturns(newVal);
+        });
+    }
+
+    private void setupTable() {
+        returnNoCol.setCellValueFactory(new PropertyValueFactory<>("returnNo"));
+        dateCol.setCellValueFactory(new PropertyValueFactory<>("returnDate"));
+        invoiceNoCol.setCellValueFactory(new PropertyValueFactory<>("salesInvoiceNo"));
+        amountCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
+        reasonCol.setCellValueFactory(new PropertyValueFactory<>("reason"));
+
+        dateCol.setCellFactory(column -> new TableCell<SaleReturn, LocalDateTime>() {
+            @Override
+            protected void updateItem(LocalDateTime item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    setText(item.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")));
+                }
+            }
+        });
+    }
+
+    private void loadReturns() {
+        List<SaleReturn> returns = saleDAO.getAllReturns();
+        returnList.setAll(returns);
+        returnTable.setItems(returnList);
+    }
+
+    @FXML
+    public void handleSearch() {
+        loadReturns();
+    }
+
+    private void filterReturns(String query) {
+        if (query == null || query.isEmpty()) {
+            returnTable.setItems(returnList);
+            return;
+        }
+
+        String lowerQuery = query.toLowerCase();
+        ObservableList<SaleReturn> filteredList = returnList.stream()
+                .filter(r -> r.getReturnNo().toLowerCase().contains(lowerQuery) ||
+                        r.getSalesInvoiceNo().toLowerCase().contains(lowerQuery))
+                .collect(Collectors.toCollection(FXCollections::observableArrayList));
+        returnTable.setItems(filteredList);
+    }
+
+    @FXML
+    private void handlePrint() {
+        SaleReturn selected = returnTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert("No Selection", "Please select a return record to print.", Alert.AlertType.WARNING);
+            return;
+        }
+        
+        // Fetch full return items
+        List<com.saitech.pos.model.SaleReturnItem> items = saleDAO.getReturnItems(selected.getId());
+        selected.setItems(items);
+        
+        // Fetch original invoice for customer name
+        com.saitech.pos.model.SaleInvoice invoice = saleDAO.getInvoiceById(selected.getSalesId());
+        String customerName = (invoice != null && invoice.getCustomerName() != null) ? invoice.getCustomerName() : "Walk-in Patient";
+        
+        try {
+            javafx.stage.Stage previewStage = new javafx.stage.Stage();
+            previewStage.setTitle("Print Preview - Credit Note");
+            previewStage.initModality(javafx.stage.Modality.WINDOW_MODAL);
+            previewStage.initOwner(searchField.getScene().getWindow());
+
+            // Use our beautiful JavaFX node creator
+            VBox previewContent = (VBox) com.saitech.pos.util.PrinterUtil.createCreditNoteContent(selected, customerName);
+
+            ScrollPane scrollPane = new ScrollPane(previewContent);
+            scrollPane.setFitToWidth(true);
+            scrollPane.setStyle("-fx-background-color: white;");
+            scrollPane.setPrefViewportWidth(400);
+            scrollPane.setPrefViewportHeight(600);
+
+            Button printButton = new Button("🖨️ Print Credit Note");
+            printButton.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
+            printButton.setOnAction(e -> {
+                com.saitech.pos.util.PrinterUtil.printCreditNote(selected, customerName);
+                previewStage.close();
+            });
+
+            Button closeButton = new Button("Close");
+            closeButton.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
+            closeButton.setOnAction(e -> previewStage.close());
+
+            HBox buttonBar = new HBox(15, printButton, closeButton);
+            buttonBar.setAlignment(javafx.geometry.Pos.CENTER);
+            buttonBar.setPadding(new Insets(10));
+            buttonBar.setStyle("-fx-background-color: #f5f5f5;");
+
+            VBox root = new VBox(0, scrollPane, buttonBar);
+            javafx.scene.Scene scene = new javafx.scene.Scene(root, 450, 700);
+            previewStage.setScene(scene);
+            previewStage.showAndWait();
+        } catch (Exception e) {
+            e.printStackTrace();
+            showAlert("Error", "Could not load Credit Note preview.", Alert.AlertType.ERROR);
+        }
+    }
+
+    private void showAlert(String title, String content, Alert.AlertType type) {
+        Alert alert = new Alert(type);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(content);
+        alert.showAndWait();
+    }
+}

@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="20" styleClass="form-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ItemFormController">
+    <padding>
+        <Insets top="25" right="25" bottom="25" left="25"/>
+    </padding>
+
+    <!-- Header Section -->
+    <HBox spacing="10" alignment="CENTER_LEFT">
+        <VBox spacing="5" HBox.hgrow="ALWAYS">
+            <Label fx:id="titleLabel" text="Medicine Record Management" styleClass="header-label"/>
+            <Label text="Configure item details, pricing, and regulatory schedules" styleClass="sub-header-label"/>
+        </VBox>
+        <Button text="Import Reference Data" onAction="#handleBulkImport" styleClass="secondary-button" style="-fx-border-color: -t-primary;"/>
+    </HBox>
+
+    <ScrollPane fitToWidth="true" styleClass="premium-scroll-pane" prefHeight="500">
+        <VBox spacing="20">
+            <!-- Basic Information Card -->
+            <VBox spacing="15" styleClass="card">
+                <Label text="Basic Information" styleClass="card-title-small"/>
+                <GridPane hgap="15" vgap="12">
+                    <columnConstraints>
+                        <ColumnConstraints percentWidth="60" />
+                        <ColumnConstraints percentWidth="40" />
+                    </columnConstraints>
+                    
+                    <VBox spacing="5" GridPane.columnIndex="0">
+                        <Label text="Medicine/Item Name *" styleClass="details-label"/>
+                        <TextField fx:id="nameField" promptText="Enter trade name (e.g. DOLO 650)" styleClass="premium-text-field"/>
+                    </VBox>
+                    <VBox spacing="5" GridPane.columnIndex="1">
+                        <Label text="HSN Code" styleClass="details-label"/>
+                        <TextField fx:id="hsnCodeField" promptText="GST HSN Code" styleClass="premium-text-field"/>
+                    </VBox>
+                    
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnSpan="2">
+                        <Label text="Generic Salt Name / Composition" styleClass="details-label"/>
+                        <TextField fx:id="genericNameField" promptText="Enter salt names (e.g. Paracetamol IP 650mg)" styleClass="premium-text-field"/>
+                    </VBox>
+                </GridPane>
+            </VBox>
+
+            <!-- Categorization & Branding -->
+            <VBox spacing="15" styleClass="card">
+                <Label text="Categorization &amp; Manufacturer" styleClass="card-title-small"/>
+                <GridPane hgap="15" vgap="12">
+                    <columnConstraints>
+                        <ColumnConstraints percentWidth="50" />
+                        <ColumnConstraints percentWidth="50" />
+                    </columnConstraints>
+                    
+                    <VBox spacing="5" GridPane.columnIndex="0">
+                        <Label text="Category *" styleClass="details-label"/>
+                        <ComboBox fx:id="categoryComboBox" promptText="Select Category" maxWidth="Infinity" styleClass="premium-combo"/>
+                    </VBox>
+                    <VBox spacing="5" GridPane.columnIndex="1">
+                        <Label text="Manufacturer *" styleClass="details-label"/>
+                        <TextField fx:id="manufacturerField" promptText="Enter Manufacturer" maxWidth="Infinity" styleClass="premium-text-field"/>
+                    </VBox>
+                    
+                    <VBox spacing="5" GridPane.rowIndex="1">
+                        <Label text="Brand" styleClass="details-label"/>
+                        <TextField fx:id="brandField" promptText="Enter Brand" maxWidth="Infinity" styleClass="premium-text-field"/>
+                    </VBox>
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
+                        <Label text="Barcode / SKU" styleClass="details-label"/>
+                        <TextField fx:id="barcodeField" promptText="Scan or Enter" styleClass="premium-text-field"/>
+                    </VBox>
+                </GridPane>
+            </VBox>
+
+            <!-- Commercials & Stock -->
+            <VBox spacing="15" styleClass="card">
+                <Label text="Commercials &amp; Safety" styleClass="card-title-small"/>
+                <GridPane hgap="15" vgap="12">
+                    <columnConstraints>
+                        <ColumnConstraints percentWidth="33" />
+                        <ColumnConstraints percentWidth="33" />
+                        <ColumnConstraints percentWidth="34" />
+                    </columnConstraints>
+                    
+                    <VBox spacing="5" GridPane.columnIndex="0">
+                        <Label text="MRP (Rs. ) *" styleClass="details-label"/>
+                        <TextField fx:id="mrpField" promptText="0.00" styleClass="premium-text-field"/>
+                    </VBox>
+                    <VBox spacing="5" GridPane.columnIndex="1">
+                        <Label text="Sale Rate (Rs. ) *" styleClass="details-label"/>
+                        <TextField fx:id="sellingRateField" promptText="0.00" styleClass="premium-text-field"/>
+                    </VBox>
+                    <VBox spacing="5" GridPane.columnIndex="2">
+                        <Label text="Reorder Level" styleClass="details-label"/>
+                        <TextField fx:id="reorderLevelField" text="10" styleClass="premium-text-field"/>
+                    </VBox>
+                    
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
+                        <Label text="GST / Tax Category *" styleClass="details-label"/>
+                        <ComboBox fx:id="taxComboBox" promptText="Select GST %" maxWidth="Infinity" styleClass="premium-combo"/>
+                    </VBox>
+                </GridPane>
+            </VBox>
+
+            <!-- Regulatory Compliance -->
+            <VBox spacing="12" styleClass="card" style="-fx-background-color: -t-danger-light; -fx-border-color: rgba(239, 68, 68, 0.3); -fx-border-radius: 8; -fx-border-width: 1;">
+                <HBox alignment="CENTER_LEFT" spacing="8">
+                    <Label text="⚠️" style="-fx-font-size: 16px;"/>
+                    <Label text="Regulatory Compliance" styleClass="card-title-small" style="-fx-text-fill: -t-danger;"/>
+                </HBox>
+                <HBox spacing="20" alignment="CENTER_LEFT" style="-fx-padding: 0 0 0 5;">
+                    <CheckBox fx:id="rxRequiredCheckBox" text="Prescription Required (Schedule H/X)" style="-fx-text-fill: -t-text-primary; -fx-font-weight: 700;"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Label text="Ensures statutory warnings during POS billing" style="-fx-text-fill: -t-danger; -fx-font-size: 11px;"/>
+                </HBox>
+            </VBox>
+
+            <!-- General / Pharma Details -->
+            <VBox spacing="15" styleClass="card">
+                <Label text="General / Pharma Details" styleClass="card-title-small"/>
+                <GridPane hgap="15" vgap="12">
+                    <columnConstraints>
+                        <ColumnConstraints percentWidth="33" />
+                        <ColumnConstraints percentWidth="33" />
+                        <ColumnConstraints percentWidth="34" />
+                    </columnConstraints>
+
+                    <VBox spacing="5" GridPane.columnIndex="0">
+                        <Label text="Drug Schedule" styleClass="details-label"/>
+                        <ComboBox fx:id="scheduleComboBox" promptText="Select Schedule" maxWidth="Infinity" styleClass="premium-combo"/>
+                    </VBox>
+                    <VBox spacing="5" GridPane.columnIndex="1">
+                        <Label text="Ratio (Pack Size)" styleClass="details-label"/>
+                        <TextField fx:id="ratioField" promptText="e.g. 10" styleClass="premium-text-field"/>
+                    </VBox>
+                    <VBox spacing="5" GridPane.columnIndex="2">
+                        <Label text="Net Content" styleClass="details-label"/>
+                        <TextField fx:id="netContentField" promptText="e.g. 100ml, 10x10" styleClass="premium-text-field"/>
+                    </VBox>
+
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
+                        <Label text="Markup %" styleClass="details-label"/>
+                        <TextField fx:id="markupField" promptText="0.00" styleClass="premium-text-field"/>
+                    </VBox>
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1" GridPane.columnSpan="2">
+                        <HBox spacing="20" alignment="CENTER_LEFT" style="-fx-padding: 18 0 0 0;">
+                            <CheckBox fx:id="looseSaleCheckBox" text="Allow Loose Sale (Individual tablets/capsules)" style="-fx-text-fill: -t-text-primary; -fx-font-weight: 600;"/>
+                        </HBox>
+                    </VBox>
+
+                    <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnSpan="3">
+                        <Label text="Notes / Remarks" styleClass="details-label"/>
+                        <TextArea fx:id="noteField" promptText="Any additional notes about this item..." prefRowCount="2" wrapText="true" styleClass="premium-text-area"/>
+                    </VBox>
+                </GridPane>
+            </VBox>
+        </VBox>
+    </ScrollPane>
+
+    <!-- Footer Actions -->
+    <HBox spacing="12" alignment="CENTER_RIGHT" style="-fx-padding: 10 0 0 0;">
+        <ProgressIndicator fx:id="saveProgress" visible="false" prefWidth="25" prefHeight="25"/>
+        <Button fx:id="cancelButton" text="Cancel" onAction="#handleCancel" styleClass="secondary-button"/>
+        <Button fx:id="saveButton" text="Commit Medicine Record" onAction="#handleSave" styleClass="primary-button"/>
+    </HBox>
+</VBox>

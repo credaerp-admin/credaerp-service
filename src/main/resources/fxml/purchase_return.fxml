@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import java.lang.*?>
+<?import java.util.*?>
+<?import javafx.scene.*?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.text.Text?>
+
+<VBox spacing="20" styleClass="main-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/8" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.PurchaseReturnController">
+    <padding>
+        <Insets top="20" right="20" bottom="20" left="20"/>
+    </padding>
+
+    <!-- Header Section -->
+    <HBox alignment="CENTER_LEFT" spacing="15">
+        <VBox HBox.hgrow="ALWAYS">
+            <Label text="Purchase Return (Debit Note)" styleClass="header-label"/>
+            <Label text="Process returns to vendors and adjust inventory" styleClass="sub-header-label"/>
+        </VBox>
+        <ProgressIndicator fx:id="returnProgress" visible="false" prefWidth="30" prefHeight="30"/>
+        <Button text="Close" onAction="#handleClose" styleClass="secondary-button"/>
+    </HBox>
+
+    <HBox spacing="20">
+        <!-- Search and Invoice Details -->
+        <VBox spacing="15" prefWidth="300" styleClass="card">
+            <Label text="Search Purchase Invoice" styleClass="card-title"/>
+            <HBox spacing="10">
+                <TextField fx:id="invoiceSearchField" promptText="Enter Invoice No..." HBox.hgrow="ALWAYS" onAction="#handleSearchInvoice"/>
+                <Button text="🔍 Search" onAction="#handleSearchInvoice" styleClass="search-button"/>
+            </HBox>
+            
+            <Separator/>
+            
+            <VBox spacing="10">
+                <Label fx:id="vendorLabel" text="Vendor: --" styleClass="details-label"/>
+                <Label fx:id="invoiceDateLabel" text="Date: --" styleClass="details-label"/>
+            </VBox>
+            
+            <Region VBox.vgrow="ALWAYS"/>
+            
+            <VBox spacing="10">
+                <Label text="Return Reason" styleClass="card-title"/>
+                <TextArea fx:id="reasonField" promptText="Reason for return..." prefHeight="100" wrapText="true"/>
+            </VBox>
+            
+            <VBox spacing="5" alignment="CENTER">
+                <Label fx:id="totalReturnAmountLabel" text="Total Return: Rs. 0.00" styleClass="total-amount-large"/>
+                <Button fx:id="saveReturnBtn" text="Process Debit Note" onAction="#handleSaveReturn" maxWidth="Infinity" styleClass="primary-button"/>
+            </VBox>
+        </VBox>
+
+        <!-- Items Table -->
+        <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="card">
+            <Label text="Purchased Items" styleClass="card-title"/>
+            <TableView fx:id="itemsTable" VBox.vgrow="ALWAYS">
+                <columns>
+                    <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="250"/>
+                    <TableColumn fx:id="batchNoCol" text="Batch No" prefWidth="120"/>
+                    <TableColumn fx:id="purchasedQtyCol" text="Purchased Qty" prefWidth="100"/>
+                    <TableColumn fx:id="returnQtyCol" text="Return Qty" prefWidth="100"/>
+                    <TableColumn fx:id="rateCol" text="Purchase Rate" prefWidth="120"/>
+                    <TableColumn fx:id="netAmountCol" text="Return Amount" prefWidth="150"/>
+                </columns>
+                <columnResizePolicy>
+                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                </columnResizePolicy>
+            </TableView>
+        </VBox>
+    </HBox>
+</VBox>

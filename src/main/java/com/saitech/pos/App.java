@@ -1,0 +1,203 @@
+package com.saitech.pos;
+
+import com.saitech.pos.dao.CompanySettingsDAO;
+import com.saitech.pos.dao.UserDAO;
+import com.saitech.pos.model.CompanySettings;
+import com.saitech.pos.model.LicenseInfo;
+import com.saitech.pos.util.AlertUtil;
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.LicenseManager;
+import javafx.application.Application;
+import javafx.fxml.FXMLLoader;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.scene.control.Alert;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+public class App extends Application {
+
+    private static final Logger logger = LoggerFactory.getLogger(App.class);
+
+    static {
+        System.out.println(">>> [VITAL] App class is being loaded by: " + App.class.getClassLoader());
+    }
+
+    @Override
+    public void start(Stage stage) throws Exception {
+        // Register global exception handler
+        Thread.setDefaultUncaughtExceptionHandler(new com.saitech.pos.util.GlobalExceptionHandler());
+        logger.info(">>> App.start() called on thread: {}. pos.test.mode={}", 
+            Thread.currentThread().getName(), System.getProperty("pos.test.mode"));
+        logger.info("Application started.");
+
+        // Database Initialization & Health Check
+        com.saitech.pos.util.DatabaseInitializer.initialize();
+
+        // Check for First-Boot Branding Setup
+        if (!"true".equals(System.getProperty("pos.test.mode"))) {
+            checkFirstBootBranding(stage);
+        }
+
+        // ===== DYNAMIC BRANDING =====
+        // Load pharmacy name from CompanySettings for titles and alerts
+        CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
+        CompanySettings cs = settingsDAO.getSettings();
+        String pharmacyName = cs != null && cs.getPharmacyName() != null ? 
+            cs.getPharmacyName() : "ArogyaPOS Pharmacy";
+
+        if (!DatabaseUtil.isConnectionHealthy()) {
+            AlertUtil.showError("Database Error", 
+                "Could not connect to the database. Please check if PostgreSQL is running and the configuration is correct.");
+            System.exit(1);
+        }
+        logger.info("Database connection healthy.");
+
+        // Run dynamic admin credential setup if this is the first boot
+        if (!"true".equals(System.getProperty("pos.test.mode"))) {
+            com.saitech.pos.util.FirstBootSetup.runFirstBootCheck();
+        }
+
+        // ===== LICENSE VALIDATION =====
+        if (!"true".equals(System.getProperty("pos.test.mode")) && !LicenseManager.isLicenseValid()) {
+            logger.info("No valid license found. Showing activation screen.");
+            showLicenseActivation(stage, pharmacyName);
+            
+            // After activation dialog closes, re-check
+            if (!LicenseManager.isLicenseValid()) {
+                AlertUtil.showError("License Required", 
+                    "A valid license is required to use " + pharmacyName + ". Please contact your vendor for a license key.\n\n" +
+                    "Machine ID: " + LicenseManager.getHardwareFingerprint());
+                System.exit(0);
+            }
+        }
+
+        // Show license expiry warning if within 30 days
+        LicenseInfo license = LicenseManager.getLicenseInfo();
+        if (!"true".equals(System.getProperty("pos.test.mode")) && license != null && license.isExpiringSoon()) {
+            Alert warning = new Alert(Alert.AlertType.WARNING);
+            warning.setTitle("License Expiry Warning");
+            warning.setHeaderText("Your license is expiring soon!");
+            warning.setContentText("Your " + pharmacyName + " license will expire on " + license.getExpiryDate() + 
+                " (" + license.getDaysRemaining() + " days remaining).\n\n" +
+                "Please contact your vendor to renew your license.");
+            warning.showAndWait();
+        }
+        logger.info("Bypassing setup/license checks because test mode is active.");
+
+
+        // Load login screen
+        Parent root = FXMLLoader.load(getClass().getResource("/fxml/login.fxml"));
+
+        Scene scene = new Scene(root);
+        scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+
+        stage.setTitle(pharmacyName + " — Pharmacy Management System");
+        stage.setScene(scene);
+        stage.setMaximized(false);
+        stage.show();
+        logger.info("Primary stage shown. Login screen FXML loaded.");
+
+        setupBackupScheduler();
+    }
+
+
+    private void setupBackupScheduler() {
+        // ===== AUTOMATED BACKGROUND BACKUPS =====
+        ScheduledExecutorService backupScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "BackupScheduler-Thread");
+            t.setDaemon(true);
+            return t;
+        });
+
+        // Schedule backup every 12 hours (initial delay 12 hours)
+        backupScheduler.scheduleAtFixedRate(() -> {
+            try {
+                logger.info("Executing scheduled background database backup...");
+                com.saitech.pos.util.BackupManager.performBackup();
+            } catch (Exception e) {
+                logger.error("Error during scheduled background backup", e);
+            }
+        }, 12, 12, TimeUnit.HOURS);
+
+        // Add shutdown hook to close database pool and scheduler
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            logger.info("Application shutting down. Cleaning up resources...");
+            backupScheduler.shutdown();
+            DatabaseUtil.closePool();
+        }));
+    }
+
+    /**
+     * Show the license activation dialog.
+     */
+    private void showLicenseActivation(Stage ownerStage, String pharmacyName) {
+        try {
+            Parent root = FXMLLoader.load(getClass().getResource("/fxml/license_activation.fxml"));
+            Stage licenseStage = new Stage();
+            licenseStage.setTitle(pharmacyName + " — License Activation");
+            licenseStage.initModality(Modality.APPLICATION_MODAL);
+            Scene scene = new Scene(root);
+            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            licenseStage.setScene(scene);
+            licenseStage.setResizable(false);
+            licenseStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error showing license activation screen", e);
+        }
+    }
+
+    private void checkFirstBootBranding(Stage stage) {
+        // 1. Check Properties File
+        java.io.File configFile = new java.io.File(System.getProperty("user.home") + "/ArogyaPOS/config.properties");
+        boolean configuredInProps = false;
+        if (configFile.exists()) {
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(configFile)) {
+                java.util.Properties props = new java.util.Properties();
+                props.load(fis);
+                configuredInProps = Boolean.parseBoolean(props.getProperty("branding.configured", "false"));
+            } catch (java.io.IOException e) {
+                logger.error("Error reading config for branding check", e);
+            }
+        }
+
+        // 2. Check Database for Users
+        UserDAO userDAO = new UserDAO();
+        boolean usersExist = false;
+        try {
+            usersExist = !userDAO.getAllUsers().isEmpty();
+        } catch (Exception e) {
+            logger.warn("Could not fetch users during branding check (likely fresh DB): {}", e.getMessage());
+        }
+
+        // 3. Show Wizard if either is missing
+        if (!configuredInProps || !usersExist) {
+            String reason = !configuredInProps ? "Branding not configured in props." : "No users found in database.";
+            logger.info("{}. Showing first-setup wizard.", reason);
+            try {
+                Parent root = FXMLLoader.load(getClass().getResource("/fxml/first_branding.fxml"));
+                Stage setupStage = new Stage();
+                setupStage.setTitle("ArogyaPOS — Initial Setup");
+                setupStage.initModality(Modality.APPLICATION_MODAL);
+                Scene scene = new Scene(root);
+                scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+                setupStage.setScene(scene);
+                setupStage.setResizable(false);
+                setupStage.showAndWait();
+            } catch (Exception e) {
+                logger.error("Error showing first branding setup screen", e);
+            }
+            System.out.println("First boot branding setup wizard shown.");
+        }
+    }
+
+    public static void main(String[] args) {
+        launch(args);
+    }
+}

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="15" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.CustomerMasterController">
+    <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
+
+    <HBox spacing="15" alignment="CENTER_LEFT">
+        <Label text="Patient / Customer Master" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
+        <Region HBox.hgrow="ALWAYS" />
+        <Button text="➕ NEW PATIENT" onAction="#handleNewCustomer" styleClass="action-button, success" />
+    </HBox>
+
+    <HBox spacing="10">
+        <TextField fx:id="searchField" promptText="Search Patients by Name, Phone, Email or ID..." HBox.hgrow="ALWAYS" styleClass="text-field" />
+        <Button text="🔍 Search" onAction="#handleSearch" styleClass="action-button, search-button" />
+    </HBox>
+
+    <TableView fx:id="customerTable" VBox.vgrow="ALWAYS" styleClass="table-view">
+        <columns>
+            <TableColumn fx:id="idCol" text="ID" prefWidth="50" />
+            <TableColumn fx:id="nameCol" text="Patient Name" prefWidth="180" />
+            <TableColumn fx:id="phoneCol" text="Contact No" prefWidth="110" />
+            <TableColumn fx:id="emailCol" text="Email" prefWidth="150" />
+            <TableColumn fx:id="gstCol" text="GSTIN" prefWidth="120" />
+            <TableColumn fx:id="creditCol" text="Credit" prefWidth="110" />
+            <TableColumn fx:id="addressCol" text="Address" prefWidth="150" />
+            <TableColumn fx:id="doctorCol" text="Doctor" prefWidth="110" />
+            <TableColumn fx:id="dateCol" text="Registered" prefWidth="120" />
+            <TableColumn fx:id="actionCol" text="Actions" prefWidth="100" />
+        </columns>
+        <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
+    </TableView>
+
+    <HBox spacing="10" alignment="CENTER_RIGHT">
+        <Button text="✏️ Edit Selection" onAction="#handleEditCustomer" styleClass="action-button" />
+        <Button text="🗑️ Delete Selection" onAction="#handleDeleteCustomer" styleClass="action-button, danger" />
+    </HBox>
+</VBox>

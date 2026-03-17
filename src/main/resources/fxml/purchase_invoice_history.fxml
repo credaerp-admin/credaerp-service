@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="20" styleClass="main-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.PurchaseInvoiceHistoryController">
+    <padding>
+        <Insets top="20" right="20" bottom="20" left="20"/>
+    </padding>
+
+    <!-- Header -->
+    <HBox alignment="CENTER_LEFT" spacing="15">
+        <VBox HBox.hgrow="ALWAYS">
+            <Label text="📜 Purchase Invoice Register" styleClass="header-label" style="-fx-font-size: 20px; -fx-font-weight: 800;"/>
+            <Label text="Review and search past vendor purchase invoices" styleClass="sub-header-label"/>
+        </VBox>
+    </HBox>
+
+    <HBox spacing="20" VBox.vgrow="ALWAYS">
+        <!-- Sidebar Filters -->
+        <VBox spacing="15" prefWidth="300" styleClass="kpi-card" style="-fx-padding: 20;">
+            <Label text="Filter Register" style="-fx-font-weight: 800;"/>
+            
+            <VBox spacing="5">
+                <Label text="Search" style="-fx-font-size: 11px; -fx-font-weight: 700;"/>
+                <TextField fx:id="searchField" promptText="Invoice No or Vendor Name..."/>
+            </VBox>
+            
+            <Separator/>
+            
+            <VBox spacing="5">
+                <Label text="From Date" style="-fx-font-size: 11px; -fx-font-weight: 700;"/>
+                <DatePicker fx:id="startDate" maxWidth="Infinity"/>
+            </VBox>
+            
+            <VBox spacing="5">
+                <Label text="To Date" style="-fx-font-size: 11px; -fx-font-weight: 700;"/>
+                <DatePicker fx:id="endDate" maxWidth="Infinity"/>
+            </VBox>
+            
+            <Region VBox.vgrow="ALWAYS"/>
+            
+            <Button text="🔍 Apply Filters" onAction="#handleSearch" maxWidth="Infinity" styleClass="action-button, search-button"/>
+            <Button text="Reset" onAction="#handleReset" maxWidth="Infinity" styleClass="action-button, secondary"/>
+        </VBox>
+
+        <!-- Main Content Table -->
+        <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="kpi-card" style="-fx-padding: 20;">
+            <HBox alignment="CENTER_LEFT">
+                <Label text="Purchase History" style="-fx-font-weight: 800;" HBox.hgrow="ALWAYS"/>
+                <Region HBox.hgrow="ALWAYS"/>
+                <HBox spacing="10">
+                    <Button text="👁️ View Details" onAction="#handleViewDetails" styleClass="action-button, secondary"/>
+                    <Button text="🖨️ Print" onAction="#handlePrint" styleClass="action-button, secondary"/>
+                </HBox>
+            </HBox>
+            
+            <TableView fx:id="purchaseTable" VBox.vgrow="ALWAYS">
+                <columns>
+                    <TableColumn fx:id="invoiceNoCol" text="Invoice No" prefWidth="150"/>
+                    <TableColumn fx:id="dateCol" text="Date" prefWidth="120"/>
+                    <TableColumn fx:id="vendorCol" text="Vendor Name" prefWidth="200"/>
+                    <TableColumn fx:id="amountCol" text="Net Amount" prefWidth="120"/>
+                    <TableColumn fx:id="statusCol" text="Status" prefWidth="100"/>
+                </columns>
+                <columnResizePolicy>
+                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                </columnResizePolicy>
+            </TableView>
+        </VBox>
+    </HBox>
+</VBox>

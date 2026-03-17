@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="15" style="-fx-background-color: -color-bg;" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.MasterSetupController">
+    <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
+
+    <!-- Header -->
+    <HBox alignment="CENTER_LEFT" spacing="15">
+        <Label fx:id="titleLabel" text="Master Setup" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
+        <ProgressIndicator fx:id="masterProgress" visible="false" prefWidth="25" prefHeight="25"/>
+        <Region HBox.hgrow="ALWAYS" />
+        <Button fx:id="addButton" text="➕ Add New" onAction="#handleAdd" styleClass="action-button" />
+    </HBox>
+
+    <!-- Search Bar -->
+    <HBox spacing="10">
+        <TextField fx:id="searchField" promptText="Search..." HBox.hgrow="ALWAYS" />
+    </HBox>
+
+    <!-- Table -->
+    <TableView fx:id="masterTable" VBox.vgrow="ALWAYS">
+        <columns>
+            <TableColumn fx:id="idCol" text="ID" prefWidth="50" />
+            <TableColumn fx:id="nameCol" text="Name" prefWidth="200" />
+            <TableColumn fx:id="descriptionCol" text="Description" prefWidth="300" />
+            <TableColumn fx:id="actionCol" text="Actions" prefWidth="100" />
+        </columns>
+    </TableView>
+</VBox>

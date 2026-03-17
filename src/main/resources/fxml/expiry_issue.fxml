@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import java.lang.*?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.text.Text?>
+
+<VBox spacing="20" styleClass="main-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ExpiryIssueController">
+    <padding>
+        <Insets top="20" right="20" bottom="20" left="20"/>
+    </padding>
+
+    <!-- Header Section -->
+    <HBox alignment="CENTER_LEFT" spacing="15">
+        <VBox HBox.hgrow="ALWAYS">
+            <Label text="Expiry &amp; Short Expiry Processing" styleClass="header-label"/>
+            <Label text="Identify expiring drugs and process returns to vendors" styleClass="sub-header-label"/>
+        </VBox>
+        <HBox spacing="10" alignment="CENTER_RIGHT">
+            <ProgressIndicator fx:id="expiryProgress" visible="false" prefWidth="30" prefHeight="30"/>
+            <Button text="Refresh Data" onAction="#handleRefresh" styleClass="secondary-button"/>
+            <Button text="Close" onAction="#handleClose" styleClass="secondary-button"/>
+        </HBox>
+    </HBox>
+
+    <HBox spacing="20" VBox.vgrow="ALWAYS">
+        <!-- Filter and Return Process Panel -->
+        <VBox spacing="15" prefWidth="320" styleClass="card">
+            <Label text="1. Filter Expiry" styleClass="card-title"/>
+            <VBox spacing="10">
+                <Label text="Expiring Within" styleClass="details-label"/>
+                <ComboBox fx:id="daysCombo" maxWidth="Infinity" styleClass="premium-combo"/>
+            </VBox>
+            
+            <Separator/>
+            
+            <Label text="2. Return Process" styleClass="card-title"/>
+            <VBox spacing="15">
+                <VBox spacing="5">
+                    <Label text="Vendor / Supplier" styleClass="details-label"/>
+                    <ComboBox fx:id="vendorCombo" promptText="Select vendor..." maxWidth="Infinity" styleClass="premium-combo"/>
+                </VBox>
+                
+                <VBox spacing="5">
+                    <Label text="Credit Note / DN Number" styleClass="details-label"/>
+                    <TextField fx:id="creditNoteField" promptText="Enter reference #"/>
+                </VBox>
+                
+                <VBox spacing="5">
+                    <Label text="Remarks / Notes" styleClass="details-label"/>
+                    <TextArea fx:id="remarksArea" promptText="Notes for this return..." prefHeight="100" wrapText="true"/>
+                </VBox>
+            </VBox>
+            
+            <Region VBox.vgrow="ALWAYS"/>
+            
+            <VBox spacing="10" alignment="CENTER">
+                <Button fx:id="processBtn" text="Process Selected Returns" onAction="#handleProcessReturn" maxWidth="Infinity" styleClass="primary-button"/>
+                <Label text="Selected items will be deducted from active stock" style="-fx-font-size: 11px; -fx-text-fill: #94a3b8;" wrapText="true" alignment="CENTER"/>
+            </VBox>
+        </VBox>
+
+        <!-- Expiry Table Panel -->
+        <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="card">
+            <Label text="Expiring Batches (Select to Process)" styleClass="card-title"/>
+            <TableView fx:id="expiryTable" VBox.vgrow="ALWAYS">
+                <columns>
+                    <TableColumn fx:id="selectCol" text="Select" prefWidth="60" minWidth="60" maxWidth="60"/>
+                    <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="250"/>
+                    <TableColumn fx:id="batchNoCol" text="Batch No" prefWidth="120"/>
+                    <TableColumn fx:id="expiryDateCol" text="Expiry Date" prefWidth="120"/>
+                    <TableColumn fx:id="quantityCol" text="Stock Qty" prefWidth="100"/>
+                    <TableColumn fx:id="mrpCol" text="MRP" prefWidth="100"/>
+                    <TableColumn fx:id="valueCol" text="Total Value" prefWidth="120"/>
+                    <TableColumn fx:id="statusCol" text="Status" prefWidth="100"/>
+                </columns>
+                <columnResizePolicy>
+                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                </columnResizePolicy>
+            </TableView>
+        </VBox>
+    </HBox>
+</VBox>

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.text.Font?>
+
+<StackPane style="-fx-background-color: #f1f5f9;" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.LoginController">
+    <!-- Gradient background with overlay -->
+    <VBox style="-fx-background-color: linear-gradient(to bottom right, #1066c2, #00A699);" />
+    
+    <VBox alignment="CENTER" spacing="0">
+        <HBox alignment="CENTER" maxWidth="900" style="-fx-background-color: white; -fx-background-radius: 24; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.15), 50, 0, 0, 20);">
+            
+            <!-- Left Panel (Identity) -->
+            <VBox alignment="CENTER" spacing="30" prefWidth="400" style="-fx-background-color: #1e293b; -fx-background-radius: 24 0 0 24; -fx-padding: 60;">
+                <Label text="💊" style="-fx-font-size: 80px;" />
+                <VBox alignment="CENTER" spacing="10">
+                    <Label fx:id="appNameLabel" text="ArogyaPOS" style="-fx-font-size: 40px; -fx-font-weight: 800; -fx-text-fill: white;" />
+                    <Label text="Enterprise Pharmacy ERP by ArogyaPOS" style="-fx-text-fill: #94A3B8; -fx-font-size: 16px; -fx-font-weight: 600;" />
+                </VBox>
+                <Separator style="-fx-opacity: 0.1;" maxWidth="100" />
+                <VBox spacing="12">
+                    <Label text="✓ Inventory Management" style="-fx-text-fill: #94a3b8; -fx-font-size: 13px;" />
+                    <Label text="✓ GST Statutory Reports" style="-fx-text-fill: #94a3b8; -fx-font-size: 13px;" />
+                    <Label text="✓ Patient Billing Compliance" style="-fx-text-fill: #94a3b8; -fx-font-size: 13px;" />
+                </VBox>
+            </VBox>
+
+            <!-- Right Panel (Form) -->
+            <VBox alignment="CENTER_LEFT" spacing="25" prefWidth="450" style="-fx-padding: 60;">
+                <VBox spacing="5">
+                    <Label text="Welcome back!" style="-fx-font-size: 24px; -fx-font-weight: 800; -fx-text-fill: #1E293B;" />
+                    <Label text="Enter your credentials to access your dashboard" style="-fx-text-fill: #64748B; -fx-font-size: 14px;" />
+                </VBox>
+
+                <VBox spacing="8">
+                    <Label text="USERNAME" style="-fx-font-size: 11px; -fx-font-weight: 800; -fx-text-fill: #64748B; -fx-letter-spacing: 1px;" />
+                    <TextField fx:id="usernameField" promptText="Enter username" styleClass="text-field" prefHeight="48" style="-fx-font-size: 15px;" />
+                </VBox>
+
+                <VBox spacing="8">
+                    <Label text="PASSWORD" style="-fx-font-size: 11px; -fx-font-weight: 800; -fx-text-fill: #64748B; -fx-letter-spacing: 1px;" />
+                    <PasswordField fx:id="passwordField" promptText="••••••••" onAction="#handleLogin" styleClass="text-field" prefHeight="48" style="-fx-font-size: 15px;" />
+                </VBox>
+
+
+                <Button fx:id="loginButton" text="SIGN IN" onAction="#handleLogin" styleClass="action-button" prefHeight="50" maxWidth="Infinity" style="-fx-font-size: 15px; -fx-letter-spacing: 1px;" />
+
+                <Label fx:id="messageLabel" text="" style="-fx-text-fill: -color-danger; -fx-font-weight: 600;" maxWidth="Infinity" alignment="CENTER" />
+            </VBox>
+        </HBox>
+        
+        <Label text="© 2026 SAI TECH • Version 2.1.0-PRO" style="-fx-text-fill: white; -fx-padding: 20; -fx-opacity: 0.7; -fx-font-size: 11px; -fx-font-weight: 600;" />
+    </VBox>
+</StackPane>

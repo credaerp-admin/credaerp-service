@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="15" style="-fx-background-color: white; -fx-padding: 20; -fx-background-radius: 10;" prefWidth="400" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ManufacturerFormController">
+
+    <Label text="Manufacturer Master" style="-fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;" />
+
+    <Separator />
+
+    <VBox spacing="5">
+        <Label text="Manufacturer Name *" style="-fx-font-weight: bold;" />
+        <TextField fx:id="nameField" promptText="Enter manufacturer name" />
+    </VBox>
+
+    <VBox spacing="5">
+        <Label text="Contact Person" />
+        <TextField fx:id="contactPersonField" promptText="Enter contact person name" />
+    </VBox>
+
+    <VBox spacing="5">
+        <Label text="Phone" />
+        <TextField fx:id="phoneField" promptText="Enter phone number" />
+    </VBox>
+
+    <VBox spacing="5">
+        <Label text="Email" />
+        <TextField fx:id="emailField" promptText="Enter email address" />
+    </VBox>
+
+    <VBox spacing="5">
+        <Label text="Address" />
+        <TextArea fx:id="addressArea" promptText="Enter address" prefRowCount="3" />
+    </VBox>
+
+    <VBox spacing="5">
+        <Label text="GST No" />
+        <TextField fx:id="gstNoField" promptText="Enter GST number" />
+    </VBox>
+
+    <HBox spacing="10" alignment="CENTER_RIGHT">
+        <Button text="Cancel" onAction="#handleCancel" style="-fx-background-color: #95a5a6; -fx-text-fill: white; -fx-padding: 8 20; -fx-background-radius: 5;" />
+        <Button text="Save" onAction="#handleSave" style="-fx-background-color: #27ae60; -fx-text-fill: white; -fx-padding: 8 20; -fx-background-radius: 5; -fx-font-weight: bold;" />
+    </HBox>
+</VBox>

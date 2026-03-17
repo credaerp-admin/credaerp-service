@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="20" styleClass="main-container" stylesheets="@../css/style.css" prefWidth="500" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.VendorPaymentController">
+    <padding>
+        <Insets top="25" right="25" bottom="25" left="25"/>
+    </padding>
+
+    <Label text="💳 Vendor Payment" styleClass="header-label" style="-fx-font-size: 20px; -fx-font-weight: 800;"/>
+    <Label text="Record and track payments made to vendors" styleClass="sub-header-label"/>
+
+    <VBox spacing="15" styleClass="kpi-card" style="-fx-padding: 20;">
+        <GridPane hgap="15" vgap="12">
+            <columnConstraints>
+                <ColumnConstraints prefWidth="120"/>
+                <ColumnConstraints hgrow="ALWAYS"/>
+            </columnConstraints>
+
+            <Label text="Select Vendor:" GridPane.columnIndex="0" GridPane.rowIndex="0"/>
+            <ComboBox fx:id="vendorComboBox" maxWidth="Infinity" promptText="Select vendor..." GridPane.columnIndex="1" GridPane.rowIndex="0"/>
+
+            <Label text="Payment Date:" GridPane.columnIndex="0" GridPane.rowIndex="1"/>
+            <DatePicker fx:id="paymentDate" maxWidth="Infinity" GridPane.columnIndex="1" GridPane.rowIndex="1"/>
+
+            <Label text="Payment Amount:" GridPane.columnIndex="0" GridPane.rowIndex="2"/>
+            <TextField fx:id="amountField" promptText="0.00" GridPane.columnIndex="1" GridPane.rowIndex="2"/>
+
+            <Label text="Payment Mode:" GridPane.columnIndex="0" GridPane.rowIndex="3"/>
+            <ComboBox fx:id="modeComboBox" maxWidth="Infinity" GridPane.columnIndex="1" GridPane.rowIndex="3"/>
+
+            <Label text="Reference/Notes:" GridPane.columnIndex="0" GridPane.rowIndex="4"/>
+            <TextArea fx:id="notesField" prefHeight="80" promptText="Transaction ID, Cheque No, etc..." wrapText="true" GridPane.columnIndex="1" GridPane.rowIndex="4"/>
+        </GridPane>
+    </VBox>
+
+    <HBox spacing="15" alignment="CENTER_RIGHT">
+        <Button text="Cancel" onAction="#handleCancel" styleClass="action-button, secondary"/>
+        <Button text="Confirm Payment" onAction="#handleSavePayment" styleClass="action-button"/>
+    </HBox>
+</VBox>

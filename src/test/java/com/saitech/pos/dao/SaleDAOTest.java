@@ -1,0 +1,131 @@
+package com.saitech.pos.dao;
+
+import com.saitech.pos.model.SaleInvoice;
+import com.saitech.pos.model.SaleItem;
+import com.saitech.pos.model.User;
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.SessionManager;
+import com.saitech.pos.util.TenantContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+
+import java.math.BigDecimal;
+import java.sql.*;
+import java.time.LocalDateTime;
+import java.util.Collections;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
+
+class SaleDAOTest {
+
+    private SaleDAO saleDAO;
+    private MockedStatic<DatabaseUtil> mockedDatabaseUtil;
+    private MockedStatic<SessionManager> mockedSessionManager;
+    private MockedStatic<TenantContext> mockedTenantContext;
+    
+    private Connection mockConnection;
+    private PreparedStatement mockPreparedStatement;
+    private ResultSet mockResultSet;
+
+    @BeforeEach
+    void setUp() throws SQLException {
+        mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
+        mockedSessionManager = mockStatic(SessionManager.class);
+        mockedTenantContext = mockStatic(TenantContext.class);
+
+        mockConnection = mock(Connection.class);
+        mockPreparedStatement = mock(PreparedStatement.class);
+        mockResultSet = mock(ResultSet.class);
+
+        mockedDatabaseUtil.when(DatabaseUtil::getConnection).thenReturn(mockConnection);
+        
+        User mockUser = new User();
+        mockUser.setId(1);
+        mockUser.setUsername("testuser");
+        mockedSessionManager.when(SessionManager::getCurrentUser).thenReturn(mockUser);
+        
+        mockedTenantContext.when(TenantContext::getCurrentTenantId).thenReturn(1);
+        
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
+
+        saleDAO = new SaleDAO();
+    }
+
+    @AfterEach
+    void tearDown() {
+        mockedDatabaseUtil.close();
+        mockedSessionManager.close();
+        mockedTenantContext.close();
+    }
+
+    @Test
+    void testSaveSale_Success() throws SQLException {
+        // Setup invoice
+        SaleInvoice invoice = new SaleInvoice();
+        invoice.setInvoiceDate(LocalDateTime.now());
+        invoice.setTotalAmount(new BigDecimal("100.00"));
+        invoice.setNetAmount(new BigDecimal("110.00"));
+        invoice.setPaymentMode("Cash");
+        invoice.setPaymentStatus("Paid");
+        
+        SaleItem item = new SaleItem();
+        item.setItemId(1);
+        item.setQuantity(2);
+        item.setPurchaseRate(new BigDecimal("40.00"));
+        item.setNetAmount(new BigDecimal("110.00"));
+        invoice.setItems(Collections.singletonList(item));
+
+        // Mock database interactions
+        when(mockResultSet.next()).thenReturn(false, true); // First false for invoice counter, second true for generated keys
+        when(mockResultSet.getInt(1)).thenReturn(123); // Mock invoice ID
+
+        // Execute
+        int result = saleDAO.saveSale(invoice);
+
+        // Verify
+        assertEquals(123, result);
+        verify(mockConnection, atLeast(1)).setAutoCommit(false);
+        verify(mockConnection, atLeast(1)).commit();
+        verify(mockPreparedStatement, atLeastOnce()).executeUpdate();
+        verify(mockPreparedStatement, atLeastOnce()).executeBatch();
+    }
+
+    @Test
+    void testSaveSale_RollbackOnException() throws SQLException {
+        // Setup invoice
+        SaleInvoice invoice = new SaleInvoice();
+        invoice.setItems(Collections.singletonList(new SaleItem()));
+        invoice.getItems().get(0).setItemId(1);
+        invoice.getItems().get(0).setQuantity(1);
+
+        // Mock failure
+        when(mockConnection.prepareStatement(anyString(), anyInt())).thenThrow(new SQLException("DB Error"));
+
+        // Execute
+        int result = saleDAO.saveSale(invoice);
+
+        // Verify
+        assertEquals(0, result);
+        verify(mockConnection).rollback();
+    }
+
+    @Test
+    void testSaveSale_ValidationFailure() {
+        // No items
+        SaleInvoice invoice = new SaleInvoice();
+        int result = saleDAO.saveSale(invoice);
+        assertEquals(0, result);
+        
+        // Invalid item
+        invoice.setItems(Collections.singletonList(new SaleItem()));
+        result = saleDAO.saveSale(invoice);
+        assertEquals(0, result);
+    }
+}
