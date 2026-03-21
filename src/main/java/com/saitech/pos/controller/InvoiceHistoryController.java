@@ -80,6 +80,122 @@ public class InvoiceHistoryController implements Initializable {
                 }
             }
         });
+
+        invoiceTable.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
+
+        // Double-click to view details
+        invoiceTable.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2 && invoiceTable.getSelectionModel().getSelectedItem() != null) {
+                handleViewDetails();
+            }
+        });
+
+        // Enable Ctrl+C / Cmd+C to copy selected row
+        invoiceTable.setOnKeyPressed(event -> {
+            if (new javafx.scene.input.KeyCodeCombination(javafx.scene.input.KeyCode.C, javafx.scene.input.KeyCombination.SHORTCUT_DOWN).match(event)) {
+                copySelectionToClipboard(invoiceTable);
+            }
+        });
+    }
+
+    private void copySelectionToClipboard(TableView<?> table) {
+        StringBuilder clipboardString = new StringBuilder();
+        ObservableList<?> selectedItems = table.getSelectionModel().getSelectedItems();
+        for (Object item : selectedItems) {
+            if (item instanceof SaleInvoice) {
+                SaleInvoice inv = (SaleInvoice) item;
+                clipboardString.append(inv.getInvoiceNo()).append("\t")
+                               .append(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) : "").append("\t")
+                               .append(inv.getCustomerName() != null ? inv.getCustomerName() : "Walk-in").append("\t")
+                               .append(inv.getNetAmount()).append("\n");
+            }
+        }
+        javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
+        content.putString(clipboardString.toString());
+        javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
+    }
+
+    @FXML
+    private void handleViewDetails() {
+        SaleInvoice selected = invoiceTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert("No Selection", "Please select an invoice to view details.");
+            return;
+        }
+
+        setUIBusy(true);
+        javafx.concurrent.Task<SaleInvoice> fetchTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected SaleInvoice call() throws Exception {
+                // The DAO's getInvoiceById fully loads items
+                return saleDAO.getInvoiceById(selected.getId());
+            }
+
+            @Override
+            protected void succeeded() {
+                setUIBusy(false);
+                showDetailsDialog(getValue());
+            }
+
+            @Override
+            protected void failed() {
+                setUIBusy(false);
+                logger.error("Failed to fetch invoice details", getException());
+                showAlert("Error", "Could not load invoice data.");
+            }
+        };
+        AppExecutor.runTask(fetchTask);
+    }
+
+    private void showDetailsDialog(SaleInvoice invoice) {
+        if (invoice == null) return;
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== SALES INVOICE DETAILS ===\n");
+        sb.append("Invoice No     : ").append(invoice.getInvoiceNo()).append("\n");
+        sb.append("Date           : ").append(invoice.getInvoiceDate() != null ? invoice.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) : "").append("\n");
+        sb.append("Customer       : ").append(invoice.getCustomerName() != null ? invoice.getCustomerName() : "Walk-in").append("\n");
+        sb.append("Doctor         : ").append(invoice.getDoctorName() != null ? invoice.getDoctorName() : "Self").append("\n");
+        sb.append("Payment Mode   : ").append(invoice.getPaymentMode()).append("\n");
+        sb.append("Payment Status : ").append(invoice.getPaymentStatus()).append("\n");
+        
+        sb.append("\n=== FINANCIALS ===\n");
+        sb.append("Total Amount   : Rs. ").append(invoice.getTotalAmount()).append("\n");
+        sb.append("Tax Amount     : Rs. ").append(invoice.getTaxAmount()).append("\n");
+        sb.append("Discount       : Rs. ").append(invoice.getDiscountAmount()).append("\n");
+        sb.append("Net Amount     : Rs. ").append(invoice.getNetAmount()).append("\n\n");
+
+        sb.append("=== ITEMS (").append(invoice.getItems() != null ? invoice.getItems().size() : 0).append(") ===\n");
+        sb.append(String.format("%-30s | %-12s | %-8s | %-8s | %-10s\n", 
+                "Item Name", "Batch", "Qty", "Rate", "Net Amt"));
+        sb.append("-".repeat(80)).append("\n");
+        
+        if (invoice.getItems() != null) {
+            for (com.saitech.pos.model.SaleItem item : invoice.getItems()) {
+                sb.append(String.format("%-30s | %-12s | %-8s | %-8s | %-10s\n",
+                        item.getItemName() != null ? (item.getItemName().length() > 28 ? item.getItemName().substring(0, 28) + ".." : item.getItemName()) : "Unknown",
+                        item.getBatchNo(),
+                        item.getQuantity(),
+                        item.getItemPrice(), // Rate
+                        item.getNetAmount()
+                ));
+            }
+        }
+        
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle("Invoice Details");
+        alert.setHeaderText("Invoice: " + invoice.getInvoiceNo());
+        
+        TextArea textArea = new TextArea(sb.toString());
+        textArea.setEditable(false);
+        textArea.setWrapText(false);
+        textArea.setPrefWidth(700);
+        textArea.setPrefHeight(400);
+        textArea.setStyle("-fx-font-family: 'Courier New', monospace; -fx-font-size: 14px;");
+        
+        alert.getDialogPane().setContent(textArea);
+        alert.getDialogPane().setMinWidth(750);
+        alert.showAndWait();
     }
 
     private void loadInvoices() {

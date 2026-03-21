@@ -34,4 +34,9 @@ public class SaleInvoice {
     private int createdBy;
     private String createdAt;
     private List<SaleItem> items;
+
+    // Integrated Payment Details
+    private String transactionId;
+    private String terminalId;
+    private String paymentResponse;
 }

@@ -1,6 +1,5 @@
 package com.saitech.pos.controller;
 
-import com.saitech.pos.dao.CustomerDAO;
 import com.saitech.pos.dao.DrugScheduleDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.util.AppExecutor;
@@ -49,6 +48,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.ResourceBundle;
+import com.saitech.pos.service.payment.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -74,39 +74,39 @@ public class POSController implements Initializable {
     @FXML
     private TableColumn<SaleItem, Integer> qtyCol;
     @FXML
-    private TableColumn<SaleItem, BigDecimal> mrpCol;           // MRP (incl tax)
+    private TableColumn<SaleItem, BigDecimal> mrpCol; // MRP (incl tax)
     @FXML
-    private TableColumn<SaleItem, BigDecimal> itemPriceCol;      // Base price (excl tax)
+    private TableColumn<SaleItem, BigDecimal> itemPriceCol; // Base price (excl tax)
     @FXML
-    private TableColumn<SaleItem, BigDecimal> discountCol;       // Discount % on MRP
+    private TableColumn<SaleItem, BigDecimal> discountCol; // Discount % on MRP
     @FXML
-    private TableColumn<SaleItem, BigDecimal> taxableCol;        // Taxable value after discount
+    private TableColumn<SaleItem, BigDecimal> taxableCol; // Taxable value after discount
     @FXML
-    private TableColumn<SaleItem, BigDecimal> cgstCol;           // CGST amount
+    private TableColumn<SaleItem, BigDecimal> cgstCol; // CGST amount
     @FXML
-    private TableColumn<SaleItem, BigDecimal> sgstCol;           // SGST amount
+    private TableColumn<SaleItem, BigDecimal> sgstCol; // SGST amount
     @FXML
-    private TableColumn<SaleItem, BigDecimal> netCol;            // Net amount after tax
+    private TableColumn<SaleItem, BigDecimal> netCol; // Net amount after tax
     @FXML
     private TableColumn<SaleItem, Void> actionCol;
 
     @FXML
-    private Label totalMrpLabel;          // Total MRP
+    private Label totalMrpLabel; // Total MRP
     @FXML
-    private Label totalDiscountLabel;      // Total discount amount
+    private Label totalDiscountLabel; // Total discount amount
     @FXML
-    private Label totalTaxableLabel;       // Total taxable value
+    private Label totalTaxableLabel; // Total taxable value
     @FXML
-    private Label totalCgstLabel;          // Total CGST
+    private Label totalCgstLabel; // Total CGST
     @FXML
-    private Label totalSgstLabel;          // Total SGST
+    private Label totalSgstLabel; // Total SGST
     @FXML
-    private Label netTotalLabel;           // Final bill amount
+    private Label netTotalLabel; // Final bill amount
     @FXML
     private Label itemCountLabel;
 
     @FXML
-    private HBox customerInfoBox;
+    private VBox customerInfoBox;
     @FXML
     private Label customerNameLabel;
     @FXML
@@ -124,17 +124,16 @@ public class POSController implements Initializable {
     @FXML
     private ProgressIndicator posProgress;
     @FXML
-    private Button clearBtn;
-    @FXML
-    private Button printBtn;
+    private Label posStatusLabel;
     @FXML
     private Button saveBtn;
+
+    // POS Detail Panel Components (Removed)
 
     private ObservableList<SaleItem> billItems = FXCollections.observableArrayList();
     private ItemDAO itemDAO = new ItemDAO();
     private SaleDAO saleDAO = new SaleDAO();
     private DrugScheduleDAO scheduleDAO = new DrugScheduleDAO();
-    private CustomerDAO customerDAO = new CustomerDAO(); // Added CustomerDAO
     private com.saitech.pos.dao.ShortageDAO shortageDAO = new com.saitech.pos.dao.ShortageDAO();
     private String paymentMode = "Cash";
     private Customer selectedCustomer = null;
@@ -147,30 +146,35 @@ public class POSController implements Initializable {
         billTable.setItems(billItems);
         billTable.setEditable(true);
 
+
         // Enable keyboard shortcuts
         billTable.addEventFilter(KeyEvent.KEY_PRESSED, this::handleTableKeyPress);
 
-        // Auto-complete for search field (minimum 3 characters) with asynchronous lookups
+        // Auto-complete for search field (minimum 3 characters) with asynchronous
+        // lookups
         TextFields.bindAutoCompletion(searchField, param -> {
             String text = param.getUserText();
             if (text.length() < 3) {
                 return new ArrayList<>();
             }
-            
+
             // Note: ControlsFX's AutoCompletionBinding has built-in support for suggestions
-            // but we can provide a list that is fetched in the background if we want, 
-            // OR we can just rely on the DAO being fast. 
+            // but we can provide a list that is fetched in the background if we want,
+            // OR we can just rely on the DAO being fast.
             // However, to be "as async as possible", we should perform the DAO search
             // in a way that doesn't block the UI thread during the suggestion calculation.
-            // ControlsFX calls this callback on a background thread by default if 
-            // using the default suggestion provider, but let's be explicit and 
+            // ControlsFX calls this callback on a background thread by default if
+            // using the default suggestion provider, but let's be explicit and
             // ensure we aren't doing blocking work on the FX thread.
-            
+
             return itemDAO.searchItems(text).stream()
                     .limit(20)
-                    .map(item -> item.getName() + 
-                        (item.getGenericName() != null && !item.getGenericName().isEmpty() ? " [" + item.getGenericName() + "]" : "") + 
-                        " (" + item.getBarcode() + ")")
+                    .map(item -> item.getName() +
+                            (item.getGenericName() != null && !item.getGenericName().isEmpty()
+                                    ? " [" + item.getGenericName() + "]"
+                                    : "")
+                            +
+                            " (" + item.getBarcode() + ")")
                     .toList();
         }).setOnAutoCompleted(event -> {
             String selected = event.getCompletion();
@@ -219,7 +223,7 @@ public class POSController implements Initializable {
             int lastCloseBracket = selected.lastIndexOf(")");
             if (lastOpenBracket != -1 && lastCloseBracket != -1) {
                 String barcode = selected.substring(lastOpenBracket + 1, lastCloseBracket);
-                
+
                 Task<Item> lookupTask = new Task<>() {
                     @Override
                     protected Item call() throws Exception {
@@ -281,41 +285,32 @@ public class POSController implements Initializable {
     }
 
     private void setupTableColumns() {
-        itemNameCol.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getItemName()));
-        itemNameCol.setCellFactory(column -> new TableCell<SaleItem, String>() {
-            private final VBox container = new VBox(2);
-            private final Label nameLabel = new Label();
-            private final Label genericLabel = new Label();
-
-            {
-                nameLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: -color-text;");
-                genericLabel.setStyle("-fx-font-size: 10px; -fx-text-fill: -color-text-muted; -fx-font-style: italic;");
-                container.getChildren().addAll(nameLabel, genericLabel);
-                container.setAlignment(Pos.CENTER_LEFT);
-                container.setPadding(new Insets(2, 5, 2, 5));
+        itemNameCol.setCellValueFactory(cellData -> {
+            SaleItem item = cellData.getValue();
+            String name = item.getItemName();
+            if (item.getGenericName() != null && !item.getGenericName().isEmpty()) {
+                name += " [" + item.getGenericName() + "]";
             }
-
+            return new SimpleStringProperty(name);
+        });
+        itemNameCol.setCellFactory(tc -> new TableCell<SaleItem, String>() {
+            private final Label label = new Label();
+            {
+                label.setWrapText(true);
+                label.prefWidthProperty().bind(tc.widthProperty().subtract(10));
+            }
             @Override
             protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setGraphic(null);
                 } else {
-                    SaleItem saleItem = getTableView().getItems().get(getIndex());
-                    nameLabel.setText(saleItem.getItemName());
-                    String generic = saleItem.getGenericName();
-                    if (generic != null && !generic.isEmpty()) {
-                        genericLabel.setText(generic);
-                        genericLabel.setVisible(true);
-                        genericLabel.setManaged(true);
-                    } else {
-                        genericLabel.setVisible(false);
-                        genericLabel.setManaged(false);
-                    }
-                    setGraphic(container);
+                    label.setText(item);
+                    setGraphic(label);
                 }
             }
         });
+
         hsnCol.setCellValueFactory(new PropertyValueFactory<>("hsnCode"));
         batchCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
         expiryCol.setCellValueFactory(new PropertyValueFactory<>("expiryDate"));
@@ -357,6 +352,10 @@ public class POSController implements Initializable {
         // MRP Column
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
         mrpCol.setCellFactory(column -> new TableCell<SaleItem, BigDecimal>() {
+            {
+                getStyleClass().add("numeric-cell");
+            }
+
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
@@ -371,6 +370,10 @@ public class POSController implements Initializable {
         // Item Price Column (Base price before tax)
         itemPriceCol.setCellValueFactory(new PropertyValueFactory<>("itemPrice"));
         itemPriceCol.setCellFactory(column -> new TableCell<SaleItem, BigDecimal>() {
+            {
+                getStyleClass().add("numeric-cell");
+            }
+
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
@@ -445,6 +448,10 @@ public class POSController implements Initializable {
         // Net Column
         netCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
         netCol.setCellFactory(column -> new TableCell<SaleItem, BigDecimal>() {
+            {
+                getStyleClass().add("numeric-cell");
+            }
+
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
@@ -564,7 +571,8 @@ public class POSController implements Initializable {
         if (logger.isDebugEnabled()) {
             BigDecimal finalNet = item.getNetAmount().setScale(2, RoundingMode.HALF_UP);
             logger.debug("Tax calculation for {}: MRP={}, Disc={}, ExpectedNet={}, Price={}, Tax={}, FinalNet={}",
-                item.getItemName(), mrpValue, discountAmount, expectedNetAmount, item.getItemPrice(), item.getTaxAmount(), finalNet);
+                    item.getItemName(), mrpValue, discountAmount, expectedNetAmount, item.getItemPrice(),
+                    item.getTaxAmount(), finalNet);
         }
     }
 
@@ -598,12 +606,15 @@ public class POSController implements Initializable {
             protected Item call() throws Exception {
                 // Try barcode first
                 Item item = itemDAO.findByBarcode(input);
-                if (item != null) return item;
+                if (item != null)
+                    return item;
 
                 // Search by name
                 List<Item> items = itemDAO.searchItems(input);
-                if (items.isEmpty()) return null;
-                if (items.size() == 1) return items.get(0);
+                if (items.isEmpty())
+                    return null;
+                if (items.size() == 1)
+                    return items.get(0);
 
                 multipleItems = items;
                 return null;
@@ -639,21 +650,23 @@ public class POSController implements Initializable {
         if (item.isPrescriptionRequired()) {
             String schedule = item.getDrugScheduleName();
             Map<String, String> warnings = scheduleDAO.getScheduleWarnings();
-            String warningMsg = warnings.getOrDefault(schedule, 
-                "This is a prescription-only medicine. Please verify the doctor's prescription before dispensing.");
+            String warningMsg = warnings.getOrDefault(schedule,
+                    "This is a prescription-only medicine. Please verify the doctor's prescription before dispensing.");
 
             // Strict Enforcement for Schedule X (Narcotics)
             if ("X".equalsIgnoreCase(schedule)) {
                 if (doctorNameField.getText().trim().isEmpty()) {
-                    showAlert("🛑 Schedule X Enforcement: Doctor details are MANDATORY for this medicine.", Alert.AlertType.ERROR);
+                    showAlert("🛑 Schedule X Enforcement: Doctor details are MANDATORY for this medicine.",
+                            Alert.AlertType.ERROR);
                     doctorNameField.requestFocus();
                     return;
                 }
-                
+
                 Alert alert = new Alert(Alert.AlertType.WARNING);
                 alert.setTitle("CRITICAL REGULATORY WARNING - SCHEDULE X");
                 alert.setHeaderText("Narcotic / Psychotropic Substance: " + item.getName());
-                alert.setContentText(warningMsg + "\n\nDISPENSING WITHOUT VALID RX AND SIGNATURE IS A CRIMINAL OFFENSE.");
+                alert.setContentText(
+                        warningMsg + "\n\nDISPENSING WITHOUT VALID RX AND SIGNATURE IS A CRIMINAL OFFENSE.");
                 alert.showAndWait();
             } else {
                 // Warning for other schedules (H, H1, G)
@@ -743,13 +756,15 @@ public class POSController implements Initializable {
                     setText(null);
                 } else {
                     BigDecimal taxRate = item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO;
-                    BigDecimal onePlusTax = BigDecimal.ONE.add(taxRate.divide(new BigDecimal(100), 4, RoundingMode.HALF_UP));
+                    BigDecimal onePlusTax = BigDecimal.ONE
+                            .add(taxRate.divide(new BigDecimal(100), 4, RoundingMode.HALF_UP));
                     BigDecimal itemPrice = batch.getMrp().divide(onePlusTax, 2, RoundingMode.HALF_UP);
                     BigDecimal tax = batch.getMrp().subtract(itemPrice);
                     BigDecimal cgst = tax.divide(new BigDecimal(2), 2, RoundingMode.HALF_UP);
                     BigDecimal sgst = tax.subtract(cgst);
 
-                    setText(String.format("Batch: %s | Exp: %s | Qty: %d | MRP: Rs. %.2f | Price: Rs. %.2f | CGST: Rs. %.2f | SGST: Rs. %.2f",
+                    setText(String.format(
+                            "Batch: %s | Exp: %s | Qty: %d | MRP: Rs. %.2f | Price: Rs. %.2f | CGST: Rs. %.2f | SGST: Rs. %.2f",
                             batch.getBatchNo(), batch.getExpiryDate(), batch.getQuantity(),
                             batch.getMrp(), itemPrice, cgst, sgst));
                 }
@@ -851,15 +866,21 @@ public class POSController implements Initializable {
 
     private void setSelectedCustomer(Customer customer) {
         this.selectedCustomer = customer;
-        customerNameLabel.setText(customer.getName());
-        customerPhoneLabel.setText(customer.getPhone() != null ? customer.getPhone() : "N/A");
+        if (customerNameLabel != null) {
+            customerNameLabel.setText(customer.getName());
+        }
+        if (customerPhoneLabel != null) {
+            customerPhoneLabel.setText(customer.getPhone() != null ? customer.getPhone() : "N/A");
+        }
         String location = (customer.getAddress() != null ? customer.getAddress() : "Local") +
                 ", " + (customer.getPincode() != null ? customer.getPincode() : "000000");
-        customerLocationLabel.setText(location);
+        if (customerLocationLabel != null) {
+            customerLocationLabel.setText(location);
+        }
         if (customer.getDoctorName() != null && !customer.getDoctorName().isEmpty()) {
             doctorNameField.setText(customer.getDoctorName());
         }
-        
+
         if (customer.getCreditBalance() != null && customer.getCreditBalance().compareTo(BigDecimal.ZERO) > 0) {
             customerOutstandingLabel.setText("Debt: Rs. " + String.format("%.2f", customer.getCreditBalance()));
             customerOutstandingLabel.setVisible(true);
@@ -869,15 +890,17 @@ public class POSController implements Initializable {
 
         customerInfoBox.setVisible(true);
         customerInfoBox.setManaged(true);
-        
-        // Manual Redemption: Clear applied credit note on customer change to ensure manual entry
+
+        // Manual Redemption: Clear applied credit note on customer change to ensure
+        // manual entry
         appliedCreditNote = null;
         appliedCreditAmountVal = BigDecimal.ZERO;
         creditBox.setVisible(false);
         creditBox.setManaged(false);
-        if (creditNoteField != null) creditNoteField.clear();
+        if (creditNoteField != null)
+            creditNoteField.clear();
 
-        updateTotals(); 
+        updateTotals();
     }
 
     @FXML
@@ -902,6 +925,12 @@ public class POSController implements Initializable {
 
     @FXML
     private void handleApplyCreditNote() {
+        if (selectedCustomer == null) {
+            showAlert("Select a customer before applying a credit note.", Alert.AlertType.WARNING);
+            selectCustomer();
+            return;
+        }
+
         String noteNo = creditNoteField.getText() != null ? creditNoteField.getText().trim() : "";
         if (noteNo.isEmpty()) {
             showAlert("Please enter a credit note number", Alert.AlertType.WARNING);
@@ -919,15 +948,24 @@ public class POSController implements Initializable {
             return;
         }
 
-        // Apply logic: Note must belong to the customer if selected, or we allow anonymous redemption?
-        // Pharmacy rules vary, but usually it's linked to the person who has it.
+        SaleInvoice originalSale = saleDAO.getInvoiceById(note.getSalesId());
+        if (originalSale == null || originalSale.getCustomerId() != selectedCustomer.getId()) {
+            showAlert("This credit note belongs to a different customer.", Alert.AlertType.ERROR);
+            appliedCreditNote = null;
+            appliedCreditAmountVal = BigDecimal.ZERO;
+            creditBox.setVisible(false);
+            creditBox.setManaged(false);
+            updateTotals();
+            return;
+        }
+
         appliedCreditNote = note;
-        
+
         // Calculate initial net total to see how much we can apply
         BigDecimal currentNet = billItems.stream()
                 .map(SaleItem::getNetAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        
+
         if (note.getRedeemableAmount().compareTo(currentNet) >= 0) {
             appliedCreditAmountVal = currentNet;
         } else {
@@ -947,13 +985,85 @@ public class POSController implements Initializable {
             return;
         }
 
-        if (selectedCustomer == null) {
-            showAlert("Please select a Patient/Customer for medical billing compliance.", Alert.AlertType.WARNING);
+        if (selectedCustomer == null && ("Credit".equalsIgnoreCase(paymentMode) || appliedCreditNote != null)) {
+            showAlert("Please select a customer for credit billing or credit-note redemption.",
+                    Alert.AlertType.WARNING);
             selectCustomer();
             return;
         }
 
-        // Show UI feedback
+        // Integrated Payment Support
+        PaymentService paymentService = PaymentServiceFactory.getPaymentService(paymentMode);
+
+        if (paymentService instanceof ManualPaymentService) {
+            // Proceed with existing manual flow
+            executeSaveTask(null);
+        } else {
+            // Integrated flow: Process payment first
+            processIntegratedPayment(paymentService);
+        }
+    }
+
+    private void processIntegratedPayment(PaymentService paymentService) {
+        setUIBusy(true);
+
+        // Calculate net amount for payment
+        BigDecimal netAmount = billItems.stream()
+                .map(SaleItem::getNetAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .subtract(appliedCreditAmountVal != null ? appliedCreditAmountVal : BigDecimal.ZERO);
+
+        if (netAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            executeSaveTask(null);
+            return;
+        }
+
+        PaymentRequest request = PaymentRequest.builder()
+                .invoiceNo("PENDING-" + System.currentTimeMillis())
+                .amount(netAmount)
+                .paymentMode(paymentMode)
+                .customerName(selectedCustomer != null ? selectedCustomer.getName() : "Walk-in Customer")
+                .customerPhone(selectedCustomer != null ? selectedCustomer.getPhone() : null)
+                .build();
+
+        Task<PaymentResponse> paymentTask = new Task<>() {
+            @Override
+            protected PaymentResponse call() throws Exception {
+                updateMessage("Communicating with " + paymentMode + " Terminal...");
+                return paymentService.processPayment(request);
+            }
+
+            @Override
+            protected void succeeded() {
+                PaymentResponse response = getValue();
+                if (response != null && response.isSuccess()) {
+                    executeSaveTask(response);
+                } else {
+                    setUIBusy(false);
+                    showAlert("Payment Failed: " + (response != null ? response.getMessage() : "No response from payment terminal"), Alert.AlertType.ERROR);
+                }
+            }
+
+            @Override
+            protected void failed() {
+                setUIBusy(false);
+                logger.error("Error in integrated payment", getException());
+                showAlert("Error connecting to payment terminal: " + getException().getMessage(),
+                        Alert.AlertType.ERROR);
+            }
+        };
+
+        // Bind status message to label
+        if (posStatusLabel != null) {
+            posStatusLabel.textProperty().bind(paymentTask.messageProperty());
+            posStatusLabel.setVisible(true);
+        }
+        if (posProgress != null)
+            posProgress.setVisible(true);
+        AppExecutor.runTask(paymentTask);
+    }
+
+    private void executeSaveTask(PaymentResponse paymentResponse) {
         setUIBusy(true);
 
         Task<Integer> saveTask = new Task<>() {
@@ -961,10 +1071,19 @@ public class POSController implements Initializable {
             protected Integer call() throws Exception {
                 SaleInvoice invoice = new SaleInvoice();
                 invoice.setInvoiceDate(LocalDateTime.now());
-                invoice.setCustomerId(selectedCustomer.getId());
+                invoice.setCustomerId(selectedCustomer != null ? selectedCustomer.getId() : 0);
+                invoice.setCustomerName(selectedCustomer != null ? selectedCustomer.getName() : null);
+                invoice.setCustomerPhone(selectedCustomer != null ? selectedCustomer.getPhone() : null);
                 String doctorName = doctorNameField.getText() != null ? doctorNameField.getText().trim() : "";
                 invoice.setDoctorName(doctorName);
-                
+
+                // Set Integrated Payment Details
+                if (paymentResponse != null) {
+                    invoice.setTransactionId(paymentResponse.getTransactionId());
+                    invoice.setTerminalId(paymentResponse.getTerminalId());
+                    invoice.setPaymentResponse(paymentResponse.getGatewayResponse());
+                }
+
                 // Manual Credit Redemption Tracking
                 if (appliedCreditNote != null && appliedCreditAmountVal.compareTo(BigDecimal.ZERO) > 0) {
                     invoice.setAppliedCreditNoteNo(appliedCreditNote.getReturnNo());
@@ -998,21 +1117,16 @@ public class POSController implements Initializable {
                 invoice.setTaxAmount(totalTaxAmount);
                 invoice.setNetAmount(netAmountBeforeCredit.subtract(appliedCredit));
                 invoice.setPaymentMode(paymentMode);
-                invoice.setPaymentStatus("Paid");
-                invoice.setNotes("Generated from POS Terminal" + (appliedCredit.compareTo(BigDecimal.ZERO) > 0 ? " | Credit Applied: Rs. " + appliedCredit : ""));
+                invoice.setPaymentStatus(determinePaymentStatus(invoice.getPaymentMode(), invoice.getNetAmount()));
+                invoice.setNotes("Generated from POS Terminal"
+                        + (appliedCredit.compareTo(BigDecimal.ZERO) > 0 ? " | Credit Applied: Rs. " + appliedCredit
+                                : ""));
 
                 invoice.setItems(new ArrayList<>(billItems));
-                invoice.setCreatedBy(SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0);
+                invoice.setCreatedBy(
+                        SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0);
 
                 int invoiceId = saleDAO.saveSale(invoice);
-                if (invoiceId > 0) {
-                    if (selectedCustomer != null && appliedCredit.compareTo(BigDecimal.ZERO) > 0) {
-                        customerDAO.updateCreditBalance(selectedCustomer.getId(), appliedCredit.negate());
-                    }
-                    if (selectedCustomer != null && "Credit".equalsIgnoreCase(paymentMode)) {
-                        customerDAO.updateCreditBalance(selectedCustomer.getId(), invoice.getNetAmount());
-                    }
-                }
                 return invoiceId;
             }
 
@@ -1040,11 +1154,22 @@ public class POSController implements Initializable {
         AppExecutor.runTask(saveTask);
     }
 
+    private String determinePaymentStatus(String mode, BigDecimal netAmount) {
+        if (netAmount == null || netAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            return "Paid";
+        }
+        return "Credit".equalsIgnoreCase(mode) ? "Pending" : "Paid";
+    }
+
     private void setUIBusy(boolean busy) {
-        if (posProgress != null) posProgress.setVisible(busy);
-        if (saveBtn != null) saveBtn.setDisable(busy);
-        if (clearBtn != null) clearBtn.setDisable(busy);
-        if (printBtn != null) printBtn.setDisable(busy);
+        if (posProgress != null)
+            posProgress.setVisible(busy);
+        if (posStatusLabel != null) {
+            posStatusLabel.setVisible(busy);
+            if (!busy)
+                posStatusLabel.textProperty().unbind();
+        }
+        saveBtn.setDisable(busy);
         searchField.setDisable(busy);
     }
 
@@ -1058,6 +1183,11 @@ public class POSController implements Initializable {
     }
 
     private void printBillAsync(int invoiceId) {
+        if ("true".equals(System.getProperty("pos.test.mode"))) {
+            logger.info("Skipping print preview in test mode for invoice {}", invoiceId);
+            return;
+        }
+
         Task<SaleInvoice> loadInvoiceTask = new Task<>() {
             @Override
             protected SaleInvoice call() throws Exception {
@@ -1091,14 +1221,16 @@ public class POSController implements Initializable {
             scrollPane.setPrefViewportHeight(900);
 
             Button printButton = new Button("🖨️ Print");
-            printButton.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            printButton.setStyle(
+                    "-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
             printButton.setOnAction(e -> {
                 PrinterUtil.printInvoice(invoice);
                 previewStage.close();
             });
 
             Button closeButton = new Button("Close");
-            closeButton.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            closeButton.setStyle(
+                    "-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
             closeButton.setOnAction(e -> previewStage.close());
 
             HBox buttonBar = new HBox(20, printButton, closeButton);
@@ -1124,16 +1256,28 @@ public class POSController implements Initializable {
         if (doctorNameField != null)
             doctorNameField.clear();
         selectedCustomer = null;
-        customerInfoBox.setVisible(false);
-        customerInfoBox.setManaged(false);
-        creditBox.setVisible(false);
-        creditBox.setManaged(false);
-        customerNameLabel.setText("Walk-in Customer");
-        customerPhoneLabel.setText("N/A");
-        customerLocationLabel.setText("Local, 000000");
+        if (customerInfoBox != null) {
+            customerInfoBox.setVisible(false);
+            customerInfoBox.setManaged(false);
+        }
+        if (creditBox != null) {
+            creditBox.setVisible(false);
+            creditBox.setManaged(false);
+        }
+        if (customerNameLabel != null) {
+            customerNameLabel.setText("Walk-in Customer");
+        }
+        if (customerPhoneLabel != null) {
+            customerPhoneLabel.setText("N/A");
+        }
+        if (customerLocationLabel != null) {
+            customerLocationLabel.setText("Local, 000000");
+        }
         paymentMode = "Cash";
         updateTotals();
-        searchField.requestFocus();
+        if (searchField != null) {
+            searchField.requestFocus();
+        }
     }
 
     @FXML
@@ -1217,6 +1361,7 @@ public class POSController implements Initializable {
             }
         });
     }
+
 
     private void showAlert(String message, Alert.AlertType type) {
         Alert alert = new Alert(type);

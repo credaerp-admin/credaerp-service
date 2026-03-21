@@ -44,6 +44,19 @@ public class CompanySettings {
     private boolean printLicense = true;
     private boolean printDoctor = true;
 
+    // Integrated Payment Settings
+    private boolean pedEnabled = false;
+    private String pedProvider = "Manual";
+    private String pedConnectionMode = "CLOUD"; // CLOUD or LOCAL
+    private String pedIpAddress = "localhost";
+    private String pedConfig;
+    
+    // PhonePe Cloud API Credentials
+    private String phonepeMerchantId;
+    private String phonepeTerminalId;
+    private String phonepeSaltKey;
+    private int phonepeSaltIndex = 1;
+
     // Backward-compatible fields used by existing CompanyProfileController & SettingsDAO
     private String addressLine1;
     private String addressLine2;
@@ -55,6 +68,10 @@ public class CompanySettings {
     private String footerMessage;
     private boolean showGstOnBill;
     private boolean showLicenseOnBill;
+    private boolean loyaltyEnabled = true;
+    private int loyaltyPointsPer100 = 1;
+    private int loyaltyMinimumRedeemPoints = 100;
+    private java.math.BigDecimal loyaltyValuePerPoint = java.math.BigDecimal.ONE;
 
     /**
      * Get formatted full address for invoice printing

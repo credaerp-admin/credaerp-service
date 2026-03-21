@@ -16,7 +16,7 @@
     <!-- Header Section -->
     <HBox alignment="CENTER_LEFT" spacing="15">
         <VBox HBox.hgrow="ALWAYS">
-            <Label text="Purchase Return (Debit Note)" styleClass="header-label"/>
+            <Label text="Purchase Return" styleClass="header-label"/>
             <Label text="Process returns to vendors and adjust inventory" styleClass="sub-header-label"/>
         </VBox>
         <ProgressIndicator fx:id="returnProgress" visible="false" prefWidth="30" prefHeight="30"/>
@@ -48,7 +48,7 @@
             
             <VBox spacing="5" alignment="CENTER">
                 <Label fx:id="totalReturnAmountLabel" text="Total Return: Rs. 0.00" styleClass="total-amount-large"/>
-                <Button fx:id="saveReturnBtn" text="Process Debit Note" onAction="#handleSaveReturn" maxWidth="Infinity" styleClass="primary-button"/>
+                <Button fx:id="saveReturnBtn" text="Process Return" onAction="#handleSaveReturn" maxWidth="Infinity" styleClass="primary-button"/>
             </VBox>
         </VBox>
 

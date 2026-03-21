@@ -93,6 +93,13 @@ public class CustomerMasterController implements Initializable {
                 }
             }
         });
+
+        // Double-click to edit patient
+        customerTable.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2 && customerTable.getSelectionModel().getSelectedItem() != null) {
+                handleEditCustomer();
+            }
+        });
     }
 
     private void loadCustomers() {

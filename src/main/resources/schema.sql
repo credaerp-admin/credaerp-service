@@ -157,6 +157,9 @@ CREATE TABLE IF NOT EXISTS invoice_counter (
 -- Default Roles
 INSERT INTO role (name, description) VALUES 
 ('ADMIN', 'Full system access'),
+('MANAGER', 'Manager with elevated privileges'),
+('PHARMACIST', 'Licensed pharmacist with dispensing and inventory access'),
+('CASHIER', 'Cashier with basic POS access'),
 ('STAFF', 'Limited access for sales and inventory')
 ON CONFLICT (name) DO NOTHING;
 
@@ -269,7 +272,7 @@ CREATE TABLE IF NOT EXISTS item_batch (
     mrp DECIMAL(10,2) NOT NULL,
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(item_id, batch_no)
+    UNIQUE(item_id, batch_no, tenant_id)
 );
 
 -- ======================================================
@@ -297,6 +300,9 @@ CREATE TABLE IF NOT EXISTS sales_invoice (
     status VARCHAR(20) DEFAULT 'Active',
     applied_credit_note_no VARCHAR(100),
     applied_credit_amount DECIMAL(12,2) DEFAULT 0,
+    transaction_id VARCHAR(100),
+    terminal_id VARCHAR(100),
+    payment_response TEXT,
     notes TEXT,
     created_by INTEGER REFERENCES app_user(id),
     tenant_id INTEGER DEFAULT 1,
@@ -340,6 +346,8 @@ CREATE TABLE IF NOT EXISTS purchase_invoice (
     net_amount DECIMAL(12,2) NOT NULL,
     payment_mode VARCHAR(50),
     payment_status VARCHAR(50) DEFAULT 'Pending',
+    paid_amount DECIMAL(12,2) DEFAULT 0,
+    balance_amount DECIMAL(12,2) DEFAULT 0,
     notes TEXT,
     created_by INTEGER REFERENCES app_user(id),
     tenant_id INTEGER DEFAULT 1,
@@ -360,7 +368,11 @@ CREATE TABLE IF NOT EXISTS purchase_item (
     rate DECIMAL(10,2) NOT NULL,
     purchase_rate DECIMAL(10,2) DEFAULT 0,
     mrp DECIMAL(10,2) DEFAULT 0,
+    discount_percent DECIMAL(5,2) DEFAULT 0,
+    discount_amount DECIMAL(10,2) DEFAULT 0,
     tax_percent DECIMAL(5,2) DEFAULT 0,
+    cgst_amount DECIMAL(10,2) DEFAULT 0,
+    sgst_amount DECIMAL(10,2) DEFAULT 0,
     tax_amount DECIMAL(10,2) DEFAULT 0,
     net_amount DECIMAL(10,2) NOT NULL,
     tenant_id INTEGER DEFAULT 1
@@ -589,6 +601,10 @@ CREATE TABLE IF NOT EXISTS company_settings (
     print_gst BOOLEAN DEFAULT true,
     print_license BOOLEAN DEFAULT true,
     print_doctor BOOLEAN DEFAULT true,
+    loyalty_enabled BOOLEAN DEFAULT true,
+    loyalty_points_per_100 INTEGER DEFAULT 1,
+    loyalty_min_redeem_points INTEGER DEFAULT 100,
+    loyalty_value_per_point DECIMAL(10,2) DEFAULT 1.00,
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -646,6 +662,29 @@ BEGIN
         ALTER TABLE item ADD COLUMN drug_schedule_id INTEGER REFERENCES drug_schedule(id);
     END IF;
 
+    -- Company Settings missing columns
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='mobile') THEN
+        ALTER TABLE company_settings ADD COLUMN mobile VARCHAR(20);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='address_line_2') THEN
+        ALTER TABLE company_settings ADD COLUMN address_line_2 TEXT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='cin_no') THEN
+        ALTER TABLE company_settings ADD COLUMN cin_no VARCHAR(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='footer_message') THEN
+        ALTER TABLE company_settings ADD COLUMN footer_message TEXT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='gst_no') THEN
+        ALTER TABLE company_settings ADD COLUMN gst_no VARCHAR(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='drug_license_no') THEN
+        ALTER TABLE company_settings ADD COLUMN drug_license_no VARCHAR(100);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='fssai_no') THEN
+        ALTER TABLE company_settings ADD COLUMN fssai_no VARCHAR(50);
+    END IF;
+
     -- Increase column lengths for medicine data
     ALTER TABLE brand ALTER COLUMN name TYPE VARCHAR(255);
     ALTER TABLE manufacturer ALTER COLUMN name TYPE VARCHAR(255);
@@ -655,4 +694,68 @@ BEGIN
     ALTER TABLE generic_content ALTER COLUMN name TYPE VARCHAR(500);
     ALTER TABLE item ALTER COLUMN name TYPE VARCHAR(255);
     ALTER TABLE item ALTER COLUMN generic_name TYPE VARCHAR(500);
+    -- Shortage missing columns
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shortage' AND column_name='vendor_id') THEN
+        ALTER TABLE shortage ADD COLUMN vendor_id INTEGER REFERENCES vendor(id);
+    END IF;
+
+    -- Vendor Payment missing columns
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vendor_payment' AND column_name='purchase_invoice_id') THEN
+        ALTER TABLE vendor_payment ADD COLUMN purchase_invoice_id INTEGER REFERENCES purchase_invoice(id);
+    END IF;
+
+    -- Sales invoice payment integration fields
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='transaction_id') THEN
+        ALTER TABLE sales_invoice ADD COLUMN transaction_id VARCHAR(100);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='terminal_id') THEN
+        ALTER TABLE sales_invoice ADD COLUMN terminal_id VARCHAR(100);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='payment_response') THEN
+        ALTER TABLE sales_invoice ADD COLUMN payment_response TEXT;
+    END IF;
+
+    -- Purchase invoice settlement fields
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice' AND column_name='paid_amount') THEN
+        ALTER TABLE purchase_invoice ADD COLUMN paid_amount DECIMAL(12,2) DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice' AND column_name='balance_amount') THEN
+        ALTER TABLE purchase_invoice ADD COLUMN balance_amount DECIMAL(12,2) DEFAULT 0;
+    END IF;
+
+    -- Purchase item tax and discount breakdown
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='discount_percent') THEN
+        ALTER TABLE purchase_item ADD COLUMN discount_percent DECIMAL(5,2) DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='discount_amount') THEN
+        ALTER TABLE purchase_item ADD COLUMN discount_amount DECIMAL(10,2) DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='cgst_amount') THEN
+        ALTER TABLE purchase_item ADD COLUMN cgst_amount DECIMAL(10,2) DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='sgst_amount') THEN
+        ALTER TABLE purchase_item ADD COLUMN sgst_amount DECIMAL(10,2) DEFAULT 0;
+    END IF;
+
+    -- Company settings loyalty configuration
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='loyalty_enabled') THEN
+        ALTER TABLE company_settings ADD COLUMN loyalty_enabled BOOLEAN DEFAULT true;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='loyalty_points_per_100') THEN
+        ALTER TABLE company_settings ADD COLUMN loyalty_points_per_100 INTEGER DEFAULT 1;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='loyalty_min_redeem_points') THEN
+        ALTER TABLE company_settings ADD COLUMN loyalty_min_redeem_points INTEGER DEFAULT 100;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='loyalty_value_per_point') THEN
+        ALTER TABLE company_settings ADD COLUMN loyalty_value_per_point DECIMAL(10,2) DEFAULT 1.00;
+    END IF;
+
+    -- Multi-tenant batch uniqueness
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname='item_batch_item_id_batch_no_key') THEN
+        ALTER TABLE item_batch DROP CONSTRAINT item_batch_item_id_batch_no_key;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='item_batch_item_id_batch_no_tenant_id_key') THEN
+        ALTER TABLE item_batch ADD CONSTRAINT item_batch_item_id_batch_no_tenant_id_key UNIQUE (item_id, batch_no, tenant_id);
+    END IF;
 END $$;

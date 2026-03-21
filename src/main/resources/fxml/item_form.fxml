@@ -105,15 +105,15 @@
             </VBox>
 
             <!-- Regulatory Compliance -->
-            <VBox spacing="12" styleClass="card" style="-fx-background-color: -t-danger-light; -fx-border-color: rgba(239, 68, 68, 0.3); -fx-border-radius: 8; -fx-border-width: 1;">
+            <VBox spacing="12" styleClass="card" style="-fx-background-color: #fef2f2; -fx-border-color: rgba(239, 68, 68, 0.3); -fx-border-radius: 8; -fx-border-width: 1;">
                 <HBox alignment="CENTER_LEFT" spacing="8">
                     <Label text="⚠️" style="-fx-font-size: 16px;"/>
-                    <Label text="Regulatory Compliance" styleClass="card-title-small" style="-fx-text-fill: -t-danger;"/>
+                    <Label text="Regulatory Compliance" styleClass="card-title-small" style="-fx-text-fill: #ef4444;"/>
                 </HBox>
                 <HBox spacing="20" alignment="CENTER_LEFT" style="-fx-padding: 0 0 0 5;">
                     <CheckBox fx:id="rxRequiredCheckBox" text="Prescription Required (Schedule H/X)" style="-fx-text-fill: -t-text-primary; -fx-font-weight: 700;"/>
                     <Region HBox.hgrow="ALWAYS"/>
-                    <Label text="Ensures statutory warnings during POS billing" style="-fx-text-fill: -t-danger; -fx-font-size: 11px;"/>
+                    <Label text="Ensures statutory warnings during POS billing" style="-fx-text-fill: #ef4444; -fx-font-size: 11px;"/>
                 </HBox>
             </VBox>
 

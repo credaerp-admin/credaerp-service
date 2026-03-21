@@ -22,6 +22,11 @@
         </columnResizePolicy>
     </TableView>
     
+    <HBox spacing="15" alignment="CENTER_LEFT" style="-fx-padding: 10 0;">
+        <Label text="Select Vendor for Order:" style="-fx-font-weight: bold;"/>
+        <ComboBox fx:id="vendorComboBox" prefWidth="250" promptText="Select vendor..."/>
+    </HBox>
+
     <HBox spacing="10" alignment="CENTER_RIGHT">
         <Button fx:id="closeBtn" text="Close" onAction="#handleClose" styleClass="action-button"/>
         <Button fx:id="processBtn" text="Process/Order" onAction="#handleProcess" styleClass="action-button, success"/>

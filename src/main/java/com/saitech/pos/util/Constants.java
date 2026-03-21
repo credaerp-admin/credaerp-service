@@ -11,9 +11,11 @@ public class Constants {
     private static final Properties props = new Properties();
 
     static {
+        boolean ignoreExternalConfig = Boolean.parseBoolean(System.getProperty("pos.config.ignoreExternal", "false"));
+
         // First try to load from external file in user home directory
         java.io.File externalConfig = new java.io.File(System.getProperty("user.home") + "/ArogyaPOS/config.properties");
-        if (externalConfig.exists()) {
+        if (!ignoreExternalConfig && externalConfig.exists()) {
             try (java.io.FileInputStream fis = new java.io.FileInputStream(externalConfig)) {
                 props.load(fis);
                 logger.info("Loaded configuration from external file: {}", externalConfig.getAbsolutePath());
@@ -21,6 +23,9 @@ public class Constants {
                 logger.error("Error loading external config.properties", e);
             }
         } else {
+            if (ignoreExternalConfig) {
+                logger.info("Ignoring external config.properties because pos.config.ignoreExternal=true");
+            }
             // Fallback to internal config in resources
             try (InputStream is = Constants.class.getResourceAsStream("/config.properties")) {
                 if (is != null) {
@@ -35,41 +40,73 @@ public class Constants {
         }
     }
 
+    private static String getProperty(String key, String defaultValue) {
+        String systemValue = System.getProperty(key);
+        if (systemValue != null && !systemValue.isBlank()) {
+            return systemValue;
+        }
+
+        String envValue = System.getenv(key.toUpperCase().replace('.', '_'));
+        if (envValue != null && !envValue.isBlank()) {
+            return envValue;
+        }
+
+        return props.getProperty(key, defaultValue);
+    }
+
+    private static int getIntProperty(String key, int defaultValue) {
+        return Integer.parseInt(getProperty(key, String.valueOf(defaultValue)));
+    }
+
+    private static long getLongProperty(String key, long defaultValue) {
+        return Long.parseLong(getProperty(key, String.valueOf(defaultValue)));
+    }
+
+    private static String inferDriver(String jdbcUrl) {
+        if (jdbcUrl != null) {
+            if (jdbcUrl.startsWith("jdbc:h2:")) {
+                return "org.h2.Driver";
+            }
+            if (jdbcUrl.startsWith("jdbc:sqlite:")) {
+                return "org.sqlite.JDBC";
+            }
+        }
+        return "org.postgresql.Driver";
+    }
+
     // Database Settings (from config.properties)
-    public static final String DB_URL = props.getProperty("db.url", "jdbc:postgresql://localhost:5432/pos_db");
-    public static final String DB_USER = props.getProperty("db.user", "postgres");
-    public static final String DB_PASSWORD = props.getProperty("db.password", "postgres");
-    public static final int DB_POOL_MAX_SIZE = Integer.parseInt(props.getProperty("db.pool.maxSize", "10"));
-    public static final int DB_POOL_MIN_IDLE = Integer.parseInt(props.getProperty("db.pool.minIdle", "2"));
+    public static final String DB_URL = getProperty("db.url", "jdbc:postgresql://localhost:5432/pos_db");
+    public static final String DB_USER = getProperty("db.user", "postgres");
+    public static final String DB_PASSWORD = getProperty("db.password", "postgres");
+    public static final String DB_DRIVER = getProperty("db.driver", inferDriver(DB_URL));
+    public static final int DB_POOL_MAX_SIZE = getIntProperty("db.pool.maxSize", 10);
+    public static final int DB_POOL_MIN_IDLE = getIntProperty("db.pool.minIdle", 2);
+    public static final long DB_POOL_CONNECTION_TIMEOUT = getLongProperty("db.pool.connectionTimeout", 30000L);
+    public static final long DB_POOL_IDLE_TIMEOUT = getLongProperty("db.pool.idleTimeout", 600000L);
+    public static final long DB_POOL_MAX_LIFETIME = getLongProperty("db.pool.maxLifetime", 1800000L);
 
     // Application Info
-    public static final String APP_NAME = props.getProperty("app.name", "ArogyaPOS");
-    public static final String APP_VERSION = props.getProperty("app.version", "2.1.0-PRO");
+    public static final String APP_NAME = getProperty("app.name", "ArogyaPOS");
+    public static final String APP_VERSION = getProperty("app.version", "2.1.0-PRO");
 
     // Session Settings
-    public static final int SESSION_TIMEOUT_MINUTES = Integer.parseInt(
-            props.getProperty("app.session.timeout.minutes", "30"));
-    public static final int MAX_LOGIN_ATTEMPTS = Integer.parseInt(
-            props.getProperty("app.login.max.attempts", "5"));
-    public static final int LOGIN_LOCKOUT_MINUTES = Integer.parseInt(
-            props.getProperty("app.login.lockout.minutes", "15"));
+    public static final int SESSION_TIMEOUT_MINUTES = getIntProperty("app.session.timeout.minutes", 30);
+    public static final int MAX_LOGIN_ATTEMPTS = getIntProperty("app.login.max.attempts", 5);
+    public static final int LOGIN_LOCKOUT_MINUTES = getIntProperty("app.login.lockout.minutes", 15);
 
     // Regulatory Thresholds
-    public static final int LOW_STOCK_THRESHOLD = Integer.parseInt(
-            props.getProperty("app.low.stock.threshold", "10"));
-    public static final int EXPIRY_WARNING_DAYS = Integer.parseInt(
-            props.getProperty("app.expiry.warning.days", "30"));
-    public static final int EXPIRY_CRITICAL_DAYS = Integer.parseInt(
-            props.getProperty("app.expiry.critical.days", "7"));
+    public static final int LOW_STOCK_THRESHOLD = getIntProperty("app.low.stock.threshold", 10);
+    public static final int EXPIRY_WARNING_DAYS = getIntProperty("app.expiry.warning.days", 30);
+    public static final int EXPIRY_CRITICAL_DAYS = getIntProperty("app.expiry.critical.days", 7);
 
     // Payment Modes
-    public static final String[] PAYMENT_MODES = props.getProperty(
+    public static final String[] PAYMENT_MODES = getProperty(
             "app.payment.modes", "Cash,Card,UPI,Credit").split(",");
 
     // Invoice Prefixes
-    public static final String INVOICE_PREFIX = props.getProperty("app.invoice.prefix", "SALE-");
-    public static final String PURCHASE_PREFIX = props.getProperty("app.purchase.prefix", "PUR-");
-    public static final String RETURN_PREFIX = props.getProperty("app.return.prefix", "RET-");
+    public static final String INVOICE_PREFIX = getProperty("app.invoice.prefix", "SALE-");
+    public static final String PURCHASE_PREFIX = getProperty("app.purchase.prefix", "PUR-");
+    public static final String RETURN_PREFIX = getProperty("app.return.prefix", "RET-");
 
     // Months (static)
     public static final String[] MONTHS = {

@@ -28,6 +28,7 @@ public class ShortageController implements Initializable {
     @FXML private TableColumn<Shortage, Integer> qtyCol;
     @FXML private TableColumn<Shortage, String> dateCol;
     @FXML private TableColumn<Shortage, Void> actionCol;
+    @FXML private ComboBox<com.saitech.pos.model.Vendor> vendorComboBox;
 
     private ShortageDAO shortageDAO = new ShortageDAO();
     private ObservableList<Shortage> shortages = FXCollections.observableArrayList();
@@ -36,6 +37,22 @@ public class ShortageController implements Initializable {
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
         loadShortages();
+        setupVendorComboBox();
+    }
+
+    private void setupVendorComboBox() {
+        vendorComboBox.setConverter(new javafx.util.StringConverter<com.saitech.pos.model.Vendor>() {
+            @Override
+            public String toString(com.saitech.pos.model.Vendor v) {
+                return v == null ? "" : v.getName();
+            }
+            @Override
+            public com.saitech.pos.model.Vendor fromString(String string) {
+                return null;
+            }
+        });
+        
+        vendorComboBox.setItems(FXCollections.observableArrayList(new com.saitech.pos.dao.VendorDAO().getAllVendors()));
     }
 
     private void setupTable() {
@@ -106,8 +123,11 @@ public class ShortageController implements Initializable {
 
         alert.showAndWait().ifPresent(type -> {
             if (type == ButtonType.OK) {
+                com.saitech.pos.model.Vendor selectedVendor = vendorComboBox.getValue();
+                Integer vendorId = (selectedVendor != null) ? selectedVendor.getId() : null;
+                
                 for (Shortage s : shortages) {
-                    shortageDAO.updateStatus(s.getId(), "Ordered");
+                    shortageDAO.updateStatus(s.getId(), "Ordered", vendorId);
                 }
                 loadShortages();
                 showAlert("Shortages marked as 'Ordered'.", Alert.AlertType.INFORMATION);

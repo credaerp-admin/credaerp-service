@@ -53,6 +53,7 @@
                 <Label text="Recent Transactions" styleClass="card-title" HBox.hgrow="ALWAYS"/>
                 <Region HBox.hgrow="ALWAYS"/>
                 <HBox spacing="10">
+                    <Button text="ℹ️ View Details" onAction="#handleViewDetails" styleClass="secondary-button" style="-fx-text-fill: #3B82F6;"/>
                     <Button text="🖨️ Reprint" onAction="#handleReprint" styleClass="secondary-button"/>
                     <Button text="🔄 Process Return" onAction="#handleReturn" styleClass="secondary-button" style="-fx-text-fill: #F59E0B;"/>
                     <Button text="❌ Cancel" onAction="#handleCancel" styleClass="secondary-button" style="-fx-text-fill: #EF4444;"/>

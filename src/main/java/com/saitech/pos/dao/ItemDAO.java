@@ -281,13 +281,15 @@ public class ItemDAO {
         List<ItemBatch> batches = new ArrayList<>();
         String sql = "SELECT ib.*, i.name as item_name FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id " +
-                "WHERE ib.item_id = ? AND ib.quantity > 0 AND i.tenant_id = ? " +
+                "WHERE ib.item_id = ? AND ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ? " +
                 "ORDER BY ib.expiry_date";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
             ps.setInt(1, itemId);
-            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ItemBatch batch = new ItemBatch();
@@ -295,7 +297,7 @@ public class ItemDAO {
                     batch.setItemId(rs.getInt("item_id"));
                     batch.setItemName(rs.getString("item_name"));
                     batch.setBatchNo(rs.getString("batch_no"));
-                    batch.setExpiryDate(rs.getDate("expiry_date").toLocalDate());
+                    batch.setExpiryDate(rs.getDate("expiry_date") != null ? rs.getDate("expiry_date").toLocalDate() : null);
                     batch.setQuantity(rs.getInt("quantity"));
                     batch.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
                     batch.setMrp(rs.getBigDecimal("mrp"));
@@ -362,13 +364,15 @@ public class ItemDAO {
 
         String sql = "SELECT ib.*, i.name as item_name FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id " +
-                "WHERE ib.expiry_date <= ? AND ib.quantity > 0 AND i.tenant_id = ? " +
+                "WHERE ib.expiry_date <= ? AND ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ? " +
                 "ORDER BY ib.expiry_date";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
             ps.setDate(1, Date.valueOf(expiryThreshold));
-            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ItemBatch batch = new ItemBatch();
@@ -376,7 +380,7 @@ public class ItemDAO {
                     batch.setItemId(rs.getInt("item_id"));
                     batch.setItemName(rs.getString("item_name"));
                     batch.setBatchNo(rs.getString("batch_no"));
-                    batch.setExpiryDate(rs.getDate("expiry_date").toLocalDate());
+                    batch.setExpiryDate(rs.getDate("expiry_date") != null ? rs.getDate("expiry_date").toLocalDate() : null);
                     batch.setQuantity(rs.getInt("quantity"));
                     batch.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
                     batch.setMrp(rs.getBigDecimal("mrp"));
@@ -395,7 +399,7 @@ public class ItemDAO {
             conn.setAutoCommit(false);
 
             String sqlUpdateBatch = "UPDATE item_batch SET quantity = 0 WHERE id = ? AND tenant_id = ?";
-            String sqlUpdateMaster = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ?";
+            String sqlUpdateMaster = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
             String sqlAudit = "INSERT INTO stock_adjustment_log (batch_id, item_id, old_quantity, new_quantity, difference, reason, adjusted_by, tenant_id) " +
                     "VALUES (?, ?, ?, 0, ?, ?, ?, ?)";
 
@@ -415,6 +419,7 @@ public class ItemDAO {
                     psMaster.setInt(1, batch.getQuantity());
                     psMaster.setInt(2, batch.getItemId());
                     psMaster.setInt(3, tenantId);
+                    psMaster.setInt(4, batch.getQuantity());
                     psMaster.addBatch();
 
                     // 3. Audit log
@@ -428,9 +433,9 @@ public class ItemDAO {
                     psAudit.addBatch();
                 }
 
-                psBatch.executeBatch();
-                psMaster.executeBatch();
-                psAudit.executeBatch();
+                ensureUpdatesApplied(psBatch.executeBatch(), "expired batch write-down");
+                ensureUpdatesApplied(psMaster.executeBatch(), "expired master stock write-down");
+                ensureUpdatesApplied(psAudit.executeBatch(), "expired stock audit log");
             }
 
             conn.commit();
@@ -492,7 +497,7 @@ public class ItemDAO {
             conn.setAutoCommit(false);
 
             String sqlBatch = "UPDATE item_batch SET quantity = ? WHERE id = ? AND tenant_id = ?";
-            String sqlItem = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ?";
+            String sqlItem = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ? AND current_stock + ? >= 0";
             String sqlLog = "INSERT INTO stock_adjustment_log " +
                     "(batch_id, item_id, old_quantity, new_quantity, difference, reason, reference, adjusted_by, adjustment_date, tenant_id) " +
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
@@ -516,6 +521,7 @@ public class ItemDAO {
                     psItem.setInt(1, item.getDifference());
                     psItem.setInt(2, item.getItemId());
                     psItem.setInt(3, tenantId);
+                    psItem.setInt(4, item.getDifference());
                     psItem.addBatch();
 
                     // 3. Log
@@ -532,9 +538,9 @@ public class ItemDAO {
                     psLog.addBatch();
                 }
 
-                psBatch.executeBatch();
-                psItem.executeBatch();
-                psLog.executeBatch();
+                ensureUpdatesApplied(psBatch.executeBatch(), "stock adjustment batch update");
+                ensureUpdatesApplied(psItem.executeBatch(), "stock adjustment master update");
+                ensureUpdatesApplied(psLog.executeBatch(), "stock adjustment audit log");
             }
 
             conn.commit();
@@ -548,6 +554,14 @@ public class ItemDAO {
         } finally {
             if (conn != null) {
                 try { conn.setAutoCommit(true); conn.close(); } catch (SQLException e) {}
+            }
+        }
+    }
+
+    private void ensureUpdatesApplied(int[] results, String operation) throws SQLException {
+        for (int result : results) {
+            if (result == 0) {
+                throw new SQLException("Unable to complete " + operation + " because one or more stock records were not updated.");
             }
         }
     }

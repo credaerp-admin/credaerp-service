@@ -15,6 +15,11 @@ public class PurchaseReturnDAO {
     private VendorDAO vendorDAO = new VendorDAO();
 
     public int saveReturn(PurchaseReturn pReturn) {
+        if (pReturn == null || pReturn.getItems() == null || pReturn.getItems().isEmpty()) {
+            logger.warn("Validation failed: Purchase return must contain at least one item.");
+            return 0;
+        }
+
         Connection conn = null;
         PreparedStatement psReturn = null;
         PreparedStatement psItem = null;
@@ -43,7 +48,7 @@ public class PurchaseReturnDAO {
             psReturn.setString(1, rtnNo);
             psReturn.setObject(2, pReturn.getPurchaseId() > 0 ? pReturn.getPurchaseId() : null);
             psReturn.setInt(3, pReturn.getVendorId());
-            psReturn.setTimestamp(4, Timestamp.valueOf(pReturn.getReturnDate()));
+            psReturn.setTimestamp(4, Timestamp.valueOf(pReturn.getReturnDate() != null ? pReturn.getReturnDate() : LocalDateTime.now()));
             psReturn.setBigDecimal(5, pReturn.getTotalAmount());
             psReturn.setBigDecimal(6, pReturn.getTaxAmount());
             psReturn.setBigDecimal(7, pReturn.getNetAmount());
@@ -62,10 +67,10 @@ public class PurchaseReturnDAO {
                     "quantity, rate, tax_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
             psItem = conn.prepareStatement(sqlItem);
 
-            String sqlUpdateBatch = "UPDATE item_batch SET quantity = quantity - ? WHERE item_id = ? AND batch_no = ? AND tenant_id = ?";
+            String sqlUpdateBatch = "UPDATE item_batch SET quantity = quantity - ? WHERE item_id = ? AND batch_no = ? AND tenant_id = ? AND quantity >= ?";
             psBatch = conn.prepareStatement(sqlUpdateBatch);
 
-            String sqlUpdateMaster = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ?";
+            String sqlUpdateMaster = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
             psUpdateMaster = conn.prepareStatement(sqlUpdateMaster);
 
             for (PurchaseReturnItem item : pReturn.getItems()) {
@@ -86,22 +91,28 @@ public class PurchaseReturnDAO {
                 psBatch.setInt(2, item.getItemId());
                 psBatch.setString(3, item.getBatchNo());
                 psBatch.setInt(4, TenantContext.getCurrentTenantId());
+                psBatch.setInt(5, item.getQuantity());
                 psBatch.addBatch();
 
                 // Deduct stock from master
                 psUpdateMaster.setInt(1, item.getQuantity());
                 psUpdateMaster.setInt(2, item.getItemId());
                 psUpdateMaster.setInt(3, TenantContext.getCurrentTenantId());
+                psUpdateMaster.setInt(4, item.getQuantity());
                 psUpdateMaster.addBatch();
             }
 
             psItem.executeBatch();
-            psBatch.executeBatch();
-            psUpdateMaster.executeBatch();
+            if (pReturn.isUpdateInventory()) {
+                ensureBatchAdjustmentSucceeded(psBatch.executeBatch(), "purchase return batch stock deduction");
+                ensureBatchAdjustmentSucceeded(psUpdateMaster.executeBatch(), "purchase return item stock deduction");
+            }
 
             // Update Vendor Outstanding Balance (Credit Note/Debit Note)
             if (pReturn.getVendorId() > 0) {
-                vendorDAO.updateOutstandingBalance(pReturn.getVendorId(), pReturn.getNetAmount().negate());
+                if (!vendorDAO.updateOutstandingBalance(conn, pReturn.getVendorId(), pReturn.getNetAmount().negate())) {
+                    throw new SQLException("Unable to update vendor outstanding balance for vendor " + pReturn.getVendorId());
+                }
             }
 
             conn.commit();
@@ -172,11 +183,13 @@ public class PurchaseReturnDAO {
         java.util.List<PurchaseReturnItem> items = new java.util.ArrayList<>();
         String sql = "SELECT ri.*, i.name as item_name FROM purchase_return_item ri " +
                 "JOIN item i ON ri.item_id = i.id " +
-                "WHERE ri.return_id = ?";
+                "WHERE ri.return_id = ? AND ri.tenant_id = ? AND i.tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, returnId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ps.setInt(3, TenantContext.getCurrentTenantId());
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 PurchaseReturnItem item = new PurchaseReturnItem();
@@ -249,5 +262,13 @@ public class PurchaseReturnDAO {
         int month = now.getMonthValue();
         if (month < 4) return String.format("%02d%02d", (year - 1) % 100, year % 100);
         else return String.format("%02d%02d", year % 100, (year + 1) % 100);
+    }
+
+    private void ensureBatchAdjustmentSucceeded(int[] results, String operation) throws SQLException {
+        for (int result : results) {
+            if (result == 0) {
+                throw new SQLException("Unable to complete " + operation + " due to insufficient or missing stock records.");
+            }
+        }
     }
 }

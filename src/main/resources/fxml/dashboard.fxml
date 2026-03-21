@@ -19,7 +19,7 @@
         <!-- Row 1: Primary KPI Cards -->
         <HBox spacing="16" HBox.hgrow="ALWAYS">
             <!-- Inventory Card - Blue Accent -->
-            <VBox styleClass="kpi-card, kpi-card-accent-blue" HBox.hgrow="ALWAYS" prefWidth="250">
+            <VBox fx:id="inventoryCard" onMouseClicked="#handleInventoryClick" styleClass="kpi-card, kpi-card-accent-blue" HBox.hgrow="ALWAYS" prefWidth="250" style="-fx-cursor: hand;">
                 <HBox alignment="CENTER_LEFT" spacing="14">
                     <VBox alignment="CENTER" style="-fx-background-color: -t-info-light; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 48; -fx-min-height: 48;">
                         <Label text="📦" style="-fx-font-size: 22px;" />
@@ -33,7 +33,7 @@
             </VBox>
 
             <!-- Today Sale Card - Green Accent -->
-            <VBox styleClass="kpi-card, kpi-card-accent-green" HBox.hgrow="ALWAYS" prefWidth="250">
+            <VBox fx:id="todaySaleCard" onMouseClicked="#handleSalesClick" styleClass="kpi-card, kpi-card-accent-green" HBox.hgrow="ALWAYS" prefWidth="250" style="-fx-cursor: hand;">
                 <HBox alignment="CENTER_LEFT" spacing="14">
                     <VBox alignment="CENTER" style="-fx-background-color: -t-success-light; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 48; -fx-min-height: 48;">
                         <Label text="💰" style="-fx-font-size: 22px;" />
@@ -47,7 +47,7 @@
             </VBox>
 
             <!-- Today Purchase Card - Orange Accent -->
-            <VBox styleClass="kpi-card, kpi-card-accent-orange" HBox.hgrow="ALWAYS" prefWidth="250">
+            <VBox fx:id="todayPurchaseCard" onMouseClicked="#handlePurchaseClick" styleClass="kpi-card, kpi-card-accent-orange" HBox.hgrow="ALWAYS" prefWidth="250" style="-fx-cursor: hand;">
                 <HBox alignment="CENTER_LEFT" spacing="14">
                     <VBox alignment="CENTER" style="-fx-background-color: -t-warning-light; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 48; -fx-min-height: 48;">
                         <Label text="📥" style="-fx-font-size: 22px;" />
@@ -61,7 +61,7 @@
             </VBox>
 
             <!-- Expiry Alert Card - Red Accent -->
-            <VBox styleClass="kpi-card, kpi-card-accent-red" HBox.hgrow="ALWAYS" prefWidth="250" style="-fx-background-color: -t-danger-light;">
+            <VBox fx:id="expiryCard" onMouseClicked="#handleExpiryClick" styleClass="kpi-card, kpi-card-accent-red" HBox.hgrow="ALWAYS" prefWidth="250" style="-fx-background-color: -t-danger-light; -fx-cursor: hand;">
                 <HBox alignment="CENTER_LEFT" spacing="14">
                     <VBox alignment="CENTER" style="-fx-background-color: -t-surface; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 48; -fx-min-height: 48;">
                         <Label text="⚠️" style="-fx-font-size: 22px;" />
@@ -78,7 +78,7 @@
         <!-- Row 2: Secondary KPI Cards -->
         <HBox spacing="16" HBox.hgrow="ALWAYS">
             <!-- Month Sale Card -->
-            <VBox styleClass="kpi-card" HBox.hgrow="ALWAYS" prefWidth="250">
+            <VBox fx:id="monthSaleCard" onMouseClicked="#handleSalesClick" styleClass="kpi-card" HBox.hgrow="ALWAYS" prefWidth="250" style="-fx-cursor: hand;">
                 <HBox alignment="CENTER_LEFT" spacing="14">
                     <VBox alignment="CENTER" style="-fx-background-color: -t-info-light; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
                         <Label text="📊" style="-fx-font-size: 18px;" />
@@ -91,7 +91,7 @@
             </VBox>
 
             <!-- Customers Card -->
-            <VBox styleClass="kpi-card" HBox.hgrow="ALWAYS" prefWidth="250">
+            <VBox fx:id="customersCard" onMouseClicked="#handleCustomersClick" styleClass="kpi-card" HBox.hgrow="ALWAYS" prefWidth="250" style="-fx-cursor: hand;">
                 <HBox alignment="CENTER_LEFT" spacing="14">
                     <VBox alignment="CENTER" style="-fx-background-color: #fdf4ff; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
                         <Label text="👥" style="-fx-font-size: 18px;" />
@@ -104,7 +104,7 @@
             </VBox>
 
             <!-- Vendors Card -->
-            <VBox styleClass="kpi-card" HBox.hgrow="ALWAYS" prefWidth="250">
+            <VBox fx:id="vendorsCard" onMouseClicked="#handleVendorsClick" styleClass="kpi-card" HBox.hgrow="ALWAYS" prefWidth="250" style="-fx-cursor: hand;">
                 <HBox alignment="CENTER_LEFT" spacing="14">
                     <VBox alignment="CENTER" style="-fx-background-color: #fff7ed; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
                         <Label text="🏭" style="-fx-font-size: 18px;" />

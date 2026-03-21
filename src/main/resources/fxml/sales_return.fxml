@@ -19,8 +19,8 @@
         <VBox spacing="5" HBox.hgrow="ALWAYS">
             <Label text="Search Invoice" style="-fx-font-size: 12px; -fx-font-weight: 600; -fx-text-fill: -color-text-muted;" />
             <HBox spacing="10">
-                <TextField fx:id="invoiceSearchField" promptText="Enter invoice number..." HBox.hgrow="ALWAYS" styleClass="text-field" />
-                <Button text="🔍 Search" onAction="#handleSearch" styleClass="action-button, search-button" prefWidth="120" />
+                <TextField fx:id="invoiceSearchField" promptText="Enter invoice number..." onAction="#handleSearch" HBox.hgrow="ALWAYS" styleClass="text-field" />
+                <Button fx:id="searchInvoiceBtn" text="🔍 Search" onAction="#handleSearch" styleClass="action-button, search-button" prefWidth="120" />
                 <Button text="Clear" onAction="#handleClear" styleClass="action-button, danger" prefWidth="100" />
             </HBox>
         </VBox>
@@ -30,7 +30,11 @@
 
     <!-- Original Invoice Items -->
     <VBox spacing="10" VBox.vgrow="ALWAYS">
-        <Label text="Original Invoice Items" style="-fx-font-size: 14px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;" />
+        <HBox alignment="CENTER_LEFT" spacing="12">
+            <Label text="Original Invoice Items" style="-fx-font-size: 14px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;" />
+            <Region HBox.hgrow="ALWAYS" />
+            <Button fx:id="addSelectedReturnItemBtn" text="Add Selected" onAction="#handleAddSelectedItem" styleClass="action-button, secondary" prefWidth="140" />
+        </HBox>
         <TableView fx:id="originalItemsTable" VBox.vgrow="ALWAYS" prefHeight="160" minHeight="120" styleClass="table-view">
             <columns>
                 <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="200" />

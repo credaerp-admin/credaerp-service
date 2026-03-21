@@ -18,15 +18,15 @@ import javafx.geometry.Insets;
 import javafx.util.Callback;
 import java.math.BigDecimal;
 import java.net.URL;
-import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.ResourceBundle;
 
 public class SalesReturnController implements Initializable {
 
     @FXML
     private TextField invoiceSearchField;
+    @FXML
+    private Button searchInvoiceBtn;
     @FXML
     private TableView<SaleItem> originalItemsTable;
     @FXML
@@ -63,6 +63,8 @@ public class SalesReturnController implements Initializable {
     private ProgressIndicator returnProgress;
     @FXML
     private Button processReturnBtn; // Added ID in FXML or need to handle disability manually
+    @FXML
+    private Button addSelectedReturnItemBtn;
 
     private SaleDAO saleDAO = new SaleDAO();
     private SaleInvoice currentInvoice;
@@ -88,6 +90,27 @@ public class SalesReturnController implements Initializable {
 
         addButtonToTable();
         addRemoveButtonToTable();
+        enableRowDoubleClickAdd();
+        bindSelectionActions();
+    }
+
+    private void bindSelectionActions() {
+        if (addSelectedReturnItemBtn != null) {
+            addSelectedReturnItemBtn.disableProperty().bind(originalItemsTable.getSelectionModel()
+                    .selectedItemProperty().isNull());
+        }
+    }
+
+    private void enableRowDoubleClickAdd() {
+        originalItemsTable.setRowFactory(tableView -> {
+            TableRow<SaleItem> row = new TableRow<>();
+            row.setOnMouseClicked(event -> {
+                if (event.getClickCount() == 2 && !row.isEmpty()) {
+                    addToReturn(row.getItem());
+                }
+            });
+            return row;
+        });
     }
 
     private void addButtonToTable() {
@@ -97,6 +120,7 @@ public class SalesReturnController implements Initializable {
                 final TableCell<SaleItem, Void> cell = new TableCell<SaleItem, Void>() {
                     private final Button btn = new Button("Add");
                     {
+                        btn.setId("addReturnItemBtn");
                         btn.setOnAction((event) -> {
                             SaleItem item = getTableView().getItems().get(getIndex());
                             addToReturn(item);
@@ -127,6 +151,7 @@ public class SalesReturnController implements Initializable {
                 final TableCell<SaleReturnItem, Void> cell = new TableCell<SaleReturnItem, Void>() {
                     private final Button btn = new Button("✖");
                     {
+                        btn.setId("removeReturnItemBtn");
                         btn.setOnAction((event) -> {
                             SaleReturnItem item = getTableView().getItems().get(getIndex());
                             returnItems.remove(item);
@@ -174,49 +199,59 @@ public class SalesReturnController implements Initializable {
             return;
         }
 
+        int newQty = currentInReturn + 1;
+        SaleReturnItem recalculatedItem = buildReturnItem(si, newQty);
+
         if (existingRi != null) {
-            existingRi.setQuantity(existingRi.getQuantity() + 1);
-            // Re-calculate based on per-unit logic
-            BigDecimal qty = new BigDecimal(existingRi.getQuantity());
-            BigDecimal rate = existingRi.getMrp(); // MRP is used as rate here
-            BigDecimal taxPercent = existingRi.getTaxPercent();
-            
-            BigDecimal taxable = rate.multiply(qty);
-            BigDecimal taxTotal = taxable.multiply(taxPercent).divide(new BigDecimal(100), 2, java.math.RoundingMode.HALF_UP);
-            BigDecimal halfTax = taxTotal.divide(new BigDecimal(2), 2, java.math.RoundingMode.HALF_UP);
-            
-            existingRi.setTaxAmount(taxTotal);
-            existingRi.setCgstAmount(halfTax);
-            existingRi.setSgstAmount(halfTax);
-            existingRi.setNetAmount(taxable.add(taxTotal));
-            
+            existingRi.setQuantity(recalculatedItem.getQuantity());
+            existingRi.setMrp(recalculatedItem.getMrp());
+            existingRi.setTaxPercent(recalculatedItem.getTaxPercent());
+            existingRi.setTaxAmount(recalculatedItem.getTaxAmount());
+            existingRi.setCgstAmount(recalculatedItem.getCgstAmount());
+            existingRi.setSgstAmount(recalculatedItem.getSgstAmount());
+            existingRi.setNetAmount(recalculatedItem.getNetAmount());
             returnItemsTable.refresh();
         } else {
-            SaleReturnItem ri = new SaleReturnItem();
-            ri.setSalesItemId(si.getId());
-            ri.setItemId(si.getItemId());
-            ri.setItemName(si.getItemName());
-            ri.setBatchNo(si.getBatchNo());
-            ri.setQuantity(1);
-            ri.setMrp(si.getMrp());
-            
-            // Get original tax percent (default to 12 if missing, but SaleItem usually has it)
-            BigDecimal taxPercent = si.getTaxPercent() != null ? si.getTaxPercent() : new BigDecimal("12.00");
-            ri.setTaxPercent(taxPercent);
-            
-            BigDecimal taxable = ri.getMrp();
-            BigDecimal taxTotal = taxable.multiply(taxPercent).divide(new BigDecimal(100), 2, java.math.RoundingMode.HALF_UP);
-            BigDecimal halfTax = taxTotal.divide(new BigDecimal(2), 2, java.math.RoundingMode.HALF_UP);
-            
-            ri.setTaxAmount(taxTotal);
-            ri.setCgstAmount(halfTax);
-            ri.setSgstAmount(halfTax);
-            ri.setNetAmount(taxable.add(taxTotal));
-            
-            returnItems.add(ri);
+            returnItems.add(recalculatedItem);
             returnItemsTable.setItems(returnItems);
         }
         calculateTotal();
+    }
+
+    static SaleReturnItem buildReturnItem(SaleItem originalItem, int quantity) {
+        if (originalItem == null) {
+            throw new IllegalArgumentException("Original sale item is required.");
+        }
+        if (quantity <= 0) {
+            throw new IllegalArgumentException("Return quantity must be greater than zero.");
+        }
+
+        BigDecimal originalQty = BigDecimal.valueOf(Math.max(originalItem.getQuantity(), 1));
+        SaleReturnItem returnItem = new SaleReturnItem();
+        returnItem.setSalesItemId(originalItem.getId());
+        returnItem.setItemId(originalItem.getItemId());
+        returnItem.setItemName(originalItem.getItemName());
+        returnItem.setBatchNo(originalItem.getBatchNo());
+        returnItem.setQuantity(quantity);
+        returnItem.setMrp(zero(originalItem.getMrp()));
+        returnItem.setTaxPercent(zero(originalItem.getTaxPercent()));
+        BigDecimal cgstAmount = scaleLineComponent(originalItem.getCgstAmount(), quantity, originalQty);
+        BigDecimal sgstAmount = scaleLineComponent(originalItem.getSgstAmount(), quantity, originalQty);
+        returnItem.setCgstAmount(cgstAmount);
+        returnItem.setSgstAmount(sgstAmount);
+        returnItem.setTaxAmount(cgstAmount.add(sgstAmount));
+        returnItem.setNetAmount(scaleLineComponent(originalItem.getNetAmount(), quantity, originalQty));
+        return returnItem;
+    }
+
+    private static BigDecimal scaleLineComponent(BigDecimal lineAmount, int quantity, BigDecimal originalQty) {
+        return zero(lineAmount)
+                .multiply(BigDecimal.valueOf(quantity))
+                .divide(originalQty, 2, java.math.RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal zero(BigDecimal value) {
+        return value != null ? value : BigDecimal.ZERO;
     }
 
     private void calculateTotal() {
@@ -233,23 +268,16 @@ public class SalesReturnController implements Initializable {
 
     @FXML
     private void handleSearch() {
-        String query = invoiceSearchField.getText();
-        if (query == null || query.isEmpty())
+        String query = invoiceSearchField.getText() != null ? invoiceSearchField.getText().trim() : "";
+        if (query.isEmpty())
             return;
+        invoiceSearchField.setText(query);
 
         setUIBusy(true);
         javafx.concurrent.Task<SaleInvoice> searchTask = new javafx.concurrent.Task<>() {
             @Override
             protected SaleInvoice call() throws Exception {
-                // For simplicity, we search directly for invoice NO
-                List<SaleInvoice> res = saleDAO.getInvoicesByDateRange(LocalDate.now().minusYears(1).atStartOfDay(),
-                        LocalDate.now().atTime(23, 59));
-                for (SaleInvoice inv : res) {
-                    if (inv.getInvoiceNo().equalsIgnoreCase(query)) {
-                        return saleDAO.getInvoiceById(inv.getId());
-                    }
-                }
-                return null;
+                return saleDAO.getInvoiceByNo(query);
             }
 
             @Override
@@ -257,8 +285,24 @@ public class SalesReturnController implements Initializable {
                 setUIBusy(false);
                 currentInvoice = getValue();
                 if (currentInvoice != null) {
+                    if ("Cancelled".equalsIgnoreCase(currentInvoice.getStatus())) {
+                        currentInvoice = null;
+                        originalItems.clear();
+                        returnItems.clear();
+                        showAlert("Invalid Invoice", "Cancelled invoices cannot be returned.");
+                        return;
+                    }
+                    if ("Returned".equalsIgnoreCase(currentInvoice.getStatus())) {
+                        currentInvoice = null;
+                        originalItems.clear();
+                        returnItems.clear();
+                        showAlert("Invalid Invoice", "This invoice has already been fully returned.");
+                        return;
+                    }
                     originalItems.setAll(currentInvoice.getItems());
                     originalItemsTable.setItems(originalItems);
+                    returnItems.clear();
+                    returnItemsTable.setItems(returnItems);
                 } else {
                     showAlert("Invoice not found", "No invoice with number " + query + " found.");
                 }
@@ -275,15 +319,37 @@ public class SalesReturnController implements Initializable {
 
     @FXML
     private void handleClear() {
+        currentInvoice = null;
+        originalItems.clear();
         returnItems.clear();
+        originalItemsTable.setItems(originalItems);
+        returnItemsTable.setItems(returnItems);
         calculateTotal();
         reasonField.clear();
     }
 
     @FXML
+    private void handleAddSelectedItem() {
+        SaleItem selectedItem = originalItemsTable != null ? originalItemsTable.getSelectionModel().getSelectedItem() : null;
+        if (selectedItem == null) {
+            showAlert("No item selected", "Please select an item to return.");
+            return;
+        }
+        addToReturn(selectedItem);
+    }
+
+    @FXML
     private void handleSaveReturn() {
+        if (currentInvoice == null) {
+            showAlert("No invoice selected", "Please search and select a valid invoice first.");
+            return;
+        }
         if (returnItems.isEmpty()) {
             showAlert("No items", "Please add items to return.");
+            return;
+        }
+        if (reasonField.getText() == null || reasonField.getText().trim().isEmpty()) {
+            showAlert("Reason required", "Please capture a return reason for audit and customer service tracking.");
             return;
         }
 
@@ -297,10 +363,12 @@ public class SalesReturnController implements Initializable {
         sr.setSalesInvoiceNo(currentInvoice.getInvoiceNo());
         String returnNo = "RET-" + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         sr.setReturnNo(returnNo);
-        sr.setReason(reasonField.getText());
+        sr.setReason(reasonField.getText().trim());
         sr.setItems(new ArrayList<>(returnItems));
         
-        BigDecimal totalAmount = returnItems.stream().map(ri -> ri.getMrp().multiply(new BigDecimal(ri.getQuantity()))).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalAmount = returnItems.stream()
+                .map(ri -> ri.getNetAmount().subtract(ri.getTaxAmount()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalTax = returnItems.stream().map(SaleReturnItem::getTaxAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalCgst = returnItems.stream().map(SaleReturnItem::getCgstAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalSgst = returnItems.stream().map(SaleReturnItem::getSgstAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -326,14 +394,16 @@ public class SalesReturnController implements Initializable {
                     // Store a local copy to print
                     SaleReturn printedReturn = sr;
                     printedReturn.setReturnDate(java.time.LocalDateTime.now());
+                    String customerName = currentInvoice != null ? currentInvoice.getCustomerName() : "Walk-in Customer";
                     
                     handleClear();
-                    originalItems.clear();
                     invoiceSearchField.clear();
                     showAlert("Success", "Sales return processed successfully.");
                     
-                    // Print Credit Note
-                    printCreditNote(printedReturn, currentInvoice.getCustomerName());
+                    if (printedReturn.getRedeemableAmount() != null
+                            && printedReturn.getRedeemableAmount().compareTo(BigDecimal.ZERO) > 0) {
+                        printCreditNote(printedReturn, customerName);
+                    }
                 } else {
                     showAlert("Error", "Could not process return.");
                 }
@@ -393,6 +463,7 @@ public class SalesReturnController implements Initializable {
     private void setUIBusy(boolean busy) {
         if (returnProgress != null) returnProgress.setVisible(busy);
         if (processReturnBtn != null) processReturnBtn.setDisable(busy);
+        if (searchInvoiceBtn != null) searchInvoiceBtn.setDisable(busy);
         invoiceSearchField.setDisable(busy);
         originalItemsTable.setDisable(busy);
         returnItemsTable.setDisable(busy);

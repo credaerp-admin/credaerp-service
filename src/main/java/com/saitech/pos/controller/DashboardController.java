@@ -211,6 +211,48 @@ public class DashboardController implements Initializable {
         refreshTimeline.play();
     }
 
+    // Navigation Handlers
+    @FXML
+    private void handleInventoryClick() {
+        navigateTo("#inventoryNavBtn");
+    }
+
+    @FXML
+    private void handleSalesClick() {
+        navigateTo("#reportsNavBtn");
+    }
+
+    @FXML
+    private void handlePurchaseClick() {
+        navigateTo("#purchaseNavBtn");
+    }
+
+    @FXML
+    private void handleExpiryClick() {
+        navigateTo("#inventoryNavBtn");
+    }
+
+    @FXML
+    private void handleCustomersClick() {
+        navigateTo("#posNavBtn"); // Usually customers are managed under POS or a dedicated master
+    }
+
+    @FXML
+    private void handleVendorsClick() {
+        navigateTo("#purchaseNavBtn"); // Vendors are usually under Purchase
+    }
+
+    private void navigateTo(String buttonId) {
+        try {
+            javafx.scene.Node navBtn = inventoryQtyLabel.getScene().lookup(buttonId);
+            if (navBtn instanceof Button) {
+                ((Button) navBtn).fire();
+            }
+        } catch (Exception e) {
+            logger.error("Navigation failed for {}", buttonId, e);
+        }
+    }
+
     private void checkLicenseExpiry() {
         javafx.concurrent.Task<com.saitech.pos.model.LicenseInfo> licenseTask = new javafx.concurrent.Task<>() {
             @Override

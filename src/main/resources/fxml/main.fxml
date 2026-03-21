@@ -98,13 +98,7 @@
                     <graphic><Label text="⚙️" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
     
-                <Button text="Customers" onAction="#showCustomers" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="👥" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-    
-                <Button text="Vendors" onAction="#showVendors" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="🏭" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
+                <!-- Spacer -->
     
                 <!-- Spacer -->
                 <Region VBox.vgrow="ALWAYS" />

@@ -35,11 +35,14 @@ public class AppExecutor {
      * Executes a task in the background thread pool.
      */
     public static void execute(Runnable task) {
+        Runnable wrappedTask = wrapWithTenantContext(task);
         if (executor != null && !executor.isShutdown()) {
-            executor.execute(task);
+            executor.execute(wrappedTask);
         } else {
             logger.warn("Executor is shut down. Falling back to new thread (NOT RECOMMENDED).");
-            new Thread(task).start();
+            Thread fallbackThread = new Thread(wrappedTask, "AppWorker-Fallback");
+            fallbackThread.setDaemon(true);
+            fallbackThread.start();
         }
     }
 
@@ -58,5 +61,18 @@ public class AppExecutor {
             logger.info("Shutting down AppExecutor...");
             executor.shutdownNow();
         }
+    }
+
+    private static Runnable wrapWithTenantContext(Runnable task) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        return () -> {
+            int previousTenantId = TenantContext.getCurrentTenantId();
+            try {
+                TenantContext.setCurrentTenantId(tenantId);
+                task.run();
+            } finally {
+                TenantContext.setCurrentTenantId(previousTenantId);
+            }
+        };
     }
 }

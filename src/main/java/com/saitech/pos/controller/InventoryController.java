@@ -172,6 +172,13 @@ public class InventoryController implements Initializable {
 
         reorderCol.setCellValueFactory(new PropertyValueFactory<>("reorderLevel"));
 
+        // Double-click to edit item
+        itemTable.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2 && itemTable.getSelectionModel().getSelectedItem() != null) {
+                editItem(itemTable.getSelectionModel().getSelectedItem());
+            }
+        });
+
         actionCol.setCellFactory(param -> new TableCell<>() {
             private final Button editBtn = new Button("Edit");
             private final Button deleteBtn = new Button("Del");

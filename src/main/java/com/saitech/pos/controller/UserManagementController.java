@@ -120,7 +120,7 @@ public class UserManagementController implements Initializable {
     }
 
     private void setupRoleCombo() {
-        roleCombo.setItems(FXCollections.observableArrayList("ADMIN", "MANAGER", "CASHIER"));
+        roleCombo.setItems(FXCollections.observableArrayList("ADMIN", "MANAGER", "PHARMACIST", "CASHIER", "STAFF"));
         roleCombo.setValue("CASHIER");
     }
 
@@ -206,7 +206,8 @@ public class UserManagementController implements Initializable {
             selectedUser.setRole(roleCombo.getValue());
             selectedUser.setActive(activeCheckBox.isSelected());
 
-            if (userDAO.updateUser(selectedUser)) {
+            String rawPassword = passwordField.getText().trim();
+            if (userDAO.updateUser(selectedUser, rawPassword.isEmpty() ? null : rawPassword)) {
                 showAlert("Success", "User updated successfully.");
                 loadUsers();
                 clearForm();

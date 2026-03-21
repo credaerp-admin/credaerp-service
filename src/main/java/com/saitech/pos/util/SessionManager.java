@@ -18,6 +18,10 @@ public class SessionManager {
         currentUser = user;
         loginTime = LocalDateTime.now();
         lastActivityTime = LocalDateTime.now();
+        if (user != null) {
+            TenantContext.setCurrentTenantId(user.getTenantId() > 0 ? user.getTenantId() : 1);
+            currentTenant = String.valueOf(TenantContext.getCurrentTenantId());
+        }
     }
 
     public static User getCurrentUser() {
@@ -70,21 +74,21 @@ public class SessionManager {
     // ===== ROLE CHECKS =====
 
     public static boolean isAdmin() {
-        return currentUser != null && "ADMIN".equalsIgnoreCase(currentUser.getRole());
+        return "ADMIN".equals(normalizeRole());
     }
 
     public static boolean isManager() {
-        return currentUser != null && ("ADMIN".equalsIgnoreCase(currentUser.getRole()) || "MANAGER".equalsIgnoreCase(currentUser.getRole()));
+        String role = normalizeRole();
+        return "ADMIN".equals(role) || "MANAGER".equals(role);
     }
 
     public static boolean isPharmacist() {
-        return currentUser != null &&
-                ("ADMIN".equalsIgnoreCase(currentUser.getRole()) || "MANAGER".equalsIgnoreCase(currentUser.getRole())
-                        || "PHARMACIST".equalsIgnoreCase(currentUser.getRole()));
+        String role = normalizeRole();
+        return "ADMIN".equals(role) || "MANAGER".equals(role) || "PHARMACIST".equals(role);
     }
 
     public static boolean isCashier() {
-        return currentUser != null && "CASHIER".equals(currentUser.getRole());
+        return "CASHIER".equals(normalizeRole());
     }
 
     /**
@@ -92,7 +96,7 @@ public class SessionManager {
      */
     public static boolean hasAccess(String feature) {
         if (currentUser == null) return false;
-        String role = currentUser.getRole();
+        String role = normalizeRole();
         if ("ADMIN".equals(role)) return true;
 
         switch (feature) {
@@ -116,5 +120,13 @@ public class SessionManager {
         currentUser = null;
         loginTime = null;
         lastActivityTime = null;
+        currentTenant = null;
+        TenantContext.clear();
+    }
+
+    private static String normalizeRole() {
+        return currentUser != null && currentUser.getRole() != null
+                ? currentUser.getRole().trim().toUpperCase()
+                : "";
     }
 }

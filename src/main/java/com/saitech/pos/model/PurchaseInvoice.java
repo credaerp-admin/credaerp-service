@@ -23,6 +23,8 @@ public class PurchaseInvoice {
     private BigDecimal netAmount;
     private String paymentMode;
     private String paymentStatus;
+    private BigDecimal paidAmount;
+    private BigDecimal balanceAmount;
     private String notes;
     private int createdBy;
     private String createdAt;

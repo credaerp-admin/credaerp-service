@@ -25,6 +25,10 @@ public class BackupManager {
      * @return the backup file path if successful, null otherwise
      */
     public static String performBackup() {
+        if (!isPostgresConfigured()) {
+            logger.warn("Database backup is only supported for PostgreSQL. Current JDBC URL: {}", Constants.DB_URL);
+            return null;
+        }
         String backupDir = getBackupDirectory();
         String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
         String backupFile = backupDir + File.separator + "pos_backup_" + timestamp + ".sql";
@@ -102,6 +106,10 @@ public class BackupManager {
      * @return true if successful
      */
     public static boolean restoreBackup(String backupFilePath) {
+        if (!isPostgresConfigured()) {
+            logger.warn("Database restore is only supported for PostgreSQL. Current JDBC URL: {}", Constants.DB_URL);
+            return false;
+        }
         try {
             File backupFile = new File(backupFilePath);
             if (!backupFile.exists()) {
@@ -178,5 +186,9 @@ public class BackupManager {
         }
         // Default backup directory: user home / ArogyaPOS_Backups
         return System.getProperty("user.home") + File.separator + "ArogyaPOS_Backups";
+    }
+
+    private static boolean isPostgresConfigured() {
+        return Constants.DB_URL != null && Constants.DB_URL.startsWith("jdbc:postgresql:");
     }
 }

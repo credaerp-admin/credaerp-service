@@ -23,4 +23,5 @@ public class PurchaseReturn {
     private String reason;
     private int createdBy;
     private List<PurchaseReturnItem> items;
+    private boolean updateInventory = true; // Default to true for physical returns
 }

@@ -4,13 +4,27 @@ import com.saitech.pos.dao.*;
 import com.saitech.pos.model.*;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.model.CompanySettings;
+import com.saitech.pos.model.SaleInvoice;
+import com.saitech.pos.model.PurchaseInvoice;
+import com.saitech.pos.model.Item;
+import com.saitech.pos.model.DashboardStats;
+import com.saitech.pos.dao.AnalyticsDAO;
+import com.saitech.pos.dao.TaxReportDAO;
+import com.saitech.pos.dao.DashboardDAO;
+import com.saitech.pos.dao.H1RegisterDAO;
+import com.saitech.pos.dao.CompanySettingsDAO;
+import com.saitech.pos.dao.SaleDAO;
+import com.saitech.pos.dao.PurchaseDAO;
+import com.saitech.pos.dao.ItemDAO;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
+import javafx.application.Platform;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.beans.property.SimpleStringProperty;
+import javafx.scene.control.TableCell;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.scene.text.Text;
@@ -26,6 +40,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -73,27 +89,61 @@ public class ReportsController implements Initializable {
     private DatePicker startDatePicker;
     @FXML
     private DatePicker endDatePicker;
+    @FXML
+    private Button generateReportBtn;
 
     @FXML
     private Label reportTitleLabel;
     @FXML
     private Label reportSummaryLabel;
+    @FXML
+    private Label reportDescriptionLabel;
+    @FXML
+    private Label reportContextLabel;
+    @FXML
+    private Label reportHintLabel;
+    @FXML
+    private Label activeReportValueLabel;
+    @FXML
+    private Label selectedPeriodValueLabel;
+    @FXML
+    private Label recordsValueLabel;
+    @FXML
+    private Label complianceValueLabel;
+    @FXML
+    private Label complianceNoteLabel;
+    @FXML
+    private Label reportSummaryMetaLabel;
+    @FXML
+    private Label workspaceBadgeLabel;
+
+    @FXML
+    private TextField searchField;
 
     @FXML
     private TableView<ObservableList<String>> reportsTable;
 
+    @FXML
+    private Pagination pagination;
+
+    private static final int ROWS_PER_PAGE = 20;
+    private ObservableList<ObservableList<String>> masterData = FXCollections.observableArrayList();
+    private ObservableList<ObservableList<String>> currentData = FXCollections.observableArrayList();
+
     // DAOs
-    private SaleDAO saleDAO = new SaleDAO();
-    private PurchaseDAO purchaseDAO = new PurchaseDAO();
-    private ItemDAO itemDAO = new ItemDAO();
-    private AnalyticsDAO analyticsDAO = new AnalyticsDAO();
-    private TaxReportDAO taxReportDAO = new TaxReportDAO();
-    private DashboardDAO dashboardDAO = new DashboardDAO();
-    private CompanySettingsDAO companySettingsDAO = new CompanySettingsDAO();
-    private H1RegisterDAO h1RegisterDAO = new H1RegisterDAO();
+    private final SaleDAO saleDAO = new SaleDAO();
+    private final PurchaseDAO purchaseDAO = new PurchaseDAO();
+    private final ItemDAO itemDAO = new ItemDAO();
+    private final AnalyticsDAO analyticsDAO = new AnalyticsDAO();
+    private final TaxReportDAO taxReportDAO = new TaxReportDAO();
+    private final DashboardDAO dashboardDAO = new DashboardDAO();
+    private final CompanySettingsDAO companySettingsDAO = new CompanySettingsDAO();
+    private final H1RegisterDAO h1RegisterDAO = new H1RegisterDAO();
 
     private LocalDateTime startDateTime;
     private LocalDateTime endDateTime;
+
+    private record ReportMeta(String title, String description, String hint, String workspace, String complianceMode, String complianceNote) {}
 
     // Helper class for HSN summary
     private static class HsnSummary {
@@ -109,16 +159,102 @@ public class ReportsController implements Initializable {
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         // Set Defaults - First day of current month to today
-        startDatePicker.setValue(LocalDate.now().withDayOfMonth(1));
-        endDatePicker.setValue(LocalDate.now());
+        applyThisMonthPreset();
+        startDatePicker.valueProperty().addListener((obs, oldVal, newVal) -> updateSelectedPeriodLabel());
+        endDatePicker.valueProperty().addListener((obs, oldVal, newVal) -> updateSelectedPeriodLabel());
+
+        // Setup Pagination
+        pagination.setPageFactory(this::createPage);
 
         // Default Load First Report
         btnDayBook.setSelected(true);
         switchReportView();
+        setupSearchFilter();
+    }
+
+    private javafx.scene.Node createPage(int pageIndex) {
+        if (masterData == null || masterData.isEmpty()) {
+            reportsTable.setItems(FXCollections.observableArrayList());
+            return reportsTable;
+        }
+
+        int fromIndex = pageIndex * ROWS_PER_PAGE;
+        int toIndex = Math.min(fromIndex + ROWS_PER_PAGE, masterData.size());
+        
+        currentData = FXCollections.observableArrayList(masterData.subList(fromIndex, toIndex));
+        reportsTable.setItems(currentData);
+        
+        // Ensure at least 10 records are visible (approx 45px per row + header)
+        double minTableHeight = 500.0;
+        double height = (currentData.size() * 42.0) + 50.0;
+        reportsTable.setPrefHeight(Math.max(height, minTableHeight));
+        reportsTable.setMinHeight(minTableHeight);
+        reportsTable.setMaxHeight(890.0); // Allow up to 20 rows (20 * 42 + 50)
+        
+        return reportsTable;
+    }
+
+    private void setupSearchFilter() {
+        if (searchField == null) return;
+        searchField.textProperty().addListener((observable, oldValue, newValue) -> {
+            if (masterData == null) return;
+            
+            if (newValue == null || newValue.isEmpty()) {
+                refreshPagination(masterData);
+                return;
+            }
+
+            String filter = newValue.toLowerCase();
+            ObservableList<ObservableList<String>> filtered = FXCollections.observableArrayList();
+            
+            for (ObservableList<String> row : masterData) {
+                boolean match = false;
+                for (String cell : row) {
+                    if (cell != null && cell.toLowerCase().contains(filter)) {
+                        match = true;
+                        break;
+                    }
+                }
+                if (match) filtered.add(row);
+            }
+            refreshPagination(filtered);
+        });
+    }
+
+    private void refreshPagination(ObservableList<ObservableList<String>> data) {
+        int pageCount = (int) Math.ceil((double) data.size() / ROWS_PER_PAGE);
+        if (pageCount == 0) pageCount = 1;
+
+        masterData = data;
+
+        pagination.setPageCount(pageCount);
+        pagination.setCurrentPageIndex(0);
+
+        // Re-run page factory for index 0
+        createPage(0);
+        updateRecordMetrics(data.size());
     }
 
     @FXML
     void switchReportView() {
+        if (!Platform.isFxApplicationThread()) {
+            CountDownLatch latch = new CountDownLatch(1);
+            Platform.runLater(() -> {
+                try {
+                    switchReportView();
+                } finally {
+                    latch.countDown();
+                }
+            });
+            try {
+                latch.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                logger.warn("Interrupted while switching report view on FX thread", e);
+            }
+            return;
+        }
+
         ToggleButton selected = (ToggleButton) reportGroup.getSelectedToggle();
         if (selected == null) {
             btnDayBook.setSelected(true);
@@ -129,6 +265,8 @@ public class ReportsController implements Initializable {
         reportsTable.getColumns().clear();
         reportsTable.getItems().clear();
         reportSummaryLabel.setText("Ready to generate report");
+        refreshPagination(FXCollections.observableArrayList());
+        updateReportWorkspace(selected);
 
         if (selected == btnDayBook) {
             setupDayBookColumns();
@@ -239,10 +377,17 @@ public class ReportsController implements Initializable {
     private void setUIBusy(boolean busy) {
         startDatePicker.setDisable(busy);
         endDatePicker.setDisable(busy);
+        if (generateReportBtn != null) {
+            generateReportBtn.setDisable(busy);
+            generateReportBtn.setText(busy ? "Generating..." : "Generate Report");
+        }
         btnDayBook.getToggleGroup().getToggles().forEach(t -> ((ToggleButton)t).setDisable(busy));
     }
 
     private void forceTableRefresh() {
+        if (searchField != null) searchField.clear();
+        refreshPagination(masterData);
+
         // Force refresh to fix hidden columns bug
         javafx.application.Platform.runLater(() -> {
             reportsTable.requestLayout();
@@ -291,7 +436,7 @@ public class ReportsController implements Initializable {
         final int invCount = invoices.size();
 
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText(String.format("Cash: Rs. %.2f | Card: Rs. %.2f | UPI: Rs. %.2f | Credit: Rs. %.2f | Total: Rs. %.2f | Invoices: %d",
                     fTotalCash, fTotalCard, fTotalUpi, fTotalCredit, fGrandTotal, invCount));
         });
@@ -323,7 +468,7 @@ public class ReportsController implements Initializable {
         final BigDecimal fTotalTaxable = totalTaxable;
         final BigDecimal fTotalTax = totalTax;
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText(String.format("GSTR-1 Format | Taxable: Rs. %.2f | Total Tax: Rs. %.2f (CGST + SGST)",
                     fTotalTaxable, fTotalTax));
         });
@@ -365,7 +510,7 @@ public class ReportsController implements Initializable {
         final int totalSize = items.size();
 
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText(String.format(
                     "Fast: %d | Slow: %d | Non-Moving: %d | Total Items: %d",
                     fCount, sCount, nmCount, totalSize));
@@ -385,7 +530,7 @@ public class ReportsController implements Initializable {
         }
 
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText("Top doctors by prescription volume in the selected period.");
         });
     }
@@ -409,7 +554,7 @@ public class ReportsController implements Initializable {
 
         final int recordCount = records.size();
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText("Schedule H1 Register: " + recordCount + " records found.");
         });
     }
@@ -429,7 +574,7 @@ public class ReportsController implements Initializable {
 
         final int itemCount = items.size();
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText("Reorder List: " + itemCount + " items below reorder level.");
         });
     }
@@ -480,7 +625,7 @@ public class ReportsController implements Initializable {
         final BigDecimal tTax = totalTax;
 
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText(String.format("HSN Codes: %d | Taxable: Rs. %.2f | Total Tax: Rs. %.2f",
                     hsnCount, tTaxable, tTax));
         });
@@ -502,7 +647,7 @@ public class ReportsController implements Initializable {
 
         final int recordCount = records.size();
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText("Returns Register: " + recordCount + " records found.");
         });
     }
@@ -527,7 +672,7 @@ public class ReportsController implements Initializable {
 
         final int recordCount = records.size();
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText("Narcotics (Schedule X) Register: " + recordCount + " records found.");
         });
     }
@@ -548,11 +693,13 @@ public class ReportsController implements Initializable {
             row.add(inv.getCustomerPhone() != null ? inv.getCustomerPhone() : "-");
             row.add(inv.getDoctorName() != null ? inv.getDoctorName() : "-");
             row.add(String.valueOf(inv.getItems().size()));
+            row.add(String.format("%.2f", inv.getTotalAmount()));
             row.add(String.format("%.2f", inv.getTaxableAmount()));
             row.add(String.format("%.2f", inv.getTaxAmount()));
             row.add(String.format("%.2f", inv.getDiscountAmount()));
             row.add(String.format("%.2f", inv.getNetAmount()));
             row.add(inv.getPaymentMode());
+            row.add("Admin"); // Default for now
             data.add(row);
 
             totalItems += inv.getItems().size();
@@ -566,7 +713,7 @@ public class ReportsController implements Initializable {
         final BigDecimal tAmount = totalAmount;
 
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText(String.format("Invoices: %d | Items: %d | Discount: Rs. %.2f | Total: Rs. %.2f",
                     invCount, tItems, tDiscount, tAmount));
         });
@@ -613,7 +760,7 @@ public class ReportsController implements Initializable {
         final BigDecimal tValue = totalValue;
 
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText(String.format("Expired: %d | Expiring Soon: %d | Total Value at Risk: Rs. %.2f",
                     expdCount, expgCount, tValue));
         });
@@ -628,19 +775,26 @@ public class ReportsController implements Initializable {
 
         for (PurchaseInvoice inv : invoices) {
             ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(inv.getInvoiceNo());
-            row.add(inv.getVendorName());
+            row.add(inv.getInvoiceNo() != null ? inv.getInvoiceNo() : "-");
+            row.add(inv.getVendorName() != null ? inv.getVendorName() : "Unknown");
             row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "-");
-            row.add(String.valueOf(inv.getItems().size()));
-            row.add(String.format("%.2f", inv.getTotalAmount().subtract(inv.getTaxAmount()))); // Taxable
-            row.add(String.format("%.2f", inv.getTaxAmount()));
-            row.add(String.format("%.2f", inv.getDiscountAmount()));
-            row.add(String.format("%.2f", inv.getNetAmount()));
-            row.add(inv.getPaymentStatus());
+            row.add(String.valueOf(inv.getItems() != null ? inv.getItems().size() : 0));
+            
+            BigDecimal totalAmt = inv.getTotalAmount() != null ? inv.getTotalAmount() : BigDecimal.ZERO;
+            BigDecimal taxAmt = inv.getTaxAmount() != null ? inv.getTaxAmount() : BigDecimal.ZERO;
+            BigDecimal discAmt = inv.getDiscountAmount() != null ? inv.getDiscountAmount() : BigDecimal.ZERO;
+            BigDecimal netAmt = inv.getNetAmount() != null ? inv.getNetAmount() : BigDecimal.ZERO;
+            
+            row.add(String.format("%.2f", totalAmt));
+            row.add(String.format("%.2f", totalAmt.subtract(taxAmt))); // Taxable
+            row.add(String.format("%.2f", taxAmt));
+            row.add(String.format("%.2f", discAmt));
+            row.add(String.format("%.2f", netAmt));
+            row.add(inv.getPaymentStatus() != null ? inv.getPaymentStatus() : "-");
             data.add(row);
 
-            totalAmount = totalAmount.add(inv.getNetAmount());
-            totalItems += inv.getItems().size();
+            totalAmount = totalAmount.add(netAmt);
+            totalItems += inv.getItems() != null ? inv.getItems().size() : 0;
         }
 
         final int invCount = invoices.size();
@@ -648,7 +802,7 @@ public class ReportsController implements Initializable {
         final BigDecimal tAmount = totalAmount;
 
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText(String.format("Invoices: %d | Items: %d | Total Purchase: Rs. %.2f",
                     invCount, tItems, tAmount));
         });
@@ -714,7 +868,7 @@ public class ReportsController implements Initializable {
         final BigDecimal fTotalDiscount = totalDiscount;
 
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText(String.format("Sales: Rs. %.2f | Purchases: Rs. %.2f | Gross Profit: Rs. %.2f | Discount: Rs. %.2f",
                     fTotalSales, fTotalPurchases, fTotalProfit, fTotalDiscount));
         });
@@ -723,7 +877,7 @@ public class ReportsController implements Initializable {
     private void generateTaxSummaryReport() {
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
         List<Map<String, Object>> records = analyticsDAO.getTaxWiseSalesSummary(startDatePicker.getValue(), endDatePicker.getValue());
-
+        
         BigDecimal totalTaxable = BigDecimal.ZERO;
         BigDecimal totalTax = BigDecimal.ZERO;
         BigDecimal totalNet = BigDecimal.ZERO;
@@ -744,8 +898,9 @@ public class ReportsController implements Initializable {
         final BigDecimal fTotalTaxable = totalTaxable;
         final BigDecimal fTotalTax = totalTax;
         final BigDecimal fTotalNet = totalNet;
+
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText(String.format("Tax Summary | Taxable: Rs. %.2f | Tax: Rs. %.2f | Total: Rs. %.2f",
                     fTotalTaxable, fTotalTax, fTotalNet));
         });
@@ -779,11 +934,13 @@ public class ReportsController implements Initializable {
         addColumn("Phone", 3, 100);
         addColumn("Doctor", 4, 110);
         addColumn("Items", 5, 50);
-        addColumn("Taxable", 6, 90);
-        addColumn("Tax", 7, 80);
-        addColumn("Disc", 8, 80);
-        addColumn("Net Amt", 9, 100);
-        addColumn("PayMode", 10, 80);
+        addColumn("Gross Amt", 6, 90);
+        addColumn("Taxable", 7, 90);
+        addColumn("Tax", 8, 80);
+        addColumn("Disc", 9, 80);
+        addColumn("Net Amt", 10, 100);
+        addColumn("PayMode", 11, 80);
+        addColumn("User", 12, 80);
     }
 
     private void setupExpiryColumns() {
@@ -812,11 +969,12 @@ public class ReportsController implements Initializable {
         addColumn("Vendor", 1, 130);
         addColumn("Date", 2, 90);
         addColumn("Items", 3, 50);
-        addColumn("Taxable", 4, 90);
-        addColumn("Tax", 5, 80);
-        addColumn("Discount", 6, 80);
-        addColumn("Net Amt", 7, 100);
-        addColumn("Status", 8, 80);
+        addColumn("Gross Amt", 4, 90);
+        addColumn("Taxable", 5, 90);
+        addColumn("Tax", 6, 80);
+        addColumn("Discount", 7, 80);
+        addColumn("Net Amt", 8, 100);
+        addColumn("Status", 9, 80);
     }
 
     private void setupProfitLossColumns() {
@@ -901,7 +1059,160 @@ public class ReportsController implements Initializable {
             }
             return new SimpleStringProperty("");
         });
+        if (isBadgeColumn(title)) {
+            col.setCellFactory(column -> new TableCell<>() {
+                @Override
+                protected void updateItem(String item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null || item.isBlank()) {
+                        setText(null);
+                        setGraphic(null);
+                        setStyle("");
+                        return;
+                    }
+                    setText(item);
+                    setGraphic(null);
+                    setStyle(resolveBadgeStyle(item));
+                }
+            });
+        }
         reportsTable.getColumns().add(col);
+    }
+
+    private boolean isBadgeColumn(String title) {
+        return "Status".equalsIgnoreCase(title)
+                || "Type".equalsIgnoreCase(title)
+                || "Payment Mode".equalsIgnoreCase(title)
+                || "PayMode".equalsIgnoreCase(title);
+    }
+
+    private String resolveBadgeStyle(String value) {
+        String normalized = value.trim().toUpperCase(Locale.ROOT);
+        String bg = "#eff6ff";
+        String fg = "#1d4ed8";
+
+        if (normalized.contains("EXPIRED") || normalized.contains("NON-MOVING") || normalized.contains("LOSS")) {
+            bg = "#fef2f2";
+            fg = "#b91c1c";
+        } else if (normalized.contains("WARNING") || normalized.contains("CREDIT") || normalized.contains("PURCHASE")) {
+            bg = "#fff7ed";
+            fg = "#c2410c";
+        } else if (normalized.contains("CRITICAL") || normalized.contains("NARCOTIC")) {
+            bg = "#fff1f2";
+            fg = "#be123c";
+        } else if (normalized.contains("FAST") || normalized.contains("CASH") || normalized.contains("SALE")) {
+            bg = "#ecfdf5";
+            fg = "#047857";
+        } else if (normalized.contains("UPI") || normalized.contains("CARD")) {
+            bg = "#eff6ff";
+            fg = "#1d4ed8";
+        }
+
+        return String.format("-fx-background-color: %s; -fx-text-fill: %s; -fx-background-radius: 999; -fx-padding: 6 12; -fx-font-weight: 700; -fx-alignment: CENTER;", bg, fg);
+    }
+
+    @FXML
+    private void applyTodayPreset() {
+        startDatePicker.setValue(LocalDate.now());
+        endDatePicker.setValue(LocalDate.now());
+        updateSelectedPeriodLabel();
+    }
+
+    @FXML
+    private void applyThisMonthPreset() {
+        startDatePicker.setValue(LocalDate.now().withDayOfMonth(1));
+        endDatePicker.setValue(LocalDate.now());
+        updateSelectedPeriodLabel();
+    }
+
+    @FXML
+    private void applyQuarterPreset() {
+        LocalDate today = LocalDate.now();
+        int quarterStartMonth = ((today.getMonthValue() - 1) / 3) * 3 + 1;
+        startDatePicker.setValue(LocalDate.of(today.getYear(), quarterStartMonth, 1));
+        endDatePicker.setValue(today);
+        updateSelectedPeriodLabel();
+    }
+
+    private void updateSelectedPeriodLabel() {
+        if (selectedPeriodValueLabel == null || startDatePicker.getValue() == null || endDatePicker.getValue() == null) {
+            return;
+        }
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd MMM yyyy");
+        selectedPeriodValueLabel.setText(startDatePicker.getValue().format(formatter) + " - " + endDatePicker.getValue().format(formatter));
+    }
+
+    private void updateRecordMetrics(int count) {
+        if (recordsValueLabel != null) {
+            recordsValueLabel.setText(String.valueOf(count));
+        }
+        if (reportSummaryMetaLabel != null) {
+            reportSummaryMetaLabel.setText(count == 0
+                    ? "Generate a report to view transactional records."
+                    : "Showing " + count + " records for the selected period.");
+        }
+    }
+
+    private void updateReportWorkspace(ToggleButton selected) {
+        ReportMeta meta = getMeta(selected);
+        reportTitleLabel.setText(meta.title());
+        if (activeReportValueLabel != null) activeReportValueLabel.setText(meta.title());
+        if (reportDescriptionLabel != null) reportDescriptionLabel.setText(meta.description());
+        if (reportHintLabel != null) reportHintLabel.setText(meta.hint());
+        if (reportContextLabel != null) {
+            reportContextLabel.setText(meta.workspace());
+            setBadgeVariant(reportContextLabel, meta.workspace().contains("Compliance"));
+        }
+        if (workspaceBadgeLabel != null) {
+            workspaceBadgeLabel.setText(meta.workspace());
+            setBadgeVariant(workspaceBadgeLabel, meta.workspace().contains("Compliance"));
+        }
+        if (complianceValueLabel != null) complianceValueLabel.setText(meta.complianceMode());
+        if (complianceNoteLabel != null) complianceNoteLabel.setText(meta.complianceNote());
+        if (searchField != null) searchField.setPromptText("Search within " + meta.title().toLowerCase(Locale.ROOT) + " results");
+        updateSelectedPeriodLabel();
+    }
+
+    private void setBadgeVariant(Label label, boolean compliance) {
+        label.getStyleClass().removeAll("report-badge-neutral", "report-badge-compliance");
+        label.getStyleClass().add(compliance ? "report-badge-compliance" : "report-badge-neutral");
+    }
+
+    private ReportMeta getMeta(ToggleButton selected) {
+        if (selected == btnGst) {
+            return new ReportMeta("GSTR-1", "Tax invoice wise outward supply summary for filing, review, and GST return reconciliation.", "Best used before GSTR-1 submission and monthly accountant review.", "Compliance workspace", "Statutory filing", "Designed for tax review, filing support, and discrepancy checks.");
+        } else if (selected == btnGstr2) {
+            return new ReportMeta("GSTR-2", "Input tax and purchase-side register to cross-check inward supply records and vendor compliance.", "Use this when validating purchase credits against vendor invoices.", "Compliance workspace", "Input tax review", "Optimized for purchase reconciliation and vendor-side tax verification.");
+        } else if (selected == btnTaxSummary) {
+            return new ReportMeta("Tax Summary", "Consolidated GST slab level tax view for finance review and quick accounting validation.", "Useful for tax slab balancing before export to accounting teams.", "Compliance workspace", "Tax control", "Focused on slab-wise auditability and monthly tax sanity checks.");
+        } else if (selected == btnHsn) {
+            return new ReportMeta("HSN Summary", "HSN-wise taxable value and tax breakup for statutory disclosures and auditor review.", "Review this before statutory filing and annual compliance audits.", "Compliance workspace", "HSN disclosure", "Built for code-wise tax classification and statutory reporting.");
+        } else if (selected == btnExpiry) {
+            return new ReportMeta("Expiry Monitoring", "Batch-level expiry risk report to prevent dead stock, regulatory exposure, and patient safety issues.", "Prioritize expired and near-expiry batches during daily stock rounds.", "Compliance workspace", "Safety control", "Supports operational compliance and controlled stock handling.");
+        } else if (selected == btnNarcotics) {
+            return new ReportMeta("Narcotics Register", "Controlled-drug dispensing register with patient, batch, prescriber, and invoice references.", "Keep this ready for inspector visits and controlled substance audits.", "Compliance workspace", "Controlled substances", "High-scrutiny statutory register for Schedule X style tracking.");
+        } else if (selected == btnH1) {
+            return new ReportMeta("Schedule H1 Register", "Prescription-linked Schedule H1 sales history with patient and doctor references.", "Review before inspections and for mandatory medicine sale recordkeeping.", "Compliance workspace", "Prescription audit", "Supports Schedule H1 documentation and traceability.");
+        } else if (selected == btnSales) {
+            return new ReportMeta("Sales Register", "Invoice-level sales ledger for customer service, cashier review, and revenue analysis.", "Use this for daily sales review, dispute handling, and payment checks.", "Operations workspace", "Business analytics", "Operational sales visibility for branch and counter teams.");
+        } else if (selected == btnPurchase) {
+            return new ReportMeta("Purchase Register", "Vendor invoice summary for stock intake review, payable checks, and procurement analysis.", "Useful for GRN verification, vendor follow-up, and purchase audits.", "Operations workspace", "Business analytics", "Focused on purchasing control and vendor reconciliation.");
+        } else if (selected == btnStockValue) {
+            return new ReportMeta("Stock Valuation", "Cost and MRP-based inventory valuation for working-capital and stock health review.", "Helps owners and managers understand locked inventory value.", "Operations workspace", "Inventory analytics", "Supports inventory planning and valuation control.");
+        } else if (selected == btnMovement) {
+            return new ReportMeta("Movement Analysis", "Fast, slow, and non-moving analysis to improve cash flow and reduce dead inventory.", "Review weekly to tighten buying decisions and shelf rotation.", "Operations workspace", "Inventory analytics", "Operational insight for replenishment and assortment planning.");
+        } else if (selected == btnReturns) {
+            return new ReportMeta("Returns Register", "Unified view of sales and purchase returns for disputes, stock correction, and audit traceability.", "Use during month-end reconciliation to validate reversals and credits.", "Operations workspace", "Returns control", "Helps reconcile reverse flows with accounting and inventory.");
+        } else if (selected == btnReorder) {
+            return new ReportMeta("Reorder Alerts", "Low-stock monitoring report to prevent stock-outs on high-demand medicines.", "Review every morning before raising purchase orders.", "Operations workspace", "Inventory planning", "Built for proactive procurement and service-level control.");
+        } else if (selected == btnItemWise) {
+            return new ReportMeta("Item Performance", "Item-wise sales and tax performance view to identify winners, laggards, and pricing patterns.", "Use for assortment decisions and category level optimization.", "Operations workspace", "Merchandising insight", "Highlights SKU contribution and movement quality.");
+        } else if (selected == btnDoctor) {
+            return new ReportMeta("Doctor Insights", "Prescription trend view showing doctor-linked sales contribution and prescribing volume.", "Useful for relationship tracking and clinical demand trends.", "Operations workspace", "Channel insight", "Supports pharmacy relationship intelligence and demand understanding.");
+        } else if (selected == btnProfitLoss) {
+            return new ReportMeta("Profit & Loss", "Period profitability snapshot based on sales, purchases, discounts, and estimated margin view.", "Best used for owner review and margin health discussions.", "Operations workspace", "Financial insight", "Supports commercial review rather than statutory accounting.");
+        }
+        return new ReportMeta("Day Book", "Daily billing and payment collection summary for reconciliation, cashier closing, and variance checks.", "Open this during shift handover and daily closure.", "Operations workspace", "Business analytics", "Operational reports optimized for day-to-day pharmacy management.");
     }
 
     @FXML
@@ -926,7 +1237,7 @@ public class ReportsController implements Initializable {
         }
         
         List<List<String>> dataRows = new ArrayList<>();
-        for (ObservableList<String> row : reportsTable.getItems()) {
+        for (ObservableList<String> row : masterData) {
             dataRows.add(new ArrayList<>(row));
         }
 
@@ -1233,7 +1544,7 @@ public class ReportsController implements Initializable {
         final BigDecimal gTotal = grandTotal;
 
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText(String.format("Items: %d | Total Qty: %d | Total Value: Rs. %.2f",
                     mapSize, totQty, gTotal));
         });
@@ -1282,7 +1593,7 @@ public class ReportsController implements Initializable {
         final BigDecimal tMrpValue = totalMrpValue;
 
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText(String.format("Items: %d | Cost Value: Rs. %.2f | MRP Value: Rs. %.2f | Margin: Rs. %.2f",
                     iCount, tCostValue, tMrpValue, tMrpValue.subtract(tCostValue)));
         });
@@ -1333,7 +1644,7 @@ public class ReportsController implements Initializable {
         final BigDecimal gTotal = grandTotal;
 
         javafx.application.Platform.runLater(() -> {
-            reportsTable.setItems(data);
+            refreshPagination(data);
             reportSummaryLabel.setText(String.format("GSTR-2 Preview | Invoices: %d | Taxable: Rs. %.2f | Tax: Rs. %.2f | Total: Rs. %.2f",
                     invCount, tTaxable, tTax, gTotal));
         });

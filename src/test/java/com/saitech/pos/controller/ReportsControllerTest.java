@@ -8,13 +8,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.testfx.api.FxToolkit;
+import org.testfx.util.WaitForAsyncUtils;
 
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -39,6 +40,7 @@ public class ReportsControllerTest extends BaseControllerTest {
     private TableView<ObservableList<String>> reportsTable;
     private Label reportTitleLabel;
     private Label reportSummaryLabel;
+    private ToggleButton btnGst;
     private ToggleButton btnSales;
     private ToggleButton btnDayBook;
     private ToggleButton btnItemWise;
@@ -48,17 +50,18 @@ public class ReportsControllerTest extends BaseControllerTest {
     @BeforeEach
     public void setup() throws Exception {
         reportsController = loadFXML("/fxml/reports.fxml", null);
-        
-        startDatePicker = (DatePicker) FxToolkit.setupStage(stage -> {}).getScene().getRoot().lookup("#startDatePicker");
-        endDatePicker = (DatePicker) FxToolkit.setupStage(stage -> {}).getScene().getRoot().lookup("#endDatePicker");
-        reportsTable = (TableView<ObservableList<String>>) FxToolkit.setupStage(stage -> {}).getScene().getRoot().lookup("#reportsTable");
-        reportTitleLabel = (Label) FxToolkit.setupStage(stage -> {}).getScene().getRoot().lookup("#reportTitleLabel");
-        reportSummaryLabel = (Label) FxToolkit.setupStage(stage -> {}).getScene().getRoot().lookup("#reportSummaryLabel");
-        btnSales = (ToggleButton) FxToolkit.setupStage(stage -> {}).getScene().getRoot().lookup("#btnSales");
-        btnDayBook = (ToggleButton) FxToolkit.setupStage(stage -> {}).getScene().getRoot().lookup("#btnDayBook");
-        btnItemWise = (ToggleButton) FxToolkit.setupStage(stage -> {}).getScene().getRoot().lookup("#btnItemWise");
-        btnStockValue = (ToggleButton) FxToolkit.setupStage(stage -> {}).getScene().getRoot().lookup("#btnStockValue");
-        btnGstr2 = (ToggleButton) FxToolkit.setupStage(stage -> {}).getScene().getRoot().lookup("#btnGstr2");
+
+        startDatePicker = lookup("startDatePicker");
+        endDatePicker = lookup("endDatePicker");
+        reportsTable = lookup("reportsTable");
+        reportTitleLabel = lookup("reportTitleLabel");
+        reportSummaryLabel = lookup("reportSummaryLabel");
+        btnGst = lookup("btnGst");
+        btnSales = lookup("btnSales");
+        btnDayBook = lookup("btnDayBook");
+        btnItemWise = lookup("btnItemWise");
+        btnStockValue = lookup("btnStockValue");
+        btnGstr2 = lookup("btnGstr2");
 
         // Inject mocks via reflection
         injectMock("saleDAO", saleDAO);
@@ -68,6 +71,17 @@ public class ReportsControllerTest extends BaseControllerTest {
         injectMock("taxReportDAO", taxReportDAO);
         injectMock("dashboardDAO", dashboardDAO);
         injectMock("companySettingsDAO", companySettingsDAO);
+    }
+
+    private void generateAndAwait() {
+        reportsController.generateReport();
+        try {
+            WaitForAsyncUtils.waitFor(5, TimeUnit.SECONDS, () ->
+                    reportSummaryLabel.getText() != null && !reportSummaryLabel.getText().contains("Generating report"));
+        } catch (TimeoutException e) {
+            fail("Timed out waiting for report generation to finish", e);
+        }
+        WaitForAsyncUtils.waitForFxEvents();
     }
 
     private void injectMock(String fieldName, Object mock) throws Exception {
@@ -92,7 +106,7 @@ public class ReportsControllerTest extends BaseControllerTest {
         
         // Ensure DayBook is selected (it's default, but let's be explicit)
         reportsController.switchReportView(); 
-        reportsController.generateReport();
+        generateAndAwait();
 
         assertEquals(1, reportsTable.getItems().size());
         assertEquals("INV-001", reportsTable.getItems().get(0).get(0));
@@ -113,7 +127,7 @@ public class ReportsControllerTest extends BaseControllerTest {
 
         btnSales.setSelected(true);
         reportsController.switchReportView();
-        reportsController.generateReport();
+        generateAndAwait();
 
         assertEquals(1, reportsTable.getItems().size());
         assertEquals("S-001", reportsTable.getItems().get(0).get(0));
@@ -122,23 +136,22 @@ public class ReportsControllerTest extends BaseControllerTest {
     }
 
     @Test
-    public void testGstReportGeneration() throws TimeoutException {
+    public void testGstReportGeneration() {
         Map<String, Object> record = new HashMap<>();
         record.put("invoice_no", "GST-001");
         record.put("invoice_date", LocalDateTime.now());
         record.put("gstin", "27AAAAA0000A1Z5");
         record.put("taxable_value", new BigDecimal("100.00"));
-        record.put("rate", 18.0);
+        record.put("rate", new BigDecimal("18.0"));
         record.put("cgst", new BigDecimal("9.00"));
         record.put("sgst", new BigDecimal("9.00"));
         record.put("total_tax", new BigDecimal("18.00"));
 
         when(taxReportDAO.getGSTR1Report(any(), any())).thenReturn(List.of(record));
 
-        ToggleButton btnGst = (ToggleButton) FxToolkit.setupStage(stage -> {}).getScene().getRoot().lookup("#btnGst");
         btnGst.setSelected(true);
         reportsController.switchReportView();
-        reportsController.generateReport();
+        generateAndAwait();
 
         assertEquals(1, reportsTable.getItems().size());
         assertEquals("GST-001", reportsTable.getItems().get(0).get(0));
@@ -160,7 +173,7 @@ public class ReportsControllerTest extends BaseControllerTest {
 
         btnItemWise.setSelected(true);
         reportsController.switchReportView();
-        reportsController.generateReport();
+        generateAndAwait();
 
         assertTrue(reportSummaryLabel.getText().contains("Total Qty: 20"));
         assertTrue(reportSummaryLabel.getText().contains("Total Value: Rs. 200.00"));
@@ -178,7 +191,7 @@ public class ReportsControllerTest extends BaseControllerTest {
 
         btnStockValue.setSelected(true);
         reportsController.switchReportView();
-        reportsController.generateReport();
+        generateAndAwait();
 
         // 100 * 2.50 = 250 (Cost), 100 * 5.00 = 500 (MRP)
         assertTrue(reportSummaryLabel.getText().contains("Cost Value: Rs. 250.00"));
@@ -198,7 +211,7 @@ public class ReportsControllerTest extends BaseControllerTest {
 
         btnGstr2.setSelected(true);
         reportsController.switchReportView();
-        reportsController.generateReport();
+        generateAndAwait();
 
         // Taxable: 1120 - 120 = 1000
         assertTrue(reportSummaryLabel.getText().contains("Taxable: Rs. 1000.00"));

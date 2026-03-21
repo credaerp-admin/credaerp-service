@@ -49,11 +49,43 @@ public class CompanyProfileController implements Initializable {
     @FXML
     private CheckBox showLicenseOnBillCheck;
 
+    // Integrated Payment Settings
+    @FXML
+    private CheckBox pedEnabledCheck;
+    @FXML
+    private ComboBox<String> pedProviderCombo;
+    @FXML
+    private RadioButton cloudModeRadio;
+    @FXML
+    private RadioButton localModeRadio;
+    @FXML
+    private ToggleGroup connectionModeGroup;
+    @FXML
+    private TextField phonepeTerminalIdField;
+    @FXML
+    private TextField pedIpField;
+    @FXML
+    private TextField pedConfigField;
+
+    // PhonePe Cloud API Settings
+    @FXML
+    private TextField phonepeMerchantIdField;
+    @FXML
+    private PasswordField phonepeSaltKeyField;
+    @FXML
+    private Spinner<Integer> phonepeSaltIndexSpinner;
+
     private CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
     private CompanySettings settings;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (pedProviderCombo != null) {
+            pedProviderCombo.getItems().addAll("Manual", "PhonePe", "MSwipe", "PineLabs");
+        }
+        if (phonepeSaltIndexSpinner != null) {
+            phonepeSaltIndexSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(1, 10, 1));
+        }
         loadSettings();
     }
 
@@ -62,18 +94,49 @@ public class CompanyProfileController implements Initializable {
         if (settings != null) {
             setTextSafely(pharmacyNameField, settings.getPharmacyName());
             setTextSafely(addressLine1Field, settings.getAddress());
+            setTextSafely(addressLine2Field, settings.getAddressLine2());
             setTextSafely(cityField, settings.getCity());
             setTextSafely(stateField, settings.getState());
             setTextSafely(pincodeField, settings.getPincode());
             setTextSafely(phoneField, settings.getPhone());
+            setTextSafely(mobileField, settings.getMobile());
             setTextSafely(emailField, settings.getEmail());
             setTextSafely(websiteField, settings.getWebsite());
-            setTextSafely(gstNoField, settings.getGstin());
-            setTextSafely(drugLicenseNoField, settings.getDlNo1());
-            setTextSafely(fssaiNoField, settings.getFssai());
+            setTextSafely(gstNoField, settings.getGstNo());
+            setTextSafely(drugLicenseNoField, settings.getDrugLicenseNo());
+            setTextSafely(fssaiNoField, settings.getFssaiNo());
+            setTextSafely(cinNoField, settings.getCinNo());
             setTextSafely(panNoField, settings.getPanNo());
-            setTextSafely(footerMessageField, settings.getReceiptFooter());
-            showGstOnBillCheck.setSelected(settings.isGstRegistered());
+            setTextSafely(footerMessageField, settings.getFooterMessage());
+            if (showGstOnBillCheck != null) {
+                showGstOnBillCheck.setSelected(settings.isPrintGst());
+            }
+            if (showLicenseOnBillCheck != null) {
+                showLicenseOnBillCheck.setSelected(settings.isPrintLicense());
+            }
+
+            // Integrated Payments
+            if (pedEnabledCheck != null) pedEnabledCheck.setSelected(settings.isPedEnabled());
+            if (pedProviderCombo != null) pedProviderCombo.setValue(settings.getPedProvider());
+            
+            if (cloudModeRadio != null && localModeRadio != null) {
+                if ("LOCAL".equalsIgnoreCase(settings.getPedConnectionMode())) {
+                    localModeRadio.setSelected(true);
+                } else {
+                    cloudModeRadio.setSelected(true);
+                }
+            }
+
+            setTextSafely(phonepeTerminalIdField, settings.getPhonepeTerminalId());
+            setTextSafely(pedIpField, settings.getPedIpAddress());
+            setTextSafely(pedConfigField, settings.getPedConfig());
+
+            // PhonePe Cloud API
+            setTextSafely(phonepeMerchantIdField, settings.getPhonepeMerchantId());
+            setTextSafely(phonepeSaltKeyField, settings.getPhonepeSaltKey());
+            if (phonepeSaltIndexSpinner != null) {
+                phonepeSaltIndexSpinner.getValueFactory().setValue(settings.getPhonepeSaltIndex());
+            }
         }
     }
 
@@ -112,18 +175,53 @@ public class CompanyProfileController implements Initializable {
         // Save all fields with null safety
         settings.setPharmacyName(getTextSafely(pharmacyNameField));
         settings.setAddress(getTextSafely(addressLine1Field));
+        settings.setAddressLine2(getTextSafely(addressLine2Field));
         settings.setCity(getTextSafely(cityField));
         settings.setState(getTextSafely(stateField));
         settings.setPincode(getTextSafely(pincodeField));
         settings.setPhone(getTextSafely(phoneField));
+        settings.setMobile(getTextSafely(mobileField));
         settings.setEmail(getTextSafely(emailField));
         settings.setWebsite(getTextSafely(websiteField));
-        settings.setGstin(getTextSafely(gstNoField));
-        settings.setDlNo1(getTextSafely(drugLicenseNoField));
-        settings.setFssai(getTextSafely(fssaiNoField));
+        settings.setGstNo(getTextSafely(gstNoField));
+        settings.setDrugLicenseNo(getTextSafely(drugLicenseNoField));
+        settings.setFssaiNo(getTextSafely(fssaiNoField));
+        settings.setCinNo(getTextSafely(cinNoField));
         settings.setPanNo(getTextSafely(panNoField));
-        settings.setReceiptFooter(getTextSafely(footerMessageField));
-        settings.setGstRegistered(showGstOnBillCheck != null && showGstOnBillCheck.isSelected());
+        settings.setFooterMessage(getTextSafely(footerMessageField));
+        
+        // Also sync old primary fields for compatibility
+        settings.setGstin(settings.getGstNo());
+        settings.setDlNo1(settings.getDrugLicenseNo());
+        settings.setFssai(settings.getFssaiNo());
+        settings.setReceiptFooter(settings.getFooterMessage());
+
+        settings.setGstRegistered(!getTextSafely(gstNoField).isEmpty());
+        settings.setPrintGst(showGstOnBillCheck != null && showGstOnBillCheck.isSelected());
+        settings.setShowGstOnBill(showGstOnBillCheck != null && showGstOnBillCheck.isSelected());
+        settings.setPrintLicense(showLicenseOnBillCheck != null && showLicenseOnBillCheck.isSelected());
+        settings.setShowLicenseOnBill(showLicenseOnBillCheck != null && showLicenseOnBillCheck.isSelected());
+
+        // Integrated Payments
+        settings.setPedEnabled(pedEnabledCheck != null && pedEnabledCheck.isSelected());
+        settings.setPedProvider(pedProviderCombo != null ? pedProviderCombo.getValue() : "Manual");
+        
+        if (cloudModeRadio != null && cloudModeRadio.isSelected()) {
+            settings.setPedConnectionMode("CLOUD");
+        } else if (localModeRadio != null && localModeRadio.isSelected()) {
+            settings.setPedConnectionMode("LOCAL");
+        }
+
+        settings.setPhonepeTerminalId(getTextSafely(phonepeTerminalIdField));
+        settings.setPedIpAddress(getTextSafely(pedIpField));
+        settings.setPedConfig(getTextSafely(pedConfigField));
+
+        // PhonePe Cloud API
+        settings.setPhonepeMerchantId(getTextSafely(phonepeMerchantIdField));
+        settings.setPhonepeSaltKey(getTextSafely(phonepeSaltKeyField));
+        if (phonepeSaltIndexSpinner != null) {
+            settings.setPhonepeSaltIndex(phonepeSaltIndexSpinner.getValue());
+        }
 
         if (settingsDAO.saveSettings(settings)) {
             CompanySettingsDAO.invalidateCache();

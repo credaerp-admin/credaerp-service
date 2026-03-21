@@ -86,10 +86,12 @@ public class App extends Application {
             warning.setHeaderText("Your license is expiring soon!");
             warning.setContentText("Your " + pharmacyName + " license will expire on " + license.getExpiryDate() + 
                 " (" + license.getDaysRemaining() + " days remaining).\n\n" +
-                "Please contact your vendor to renew your license.");
+                    "Please contact your vendor to renew your license.");
             warning.showAndWait();
         }
-        logger.info("Bypassing setup/license checks because test mode is active.");
+        if ("true".equals(System.getProperty("pos.test.mode"))) {
+            logger.info("Bypassing setup/license checks because test mode is active.");
+        }
 
 
         // Load login screen
@@ -109,6 +111,10 @@ public class App extends Application {
 
 
     private void setupBackupScheduler() {
+        if ("true".equals(System.getProperty("pos.test.mode"))) {
+            return;
+        }
+
         // ===== AUTOMATED BACKGROUND BACKUPS =====
         ScheduledExecutorService backupScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "BackupScheduler-Thread");

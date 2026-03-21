@@ -59,9 +59,11 @@ class VendorPaymentDAOTest {
 
         when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
         when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
         when(mockPreparedStatement.executeUpdate()).thenReturn(1);
         when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
-        when(mockResultSet.next()).thenReturn(true);
+        when(mockResultSet.next()).thenReturn(true, true);
+        when(mockResultSet.getBigDecimal("outstanding_balance")).thenReturn(new BigDecimal("1500.00"));
         when(mockResultSet.getInt(1)).thenReturn(456);
 
         boolean success = vendorPaymentDAO.savePayment(payment);

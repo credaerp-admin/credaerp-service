@@ -15,6 +15,7 @@ public class User {
     private String role;
     private boolean active;
     private String createdAt;
+    private int tenantId = 1;
 
     // You can add convenience methods if needed
     public boolean isAdmin() {

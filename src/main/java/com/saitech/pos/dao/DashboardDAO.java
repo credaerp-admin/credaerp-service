@@ -5,7 +5,7 @@ import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
 import java.math.BigDecimal;
 import java.sql.*;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,7 +32,8 @@ public class DashboardDAO {
 
             // Today's sale
             String todaySaleSql = "SELECT COALESCE(SUM(net_amount), 0) as total FROM sales_invoice " +
-                    "WHERE DATE(invoice_date) = CURRENT_DATE AND tenant_id = ?";
+                    "WHERE DATE(invoice_date) = CURRENT_DATE AND tenant_id = ? " +
+                    "AND (status IS NULL OR status != 'Cancelled')";
             try (PreparedStatement ps = conn.prepareStatement(todaySaleSql)) {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
@@ -57,7 +58,8 @@ public class DashboardDAO {
             // Month sale
             String monthSaleSql = "SELECT COALESCE(SUM(net_amount), 0) as total FROM sales_invoice " +
                     "WHERE EXTRACT(MONTH FROM invoice_date) = EXTRACT(MONTH FROM CURRENT_DATE) " +
-                    "AND EXTRACT(YEAR FROM invoice_date) = EXTRACT(YEAR FROM CURRENT_DATE) AND tenant_id = ?";
+                    "AND EXTRACT(YEAR FROM invoice_date) = EXTRACT(YEAR FROM CURRENT_DATE) AND tenant_id = ? " +
+                    "AND (status IS NULL OR status != 'Cancelled')";
             try (PreparedStatement ps = conn.prepareStatement(monthSaleSql)) {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
@@ -103,13 +105,14 @@ public class DashboardDAO {
             }
 
             // Monthly sales chart data
-            Map<String, BigDecimal> monthlySales = new HashMap<>();
-            String monthlySql = "SELECT TO_CHAR(invoice_date, 'Mon') as month, " +
+            Map<String, BigDecimal> monthlySales = new LinkedHashMap<>();
+            String monthlySql = "SELECT TO_CHAR(DATE_TRUNC('month', invoice_date), 'Mon YY') as month, " +
                     "COALESCE(SUM(net_amount), 0) as total " +
                     "FROM sales_invoice " +
-                    "WHERE invoice_date >= (CURRENT_DATE - INTERVAL '12 months') AND tenant_id = ? " +
-                    "GROUP BY EXTRACT(MONTH FROM invoice_date), TO_CHAR(invoice_date, 'Mon') " +
-                    "ORDER BY MIN(invoice_date)";
+                    "WHERE invoice_date >= (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '11 months') AND tenant_id = ? " +
+                    "AND (status IS NULL OR status != 'Cancelled') " +
+                    "GROUP BY DATE_TRUNC('month', invoice_date) " +
+                    "ORDER BY DATE_TRUNC('month', invoice_date)";
             try (PreparedStatement ps = conn.prepareStatement(monthlySql)) {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
@@ -121,11 +124,12 @@ public class DashboardDAO {
             stats.setMonthlySales(monthlySales);
 
             // Payment mode split
-            Map<String, BigDecimal> paymentSplit = new HashMap<>();
+            Map<String, BigDecimal> paymentSplit = new LinkedHashMap<>();
             String paymentSql = "SELECT payment_mode, COALESCE(SUM(net_amount), 0) as total " +
                     "FROM sales_invoice " +
                     "WHERE EXTRACT(MONTH FROM invoice_date) = EXTRACT(MONTH FROM CURRENT_DATE) " +
                     "AND EXTRACT(YEAR FROM invoice_date) = EXTRACT(YEAR FROM CURRENT_DATE) AND tenant_id = ? " +
+                    "AND (status IS NULL OR status != 'Cancelled') " +
                     "GROUP BY payment_mode";
             try (PreparedStatement ps = conn.prepareStatement(paymentSql)) {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
@@ -173,7 +177,8 @@ public class DashboardDAO {
                         "JOIN sales_item si_item ON si.id = si_item.sales_id " +
                         "WHERE EXTRACT(MONTH FROM si.invoice_date) = EXTRACT(MONTH FROM CURRENT_DATE) " +
                         "AND EXTRACT(YEAR FROM si.invoice_date) = EXTRACT(YEAR FROM CURRENT_DATE) " +
-                        "AND si.tenant_id = ? AND si_item.tenant_id = ?";
+                        "AND si.tenant_id = ? AND si_item.tenant_id = ? " +
+                        "AND (si.status IS NULL OR si.status != 'Cancelled')";
 
                 try (PreparedStatement ps = conn.prepareStatement(profitSql)) {
                     ps.setInt(1, TenantContext.getCurrentTenantId());
@@ -200,13 +205,14 @@ public class DashboardDAO {
     }
 
     public Map<String, BigDecimal> getTopSellingItems(int limit) {
-        Map<String, BigDecimal> topItems = new HashMap<>();
+        Map<String, BigDecimal> topItems = new LinkedHashMap<>();
         String sql = "SELECT i.name, SUM(si.quantity) as total_qty " +
                      "FROM sales_item si " +
                      "JOIN item i ON si.item_id = i.id " +
                      "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
                      "WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days') " +
                      "AND sinv.tenant_id = ? AND si.tenant_id = ? AND i.tenant_id = ? " +
+                     "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "GROUP BY i.name " +
                      "ORDER BY total_qty DESC " +
                      "LIMIT ?";
@@ -242,7 +248,8 @@ public class DashboardDAO {
             ps.setInt(2, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    return rs.getBigDecimal("risk_value");
+                    BigDecimal riskValue = rs.getBigDecimal("risk_value");
+                    return riskValue != null ? riskValue : BigDecimal.ZERO;
                 }
             }
         } catch (SQLException e) {
@@ -252,11 +259,12 @@ public class DashboardDAO {
     }
 
     public Map<String, Integer> getDoctorPrescriptionStats() {
-        Map<String, Integer> stats = new HashMap<>();
+        Map<String, Integer> stats = new LinkedHashMap<>();
         String sql = "SELECT doctor_name, COUNT(*) as count " +
                      "FROM sales_invoice " +
                      "WHERE doctor_name IS NOT NULL AND doctor_name != '' " +
                      "AND invoice_date >= (CURRENT_DATE - INTERVAL '30 days') AND tenant_id = ? " +
+                     "AND (status IS NULL OR status != 'Cancelled') " +
                      "GROUP BY doctor_name " +
                      "ORDER BY count DESC LIMIT 5";
         

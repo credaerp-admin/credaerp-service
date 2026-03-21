@@ -19,13 +19,15 @@ public class ExpiryDAO {
         java.util.List<com.saitech.pos.controller.ExpiryIssueController.ExpiryItem> list = new java.util.ArrayList<>();
         String sql = "SELECT ib.*, i.name as item_name FROM item_batch ib " +
                      "JOIN item i ON ib.item_id = i.id " +
-                     "WHERE ib.expiry_date <= CURRENT_DATE + ? AND ib.quantity > 0 AND ib.tenant_id = ? " +
+                     "WHERE ib.expiry_date <= CURRENT_DATE + ? AND ib.quantity > 0 AND ib.tenant_id = ? AND i.tenant_id = ? " +
                      "ORDER BY ib.expiry_date ASC";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
             ps.setInt(1, days);
-            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     com.saitech.pos.controller.ExpiryIssueController.ExpiryItem item = new com.saitech.pos.controller.ExpiryIssueController.ExpiryItem();
@@ -53,7 +55,7 @@ public class ExpiryDAO {
             conn.setAutoCommit(false);
 
             String sqlBatch = "UPDATE item_batch SET quantity = 0 WHERE id = ? AND tenant_id = ?";
-            String sqlItem = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ?";
+            String sqlItem = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
             String sqlReturn = "INSERT INTO expiry_return (batch_id, item_id, quantity, mrp, total_value, " +
                     "vendor_id, credit_note_no, remarks, returned_by, return_date, tenant_id) " +
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
@@ -74,6 +76,7 @@ public class ExpiryDAO {
                     psItem.setInt(1, item.getQuantity());
                     psItem.setInt(2, item.getItemId());
                     psItem.setInt(3, tenantId);
+                    psItem.setInt(4, item.getQuantity());
                     psItem.addBatch();
 
                     // 3. Record return
@@ -92,9 +95,9 @@ public class ExpiryDAO {
                     psReturn.addBatch();
                 }
 
-                psBatch.executeBatch();
-                psItem.executeBatch();
-                psReturn.executeBatch();
+                ensureBatchUpdatesApplied(psBatch.executeBatch(), "expiry batch write-down");
+                ensureBatchUpdatesApplied(psItem.executeBatch(), "expiry item stock write-down");
+                ensureBatchUpdatesApplied(psReturn.executeBatch(), "expiry return recording");
             }
 
             conn.commit();
@@ -108,6 +111,14 @@ public class ExpiryDAO {
         } finally {
             if (conn != null) {
                 try { conn.setAutoCommit(true); conn.close(); } catch (SQLException e) {}
+            }
+        }
+    }
+
+    private void ensureBatchUpdatesApplied(int[] results, String operation) throws SQLException {
+        for (int result : results) {
+            if (result == 0) {
+                throw new SQLException("Unable to complete " + operation + " because the targeted stock records were not updated.");
             }
         }
     }

@@ -3,90 +3,223 @@
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
-<?import javafx.scene.text.Font?>
 
-<VBox spacing="20" style="-fx-background-color: -t-bg;" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ReportsController">
-    <padding><Insets top="25" right="25" bottom="25" left="25"/></padding>
+<VBox spacing="18" styleClass="reports-page" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ReportsController">
+    <padding><Insets top="22" right="22" bottom="22" left="22"/></padding>
 
-    <!-- Header Section -->
-    <HBox alignment="CENTER_LEFT" spacing="15">
-        <Label text="📈" style="-fx-font-size: 28px;" />
-        <VBox>
-            <Label text="Reports &amp; Compliance" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
-            <Label text="Generate statutory reports, GST summaries, and business analytics" style="-fx-text-fill: -color-text-muted; -fx-font-size: 13px;" />
+    <!-- COMPACT HERO HEADER -->
+    <HBox spacing="20" alignment="CENTER_LEFT" styleClass="reports-hero" style="-fx-padding: 15 20;">
+        <VBox spacing="4" HBox.hgrow="ALWAYS">
+            <HBox spacing="10" alignment="CENTER_LEFT">
+                <Label text="Reports &amp; Compliance" style="-fx-font-size: 22px; -fx-font-weight: 900; -fx-text-fill: -color-primary;" />
+                <Label fx:id="workspaceBadgeLabel" text="Production Workspace" styleClass="report-badge" />
+            </HBox>
+            <Label text="Integrated data audit and business intelligence" style="-fx-text-fill: -color-text-muted; -fx-font-size: 13px;" />
         </VBox>
-        <Region HBox.hgrow="ALWAYS" />
-        <HBox spacing="10">
-            <Button text="📥 Export to Excel" onAction="#exportToExcel" styleClass="action-button" style="-fx-background-color: -color-surface; -fx-text-fill: -color-text; -fx-border-color: -color-border; -fx-border-width: 1; -fx-border-radius: 6;" />
-            <Button text="🖨️ Print Report" onAction="#printReport" styleClass="action-button" style="-fx-background-color: -color-surface; -fx-text-fill: -color-text; -fx-border-color: -color-border; -fx-border-width: 1; -fx-border-radius: 6;" />
+        <HBox spacing="12">
+            <Button text="📤 Export" onAction="#exportToExcel" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="36" />
+            <Button text="🖨️ Print" onAction="#printReport" styleClass="report-toolbar-button" prefHeight="36" />
         </HBox>
     </HBox>
 
-    <HBox spacing="20" VBox.vgrow="ALWAYS">
-        <!-- Sidebar Navigation for Reports -->
-        <VBox spacing="10" styleClass="kpi-card" prefWidth="250" style="-fx-padding: 15;">
-            <Label text="Report Categories" style="-fx-font-weight: 800; -fx-text-fill: -color-text; -fx-padding: 0 0 10 0;" />
-
-            <ToggleButton fx:id="btnDayBook" text="📖 Daily Cash Book" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" selected="true">
-                <toggleGroup><ToggleGroup fx:id="reportGroup" /></toggleGroup>
-            </ToggleButton>
-
-            <ToggleButton fx:id="btnGst" text="🏛️ GST Summary (GSTR)" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-
-            <ToggleButton fx:id="btnSales" text="🛍️ Sales Register" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-
-            <ToggleButton fx:id="btnExpiry" text="⚠️ Expiry returns" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-
-            <ToggleButton fx:id="btnHsn" text="📑 HSN Summary" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-
-            <ToggleButton fx:id="btnTaxSummary" text="💰 Tax-wise Summary" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-
-            <ToggleButton fx:id="btnPurchase" text="📦 Purchase Register" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-
-            <ToggleButton fx:id="btnReturns" text="🔄 Returns Register" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-
-            <ToggleButton fx:id="btnProfitLoss" text="📊 Profit &amp; Loss" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-            
-            <Separator />
-            <Label text="Deep Analytics" style="-fx-font-weight: 800; -fx-text-fill: -color-text; -fx-padding: 10 0 5 0;" />
-            <ToggleButton fx:id="btnMovement" text="🚀 Movement Analysis" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-            <ToggleButton fx:id="btnDoctor" text="👨‍⚕️ Doctor-wise Sales" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-            <ToggleButton fx:id="btnItemWise" text="💊 Item-wise Sales" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-            <ToggleButton fx:id="btnStockValue" text="📦 Stock on Value" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-            <ToggleButton fx:id="btnReorder" text="📉 Reorder List" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-            
-            <Separator />
-            <Label text="Statutory Registers" style="-fx-font-weight: 800; -fx-text-fill: -color-text; -fx-padding: 10 0 5 0;" />
-            <ToggleButton fx:id="btnH1" text="📋 Schedule H1 Register" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-            <ToggleButton fx:id="btnNarcotics" text="💊 Narcotics Register (Sch X)" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-
-            <Separator />
-            <Label text="GST Returns" style="-fx-font-weight: 800; -fx-text-fill: -color-text; -fx-padding: 10 0 5 0;" />
-            <ToggleButton fx:id="btnGstr2" text="📋 GSTR-2 (Purchase)" onAction="#switchReportView" styleClass="secondary-nav-toggle" maxWidth="Infinity" alignment="CENTER_LEFT" toggleGroup="$reportGroup" />
-
-            <Region VBox.vgrow="ALWAYS" />
-
-            <!-- Filter Section -->
-            <VBox spacing="10" style="-fx-background-color: -t-bg; -fx-padding: 15; -fx-background-radius: 8;">
-                <Label text="Filters" style="-fx-font-weight: 700; -fx-text-fill: -color-text-muted;" />
-                <DatePicker fx:id="startDatePicker" promptText="Start Date" maxWidth="Infinity" />
-                <DatePicker fx:id="endDatePicker" promptText="End Date" maxWidth="Infinity" />
-                <Button fx:id="generateReportBtn" text="Generate Report" onAction="#generateReport" styleClass="action-button, success" maxWidth="Infinity" />
+    <HBox spacing="24" VBox.vgrow="ALWAYS">
+        <!-- NAVIGATION SIDEBAR -->
+        <VBox prefWidth="280" minWidth="280" spacing="20" styleClass="report-sidebar-card" style="-fx-padding: 20; -fx-background-color: white; -fx-background-radius: 12; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.05), 10, 0, 0, 4);">
+            <VBox spacing="8">
+                <Label text="REPORT LIBRARY" style="-fx-font-size: 11px; -fx-font-weight: 800; -fx-text-fill: -color-text-muted; -fx-word-spacing: 2;" />
+                <Separator />
             </VBox>
+
+            <ScrollPane fitToWidth="true" hbarPolicy="NEVER" style="-fx-background-color: transparent;" VBox.vgrow="ALWAYS">
+                <VBox spacing="15">
+                    <!-- Business Operations Section -->
+                    <VBox spacing="8">
+                        <Label text="BUSINESS OPERATIONS" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: -color-primary; -fx-opacity: 0.7;" />
+                        <VBox spacing="4">
+                            <fx:define>
+                                <ToggleGroup fx:id="reportGroup" />
+                            </fx:define>
+                            <ToggleButton fx:id="btnDayBook" onAction="#switchReportView" selected="true" styleClass="report-nav-item" text="📅 Day Book" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnSales" onAction="#switchReportView" styleClass="report-nav-item" text="📈 Sales Register" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnPurchase" onAction="#switchReportView" styleClass="report-nav-item" text="🛒 Purchase Register" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnStockValue" onAction="#switchReportView" styleClass="report-nav-item" text="📦 Stock Valuation" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnMovement" onAction="#switchReportView" styleClass="report-nav-item" text="🔄 Movement Analysis" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnReturns" onAction="#switchReportView" styleClass="report-nav-item" text="↩️ Returns Register" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnReorder" onAction="#switchReportView" styleClass="report-nav-item" text="🔔 Reorder Alerts" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnItemWise" onAction="#switchReportView" styleClass="report-nav-item" text="💎 Item Performance" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnProfitLoss" onAction="#switchReportView" styleClass="report-nav-item" text="💰 Profit &amp; Loss" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                        </VBox>
+                    </VBox>
+
+                    <!-- Compliance Section -->
+                    <VBox spacing="8">
+                        <Label text="COMPLIANCE &amp; AUDIT" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: -t-secondary; -fx-opacity: 0.7;" />
+                        <VBox spacing="4">
+                            <ToggleButton fx:id="btnGst" onAction="#switchReportView" styleClass="report-nav-item" text="📁 GSTR-1" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnGstr2" onAction="#switchReportView" styleClass="report-nav-item" text="📁 GSTR-2" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnTaxSummary" onAction="#switchReportView" styleClass="report-nav-item" text="📊 Tax Summary" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnHsn" onAction="#switchReportView" styleClass="report-nav-item" text="🔢 HSN Summary" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnExpiry" onAction="#switchReportView" styleClass="report-nav-item" text="⚠️ Expiry Monitoring" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnNarcotics" onAction="#switchReportView" styleClass="report-nav-item" text="💊 Narcotics Register" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnH1" onAction="#switchReportView" styleClass="report-nav-item" text="📋 Schedule H1" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                        </VBox>
+                    </VBox>
+                </VBox>
+            </ScrollPane>
         </VBox>
 
-        <!-- Dynamic Data Table Panel -->
-        <VBox spacing="15" styleClass="kpi-card" HBox.hgrow="ALWAYS" style="-fx-padding: 0;">
-            <HBox style="-fx-padding: 15 20; -fx-background-color: -t-bg; -fx-background-radius: 8 8 0 0; -fx-border-width: 0 0 1 0; -fx-border-color: -color-border;">
-                <Label fx:id="reportTitleLabel" text="Daily Cash Book" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -color-text;" />
-                <Region HBox.hgrow="ALWAYS" />
-                <Label fx:id="reportSummaryLabel" text="Total: Rs. 0.00 | Records: 0" style="-fx-font-weight: 700; -fx-text-fill: -color-primary;" />
-            </HBox>
+        <!-- MAIN WORKSPACE -->
+        <VBox spacing="20" HBox.hgrow="ALWAYS" VBox.vgrow="ALWAYS">
+            <!-- REPORT WORKSPACE HEADER -->
+            <VBox spacing="15" styleClass="report-workspace-card" style="-fx-background-color: white; -fx-padding: 20; -fx-background-radius: 12; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.05), 10, 0, 0, 4);">
+                <HBox alignment="CENTER_LEFT" spacing="20">
+                    <VBox spacing="4" HBox.hgrow="ALWAYS">
+                        <HBox spacing="10" alignment="CENTER_LEFT">
+                            <Label fx:id="reportTitleLabel" text="Day Book" style="-fx-font-size: 20px; -fx-font-weight: 800;" />
+                            <Label fx:id="reportContextLabel" text="Business operations" styleClass="report-badge" style="-fx-background-color: -color-primary-light; -fx-text-fill: -color-primary;" />
+                        </HBox>
+                        <Label fx:id="reportDescriptionLabel" text="Daily billing and payment collection summary for reconciliation." style="-fx-text-fill: -color-text-muted; -fx-font-size: 13px;" wrapText="true" />
+                    </VBox>
+                    <HBox spacing="8" alignment="CENTER_RIGHT">
+                        <Button text="Today" onAction="#applyTodayPreset" styleClass="report-chip-button" />
+                        <Button text="This Month" onAction="#applyThisMonthPreset" styleClass="report-chip-button" />
+                        <Button text="Quarter" onAction="#applyQuarterPreset" styleClass="report-chip-button" />
+                    </HBox>
+                </HBox>
 
-            <!-- Table Container where Columns will change Dynamically based on Toggle -->
-            <TableView fx:id="reportsTable" VBox.vgrow="ALWAYS" styleClass="table-view" style="-fx-border-width: 0;">
-                <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
-            </TableView>
+                <Separator />
+
+                <HBox spacing="20" alignment="CENTER_LEFT">
+                    <HBox spacing="12" alignment="CENTER_LEFT">
+                        <VBox spacing="4">
+                            <Label text="START DATE" style="-fx-font-size: 9px; -fx-font-weight: 800; -fx-text-fill: -color-text-muted;" />
+                            <DatePicker fx:id="startDatePicker" prefWidth="140" />
+                        </VBox>
+                        <VBox spacing="4">
+                            <Label text="END DATE" style="-fx-font-size: 9px; -fx-font-weight: 800; -fx-text-fill: -color-text-muted;" />
+                            <DatePicker fx:id="endDatePicker" prefWidth="140" />
+                        </VBox>
+                        <Button fx:id="generateReportBtn" text="Generate Report" onAction="#generateReport" styleClass="report-toolbar-button, report-toolbar-button-success" prefHeight="36" style="-fx-font-weight: bold; -fx-padding: 0 20;" />
+                    </HBox>
+                    <Region HBox.hgrow="ALWAYS" />
+                    <HBox spacing="15" alignment="CENTER_RIGHT">
+                        <VBox alignment="CENTER_RIGHT">
+                            <Label text="RECORDS" style="-fx-font-size: 9px; -fx-font-weight: 800; -fx-text-fill: -color-text-muted;" />
+                            <Label fx:id="recordsValueLabel" text="0" style="-fx-font-size: 16px; -fx-font-weight: 900;" />
+                        </VBox>
+                        <Separator orientation="VERTICAL" prefHeight="30" />
+                        <VBox alignment="CENTER_RIGHT">
+                            <Label text="SUMMARY STAT" style="-fx-font-size: 9px; -fx-font-weight: 800; -fx-text-fill: -color-text-muted;" />
+                            <Label fx:id="reportSummaryLabel" text="Ready" style="-fx-font-size: 13px; -fx-font-weight: 700; -fx-text-fill: -color-primary;" />
+                        </VBox>
+                    </HBox>
+                </HBox>
+            </VBox>
+
+            <!-- DATA TABLE SECTION -->
+            <VBox VBox.vgrow="ALWAYS" spacing="0" style="-fx-background-color: white; -fx-background-radius: 12; -fx-overflow: hidden; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.05), 10, 0, 0, 4);">
+                <HBox alignment="CENTER_LEFT" spacing="15" style="-fx-padding: 15 20; -fx-background-color: -color-border-muted; -fx-background-radius: 12 12 0 0;">
+                    <VBox spacing="2">
+                        <Label text="Detailed Audit View" style="-fx-font-weight: 800; -fx-font-size: 14px;" />
+                        <HBox alignment="CENTER_LEFT" spacing="8">
+                            <Label fx:id="reportTitleLabel" text="Day Book" style="-fx-font-size: 26px; -fx-font-weight: 900; -fx-text-fill: -t-text-primary;"/>
+                            <Label fx:id="workspaceBadgeLabel" text="Operations" styleClass="report-badge"/>
+                        </HBox>
+                        <Label fx:id="reportDescriptionLabel" text="Daily billing and payment collection summary for reconciliation." style="-fx-font-size: 13px; -fx-text-fill: -t-text-muted;"/>
+                    </VBox>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <HBox spacing="10">
+                        <Button text="Today" styleClass="report-chip-button" onAction="#applyTodayPreset"/>
+                        <Button text="This Month" styleClass="report-chip-button" onAction="#applyThisMonthPreset"/>
+                        <Button text="Quarter" styleClass="report-chip-button" onAction="#applyQuarterPreset"/>
+                    </HBox>
+                </HBox>
+
+                <!-- STAT CARDS ROW -->
+                <HBox spacing="15" fillHeight="true">
+                    <!-- Active Report -->
+                    <VBox spacing="8" styleClass="t-card" HBox.hgrow="ALWAYS" prefWidth="0" style="-fx-padding: 15;">
+                        <Label text="ACTIVE REPORT" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: -t-text-muted;"/>
+                        <Label fx:id="activeReportValueLabel" text="Day Book" style="-fx-font-size: 18px; -fx-font-weight: 900; -fx-text-fill: -t-primary;"/>
+                        <Label fx:id="reportContextLabel" text="Operational analytics" style="-fx-font-size: 11px; -fx-text-fill: -t-text-secondary;"/>
+                    </VBox>
+                    <!-- Date Period -->
+                    <VBox spacing="8" styleClass="t-card" HBox.hgrow="ALWAYS" prefWidth="0" style="-fx-padding: 15;">
+                        <Label text="SELECTED PERIOD" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: -t-text-muted;"/>
+                        <Label fx:id="selectedPeriodValueLabel" text="01 Mar - 21 Mar" style="-fx-font-size: 18px; -fx-font-weight: 900; -fx-text-fill: -t-text-primary;"/>
+                        <Label fx:id="reportHintLabel" text="Daily cashier closing summary" style="-fx-font-size: 11px; -fx-text-fill: -t-text-secondary;"/>
+                    </VBox>
+                    <!-- Transactions -->
+                    <VBox spacing="8" styleClass="t-card" HBox.hgrow="ALWAYS" prefWidth="0" style="-fx-padding: 15;">
+                        <Label text="TOTAL RECORDS" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: -t-text-muted;"/>
+                        <Label fx:id="recordsValueLabel" text="--" style="-fx-font-size: 18px; -fx-font-weight: 900; -fx-text-fill: -t-success;"/>
+                        <Label fx:id="reportSummaryMetaLabel" text="Records in current view" style="-fx-font-size: 11px; -fx-text-fill: -t-text-secondary;"/>
+                    </VBox>
+                    <!-- Compliance -->
+                    <VBox spacing="8" styleClass="t-card" HBox.hgrow="ALWAYS" prefWidth="0" style="-fx-padding: 15;">
+                        <Label text="COMPLIANCE" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: -t-text-muted;"/>
+                        <Label fx:id="complianceValueLabel" text="Standard" style="-fx-font-size: 18px; -fx-font-weight: 900; -fx-text-fill: -t-warning;"/>
+                        <Label fx:id="complianceNoteLabel" text="Audit-ready register" style="-fx-font-size: 11px; -fx-text-fill: -t-text-secondary;"/>
+                    </VBox>
+                </HBox>
+            </VBox>
+
+            <!-- WORKSPACE TOOLBAR -->
+            <VBox styleClass="report-workspace-card" spacing="20">
+                <padding>
+                    <Insets top="20" right="20" bottom="20" left="20"/>
+                </padding>
+                
+                <HBox alignment="CENTER_LEFT" spacing="20">
+                    <VBox spacing="5" HBox.hgrow="ALWAYS">
+                        <Label text="REPORT FILTERS" style="-fx-font-size: 11px; -fx-font-weight: 800; -fx-text-fill: -t-text-muted;"/>
+                        <HBox alignment="CENTER_LEFT" spacing="12">
+                            <DatePicker fx:id="startDatePicker" promptText="Start Date" prefWidth="140" styleClass="t-date-picker"/>
+                            <Label text="to" style="-fx-text-fill: -t-text-muted; -fx-font-weight: 800;"/>
+                            <DatePicker fx:id="endDatePicker" promptText="End Date" prefWidth="140" styleClass="t-date-picker"/>
+                            <Button fx:id="generateReportBtn" text="GENERATE REPORT" minHeight="40" styleClass="report-toolbar-button" onAction="#generateReport">
+                                <HBox.margin><Insets left="10"/></HBox.margin>
+                            </Button>
+                        </HBox>
+                    </VBox>
+                    
+                    <Region HBox.hgrow="ALWAYS"/>
+                    
+                    <VBox spacing="5" alignment="TOP_RIGHT">
+                        <Label text="EXPORTS" style="-fx-font-size: 11px; -fx-font-weight: 800; -fx-text-fill: -t-text-muted;"/>
+                        <HBox spacing="8">
+                            <Button fx:id="exportExcelBtn" text="Excel" prefHeight="40" styleClass="report-toolbar-button-secondary" onAction="#exportToExcel"/>
+                            <Button fx:id="printBtn" text="Print" prefHeight="40" styleClass="report-toolbar-button-secondary" onAction="#printReport"/>
+                        </HBox>
+                    </VBox>
+                </HBox>
+
+                <!-- DATA TABLE REGION -->
+                <VBox spacing="10" VBox.vgrow="ALWAYS">
+                    <HBox alignment="CENTER_LEFT" spacing="15">
+                        <TextField fx:id="searchField" promptText="Filter records..." HBox.hgrow="ALWAYS" maxWidth="400" minHeight="40" styleClass="t-search-field"/>
+                        <Region HBox.hgrow="ALWAYS"/>
+                        <Label fx:id="reportSummaryLabel" text="Summary metrics will appear here" style="-fx-font-size: 13px; -fx-font-weight: 700; -fx-text-fill: -t-primary;"/>
+                    </HBox>
+                    
+                    <StackPane VBox.vgrow="ALWAYS">
+                        <TableView fx:id="reportsTable" styleClass="reports-table">
+                            <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/></columnResizePolicy>
+                            <placeholder>
+                                <VBox alignment="CENTER" spacing="10">
+                                    <Label text="No records available" style="-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: -t-text-muted;"/>
+                                    <Label text="Configure dates and click Generate Report" style="-fx-text-fill: -t-text-muted;"/>
+                                </VBox>
+                            </placeholder>
+                        </TableView>
+                    </StackPane>
+                    
+                    <!-- PAGINATION -->
+                    <HBox alignment="CENTER_RIGHT">
+                        <Pagination fx:id="pagination" maxPageIndicatorCount="5" styleClass="report-pagination"/>
+                    </HBox>
+                </VBox>
+            </VBox>
         </VBox>
     </HBox>
 </VBox>

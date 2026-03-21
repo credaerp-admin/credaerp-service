@@ -2,6 +2,7 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.TenantContext;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -195,16 +196,18 @@ public class ExpiryRegisterController implements Initializable {
                 "FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id " +
                 "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id " +
-                "WHERE ib.expiry_date BETWEEN ? AND ? " +
+                "WHERE ib.expiry_date BETWEEN ? AND ? AND ib.tenant_id = ? AND i.tenant_id = ? " +
                 "ORDER BY ib.expiry_date";
 
         logger.info("Generating expiry report for period: {} to {}", fromDatePicker.getValue(), toDatePicker.getValue());
 
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+            PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setDate(1, java.sql.Date.valueOf(fromDatePicker.getValue()));
             ps.setDate(2, java.sql.Date.valueOf(toDatePicker.getValue()));
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setInt(4, TenantContext.getCurrentTenantId());
 
             ResultSet rs = ps.executeQuery();
 

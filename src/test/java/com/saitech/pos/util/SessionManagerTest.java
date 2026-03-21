@@ -11,6 +11,7 @@ public class SessionManagerTest {
     @BeforeEach
     public void setup() {
         SessionManager.logout();
+        TenantContext.setCurrentTenantId(1);
     }
 
     @Test
@@ -18,14 +19,17 @@ public class SessionManagerTest {
         User user = new User();
         user.setUsername("testuser");
         user.setRole("CASHIER");
+        user.setTenantId(7);
         
         SessionManager.setCurrentUser(user);
         assertTrue(SessionManager.isLoggedIn());
         assertEquals(user, SessionManager.getCurrentUser());
+        assertEquals(7, TenantContext.getCurrentTenantId());
         
         SessionManager.logout();
         assertFalse(SessionManager.isLoggedIn());
         assertNull(SessionManager.getCurrentUser());
+        assertEquals(1, TenantContext.getCurrentTenantId());
     }
 
     @Test

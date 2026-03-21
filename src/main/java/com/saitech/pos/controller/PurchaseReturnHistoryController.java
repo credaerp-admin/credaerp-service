@@ -58,6 +58,13 @@ public class PurchaseReturnHistoryController implements Initializable {
         });
 
         returnTable.setItems(returns);
+
+        // Double-click to view details
+        returnTable.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2 && returnTable.getSelectionModel().getSelectedItem() != null) {
+                handleViewDetails();
+            }
+        });
     }
 
     @FXML

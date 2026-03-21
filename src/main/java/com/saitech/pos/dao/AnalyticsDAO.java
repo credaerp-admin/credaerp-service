@@ -21,22 +21,26 @@ public class AnalyticsDAO {
 
     public List<Map<String, Object>> getFastMovingItems(int days, int limit) {
         List<Map<String, Object>> items = new ArrayList<>();
+        int effectiveDays = positiveOrDefault(days, 30);
+        int effectiveLimit = positiveOrDefault(limit, 10);
         String sql = "SELECT i.name, SUM(si.quantity) as total_qty, COUNT(DISTINCT sinv.id) as order_frequency " +
                      "FROM sales_item si " +
                      "JOIN item i ON si.item_id = i.id " +
                      "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
-                     "WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '" + days + " days') " +
+                     "WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                     "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "GROUP BY i.id, i.name " +
                      "ORDER BY total_qty DESC LIMIT ?";
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();
-            ps.setInt(1, tenantId);
+            ps.setInt(1, effectiveDays);
             ps.setInt(2, tenantId);
             ps.setInt(3, tenantId);
-            ps.setInt(4, limit);
+            ps.setInt(4, tenantId);
+            ps.setInt(5, effectiveLimit);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> map = new HashMap<>();
@@ -53,22 +57,26 @@ public class AnalyticsDAO {
 
     public List<Map<String, Object>> getSlowMovingItems(int days, int limit) {
         List<Map<String, Object>> items = new ArrayList<>();
+        int effectiveDays = positiveOrDefault(days, 30);
+        int effectiveLimit = positiveOrDefault(limit, 10);
         String sql = "SELECT i.name, SUM(si.quantity) as total_qty " +
                      "FROM sales_item si " +
                      "JOIN item i ON si.item_id = i.id " +
                      "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
-                     "WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '" + days + " days') " +
+                     "WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                     "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "GROUP BY i.id, i.name " +
                      "ORDER BY total_qty ASC LIMIT ?";
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();
-            ps.setInt(1, tenantId);
+            ps.setInt(1, effectiveDays);
             ps.setInt(2, tenantId);
             ps.setInt(3, tenantId);
-            ps.setInt(4, limit);
+            ps.setInt(4, tenantId);
+            ps.setInt(5, effectiveLimit);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> map = new HashMap<>();
@@ -84,22 +92,25 @@ public class AnalyticsDAO {
 
     public Map<String, BigDecimal> getCategoryWiseSales(int days) {
         Map<String, BigDecimal> stats = new HashMap<>();
+        int effectiveDays = positiveOrDefault(days, 30);
         String sql = "SELECT c.name as category, SUM(si.net_amount) as total_sale " +
                      "FROM sales_invoice si " +
                      "JOIN sales_item sitem ON si.id = sitem.sales_id " +
                      "JOIN item i ON sitem.item_id = i.id " +
                      "JOIN category c ON i.category_id = c.id " +
-                     "WHERE si.invoice_date >= (CURRENT_DATE - INTERVAL '" + days + " days') " +
+                     "WHERE si.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "AND si.tenant_id = ? AND i.tenant_id = ? AND c.tenant_id = ? AND sitem.tenant_id = ? " +
+                     "AND (si.status IS NULL OR si.status != 'Cancelled') " +
                      "GROUP BY c.name";
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();
-            ps.setInt(1, tenantId);
+            ps.setInt(1, effectiveDays);
             ps.setInt(2, tenantId);
             ps.setInt(3, tenantId);
             ps.setInt(4, tenantId);
+            ps.setInt(5, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     stats.put(rs.getString("category"), rs.getBigDecimal("total_sale"));
@@ -113,18 +124,21 @@ public class AnalyticsDAO {
 
     public Map<Integer, BigDecimal> getAverageDailySales(int days) {
         Map<Integer, BigDecimal> adsMap = new HashMap<>();
-        String sql = "SELECT item_id, SUM(quantity) / ? as ads " +
+        int effectiveDays = positiveOrDefault(days, 30);
+        String sql = "SELECT item_id, SUM(quantity)::numeric / ? as ads " +
                      "FROM sales_item si " +
                      "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
-                     "WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '" + days + " days') " +
+                     "WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                     "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "GROUP BY item_id";
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, days);
-            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ps.setBigDecimal(1, BigDecimal.valueOf(effectiveDays));
+            ps.setInt(2, effectiveDays);
             ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setInt(4, TenantContext.getCurrentTenantId());
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 adsMap.put(rs.getInt("item_id"), rs.getBigDecimal("ads"));
@@ -140,7 +154,7 @@ public class AnalyticsDAO {
         int tenantId = TenantContext.getCurrentTenantId();
         
         // Optimized: Calculate ADS and join with items in a single query
-        String sql = "SELECT i.id, i.name, i.current_stock, i.reorder_level, " +
+        String sql = "SELECT i.id, i.name, COALESCE(i.current_stock, 0) as current_stock, COALESCE(i.reorder_level, 0) as reorder_level, " +
                      "COALESCE(s.ads, 0) as ads " +
                      "FROM item i " +
                      "LEFT JOIN (" +
@@ -149,6 +163,7 @@ public class AnalyticsDAO {
                      "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
                      "    WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days') " +
                      "    AND si.tenant_id = ? AND sinv.tenant_id = ? " +
+                     "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "    GROUP BY si.item_id" +
                      ") s ON i.id = s.item_id " +
                      "WHERE i.is_active = true AND i.tenant_id = ?";
@@ -162,8 +177,8 @@ public class AnalyticsDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     int itemId = rs.getInt("id");
-                    BigDecimal stock = rs.getBigDecimal("current_stock");
-                    BigDecimal ads = rs.getBigDecimal("ads");
+                    BigDecimal stock = defaultZero(rs.getBigDecimal("current_stock"));
+                    BigDecimal ads = defaultZero(rs.getBigDecimal("ads"));
                 
                     Map<String, Object> map = new HashMap<>();
                     map.put("id", itemId);
@@ -197,20 +212,27 @@ public class AnalyticsDAO {
         return data;
     }
 
+    private BigDecimal defaultZero(BigDecimal value) {
+        return value != null ? value : BigDecimal.ZERO;
+    }
+
     public List<Map<String, Object>> getDoctorPerformance(int days) {
         List<Map<String, Object>> data = new ArrayList<>();
+        int effectiveDays = positiveOrDefault(days, 30);
         String sql = "SELECT doctor_name, COUNT(id) as visit_count, SUM(net_amount) as total_revenue, " +
                      "AVG(net_amount) as avg_value " +
                      "FROM sales_invoice " +
-                     "WHERE invoice_date >= (CURRENT_DATE - INTERVAL '" + days + " days') " +
+                     "WHERE invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "AND doctor_name IS NOT NULL AND doctor_name != '' " +
                      "AND tenant_id = ? " +
+                     "AND (status IS NULL OR status != 'Cancelled') " +
                      "GROUP BY doctor_name " +
                      "ORDER BY total_revenue DESC";
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setInt(1, effectiveDays);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> map = new HashMap<>();
@@ -233,7 +255,7 @@ public class AnalyticsDAO {
      */
     public List<Map<String, Object>> getMovementAnalysis(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> results = new ArrayList<>();
-        long daysInRange = Math.max(ChronoUnit.DAYS.between(startDate, endDate), 1);
+        long daysInRange = Math.max(ChronoUnit.DAYS.between(startDate, endDate) + 1, 1);
 
         // Optimized Query: Aggregate sales first in a subquery, then left join with items.
         // This avoids a massive intermediate result set when joining 250k+ items with all sales.
@@ -247,6 +269,7 @@ public class AnalyticsDAO {
                      "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
                      "    WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
                      "    AND si.tenant_id = ? AND sinv.tenant_id = ? " +
+                     "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "    GROUP BY si.item_id" +
                      ") s ON i.id = s.item_id " +
                      "WHERE i.is_active = true AND i.tenant_id = ? " +
@@ -363,6 +386,7 @@ public class AnalyticsDAO {
                      "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
                      "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
                      "AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                     "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "GROUP BY tax_percent ORDER BY tax_percent ASC";
         
         try (Connection conn = DatabaseUtil.getConnection();
@@ -441,5 +465,9 @@ public class AnalyticsDAO {
         // Sort by date desc
         returns.sort((a, b) -> ((LocalDateTime) b.get("date")).compareTo((LocalDateTime) a.get("date")));
         return returns;
+    }
+
+    private int positiveOrDefault(int value, int fallback) {
+        return value > 0 ? value : fallback;
     }
 }

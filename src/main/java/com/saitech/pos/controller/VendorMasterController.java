@@ -70,6 +70,13 @@ public class VendorMasterController implements Initializable {
         gstCol.setCellValueFactory(new PropertyValueFactory<>("gstNo"));
         addressCol.setCellValueFactory(new PropertyValueFactory<>("address"));
 
+        // Double-click to edit vendor
+        vendorTable.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2 && vendorTable.getSelectionModel().getSelectedItem() != null) {
+                handleEditVendor();
+            }
+        });
+
         // Add action column buttons if needed
         setupActionColumn();
     }
@@ -114,7 +121,13 @@ public class VendorMasterController implements Initializable {
             @Override
             protected void succeeded() {
                 vendorList.setAll(getValue());
-                vendorTable.setItems(vendorList);
+                // Fix: Apply filter after loading if there's text in the search campo
+                if (searchField.getText() != null && !searchField.getText().isEmpty()) {
+                    filterVendors(searchField.getText());
+                } else {
+                    vendorTable.setItems(vendorList);
+                }
+                
                 if (getValue().isEmpty()) {
                     vendorTable.setPlaceholder(new Label("No vendors found."));
                 }
@@ -134,6 +147,11 @@ public class VendorMasterController implements Initializable {
     @FXML
     public void handleSearch() {
         loadVendors();
+    }
+
+    @FXML
+    public void handleClose() {
+        ((Stage) vendorTable.getScene().getWindow()).close();
     }
 
     private void filterVendors(String query) {

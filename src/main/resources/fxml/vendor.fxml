@@ -4,12 +4,13 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<VBox spacing="15" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.VendorMasterController" style="-fx-background-color: -t-bg;">
+<VBox spacing="15" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.VendorMasterController" style="-fx-background-color: #f8fafc;">
     <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
 
     <HBox spacing="15" alignment="CENTER_LEFT">
-        <Label text="🏭 Vendor / Supplier Master" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
+        <Label text="🏭 Vendor / Supplier Master" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: #1e293b;" />
         <Region HBox.hgrow="ALWAYS" />
+        <Button text="✖ CLOSE" onAction="#handleClose" styleClass="action-button" style="-fx-background-color: #64748b;" />
         <Button fx:id="newVendorBtn" text="➕ NEW VENDOR" onAction="#handleNewVendor" styleClass="action-button, success" />
     </HBox>
 

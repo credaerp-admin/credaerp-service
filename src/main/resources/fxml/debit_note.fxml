@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="20" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.DebitNoteController">
+    <padding>
+        <Insets top="20" right="20" bottom="20" left="20"/>
+    </padding>
+
+    <!-- Header Section -->
+    <HBox alignment="CENTER_LEFT" spacing="15">
+        <VBox HBox.hgrow="ALWAYS">
+            <Label text="📝 Debit Note" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
+            <Label text="Issue a debit note to vendor for price discrepancies, damaged goods, or short shipments" style="-fx-text-fill: -color-text-muted; -fx-font-size: 13px;" />
+        </VBox>
+        <ProgressIndicator fx:id="debitNoteProgress" visible="false" prefWidth="30" prefHeight="30"/>
+        <Button text="Close" onAction="#handleClose" styleClass="action-button-subtle" />
+    </HBox>
+
+    <HBox spacing="20" VBox.vgrow="ALWAYS">
+        <!-- Left — Debit Note Details -->
+        <VBox spacing="15" prefWidth="320" minWidth="280" styleClass="kpi-card" style="-fx-padding: 20;">
+            <Label text="Debit Note Details" style="-fx-font-size: 14px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
+            <Separator style="-fx-opacity: 0.1;" />
+
+            <VBox spacing="5">
+                <Label text="Note Type" styleClass="form-label" />
+                <ComboBox fx:id="noteTypeCombo" maxWidth="Infinity" promptText="Select reason type" />
+            </VBox>
+
+            <VBox spacing="5">
+                <Label text="Reference Invoice No" styleClass="form-label" />
+                <HBox spacing="8">
+                    <TextField fx:id="invoiceSearchField" promptText="Enter Invoice No..." HBox.hgrow="ALWAYS" onAction="#handleSearchInvoice" />
+                    <Button text="🔍" onAction="#handleSearchInvoice" styleClass="action-button" style="-fx-padding: 8 12;" />
+                </HBox>
+            </VBox>
+
+            <Separator style="-fx-opacity: 0.1;" />
+
+            <VBox spacing="8">
+                <HBox><Label text="Vendor:" styleClass="form-label" /><Region HBox.hgrow="ALWAYS" /><Label fx:id="vendorLabel" text="--" style="-fx-font-weight: 700;" /></HBox>
+                <HBox><Label text="Invoice Date:" styleClass="form-label" /><Region HBox.hgrow="ALWAYS" /><Label fx:id="invoiceDateLabel" text="--" style="-fx-font-weight: 700;" /></HBox>
+                <HBox><Label text="Debit Note No:" styleClass="form-label" /><Region HBox.hgrow="ALWAYS" /><Label fx:id="debitNoteNoLabel" text="Auto-generated" style="-fx-font-weight: 700; -fx-text-fill: -color-text-muted;" /></HBox>
+            </VBox>
+
+            <Separator style="-fx-opacity: 0.1;" />
+
+            <VBox spacing="5">
+                <Label text="Remarks / Reason" styleClass="form-label" />
+                <TextArea fx:id="remarksField" promptText="Describe the reason for the debit note..." prefHeight="90" wrapText="true" />
+            </VBox>
+
+            <Region VBox.vgrow="ALWAYS" />
+
+            <VBox spacing="10" style="-fx-background-color: -t-bg; -fx-padding: 15; -fx-background-radius: 8; -fx-border-color: -color-border; -fx-border-width: 1; -fx-border-radius: 8;">
+                <HBox><Label text="Total Deducted:" style="-fx-font-weight: 600;" /><Region HBox.hgrow="ALWAYS" /><Label fx:id="totalDeductionLabel" text="Rs. 0.00" style="-fx-font-weight: 800;" /></HBox>
+                <HBox><Label text="Tax on Deduction:" style="-fx-font-weight: 600;" /><Region HBox.hgrow="ALWAYS" /><Label fx:id="taxDeductionLabel" text="Rs. 0.00" style="-fx-font-weight: 800;" /></HBox>
+                <Separator style="-fx-opacity: 0.2;" />
+                <VBox spacing="2">
+                    <Label text="NET DEBIT AMOUNT:" style="-fx-font-weight: 800; -fx-text-fill: -color-primary; -fx-font-size: 11px;" />
+                    <Label fx:id="netDebitAmountLabel" text="Rs. 0.00" style="-fx-font-weight: 800; -fx-font-size: 20px; -fx-text-fill: -t-danger;" />
+                </VBox>
+            </VBox>
+
+            <Button fx:id="saveDebitNoteBtn" text="📝 Issue Debit Note" onAction="#handleSaveDebitNote" styleClass="action-button" maxWidth="Infinity" style="-fx-padding: 12; -fx-background-color: -t-warning;" />
+        </VBox>
+
+        <!-- Right — Invoice Items -->
+        <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="kpi-card" style="-fx-padding: 20;">
+            <HBox alignment="CENTER_LEFT" spacing="10">
+                <Label text="Invoice Items" style="-fx-font-size: 14px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
+                <Region HBox.hgrow="ALWAYS" />
+                <Label fx:id="itemCountLabel" text="0 items" style="-fx-text-fill: -color-text-muted; -fx-font-size: 12px;" />
+            </HBox>
+            <Label text="Set the debit quantity or amount for items with discrepancies" style="-fx-text-fill: -color-text-muted; -fx-font-size: 12px;" />
+
+            <TableView fx:id="itemsTable" VBox.vgrow="ALWAYS" minHeight="250">
+                <columns>
+                    <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="200" />
+                    <TableColumn fx:id="batchNoCol" text="Batch" prefWidth="100" />
+                    <TableColumn fx:id="purchasedQtyCol" text="Invoiced Qty" prefWidth="90" />
+                    <TableColumn fx:id="debitQtyCol" text="Debit Qty" prefWidth="90" />
+                    <TableColumn fx:id="rateCol" text="Rate" prefWidth="90" />
+                    <TableColumn fx:id="debitAmountCol" text="Debit Amount" prefWidth="120" />
+                </columns>
+                <columnResizePolicy>
+                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                </columnResizePolicy>
+            </TableView>
+        </VBox>
+    </HBox>
+</VBox>
