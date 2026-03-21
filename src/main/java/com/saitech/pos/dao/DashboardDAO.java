@@ -32,7 +32,7 @@ public class DashboardDAO {
 
             // Today's sale
             String todaySaleSql = "SELECT COALESCE(SUM(net_amount), 0) as total FROM sales_invoice " +
-                    "WHERE DATE(invoice_date) = CURRENT_DATE AND tenant_id = ? " +
+                    "WHERE invoice_date >= CURRENT_DATE AND invoice_date < CURRENT_DATE + INTERVAL '1 day' AND tenant_id = ? " +
                     "AND (status IS NULL OR status != 'Cancelled')";
             try (PreparedStatement ps = conn.prepareStatement(todaySaleSql)) {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
@@ -45,7 +45,7 @@ public class DashboardDAO {
 
             // Today's purchase
             String todayPurchaseSql = "SELECT COALESCE(SUM(net_amount), 0) as total FROM purchase_invoice " +
-                    "WHERE DATE(invoice_date) = CURRENT_DATE AND tenant_id = ?";
+                    "WHERE invoice_date >= CURRENT_DATE AND invoice_date < CURRENT_DATE + INTERVAL '1 day' AND tenant_id = ?";
             try (PreparedStatement ps = conn.prepareStatement(todayPurchaseSql)) {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
@@ -57,8 +57,8 @@ public class DashboardDAO {
 
             // Month sale
             String monthSaleSql = "SELECT COALESCE(SUM(net_amount), 0) as total FROM sales_invoice " +
-                    "WHERE EXTRACT(MONTH FROM invoice_date) = EXTRACT(MONTH FROM CURRENT_DATE) " +
-                    "AND EXTRACT(YEAR FROM invoice_date) = EXTRACT(YEAR FROM CURRENT_DATE) AND tenant_id = ? " +
+                    "WHERE invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
+                    "AND invoice_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' AND tenant_id = ? " +
                     "AND (status IS NULL OR status != 'Cancelled')";
             try (PreparedStatement ps = conn.prepareStatement(monthSaleSql)) {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
@@ -71,8 +71,8 @@ public class DashboardDAO {
 
             // Month purchase
             String monthPurchaseSql = "SELECT COALESCE(SUM(net_amount), 0) as total FROM purchase_invoice " +
-                    "WHERE EXTRACT(MONTH FROM invoice_date) = EXTRACT(MONTH FROM CURRENT_DATE) " +
-                    "AND EXTRACT(YEAR FROM invoice_date) = EXTRACT(YEAR FROM CURRENT_DATE) AND tenant_id = ?";
+                    "WHERE invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
+                    "AND invoice_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' AND tenant_id = ?";
             try (PreparedStatement ps = conn.prepareStatement(monthPurchaseSql)) {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
@@ -127,8 +127,8 @@ public class DashboardDAO {
             Map<String, BigDecimal> paymentSplit = new LinkedHashMap<>();
             String paymentSql = "SELECT payment_mode, COALESCE(SUM(net_amount), 0) as total " +
                     "FROM sales_invoice " +
-                    "WHERE EXTRACT(MONTH FROM invoice_date) = EXTRACT(MONTH FROM CURRENT_DATE) " +
-                    "AND EXTRACT(YEAR FROM invoice_date) = EXTRACT(YEAR FROM CURRENT_DATE) AND tenant_id = ? " +
+                    "WHERE invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
+                    "AND invoice_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' AND tenant_id = ? " +
                     "AND (status IS NULL OR status != 'Cancelled') " +
                     "GROUP BY payment_mode";
             try (PreparedStatement ps = conn.prepareStatement(paymentSql)) {
@@ -175,8 +175,8 @@ public class DashboardDAO {
                 String profitSql = "SELECT COALESCE(SUM((si_item.taxable_value - COALESCE(si_item.purchase_rate, 0)) * si_item.quantity), 0) as profit " +
                         "FROM sales_invoice si " +
                         "JOIN sales_item si_item ON si.id = si_item.sales_id " +
-                        "WHERE EXTRACT(MONTH FROM si.invoice_date) = EXTRACT(MONTH FROM CURRENT_DATE) " +
-                        "AND EXTRACT(YEAR FROM si.invoice_date) = EXTRACT(YEAR FROM CURRENT_DATE) " +
+                        "WHERE si.invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
+                        "AND si.invoice_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' " +
                         "AND si.tenant_id = ? AND si_item.tenant_id = ? " +
                         "AND (si.status IS NULL OR si.status != 'Cancelled')";
 

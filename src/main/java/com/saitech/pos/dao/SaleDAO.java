@@ -398,7 +398,7 @@ public class SaleDAO {
         List<SaleInvoice> invoices = new ArrayList<>();
         String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone FROM sales_invoice s " +
                 "LEFT JOIN customer c ON s.customer_id = c.id " +
-                "WHERE DATE(s.invoice_date) = CURRENT_DATE AND s.tenant_id = ? " +
+                "WHERE s.invoice_date >= CURRENT_DATE AND s.invoice_date < CURRENT_DATE + INTERVAL '1 day' AND s.tenant_id = ? " +
                 "ORDER BY s.invoice_date DESC";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -525,6 +525,11 @@ public class SaleDAO {
         invoice.setAppliedCreditAmount(rs.getBigDecimal("applied_credit_amount"));
         invoice.setNotes(rs.getString("notes"));
         invoice.setCreatedBy(rs.getInt("created_by"));
+        try {
+            invoice.setCreatedByUsername(rs.getString("created_by_username"));
+        } catch (SQLException ignored) {
+            invoice.setCreatedByUsername(null);
+        }
         invoice.setCreatedAt(rs.getString("created_at"));
         invoice.setTransactionId(rs.getString("transaction_id"));
         invoice.setTerminalId(rs.getString("terminal_id"));
@@ -612,8 +617,9 @@ public class SaleDAO {
 
     public List<SaleInvoice> getInvoicesByDateRange(LocalDateTime start, LocalDateTime end) {
         List<SaleInvoice> invoices = new ArrayList<>();
-        String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone FROM sales_invoice s " +
+        String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone, u.username as created_by_username FROM sales_invoice s " +
                 "LEFT JOIN customer c ON s.customer_id = c.id " +
+                "LEFT JOIN app_user u ON s.created_by = u.id AND u.tenant_id = s.tenant_id " +
                 "WHERE (s.invoice_date BETWEEN ? AND ?) AND s.tenant_id = ? " +
                 "ORDER BY s.invoice_date DESC";
 

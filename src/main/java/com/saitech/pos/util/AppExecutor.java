@@ -13,37 +13,16 @@ import org.slf4j.LoggerFactory;
  */
 public class AppExecutor {
     private static final Logger logger = LoggerFactory.getLogger(AppExecutor.class);
-    
-    // Fixed thread pool based on available processors
     private static final int THREAD_POOL_SIZE = Runtime.getRuntime().availableProcessors() * 2;
-    private static final ExecutorService executor;
-
-    static {
-        logger.info("Initializing AppExecutor with pool size: {}", THREAD_POOL_SIZE);
-        executor = Executors.newFixedThreadPool(THREAD_POOL_SIZE, new ThreadFactory() {
-            private final AtomicInteger threadNumber = new AtomicInteger(1);
-            @Override
-            public Thread newThread(Runnable r) {
-                Thread t = new Thread(r, "AppWorker-" + threadNumber.getAndIncrement());
-                t.setDaemon(true); // Ensure threads don't block JVM shutdown
-                return t;
-            }
-        });
-    }
+    private static final Object EXECUTOR_LOCK = new Object();
+    private static volatile ExecutorService executor;
 
     /**
      * Executes a task in the background thread pool.
      */
     public static void execute(Runnable task) {
         Runnable wrappedTask = wrapWithTenantContext(task);
-        if (executor != null && !executor.isShutdown()) {
-            executor.execute(wrappedTask);
-        } else {
-            logger.warn("Executor is shut down. Falling back to new thread (NOT RECOMMENDED).");
-            Thread fallbackThread = new Thread(wrappedTask, "AppWorker-Fallback");
-            fallbackThread.setDaemon(true);
-            fallbackThread.start();
-        }
+        getExecutor().execute(wrappedTask);
     }
 
     /**
@@ -57,10 +36,35 @@ public class AppExecutor {
      * Properly shuts down the executor service.
      */
     public static void shutdown() {
-        if (executor != null) {
+        ExecutorService currentExecutor = executor;
+        executor = null;
+        if (currentExecutor != null) {
             logger.info("Shutting down AppExecutor...");
-            executor.shutdownNow();
+            currentExecutor.shutdownNow();
         }
+    }
+
+    private static ExecutorService getExecutor() {
+        ExecutorService currentExecutor = executor;
+        if (currentExecutor == null || currentExecutor.isShutdown() || currentExecutor.isTerminated()) {
+            synchronized (EXECUTOR_LOCK) {
+                currentExecutor = executor;
+                if (currentExecutor == null || currentExecutor.isShutdown() || currentExecutor.isTerminated()) {
+                    logger.info("Initializing AppExecutor with pool size: {}", THREAD_POOL_SIZE);
+                    executor = currentExecutor = Executors.newFixedThreadPool(THREAD_POOL_SIZE, new ThreadFactory() {
+                        private final AtomicInteger threadNumber = new AtomicInteger(1);
+
+                        @Override
+                        public Thread newThread(Runnable r) {
+                            Thread t = new Thread(r, "AppWorker-" + threadNumber.getAndIncrement());
+                            t.setDaemon(true);
+                            return t;
+                        }
+                    });
+                }
+            }
+        }
+        return currentExecutor;
     }
 
     private static Runnable wrapWithTenantContext(Runnable task) {

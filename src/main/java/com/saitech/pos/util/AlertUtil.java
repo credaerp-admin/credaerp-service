@@ -13,6 +13,7 @@ public class AlertUtil {
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(message);
+        UiUtil.styleAlert(AlertUtil.class, alert);
         alert.showAndWait();
     }
 
@@ -21,6 +22,7 @@ public class AlertUtil {
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(message);
+        UiUtil.styleAlert(AlertUtil.class, alert);
         alert.showAndWait();
     }
 
@@ -30,6 +32,7 @@ public class AlertUtil {
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(message);
+        UiUtil.styleAlert(AlertUtil.class, alert);
         alert.showAndWait();
     }
 
@@ -38,6 +41,7 @@ public class AlertUtil {
         alert.setTitle(title);
         alert.setHeaderText(header);
         alert.setContentText(message);
+        UiUtil.styleAlert(AlertUtil.class, alert);
         return alert.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
     }
 }

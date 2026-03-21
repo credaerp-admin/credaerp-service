@@ -32,7 +32,7 @@ public class FirstBrandingController {
     @FXML
     public void initialize() {
         // If users already exist, hide the admin setup box
-        if (!userDAO.getAllUsers().isEmpty()) {
+        if (userDAO.hasAnyUsers()) {
             adminSetupBox.setVisible(false);
             adminSetupBox.setManaged(false);
         }

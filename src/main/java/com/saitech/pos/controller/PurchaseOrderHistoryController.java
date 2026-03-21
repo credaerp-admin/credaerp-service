@@ -24,6 +24,7 @@ public class PurchaseOrderHistoryController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(PurchaseOrderHistoryController.class);
 
     @FXML private TableView<Shortage> orderTable;
+    @FXML private TableColumn<Shortage, String> orderRefCol;
     @FXML private TableColumn<Shortage, String> itemNameCol;
     @FXML private TableColumn<Shortage, Integer> qtyCol;
     @FXML private TableColumn<Shortage, String> vendorCol;
@@ -41,14 +42,18 @@ public class PurchaseOrderHistoryController implements Initializable {
     }
 
     private void setupTable() {
+        orderRefCol.setCellValueFactory(cell -> new SimpleStringProperty(
+                cell.getValue().getOrderRef() != null ? cell.getValue().getOrderRef() : "Direct"));
         itemNameCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getItemName()));
-        qtyCol.setCellValueFactory(cell -> new SimpleIntegerProperty(cell.getValue().getRequestedQty()).asObject());
+        qtyCol.setCellValueFactory(cell -> new SimpleIntegerProperty(
+                Math.max(0, cell.getValue().getRequestedQty() - cell.getValue().getFulfilledQty())).asObject());
         vendorCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getVendorName() != null ? cell.getValue().getVendorName() : "No Vendor Assigned"));
         dateCol.setCellValueFactory(cell -> new SimpleStringProperty(
-                cell.getValue().getCreatedAt().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"))));
+                (cell.getValue().getOrderedAt() != null ? cell.getValue().getOrderedAt() : cell.getValue().getCreatedAt())
+                        .format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"))));
         statusCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getStatus()));
         
-        orderTable.setPlaceholder(new Label("No ordered items found."));
+        orderTable.setPlaceholder(new Label("No procurement orders found."));
 
         // Double-click to view details
         orderTable.setOnMouseClicked(event -> {
@@ -64,9 +69,16 @@ public class PurchaseOrderHistoryController implements Initializable {
         if (selected == null) return;
 
         String details = "Item: " + selected.getItemName() + "\n" +
-                        "Quantity: " + selected.getRequestedQty() + "\n" +
+                        "Order Ref: " + (selected.getOrderRef() != null ? selected.getOrderRef() : "Direct Purchase") + "\n" +
+                        "Requested Qty: " + selected.getRequestedQty() + "\n" +
+                        "Fulfilled Qty: " + selected.getFulfilledQty() + "\n" +
                         "Vendor: " + (selected.getVendorName() != null ? selected.getVendorName() : "N/A") + "\n" +
-                        "Date: " + selected.getCreatedAt().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) + "\n" +
+                        "Ordered At: " + (selected.getOrderedAt() != null
+                                ? selected.getOrderedAt().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"))
+                                : "Not ordered from queue") + "\n" +
+                        "Last Receipt: " + (selected.getFulfilledAt() != null
+                                ? selected.getFulfilledAt().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"))
+                                : "Pending receipt") + "\n" +
                         "Status: " + selected.getStatus();
 
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
@@ -80,7 +92,7 @@ public class PurchaseOrderHistoryController implements Initializable {
         javafx.concurrent.Task<List<Shortage>> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected List<Shortage> call() throws Exception {
-                return shortageDAO.getOrderedShortages();
+                return shortageDAO.getProcurementHistory();
             }
 
             @Override
@@ -105,7 +117,8 @@ public class PurchaseOrderHistoryController implements Initializable {
         } else {
             String lowerQuery = query.toLowerCase();
             List<Shortage> filtered = allOrders.stream()
-                    .filter(o -> (o.getItemName() != null && o.getItemName().toLowerCase().contains(lowerQuery)) ||
+                    .filter(o -> (o.getOrderRef() != null && o.getOrderRef().toLowerCase().contains(lowerQuery)) ||
+                                 (o.getItemName() != null && o.getItemName().toLowerCase().contains(lowerQuery)) ||
                                  (o.getVendorName() != null && o.getVendorName().toLowerCase().contains(lowerQuery)))
                     .collect(Collectors.toList());
             orderTable.setItems(FXCollections.observableArrayList(filtered));

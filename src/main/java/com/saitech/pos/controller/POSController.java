@@ -1,11 +1,14 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.DrugScheduleDAO;
+import com.saitech.pos.dao.CustomerDAO;
+import com.saitech.pos.dao.HeldSaleDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.util.AppExecutor;
 import java.util.Map;
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.model.Customer;
+import com.saitech.pos.model.HeldSale;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.model.ItemBatch;
 import com.saitech.pos.model.SaleInvoice;
@@ -13,6 +16,7 @@ import com.saitech.pos.model.SaleItem;
 import com.saitech.pos.model.SaleReturn;
 import com.saitech.pos.util.PrinterUtil;
 import com.saitech.pos.util.SessionManager;
+import com.saitech.pos.util.UiUtil;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
@@ -44,6 +48,7 @@ import java.math.RoundingMode;
 import java.net.URL;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -106,6 +111,8 @@ public class POSController implements Initializable {
     private Label itemCountLabel;
 
     @FXML
+    private VBox walkInBox;
+    @FXML
     private VBox customerInfoBox;
     @FXML
     private Label customerNameLabel;
@@ -115,6 +122,16 @@ public class POSController implements Initializable {
     private Label customerOutstandingLabel;
     @FXML
     private Label customerLocationLabel;
+    
+    @FXML
+    private ToggleButton cashBtn;
+    @FXML
+    private ToggleButton cardBtn;
+    @FXML
+    private ToggleButton upiBtn;
+    @FXML
+    private ToggleButton creditBtn;
+
     @FXML
     private VBox creditBox;
     @FXML
@@ -127,12 +144,18 @@ public class POSController implements Initializable {
     private Label posStatusLabel;
     @FXML
     private Button saveBtn;
+    @FXML
+    private Button holdBillBtn;
+    @FXML
+    private Button resumeBillBtn;
 
     // POS Detail Panel Components (Removed)
 
     private ObservableList<SaleItem> billItems = FXCollections.observableArrayList();
     private ItemDAO itemDAO = new ItemDAO();
+    private CustomerDAO customerDAO = new CustomerDAO();
     private SaleDAO saleDAO = new SaleDAO();
+    private HeldSaleDAO heldSaleDAO = new HeldSaleDAO();
     private DrugScheduleDAO scheduleDAO = new DrugScheduleDAO();
     private com.saitech.pos.dao.ShortageDAO shortageDAO = new com.saitech.pos.dao.ShortageDAO();
     private String paymentMode = "Cash";
@@ -188,6 +211,7 @@ public class POSController implements Initializable {
 
         // Recalculate totals when bill changes
         billItems.addListener((ListChangeListener<SaleItem>) c -> updateTotals());
+        syncPaymentToggleSelection();
 
         // Global keyboard shortcuts
         searchField.sceneProperty().addListener((obs, oldScene, newScene) -> {
@@ -207,6 +231,12 @@ public class POSController implements Initializable {
                         event.consume();
                     } else if (event.getCode() == KeyCode.F12) {
                         saveBill();
+                        event.consume();
+                    } else if (event.isAltDown() && event.getCode() == KeyCode.H) {
+                        handleHoldBill();
+                        event.consume();
+                    } else if (event.isAltDown() && event.getCode() == KeyCode.R) {
+                        handleResumeHeldBill();
                         event.consume();
                     } else if (event.getCode() == KeyCode.ESCAPE) {
                         searchField.clear();
@@ -281,6 +311,7 @@ public class POSController implements Initializable {
             }
         }
         paymentMode = modes[currentIndex];
+        syncPaymentToggleSelection();
         showAlert("Active payment mode: " + paymentMode, Alert.AlertType.INFORMATION);
     }
 
@@ -848,7 +879,7 @@ public class POSController implements Initializable {
             dialogStage.setTitle("Select Patient / Customer");
             dialogStage.initModality(Modality.WINDOW_MODAL);
             dialogStage.initOwner(searchField.getScene().getWindow());
-            Scene scene = new Scene(page);
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
 
             CustomerSelectController controller = loader.getController();
@@ -890,6 +921,10 @@ public class POSController implements Initializable {
 
         customerInfoBox.setVisible(true);
         customerInfoBox.setManaged(true);
+        if (walkInBox != null) {
+            walkInBox.setVisible(false);
+            walkInBox.setManaged(false);
+        }
 
         // Manual Redemption: Clear applied credit note on customer change to ensure
         // manual entry
@@ -906,21 +941,25 @@ public class POSController implements Initializable {
     @FXML
     private void setPaymentModeCash() {
         paymentMode = "Cash";
+        syncPaymentToggleSelection();
     }
 
     @FXML
     private void setPaymentModeCard() {
         paymentMode = "Card";
+        syncPaymentToggleSelection();
     }
 
     @FXML
     private void setPaymentModeUPI() {
         paymentMode = "UPI";
+        syncPaymentToggleSelection();
     }
 
     @FXML
     private void setPaymentModeCredit() {
         paymentMode = "Credit";
+        syncPaymentToggleSelection();
     }
 
     @FXML
@@ -1161,6 +1200,117 @@ public class POSController implements Initializable {
         return "Credit".equalsIgnoreCase(mode) ? "Pending" : "Paid";
     }
 
+    @FXML
+    private void handleHoldBill() {
+        if (billItems.isEmpty()) {
+            showAlert("No items in bill to hold.", Alert.AlertType.WARNING);
+            return;
+        }
+
+        HeldSale heldSale = buildHeldSaleSnapshot();
+        setUIBusy(true);
+
+        Task<String> holdTask = new Task<>() {
+            @Override
+            protected String call() {
+                return heldSaleDAO.saveHeldSale(heldSale);
+            }
+
+            @Override
+            protected void succeeded() {
+                setUIBusy(false);
+                showAlert("Bill held successfully as " + getValue() + ".", Alert.AlertType.INFORMATION);
+                newBill();
+            }
+
+            @Override
+            protected void failed() {
+                setUIBusy(false);
+                logger.error("Error holding bill", getException());
+                showAlert("Could not hold the bill: " + getException().getMessage(), Alert.AlertType.ERROR);
+            }
+        };
+
+        AppExecutor.runTask(holdTask);
+    }
+
+    @FXML
+    private void handleResumeHeldBill() {
+        if (!billItems.isEmpty()) {
+            Alert replaceAlert = new Alert(Alert.AlertType.CONFIRMATION);
+            replaceAlert.setTitle("Resume Held Bill");
+            replaceAlert.setHeaderText(null);
+            replaceAlert.setContentText("This will replace the current bill in progress. Continue?");
+            Optional<ButtonType> choice = replaceAlert.showAndWait();
+            if (choice.isEmpty() || choice.get() != ButtonType.OK) {
+                return;
+            }
+        }
+
+        setUIBusy(true);
+        Task<List<HeldSale>> loadTask = new Task<>() {
+            @Override
+            protected List<HeldSale> call() {
+                return heldSaleDAO.getHeldSales();
+            }
+
+            @Override
+            protected void succeeded() {
+                setUIBusy(false);
+                List<HeldSale> heldSales = getValue();
+                if (heldSales == null || heldSales.isEmpty()) {
+                    showAlert("No held bills available to resume.", Alert.AlertType.INFORMATION);
+                    return;
+                }
+
+                HeldSale selected = showHeldBillPicker(heldSales);
+                if (selected != null) {
+                    resumeHeldBill(selected.getId());
+                }
+            }
+
+            @Override
+            protected void failed() {
+                setUIBusy(false);
+                logger.error("Error loading held bills", getException());
+                showAlert("Could not load held bills: " + getException().getMessage(), Alert.AlertType.ERROR);
+            }
+        };
+
+        AppExecutor.runTask(loadTask);
+    }
+
+    private void resumeHeldBill(int heldSaleId) {
+        setUIBusy(true);
+        Task<HeldSale> resumeTask = new Task<>() {
+            @Override
+            protected HeldSale call() {
+                return heldSaleDAO.resumeHeldSale(heldSaleId);
+            }
+
+            @Override
+            protected void succeeded() {
+                setUIBusy(false);
+                HeldSale heldSale = getValue();
+                if (heldSale == null) {
+                    showAlert("The selected held bill is no longer available.", Alert.AlertType.WARNING);
+                    return;
+                }
+                applyHeldSale(heldSale);
+                showAlert("Resumed held bill " + heldSale.getHoldNo() + ".", Alert.AlertType.INFORMATION);
+            }
+
+            @Override
+            protected void failed() {
+                setUIBusy(false);
+                logger.error("Error resuming held bill", getException());
+                showAlert("Could not resume the held bill: " + getException().getMessage(), Alert.AlertType.ERROR);
+            }
+        };
+
+        AppExecutor.runTask(resumeTask);
+    }
+
     private void setUIBusy(boolean busy) {
         if (posProgress != null)
             posProgress.setVisible(busy);
@@ -1170,6 +1320,12 @@ public class POSController implements Initializable {
                 posStatusLabel.textProperty().unbind();
         }
         saveBtn.setDisable(busy);
+        if (holdBillBtn != null) {
+            holdBillBtn.setDisable(busy);
+        }
+        if (resumeBillBtn != null) {
+            resumeBillBtn.setDisable(busy);
+        }
         searchField.setDisable(busy);
     }
 
@@ -1250,15 +1406,221 @@ public class POSController implements Initializable {
         }
     }
 
-    @FXML
-    private void newBill() {
+    private HeldSale buildHeldSaleSnapshot() {
+        HeldSale heldSale = new HeldSale();
+        heldSale.setCustomerId(selectedCustomer != null ? selectedCustomer.getId() : 0);
+        heldSale.setCustomerName(selectedCustomer != null ? selectedCustomer.getName() : null);
+        heldSale.setCustomerPhone(selectedCustomer != null ? selectedCustomer.getPhone() : null);
+        heldSale.setDoctorName(doctorNameField != null ? doctorNameField.getText() : null);
+        heldSale.setPaymentMode(paymentMode);
+        heldSale.setAppliedCreditNoteNo(appliedCreditNote != null ? appliedCreditNote.getReturnNo() : null);
+        heldSale.setAppliedCreditAmount(appliedCreditAmountVal != null ? appliedCreditAmountVal : BigDecimal.ZERO);
+        heldSale.setItemCount(billItems.size());
+        heldSale.setTotalAmount(calculateCurrentNetTotal());
+        heldSale.setNotes("Held from POS terminal");
+        heldSale.setCreatedBy(SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0);
+        heldSale.setHeldAt(LocalDateTime.now());
+        heldSale.setItems(cloneSaleItems(billItems));
+        return heldSale;
+    }
+
+    private HeldSale showHeldBillPicker(List<HeldSale> heldSales) {
+        Dialog<HeldSale> dialog = new Dialog<>();
+        dialog.setTitle("Resume Held Bill");
+        dialog.setHeaderText("Select a held bill to resume");
+        dialog.getDialogPane().getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+
+        TableView<HeldSale> table = new TableView<>(FXCollections.observableArrayList(heldSales));
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        table.setPrefHeight(320);
+
+        TableColumn<HeldSale, String> holdNoCol = new TableColumn<>("Hold No");
+        holdNoCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getHoldNo()));
+
+        TableColumn<HeldSale, String> customerCol = new TableColumn<>("Customer");
+        customerCol.setCellValueFactory(cell -> new SimpleStringProperty(
+                cell.getValue().getCustomerName() != null ? cell.getValue().getCustomerName() : "Walk-in"));
+
+        TableColumn<HeldSale, String> totalCol = new TableColumn<>("Amount");
+        totalCol.setCellValueFactory(cell -> new SimpleStringProperty(
+                String.format("Rs. %,.2f", cell.getValue().getTotalAmount() != null ? cell.getValue().getTotalAmount() : BigDecimal.ZERO)));
+
+        TableColumn<HeldSale, String> heldAtCol = new TableColumn<>("Held At");
+        heldAtCol.setCellValueFactory(cell -> new SimpleStringProperty(
+                cell.getValue().getHeldAt() != null
+                        ? cell.getValue().getHeldAt().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"))
+                        : "-"));
+
+        table.getColumns().addAll(holdNoCol, customerCol, totalCol, heldAtCol);
+        if (!heldSales.isEmpty()) {
+            table.getSelectionModel().selectFirst();
+        }
+        table.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2 && table.getSelectionModel().getSelectedItem() != null) {
+                dialog.setResult(table.getSelectionModel().getSelectedItem());
+                dialog.close();
+            }
+        });
+
+        VBox content = new VBox(12);
+        content.getChildren().addAll(
+                new Label("Held bills remain outside stock and payment posting until resumed and saved."),
+                table);
+        dialog.getDialogPane().setContent(content);
+
+        Button okButton = (Button) dialog.getDialogPane().lookupButton(ButtonType.OK);
+        okButton.setText("Resume Selected");
+        okButton.disableProperty().bind(table.getSelectionModel().selectedItemProperty().isNull());
+
+        dialog.setResultConverter(buttonType -> buttonType == ButtonType.OK ? table.getSelectionModel().getSelectedItem() : null);
+        return dialog.showAndWait().orElse(null);
+    }
+
+    private void applyHeldSale(HeldSale heldSale) {
+        resetBillState();
+        billItems.setAll(cloneSaleItems(heldSale.getItems()));
+
+        if (heldSale.getCustomerId() > 0) {
+            Customer customer = customerDAO.getCustomerById(heldSale.getCustomerId());
+            if (customer == null) {
+                customer = new Customer();
+                customer.setId(0);
+                customer.setName(heldSale.getCustomerName() != null ? heldSale.getCustomerName() : "Customer #" + heldSale.getCustomerId());
+                customer.setPhone(heldSale.getCustomerPhone());
+            }
+            setSelectedCustomer(customer);
+        }
+
+        if (doctorNameField != null) {
+            doctorNameField.setText(heldSale.getDoctorName() != null ? heldSale.getDoctorName() : "");
+        }
+
+        restorePaymentMode(heldSale.getPaymentMode());
+        restoreHeldCredit(heldSale);
+        updateTotals();
+
+        if (searchField != null) {
+            searchField.requestFocus();
+        }
+    }
+
+    private void restoreHeldCredit(HeldSale heldSale) {
+        appliedCreditNote = null;
+        appliedCreditAmountVal = BigDecimal.ZERO;
+        if (creditBox != null) {
+            creditBox.setVisible(false);
+            creditBox.setManaged(false);
+        }
+        if (creditNoteField != null) {
+            creditNoteField.clear();
+        }
+
+        if (heldSale.getAppliedCreditNoteNo() == null || heldSale.getAppliedCreditNoteNo().isBlank()) {
+            return;
+        }
+
+        if (creditNoteField != null) {
+            creditNoteField.setText(heldSale.getAppliedCreditNoteNo());
+        }
+
+        SaleReturn note = saleDAO.getCreditNoteByNo(heldSale.getAppliedCreditNoteNo());
+        if (note == null) {
+            showAlert("Held bill resumed, but credit note " + heldSale.getAppliedCreditNoteNo() + " is no longer redeemable.", Alert.AlertType.WARNING);
+            return;
+        }
+
+        appliedCreditNote = note;
+        BigDecimal requestedCredit = heldSale.getAppliedCreditAmount() != null ? heldSale.getAppliedCreditAmount() : BigDecimal.ZERO;
+        appliedCreditAmountVal = requestedCredit.min(note.getRedeemableAmount()).min(calculateCurrentNetTotal());
+        if (appliedCreditAmountVal.compareTo(BigDecimal.ZERO) > 0 && creditBox != null) {
+            creditBox.setVisible(true);
+            creditBox.setManaged(true);
+        }
+    }
+
+    private List<SaleItem> cloneSaleItems(List<SaleItem> items) {
+        List<SaleItem> clones = new ArrayList<>();
+        if (items == null) {
+            return clones;
+        }
+        for (SaleItem item : items) {
+            clones.add(cloneSaleItem(item));
+        }
+        return clones;
+    }
+
+    private SaleItem cloneSaleItem(SaleItem item) {
+        SaleItem clone = new SaleItem();
+        clone.setId(item.getId());
+        clone.setSalesId(item.getSalesId());
+        clone.setItemId(item.getItemId());
+        clone.setItemName(item.getItemName());
+        clone.setGenericName(item.getGenericName());
+        clone.setBatchNo(item.getBatchNo());
+        clone.setHsnCode(item.getHsnCode());
+        clone.setExpiryDate(item.getExpiryDate());
+        clone.setQuantity(item.getQuantity());
+        clone.setMrp(item.getMrp());
+        clone.setItemPrice(item.getItemPrice());
+        clone.setDiscountPercent(item.getDiscountPercent());
+        clone.setDiscountAmount(item.getDiscountAmount());
+        clone.setTaxableValue(item.getTaxableValue());
+        clone.setTaxPercent(item.getTaxPercent());
+        clone.setCgstAmount(item.getCgstAmount());
+        clone.setSgstAmount(item.getSgstAmount());
+        clone.setTaxAmount(item.getTaxAmount());
+        clone.setNetAmount(item.getNetAmount());
+        clone.setPurchaseRate(item.getPurchaseRate());
+        return clone;
+    }
+
+    private BigDecimal calculateCurrentNetTotal() {
+        BigDecimal grossTotal = billItems.stream()
+                .map(item -> item.getNetAmount() != null ? item.getNetAmount() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal appliedCredit = appliedCreditAmountVal != null ? appliedCreditAmountVal : BigDecimal.ZERO;
+        return grossTotal.subtract(appliedCredit).max(BigDecimal.ZERO);
+    }
+
+    private void restorePaymentMode(String mode) {
+        paymentMode = mode != null && !mode.isBlank() ? mode : "Cash";
+        syncPaymentToggleSelection();
+    }
+
+    private void syncPaymentToggleSelection() {
+        if (cashBtn != null) {
+            cashBtn.setSelected("Cash".equalsIgnoreCase(paymentMode));
+        }
+        if (cardBtn != null) {
+            cardBtn.setSelected("Card".equalsIgnoreCase(paymentMode));
+        }
+        if (upiBtn != null) {
+            upiBtn.setSelected("UPI".equalsIgnoreCase(paymentMode));
+        }
+        if (creditBtn != null) {
+            creditBtn.setSelected("Credit".equalsIgnoreCase(paymentMode));
+        }
+    }
+
+    private void resetBillState() {
         billItems.clear();
-        if (doctorNameField != null)
+        if (doctorNameField != null) {
             doctorNameField.clear();
+        }
+        if (creditNoteField != null) {
+            creditNoteField.clear();
+        }
         selectedCustomer = null;
+        appliedCreditNote = null;
+        appliedCreditAmountVal = BigDecimal.ZERO;
         if (customerInfoBox != null) {
             customerInfoBox.setVisible(false);
             customerInfoBox.setManaged(false);
+        }
+        if (walkInBox != null) {
+            walkInBox.setVisible(true);
+            walkInBox.setManaged(true);
         }
         if (creditBox != null) {
             creditBox.setVisible(false);
@@ -1273,7 +1635,15 @@ public class POSController implements Initializable {
         if (customerLocationLabel != null) {
             customerLocationLabel.setText("Local, 000000");
         }
-        paymentMode = "Cash";
+        if (customerOutstandingLabel != null) {
+            customerOutstandingLabel.setVisible(false);
+        }
+        restorePaymentMode("Cash");
+    }
+
+    @FXML
+    private void newBill() {
+        resetBillState();
         updateTotals();
         if (searchField != null) {
             searchField.requestFocus();

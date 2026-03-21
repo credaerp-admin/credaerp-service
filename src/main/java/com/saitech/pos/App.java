@@ -5,6 +5,8 @@ import com.saitech.pos.dao.UserDAO;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.LicenseInfo;
 import com.saitech.pos.util.AlertUtil;
+import com.saitech.pos.util.BackupManager;
+import com.saitech.pos.util.BackupSettings;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.LicenseManager;
 import javafx.application.Application;
@@ -17,13 +19,19 @@ import javafx.stage.Stage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Duration;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class App extends Application {
 
     private static final Logger logger = LoggerFactory.getLogger(App.class);
+    private static final AtomicBoolean shutdownHookRegistered = new AtomicBoolean(false);
+    private static volatile App runningInstance;
+    private ScheduledExecutorService backupScheduler;
+    private final AtomicBoolean backupOnExitTriggered = new AtomicBoolean(false);
 
     static {
         System.out.println(">>> [VITAL] App class is being loaded by: " + App.class.getClassLoader());
@@ -31,6 +39,7 @@ public class App extends Application {
 
     @Override
     public void start(Stage stage) throws Exception {
+        runningInstance = this;
         // Register global exception handler
         Thread.setDefaultUncaughtExceptionHandler(new com.saitech.pos.util.GlobalExceptionHandler());
         logger.info(">>> App.start() called on thread: {}. pos.test.mode={}", 
@@ -45,19 +54,19 @@ public class App extends Application {
             checkFirstBootBranding(stage);
         }
 
-        // ===== DYNAMIC BRANDING =====
-        // Load pharmacy name from CompanySettings for titles and alerts
-        CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
-        CompanySettings cs = settingsDAO.getSettings();
-        String pharmacyName = cs != null && cs.getPharmacyName() != null ? 
-            cs.getPharmacyName() : "ArogyaPOS Pharmacy";
-
         if (!DatabaseUtil.isConnectionHealthy()) {
             AlertUtil.showError("Database Error", 
                 "Could not connect to the database. Please check if PostgreSQL is running and the configuration is correct.");
             System.exit(1);
         }
         logger.info("Database connection healthy.");
+
+        // ===== DYNAMIC BRANDING =====
+        // Load pharmacy name from CompanySettings for titles and alerts
+        CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
+        CompanySettings cs = settingsDAO.getSettings();
+        String pharmacyName = cs != null && cs.getPharmacyName() != null ?
+            cs.getPharmacyName() : "ArogyaPOS Pharmacy";
 
         // Run dynamic admin credential setup if this is the first boot
         if (!"true".equals(System.getProperty("pos.test.mode"))) {
@@ -115,29 +124,106 @@ public class App extends Application {
             return;
         }
 
+        if (backupScheduler != null && !backupScheduler.isShutdown()) {
+            return;
+        }
+
         // ===== AUTOMATED BACKGROUND BACKUPS =====
-        ScheduledExecutorService backupScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        backupScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "BackupScheduler-Thread");
             t.setDaemon(true);
             return t;
         });
 
-        // Schedule backup every 12 hours (initial delay 12 hours)
-        backupScheduler.scheduleAtFixedRate(() -> {
-            try {
-                logger.info("Executing scheduled background database backup...");
-                com.saitech.pos.util.BackupManager.performBackup();
-            } catch (Exception e) {
-                logger.error("Error during scheduled background backup", e);
-            }
-        }, 12, 12, TimeUnit.HOURS);
+        scheduleNextBackup();
 
         // Add shutdown hook to close database pool and scheduler
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            logger.info("Application shutting down. Cleaning up resources...");
-            backupScheduler.shutdown();
-            DatabaseUtil.closePool();
-        }));
+        if (shutdownHookRegistered.compareAndSet(false, true)) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                logger.info("Application shutting down. Cleaning up resources...");
+                shutdownBackgroundServices();
+            }, "AppShutdownHook"));
+        }
+    }
+
+    @Override
+    public void stop() {
+        shutdownBackgroundServices();
+        runningInstance = null;
+    }
+
+    private void shutdownBackgroundServices() {
+        performBackupOnExitIfConfigured();
+        shutdownBackupScheduler();
+        com.saitech.pos.util.AppExecutor.shutdown();
+        DatabaseUtil.closePool();
+    }
+
+    private void shutdownBackupScheduler() {
+        if (backupScheduler != null && !backupScheduler.isShutdown()) {
+            logger.info("Stopping backup scheduler");
+            backupScheduler.shutdownNow();
+        }
+        backupScheduler = null;
+    }
+
+    private void scheduleNextBackup() {
+        if (backupScheduler == null || backupScheduler.isShutdown()) {
+            return;
+        }
+
+        Duration delay = BackupSettings.computeNextRunDelay();
+        if (delay == null) {
+            logger.info("Automatic backups are disabled by configuration.");
+            return;
+        }
+
+        long delayMillis = Math.max(1000L, delay.toMillis());
+        logger.info("Next automatic database backup scheduled in {} minutes ({} at {:02d}:{:02d}).",
+                Math.max(1L, delay.toMinutes()),
+                BackupSettings.getBackupSchedule(),
+                BackupSettings.getBackupHour(),
+                BackupSettings.getBackupMinute());
+
+        backupScheduler.schedule(() -> {
+            try {
+                logger.info("Executing scheduled background database backup...");
+                BackupManager.performBackup();
+            } catch (Exception e) {
+                logger.error("Error during scheduled background backup", e);
+            } finally {
+                scheduleNextBackup();
+            }
+        }, delayMillis, TimeUnit.MILLISECONDS);
+    }
+
+    private void performBackupOnExitIfConfigured() {
+        if ("true".equals(System.getProperty("pos.test.mode"))) {
+            return;
+        }
+        if (!BackupSettings.isBackupOnExitEnabled()) {
+            return;
+        }
+        if (!backupOnExitTriggered.compareAndSet(false, true)) {
+            return;
+        }
+
+        try {
+            logger.info("Executing configured backup-on-exit task...");
+            BackupManager.performBackup();
+        } catch (Exception e) {
+            logger.error("Backup-on-exit failed", e);
+        }
+    }
+
+    public static void refreshBackupSchedulerConfig() {
+        App current = runningInstance;
+        if (current == null || "true".equals(System.getProperty("pos.test.mode"))) {
+            return;
+        }
+
+        current.shutdownBackupScheduler();
+        current.setupBackupScheduler();
     }
 
     /**
@@ -177,7 +263,7 @@ public class App extends Application {
         UserDAO userDAO = new UserDAO();
         boolean usersExist = false;
         try {
-            usersExist = !userDAO.getAllUsers().isEmpty();
+            usersExist = userDAO.hasAnyUsers();
         } catch (Exception e) {
             logger.warn("Could not fetch users during branding check (likely fresh DB): {}", e.getMessage());
         }

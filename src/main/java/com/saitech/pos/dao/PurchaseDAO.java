@@ -19,6 +19,7 @@ public class PurchaseDAO {
     private static final Logger logger = LoggerFactory.getLogger(PurchaseDAO.class);
     private AuditDAO auditDAO = new AuditDAO();
     private VendorDAO vendorDAO = new VendorDAO();
+    private ShortageDAO shortageDAO = new ShortageDAO();
 
     public int savePurchase(PurchaseInvoice invoice) {
         if (invoice == null || invoice.getItems() == null || invoice.getItems().isEmpty()) {
@@ -156,6 +157,10 @@ public class PurchaseDAO {
                 if (!vendorDAO.updateOutstandingBalance(conn, invoice.getVendorId(), invoice.getBalanceAmount())) {
                     throw new SQLException("Unable to update vendor outstanding balance for vendor " + invoice.getVendorId());
                 }
+            }
+
+            if (invoice.getVendorId() > 0) {
+                shortageDAO.fulfillShortagesFromPurchase(conn, invoice.getVendorId(), invoiceId, invoice.getItems());
             }
 
             conn.commit();

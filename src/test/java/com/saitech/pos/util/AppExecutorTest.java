@@ -12,6 +12,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AppExecutorTest {
 
     @Test
+    void executeWorksAfterExecutorRestart() throws Exception {
+        AppExecutor.shutdown();
+
+        TenantContext.setCurrentTenantId(7);
+        CountDownLatch latch = new CountDownLatch(1);
+        AtomicInteger tenantSeen = new AtomicInteger();
+
+        AppExecutor.execute(() -> {
+            tenantSeen.set(TenantContext.getCurrentTenantId());
+            latch.countDown();
+        });
+
+        assertTrue(latch.await(5, TimeUnit.SECONDS));
+        assertEquals(7, tenantSeen.get());
+        AppExecutor.shutdown();
+        TenantContext.clear();
+    }
+
+    @Test
     void executePropagatesTenantContextToWorkerThread() throws Exception {
         TenantContext.setCurrentTenantId(42);
         CountDownLatch latch = new CountDownLatch(1);

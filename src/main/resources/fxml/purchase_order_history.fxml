@@ -43,8 +43,9 @@
             
             <TableView fx:id="orderTable" VBox.vgrow="ALWAYS">
                 <columns>
+                    <TableColumn fx:id="orderRefCol" text="PO Ref" prefWidth="140"/>
                     <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="250"/>
-                    <TableColumn fx:id="qtyCol" text="Ordered Qty" prefWidth="100"/>
+                    <TableColumn fx:id="qtyCol" text="Open Qty" prefWidth="100"/>
                     <TableColumn fx:id="vendorCol" text="Suggested Vendor" prefWidth="200"/>
                     <TableColumn fx:id="dateCol" text="Order Date" prefWidth="150"/>
                     <TableColumn fx:id="statusCol" text="Status" prefWidth="100"/>

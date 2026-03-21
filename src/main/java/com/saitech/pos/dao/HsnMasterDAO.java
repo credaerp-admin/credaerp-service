@@ -10,9 +10,11 @@ import java.io.InputStream;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class HsnMasterDAO {
     private static final Logger logger = LoggerFactory.getLogger(HsnMasterDAO.class);
+    private static final AtomicBoolean populationInProgress = new AtomicBoolean(false);
 
     public static class HsnCode {
         private String hsn;
@@ -82,8 +84,13 @@ public class HsnMasterDAO {
     }
 
     private void populateDataFromResources() {
-        // Run in a background thread to not block the main application startup
-        Thread t = new Thread(() -> {
+        if (!populationInProgress.compareAndSet(false, true)) {
+            logger.info("HSN master population is already in progress. Skipping duplicate request.");
+            return;
+        }
+
+        // Run on a dedicated daemon worker so large bootstrap imports cannot contend with user-facing tasks
+        Thread populationThread = new Thread(() -> {
             try (Connection conn = DatabaseUtil.getConnection();
                  InputStream in = getClass().getResourceAsStream("/data/hsn.json")) {
                 
@@ -131,11 +138,12 @@ public class HsnMasterDAO {
                 }
             } catch (Exception e) {
                 logger.error("Failed to fetch and process local HSN JSON data", e);
+            } finally {
+                populationInProgress.set(false);
             }
-        });
-        t.setName("HSN-Populate-Thread");
-        t.setDaemon(true);
-        t.start();
+        }, "HSN-Populate-Thread");
+        populationThread.setDaemon(true);
+        populationThread.start();
     }
 
     private double parseTax(String value) {

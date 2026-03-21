@@ -3,6 +3,7 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.UiUtil;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -194,7 +195,7 @@ public class VendorMasterController implements Initializable {
             dialogStage.setTitle(vendor == null ? "Add New Vendor" : "Edit Vendor Details");
             dialogStage.initModality(Modality.WINDOW_MODAL);
             dialogStage.initOwner(vendorTable.getScene().getWindow());
-            Scene scene = new Scene(page);
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
 
             VendorFormController controller = loader.getController();

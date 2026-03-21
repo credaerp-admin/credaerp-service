@@ -20,24 +20,34 @@ public class DatabaseUtil {
     private static final long RETRY_BASE_DELAY_MS = 500;
 
     private static HikariDataSource getDataSource() {
-        if (dataSource == null) {
+        if (dataSource == null || dataSource.isClosed()) {
             synchronized (DatabaseUtil.class) {
-                if (dataSource == null) {
+                if (dataSource == null || dataSource.isClosed()) {
                     HikariConfig config = new HikariConfig();
+                    int maxPoolSize = Math.max(2, Constants.DB_POOL_MAX_SIZE);
+                    int minIdle = Math.max(0, Math.min(Constants.DB_POOL_MIN_IDLE, maxPoolSize));
                     config.setJdbcUrl(Constants.DB_URL);
                     config.setUsername(Constants.DB_USER);
                     config.setPassword(Constants.DB_PASSWORD);
                     config.setDriverClassName(Constants.DB_DRIVER);
-                    config.setMaximumPoolSize(Constants.DB_POOL_MAX_SIZE);
-                    config.setMinimumIdle(Constants.DB_POOL_MIN_IDLE);
+                    config.setMaximumPoolSize(maxPoolSize);
+                    config.setMinimumIdle(minIdle);
                     config.setConnectionTimeout(Constants.DB_POOL_CONNECTION_TIMEOUT);
                     config.setIdleTimeout(Constants.DB_POOL_IDLE_TIMEOUT);
                     config.setMaxLifetime(Constants.DB_POOL_MAX_LIFETIME);
+                    config.setValidationTimeout(Constants.DB_POOL_VALIDATION_TIMEOUT);
+                    config.setPoolName(Constants.APP_NAME + "-Pool");
+                    if (Constants.DB_POOL_KEEPALIVE_TIME > 0) {
+                        config.setKeepaliveTime(Constants.DB_POOL_KEEPALIVE_TIME);
+                    }
+                    if (Constants.DB_POOL_LEAK_DETECTION_THRESHOLD > 0) {
+                        config.setLeakDetectionThreshold(Constants.DB_POOL_LEAK_DETECTION_THRESHOLD);
+                    }
 
                     if (isPostgresUrl(Constants.DB_URL)) {
-                        config.addDataSourceProperty("cachePrepStmts", "true");
-                        config.addDataSourceProperty("prepStmtCacheSize", "250");
-                        config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
+                        config.addDataSourceProperty("ApplicationName", Constants.APP_NAME);
+                        config.addDataSourceProperty("reWriteBatchedInserts", "true");
+                        config.addDataSourceProperty("tcpKeepAlive", "true");
                     }
 
                     logger.info("Initializing HikariCP connection pool for database: {} (driver: {})",
@@ -74,8 +84,13 @@ public class DatabaseUtil {
     }
 
     public static void closePool() {
-        HikariDataSource currentDataSource = dataSource;
+        HikariDataSource currentDataSource;
+        synchronized (DatabaseUtil.class) {
+            currentDataSource = dataSource;
+            dataSource = null;
+        }
         if (currentDataSource != null && !currentDataSource.isClosed()) {
+            logger.info("Closing HikariCP connection pool");
             currentDataSource.close();
         }
     }

@@ -1,14 +1,15 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.util.AlertUtil;
+import com.saitech.pos.util.UiUtil;
 
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
 import javafx.scene.Scene;
 import javafx.scene.layout.VBox;
-import javafx.stage.Modality;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,9 +31,9 @@ public class MastersController implements Initializable {
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("User Management - Staff Accounts & Roles");
-            dialogStage.initModality(Modality.APPLICATION_MODAL); // Changed from WINDOW_MODAL
-            Scene scene = new Scene(page);
-            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            Window owner = UiUtil.getActiveWindow();
+            UiUtil.configureModal(dialogStage, owner);
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
             dialogStage.showAndWait();
         } catch (Exception e) {
@@ -48,9 +49,9 @@ public class MastersController implements Initializable {
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("Pharmacy Profile - Company Details");
-            dialogStage.initModality(Modality.APPLICATION_MODAL);
-            Scene scene = new Scene(page);
-            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            Window owner = UiUtil.getActiveWindow();
+            UiUtil.configureModal(dialogStage, owner);
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
             dialogStage.showAndWait();
         } catch (Exception e) {
@@ -66,9 +67,9 @@ public class MastersController implements Initializable {
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("Backup & Restore - Database Maintenance");
-            dialogStage.initModality(Modality.APPLICATION_MODAL);
-            Scene scene = new Scene(page);
-            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            Window owner = UiUtil.getActiveWindow();
+            UiUtil.configureModal(dialogStage, owner);
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
             dialogStage.showAndWait();
         } catch (Exception e) {
@@ -84,9 +85,9 @@ public class MastersController implements Initializable {
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("Printer Settings - Bill Printing Configuration");
-            dialogStage.initModality(Modality.APPLICATION_MODAL);
-            Scene scene = new Scene(page);
-            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            Window owner = UiUtil.getActiveWindow();
+            UiUtil.configureModal(dialogStage, owner);
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
             dialogStage.showAndWait();
         } catch (Exception e) {
@@ -102,9 +103,9 @@ public class MastersController implements Initializable {
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("Loyalty Program - Points & Rewards Configuration");
-            dialogStage.initModality(Modality.APPLICATION_MODAL);
-            Scene scene = new Scene(page);
-            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            Window owner = UiUtil.getActiveWindow();
+            UiUtil.configureModal(dialogStage, owner);
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
             dialogStage.showAndWait();
         } catch (Exception e) {
@@ -120,9 +121,9 @@ public class MastersController implements Initializable {
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("Audit Logs - System Activity History");
-            dialogStage.initModality(Modality.APPLICATION_MODAL);
-            Scene scene = new Scene(page);
-            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            Window owner = UiUtil.getActiveWindow();
+            UiUtil.configureModal(dialogStage, owner);
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
             dialogStage.showAndWait();
         } catch (Exception e) {

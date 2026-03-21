@@ -1,10 +1,13 @@
 package com.saitech.pos.dao;
 
+import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.model.Shortage;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
 import java.sql.*;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,16 +40,7 @@ public class ShortageDAO {
             ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    Shortage item = new Shortage();
-                    item.setId(rs.getInt("id"));
-                    item.setItemId(rs.getInt("item_id"));
-                    item.setItemName(rs.getString("item_name"));
-                    item.setVendorId(rs.getInt("vendor_id"));
-                    item.setVendorName(rs.getString("vendor_name"));
-                    item.setRequestedQty(rs.getInt("requested_qty"));
-                    item.setStatus(rs.getString("status"));
-                    item.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
-                    list.add(item);
+                    list.add(mapShortage(rs));
                 }
             }
         } catch (SQLException e) {
@@ -63,22 +57,207 @@ public class ShortageDAO {
         return getShortagesByStatus("Ordered");
     }
 
+    public List<Shortage> getProcurementHistory() {
+        List<Shortage> list = new ArrayList<>();
+        String sql = "SELECT s.*, i.name as item_name, v.name as vendor_name FROM shortage s " +
+                "JOIN item i ON s.item_id = i.id " +
+                "LEFT JOIN vendor v ON s.vendor_id = v.id " +
+                "WHERE s.tenant_id = ? AND s.status IN ('Ordered', 'Partially Fulfilled', 'Fulfilled') " +
+                "ORDER BY COALESCE(s.ordered_at, s.created_at) DESC, s.id DESC";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapShortage(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Database error retrieving procurement history", e);
+        }
+        return list;
+    }
+
+    public String markShortagesOrdered(List<Shortage> shortages, int vendorId) {
+        if (shortages == null || shortages.isEmpty()) {
+            return null;
+        }
+
+        String orderRef = generateOrderRef();
+        String sql = "UPDATE shortage SET status = 'Ordered', vendor_id = ?, order_ref = ?, ordered_at = ?, " +
+                "fulfilled_at = NULL, fulfilled_purchase_invoice_id = NULL WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            conn.setAutoCommit(false);
+            Timestamp orderedAt = Timestamp.valueOf(LocalDateTime.now());
+            int tenantId = TenantContext.getCurrentTenantId();
+            for (Shortage shortage : shortages) {
+                ps.setInt(1, vendorId);
+                ps.setString(2, orderRef);
+                ps.setTimestamp(3, orderedAt);
+                ps.setInt(4, shortage.getId());
+                ps.setInt(5, tenantId);
+                ps.addBatch();
+            }
+            ps.executeBatch();
+            conn.commit();
+            return orderRef;
+        } catch (SQLException e) {
+            logger.error("Database error while marking shortages ordered", e);
+            return null;
+        }
+    }
+
     public void updateStatus(int id, String status) {
         updateStatus(id, status, null);
     }
 
     public void updateStatus(int id, String status, Integer vendorId) {
-        String sql = "UPDATE shortage SET status = ?, vendor_id = ? WHERE id = ? AND tenant_id = ?";
+        String sql = "UPDATE shortage SET status = ?, vendor_id = ?, " +
+                "order_ref = CASE WHEN ? IN ('Pending', 'Cleared') THEN NULL ELSE order_ref END, " +
+                "ordered_at = CASE WHEN ? IN ('Pending', 'Cleared') THEN NULL ELSE ordered_at END, " +
+                "fulfilled_at = CASE WHEN ? IN ('Pending', 'Ordered', 'Cleared') THEN NULL ELSE fulfilled_at END, " +
+                "fulfilled_purchase_invoice_id = CASE WHEN ? IN ('Pending', 'Ordered', 'Cleared') THEN NULL ELSE fulfilled_purchase_invoice_id END " +
+                "WHERE id = ? AND tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, status);
             if (vendorId != null) ps.setInt(2, vendorId); else ps.setNull(2, java.sql.Types.INTEGER);
-            ps.setInt(3, id);
-            ps.setInt(4, TenantContext.getCurrentTenantId());
+            ps.setString(3, status);
+            ps.setString(4, status);
+            ps.setString(5, status);
+            ps.setString(6, status);
+            ps.setInt(7, id);
+            ps.setInt(8, TenantContext.getCurrentTenantId());
             ps.executeUpdate();
         } catch (SQLException e) {
             logger.error("Database error in ShortageDAO", e);
         }
+    }
+
+    public void fulfillShortagesFromPurchase(Connection conn, int vendorId, int purchaseInvoiceId, List<PurchaseItem> purchaseItems) throws SQLException {
+        if (conn == null || purchaseItems == null || purchaseItems.isEmpty()) {
+            return;
+        }
+
+        int tenantId = TenantContext.getCurrentTenantId();
+        Timestamp now = Timestamp.valueOf(LocalDateTime.now());
+        String selectSql = "SELECT s.*, i.name as item_name, v.name as vendor_name FROM shortage s " +
+                "JOIN item i ON s.item_id = i.id " +
+                "LEFT JOIN vendor v ON s.vendor_id = v.id " +
+                "WHERE s.item_id = ? AND s.tenant_id = ? AND s.status IN ('Ordered', 'Pending', 'Partially Fulfilled') " +
+                "AND (s.vendor_id IS NULL OR s.vendor_id = ?) " +
+                "ORDER BY CASE s.status WHEN 'Ordered' THEN 0 WHEN 'Partially Fulfilled' THEN 1 ELSE 2 END, s.created_at ASC";
+        String updateSql = "UPDATE shortage SET fulfilled_qty = ?, status = ?, fulfilled_at = ?, fulfilled_purchase_invoice_id = ?, " +
+                "vendor_id = COALESCE(vendor_id, ?) WHERE id = ? AND tenant_id = ?";
+
+        try (PreparedStatement selectPs = conn.prepareStatement(selectSql);
+             PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
+            for (PurchaseItem purchaseItem : purchaseItems) {
+                int receivedQty = purchaseItem.getQuantity() + purchaseItem.getFreeQuantity();
+                if (purchaseItem.getItemId() <= 0 || receivedQty <= 0) {
+                    continue;
+                }
+
+                selectPs.setInt(1, purchaseItem.getItemId());
+                selectPs.setInt(2, tenantId);
+                selectPs.setInt(3, vendorId);
+
+                List<Shortage> candidates = new ArrayList<>();
+                try (ResultSet rs = selectPs.executeQuery()) {
+                    while (rs.next()) {
+                        candidates.add(mapShortage(rs));
+                    }
+                }
+
+                for (FulfillmentStep step : planFulfillment(candidates, receivedQty)) {
+                    updatePs.setInt(1, step.newFulfilledQty());
+                    updatePs.setString(2, step.newStatus());
+                    updatePs.setTimestamp(3, now);
+                    updatePs.setInt(4, purchaseInvoiceId);
+                    updatePs.setInt(5, vendorId);
+                    updatePs.setInt(6, step.shortageId());
+                    updatePs.setInt(7, tenantId);
+                    updatePs.addBatch();
+                }
+            }
+            updatePs.executeBatch();
+        }
+    }
+
+    static List<FulfillmentStep> planFulfillment(List<Shortage> shortages, int receivedQty) {
+        List<FulfillmentStep> plan = new ArrayList<>();
+        if (shortages == null || shortages.isEmpty() || receivedQty <= 0) {
+            return plan;
+        }
+
+        int remaining = receivedQty;
+        List<Shortage> ordered = new ArrayList<>(shortages);
+        ordered.sort(Comparator
+                .comparingInt(ShortageDAO::statusPriority)
+                .thenComparing(Shortage::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparingInt(Shortage::getId));
+
+        for (Shortage shortage : ordered) {
+            if (remaining <= 0) {
+                break;
+            }
+
+            int requestedQty = Math.max(0, shortage.getRequestedQty());
+            int fulfilledQty = Math.max(0, shortage.getFulfilledQty());
+            int outstandingQty = Math.max(0, requestedQty - fulfilledQty);
+            if (outstandingQty == 0) {
+                continue;
+            }
+
+            int allocatedQty = Math.min(remaining, outstandingQty);
+            int newFulfilledQty = fulfilledQty + allocatedQty;
+            String newStatus = newFulfilledQty >= requestedQty ? "Fulfilled" : "Partially Fulfilled";
+            plan.add(new FulfillmentStep(shortage.getId(), allocatedQty, newFulfilledQty, newStatus));
+            remaining -= allocatedQty;
+        }
+
+        return plan;
+    }
+
+    private static int statusPriority(Shortage shortage) {
+        if (shortage == null || shortage.getStatus() == null) {
+            return 9;
+        }
+        return switch (shortage.getStatus()) {
+            case "Ordered" -> 0;
+            case "Partially Fulfilled" -> 1;
+            case "Pending" -> 2;
+            default -> 9;
+        };
+    }
+
+    private Shortage mapShortage(ResultSet rs) throws SQLException {
+        Shortage item = new Shortage();
+        item.setId(rs.getInt("id"));
+        item.setItemId(rs.getInt("item_id"));
+        item.setItemName(rs.getString("item_name"));
+        item.setVendorId(rs.getInt("vendor_id"));
+        item.setVendorName(rs.getString("vendor_name"));
+        item.setRequestedQty(rs.getInt("requested_qty"));
+        item.setFulfilledQty(rs.getInt("fulfilled_qty"));
+        item.setOrderRef(rs.getString("order_ref"));
+        Timestamp orderedAt = rs.getTimestamp("ordered_at");
+        item.setOrderedAt(orderedAt != null ? orderedAt.toLocalDateTime() : null);
+        Timestamp fulfilledAt = rs.getTimestamp("fulfilled_at");
+        item.setFulfilledAt(fulfilledAt != null ? fulfilledAt.toLocalDateTime() : null);
+        int purchaseInvoiceId = rs.getInt("fulfilled_purchase_invoice_id");
+        item.setFulfilledPurchaseInvoiceId(rs.wasNull() ? null : purchaseInvoiceId);
+        item.setStatus(rs.getString("status"));
+        item.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
+        return item;
+    }
+
+    private String generateOrderRef() {
+        return "PO-" + LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS"));
+    }
+
+    record FulfillmentStep(int shortageId, int allocatedQty, int newFulfilledQty, String newStatus) {
     }
 
 }

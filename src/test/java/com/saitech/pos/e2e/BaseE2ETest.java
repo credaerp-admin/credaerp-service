@@ -258,18 +258,14 @@ public abstract class BaseE2ETest extends ApplicationTest {
     }
 
     protected void typeAndSubmitTextField(String query, String text) {
-        ensureVisible(query);
-        Node node = waitForNode(query, 5000);
-        clickOn(node);
+        clearAndWrite(query, text);
         interact(() -> {
             Node current = findVisibleNode(query);
             if (current instanceof TextInputControl inputControl) {
-                inputControl.clear();
+                inputControl.fireEvent(new ActionEvent());
             }
         });
-        write(text);
-        type(javafx.scene.input.KeyCode.ENTER);
-        waitFor(250);
+        waitFor(400);
     }
 
     protected void selectTab(String tabPaneQuery, String tabText) {

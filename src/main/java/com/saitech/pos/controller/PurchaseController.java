@@ -4,6 +4,7 @@ import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.PurchaseDAO;
 import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.model.Vendor;
@@ -34,7 +35,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URL;
 import java.time.LocalDate;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.ResourceBundle;
 
@@ -159,7 +159,7 @@ public class PurchaseController implements Initializable {
             stage.setTitle("Shortage / Purchase Order Planning");
             stage.initModality(Modality.WINDOW_MODAL);
             stage.initOwner(purchaseTable.getScene().getWindow());
-            stage.setScene(new Scene(page));
+            stage.setScene(UiUtil.createStyledScene(getClass(), page));
             stage.show();
         } catch (Exception e) {
             logger.error("Error opening Shortage UI", e);
@@ -176,7 +176,7 @@ public class PurchaseController implements Initializable {
             dialogStage.setTitle("Purchase Return / Debit Note");
             dialogStage.initModality(Modality.WINDOW_MODAL);
             dialogStage.initOwner(purchaseTable.getScene().getWindow());
-            Scene scene = new Scene(page);
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
             dialogStage.showAndWait();
         } catch (Exception e) {
@@ -194,7 +194,7 @@ public class PurchaseController implements Initializable {
             dialogStage.setTitle("Debit Note");
             dialogStage.initModality(Modality.WINDOW_MODAL);
             dialogStage.initOwner(purchaseTable.getScene().getWindow());
-            Scene scene = new Scene(page);
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
             dialogStage.showAndWait();
         } catch (Exception e) {
@@ -208,7 +208,7 @@ public class PurchaseController implements Initializable {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase_invoice_history.fxml"));
             Parent page = loader.load();
-            contentAreaLoad(page);
+            contentAreaLoad("Purchase Invoice Register", page);
         } catch (Exception e) {
             logger.error("Error opening Invoice Register", e);
             showAlert("Error", "Could not open Invoice Register: " + e.getMessage());
@@ -220,7 +220,7 @@ public class PurchaseController implements Initializable {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase_return_history.fxml"));
             Parent page = loader.load();
-            contentAreaLoad(page);
+            contentAreaLoad("Purchase Return Register", page);
         } catch (Exception e) {
             logger.error("Error opening Return Register", e);
             showAlert("Error", "Could not open Return Register: " + e.getMessage());
@@ -232,7 +232,7 @@ public class PurchaseController implements Initializable {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase_order_history.fxml"));
             Parent page = loader.load();
-            contentAreaLoad(page);
+            contentAreaLoad("Purchase Order Register", page);
         } catch (Exception e) {
             logger.error("Error opening Order Register", e);
             showAlert("Error", "Could not open Order Register: " + e.getMessage());
@@ -248,7 +248,7 @@ public class PurchaseController implements Initializable {
             stage.setTitle("Vendor Payment");
             stage.initModality(Modality.WINDOW_MODAL);
             stage.initOwner(purchaseTable.getScene().getWindow());
-            stage.setScene(new Scene(page));
+            stage.setScene(UiUtil.createStyledScene(getClass(), page));
             stage.showAndWait();
         } catch (Exception e) {
             logger.error("Error opening Vendor Payment", e);
@@ -261,24 +261,19 @@ public class PurchaseController implements Initializable {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/vendor.fxml"));
             Parent page = loader.load();
-            contentAreaLoad(page);
+            contentAreaLoad("Vendor Master", page);
         } catch (Exception e) {
             logger.error("Error opening Vendor Master", e);
             showAlert("Error", "Could not open Vendor Master: " + e.getMessage());
         }
     }
 
-    private void contentAreaLoad(Parent page) {
-        // Find the StackPane that holds the content. 
-        // In this application's architecture (MainController), the content is in 'contentArea'
-        // But here we are already inside a view. We need to find the parent container or 
-        // use a modal if it's simpler. However, the requirement is "functional".
-        // Let's use a Modal for now to be safe, as we don't have direct access to MainController's StackPane.
-
+    private void contentAreaLoad(String title, Parent page) {
         Stage stage = new Stage();
         stage.initModality(Modality.WINDOW_MODAL);
         stage.initOwner(purchaseTable.getScene().getWindow());
-        Scene scene = new Scene(page);
+        stage.setTitle(title);
+        Scene scene = UiUtil.createStyledScene(getClass(), page);
         stage.setScene(scene);
         stage.show();
     }
@@ -420,9 +415,7 @@ public class PurchaseController implements Initializable {
             dialogStage.setTitle("Add New Vendor");
             dialogStage.initModality(Modality.WINDOW_MODAL);
             dialogStage.initOwner(vendorComboBox.getScene().getWindow());
-            Scene scene = new Scene(page);
-            scene.getStylesheets()
-                    .add(Objects.requireNonNull(getClass().getResource("/css/style.css")).toExternalForm());
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
 
             VendorFormController controller = loader.getController();

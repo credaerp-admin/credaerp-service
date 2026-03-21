@@ -187,7 +187,7 @@ public class ReportsControllerTest extends BaseControllerTest {
         item.setPurchaseRate(new BigDecimal("2.50"));
         item.setMrp(new BigDecimal("5.00"));
 
-        when(itemDAO.getAllItems()).thenReturn(List.of(item));
+        when(itemDAO.getItemsForStockValuation()).thenReturn(List.of(item));
 
         btnStockValue.setSelected(true);
         reportsController.switchReportView();

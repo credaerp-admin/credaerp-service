@@ -17,7 +17,8 @@ public class ScreenCoverageE2ETest extends BaseE2ETest {
         scrollToAndClickOn("#posNavBtn");
         waitForNode("#posTabPane", 10000);
         selectTab("#posTabPane", "📝 Create Invoice");
-        verifyThat("#billTable", isVisible());
+        waitForNode("#posBillTable", 10000);
+        verifyThat("#posBillTable", isVisible());
         selectTab("#posTabPane", "📜 Invoice History");
         verifyThat("#invoiceTable", isVisible());
         selectTab("#posTabPane", "🔄 Return Invoice");
@@ -69,6 +70,9 @@ public class ScreenCoverageE2ETest extends BaseE2ETest {
         selectTab("#procurementTabPane", "📊 Registers");
         clickOn("📜 Purchase Invoice Register");
         waitForNode("#startDate", 10000);
+        closeTopSecondaryWindow();
+        clickOn("📉 Return Register");
+        waitForNode("#returnTable", 10000);
         closeTopSecondaryWindow();
         clickOn("📑 Order Register");
         waitForNode("#orderTable", 10000);

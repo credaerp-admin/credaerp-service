@@ -61,21 +61,28 @@ class VendorPaymentTest {
         payment.setPaymentDate(LocalDate.now());
         payment.setPaymentMode("Cash");
 
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
         when(mockPreparedStatement.executeUpdate()).thenReturn(1);
+        when(mockResultSet.next()).thenReturn(true, true, true, true, false, true);
+        when(mockResultSet.getBigDecimal("outstanding_balance")).thenReturn(new BigDecimal("500.00"));
+        when(mockResultSet.getBigDecimal("balance_amount")).thenReturn(new BigDecimal("500.00"));
+        when(mockResultSet.getBigDecimal(1)).thenReturn(new BigDecimal("500.00"), BigDecimal.ZERO);
+        when(mockResultSet.getInt("id")).thenReturn(77);
 
         boolean success = vendorPaymentDAO.savePayment(payment);
         
         assertTrue(success);
         assertEquals(301, payment.getId());
-        
-        // VendorPaymentDAO.savePayment calls vendorDAO.updateOutstandingBalance which uses its own connection/statement
-        // because it's a separate DAO call inside. 
-        // In our mock environment, the same mockPreparedStatement might be used if they share logic, 
-        // but here we just verify that savePayment didn't fail.
+        verify(mockConnection).commit();
+        verify(mockPreparedStatement, atLeast(3)).executeUpdate();
     }
 
     @Test
     void testSavePayment_DatabaseError() throws SQLException {
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(true, true);
+        when(mockResultSet.getBigDecimal("outstanding_balance")).thenReturn(new BigDecimal("100.00"));
+        when(mockResultSet.getBigDecimal(1)).thenReturn(new BigDecimal("100.00"));
         when(mockPreparedStatement.executeUpdate()).thenThrow(new SQLException("Persistence error"));
         
         VendorPayment payment = new VendorPayment();

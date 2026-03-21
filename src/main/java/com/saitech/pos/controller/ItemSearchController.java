@@ -63,7 +63,7 @@ public class ItemSearchController implements Initializable {
         javafx.concurrent.Task<List<Item>> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected List<Item> call() throws Exception {
-                return itemDAO.getAllItems();
+                return itemDAO.getItemsPaginated(0, 100);
             }
         };
 
@@ -73,6 +73,8 @@ public class ItemSearchController implements Initializable {
             itemTable.setItems(itemList);
             if (items.isEmpty()) {
                 itemTable.setPlaceholder(new Label("No items found."));
+            } else {
+                itemTable.setPlaceholder(new Label("Type at least 2 characters to search the full catalog."));
             }
         });
 

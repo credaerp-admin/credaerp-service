@@ -13,7 +13,7 @@ import java.util.List;
 
 public class VendorPaymentDAO {
     private static final Logger logger = LoggerFactory.getLogger(VendorPaymentDAO.class);
-    private VendorDAO vendorDAO = new VendorDAO();
+    private final AuditDAO auditDAO = new AuditDAO();
 
     public boolean savePayment(VendorPayment payment) {
         if (payment == null || payment.getVendorId() <= 0 || payment.getPaymentDate() == null
@@ -54,20 +54,22 @@ public class VendorPaymentDAO {
                     if (rs.next()) {
                         payment.setId(rs.getInt(1));
                     }
-                    // Update Vendor Outstanding Balance (Payment reduces debt)
-                    if (!vendorDAO.updateOutstandingBalance(conn, payment.getVendorId(), payment.getAmount().negate())) {
-                        conn.rollback();
-                        return false;
-                    }
-
-                    // Update specific Purchase Invoice balance if linked
                     if (payment.getPurchaseInvoiceId() != null && payment.getPurchaseInvoiceId() > 0) {
                         if (!updatePurchaseInvoiceBalance(conn, payment.getPurchaseInvoiceId(), payment.getAmount())) {
                             conn.rollback();
                             return false;
                         }
+                    } else if (!allocateAcrossPendingInvoices(conn, payment.getVendorId(), payment.getAmount())) {
+                        conn.rollback();
+                        return false;
+                    }
+
+                    if (!syncVendorOutstandingBalance(conn, payment.getVendorId())) {
+                        conn.rollback();
+                        return false;
                     }
                     conn.commit();
+                    auditDAO.log("vendor_payment", payment.getId(), "INSERT", buildAuditDescription(payment));
                     return true;
                 }
             }
@@ -94,18 +96,28 @@ public class VendorPaymentDAO {
     }
 
     private boolean validateVendorPayment(Connection conn, VendorPayment payment) throws SQLException {
-        BigDecimal vendorOutstanding = getVendorOutstandingBalance(conn, payment.getVendorId());
-        if (vendorOutstanding == null) {
+        BigDecimal storedOutstanding = getVendorOutstandingBalance(conn, payment.getVendorId());
+        if (storedOutstanding == null) {
             logger.warn("Vendor {} not found for payment validation.", payment.getVendorId());
-            return false;
-        }
-        if (payment.getAmount().compareTo(vendorOutstanding) > 0) {
-            logger.warn("Vendor payment {} exceeds outstanding balance {} for vendor {}.",
-                    payment.getAmount(), vendorOutstanding, payment.getVendorId());
             return false;
         }
         if (payment.getPurchaseInvoiceId() != null && payment.getPurchaseInvoiceId() > 0) {
             return validateInvoicePayment(conn, payment.getVendorId(), payment.getPurchaseInvoiceId(), payment.getAmount());
+        }
+
+        BigDecimal openInvoiceBalance = getVendorOpenInvoiceBalance(conn, payment.getVendorId());
+        if (openInvoiceBalance.compareTo(BigDecimal.ZERO) <= 0) {
+            logger.warn("Vendor {} has no open payable balance for an unallocated payment.", payment.getVendorId());
+            return false;
+        }
+        if (payment.getAmount().compareTo(openInvoiceBalance) > 0) {
+            logger.warn("Vendor payment {} exceeds open invoice balance {} for vendor {}.",
+                    payment.getAmount(), openInvoiceBalance, payment.getVendorId());
+            return false;
+        }
+        if (storedOutstanding.compareTo(openInvoiceBalance) != 0) {
+            logger.info("Vendor {} outstanding drift detected. stored={}, openInvoices={}. Payment flow will resync.",
+                    payment.getVendorId(), storedOutstanding, openInvoiceBalance);
         }
         return true;
     }
@@ -145,6 +157,22 @@ public class VendorPaymentDAO {
         }
     }
 
+    private BigDecimal getVendorOpenInvoiceBalance(Connection conn, int vendorId) throws SQLException {
+        String sql = "SELECT COALESCE(SUM(balance_amount), 0) FROM purchase_invoice " +
+                "WHERE vendor_id = ? AND balance_amount > 0 AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, vendorId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    BigDecimal balance = rs.getBigDecimal(1);
+                    return balance != null ? balance : BigDecimal.ZERO;
+                }
+            }
+        }
+        return BigDecimal.ZERO;
+    }
+
     private boolean updatePurchaseInvoiceBalance(Connection conn, int invoiceId, BigDecimal paymentAmount) throws SQLException {
         String sql = "UPDATE purchase_invoice SET balance_amount = balance_amount - ?, " +
                      "paid_amount = paid_amount + ?, " +
@@ -165,12 +193,55 @@ public class VendorPaymentDAO {
         }
     }
 
+    private boolean allocateAcrossPendingInvoices(Connection conn, int vendorId, BigDecimal paymentAmount) throws SQLException {
+        String sql = "SELECT id, balance_amount FROM purchase_invoice " +
+                "WHERE vendor_id = ? AND balance_amount > 0 AND tenant_id = ? " +
+                "ORDER BY invoice_date ASC, id ASC";
+        BigDecimal remaining = paymentAmount;
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, vendorId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next() && remaining.compareTo(BigDecimal.ZERO) > 0) {
+                    BigDecimal invoiceBalance = rs.getBigDecimal("balance_amount");
+                    if (invoiceBalance == null || invoiceBalance.compareTo(BigDecimal.ZERO) <= 0) {
+                        continue;
+                    }
+
+                    BigDecimal allocation = remaining.min(invoiceBalance);
+                    if (!updatePurchaseInvoiceBalance(conn, rs.getInt("id"), allocation)) {
+                        return false;
+                    }
+                    remaining = remaining.subtract(allocation);
+                }
+            }
+        }
+
+        if (remaining.compareTo(BigDecimal.ZERO) > 0) {
+            logger.warn("Unable to allocate full vendor payment {} for vendor {}. Unallocated amount={}",
+                    paymentAmount, vendorId, remaining);
+            return false;
+        }
+        return true;
+    }
+
+    private boolean syncVendorOutstandingBalance(Connection conn, int vendorId) throws SQLException {
+        String sql = "UPDATE vendor SET outstanding_balance = ? WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setBigDecimal(1, getVendorOpenInvoiceBalance(conn, vendorId));
+            ps.setInt(2, vendorId);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            return ps.executeUpdate() > 0;
+        }
+    }
+
     public List<VendorPayment> getPaymentsByVendor(int vendorId) {
         List<VendorPayment> payments = new ArrayList<>();
         String sql = "SELECT vp.*, v.name as vendor_name, pi.invoice_no as purchase_invoice_no " +
                      "FROM vendor_payment vp " +
-                     "JOIN vendor v ON vp.vendor_id = v.id " +
-                     "LEFT JOIN purchase_invoice pi ON vp.purchase_invoice_id = pi.id " +
+                     "JOIN vendor v ON vp.vendor_id = v.id AND v.tenant_id = vp.tenant_id " +
+                     "LEFT JOIN purchase_invoice pi ON vp.purchase_invoice_id = pi.id AND pi.tenant_id = vp.tenant_id " +
                      "WHERE vp.vendor_id = ? AND vp.tenant_id = ? ORDER BY vp.payment_date DESC";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -187,6 +258,21 @@ public class VendorPaymentDAO {
             logger.error("Error fetching vendor payments", e);
         }
         return payments;
+    }
+
+    private String buildAuditDescription(VendorPayment payment) {
+        StringBuilder description = new StringBuilder("Vendor payment recorded: Rs. ")
+                .append(payment.getAmount())
+                .append(" via ")
+                .append(payment.getPaymentMode())
+                .append(" for vendor ID ")
+                .append(payment.getVendorId());
+        if (payment.getPurchaseInvoiceId() != null && payment.getPurchaseInvoiceId() > 0) {
+            description.append(" against purchase invoice ID ").append(payment.getPurchaseInvoiceId());
+        } else {
+            description.append(" allocated across pending purchase invoices");
+        }
+        return description.toString();
     }
 
     private VendorPayment mapResultSetToPayment(ResultSet rs) throws SQLException {

@@ -103,4 +103,14 @@ class UserDAOTest {
         assertTrue(result);
         assertEquals(10, user.getId());
     }
+
+    @Test
+    void testHasAnyUsers() throws SQLException {
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(true);
+
+        assertTrue(userDAO.hasAnyUsers());
+        verify(mockPreparedStatement).setInt(1, 1);
+    }
 }

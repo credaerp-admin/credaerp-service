@@ -54,7 +54,7 @@ class ItemAdvancedSearchTest {
 
     @Test
     void testSearchItems_MultiFieldMatch() throws SQLException {
-        // Mock finding 2 items. ILIKE query uses %pattern%
+        // Mock finding 2 items from the indexed prefix search path.
         when(mockResultSet.next()).thenReturn(true, true, false);
         when(mockResultSet.getString("name")).thenReturn("Paracetamol", "Panadol");
         when(mockResultSet.getString("brand_name")).thenReturn("GSK", "GSK");
@@ -65,11 +65,11 @@ class ItemAdvancedSearchTest {
         assertEquals(2, results.size());
         assertEquals("Paracetamol", results.get(0).getName());
         
-        // Verify SQL parameters: 3 pattern strings (name, barcode, generic_name) + tenantId
-        verify(mockPreparedStatement).setString(eq(1), eq("%Para%"));
-        verify(mockPreparedStatement).setString(eq(2), eq("%Para%"));
-        verify(mockPreparedStatement).setString(eq(3), eq("%Para%"));
-        verify(mockPreparedStatement).setInt(eq(4), eq(1));
+        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(1));
+        verify(mockPreparedStatement, atLeastOnce()).setString(eq(2), eq("Para"));
+        verify(mockPreparedStatement, atLeastOnce()).setString(eq(3), eq("para%"));
+        verify(mockPreparedStatement, atLeastOnce()).setString(eq(8), eq("para%"));
+        verify(mockPreparedStatement).setInt(eq(10), eq(20));
     }
 
     @Test

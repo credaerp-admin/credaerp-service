@@ -484,7 +484,57 @@ CREATE TABLE IF NOT EXISTS shortage (
     id SERIAL PRIMARY KEY,
     item_id INTEGER REFERENCES item(id),
     requested_qty INTEGER DEFAULT 1,
-    status VARCHAR(20) DEFAULT 'Pending', -- Pending, Ordered, Fulfilled
+    fulfilled_qty INTEGER DEFAULT 0,
+    vendor_id INTEGER REFERENCES vendor(id),
+    order_ref VARCHAR(50),
+    ordered_at TIMESTAMP,
+    fulfilled_at TIMESTAMP,
+    fulfilled_purchase_invoice_id INTEGER REFERENCES purchase_invoice(id),
+    status VARCHAR(30) DEFAULT 'Pending', -- Pending, Ordered, Partially Fulfilled, Fulfilled
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS held_sale (
+    id SERIAL PRIMARY KEY,
+    hold_no VARCHAR(50) NOT NULL,
+    customer_id INTEGER REFERENCES customer(id),
+    customer_name VARCHAR(255),
+    customer_phone VARCHAR(20),
+    doctor_name VARCHAR(255),
+    payment_mode VARCHAR(30) DEFAULT 'Cash',
+    applied_credit_note_no VARCHAR(50),
+    applied_credit_amount DECIMAL(12,2) DEFAULT 0,
+    item_count INTEGER DEFAULT 0,
+    total_amount DECIMAL(12,2) DEFAULT 0,
+    notes TEXT,
+    created_by INTEGER REFERENCES app_user(id),
+    tenant_id INTEGER DEFAULT 1,
+    held_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (hold_no, tenant_id)
+);
+
+CREATE TABLE IF NOT EXISTS held_sale_item (
+    id SERIAL PRIMARY KEY,
+    held_sale_id INTEGER REFERENCES held_sale(id) ON DELETE CASCADE,
+    item_id INTEGER REFERENCES item(id),
+    item_name VARCHAR(255) NOT NULL,
+    generic_name VARCHAR(500),
+    batch_no VARCHAR(100),
+    hsn_code VARCHAR(50),
+    expiry_date DATE,
+    quantity INTEGER NOT NULL DEFAULT 1,
+    mrp DECIMAL(10,2) DEFAULT 0,
+    item_price DECIMAL(10,2) DEFAULT 0,
+    discount_percent DECIMAL(10,2) DEFAULT 0,
+    discount_amount DECIMAL(10,2) DEFAULT 0,
+    taxable_value DECIMAL(12,2) DEFAULT 0,
+    tax_percent DECIMAL(10,2) DEFAULT 0,
+    cgst_amount DECIMAL(10,2) DEFAULT 0,
+    sgst_amount DECIMAL(10,2) DEFAULT 0,
+    tax_amount DECIMAL(10,2) DEFAULT 0,
+    net_amount DECIMAL(12,2) DEFAULT 0,
+    purchase_rate DECIMAL(10,2) DEFAULT 0,
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -615,6 +665,37 @@ SELECT 'ArogyaPOS Pharmacy', '123, Health Street, Sector 5', 'Kolkata', 'West Be
         '+91 98765 43210', 'DL No: 20/WB/KOL/2026', 'GSTIN: 19ABCDE1234F1Z5', 'FSSAI: 12818019000000'
 WHERE NOT EXISTS (SELECT 1 FROM company_settings);
 
+-- Financial Year Closure Snapshot
+CREATE TABLE IF NOT EXISTS financial_year_closure (
+    id SERIAL PRIMARY KEY,
+    closure_date DATE NOT NULL,
+    financial_year_label VARCHAR(20) NOT NULL,
+    item_count INTEGER DEFAULT 0,
+    total_quantity INTEGER DEFAULT 0,
+    total_cost_value DECIMAL(14,2) DEFAULT 0,
+    total_mrp_value DECIMAL(14,2) DEFAULT 0,
+    closed_by INTEGER REFERENCES app_user(id),
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (closure_date, tenant_id)
+);
+
+CREATE TABLE IF NOT EXISTS financial_year_closure_item (
+    id SERIAL PRIMARY KEY,
+    closure_id INTEGER REFERENCES financial_year_closure(id) ON DELETE CASCADE,
+    item_id INTEGER REFERENCES item(id),
+    item_name VARCHAR(255) NOT NULL,
+    barcode VARCHAR(100),
+    quantity INTEGER NOT NULL DEFAULT 0,
+    purchase_rate DECIMAL(10,2) DEFAULT 0,
+    selling_rate DECIMAL(10,2) DEFAULT 0,
+    mrp DECIMAL(10,2) DEFAULT 0,
+    cost_value DECIMAL(14,2) DEFAULT 0,
+    mrp_value DECIMAL(14,2) DEFAULT 0,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- ======================================================
 -- 9. VIEWS & INDEXES
 -- ======================================================
@@ -641,14 +722,37 @@ CREATE INDEX IF NOT EXISTS idx_item_tenant ON item(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_item_name ON item(name);
 CREATE INDEX IF NOT EXISTS idx_item_barcode ON item(barcode);
 CREATE INDEX IF NOT EXISTS idx_item_generic ON item(generic_name);
+CREATE INDEX IF NOT EXISTS idx_item_active_tenant_barcode ON item(tenant_id, barcode) WHERE is_active = true;
+CREATE INDEX IF NOT EXISTS idx_item_active_tenant_name_prefix ON item(tenant_id, lower(name) text_pattern_ops) WHERE is_active = true;
+CREATE INDEX IF NOT EXISTS idx_item_active_tenant_generic_prefix ON item(tenant_id, lower(generic_name) text_pattern_ops) WHERE is_active = true AND generic_name IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant ON sales_invoice(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_date ON sales_invoice(invoice_date);
+CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice(tenant_id, invoice_date DESC);
+CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_invoice_no ON sales_invoice(tenant_id, invoice_no);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant ON purchase_invoice(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_date ON purchase_invoice(invoice_date);
+CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice(tenant_id, invoice_date DESC);
+CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_invoice_no ON purchase_invoice(tenant_id, invoice_no);
+CREATE INDEX IF NOT EXISTS idx_purchase_invoice_pending_vendor ON purchase_invoice(tenant_id, vendor_id, invoice_date) WHERE balance_amount > 0;
+CREATE INDEX IF NOT EXISTS idx_sales_item_sales_tenant ON sales_item(sales_id, tenant_id);
+CREATE INDEX IF NOT EXISTS idx_purchase_item_purchase_tenant ON purchase_item(purchase_id, tenant_id);
+CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_return_no ON sales_return(tenant_id, return_no);
+CREATE INDEX IF NOT EXISTS idx_sales_return_item_sales_item_tenant ON sales_return_item(sales_item_id, tenant_id);
+CREATE INDEX IF NOT EXISTS idx_vendor_payment_tenant_vendor_date ON vendor_payment(tenant_id, vendor_id, payment_date DESC);
+CREATE INDEX IF NOT EXISTS idx_shortage_tenant_status_created ON shortage(tenant_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_item_batch_tenant_expiry ON item_batch(tenant_id, expiry_date);
 CREATE INDEX IF NOT EXISTS idx_customer_tenant ON customer(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_customer_tenant_name ON customer(tenant_id, name);
 CREATE INDEX IF NOT EXISTS idx_vendor_tenant ON vendor(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_vendor_tenant_name ON vendor(tenant_id, name);
 CREATE INDEX IF NOT EXISTS idx_app_user_tenant ON app_user(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_app_user_tenant_username ON app_user(tenant_id, username);
 CREATE INDEX IF NOT EXISTS idx_audit_log_tenant ON audit_log(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_held_sale_tenant_held_at ON held_sale(tenant_id, held_at DESC);
+CREATE INDEX IF NOT EXISTS idx_held_sale_item_sale ON held_sale_item(held_sale_id);
+CREATE INDEX IF NOT EXISTS idx_financial_year_closure_tenant_date ON financial_year_closure(tenant_id, closure_date DESC);
+CREATE INDEX IF NOT EXISTS idx_financial_year_closure_item_closure ON financial_year_closure_item(closure_id);
+CREATE INDEX IF NOT EXISTS idx_financial_year_closure_item_tenant_item ON financial_year_closure_item(tenant_id, item_id);
 
 -- ======================================================
 -- 10. IDEMPOTENT MAINTENANCE (For existing databases)
@@ -698,6 +802,22 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shortage' AND column_name='vendor_id') THEN
         ALTER TABLE shortage ADD COLUMN vendor_id INTEGER REFERENCES vendor(id);
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shortage' AND column_name='fulfilled_qty') THEN
+        ALTER TABLE shortage ADD COLUMN fulfilled_qty INTEGER DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shortage' AND column_name='order_ref') THEN
+        ALTER TABLE shortage ADD COLUMN order_ref VARCHAR(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shortage' AND column_name='ordered_at') THEN
+        ALTER TABLE shortage ADD COLUMN ordered_at TIMESTAMP;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shortage' AND column_name='fulfilled_at') THEN
+        ALTER TABLE shortage ADD COLUMN fulfilled_at TIMESTAMP;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shortage' AND column_name='fulfilled_purchase_invoice_id') THEN
+        ALTER TABLE shortage ADD COLUMN fulfilled_purchase_invoice_id INTEGER REFERENCES purchase_invoice(id);
+    END IF;
+    CREATE INDEX IF NOT EXISTS idx_shortage_tenant_order_ref ON shortage(tenant_id, order_ref);
 
     -- Vendor Payment missing columns
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vendor_payment' AND column_name='purchase_invoice_id') THEN

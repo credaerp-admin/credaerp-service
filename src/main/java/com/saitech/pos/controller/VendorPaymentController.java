@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import java.math.BigDecimal;
 import java.net.URL;
 import java.time.LocalDate;
+import java.util.Locale;
 import java.util.ResourceBundle;
 
 public class VendorPaymentController implements Initializable {
@@ -42,15 +43,18 @@ public class VendorPaymentController implements Initializable {
         modeComboBox.setItems(FXCollections.observableArrayList("Cash", "Bank Transfer", "UPI", "Cheque"));
         modeComboBox.setValue("Cash");
         paymentDate.setValue(LocalDate.now());
+        invoiceComboBox.setDisable(true);
 
         // Listen for vendor change
         vendorComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
                 balanceLabel.setText("Bal: Rs. " + String.format("%.2f", defaultZero(newVal.getOutstandingBalance())));
+                invoiceComboBox.setDisable(false);
                 loadPendingInvoices(newVal.getId());
             } else {
                 balanceLabel.setText("Bal: Rs. 0.00");
                 invoiceComboBox.setItems(FXCollections.observableArrayList());
+                invoiceComboBox.setDisable(true);
                 amountField.clear();
             }
         });
@@ -112,6 +116,13 @@ public class VendorPaymentController implements Initializable {
         });
 
         loadVendors();
+
+        vendorComboBox.getEditor().setOnAction(event -> syncVendorSelectionFromEditor());
+        vendorComboBox.getEditor().focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+            if (!isFocused) {
+                syncVendorSelectionFromEditor();
+            }
+        });
 
         // Optional: Add autocomplete for better UX if many vendors exist
         org.controlsfx.control.textfield.TextFields.bindAutoCompletion(
@@ -191,6 +202,8 @@ public class VendorPaymentController implements Initializable {
                 String msg = "Payment of Rs. " + amount + " recorded for " + selected.getName();
                 if (linkedInvoice != null) {
                     msg += " against Invoice " + linkedInvoice.getInvoiceNo();
+                } else {
+                    msg += " and allocated to pending invoices.";
                 }
                 showAlert("Success", msg);
                 handleCancel();
@@ -219,5 +232,28 @@ public class VendorPaymentController implements Initializable {
 
     private BigDecimal defaultZero(BigDecimal value) {
         return value != null ? value : BigDecimal.ZERO;
+    }
+
+    private void syncVendorSelectionFromEditor() {
+        String typedValue = vendorComboBox.getEditor().getText();
+        if (typedValue == null || typedValue.trim().isEmpty()) {
+            vendorComboBox.getSelectionModel().clearSelection();
+            return;
+        }
+
+        String normalizedTypedValue = typedValue.trim().toLowerCase(Locale.ROOT);
+        Vendor matchedVendor = vendorComboBox.getItems().stream()
+                .filter(vendor -> vendor.getName() != null)
+                .filter(vendor -> vendor.getName().trim().equalsIgnoreCase(typedValue.trim()))
+                .findFirst()
+                .orElseGet(() -> vendorComboBox.getItems().stream()
+                        .filter(vendor -> vendor.getName() != null)
+                        .filter(vendor -> vendor.getName().trim().toLowerCase(Locale.ROOT).startsWith(normalizedTypedValue))
+                        .findFirst()
+                        .orElse(null));
+
+        if (matchedVendor != null && matchedVendor != vendorComboBox.getValue()) {
+            vendorComboBox.getSelectionModel().select(matchedVendor);
+        }
     }
 }

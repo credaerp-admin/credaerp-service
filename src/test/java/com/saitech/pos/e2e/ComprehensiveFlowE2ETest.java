@@ -115,14 +115,14 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         scrollToAndClickOn("#posNavBtn");
         waitForNode("#posTabPane", 10000);
         selectTab("#posTabPane", "📝 Create Invoice");
-        waitForNode("#billTable", 10000);
-        typeAndSubmitTextField("#searchField", barcode);
-        waitForText("#itemCountLabel", "1", 10000);
-        typeAndSubmitTextField("#searchField", barcode);
+        waitForNode("#posBillTable", 10000);
+        typeAndSubmitTextField("#posSearchField", barcode);
+        waitForText("#posItemCountLabel", "1", 10000);
+        typeAndSubmitTextField("#posSearchField", barcode);
         waitForText("#netTotalLabel", "Rs. 500.00", 10000);
-        waitForText("#itemCountLabel", "1", 5000);
-        verifyThat("#billTable", isVisible());
-        scrollToAndClickOn("#saveBtn");
+        waitForText("#posItemCountLabel", "1", 5000);
+        verifyThat("#posBillTable", isVisible());
+        scrollToAndClickOn("#posSaveBtn");
         dismissAlertIfPresent("OK");
         waitFor(1500);
 

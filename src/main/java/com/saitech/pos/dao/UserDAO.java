@@ -112,6 +112,20 @@ public class UserDAO {
         return users;
     }
 
+    public boolean hasAnyUsers() {
+        String sql = "SELECT 1 FROM app_user WHERE tenant_id = ? LIMIT 1";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in UserDAO.hasAnyUsers", e);
+        }
+        return false;
+    }
+
     public User getUserById(int id) {
         String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id "
                 +

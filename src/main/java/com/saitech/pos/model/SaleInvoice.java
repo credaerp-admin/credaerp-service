@@ -32,6 +32,7 @@ public class SaleInvoice {
     private String appliedCreditNoteNo;
     private BigDecimal appliedCreditAmount;
     private int createdBy;
+    private String createdByUsername;
     private String createdAt;
     private List<SaleItem> items;
 
