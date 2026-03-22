@@ -10,6 +10,7 @@ import com.saitech.pos.dao.ScheduleDAO;
 import com.saitech.pos.dao.TaxDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.dao.MedicineMasterDAO;
 import com.saitech.pos.model.Brand;
 import com.saitech.pos.model.Category;
@@ -477,16 +478,16 @@ public class ItemFormController {
             dialogStage.setTitle("Bulk Import Reference Medicines");
             dialogStage.initModality(javafx.stage.Modality.WINDOW_MODAL);
             dialogStage.initOwner(nameField.getScene().getWindow());
-            Scene scene = new Scene(page);
-            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
             dialogStage.showAndWait();
         } catch (Exception e) {
-            e.printStackTrace();
+            logger.error("Could not open bulk import dialog", e);
             Alert alert = new Alert(Alert.AlertType.ERROR);
             alert.setTitle("Error");
             alert.setHeaderText("Could not open Import Dialog");
             alert.setContentText(e.getMessage());
+            UiUtil.styleAlert(getClass(), alert);
             alert.showAndWait();
         }
     }

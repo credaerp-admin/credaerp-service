@@ -33,6 +33,8 @@ public class SaleInvoice {
     private String notes;
     private String appliedCreditNoteNo;
     private BigDecimal appliedCreditAmount;
+    private String reissuedCreditNoteNo;
+    private BigDecimal reissuedCreditAmount;
     private int createdBy;
     private String createdByUsername;
     private String createdAt;
@@ -45,6 +47,7 @@ public class SaleInvoice {
     private String transactionId;
     private String terminalId;
     private String paymentResponse;
+    private SaleReturn reissuedCreditNote;
 
     public String getPaymentSummary() {
         return SalePaymentUtil.summarize(payments, paymentMode);

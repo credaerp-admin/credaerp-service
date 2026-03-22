@@ -26,6 +26,8 @@ public final class SaleInvoicePrintLayout {
         rows.add(new PrintDesignSupport.InfoRow("Doctor", PrintDesignSupport.safe(invoice.getDoctorName(), "Self / OTC")));
         rows.add(new PrintDesignSupport.InfoRow("Payment", invoice.getPaymentSummary()));
         rows.add(new PrintDesignSupport.InfoRow("Status", PrintDesignSupport.safe(invoice.getPaymentStatus(), "Paid")));
+        rows.add(new PrintDesignSupport.InfoRow("Paid Amount", PrintDesignSupport.formatCurrency(invoice.getPaidAmount())));
+        rows.add(new PrintDesignSupport.InfoRow("Balance Due", PrintDesignSupport.formatCurrency(invoice.getBalanceAmount())));
         if (invoice.getTransactionId() != null && !invoice.getTransactionId().isBlank()) {
             rows.add(new PrintDesignSupport.InfoRow("Txn Ref", invoice.getTransactionId()));
             rows.add(new PrintDesignSupport.InfoRow("Terminal", PrintDesignSupport.safe(invoice.getTerminalId(), "-")));
@@ -57,6 +59,12 @@ public final class SaleInvoicePrintLayout {
         if (invoice.getAppliedCreditAmount() != null && invoice.getAppliedCreditAmount().compareTo(BigDecimal.ZERO) > 0) {
             totalsCard.getChildren().add(2, new javafx.scene.control.Label("Credit Note Applied: " +
                     PrintDesignSupport.formatCurrency(invoice.getAppliedCreditAmount())));
+        }
+        if (invoice.getReissuedCreditAmount() != null && invoice.getReissuedCreditAmount().compareTo(BigDecimal.ZERO) > 0
+                && invoice.getReissuedCreditNoteNo() != null && !invoice.getReissuedCreditNoteNo().isBlank()) {
+            totalsCard.getChildren().add(new javafx.scene.control.Label("Carry-forward Credit Issued: " +
+                    invoice.getReissuedCreditNoteNo() + " (" +
+                    PrintDesignSupport.formatCurrency(invoice.getReissuedCreditAmount()) + ")"));
         }
         root.getChildren().add(totalsCard);
 

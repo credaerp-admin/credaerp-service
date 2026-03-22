@@ -43,7 +43,7 @@
             
             <VBox spacing="10">
                 <Button text="🔍 Apply Filters" onAction="#handleSearch" maxWidth="Infinity" styleClass="action-button, search-button"/>
-                <Button text="Reset Views" maxWidth="Infinity" styleClass="secondary-button"/>
+                <Button text="Reset Views" onAction="#handleReset" maxWidth="Infinity" styleClass="secondary-button"/>
             </VBox>
         </VBox>
 
@@ -53,10 +53,11 @@
                 <Label text="Recent Transactions" styleClass="card-title" HBox.hgrow="ALWAYS"/>
                 <Region HBox.hgrow="ALWAYS"/>
                 <HBox spacing="10">
-                    <Button text="ℹ️ View Details" onAction="#handleViewDetails" styleClass="secondary-button" style="-fx-text-fill: #3B82F6;"/>
-                    <Button text="🖨️ Reprint" onAction="#handleReprint" styleClass="secondary-button"/>
-                    <Button text="🔄 Process Return" onAction="#handleReturn" styleClass="secondary-button" style="-fx-text-fill: #F59E0B;"/>
-                    <Button text="❌ Cancel" onAction="#handleCancel" styleClass="secondary-button" style="-fx-text-fill: #EF4444;"/>
+                    <Button fx:id="invoiceHistoryViewDetailsBtn" text="ℹ️ View Details" onAction="#handleViewDetails" styleClass="secondary-button" style="-fx-text-fill: #3B82F6;"/>
+                    <Button fx:id="invoiceHistoryReprintBtn" text="🖨️ Reprint" onAction="#handleReprint" styleClass="secondary-button"/>
+                    <Button fx:id="invoiceHistoryReceivePaymentBtn" text="💵 Receive Payment" onAction="#handleReceivePayment" styleClass="secondary-button" style="-fx-text-fill: #16A34A;"/>
+                    <Button fx:id="invoiceHistoryProcessReturnBtn" text="🔄 Process Return" onAction="#handleReturn" styleClass="secondary-button" style="-fx-text-fill: #F59E0B;"/>
+                    <Button fx:id="invoiceHistoryCancelBtn" text="❌ Cancel" onAction="#handleCancel" styleClass="secondary-button" style="-fx-text-fill: #EF4444;"/>
                 </HBox>
             </HBox>
             

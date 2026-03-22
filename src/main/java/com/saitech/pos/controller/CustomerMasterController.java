@@ -3,6 +3,7 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.CustomerDAO;
 import com.saitech.pos.model.Customer;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.UiUtil;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -172,18 +173,54 @@ public class CustomerMasterController implements Initializable {
             showAlert("No Selection", "Please select a patient to delete.");
             return;
         }
+        if (selected.getCreditBalance() != null && selected.getCreditBalance().compareTo(java.math.BigDecimal.ZERO) > 0) {
+            showAlert("Action Prevented", "This customer has an outstanding credit balance and cannot be deleted.");
+            return;
+        }
 
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setTitle("Confirm Deletion");
         alert.setHeaderText("Delete Patient " + selected.getName() + "?");
-        alert.setContentText("This action cannot be undone. Continue?");
+        alert.setContentText("This will permanently remove the customer only if there are no linked transactions. Continue?");
 
         Optional<ButtonType> result = alert.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
-            // customerDAO.deleteCustomer(selected.getId()); // Support this in DAO if
-            // needed
-            showAlert("Action Info", "Full deletion restricted for data integrity. Use 'Deactivate' if available.");
+            if (customerDAO.deleteCustomer(selected.getId())) {
+                showAlert("Success", "Customer deleted successfully.");
+            } else {
+                showAlert("Delete Blocked", "Customer could not be deleted. Existing invoices or related records still reference this customer.");
+            }
             loadCustomers();
+        }
+    }
+
+    @FXML
+    private void handleReceivePayment() {
+        Customer selected = customerTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert("No Selection", "Please select a patient/customer to receive payment.");
+            return;
+        }
+        if (selected.getCreditBalance() == null || selected.getCreditBalance().compareTo(java.math.BigDecimal.ZERO) <= 0) {
+            showAlert("No Outstanding", "This customer has no pending credit balance.");
+            return;
+        }
+
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/customer_payment.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Receive Customer Payment");
+            UiUtil.configureModal(dialogStage, customerTable.getScene().getWindow());
+            dialogStage.setScene(UiUtil.createStyledScene(getClass(), page));
+
+            CustomerPaymentController controller = loader.getController();
+            controller.setInitialSelection(selected, null);
+            dialogStage.showAndWait();
+            loadCustomers();
+        } catch (IOException e) {
+            logger.error("Error opening customer payment dialog", e);
+            showAlert("System Error", "Could not open customer payment dialog.");
         }
     }
 

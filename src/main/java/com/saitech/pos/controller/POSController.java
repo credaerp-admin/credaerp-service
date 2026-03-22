@@ -937,15 +937,6 @@ public class POSController implements Initializable {
             walkInBox.setManaged(false);
         }
 
-        // Manual Redemption: Clear applied credit note on customer change to ensure
-        // manual entry
-        appliedCreditNote = null;
-        appliedCreditAmountVal = BigDecimal.ZERO;
-        creditBox.setVisible(false);
-        creditBox.setManaged(false);
-        if (creditNoteField != null)
-            creditNoteField.clear();
-
         updateTotals();
     }
 
@@ -981,6 +972,7 @@ public class POSController implements Initializable {
         dialog.setTitle("Split Tender");
         dialog.setHeaderText("Configure how this bill will be settled");
         dialog.getDialogPane().getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+        dialog.getDialogPane().setId("splitTenderDialog");
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
 
         TextField cashField = createPaymentAmountField(prefillAmount("Cash", currentNetTotal));
@@ -989,6 +981,12 @@ public class POSController implements Initializable {
         TextField creditField = createPaymentAmountField(prefillAmount("Credit", BigDecimal.ZERO));
         Label totalLabel = new Label();
         Label errorLabel = new Label();
+        cashField.setId("splitTenderCashField");
+        cardField.setId("splitTenderCardField");
+        upiField.setId("splitTenderUpiField");
+        creditField.setId("splitTenderCreditField");
+        totalLabel.setId("splitTenderConfiguredTotalLabel");
+        errorLabel.setId("splitTenderErrorLabel");
         errorLabel.setStyle("-fx-text-fill: -t-danger; -fx-font-size: 11px;");
 
         GridPane grid = new GridPane();
@@ -1024,6 +1022,7 @@ public class POSController implements Initializable {
         refreshTotals.run();
 
         Button okButton = (Button) dialog.getDialogPane().lookupButton(ButtonType.OK);
+        okButton.setId("splitTenderConfirmBtn");
         okButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
             List<SalePayment> payments = SalePaymentUtil.normalize(List.of(
                     new SalePayment("Cash", parseAmount(cashField.getText()), null, null, null),
@@ -1063,12 +1062,6 @@ public class POSController implements Initializable {
 
     @FXML
     private void handleApplyCreditNote() {
-        if (selectedCustomer == null) {
-            showAlert("Select a customer before applying a credit note.", Alert.AlertType.WARNING);
-            selectCustomer();
-            return;
-        }
-
         String noteNo = creditNoteField.getText() != null ? creditNoteField.getText().trim() : "";
         if (noteNo.isEmpty()) {
             showAlert("Please enter a credit note number", Alert.AlertType.WARNING);
@@ -1078,17 +1071,6 @@ public class POSController implements Initializable {
         SaleReturn note = saleDAO.getCreditNoteByNo(noteNo);
         if (note == null) {
             showAlert("Invalid or already redeemed Credit Note number.", Alert.AlertType.ERROR);
-            appliedCreditNote = null;
-            appliedCreditAmountVal = BigDecimal.ZERO;
-            creditBox.setVisible(false);
-            creditBox.setManaged(false);
-            updateTotals();
-            return;
-        }
-
-        SaleInvoice originalSale = saleDAO.getInvoiceById(note.getSalesId());
-        if (originalSale == null || originalSale.getCustomerId() != selectedCustomer.getId()) {
-            showAlert("This credit note belongs to a different customer.", Alert.AlertType.ERROR);
             appliedCreditNote = null;
             appliedCreditAmountVal = BigDecimal.ZERO;
             creditBox.setVisible(false);
@@ -1134,8 +1116,8 @@ public class POSController implements Initializable {
         }
 
         if (selectedCustomer == null
-                && (SalePaymentUtil.hasMode(payments, "Credit") || appliedCreditNote != null)) {
-            showAlert("Please select a customer for credit billing or credit-note redemption.",
+                && SalePaymentUtil.hasMode(payments, "Credit")) {
+            showAlert("Please select a customer for credit billing.",
                     Alert.AlertType.WARNING);
             selectCustomer();
             return;
@@ -1209,9 +1191,9 @@ public class POSController implements Initializable {
     private void executeSaveTask(List<SalePayment> payments, PaymentResponse paymentResponse) {
         setUIBusy(true);
 
-        Task<Integer> saveTask = new Task<>() {
+        Task<SaleInvoice> saveTask = new Task<>() {
             @Override
-            protected Integer call() throws Exception {
+            protected SaleInvoice call() throws Exception {
                 SaleInvoice invoice = new SaleInvoice();
                 invoice.setInvoiceDate(LocalDateTime.now());
                 invoice.setCustomerId(selectedCustomer != null ? selectedCustomer.getId() : 0);
@@ -1271,16 +1253,31 @@ public class POSController implements Initializable {
                         SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0);
 
                 int invoiceId = saleDAO.saveSale(invoice);
-                return invoiceId;
+                if (invoiceId <= 0) {
+                    return null;
+                }
+                if (invoice.getReissuedCreditNoteNo() != null && !invoice.getReissuedCreditNoteNo().isBlank()
+                        && invoice.getReissuedCreditNote() == null) {
+                    invoice.setReissuedCreditNote(saleDAO.getCreditNoteByNo(invoice.getReissuedCreditNoteNo()));
+                }
+                return invoice;
             }
 
             @Override
             protected void succeeded() {
                 setUIBusy(false);
-                int invoiceId = getValue();
-                if (invoiceId > 0) {
-                    showAlert("Bill saved successfully!", Alert.AlertType.INFORMATION);
-                    printBillAsync(invoiceId);
+                SaleInvoice savedInvoice = getValue();
+                if (savedInvoice != null && savedInvoice.getId() > 0) {
+                    if (savedInvoice.getReissuedCreditNoteNo() != null && !savedInvoice.getReissuedCreditNoteNo().isBlank()
+                            && savedInvoice.getReissuedCreditAmount() != null
+                            && savedInvoice.getReissuedCreditAmount().compareTo(BigDecimal.ZERO) > 0) {
+                        showAlert("Bill saved. Remaining credit of Rs. " + savedInvoice.getReissuedCreditAmount() +
+                                " reissued as credit note " + savedInvoice.getReissuedCreditNoteNo() + ".",
+                                Alert.AlertType.INFORMATION);
+                    } else {
+                        showAlert("Bill saved successfully!", Alert.AlertType.INFORMATION);
+                    }
+                    printBillAsync(savedInvoice);
                     newBill();
                 } else {
                     showAlert("Error saving bill", Alert.AlertType.ERROR);
@@ -1508,27 +1505,17 @@ public class POSController implements Initializable {
         saveBill();
     }
 
-    private void printBillAsync(int invoiceId) {
+    private void printBillAsync(SaleInvoice invoice) {
         if ("true".equals(System.getProperty("pos.test.mode"))) {
-            logger.info("Skipping print preview in test mode for invoice {}", invoiceId);
+            logger.info("Skipping print preview in test mode for invoice {}", invoice != null ? invoice.getInvoiceNo() : null);
             return;
         }
-
-        Task<SaleInvoice> loadInvoiceTask = new Task<>() {
-            @Override
-            protected SaleInvoice call() throws Exception {
-                return saleDAO.getInvoiceById(invoiceId);
+        if (invoice != null) {
+            showPrintPreview(invoice);
+            if (invoice.getReissuedCreditNote() != null) {
+                showCreditNotePreview(invoice.getReissuedCreditNote());
             }
-
-            @Override
-            protected void succeeded() {
-                SaleInvoice invoice = getValue();
-                if (invoice != null) {
-                    showPrintPreview(invoice);
-                }
-            }
-        };
-        AppExecutor.runTask(loadInvoiceTask);
+        }
     }
 
     private void showPrintPreview(SaleInvoice invoice) {
@@ -1576,6 +1563,51 @@ public class POSController implements Initializable {
         }
     }
 
+    private void showCreditNotePreview(SaleReturn creditNote) {
+        try {
+            Stage previewStage = new Stage();
+            previewStage.setTitle("Print Preview - Credit Note " + creditNote.getReturnNo());
+            previewStage.initModality(Modality.WINDOW_MODAL);
+            previewStage.initOwner(searchField.getScene().getWindow());
+
+            VBox previewContent = (VBox) PrinterUtil.createCreditNoteContent(creditNote, null);
+
+            ScrollPane scrollPane = new ScrollPane(previewContent);
+            scrollPane.setFitToWidth(true);
+            scrollPane.setStyle("-fx-background-color: white;");
+            scrollPane.setPrefViewportWidth(800);
+            scrollPane.setPrefViewportHeight(900);
+
+            Button printButton = new Button("🖨️ Print Credit Note");
+            printButton.setStyle(
+                    "-fx-background-color: #c0392b; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            printButton.setOnAction(e -> {
+                PrinterUtil.printCreditNote(creditNote, null);
+                previewStage.close();
+            });
+
+            Button closeButton = new Button("Close");
+            closeButton.setStyle(
+                    "-fx-background-color: #34495e; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            closeButton.setOnAction(e -> previewStage.close());
+
+            HBox buttonBar = new HBox(20, printButton, closeButton);
+            buttonBar.setAlignment(Pos.CENTER);
+            buttonBar.setPadding(new Insets(15));
+            buttonBar.setStyle("-fx-background-color: #f5f5f5;");
+
+            VBox root = new VBox(10, scrollPane, buttonBar);
+            root.setStyle("-fx-background-color: #f0f0f0; -fx-padding: 10;");
+
+            Scene scene = new Scene(root, 900, 1000);
+            previewStage.setScene(scene);
+            previewStage.show();
+        } catch (Exception e) {
+            logger.error("Error showing credit note preview", e);
+            showAlert("Error showing carry-forward credit note preview", Alert.AlertType.ERROR);
+        }
+    }
+
     private HeldSale buildHeldSaleSnapshot() {
         HeldSale heldSale = new HeldSale();
         heldSale.setCustomerId(selectedCustomer != null ? selectedCustomer.getId() : 0);
@@ -1600,9 +1632,11 @@ public class POSController implements Initializable {
         dialog.setTitle("Resume Held Bill");
         dialog.setHeaderText("Select a held bill to resume");
         dialog.getDialogPane().getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+        dialog.getDialogPane().setId("heldBillsDialog");
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
 
         TableView<HeldSale> table = new TableView<>(FXCollections.observableArrayList(heldSales));
+        table.setId("heldBillsTable");
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         table.setPrefHeight(320);
 
@@ -1641,6 +1675,7 @@ public class POSController implements Initializable {
         dialog.getDialogPane().setContent(content);
 
         Button okButton = (Button) dialog.getDialogPane().lookupButton(ButtonType.OK);
+        okButton.setId("resumeHeldBillConfirmBtn");
         okButton.setText("Resume Selected");
         okButton.disableProperty().bind(table.getSelectionModel().selectedItemProperty().isNull());
 

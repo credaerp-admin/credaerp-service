@@ -78,9 +78,9 @@ public class SaleDAO {
                     "total_amount, discount_amount, taxable_amount, " +
                     "cgst_amount, sgst_amount, tax_amount, net_amount, " +
                     "payment_mode, payment_status, status, notes, created_by, " +
-                    "applied_credit_note_no, applied_credit_amount, paid_amount, balance_amount, " +
+                    "applied_credit_note_no, applied_credit_amount, reissued_credit_note_no, reissued_credit_amount, paid_amount, balance_amount, " +
                     "transaction_id, terminal_id, payment_response, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             psInvoice = conn.prepareStatement(sqlInvoice, Statement.RETURN_GENERATED_KEYS);
 
@@ -103,6 +103,8 @@ public class SaleDAO {
             psInvoice.setInt(paramIndex++, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
             psInvoice.setString(paramIndex++, invoice.getAppliedCreditNoteNo());
             psInvoice.setBigDecimal(paramIndex++, invoice.getAppliedCreditAmount() != null ? invoice.getAppliedCreditAmount() : BigDecimal.ZERO);
+            psInvoice.setString(paramIndex++, invoice.getReissuedCreditNoteNo());
+            psInvoice.setBigDecimal(paramIndex++, invoice.getReissuedCreditAmount() != null ? invoice.getReissuedCreditAmount() : BigDecimal.ZERO);
             psInvoice.setBigDecimal(paramIndex++, invoice.getPaidAmount() != null ? invoice.getPaidAmount() : BigDecimal.ZERO);
             psInvoice.setBigDecimal(paramIndex++, invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : BigDecimal.ZERO);
             psInvoice.setString(paramIndex++, invoice.getTransactionId());
@@ -191,23 +193,15 @@ public class SaleDAO {
             // Deduct from Credit Note if applied
             if (invoice.getAppliedCreditNoteNo() != null && !invoice.getAppliedCreditNoteNo().isEmpty() && 
                 invoice.getAppliedCreditAmount() != null && invoice.getAppliedCreditAmount().compareTo(BigDecimal.ZERO) > 0) {
-                
-                String sqlUpdateCredit = "UPDATE sales_return SET redeemable_amount = redeemable_amount - ?, " +
-                        "credit_status = CASE WHEN (redeemable_amount - ?) <= 0 THEN 'Redeemed' ELSE 'Available' END " +
-                        "WHERE return_no = ? AND tenant_id = ? AND credit_status = 'Available' AND redeemable_amount >= ?";
-                try (PreparedStatement psCredit = conn.prepareStatement(sqlUpdateCredit)) {
-                    psCredit.setBigDecimal(1, invoice.getAppliedCreditAmount());
-                    psCredit.setBigDecimal(2, invoice.getAppliedCreditAmount());
-                    psCredit.setString(3, invoice.getAppliedCreditNoteNo());
-                    psCredit.setInt(4, TenantContext.getCurrentTenantId());
-                    psCredit.setBigDecimal(5, invoice.getAppliedCreditAmount());
-                    if (psCredit.executeUpdate() == 0) {
-                        throw new SQLException("Unable to redeem credit note " + invoice.getAppliedCreditNoteNo());
-                    }
+                SaleReturn reissuedCreditNote = redeemAppliedCredit(conn, invoice, invoiceId, invoiceNo);
+                if (reissuedCreditNote != null) {
+                    invoice.setReissuedCreditNote(reissuedCreditNote);
+                    updateReissuedCreditTracking(conn, invoiceId, reissuedCreditNote);
                 }
             }
 
             conn.commit();
+            invoice.setId(invoiceId);
             invoice.setInvoiceNo(invoiceNo);
 
             // Audit trail for regulatory compliance
@@ -349,11 +343,13 @@ public class SaleDAO {
     }
 
     private void updateCustomerCreditBalance(Connection conn, int customerId, BigDecimal amount) throws SQLException {
-        String sql = "UPDATE customer SET credit_balance = credit_balance + ? WHERE id = ? AND tenant_id = ?";
+        String sql = "UPDATE customer SET credit_balance = credit_balance + ?, current_balance = current_balance + ? " +
+                "WHERE id = ? AND tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setBigDecimal(1, amount);
-            ps.setInt(2, customerId);
-            ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setBigDecimal(2, amount);
+            ps.setInt(3, customerId);
+            ps.setInt(4, TenantContext.getCurrentTenantId());
             if (ps.executeUpdate() == 0) {
                 throw new SQLException("Unable to update customer credit balance for customer " + customerId);
             }
@@ -597,6 +593,16 @@ public class SaleDAO {
         invoice.setStatus(rs.getString("status"));
         invoice.setAppliedCreditNoteNo(rs.getString("applied_credit_note_no"));
         invoice.setAppliedCreditAmount(rs.getBigDecimal("applied_credit_amount"));
+        try {
+            invoice.setReissuedCreditNoteNo(rs.getString("reissued_credit_note_no"));
+        } catch (SQLException ignored) {
+            invoice.setReissuedCreditNoteNo(null);
+        }
+        try {
+            invoice.setReissuedCreditAmount(rs.getBigDecimal("reissued_credit_amount"));
+        } catch (SQLException ignored) {
+            invoice.setReissuedCreditAmount(null);
+        }
         invoice.setNotes(rs.getString("notes"));
         invoice.setCreatedBy(rs.getInt("created_by"));
         try {
@@ -675,7 +681,15 @@ public class SaleDAO {
             if (invoice.getAppliedCreditNoteNo() != null && !invoice.getAppliedCreditNoteNo().isBlank()
                     && invoice.getAppliedCreditAmount() != null
                     && invoice.getAppliedCreditAmount().compareTo(BigDecimal.ZERO) > 0) {
-                restoreAppliedCredit(conn, invoice.getAppliedCreditNoteNo(), invoice.getAppliedCreditAmount());
+                if (invoice.getReissuedCreditNoteNo() != null && !invoice.getReissuedCreditNoteNo().isBlank()
+                        && invoice.getReissuedCreditAmount() != null
+                        && invoice.getReissuedCreditAmount().compareTo(BigDecimal.ZERO) > 0) {
+                    voidReissuedCredit(conn, invoiceId, invoice.getReissuedCreditNoteNo(), invoice.getReissuedCreditAmount());
+                    restoreAppliedCredit(conn, invoice.getAppliedCreditNoteNo(),
+                            invoice.getAppliedCreditAmount().add(invoice.getReissuedCreditAmount()));
+                } else {
+                    restoreAppliedCredit(conn, invoice.getAppliedCreditNoteNo(), invoice.getAppliedCreditAmount());
+                }
             }
 
             conn.commit();
@@ -926,7 +940,9 @@ public class SaleDAO {
     }
 
     public SaleReturn getCreditNoteByNo(String returnNo) {
-        String sql = "SELECT * FROM sales_return WHERE return_no = ? AND credit_status = 'Available' AND redeemable_amount > 0 AND tenant_id = ?";
+        String sql = "SELECT sr.*, si.invoice_no AS sales_invoice_no FROM sales_return sr " +
+                "LEFT JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                "WHERE sr.return_no = ? AND sr.credit_status = 'Available' AND sr.redeemable_amount > 0 AND sr.tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, returnNo);
@@ -937,6 +953,7 @@ public class SaleDAO {
                     r.setId(rs.getInt("id"));
                     r.setReturnNo(rs.getString("return_no"));
                     r.setSalesId(rs.getInt("sales_id"));
+                    r.setSalesInvoiceNo(rs.getString("sales_invoice_no"));
                     r.setReturnDate(rs.getTimestamp("return_date").toLocalDateTime());
                     r.setTotalAmount(rs.getBigDecimal("total_amount"));
                     r.setTaxAmount(rs.getBigDecimal("tax_amount"));
@@ -1041,6 +1058,132 @@ public class SaleDAO {
             ps.setInt(3, TenantContext.getCurrentTenantId());
             if (ps.executeUpdate() == 0) {
                 throw new SQLException("Unable to restore applied credit note " + creditNoteNo);
+            }
+        }
+    }
+
+    private SaleReturn redeemAppliedCredit(Connection conn, SaleInvoice invoice, int invoiceId, String invoiceNo) throws SQLException {
+        String sqlSelect = "SELECT id, redeemable_amount, credit_status, sales_id, return_date, total_amount, tax_amount, " +
+                "cgst_amount, sgst_amount, net_amount, reason, created_by " +
+                "FROM sales_return WHERE return_no = ? AND tenant_id = ? FOR UPDATE";
+        try (PreparedStatement psSelect = conn.prepareStatement(sqlSelect)) {
+            psSelect.setString(1, invoice.getAppliedCreditNoteNo());
+            psSelect.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = psSelect.executeQuery()) {
+                if (!rs.next()) {
+                    throw new SQLException("Unable to find credit note " + invoice.getAppliedCreditNoteNo());
+                }
+                BigDecimal availableAmount = SalePaymentUtil.zero(rs.getBigDecimal("redeemable_amount"));
+                String currentStatus = rs.getString("credit_status");
+                if (!"Available".equalsIgnoreCase(currentStatus) || availableAmount.compareTo(invoice.getAppliedCreditAmount()) < 0) {
+                    throw new SQLException("Unable to redeem credit note " + invoice.getAppliedCreditNoteNo());
+                }
+
+                BigDecimal remainingAmount = availableAmount.subtract(invoice.getAppliedCreditAmount());
+                markOriginalCreditRedeemed(conn, invoice.getAppliedCreditNoteNo());
+                if (remainingAmount.compareTo(BigDecimal.ZERO) <= 0) {
+                    invoice.setReissuedCreditNoteNo(null);
+                    invoice.setReissuedCreditAmount(BigDecimal.ZERO);
+                    return null;
+                }
+                SaleReturn carryForwardNote = createCarryForwardCreditNote(conn, invoiceId, invoiceNo,
+                        invoice.getAppliedCreditNoteNo(), remainingAmount);
+                invoice.setReissuedCreditNoteNo(carryForwardNote.getReturnNo());
+                invoice.setReissuedCreditAmount(remainingAmount);
+                return carryForwardNote;
+            }
+        }
+    }
+
+    private void markOriginalCreditRedeemed(Connection conn, String creditNoteNo) throws SQLException {
+        String sql = "UPDATE sales_return SET redeemable_amount = 0, credit_status = 'Redeemed' " +
+                "WHERE return_no = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, creditNoteNo);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException("Unable to finalize redeemed credit note " + creditNoteNo);
+            }
+        }
+    }
+
+    private SaleReturn createCarryForwardCreditNote(Connection conn, int salesInvoiceId, String salesInvoiceNo,
+                                                    String originalCreditNoteNo, BigDecimal remainingAmount) throws SQLException {
+        String returnNo = generateSequentialInvoiceNo("SALE_CREDIT_NOTE", withTrainingPrefix("S-CN-"));
+        String reason = "Carry-forward balance reissued from credit note " + originalCreditNoteNo +
+                " after redemption on invoice " + salesInvoiceNo;
+        String sql = "INSERT INTO sales_return (return_no, sales_id, return_date, total_amount, tax_amount, " +
+                "cgst_amount, sgst_amount, net_amount, redeemable_amount, credit_status, reason, created_by, tenant_id) " +
+                "VALUES (?, ?, ?, ?, 0, 0, 0, ?, ?, 'Available', ?, ?, ?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            LocalDateTime now = LocalDateTime.now();
+            ps.setString(1, returnNo);
+            ps.setInt(2, salesInvoiceId);
+            ps.setTimestamp(3, Timestamp.valueOf(now));
+            ps.setBigDecimal(4, remainingAmount);
+            ps.setBigDecimal(5, remainingAmount);
+            ps.setBigDecimal(6, remainingAmount);
+            ps.setString(7, reason);
+            ps.setInt(8, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
+            ps.setInt(9, TenantContext.getCurrentTenantId());
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException("Unable to create carry-forward credit note for " + originalCreditNoteNo);
+            }
+            SaleReturn carryForward = new SaleReturn();
+            carryForward.setReturnNo(returnNo);
+            carryForward.setSalesId(salesInvoiceId);
+            carryForward.setSalesInvoiceNo(salesInvoiceNo);
+            carryForward.setReturnDate(now);
+            carryForward.setTotalAmount(remainingAmount);
+            carryForward.setTaxAmount(BigDecimal.ZERO);
+            carryForward.setCgstAmount(BigDecimal.ZERO);
+            carryForward.setSgstAmount(BigDecimal.ZERO);
+            carryForward.setNetAmount(remainingAmount);
+            carryForward.setRedeemableAmount(remainingAmount);
+            carryForward.setCreditStatus("Available");
+            carryForward.setReason(reason);
+            return carryForward;
+        }
+    }
+
+    private void updateReissuedCreditTracking(Connection conn, int invoiceId, SaleReturn carryForwardNote) throws SQLException {
+        String sql = "UPDATE sales_invoice SET reissued_credit_note_no = ?, reissued_credit_amount = ? " +
+                "WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, carryForwardNote.getReturnNo());
+            ps.setBigDecimal(2, carryForwardNote.getRedeemableAmount());
+            ps.setInt(3, invoiceId);
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException("Unable to link carry-forward credit note to invoice " + invoiceId);
+            }
+        }
+    }
+
+    private void voidReissuedCredit(Connection conn, int invoiceId, String creditNoteNo, BigDecimal expectedAmount) throws SQLException {
+        String sqlSelect = "SELECT redeemable_amount, credit_status FROM sales_return WHERE return_no = ? AND tenant_id = ? FOR UPDATE";
+        try (PreparedStatement ps = conn.prepareStatement(sqlSelect)) {
+            ps.setString(1, creditNoteNo);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new SQLException("Carry-forward credit note " + creditNoteNo + " was not found.");
+                }
+                BigDecimal currentAmount = SalePaymentUtil.zero(rs.getBigDecimal("redeemable_amount"));
+                String currentStatus = rs.getString("credit_status");
+                if (!"Available".equalsIgnoreCase(currentStatus) || currentAmount.compareTo(expectedAmount) != 0) {
+                    throw new SQLException("Invoice " + invoiceId + " cannot be cancelled because carry-forward credit note " +
+                            creditNoteNo + " has already been used or modified.");
+                }
+            }
+        }
+
+        String sqlVoid = "UPDATE sales_return SET redeemable_amount = 0, credit_status = 'Voided' WHERE return_no = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sqlVoid)) {
+            ps.setString(1, creditNoteNo);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException("Unable to void carry-forward credit note " + creditNoteNo);
             }
         }
     }

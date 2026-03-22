@@ -11,8 +11,8 @@
 
     <HBox spacing="10">
         <TextField fx:id="searchField" promptText="Search by name, phone or email..." HBox.hgrow="ALWAYS" style="-fx-pref-height: 40px;" />
-        <Button onAction="#handleEditCustomer" text="✏️ Edit Patient" styleClass="action-button" style="-fx-background-color: -color-secondary; -fx-pref-height: 40px;" />
-        <Button onAction="#handleNewCustomer" text="➕ New Patient" styleClass="action-button" style="-fx-pref-height: 40px;" />
+        <Button fx:id="customerSelectEditBtn" onAction="#handleEditCustomer" text="✏️ Edit Patient" styleClass="action-button" style="-fx-background-color: -color-secondary; -fx-pref-height: 40px;" />
+        <Button fx:id="customerSelectNewBtn" onAction="#handleNewCustomer" text="➕ New Patient" styleClass="action-button" style="-fx-pref-height: 40px;" />
     </HBox>
 
     <TableView fx:id="customerTable" VBox.vgrow="ALWAYS" style="-fx-min-height: 300px;">
@@ -28,6 +28,6 @@
 
     <HBox spacing="10" alignment="CENTER_RIGHT" style="-fx-padding: 10 0 0 0;">
         <Button fx:id="cancelBtn" text="Cancel" onAction="#handleCancel" style="-fx-background-color: transparent; -fx-text-fill: -color-text-muted; -fx-cursor: hand;" />
-        <Button text="Select &amp; Continue" onAction="#handleSelect" styleClass="action-button, success" prefWidth="180" />
+        <Button fx:id="customerSelectContinueBtn" text="Select &amp; Continue" onAction="#handleSelect" styleClass="action-button, success" prefWidth="180" />
     </HBox>
 </VBox>

@@ -10,7 +10,7 @@
     <HBox spacing="15" alignment="CENTER_LEFT">
         <Label text="Patient / Customer Master" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
         <Region HBox.hgrow="ALWAYS" />
-        <Button text="➕ NEW PATIENT" onAction="#handleNewCustomer" styleClass="action-button, success" />
+        <Button fx:id="newCustomerBtn" text="➕ NEW PATIENT" onAction="#handleNewCustomer" styleClass="action-button, success" />
     </HBox>
 
     <HBox spacing="10">
@@ -35,7 +35,8 @@
     </TableView>
 
     <HBox spacing="10" alignment="CENTER_RIGHT">
-        <Button text="✏️ Edit Selection" onAction="#handleEditCustomer" styleClass="action-button" />
-        <Button text="🗑️ Delete Selection" onAction="#handleDeleteCustomer" styleClass="action-button, danger" />
+        <Button fx:id="receiveCustomerPaymentBtn" text="💵 Receive Payment" onAction="#handleReceivePayment" styleClass="action-button, success" />
+        <Button fx:id="editCustomerBtn" text="✏️ Edit Selection" onAction="#handleEditCustomer" styleClass="action-button" />
+        <Button fx:id="deleteCustomerBtn" text="🗑️ Delete Selection" onAction="#handleDeleteCustomer" styleClass="action-button, danger" />
     </HBox>
 </VBox>

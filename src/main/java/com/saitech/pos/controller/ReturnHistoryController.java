@@ -2,6 +2,7 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.model.SaleReturn;
+import com.saitech.pos.util.UiUtil;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -18,8 +19,11 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.ResourceBundle;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class ReturnHistoryController implements Initializable {
+    private static final Logger logger = LoggerFactory.getLogger(ReturnHistoryController.class);
 
     @FXML
     private VBox rootContainer;
@@ -139,8 +143,8 @@ public class ReturnHistoryController implements Initializable {
 
         String lowerQuery = query.toLowerCase();
         ObservableList<SaleReturn> filteredList = returnList.stream()
-                .filter(r -> r.getReturnNo().toLowerCase().contains(lowerQuery) ||
-                        r.getSalesInvoiceNo().toLowerCase().contains(lowerQuery))
+                .filter(r -> (r.getReturnNo() != null && r.getReturnNo().toLowerCase().contains(lowerQuery)) ||
+                        (r.getSalesInvoiceNo() != null && r.getSalesInvoiceNo().toLowerCase().contains(lowerQuery)))
                 .collect(Collectors.toCollection(FXCollections::observableArrayList));
         returnTable.setItems(filteredList);
     }
@@ -194,10 +198,11 @@ public class ReturnHistoryController implements Initializable {
 
             VBox root = new VBox(0, scrollPane, buttonBar);
             javafx.scene.Scene scene = new javafx.scene.Scene(root, 450, 700);
+            UiUtil.applyAppStyles(getClass(), scene);
             previewStage.setScene(scene);
             previewStage.showAndWait();
         } catch (Exception e) {
-            e.printStackTrace();
+            logger.error("Could not load credit note preview for return {}", selected.getReturnNo(), e);
             showAlert("Error", "Could not load Credit Note preview.", Alert.AlertType.ERROR);
         }
     }
@@ -207,6 +212,7 @@ public class ReturnHistoryController implements Initializable {
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(content);
+        UiUtil.styleAlert(getClass(), alert);
         alert.showAndWait();
     }
 }

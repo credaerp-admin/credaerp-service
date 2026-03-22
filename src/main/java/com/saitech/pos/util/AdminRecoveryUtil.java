@@ -2,6 +2,8 @@ package com.saitech.pos.util;
 
 import com.saitech.pos.dao.UserDAO;
 import com.saitech.pos.model.User;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Scanner;
 
@@ -12,6 +14,7 @@ import java.util.Scanner;
  * It is intended for use by support staff when a client forgets their credentials.
  */
 public class AdminRecoveryUtil {
+    private static final Logger logger = LoggerFactory.getLogger(AdminRecoveryUtil.class);
 
     public static void main(String[] args) {
         try (Scanner scanner = new Scanner(System.in)) {
@@ -70,7 +73,7 @@ public class AdminRecoveryUtil {
             }
         } catch (Exception e) {
             System.err.println("CRITICAL ERROR: " + e.getMessage());
-            e.printStackTrace();
+            logger.error("Admin recovery failed", e);
         } finally {
             DatabaseUtil.closePool();
         }

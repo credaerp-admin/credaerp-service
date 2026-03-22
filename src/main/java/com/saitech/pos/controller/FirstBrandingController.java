@@ -10,6 +10,8 @@ import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -18,6 +20,7 @@ import java.io.IOException;
 import java.util.Properties;
 
 public class FirstBrandingController {
+    private static final Logger logger = LoggerFactory.getLogger(FirstBrandingController.class);
 
     @FXML private TextField pharmacyNameField;
     @FXML private VBox adminSetupBox;
@@ -82,7 +85,10 @@ public class FirstBrandingController {
         
         if (settingsDAO.saveSettings(settings)) {
             // Mark branding as configured in config.properties
-            markBrandingConfigured();
+            if (!markBrandingConfigured()) {
+                statusLabel.setText("Branding saved, but local setup flag could not be written. Please check file permissions and retry.");
+                return;
+            }
             
             // Invalidate cache
             CompanySettingsDAO.invalidateCache();
@@ -95,10 +101,11 @@ public class FirstBrandingController {
         }
     }
 
-    private void markBrandingConfigured() {
+    private boolean markBrandingConfigured() {
         File configDir = new File(System.getProperty("user.home") + "/ArogyaPOS");
-        if (!configDir.exists()) {
-            configDir.mkdirs();
+        if (!configDir.exists() && !configDir.mkdirs()) {
+            logger.error("Could not create config directory at {}", configDir.getAbsolutePath());
+            return false;
         }
 
         File configFile = new File(configDir, "config.properties");
@@ -109,7 +116,7 @@ public class FirstBrandingController {
             try (FileInputStream fis = new FileInputStream(configFile)) {
                 props.load(fis);
             } catch (IOException e) {
-                // Ignore
+                logger.warn("Could not load existing branding config from {}", configFile.getAbsolutePath(), e);
             }
         }
 
@@ -117,8 +124,10 @@ public class FirstBrandingController {
 
         try (FileOutputStream fos = new FileOutputStream(configFile)) {
             props.store(fos, "ArogyaPOS Configuration");
+            return true;
         } catch (IOException e) {
-            e.printStackTrace();
+            logger.error("Could not persist branding configuration to {}", configFile.getAbsolutePath(), e);
+            return false;
         }
     }
 }

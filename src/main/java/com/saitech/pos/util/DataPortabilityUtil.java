@@ -1,17 +1,32 @@
 package com.saitech.pos.util;
 
-import java.io.*;
-import java.sql.*;
+import com.saitech.pos.dao.MedicineMasterDAO;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.FileReader;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import com.saitech.pos.dao.MedicineMasterDAO;
 
 /**
- * Utility to export and import Medicine Master data for easy client setup.
+ * Utility to export and import medicine reference data for client bootstrap.
  */
-public class DataPortabilityUtil {
+public final class DataPortabilityUtil {
+    private static final Logger logger = LoggerFactory.getLogger(DataPortabilityUtil.class);
     private static final String DEFAULT_EXPORT_FILE = "medicine_data_export.csv";
 
+    private DataPortabilityUtil() {
+    }
 
     public static void main(String[] args) {
         if (args.length < 1) {
@@ -20,36 +35,39 @@ public class DataPortabilityUtil {
         }
 
         String action = args[0].toLowerCase();
-        String filePath = (args.length > 1) ? args[1] : DEFAULT_EXPORT_FILE;
+        String filePath = args.length > 1 ? args[1] : DEFAULT_EXPORT_FILE;
 
         try {
             DatabaseInitializer.initialize();
-            if (action.equals("export")) {
+            TenantContext.setCurrentTenantId(1);
+            if ("export".equals(action)) {
                 exportData(filePath);
-            } else if (action.equals("import")) {
+            } else if ("import".equals(action)) {
                 importData(filePath);
             } else {
                 System.out.println("Invalid action. Use 'export' or 'import'.");
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            logger.error("Data portability operation failed for action {}", action, e);
+            System.err.println("Operation failed: " + e.getMessage());
             System.exit(1);
+        } finally {
+            DatabaseUtil.closePool();
         }
     }
 
     public static void exportData(String filePath) throws SQLException, IOException {
         System.out.println("Exporting medicine_master to " + filePath + "...");
-        String sql = "SELECT brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule FROM medicine_master";
-        
+        String sql = "SELECT brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule " +
+                "FROM medicine_master ORDER BY brand_name";
+
         int count = 0;
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            try (Statement st = conn.createStatement();
+        try (Connection conn = DatabaseUtil.getConnection();
+             Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery(sql);
              PrintWriter writer = new PrintWriter(new BufferedWriter(new FileWriter(filePath)))) {
-            
-            // Header
             writer.println("brand_name,generic_name,hsn_code,category_name,manufacturer_name,drug_schedule");
-            
+
             while (rs.next()) {
                 StringBuilder sb = new StringBuilder();
                 sb.append(escapeCsv(rs.getString("brand_name"))).append(",");
@@ -58,99 +76,152 @@ public class DataPortabilityUtil {
                 sb.append(escapeCsv(rs.getString("category_name"))).append(",");
                 sb.append(escapeCsv(rs.getString("manufacturer_name"))).append(",");
                 sb.append(escapeCsv(rs.getString("drug_schedule")));
-                writer.println(sb.toString());
+                writer.println(sb);
                 count++;
-                if (count % 10000 == 0) System.out.println("Exported " + count + " records...");
+                if (count % 10000 == 0) {
+                    System.out.println("Exported " + count + " records...");
+                }
             }
         }
+
         System.out.println("Export completed. Total records: " + count);
     }
-}
 
     public static void importData(String filePath) throws SQLException, IOException {
         System.out.println("Importing medicine_master from " + filePath + "...");
+        int tenantId = TenantContext.getCurrentTenantId();
         String sql = "INSERT INTO medicine_master (brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule) " +
-                     "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (brand_name) DO NOTHING";
-        
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (brand_name) DO NOTHING";
+
         int count = 0;
-        try (Connection conn = DatabaseUtil.getConnection()) {
+        Connection conn = null;
+        try {
+            conn = DatabaseUtil.getConnection();
+            ensureMedicineMasterTableExists(conn);
+            conn.setAutoCommit(false);
             try (PreparedStatement ps = conn.prepareStatement(sql);
-             BufferedReader reader = new BufferedReader(new FileReader(filePath))) {
-            
-            reader.readLine(); // Skip header
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String[] fields = parseCsvLine(line);
-                if (fields.length >= 6) {
+                 BufferedReader reader = new BufferedReader(new FileReader(filePath))) {
+                reader.readLine(); // Skip header
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    String[] fields = parseCsvLine(line);
+                    if (fields.length < 6) {
+                        continue;
+                    }
                     for (int i = 0; i < 6; i++) {
-                        ps.setString(i + 1, fields[i]);
+                        ps.setString(i + 1, normalize(fields[i]));
                     }
                     ps.addBatch();
                     count++;
-                    
+
                     if (count % 1000 == 0) {
                         ps.executeBatch();
-                        if (count % 10000 == 0) System.out.println("Imported " + count + " records...");
+                        if (count % 10000 == 0) {
+                            System.out.println("Imported " + count + " records...");
+                        }
                     }
                 }
+                ps.executeBatch();
             }
-            ps.executeBatch(); // Final batch
-            
-            System.out.println("Import completed. Total records processed: " + count);
-            
-            // Auto-populate Master tables
-            autoPopulateMasterTables(conn);
+            autoPopulateMasterTables(conn, tenantId);
+            conn.commit();
+        } catch (SQLException | IOException e) {
+            logger.error("Error importing medicine data from {}", filePath, e);
+            if (conn != null) {
+                try {
+                    conn.rollback();
+                } catch (SQLException rollbackException) {
+                    logger.error("Rollback failed after import error", rollbackException);
+                }
+            }
+            throw e;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.setAutoCommit(true);
+                    conn.close();
+                } catch (SQLException closeException) {
+                    logger.error("Failed to close import connection", closeException);
+                }
+            }
         }
+
+        System.out.println("Import completed. Total records processed: " + count);
     }
-}
 
-    private static void autoPopulateMasterTables(Connection conn) {
-        System.out.println("Auto-populating Master tables from imported data...");
-        try (Statement st = conn.createStatement()) {
-            // 1. Categories
-            int catCount = st.executeUpdate("INSERT INTO category (name) " +
-                    "SELECT DISTINCT UPPER(category_name) FROM medicine_master " +
-                    "WHERE category_name IS NOT NULL AND category_name != '' " +
-                    "ON CONFLICT (name) DO NOTHING");
-            System.out.println("Added " + catCount + " unique categories.");
+    private static void autoPopulateMasterTables(Connection conn, int tenantId) throws SQLException {
+        System.out.println("Auto-populating master tables from imported data...");
 
-            // 2. Manufacturers
-            int mfrCount = st.executeUpdate("INSERT INTO manufacturer (name) " +
-                    "SELECT DISTINCT UPPER(manufacturer_name) FROM medicine_master " +
-                    "WHERE manufacturer_name IS NOT NULL AND manufacturer_name != '' " +
-                    "ON CONFLICT (name) DO NOTHING");
-            System.out.println("Added " + mfrCount + " unique manufacturers.");
+        int categoryCount = insertDistinctCategory(conn, tenantId);
+        System.out.println("Added " + categoryCount + " unique categories.");
 
-            /* 3. Brands (from Trade/Brand Name) - Disabled as per user request
-            System.out.println("Adding unique brands...");
-            int brdCount = st.executeUpdate("INSERT INTO brand (name) " +
-                    "SELECT DISTINCT UPPER(brand_name) FROM medicine_master " +
-                    "WHERE brand_name IS NOT NULL AND brand_name != '' " +
-                    "ON CONFLICT (name) DO NOTHING");
-            System.out.println("Added " + brdCount + " unique brands.");
-            */
+        int manufacturerCount = insertDistinctManufacturer(conn, tenantId);
+        System.out.println("Added " + manufacturerCount + " unique manufacturers.");
 
-            // 4. Drug Schedules
-            System.out.println("Adding unique drug schedules...");
-            int schCount = st.executeUpdate("INSERT INTO drug_schedule (name, description) " +
-                    "SELECT DISTINCT UPPER(drug_schedule), 'Auto-imported from Reference' FROM medicine_master " +
-                    "WHERE drug_schedule IS NOT NULL AND drug_schedule != '' " +
-                    "ON CONFLICT (name) DO NOTHING");
-            System.out.println("Added " + schCount + " unique drug schedules.");
+        System.out.println("Adding unique drug schedules...");
+        int scheduleCount = insertDistinctSchedule(conn, tenantId);
+        System.out.println("Added " + scheduleCount + " unique drug schedules.");
 
-            // 5. Generic Salt Content
-            System.out.println("Adding unique generic salt names (this may take a moment)...");
-            int genCount = st.executeUpdate("INSERT INTO generic_content (name) " +
-                    "SELECT DISTINCT UPPER(generic_name) FROM medicine_master " +
-                    "WHERE generic_name IS NOT NULL AND generic_name != '' " +
-                    "ON CONFLICT (name) DO NOTHING");
-            System.out.println("Added " + genCount + " unique generic salt names.");
+        System.out.println("Adding unique generic salt names (this may take a moment)...");
+        int genericCount = insertDistinctGenericContent(conn, tenantId);
+        System.out.println("Added " + genericCount + " unique generic salt names.");
 
-            System.out.println("Master tables auto-population complete! Ready for use.");
-            System.gc(); // Suggest cleanup after heavy memory operations
+        System.out.println("Master tables auto-population complete! Ready for use.");
+    }
 
-        } catch (SQLException e) {
-            System.err.println("Warning: Failed to auto-populate master tables. " + e.getMessage());
+    private static int insertDistinctCategory(Connection conn, int tenantId) throws SQLException {
+        String sql = "INSERT INTO category (name, description, tenant_id) " +
+                "SELECT DISTINCT UPPER(TRIM(mm.category_name)), 'Auto-imported from Reference', ? " +
+                "FROM medicine_master mm " +
+                "WHERE mm.category_name IS NOT NULL AND TRIM(mm.category_name) <> '' " +
+                "AND NOT EXISTS (" +
+                "  SELECT 1 FROM category c " +
+                "  WHERE c.tenant_id = ? AND c.name = UPPER(TRIM(mm.category_name))" +
+                ")";
+        return executeDistinctInsert(conn, sql, tenantId);
+    }
+
+    private static int insertDistinctManufacturer(Connection conn, int tenantId) throws SQLException {
+        String sql = "INSERT INTO manufacturer (name, description, tenant_id) " +
+                "SELECT DISTINCT UPPER(TRIM(mm.manufacturer_name)), 'Auto-imported from Reference', ? " +
+                "FROM medicine_master mm " +
+                "WHERE mm.manufacturer_name IS NOT NULL AND TRIM(mm.manufacturer_name) <> '' " +
+                "AND NOT EXISTS (" +
+                "  SELECT 1 FROM manufacturer m " +
+                "  WHERE m.tenant_id = ? AND m.name = UPPER(TRIM(mm.manufacturer_name))" +
+                ")";
+        return executeDistinctInsert(conn, sql, tenantId);
+    }
+
+    private static int insertDistinctSchedule(Connection conn, int tenantId) throws SQLException {
+        String sql = "INSERT INTO drug_schedule (name, description, warning_message, tenant_id) " +
+                "SELECT DISTINCT UPPER(TRIM(mm.drug_schedule)), 'Auto-imported from Reference', 'Auto-imported schedule reference', ? " +
+                "FROM medicine_master mm " +
+                "WHERE mm.drug_schedule IS NOT NULL AND TRIM(mm.drug_schedule) <> '' " +
+                "AND NOT EXISTS (" +
+                "  SELECT 1 FROM drug_schedule ds " +
+                "  WHERE ds.tenant_id = ? AND ds.name = UPPER(TRIM(mm.drug_schedule))" +
+                ")";
+        return executeDistinctInsert(conn, sql, tenantId);
+    }
+
+    private static int insertDistinctGenericContent(Connection conn, int tenantId) throws SQLException {
+        String sql = "INSERT INTO generic_content (name, description, tenant_id) " +
+                "SELECT DISTINCT UPPER(TRIM(mm.generic_name)), 'Auto-imported from Reference', ? " +
+                "FROM medicine_master mm " +
+                "WHERE mm.generic_name IS NOT NULL AND TRIM(mm.generic_name) <> '' " +
+                "AND NOT EXISTS (" +
+                "  SELECT 1 FROM generic_content gc " +
+                "  WHERE gc.tenant_id = ? AND gc.name = UPPER(TRIM(mm.generic_name))" +
+                ")";
+        return executeDistinctInsert(conn, sql, tenantId);
+    }
+
+    private static int executeDistinctInsert(Connection conn, String sql, int tenantId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            ps.setInt(2, tenantId);
+            return ps.executeUpdate();
         }
     }
 
@@ -159,11 +230,17 @@ public class DataPortabilityUtil {
     }
 
     private static String escapeCsv(String value) {
-        if (value == null) return "";
+        if (value == null) {
+            return "";
+        }
         if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
             return "\"" + value.replace("\"", "\"\"") + "\"";
         }
         return value;
+    }
+
+    private static String normalize(String value) {
+        return value == null ? null : value.trim();
     }
 
     private static String[] parseCsvLine(String line) {
@@ -172,9 +249,9 @@ public class DataPortabilityUtil {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < line.length(); i++) {
             char c = line.charAt(i);
-            if (c == '\"') {
-                if (inQuotes && i + 1 < line.length() && line.charAt(i + 1) == '\"') {
-                    sb.append('\"');
+            if (c == '"') {
+                if (inQuotes && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    sb.append('"');
                     i++;
                 } else {
                     inQuotes = !inQuotes;

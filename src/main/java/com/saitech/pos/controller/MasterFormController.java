@@ -1,6 +1,6 @@
 package com.saitech.pos.controller;
 
-import javafx.event.ActionEvent;
+import com.saitech.pos.util.UiUtil;
 import javafx.fxml.FXML;
 import javafx.scene.control.Alert;
 import javafx.scene.control.TextField;
@@ -9,7 +9,9 @@ import javafx.stage.Stage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.reflect.Method;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public class MasterFormController<T> {
     private static final Logger logger = LoggerFactory.getLogger(MasterFormController.class);
@@ -28,6 +30,7 @@ public class MasterFormController<T> {
     private T entity;
     private Consumer<T> saveFunction;
     private Runnable onSaved;  // Changed from Consumer to Runnable
+    private Supplier<T> entityFactory;
 
     public void setEntity(T entity) {
         this.entity = entity;
@@ -63,31 +66,35 @@ public class MasterFormController<T> {
         this.onSaved = onSaved;
     }
 
+    public void setEntityFactory(Supplier<T> entityFactory) {
+        this.entityFactory = entityFactory;
+    }
+
     @FXML
     private void handleSave() {
         if (nameField.getText().trim().isEmpty()) {
-            showAlert("Validation Error", "Name is required.");
+            showAlert(Alert.AlertType.WARNING, "Validation Error", "Name is required.");
             return;
         }
 
         if (entity == null) {
-            // Create new entity - this would need to be implemented per entity type
-            // For now, we'll just show a message
-            showAlert("Info", "Entity creation not implemented in this generic form.");
-            return;
+            entity = createEntity();
         }
 
         try {
-            // Update entity fields
-            entity.getClass().getMethod("setName", String.class).invoke(entity, nameField.getText().trim());
-
-            try {
-                entity.getClass().getMethod("setDescription", String.class)
-                        .invoke(entity, descriptionArea.getText().trim());
-            } catch (Exception e) {
-                // No description field
+            if (entity == null) {
+                showAlert(Alert.AlertType.ERROR, "Configuration Error", "Generic master creation is not configured for this entity type.");
+                return;
             }
 
+            applyIfPresent(entity, nameField.getText().trim(), "setName");
+            applyIfPresent(entity, descriptionArea.getText().trim(), "setDescription");
+            applyIfPresent(entity, codeField.getText().trim(), "setCode", "setUnitCode");
+
+            if (saveFunction == null) {
+                showAlert(Alert.AlertType.ERROR, "Configuration Error", "Save handler is not configured for this form.");
+                return;
+            }
             if (saveFunction != null) {
                 saveFunction.accept(entity);
             }
@@ -99,7 +106,7 @@ public class MasterFormController<T> {
             closeStage();
         } catch (Exception e) {
             logger.error("Error saving generic master entity using reflection", e);
-            showAlert("Error", "Could not save: " + e.getMessage());
+            showAlert(Alert.AlertType.ERROR, "Error", "Could not save: " + e.getMessage());
         }
     }
 
@@ -112,11 +119,39 @@ public class MasterFormController<T> {
         ((Stage) nameField.getScene().getWindow()).close();
     }
 
-    private void showAlert(String title, String content) {
-        Alert alert = new Alert(Alert.AlertType.ERROR);
+    private T createEntity() {
+        if (entityFactory == null) {
+            return null;
+        }
+        try {
+            return entityFactory.get();
+        } catch (Exception e) {
+            logger.error("Error creating generic master entity", e);
+            return null;
+        }
+    }
+
+    private void applyIfPresent(T target, String value, String... methodNames) throws Exception {
+        if (target == null || methodNames == null) {
+            return;
+        }
+        for (String methodName : methodNames) {
+            try {
+                Method setter = target.getClass().getMethod(methodName, String.class);
+                setter.invoke(target, value);
+                return;
+            } catch (NoSuchMethodException ignored) {
+                // Try next candidate.
+            }
+        }
+    }
+
+    private void showAlert(Alert.AlertType type, String title, String content) {
+        Alert alert = new Alert(type);
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(content);
+        UiUtil.styleAlert(getClass(), alert);
         alert.showAndWait();
     }
 }

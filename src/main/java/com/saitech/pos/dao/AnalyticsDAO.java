@@ -380,14 +380,14 @@ public class AnalyticsDAO {
 
     public List<Map<String, Object>> getTaxWiseSalesSummary(LocalDate start, LocalDate end) {
         List<Map<String, Object>> summary = new ArrayList<>();
-        String sql = "SELECT tax_percent, SUM(taxable_value) as taxable_sum, " +
-                     "SUM(tax_amount) as tax_sum, SUM(net_amount) as total_sum " +
+        String sql = "SELECT si.tax_percent, SUM(si.taxable_value) as taxable_sum, " +
+                     "SUM(si.tax_amount) as tax_sum, SUM(si.net_amount) as total_sum " +
                      "FROM sales_item si " +
                      "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
                      "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
                      "AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
-                     "GROUP BY tax_percent ORDER BY tax_percent ASC";
+                     "GROUP BY si.tax_percent ORDER BY si.tax_percent ASC";
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {

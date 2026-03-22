@@ -38,6 +38,7 @@ Use it in this order:
 
 If you are training a new staff member, make them practice the following first:
 
+- enable Training Mode before practice
 - Login and navigation
 - Create a normal bill
 - Search an old invoice
@@ -86,6 +87,20 @@ Each area is intended for a different type of work. Use the correct module for t
 - use Stock Adjustment only for exceptional corrections
 - use Sales Return for customer returns
 - use Purchase Return or Debit Note for vendor-side corrections
+
+The application header also includes a `Training Mode` toggle.
+
+Use it when:
+
+- training a new cashier
+- practicing purchase, billing, return, or report workflows
+- demonstrating the software without touching live business data
+
+Important:
+
+- Training Mode keeps practice work separate from live data
+- training invoices and returns are marked separately
+- always confirm Training Mode is off before starting real billing
 
 ## Recommended Staff Responsibilities
 
@@ -298,6 +313,32 @@ Best practice:
 
 - give admin access only to owner or trusted manager
 - use role-based access so billing staff do not change settings or reports without approval
+
+### 7. Training Mode for Staff Practice
+
+Location:
+
+- main screen header toggle
+
+Use when:
+
+- onboarding new staff
+- practicing billing and return flow
+- testing printer layout or report flow without affecting live records
+
+Steps:
+
+1. Login with an authorized user.
+2. Turn on Training Mode from the top header.
+3. Wait for the workspace to reload.
+4. Practice billing, purchase, returns, vendor payment, and reports inside the training workspace.
+5. Turn Training Mode off before resuming live operations.
+
+Important:
+
+- do not use Training Mode for actual customer billing
+- training documents are for practice only
+- use this mode before allowing a new staff member to work on the live counter
 
 ## Section 2: Master Setup Before Live Billing
 
@@ -522,7 +563,44 @@ Important:
 - do not give credit to walk-in unknown customers unless your business policy allows it
 - credit sales should be owner-approved or policy-approved
 
-### E. Split Payment Sale
+### E. Receive Customer Payment Against Old Credit Bills
+
+Use when:
+
+- a customer comes later to clear old dues
+- customer pays part of an earlier credit invoice
+- staff needs to reduce customer outstanding correctly
+
+Where to do it:
+
+- POS > Customer Master > Receive Payment
+- POS > Invoice History > Receive Payment
+
+Steps:
+
+1. Open Customer Master if you want customer-wise receipt entry, or open Invoice History if you want invoice-wise receipt entry.
+2. Select the customer or the specific invoice.
+3. Enter payment date, amount, and payment mode.
+4. Save the receipt.
+5. Print or share the payment receipt.
+
+What happens in the system:
+
+- customer outstanding is reduced
+- selected invoice balance is reduced, or the amount is auto-allocated across oldest pending invoices
+- payment receipt is created for audit and customer proof
+
+Important:
+
+- do not edit the original sales bill manually just because payment is received later
+- the original bill remains the sale document
+- the payment receipt is the updated proof of settlement
+
+Real-world use case:
+
+- a nursing home account pays Rs. 5,000 against three older credit bills; if no invoice is selected, the system allocates the amount to pending oldest dues and prints a receipt
+
+### F. Split Payment Sale
 
 Use when:
 
@@ -547,7 +625,7 @@ Best practice:
 - for mixed tender bills, confirm the split before final save
 - if one part is credit, explain outstanding balance clearly to the customer
 
-### F. Hold Bill
+### G. Hold Bill
 
 Use when:
 
@@ -573,7 +651,7 @@ Important:
 - held bill is not a completed sale
 - stock and payment are not finalized until the bill is actually saved
 
-### G. Apply Credit Note
+### H. Apply Credit Note
 
 Use when:
 
@@ -590,15 +668,23 @@ Steps:
 Important:
 
 - do not redeem more than available credit
-- verify customer identity before redeeming
+- redeem only when the credit note number matches a valid available note in the system
+- a valid note can be redeemed by presenting the note number according to your pharmacy policy
+- if the bill amount is lower than the credit note balance, the bill is still saved and the system automatically issues a fresh carry-forward credit note for the remaining amount
+- hand over both documents in that case:
+  the current sale invoice
+  the newly generated carry-forward credit note showing the remaining balance
+- once fully used, the credit note status becomes `Redeemed` and it cannot be used again
 
-### H. Invoice History
+### I. Invoice History
 
 Use when:
 
 - customer asks for old bill copy
 - manager wants invoice lookup
 - cashier wants to verify sale details
+- customer pays later against an old credit bill
+- old invoice needs return processing
 
 Steps:
 
@@ -606,13 +692,18 @@ Steps:
 2. Search invoice by number, customer, or date range if available.
 3. Open the invoice.
 4. Review items and payment.
-5. Reprint if required.
+5. Use:
+   - Reprint for invoice copy
+   - Receive Payment for old dues
+   - Process Return for invoice-based return workflow
+   - Cancel only when policy allows
+6. Reprint if required.
 
 Real-world use case:
 
 - customer claims one strip was not given; search the invoice and verify billed quantity before taking action
 
-### I. Sales Return
+### J. Sales Return
 
 Use when:
 
@@ -635,13 +726,14 @@ After return:
 - return entry is created
 - stock is adjusted according to system logic
 - credit note may become available depending on your workflow
+- if a credit note is issued, it can be redeemed later by valid credit note number
 
 Best practice:
 
 - always return against the original invoice
 - never use stock adjustment to compensate for a customer return
 
-### J. Modify / Cancel Return
+### K. Modify / Cancel Return
 
 Use when:
 
@@ -660,13 +752,14 @@ Important:
 - return cancellation affects financial and stock history
 - keep reasons documented
 
-### K. Customer Master
+### L. Customer Master
 
 Use when:
 
 - creating a new customer
 - editing a phone number or address
 - enabling account history for regular patients
+- receiving outstanding credit payment customer-wise
 
 Recommended fields:
 
@@ -680,6 +773,7 @@ Recommended fields:
 Real-world use case:
 
 - register a nursing home purchaser as a customer if the pharmacy maintains recurring supply and credit tracking
+- when that same account pays later, open Receive Payment from Customer Master and print the receipt from there
 
 ## Section 6: Inventory Management
 
@@ -1293,7 +1387,16 @@ Best practice:
 4. process return.
 5. explain credit note usage to customer.
 
-### SOP 5: Weekly Stock Refill
+### SOP 5: Customer Pays Old Credit Balance
+
+1. open Customer Master or Invoice History.
+2. select customer or pending invoice.
+3. enter received amount and payment mode.
+4. save payment receipt.
+5. hand over the receipt to the customer.
+6. do not overwrite the old bill manually.
+
+### SOP 6: Weekly Stock Refill
 
 1. open Reorder Alerts.
 2. open Shortage.
@@ -1301,7 +1404,7 @@ Best practice:
 4. decide vendor-wise purchase.
 5. complete Purchase Entry when goods arrive.
 
-### SOP 6: Vendor Dispute
+### SOP 7: Vendor Dispute
 
 1. open purchase invoice.
 2. check actual received item.
@@ -1309,7 +1412,7 @@ Best practice:
 4. if financial claim: Debit Note.
 5. if payment already pending: update vendor settlement after agreement.
 
-### SOP 7: Expiry Control
+### SOP 8: Expiry Control
 
 1. open Expiry Register.
 2. identify near-expiry items.
@@ -1317,7 +1420,7 @@ Best practice:
 4. remove expired stock from sale.
 5. record remarks properly.
 
-### SOP 8: Day-End Close
+### SOP 9: Day-End Close
 
 1. open Day Book.
 2. compare counter collections with report totals.
@@ -1368,6 +1471,19 @@ Correct action:
 
 - always use Vendor Payment screen
 
+### Mistake 6: Receiving old customer dues without recording receipt entry
+
+Impact:
+
+- customer balance remains wrong
+- invoice outstanding remains wrong
+- audit trail becomes weak
+
+Correct action:
+
+- always use `Receive Payment` from Customer Master or Invoice History
+- give payment receipt instead of trying to manually change the old invoice
+
 ## Section 14: Troubleshooting by Situation
 
 ### Customer says bill amount is wrong
@@ -1377,6 +1493,14 @@ Correct action:
 3. Check applied credit note.
 4. Check split payment setup if used.
 5. compare with printed invoice or invoice history.
+
+### Customer pays old credit and asks for updated proof
+
+1. open Customer Master or Invoice History.
+2. enter the receipt through Receive Payment.
+3. print the payment receipt.
+4. reprint the original invoice only if needed for reference.
+5. explain that the sale invoice stays original and the receipt is the settlement proof.
 
 ### Stock on shelf does not match system
 
@@ -1418,6 +1542,7 @@ Correct action:
 - Take backup every day.
 - Use reports, not guesswork, for purchase planning.
 - Train staff on return policy.
+- Train staff to use Training Mode before live counter work.
 - Keep medicine master clean and standardized.
 - Use debit note and purchase return correctly based on actual business event.
 
@@ -1429,6 +1554,7 @@ Correct action:
 - record return reason honestly
 - do not use stock adjustment screens unless authorized
 - check payment mode before final save
+- use Receive Payment for old dues; do not manually alter old invoice history
 
 ## Section 17: Best Practices for Purchase and Stock Staff
 
@@ -1469,6 +1595,7 @@ Correct action:
 
 ### Day 1
 
+- turn on Training Mode
 - login
 - dashboard
 - create cash bill
@@ -1477,6 +1604,7 @@ Correct action:
 ### Day 2
 
 - customer selection
+- receive old customer payment
 - credit note usage
 - sales return
 
@@ -1514,6 +1642,7 @@ Before starting real billing, confirm:
 - test purchase completed
 - test sale completed
 - test return completed
+- Training Mode demonstrated to staff
 - sales and purchase reports generated once
 
 ## Section 21: Final Operating Principle
@@ -1521,6 +1650,7 @@ Before starting real billing, confirm:
 Use the application based on the real business event:
 
 - sale -> POS
+- customer pays old dues -> Customer Master or Invoice History -> Receive Payment
 - customer return -> Sales Return
 - new received stock -> Purchase Entry
 - stock correction -> Stock Adjustment
@@ -1531,4 +1661,3 @@ Use the application based on the real business event:
 - control and policy -> Settings
 
 If staff follow that rule consistently, the pharmacy will maintain cleaner stock, cleaner accounts, better compliance, and easier audits.
-

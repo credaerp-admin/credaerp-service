@@ -33,7 +33,7 @@
                     <TextField fx:id="searchField" id="posSearchField" promptText="Scan Barcode or Type Medicine Name..." HBox.hgrow="ALWAYS" style="-fx-background-color: transparent; -fx-font-size: 16px; -fx-padding: 10 0;" />
                     <Separator orientation="VERTICAL" prefHeight="30" />
                     <TextField fx:id="doctorNameField" promptText="Prescribing Doctor" style="-fx-background-color: transparent; -fx-pref-width: 200;" />
-                    <Button onAction="#selectCustomer" style="-fx-background-color: -color-primary; -fx-text-fill: white; -fx-background-radius: 20; -fx-padding: 8 15;" text="👤 Select Patient" />
+                    <Button fx:id="posSelectCustomerBtn" onAction="#selectCustomer" style="-fx-background-color: -color-primary; -fx-text-fill: white; -fx-background-radius: 20; -fx-padding: 8 15;" text="👤 Select Patient" />
                 </HBox>
 
                 <!-- Table Section -->
@@ -52,7 +52,7 @@
                             <TableColumn fx:id="cgstCol" text="CGST" prefWidth="80" visible="true" />
                             <TableColumn fx:id="sgstCol" text="SGST" prefWidth="80" visible="true" />
                             <TableColumn fx:id="netCol" text="Net Amount" prefWidth="110" />
-                            <TableColumn fx:id="actionCol" text="×" prefWidth="40" />
+                            <TableColumn fx:id="actionCol" text="×" prefWidth="30" maxWidth="30" reorderable="false" resizable="false" />
                         </columns>
                         <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
                     </TableView>
@@ -93,53 +93,59 @@
                         <Label text="📦 Items in Cart:" style="-fx-font-weight: 700; -fx-font-size: 12px;" />
                         <Label fx:id="itemCountLabel" id="posItemCountLabel" text="0" style="-fx-font-weight: 900; -fx-font-size: 14px; -fx-text-fill: -t-primary;" />
                         <Region HBox.hgrow="ALWAYS" />
-                        <Button onAction="#selectCustomer" text="Change" style="-fx-background-color: transparent; -fx-text-fill: -t-primary; -fx-font-size: 11px; -fx-font-weight: 800; -fx-padding: 0;" />
+                        <Button fx:id="posChangeCustomerBtn" onAction="#selectCustomer" text="Change" style="-fx-background-color: transparent; -fx-text-fill: -t-primary; -fx-font-size: 11px; -fx-font-weight: 800; -fx-padding: 0;" />
                     </HBox>
                 </VBox>
 
                 <!-- Pillar 2: Financial Breakdown -->
-                <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="pos-summary-card">
+                <VBox spacing="10" HBox.hgrow="ALWAYS" styleClass="pos-summary-card">
                     <Label text="BILLING BREAKDOWN" styleClass="pos-kpi-label" />
-                    <GridPane hgap="30" vgap="15" VBox.vgrow="ALWAYS">
+                    <GridPane hgap="30" vgap="12" VBox.vgrow="ALWAYS">
                         <columnConstraints>
-                            <ColumnConstraints hgrow="SOMETIMES" minWidth="100" />
-                            <ColumnConstraints hgrow="SOMETIMES" minWidth="100" />
-                            <ColumnConstraints hgrow="SOMETIMES" minWidth="100" />
+                            <ColumnConstraints hgrow="SOMETIMES" minWidth="80" />
+                            <ColumnConstraints hgrow="SOMETIMES" minWidth="80" />
+                            <ColumnConstraints hgrow="SOMETIMES" minWidth="80" />
                         </columnConstraints>
 
+                        <!-- Financial Grid -->
                         <VBox GridPane.columnIndex="0" GridPane.rowIndex="0">
                             <Label text="TOTAL MRP" styleClass="pos-kpi-label" />
                             <Label fx:id="totalMrpLabel" text="Rs. 0.00" styleClass="pos-kpi-value" />
                         </VBox>
-
-                        <VBox GridPane.columnIndex="0" GridPane.rowIndex="1">
+                        <VBox GridPane.columnIndex="1" GridPane.rowIndex="0">
                             <Label text="TAXABLE" styleClass="pos-kpi-label" />
                             <Label fx:id="totalTaxableLabel" text="Rs. 0.00" styleClass="pos-kpi-value" />
                         </VBox>
+                        <VBox GridPane.columnIndex="2" GridPane.rowIndex="0">
+                            <Label text="CGST" styleClass="pos-kpi-label" />
+                            <Label fx:id="totalCgstLabel" text="0.00" styleClass="pos-kpi-value" />
+                        </VBox>
 
-                        <VBox GridPane.columnIndex="1" GridPane.rowIndex="0">
+                        <VBox GridPane.columnIndex="0" GridPane.rowIndex="1">
                             <Label text="DISCOUNT" styleClass="pos-kpi-label" />
                             <Label fx:id="totalDiscountLabel" text="Rs. 0.00" styleClass="pos-kpi-value" style="-fx-text-fill: -t-danger;" />
                         </VBox>
-
                         <VBox GridPane.columnIndex="1" GridPane.rowIndex="1">
-                            <Label text="CGST + SGST" styleClass="pos-kpi-label" />
-                            <HBox spacing="6">
-                                <Label fx:id="totalCgstLabel" text="0.00" styleClass="pos-kpi-value" />
-                                <Label text="+" style="-fx-opacity: 0.5;" />
-                                <Label fx:id="totalSgstLabel" text="0.00" styleClass="pos-kpi-value" />
-                            </HBox>
+                            <!-- spacer -->
                         </VBox>
-
-                        <VBox GridPane.columnIndex="2" GridPane.rowIndex="0" alignment="CENTER_LEFT" spacing="5">
-                            <TextField fx:id="creditNoteField" promptText="Return Credit" prefHeight="35" style="-fx-background-radius: 8;" />
-                            <Button onAction="#handleApplyCreditNote" maxWidth="Infinity" prefHeight="35" styleClass="action-button-subtle" text="APPLY CREDIT" />
-                            <VBox fx:id="creditBox" managed="false" visible="false" spacing="2">
-                                <Label fx:id="availableCreditLabel" text="Available: Rs. 0.00" style="-fx-font-size: 10px; -fx-text-fill: -t-text-muted;" />
-                                <Label fx:id="appliedCreditLabel" text="Applied: Rs. 0.00" style="-fx-font-weight: 800; -fx-text-fill: -t-success;" />
-                            </VBox>
+                        <VBox GridPane.columnIndex="2" GridPane.rowIndex="1">
+                            <Label text="SGST" styleClass="pos-kpi-label" />
+                            <Label fx:id="totalSgstLabel" text="0.00" styleClass="pos-kpi-value" />
                         </VBox>
                     </GridPane>
+
+                    <!-- Lower Part: Credit Note Redemption -->
+                    <Separator style="-fx-padding: 5 0;"/>
+                    <VBox spacing="8">
+                        <HBox spacing="10" alignment="CENTER_LEFT">
+                            <TextField fx:id="creditNoteField" promptText="Redeem Credit Note #" HBox.hgrow="ALWAYS" prefHeight="32" style="-fx-background-radius: 8;" />
+                            <Button fx:id="applyCreditNoteBtn" onAction="#handleApplyCreditNote" prefHeight="32" styleClass="action-button-subtle" text="APPLY" />
+                        </HBox>
+                        <VBox fx:id="creditBox" managed="false" visible="false" spacing="2">
+                            <Label fx:id="availableCreditLabel" text="Available: Rs. 0.00" style="-fx-font-size: 10px; -fx-text-fill: -t-text-muted;" />
+                            <Label fx:id="appliedCreditLabel" text="Applied: Rs. 0.00" style="-fx-font-weight: 800; -fx-text-fill: -t-success;" />
+                        </VBox>
+                    </VBox>
                 </VBox>
 
                 <!-- Pillar 3: Checkout Command Center -->

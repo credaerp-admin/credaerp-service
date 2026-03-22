@@ -28,38 +28,52 @@
 
     <Separator style="-fx-opacity: 0.1;" />
 
-    <!-- Original Invoice Items -->
-    <VBox spacing="10" VBox.vgrow="ALWAYS">
-        <HBox alignment="CENTER_LEFT" spacing="12">
-            <Label text="Original Invoice Items" style="-fx-font-size: 14px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;" />
-            <Region HBox.hgrow="ALWAYS" />
-            <Button fx:id="addSelectedReturnItemBtn" text="Add Selected" onAction="#handleAddSelectedItem" styleClass="action-button, secondary" prefWidth="140" />
-        </HBox>
-        <TableView fx:id="originalItemsTable" VBox.vgrow="ALWAYS" prefHeight="160" minHeight="120" styleClass="table-view">
-            <columns>
-                <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="200" />
-                <TableColumn fx:id="batchCol" text="Batch No" prefWidth="120" />
-                <TableColumn fx:id="qtyCol" text="Qty" prefWidth="80" />
-                <TableColumn fx:id="mrpCol" text="MRP" prefWidth="100" />
-                <TableColumn fx:id="actionCol" text="Return" prefWidth="80" />
-            </columns>
-        </TableView>
-    </VBox>
+    <Separator style="-fx-opacity: 0.1;" />
+ 
+    <!-- Original & Return Items Side-by-Side -->
+    <HBox spacing="20" VBox.vgrow="ALWAYS" alignment="TOP_CENTER">
+            <!-- Original Items Section -->
+            <VBox spacing="10" HBox.hgrow="ALWAYS">
+                <Label text="Original Invoice Items" styleClass="section-header"/>
+                <TableView fx:id="originalItemsTable" VBox.vgrow="ALWAYS" prefHeight="400" minHeight="350">
+                    <columnResizePolicy>
+                        <TableView fx:constant="CONSTRAINED_RESIZE_POLICY" />
+                    </columnResizePolicy>
+                    <columns>
+                        <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="150" />
+                        <TableColumn fx:id="batchCol" text="Batch" prefWidth="80" />
+                        <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="80" />
+                        <TableColumn fx:id="qtyCol" text="Qty" prefWidth="50" />
+                        <TableColumn fx:id="mrpCol" text="MRP" prefWidth="70" />
+                        <TableColumn fx:id="actionCol" text="Add" prefWidth="50" />
+                    </columns>
+                </TableView>
+                <!-- Pagination container with fixed height to keep alignment even when hidden -->
+                <VBox minHeight="45" alignment="CENTER">
+                    <Pagination fx:id="originalPagination" maxPageIndicatorCount="5" pageCount="1" />
+                </VBox>
+            </VBox>
 
-    <!-- Return Items -->
-    <VBox spacing="10" VBox.vgrow="ALWAYS">
-        <Label text="Items to Return" style="-fx-font-size: 14px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;" />
-        <TableView fx:id="returnItemsTable" VBox.vgrow="ALWAYS" prefHeight="160" minHeight="120" styleClass="table-view">
-            <columns>
-                <TableColumn fx:id="retItemNameCol" text="Item Name" prefWidth="200" />
-                <TableColumn fx:id="retBatchCol" text="Batch No" prefWidth="120" />
-                <TableColumn fx:id="retQtyCol" text="Qty" prefWidth="80" />
-                <TableColumn fx:id="retMrpCol" text="MRP" prefWidth="100" />
-                <TableColumn fx:id="retNetCol" text="Total" prefWidth="120" />
-                <TableColumn fx:id="retActionCol" text="" prefWidth="60" />
-            </columns>
-        </TableView>
-    </VBox>
+            <!-- Return Items Section -->
+            <VBox spacing="10" HBox.hgrow="ALWAYS">
+                <Label text="Items to Return" styleClass="section-header"/>
+                <TableView fx:id="returnItemsTable" VBox.vgrow="ALWAYS" prefHeight="400" minHeight="350">
+                    <columnResizePolicy>
+                        <TableView fx:constant="CONSTRAINED_RESIZE_POLICY" />
+                    </columnResizePolicy>
+                    <columns>
+                        <TableColumn fx:id="retItemNameCol" text="Item Name" prefWidth="150" />
+                        <TableColumn fx:id="retBatchCol" text="Batch" prefWidth="80" />
+                        <TableColumn fx:id="retQtyCol" text="Qty" prefWidth="50" />
+                        <TableColumn fx:id="retMrpCol" text="MRP" prefWidth="70" />
+                        <TableColumn fx:id="retNetCol" text="Sub Total" prefWidth="80" />
+                        <TableColumn fx:id="retActionCol" text="Remove" prefWidth="50" />
+                    </columns>
+                </TableView>
+                <!-- Spacer to match pagination height for alignment -->
+                <Region minHeight="45" />
+            </VBox>
+        </HBox>
 
     <!-- Return Details -->
     <HBox spacing="20" alignment="CENTER_RIGHT">

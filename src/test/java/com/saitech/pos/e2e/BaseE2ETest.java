@@ -8,10 +8,12 @@ import com.saitech.pos.util.DatabaseInitializer;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.util.TrainingModeService;
 import javafx.event.ActionEvent;
 import javafx.application.Platform;
 import javafx.geometry.Bounds;
 import javafx.scene.Node;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Labeled;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tab;
@@ -19,6 +21,7 @@ import javafx.scene.control.TabPane;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.control.ButtonBase;
+import javafx.scene.control.ToggleButton;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.AfterAll;
@@ -35,8 +38,11 @@ import org.testfx.framework.junit5.Start;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -52,6 +58,7 @@ public abstract class BaseE2ETest extends ApplicationTest {
     protected static final String E2E_PASSWORD = "PosAdmin!123";
     protected static final String E2E_CATEGORY = "E2E OTC T99";
     protected static final String E2E_TAX = "E2E GST 12 T99";
+    protected static final int E2E_TRAINING_TENANT_ID = TrainingModeService.getTrainingTenantId(E2E_TENANT_ID);
 
     protected Stage primaryStage;
 
@@ -158,6 +165,24 @@ public abstract class BaseE2ETest extends ApplicationTest {
         throw new RuntimeException("Timeout waiting for text '" + expectedText + "' on node: " + query);
     }
 
+    protected void waitForTextContains(String query, String expectedFragment, long timeoutMs) {
+        long start = System.currentTimeMillis();
+        while (System.currentTimeMillis() - start < timeoutMs) {
+            try {
+                Node node = findVisibleNode(query);
+                if (node instanceof Labeled labeled && labeled.getText() != null && labeled.getText().contains(expectedFragment)) {
+                    return;
+                }
+                if (node instanceof TextInputControl textInput && textInput.getText() != null && textInput.getText().contains(expectedFragment)) {
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+            waitFor(200);
+        }
+        throw new RuntimeException("Timeout waiting for text containing '" + expectedFragment + "' on node: " + query);
+    }
+
     protected void waitForTableRowCount(String query, int expectedCount, long timeoutMs) {
         long start = System.currentTimeMillis();
         while (System.currentTimeMillis() - start < timeoutMs) {
@@ -171,6 +196,21 @@ public abstract class BaseE2ETest extends ApplicationTest {
             waitFor(200);
         }
         throw new RuntimeException("Timeout waiting for table row count " + expectedCount + " on node: " + query);
+    }
+
+    protected void waitForToggleState(String query, boolean expectedSelected, long timeoutMs) {
+        long start = System.currentTimeMillis();
+        while (System.currentTimeMillis() - start < timeoutMs) {
+            try {
+                Node node = findVisibleNode(query);
+                if (node instanceof ToggleButton toggleButton && toggleButton.isSelected() == expectedSelected) {
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+            waitFor(200);
+        }
+        throw new RuntimeException("Timeout waiting for toggle state " + expectedSelected + " on node: " + query);
     }
 
     protected void waitFor(long ms) {
@@ -313,9 +353,56 @@ public abstract class BaseE2ETest extends ApplicationTest {
             }
             if (!comboBox.getItems().isEmpty()) {
                 comboBox.getSelectionModel().selectFirst();
+                @SuppressWarnings("unchecked")
+                javafx.scene.control.ComboBox<Object> rawComboBox = (javafx.scene.control.ComboBox<Object>) comboBox;
+                rawComboBox.setValue(comboBox.getItems().get(0));
             }
         });
         waitFor(250);
+    }
+
+    protected void selectComboBoxStringValue(String query, String value) {
+        interact(() -> {
+            Node node = waitForNode(query, 5000);
+            if (!(node instanceof ComboBox<?> comboBox)) {
+                throw new IllegalStateException("Node is not a ComboBox: " + query);
+            }
+            for (int i = 0; i < comboBox.getItems().size(); i++) {
+                Object item = comboBox.getItems().get(i);
+                if (item != null && value.equals(String.valueOf(item))) {
+                    comboBox.getSelectionModel().select(i);
+                    return;
+                }
+            }
+            throw new IllegalArgumentException("ComboBox value not found: " + value);
+        });
+        waitFor(250);
+    }
+
+    protected void toggleTrainingMode(boolean enable) {
+        waitForNode("#trainingModeToggle", 10000);
+        boolean currentlyEnabled = interactAndGet(() -> {
+            Node node = waitForNode("#trainingModeToggle", 2000);
+            if (!(node instanceof ToggleButton toggleButton)) {
+                throw new IllegalStateException("Training mode toggle not found");
+            }
+            return toggleButton.isSelected();
+        });
+        if (currentlyEnabled == enable) {
+            waitForText("#environmentLabel",
+                    enable ? "Environment: Training Sandbox" : "Environment: Production",
+                    10000);
+            return;
+        }
+
+        scrollToAndClickOn("#trainingModeToggle");
+        dismissAlertIfPresent("OK", 10000);
+        waitForNode("#dashboardNavBtn", 15000);
+        waitForToggleState("#trainingModeToggle", enable, 10000);
+        waitForText("#environmentLabel",
+                enable ? "Environment: Training Sandbox" : "Environment: Production",
+                10000);
+        waitFor(800);
     }
 
     protected void dismissAlertIfPresent(String buttonText) {
@@ -396,6 +483,52 @@ public abstract class BaseE2ETest extends ApplicationTest {
         }
     }
 
+    protected void setEditableTableIntValue(String tableQuery, int rowIndex, String setterName, String recalculateMethod, int value) {
+        interact(() -> {
+            Node node = waitForNode(tableQuery, 5000);
+            if (!(node instanceof TableView<?> tableView)) {
+                throw new IllegalStateException("Node is not a TableView: " + tableQuery);
+            }
+            Object rowItem = tableView.getItems().get(rowIndex);
+            invokeIntSetter(rowItem, setterName, value);
+            if (recalculateMethod != null && !recalculateMethod.isBlank()) {
+                invokeNoArgMethod(rowItem, recalculateMethod);
+            }
+            tableView.refresh();
+        });
+        waitFor(300);
+    }
+
+    protected String querySingleString(String sql, Object... params) throws Exception {
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            bindParameters(ps, params);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    protected int querySingleInt(String sql, Object... params) throws Exception {
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            bindParameters(ps, params);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        }
+    }
+
+    protected BigDecimal querySingleBigDecimal(String sql, Object... params) throws Exception {
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            bindParameters(ps, params);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : BigDecimal.ZERO;
+            }
+        }
+    }
+
     private static void applyTestDbOverride(String sourceKey, String targetKey) {
         String explicitValue = System.getProperty(sourceKey);
         if (explicitValue != null && !explicitValue.isBlank()) {
@@ -468,6 +601,91 @@ public abstract class BaseE2ETest extends ApplicationTest {
         return null;
     }
 
+    private <T> T interactAndGet(java.util.concurrent.Callable<T> supplier) {
+        final Object[] holder = new Object[1];
+        final RuntimeException[] error = new RuntimeException[1];
+        interact(() -> {
+            try {
+                holder[0] = supplier.call();
+            } catch (RuntimeException e) {
+                error[0] = e;
+            } catch (Exception e) {
+                error[0] = new RuntimeException(e);
+            }
+        });
+        if (error[0] != null) {
+            throw error[0];
+        }
+        @SuppressWarnings("unchecked")
+        T value = (T) holder[0];
+        return value;
+    }
+
+    private void invokeIntSetter(Object target, String setterName, int value) {
+        Method method = findMethod(target.getClass(), setterName, int.class);
+        if (method == null) {
+            method = findMethod(target.getClass(), setterName, Integer.class);
+        }
+        if (method == null) {
+            throw new IllegalStateException("Setter not found: " + setterName + " on " + target.getClass().getName());
+        }
+        try {
+            method.invoke(target, value);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed invoking " + setterName, e);
+        }
+    }
+
+    private void invokeNoArgMethod(Object target, String methodName) {
+        Method method = findMethod(target.getClass(), methodName);
+        if (method == null) {
+            throw new IllegalStateException("Method not found: " + methodName + " on " + target.getClass().getName());
+        }
+        try {
+            method.invoke(target);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed invoking " + methodName, e);
+        }
+    }
+
+    private Method findMethod(Class<?> type, String name, Class<?>... parameterTypes) {
+        try {
+            Method method = type.getMethod(name, parameterTypes);
+            method.setAccessible(true);
+            return method;
+        } catch (NoSuchMethodException ignored) {
+            try {
+                Method method = type.getDeclaredMethod(name, parameterTypes);
+                method.setAccessible(true);
+                return method;
+            } catch (NoSuchMethodException ignoredAgain) {
+                return null;
+            }
+        }
+    }
+
+    private void bindParameters(PreparedStatement ps, Object... params) throws SQLException {
+        for (int i = 0; i < params.length; i++) {
+            Object value = params[i];
+            int parameterIndex = i + 1;
+            if (value instanceof Integer integerValue) {
+                ps.setInt(parameterIndex, integerValue);
+            } else if (value instanceof Long longValue) {
+                ps.setLong(parameterIndex, longValue);
+            } else if (value instanceof BigDecimal decimalValue) {
+                ps.setBigDecimal(parameterIndex, decimalValue);
+            } else if (value instanceof Boolean booleanValue) {
+                ps.setBoolean(parameterIndex, booleanValue);
+            } else if (value instanceof LocalDate localDate) {
+                ps.setDate(parameterIndex, java.sql.Date.valueOf(localDate));
+            } else if (value == null) {
+                ps.setObject(parameterIndex, null);
+            } else {
+                ps.setObject(parameterIndex, value);
+            }
+        }
+    }
+
     private void prepareIsolatedTenant() {
         TenantContext.setCurrentTenantId(E2E_TENANT_ID);
         SessionManager.logout();
@@ -487,6 +705,11 @@ public abstract class BaseE2ETest extends ApplicationTest {
 
     private void cleanupTenantData(Connection conn) throws SQLException {
         List<String> deleteStatements = List.of(
+                "DELETE FROM held_sale_payment WHERE tenant_id = ?",
+                "DELETE FROM held_sale_item WHERE tenant_id = ?",
+                "DELETE FROM held_sale WHERE tenant_id = ?",
+                "DELETE FROM customer_payment WHERE tenant_id = ?",
+                "DELETE FROM sales_invoice_payment WHERE tenant_id = ?",
                 "DELETE FROM narcotics_register WHERE tenant_id = ?",
                 "DELETE FROM audit_log WHERE tenant_id = ?",
                 "DELETE FROM vendor_payment WHERE tenant_id = ?",
@@ -512,10 +735,12 @@ public abstract class BaseE2ETest extends ApplicationTest {
                 "DELETE FROM app_user WHERE tenant_id = ?"
         );
 
-        for (String sql : deleteStatements) {
-            try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setInt(1, E2E_TENANT_ID);
-                ps.executeUpdate();
+        for (int tenantId : List.of(E2E_TENANT_ID, E2E_TRAINING_TENANT_ID)) {
+            for (String sql : deleteStatements) {
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.setInt(1, tenantId);
+                    ps.executeUpdate();
+                }
             }
         }
 

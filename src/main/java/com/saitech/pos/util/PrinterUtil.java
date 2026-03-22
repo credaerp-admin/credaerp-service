@@ -4,6 +4,7 @@ import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.model.*;
 import com.saitech.pos.util.print.PurchaseInvoicePrintLayout;
 import com.saitech.pos.util.print.PurchaseReturnPrintLayout;
+import com.saitech.pos.util.print.CustomerPaymentPrintLayout;
 import com.saitech.pos.util.print.ReportPrintDocument;
 import com.saitech.pos.util.print.ReportPrintLayout;
 import com.saitech.pos.util.print.SaleCreditNotePrintLayout;
@@ -49,7 +50,7 @@ public class PrinterUtil {
     /**
      * Prints a test page to verify printer settings
      */
-    public static void printTestPage(String testContent) {
+    public static boolean printTestPage(String testContent) {
         StringBuilder sb = new StringBuilder();
         sb.append("\n\n");
         sb.append("========================================\n");
@@ -61,26 +62,30 @@ public class PrinterUtil {
         sb.append("      Printer Test Completed\n");
         sb.append("========================================\n\n");
 
-        printContent(sb.toString());
+        return printContent(sb.toString());
     }
 
     /**
      * Prints a simple text message
      */
-    public static void printMessage(String message) {
-        printContent(message);
+    public static boolean printMessage(String message) {
+        return printContent(message);
     }
 
     /**
      * Internal method to handle actual printing
      */
-    private static void printContent(String content) {
+    private static boolean printContent(String content) {
         CompanySettings cs = getCompanySettings();
+        if (cs == null) {
+            logger.error("Company settings are unavailable. Cannot print content.");
+            return false;
+        }
         Printer printer = findPrinterByName(cs.getDefaultPrinterName());
         
         if (printer == null) {
             logger.error("No printer found on the system.");
-            return;
+            return false;
         }
 
         PrinterJob job = PrinterJob.createPrinterJob(printer);
@@ -108,13 +113,17 @@ public class PrinterUtil {
                 if (success) {
                     job.endJob();
                     logger.info("Print job completed successfully (Silent: " + cs.isSilentPrint() + ")");
+                    return true;
                 } else {
                     logger.error("Failed to print job.");
                 }
             } else {
                 logger.debug("Print job cancelled by user or dialog.");
             }
+        } else {
+            logger.error("Unable to create printer job for printer {}", printer.getName());
         }
+        return false;
     }
 
     /**
@@ -155,6 +164,16 @@ public class PrinterUtil {
     @SuppressWarnings("unchecked")
     public static Node createPurchaseReturnContent(PurchaseReturn sr) {
         return PurchaseReturnPrintLayout.build(sr, getCompanySettings());
+    }
+
+    public static void printCustomerPaymentReceipt(CustomerPayment payment, Customer customer, SaleInvoice invoice) {
+        Node printNode = createCustomerPaymentReceiptContent(payment, customer, invoice);
+        printVisualNode(printNode, "Customer Payment Receipt");
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Node createCustomerPaymentReceiptContent(CustomerPayment payment, Customer customer, SaleInvoice invoice) {
+        return CustomerPaymentPrintLayout.build(payment, customer, invoice, getCompanySettings());
     }
 
     public static List<Node> createReportPages(ReportPrintDocument document) {

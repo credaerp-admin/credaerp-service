@@ -20,8 +20,8 @@ public final class SaleCreditNotePrintLayout {
         root.getChildren().add(PrintDesignSupport.createInfoGrid(List.of(
                 new PrintDesignSupport.InfoRow("Credit Note No", creditNote.getReturnNo()),
                 new PrintDesignSupport.InfoRow("Issued On", PrintDesignSupport.formatDate(creditNote.getReturnDate())),
-                new PrintDesignSupport.InfoRow("Original Invoice", PrintDesignSupport.safe(creditNote.getSalesInvoiceNo(), "-")),
-                new PrintDesignSupport.InfoRow("Customer", PrintDesignSupport.safe(customerName, "Walk-in Customer")),
+                new PrintDesignSupport.InfoRow("Reference Invoice", PrintDesignSupport.safe(creditNote.getSalesInvoiceNo(), "-")),
+                new PrintDesignSupport.InfoRow("Redeemable By", "Any Customer"),
                 new PrintDesignSupport.InfoRow("Credit Status", PrintDesignSupport.safe(creditNote.getCreditStatus(), "Available")),
                 new PrintDesignSupport.InfoRow("Redeemable", PrintDesignSupport.formatCurrency(creditNote.getRedeemableAmount())))));
 
@@ -48,7 +48,7 @@ public final class SaleCreditNotePrintLayout {
 
         VBox policy = PrintDesignSupport.createWarningPanel(
                 "Usage Reminder",
-                "This credit note is not a cash refund. Preserve this document and redeem it against future eligible purchases.",
+                "This credit note is not a cash refund. Present this note number at billing. If only part of the balance is used, the system will issue a fresh carry-forward credit note for the remainder.",
                 PrintDesignSupport.accentDanger());
         VBox notes = PrintDesignSupport.createFooterPanel(
                 "Return Notes",

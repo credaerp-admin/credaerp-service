@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS role (
 -- Drug Schedule (Regulatory Compliance)
 CREATE TABLE IF NOT EXISTS drug_schedule (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(50) NOT NULL, -- H, H1, X, G, Narcotics
+    name VARCHAR(50) NOT NULL UNIQUE, -- H, H1, X, G, Narcotics
     description TEXT,
     warning_message TEXT,
     is_active BOOLEAN DEFAULT true,
@@ -155,21 +155,38 @@ CREATE TABLE IF NOT EXISTS invoice_counter (
 -- ======================================================
 
 -- Default Roles
-INSERT INTO role (name, description) VALUES 
-('ADMIN', 'Full system access'),
-('MANAGER', 'Manager with elevated privileges'),
-('PHARMACIST', 'Licensed pharmacist with dispensing and inventory access'),
-('CASHIER', 'Cashier with basic POS access'),
-('STAFF', 'Limited access for sales and inventory')
-ON CONFLICT (name) DO NOTHING;
+INSERT INTO role (name, description, tenant_id)
+SELECT seed.name, seed.description, 1
+FROM (
+    VALUES
+        ('ADMIN', 'Full system access'),
+        ('MANAGER', 'Manager with elevated privileges'),
+        ('PHARMACIST', 'Licensed pharmacist with dispensing and inventory access'),
+        ('CASHIER', 'Cashier with basic POS access'),
+        ('STAFF', 'Limited access for sales and inventory')
+) AS seed(name, description)
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM role r
+    WHERE r.name = seed.name
+);
 
 -- Default Drug Schedules
-INSERT INTO drug_schedule (name, description, warning_message) VALUES 
-('H', 'Prescription Drugs', 'Schedule H Drug - Warning: To be sold by retail on the prescription of a Registered Medical Practitioner only.'),
-('H1', 'Restricted Antibiotics', 'Schedule H1 Drug - Warning: Dangerous to take this preparation except in accordance with the medical advice.'),
-('X', 'Narcotics & Psychotropic', 'Schedule X Drug - Warning: To be sold by retail on the prescription of a Registered Medical Practitioner only. Signature required.'),
-('G', 'Medical Supervision', 'Schedule G Drug - Warning: It is dangerous to take this preparation except under medical supervision.')
-ON CONFLICT (name) DO NOTHING;
+INSERT INTO drug_schedule (name, description, warning_message, tenant_id)
+SELECT seed.name, seed.description, seed.warning_message, 1
+FROM (
+    VALUES
+        ('H', 'Prescription Drugs', 'Schedule H Drug - Warning: To be sold by retail on the prescription of a Registered Medical Practitioner only.'),
+        ('H1', 'Restricted Antibiotics', 'Schedule H1 Drug - Warning: Dangerous to take this preparation except in accordance with the medical advice.'),
+        ('X', 'Narcotics & Psychotropic', 'Schedule X Drug - Warning: To be sold by retail on the prescription of a Registered Medical Practitioner only. Signature required.'),
+        ('G', 'Medical Supervision', 'Schedule G Drug - Warning: It is dangerous to take this preparation except under medical supervision.')
+) AS seed(name, description, warning_message)
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM drug_schedule ds
+    WHERE ds.tenant_id = 1
+      AND ds.name = seed.name
+);
 
 -- ======================================================
 -- 4. CORE ENTITY TABLES (Users, Customers, Vendors)
@@ -300,6 +317,8 @@ CREATE TABLE IF NOT EXISTS sales_invoice (
     status VARCHAR(20) DEFAULT 'Active',
     applied_credit_note_no VARCHAR(100),
     applied_credit_amount DECIMAL(12,2) DEFAULT 0,
+    reissued_credit_note_no VARCHAR(100),
+    reissued_credit_amount DECIMAL(12,2) DEFAULT 0,
     paid_amount DECIMAL(12,2) DEFAULT 0,
     balance_amount DECIMAL(12,2) DEFAULT 0,
     transaction_id VARCHAR(100),
@@ -490,6 +509,20 @@ CREATE TABLE IF NOT EXISTS stock_adjustment_log (
 CREATE TABLE IF NOT EXISTS vendor_payment (
     id SERIAL PRIMARY KEY,
     vendor_id INTEGER REFERENCES vendor(id),
+    payment_date DATE NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    payment_mode VARCHAR(50) NOT NULL,
+    notes TEXT,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Customer Payments / Receipts
+CREATE TABLE IF NOT EXISTS customer_payment (
+    id SERIAL PRIMARY KEY,
+    receipt_no VARCHAR(50),
+    customer_id INTEGER REFERENCES customer(id),
+    sales_invoice_id INTEGER REFERENCES sales_invoice(id),
     payment_date DATE NOT NULL,
     amount DECIMAL(12,2) NOT NULL,
     payment_mode VARCHAR(50) NOT NULL,
@@ -783,6 +816,9 @@ CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_return_no ON sales_return(ten
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_return_tenant_return_no ON sales_return(tenant_id, return_no);
 CREATE INDEX IF NOT EXISTS idx_sales_return_item_sales_item_tenant ON sales_return_item(sales_item_id, tenant_id);
 CREATE INDEX IF NOT EXISTS idx_vendor_payment_tenant_vendor_date ON vendor_payment(tenant_id, vendor_id, payment_date DESC);
+CREATE INDEX IF NOT EXISTS idx_customer_payment_tenant_customer_date ON customer_payment(tenant_id, customer_id, payment_date DESC);
+CREATE INDEX IF NOT EXISTS idx_customer_payment_tenant_invoice ON customer_payment(tenant_id, sales_invoice_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_payment_tenant_receipt_no ON customer_payment(tenant_id, receipt_no) WHERE receipt_no IS NOT NULL AND receipt_no <> '';
 CREATE INDEX IF NOT EXISTS idx_shortage_tenant_status_created ON shortage(tenant_id, status, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_return_tenant_return_no ON purchase_return(tenant_id, return_no);
 CREATE INDEX IF NOT EXISTS idx_item_batch_tenant_expiry ON item_batch(tenant_id, expiry_date);
@@ -898,6 +934,28 @@ BEGIN
         ALTER TABLE vendor_payment ADD COLUMN purchase_invoice_id INTEGER REFERENCES purchase_invoice(id);
     END IF;
 
+    -- Customer payment ledger
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='customer_payment') THEN
+        CREATE TABLE customer_payment (
+            id SERIAL PRIMARY KEY,
+            receipt_no VARCHAR(50),
+            customer_id INTEGER REFERENCES customer(id),
+            sales_invoice_id INTEGER REFERENCES sales_invoice(id),
+            payment_date DATE NOT NULL,
+            amount DECIMAL(12,2) NOT NULL,
+            payment_mode VARCHAR(50) NOT NULL,
+            notes TEXT,
+            tenant_id INTEGER DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='customer_payment' AND column_name='receipt_no') THEN
+        ALTER TABLE customer_payment ADD COLUMN receipt_no VARCHAR(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='customer_payment' AND column_name='sales_invoice_id') THEN
+        ALTER TABLE customer_payment ADD COLUMN sales_invoice_id INTEGER REFERENCES sales_invoice(id);
+    END IF;
+
     -- Purchase return / debit note tracking fields
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return' AND column_name='document_type') THEN
         ALTER TABLE purchase_return ADD COLUMN document_type VARCHAR(30) NOT NULL DEFAULT 'Purchase Return';
@@ -934,6 +992,12 @@ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='paid_amount') THEN
         ALTER TABLE sales_invoice ADD COLUMN paid_amount DECIMAL(12,2) DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='reissued_credit_note_no') THEN
+        ALTER TABLE sales_invoice ADD COLUMN reissued_credit_note_no VARCHAR(100);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='reissued_credit_amount') THEN
+        ALTER TABLE sales_invoice ADD COLUMN reissued_credit_amount DECIMAL(12,2) DEFAULT 0;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='balance_amount') THEN
         ALTER TABLE sales_invoice ADD COLUMN balance_amount DECIMAL(12,2) DEFAULT 0;
