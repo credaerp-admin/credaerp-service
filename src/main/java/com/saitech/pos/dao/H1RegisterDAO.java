@@ -14,51 +14,43 @@ import java.util.Map;
 
 /**
  * DAO for Schedule H1 Register Report.
- * Properly queries using drug_schedule_id JOIN instead of name-based filtering.
+ * Reads from immutable compliance registers captured at sale time.
  */
 public class H1RegisterDAO {
     private static final Logger logger = LoggerFactory.getLogger(H1RegisterDAO.class);
 
     /**
      * Get Schedule H1 dispensing records for a date range.
-     * Joins sales_item → item → drug_schedule to properly filter by schedule.
+     * Uses the immutable H1 register instead of reconstructing from invoices.
      */
     public List<Map<String, Object>> getH1Records(LocalDateTime startDate, LocalDateTime endDate) {
         List<Map<String, Object>> records = new ArrayList<>();
         
         String sql = "SELECT " +
-                "    si.invoice_date, " +
+                "    h1.dispensed_at AS invoice_date, " +
                 "    si.invoice_no, " +
-                "    i.name AS item_name, " +
-                "    ds.name AS schedule_name, " +
-                "    sit.batch_no, " +
-                "    sit.quantity, " +
-                "    sit.net_amount, " +
-                "    c.name AS customer_name, " +
-                "    c.phone AS customer_phone, " +
-                "    c.address AS customer_address, " +
-                "    si.doctor_name, " +
+                "    h1.item_name, " +
+                "    'H1' AS schedule_name, " +
+                "    h1.batch_no, " +
+                "    h1.quantity, " +
+                "    h1.customer_name, " +
+                "    h1.customer_phone, " +
+                "    h1.customer_address, " +
+                "    h1.doctor_name, " +
                 "    u.full_name AS dispensed_by " +
-                "FROM sales_item sit " +
-                "JOIN sales_invoice si ON sit.sales_id = si.id " +
-                "JOIN item i ON sit.item_id = i.id " +
-                "JOIN drug_schedule ds ON i.drug_schedule_id = ds.id " +
-                "LEFT JOIN customer c ON si.customer_id = c.id " +
-                "LEFT JOIN app_user u ON si.created_by = u.id " +
-                "WHERE ds.name = 'H1' " +
-                "  AND si.invoice_date BETWEEN ? AND ? " +
-                "  AND (si.status IS NULL OR si.status != 'Cancelled') " +
-                "  AND si.tenant_id = ? AND sit.tenant_id = ? AND i.tenant_id = ? AND ds.tenant_id = ? " +
-                "ORDER BY si.invoice_date DESC";
+                "FROM h1_dispensing_register h1 " +
+                "LEFT JOIN sales_invoice si ON h1.sale_invoice_id = si.id AND si.tenant_id = h1.tenant_id " +
+                "LEFT JOIN app_user u ON h1.dispensed_by = u.id AND u.tenant_id = h1.tenant_id " +
+                "WHERE h1.dispensed_at BETWEEN ? AND ? " +
+                "  AND h1.record_status = 'Active' " +
+                "  AND h1.tenant_id = ? " +
+                "ORDER BY h1.dispensed_at DESC";
 
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+            PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setTimestamp(1, Timestamp.valueOf(startDate));
             ps.setTimestamp(2, Timestamp.valueOf(endDate));
             ps.setInt(3, TenantContext.getCurrentTenantId());
-            ps.setInt(4, TenantContext.getCurrentTenantId());
-            ps.setInt(5, TenantContext.getCurrentTenantId());
-            ps.setInt(6, TenantContext.getCurrentTenantId());
 
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
@@ -69,7 +61,6 @@ public class H1RegisterDAO {
                 record.put("schedule_name", rs.getString("schedule_name"));
                 record.put("batch_no", rs.getString("batch_no"));
                 record.put("quantity", rs.getInt("quantity"));
-                record.put("net_amount", rs.getBigDecimal("net_amount"));
                 record.put("customer_name", rs.getString("customer_name"));
                 record.put("customer_phone", rs.getString("customer_phone"));
                 record.put("customer_address", rs.getString("customer_address"));
@@ -102,9 +93,9 @@ public class H1RegisterDAO {
                 "    u.full_name AS dispensed_by, " +
                 "    si.invoice_no " +
                 "FROM narcotics_register nr " +
-                "LEFT JOIN app_user u ON nr.dispensed_by = u.id " +
-                "LEFT JOIN sales_invoice si ON nr.sale_invoice_id = si.id " +
-                "WHERE nr.dispensed_at BETWEEN ? AND ? AND nr.tenant_id = ? " +
+                "LEFT JOIN app_user u ON nr.dispensed_by = u.id AND u.tenant_id = nr.tenant_id " +
+                "LEFT JOIN sales_invoice si ON nr.sale_invoice_id = si.id AND si.tenant_id = nr.tenant_id " +
+                "WHERE nr.dispensed_at BETWEEN ? AND ? AND nr.tenant_id = ? AND nr.record_status = 'Active' " +
                 "ORDER BY nr.dispensed_at DESC";
 
         try (Connection conn = DatabaseUtil.getConnection();

@@ -1,10 +1,12 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.model.Doctor;
+import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Locale;
 
 public class DoctorDAO extends BaseDAO<Doctor> {
 
@@ -71,5 +73,26 @@ public class DoctorDAO extends BaseDAO<Doctor> {
         ps.setString(7, doctor.getClinicName());
         ps.setInt(8, doctor.getId());
         ps.setInt(9, TenantContext.getCurrentTenantId());
+    }
+
+    public Doctor findByNameExact(String doctorName) {
+        if (doctorName == null || doctorName.isBlank()) {
+            return null;
+        }
+        String sql = "SELECT * FROM doctor WHERE tenant_id = ? AND LOWER(name) = ? " +
+                "AND COALESCE(is_active, TRUE) = TRUE ORDER BY id LIMIT 1";
+        try (var conn = DatabaseUtil.getConnection();
+             var ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setString(2, doctorName.trim().toLowerCase(Locale.ROOT));
+            try (var rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToEntity(rs);
+                }
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to resolve doctor by name: " + doctorName, e);
+        }
+        return null;
     }
 }

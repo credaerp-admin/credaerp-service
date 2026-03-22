@@ -633,10 +633,37 @@ CREATE TABLE IF NOT EXISTS narcotics_register (
     customer_address TEXT,
     doctor_name VARCHAR(150) NOT NULL,
     doctor_registration_no VARCHAR(50),
+    doctor_address TEXT,
     prescription_date DATE,
     dispensed_by INTEGER REFERENCES app_user(id),
     dispensed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     notes TEXT,
+    record_status VARCHAR(20) DEFAULT 'Active',
+    voided_at TIMESTAMP,
+    void_reason TEXT,
+    tenant_id INTEGER DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS h1_dispensing_register (
+    id SERIAL PRIMARY KEY,
+    sale_invoice_id INTEGER REFERENCES sales_invoice(id),
+    item_id INTEGER REFERENCES item(id),
+    item_name VARCHAR(200) NOT NULL,
+    batch_no VARCHAR(100),
+    quantity INTEGER NOT NULL,
+    customer_id INTEGER REFERENCES customer(id),
+    customer_name VARCHAR(150),
+    customer_phone VARCHAR(20),
+    customer_address TEXT,
+    doctor_name VARCHAR(150),
+    doctor_registration_no VARCHAR(50),
+    doctor_address TEXT,
+    dispensed_by INTEGER REFERENCES app_user(id),
+    dispensed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    notes TEXT,
+    record_status VARCHAR(20) DEFAULT 'Active',
+    voided_at TIMESTAMP,
+    void_reason TEXT,
     tenant_id INTEGER DEFAULT 1
 );
 
@@ -782,6 +809,10 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_date ON audit_log(created_at);
 CREATE INDEX IF NOT EXISTS idx_narcotics_date ON narcotics_register(dispensed_at);
 CREATE INDEX IF NOT EXISTS idx_narcotics_item ON narcotics_register(item_id);
+CREATE INDEX IF NOT EXISTS idx_narcotics_tenant_date_status ON narcotics_register(tenant_id, dispensed_at DESC, record_status);
+CREATE INDEX IF NOT EXISTS idx_h1_register_tenant_date_status ON h1_dispensing_register(tenant_id, dispensed_at DESC, record_status);
+CREATE INDEX IF NOT EXISTS idx_h1_register_tenant_invoice ON h1_dispensing_register(tenant_id, sale_invoice_id);
+CREATE INDEX IF NOT EXISTS idx_doctor_tenant_name_lower ON doctor(tenant_id, LOWER(name));
 
 CREATE INDEX IF NOT EXISTS idx_item_tenant ON item(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_item_name ON item(name);
@@ -933,6 +964,85 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vendor_payment' AND column_name='purchase_invoice_id') THEN
         ALTER TABLE vendor_payment ADD COLUMN purchase_invoice_id INTEGER REFERENCES purchase_invoice(id);
     END IF;
+
+    -- Controlled drug compliance registers
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='narcotics_register' AND column_name='doctor_address') THEN
+        ALTER TABLE narcotics_register ADD COLUMN doctor_address TEXT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='narcotics_register' AND column_name='record_status') THEN
+        ALTER TABLE narcotics_register ADD COLUMN record_status VARCHAR(20) DEFAULT 'Active';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='narcotics_register' AND column_name='voided_at') THEN
+        ALTER TABLE narcotics_register ADD COLUMN voided_at TIMESTAMP;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='narcotics_register' AND column_name='void_reason') THEN
+        ALTER TABLE narcotics_register ADD COLUMN void_reason TEXT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='h1_dispensing_register') THEN
+        CREATE TABLE h1_dispensing_register (
+            id SERIAL PRIMARY KEY,
+            sale_invoice_id INTEGER REFERENCES sales_invoice(id),
+            item_id INTEGER REFERENCES item(id),
+            item_name VARCHAR(200) NOT NULL,
+            batch_no VARCHAR(100),
+            quantity INTEGER NOT NULL,
+            customer_id INTEGER REFERENCES customer(id),
+            customer_name VARCHAR(150),
+            customer_phone VARCHAR(20),
+            customer_address TEXT,
+            doctor_name VARCHAR(150),
+            doctor_registration_no VARCHAR(50),
+            doctor_address TEXT,
+            dispensed_by INTEGER REFERENCES app_user(id),
+            dispensed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            notes TEXT,
+            record_status VARCHAR(20) DEFAULT 'Active',
+            voided_at TIMESTAMP,
+            void_reason TEXT,
+            tenant_id INTEGER DEFAULT 1
+        );
+    END IF;
+    INSERT INTO h1_dispensing_register (
+        sale_invoice_id, item_id, item_name, batch_no, quantity, customer_id, customer_name, customer_phone,
+        customer_address, doctor_name, doctor_registration_no, doctor_address, dispensed_by, dispensed_at, notes, tenant_id
+    )
+    SELECT
+        si.id,
+        sit.item_id,
+        i.name,
+        sit.batch_no,
+        sit.quantity,
+        c.id,
+        c.name,
+        c.phone,
+        c.address,
+        si.doctor_name,
+        d.registration_no,
+        d.address,
+        si.created_by,
+        si.invoice_date,
+        'Backfilled from historical H1 sales',
+        si.tenant_id
+    FROM sales_item sit
+    JOIN sales_invoice si ON sit.sales_id = si.id AND sit.tenant_id = si.tenant_id
+    JOIN item i ON sit.item_id = i.id AND i.tenant_id = si.tenant_id
+    JOIN drug_schedule ds ON i.drug_schedule_id = ds.id AND ds.tenant_id = si.tenant_id
+    LEFT JOIN customer c ON si.customer_id = c.id AND c.tenant_id = si.tenant_id
+    LEFT JOIN doctor d ON LOWER(d.name) = LOWER(si.doctor_name) AND d.tenant_id = si.tenant_id
+    WHERE ds.name = 'H1'
+      AND COALESCE(si.status, 'Active') <> 'Cancelled'
+      AND NOT EXISTS (
+          SELECT 1
+          FROM h1_dispensing_register h1
+          WHERE h1.sale_invoice_id = si.id
+            AND h1.item_id = sit.item_id
+            AND COALESCE(h1.batch_no, '') = COALESCE(sit.batch_no, '')
+            AND h1.tenant_id = si.tenant_id
+      );
+    CREATE INDEX IF NOT EXISTS idx_narcotics_tenant_date_status ON narcotics_register(tenant_id, dispensed_at DESC, record_status);
+    CREATE INDEX IF NOT EXISTS idx_h1_register_tenant_date_status ON h1_dispensing_register(tenant_id, dispensed_at DESC, record_status);
+    CREATE INDEX IF NOT EXISTS idx_h1_register_tenant_invoice ON h1_dispensing_register(tenant_id, sale_invoice_id);
+    CREATE INDEX IF NOT EXISTS idx_doctor_tenant_name_lower ON doctor(tenant_id, LOWER(name));
 
     -- Customer payment ledger
     IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='customer_payment') THEN
