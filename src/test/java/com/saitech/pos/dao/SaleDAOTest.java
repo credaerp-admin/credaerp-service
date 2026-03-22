@@ -1,5 +1,6 @@
 package com.saitech.pos.dao;
 
+import com.saitech.pos.model.SalePayment;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleItem;
 import com.saitech.pos.model.User;
@@ -60,9 +61,15 @@ class SaleDAOTest {
 
     @AfterEach
     void tearDown() {
-        mockedDatabaseUtil.close();
-        mockedSessionManager.close();
-        mockedTenantContext.close();
+        if (mockedDatabaseUtil != null) {
+            mockedDatabaseUtil.close();
+        }
+        if (mockedSessionManager != null) {
+            mockedSessionManager.close();
+        }
+        if (mockedTenantContext != null) {
+            mockedTenantContext.close();
+        }
     }
 
     @Test
@@ -85,6 +92,7 @@ class SaleDAOTest {
         // Mock database interactions
         when(mockResultSet.next()).thenReturn(false, true); // First false for invoice counter, second true for generated keys
         when(mockResultSet.getInt(1)).thenReturn(123); // Mock invoice ID
+        when(mockPreparedStatement.executeBatch()).thenReturn(new int[] { 1 });
 
         // Execute
         int result = saleDAO.saveSale(invoice);
@@ -101,6 +109,7 @@ class SaleDAOTest {
     void testSaveSale_RollbackOnException() throws SQLException {
         // Setup invoice
         SaleInvoice invoice = new SaleInvoice();
+        invoice.setInvoiceDate(LocalDateTime.now());
         invoice.setItems(Collections.singletonList(new SaleItem()));
         invoice.getItems().get(0).setItemId(1);
         invoice.getItems().get(0).setQuantity(1);
@@ -127,5 +136,27 @@ class SaleDAOTest {
         invoice.setItems(Collections.singletonList(new SaleItem()));
         result = saleDAO.saveSale(invoice);
         assertEquals(0, result);
+    }
+
+    @Test
+    void testSaveSale_RejectsMismatchedPaymentTotal() throws SQLException {
+        SaleInvoice invoice = new SaleInvoice();
+        invoice.setInvoiceDate(LocalDateTime.now());
+        invoice.setNetAmount(new BigDecimal("100.00"));
+        invoice.setPaymentMode("Split");
+
+        SaleItem item = new SaleItem();
+        item.setItemId(1);
+        item.setQuantity(1);
+        item.setPurchaseRate(new BigDecimal("50.00"));
+        item.setNetAmount(new BigDecimal("100.00"));
+        invoice.setItems(Collections.singletonList(item));
+        invoice.setPayments(Collections.singletonList(
+                new SalePayment("Cash", new BigDecimal("90.00"), null, null, null)));
+
+        int result = saleDAO.saveSale(invoice);
+
+        assertEquals(0, result);
+        verify(mockConnection, never()).commit();
     }
 }

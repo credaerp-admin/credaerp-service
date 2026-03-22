@@ -25,9 +25,13 @@ public class BackupManager {
      * @return the backup file path if successful, null otherwise
      */
     public static String performBackup() {
+        if (!isPostgresConfigured()) {
+            logger.warn("Database backup is only supported for PostgreSQL. Current JDBC URL: {}", Constants.DB_URL);
+            return null;
+        }
         String backupDir = getBackupDirectory();
         String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
-        String backupFile = backupDir + File.separator + "pos_backup_" + timestamp + ".sql";
+        String backupFile = backupDir + File.separator + "pos_backup_" + timestamp + ".backup";
 
         try {
             // Ensure backup directory exists
@@ -102,6 +106,10 @@ public class BackupManager {
      * @return true if successful
      */
     public static boolean restoreBackup(String backupFilePath) {
+        if (!isPostgresConfigured()) {
+            logger.warn("Database restore is only supported for PostgreSQL. Current JDBC URL: {}", Constants.DB_URL);
+            return false;
+        }
         try {
             File backupFile = new File(backupFilePath);
             if (!backupFile.exists()) {
@@ -118,16 +126,7 @@ public class BackupManager {
             String port = urlParts.length > 1 ? urlParts[1] : "5432";
             String database = urlParts.length > 2 ? urlParts[2] : "pos_db";
 
-            ProcessBuilder pb = new ProcessBuilder(
-                    "pg_restore",
-                    "-h", host,
-                    "-p", port,
-                    "-U", dbUser,
-                    "-d", database,
-                    "-c",      // clean (drop) before restore
-                    "-v",      // verbose
-                    backupFilePath
-            );
+            ProcessBuilder pb = createRestoreProcessBuilder(host, port, dbUser, database, backupFilePath);
 
             pb.environment().put("PGPASSWORD", dbPassword);
             pb.redirectErrorStream(true);
@@ -176,7 +175,34 @@ public class BackupManager {
         if (configDir != null && !configDir.isEmpty()) {
             return configDir;
         }
-        // Default backup directory: user home / ArogyaPOS_Backups
-        return System.getProperty("user.home") + File.separator + "ArogyaPOS_Backups";
+        return BackupSettings.getBackupDirectory();
+    }
+
+    private static boolean isPostgresConfigured() {
+        return Constants.DB_URL != null && Constants.DB_URL.startsWith("jdbc:postgresql:");
+    }
+
+    private static ProcessBuilder createRestoreProcessBuilder(String host, String port, String dbUser, String database, String backupFilePath) {
+        if (backupFilePath != null && backupFilePath.toLowerCase().endsWith(".sql")) {
+            return new ProcessBuilder(
+                    "psql",
+                    "-h", host,
+                    "-p", port,
+                    "-U", dbUser,
+                    "-d", database,
+                    "-f", backupFilePath
+            );
+        }
+
+        return new ProcessBuilder(
+                "pg_restore",
+                "-h", host,
+                "-p", port,
+                "-U", dbUser,
+                "-d", database,
+                "-c",
+                "-v",
+                backupFilePath
+        );
     }
 }

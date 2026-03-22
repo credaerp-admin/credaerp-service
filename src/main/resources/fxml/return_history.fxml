@@ -4,13 +4,13 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<VBox spacing="15" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ReturnHistoryController">
+<VBox fx:id="rootContainer" spacing="15" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ReturnHistoryController">
     <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
 
     <HBox spacing="15" alignment="CENTER_LEFT">
         <Label text="Search Return History:" />
-        <TextField fx:id="searchField" promptText="Enter Return No or Invoice No..." HBox.hgrow="ALWAYS" styleClass="text-field" />
-        <Button text="Search" onAction="#handleSearch" styleClass="action-button" />
+        <TextField fx:id="searchField" promptText="Enter Return No or Invoice No..." onAction="#handleSearch" HBox.hgrow="ALWAYS" styleClass="text-field" />
+        <Button fx:id="searchBtn" text="Search" onAction="#handleSearch" styleClass="action-button" />
     </HBox>
 
     <TableView fx:id="returnTable" VBox.vgrow="ALWAYS" styleClass="table-view">

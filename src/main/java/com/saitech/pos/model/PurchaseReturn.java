@@ -14,13 +14,22 @@ public class PurchaseReturn {
     private int id;
     private String returnNo;
     private int purchaseId;
+    private String purchaseInvoiceNo;
     private int vendorId;
     private String vendorName;
     private LocalDateTime returnDate;
     private BigDecimal totalAmount;
     private BigDecimal taxAmount;
     private BigDecimal netAmount;
+    private String documentType;
+    private String issueType;
+    private String claimStatus;
     private String reason;
     private int createdBy;
     private List<PurchaseReturnItem> items;
+    private boolean updateInventory = true; // Default to true for physical returns
+
+    public boolean isDebitNote() {
+        return "Debit Note".equalsIgnoreCase(documentType);
+    }
 }

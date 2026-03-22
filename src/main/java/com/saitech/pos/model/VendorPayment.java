@@ -8,6 +8,8 @@ public class VendorPayment {
     private int id;
     private int vendorId;
     private String vendorName;
+    private Integer purchaseInvoiceId; // Optional link to specific invoice
+    private String purchaseInvoiceNo;
     private LocalDate paymentDate;
     private BigDecimal amount;
     private String paymentMode;
@@ -24,6 +26,12 @@ public class VendorPayment {
 
     public String getVendorName() { return vendorName; }
     public void setVendorName(String vendorName) { this.vendorName = vendorName; }
+
+    public Integer getPurchaseInvoiceId() { return purchaseInvoiceId; }
+    public void setPurchaseInvoiceId(Integer purchaseInvoiceId) { this.purchaseInvoiceId = purchaseInvoiceId; }
+
+    public String getPurchaseInvoiceNo() { return purchaseInvoiceNo; }
+    public void setPurchaseInvoiceNo(String purchaseInvoiceNo) { this.purchaseInvoiceNo = purchaseInvoiceNo; }
 
     public LocalDate getPaymentDate() { return paymentDate; }
     public void setPaymentDate(LocalDate paymentDate) { this.paymentDate = paymentDate; }

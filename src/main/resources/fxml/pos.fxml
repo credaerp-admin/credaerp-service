@@ -19,11 +19,11 @@
             </Tab>
             
             <Tab text="🛠️ Modify / Cancel Return" fx:id="modifyReturnTab">
-                <fx:include source="return_history.fxml" />
+                <fx:include source="return_history.fxml" fx:id="modifyReturnTabPage" />
             </Tab>
             
             <Tab text="👥 Customer Master" fx:id="customerTab">
-                <fx:include source="customer.fxml" />
+                <fx:include source="customer.fxml" fx:id="customerTabPage" />
             </Tab>
         </tabs>
     </TabPane>

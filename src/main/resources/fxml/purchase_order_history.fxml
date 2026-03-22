@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="20" styleClass="main-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.PurchaseOrderHistoryController">
+    <padding>
+        <Insets top="20" right="20" bottom="20" left="20"/>
+    </padding>
+
+    <!-- Header -->
+    <HBox alignment="CENTER_LEFT" spacing="15">
+        <VBox HBox.hgrow="ALWAYS">
+            <Label text="📑 Purchase Order Register" styleClass="header-label" style="-fx-font-size: 20px; -fx-font-weight: 800;"/>
+            <Label text="Review items currently marked as 'Ordered' from shortages" styleClass="sub-header-label"/>
+        </VBox>
+    </HBox>
+
+    <HBox spacing="20" VBox.vgrow="ALWAYS">
+        <!-- Sidebar Filters -->
+        <VBox spacing="15" prefWidth="300" styleClass="kpi-card" style="-fx-padding: 20;">
+            <Label text="Filter Orders" style="-fx-font-weight: 800;"/>
+            
+            <VBox spacing="5">
+                <Label text="Search Item" style="-fx-font-size: 11px; -fx-font-weight: 700;"/>
+                <TextField fx:id="searchField" promptText="Item Name..."/>
+            </VBox>
+            
+            <Separator/>
+            
+            <Region VBox.vgrow="ALWAYS"/>
+            
+            <Button text="🔍 Refresh" onAction="#handleSearch" maxWidth="Infinity" styleClass="action-button, search-button"/>
+            <Button fx:id="closeBtn" text="Close" onAction="#handleClose" maxWidth="Infinity" styleClass="action-button, secondary"/>
+        </VBox>
+
+        <!-- Main Content Table -->
+        <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="kpi-card" style="-fx-padding: 20;">
+            <HBox alignment="CENTER_LEFT">
+                <Label text="Pending Orders" style="-fx-font-weight: 800;" HBox.hgrow="ALWAYS"/>
+            </HBox>
+            
+            <TableView fx:id="orderTable" VBox.vgrow="ALWAYS">
+                <columns>
+                    <TableColumn fx:id="orderRefCol" text="PO Ref" prefWidth="140"/>
+                    <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="250"/>
+                    <TableColumn fx:id="qtyCol" text="Open Qty" prefWidth="100"/>
+                    <TableColumn fx:id="vendorCol" text="Suggested Vendor" prefWidth="200"/>
+                    <TableColumn fx:id="dateCol" text="Order Date" prefWidth="150"/>
+                    <TableColumn fx:id="statusCol" text="Status" prefWidth="100"/>
+                </columns>
+                <columnResizePolicy>
+                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                </columnResizePolicy>
+            </TableView>
+        </VBox>
+    </HBox>
+</VBox>

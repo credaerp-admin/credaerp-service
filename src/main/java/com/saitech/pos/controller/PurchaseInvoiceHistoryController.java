@@ -3,6 +3,7 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.PurchaseDAO;
 import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseItem;
+import com.saitech.pos.util.AppExecutor;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -38,13 +39,45 @@ public class PurchaseInvoiceHistoryController implements Initializable {
     }
 
     private void setupTable() {
-        invoiceNoCol.setCellValueFactory(new PropertyValueFactory<>("invoiceNo"));
-        dateCol.setCellValueFactory(new PropertyValueFactory<>("invoiceDate"));
-        vendorCol.setCellValueFactory(new PropertyValueFactory<>("vendorName"));
-        amountCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
-        statusCol.setCellValueFactory(new PropertyValueFactory<>("paymentStatus"));
+        invoiceNoCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getInvoiceNo()));
+        dateCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getInvoiceDate()));
+        vendorCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getVendorName()));
+        amountCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getNetAmount()));
+        statusCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getPaymentStatus()));
 
+        purchaseTable.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
         purchaseTable.setItems(purchaseInvoices);
+
+        // Double-click to view details
+        purchaseTable.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2 && purchaseTable.getSelectionModel().getSelectedItem() != null) {
+                handleViewDetails();
+            }
+        });
+
+        // Enable Ctrl+C / Cmd+C to copy selected row
+        purchaseTable.setOnKeyPressed(event -> {
+            if (new javafx.scene.input.KeyCodeCombination(javafx.scene.input.KeyCode.C, javafx.scene.input.KeyCombination.SHORTCUT_DOWN).match(event)) {
+                copySelectionToClipboard(purchaseTable);
+            }
+        });
+    }
+
+    private void copySelectionToClipboard(TableView<?> table) {
+        StringBuilder clipboardString = new StringBuilder();
+        ObservableList<?> selectedItems = table.getSelectionModel().getSelectedItems();
+        for (Object item : selectedItems) {
+            if (item instanceof PurchaseInvoice) {
+                PurchaseInvoice inv = (PurchaseInvoice) item;
+                clipboardString.append(inv.getInvoiceNo()).append("\t")
+                               .append(inv.getInvoiceDate()).append("\t")
+                               .append(inv.getVendorName()).append("\t")
+                               .append(inv.getNetAmount()).append("\n");
+            }
+        }
+        javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
+        content.putString(clipboardString.toString());
+        javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
     }
 
     @FXML
@@ -73,20 +106,82 @@ public class PurchaseInvoiceHistoryController implements Initializable {
             return;
         }
 
-        List<PurchaseItem> items = purchaseDAO.getItemsByPurchaseId(selected.getId());
+        // Fetch invoice details and items asynchronously to avoid UI freezing and ensure data is loaded
+        javafx.concurrent.Task<List<PurchaseItem>> fetchTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<PurchaseItem> call() throws Exception {
+                return purchaseDAO.getItemsByPurchaseId(selected.getId());
+            }
+
+            @Override
+            protected void succeeded() {
+                List<PurchaseItem> items = getValue();
+                showDetailsDialog(selected, items);
+            }
+
+            @Override
+            protected void failed() {
+                showAlert("Error", "Could not load invoice items.");
+            }
+        };
+        AppExecutor.runTask(fetchTask);
+    }
+
+    private void showDetailsDialog(PurchaseInvoice selected, List<PurchaseItem> items) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== INVOICE DETAILS ===\n");
+        sb.append("Invoice No     : ").append(selected.getInvoiceNo() != null ? selected.getInvoiceNo() : "-").append("\n");
+        sb.append("Date           : ").append(selected.getInvoiceDate() != null ? selected.getInvoiceDate() : "-").append("\n");
+        sb.append("Vendor         : ").append(selected.getVendorName() != null ? selected.getVendorName() : "-").append("\n");
+        sb.append("Payment Mode   : ").append(selected.getPaymentMode() != null ? selected.getPaymentMode() : "-").append("\n");
+        sb.append("Payment Status : ").append(selected.getPaymentStatus() != null ? selected.getPaymentStatus() : "-").append("\n");
+        sb.append("Notes          : ").append(selected.getNotes() != null ? selected.getNotes() : "").append("\n\n");
         
-        // Simple details alert for now
-        StringBuilder sb = new StringBuilder("Items in Invoice: " + selected.getInvoiceNo() + "\n\n");
-        for (PurchaseItem item : items) {
-            sb.append(item.getItemName()).append(" (Batch: ").append(item.getBatchNo())
-              .append(") - Qty: ").append(item.getQuantity())
-              .append(", Rate: ").append(item.getPurchaseRate()).append("\n");
+        sb.append("=== FINANCIALS ===\n");
+        sb.append("Total Amount   : Rs. ").append(selected.getTotalAmount() != null ? selected.getTotalAmount() : "0.00").append("\n");
+        sb.append("Tax Amount     : Rs. ").append(selected.getTaxAmount() != null ? selected.getTaxAmount() : "0.00").append("\n");
+        
+        BigDecimal discAmt = selected.getDiscountAmount() != null ? selected.getDiscountAmount() : BigDecimal.ZERO;
+        BigDecimal discPct = selected.getDiscountPercent() != null ? selected.getDiscountPercent() : BigDecimal.ZERO;
+        sb.append("Discount       : Rs. ").append(discAmt).append(" (").append(discPct).append("%)\n");
+        sb.append("Net Amount     : Rs. ").append(selected.getNetAmount() != null ? selected.getNetAmount() : "0.00").append("\n\n");
+
+        sb.append("=== ITEMS (").append(items != null ? items.size() : 0).append(") ===\n");
+        sb.append(String.format("%-25s | %-12s | %-10s | %-5s | %-5s | %-8s | %-8s | %-8s | %-5s | %-9s\n", 
+                "Item Name", "Batch", "Expiry", "Qty", "Free", "Rate", "CGST", "SGST", "Tax%", "Net Amt"));
+        sb.append("-".repeat(125)).append("\n");
+        
+        if (items != null) {
+            for (PurchaseItem item : items) {
+                sb.append(String.format("%-25s | %-12s | %-10s | %-5s | %-5s | %-8s | %-8s | %-8s | %-5s | %-9s\n",
+                        item.getItemName() != null ? (item.getItemName().length() > 23 ? item.getItemName().substring(0, 23) + ".." : item.getItemName()) : "Unknown",
+                        item.getBatchNo() != null ? item.getBatchNo() : "-",
+                        item.getExpiryDate() != null ? item.getExpiryDate().toString() : "N/A",
+                        String.valueOf(item.getQuantity()),
+                        item.getFreeQuantity(),
+                        item.getPurchaseRate() != null ? item.getPurchaseRate() : "0.00",
+                        item.getCgstAmount() != null ? item.getCgstAmount() : "0.00",
+                        item.getSgstAmount() != null ? item.getSgstAmount() : "0.00",
+                        item.getTaxPercent() != null ? item.getTaxPercent() + "%" : "0%",
+                        item.getNetAmount() != null ? item.getNetAmount() : "0.00"
+                ));
+            }
         }
         
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
         alert.setTitle("Purchase Details");
-        alert.setHeaderText("Invoice: " + selected.getInvoiceNo());
-        alert.setContentText(sb.toString());
+        alert.setHeaderText("Invoice: " + (selected.getInvoiceNo() != null ? selected.getInvoiceNo() : "Unknown"));
+        
+        // Use a TextArea so text is selectable and copyable
+        TextArea textArea = new TextArea(sb.toString());
+        textArea.setEditable(false);
+        textArea.setWrapText(false);
+        textArea.setPrefWidth(800);
+        textArea.setPrefHeight(400);
+        textArea.setStyle("-fx-font-family: 'Courier New', monospace; -fx-font-size: 14px;");
+        
+        alert.getDialogPane().setContent(textArea);
+        alert.getDialogPane().setMinWidth(850);
         alert.showAndWait();
     }
 

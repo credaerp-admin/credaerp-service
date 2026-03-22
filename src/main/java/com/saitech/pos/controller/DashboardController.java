@@ -29,10 +29,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class DashboardController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(DashboardController.class);
 
+    @FXML
+    private ScrollPane dashboardRoot;
     @FXML
     private Label inventoryQtyLabel, todaySaleLabel, todayPurchaseLabel, expiryLabel;
     @FXML
@@ -61,6 +64,7 @@ public class DashboardController implements Initializable {
     private SaleDAO saleDAO = new SaleDAO();
     private ItemDAO itemDAO = new ItemDAO();
     private Timeline refreshTimeline;
+    private final AtomicBoolean refreshInProgress = new AtomicBoolean(false);
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -68,6 +72,8 @@ public class DashboardController implements Initializable {
             setupTables();
             refreshDashboard();
             setupAutoRefresh();
+            registerLifecycleHooks();
+            startAutoRefresh();
         } catch (Exception e) {
             logger.error("Failed to initialize dashboard", e);
             showAlert("Error", "Failed to initialize dashboard. Please check logs.");
@@ -97,6 +103,11 @@ public class DashboardController implements Initializable {
     }
 
     private void refreshDashboard() {
+        if (!refreshInProgress.compareAndSet(false, true)) {
+            logger.debug("Dashboard refresh already in progress, skipping duplicate refresh request.");
+            return;
+        }
+
         // Show "Refreshing" state if labels are already initialized
         if (inventoryQtyLabel != null) {
             inventoryQtyLabel.setText("Loading...");
@@ -118,14 +129,26 @@ public class DashboardController implements Initializable {
 
             @Override
             protected void succeeded() {
-                DashboardData data = getValue();
-                updateUI(data);
+                try {
+                    if (!isViewAttached()) {
+                        logger.debug("Skipping dashboard UI update because the dashboard view is detached.");
+                        return;
+                    }
+                    DashboardData data = getValue();
+                    updateUI(data);
+                } finally {
+                    refreshInProgress.set(false);
+                }
             }
 
             @Override
             protected void failed() {
-                logger.error("Failed to refresh dashboard stats", getException());
-                // Silently fail for auto-refresh, but log it
+                try {
+                    logger.error("Failed to refresh dashboard stats", getException());
+                    // Silently fail for auto-refresh, but log it
+                } finally {
+                    refreshInProgress.set(false);
+                }
             }
         };
 
@@ -202,13 +225,85 @@ public class DashboardController implements Initializable {
     }
 
     private void setupAutoRefresh() {
-        // Set up timeline to refresh dashboard every 5 minutes
+        if (refreshTimeline != null) {
+            return;
+        }
         refreshTimeline = new Timeline(new KeyFrame(Duration.minutes(5), event -> {
             logger.info("Auto-refreshing dashboard stats...");
             refreshDashboard();
         }));
         refreshTimeline.setCycleCount(Animation.INDEFINITE);
-        refreshTimeline.play();
+    }
+
+    private void registerLifecycleHooks() {
+        if (dashboardRoot == null) {
+            return;
+        }
+        dashboardRoot.sceneProperty().addListener((obs, oldScene, newScene) -> {
+            if (newScene == null) {
+                stopAutoRefresh();
+            } else {
+                startAutoRefresh();
+            }
+        });
+    }
+
+    private void startAutoRefresh() {
+        if (refreshTimeline != null && refreshTimeline.getStatus() != Animation.Status.RUNNING) {
+            refreshTimeline.play();
+        }
+    }
+
+    private void stopAutoRefresh() {
+        if (refreshTimeline != null) {
+            refreshTimeline.stop();
+        }
+    }
+
+    private boolean isViewAttached() {
+        return dashboardRoot == null || dashboardRoot.getScene() != null;
+    }
+
+    // Navigation Handlers
+    @FXML
+    private void handleInventoryClick() {
+        navigateTo("#inventoryNavBtn");
+    }
+
+    @FXML
+    private void handleSalesClick() {
+        navigateTo("#reportsNavBtn");
+    }
+
+    @FXML
+    private void handlePurchaseClick() {
+        navigateTo("#purchaseNavBtn");
+    }
+
+    @FXML
+    private void handleExpiryClick() {
+        navigateTo("#inventoryNavBtn");
+    }
+
+    @FXML
+    private void handleCustomersClick() {
+        navigateTo("#posNavBtn"); // Usually customers are managed under POS or a dedicated master
+    }
+
+    @FXML
+    private void handleVendorsClick() {
+        navigateTo("#purchaseNavBtn"); // Vendors are usually under Purchase
+    }
+
+    private void navigateTo(String buttonId) {
+        try {
+            javafx.scene.Node navBtn = inventoryQtyLabel.getScene().lookup(buttonId);
+            if (navBtn instanceof Button) {
+                ((Button) navBtn).fire();
+            }
+        } catch (Exception e) {
+            logger.error("Navigation failed for {}", buttonId, e);
+        }
     }
 
     private void checkLicenseExpiry() {

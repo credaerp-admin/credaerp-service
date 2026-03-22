@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.LicenseInfo;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,20 +17,16 @@ public class LicenseDAO {
      * Get the active license from the database.
      */
     public LicenseInfo getActiveLicense() {
-        // Try to get license for current tenant
-        String sql = "SELECT * FROM license_info WHERE tenant_id = ? ORDER BY id DESC LIMIT 1";
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapResultSet(rs);
-                }
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            LicenseInfo directHit = loadActiveLicenseForTenant(conn, tenantId);
+            if (directHit != null) {
+                return directHit;
             }
             
             // FALLBACK: On bootstrap, TenantContext might be 0. 
             // If no license found for tenant_id=0, check if ANY license exists.
-            if (TenantContext.getCurrentTenantId() == 0) {
+            if (tenantId == 0) {
                 String fallbackSql = "SELECT * FROM license_info ORDER BY id DESC LIMIT 1";
                 try (PreparedStatement fps = conn.prepareStatement(fallbackSql);
                      ResultSet frs = fps.executeQuery()) {
@@ -39,8 +36,32 @@ public class LicenseDAO {
                     }
                 }
             }
+
+            if (SessionManager.isTrainingMode()) {
+                int liveTenantId = SessionManager.getBaseTenantId();
+                if (liveTenantId != tenantId) {
+                    LicenseInfo trainingFallback = loadActiveLicenseForTenant(conn, liveTenantId);
+                    if (trainingFallback != null) {
+                        logger.info("Training mode fallback: using license from live tenant {}", liveTenantId);
+                        return trainingFallback;
+                    }
+                }
+            }
         } catch (SQLException e) {
             logger.error("Error loading license info", e);
+        }
+        return null;
+    }
+
+    private LicenseInfo loadActiveLicenseForTenant(Connection conn, int tenantId) throws SQLException {
+        String sql = "SELECT * FROM license_info WHERE tenant_id = ? ORDER BY id DESC LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSet(rs);
+                }
+            }
         }
         return null;
     }

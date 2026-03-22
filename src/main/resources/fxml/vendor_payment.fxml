@@ -4,7 +4,7 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<VBox spacing="20" styleClass="main-container" stylesheets="@../css/style.css" prefWidth="500" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.VendorPaymentController">
+<VBox spacing="20" styleClass="main-container" stylesheets="@../css/style.css" prefWidth="600" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.VendorPaymentController">
     <padding>
         <Insets top="25" right="25" bottom="25" left="25"/>
     </padding>
@@ -12,32 +12,38 @@
     <Label text="💳 Vendor Payment" styleClass="header-label" style="-fx-font-size: 20px; -fx-font-weight: 800;"/>
     <Label text="Record and track payments made to vendors" styleClass="sub-header-label"/>
 
-    <VBox spacing="15" styleClass="kpi-card" style="-fx-padding: 20;">
-        <GridPane hgap="15" vgap="12">
+    <VBox spacing="15" styleClass="kpi-card" style="-fx-padding: 24;">
+        <GridPane hgap="20" vgap="15">
             <columnConstraints>
-                <ColumnConstraints prefWidth="120"/>
+                <ColumnConstraints prefWidth="140" minWidth="140" halignment="RIGHT"/>
                 <ColumnConstraints hgrow="ALWAYS"/>
             </columnConstraints>
 
-            <Label text="Select Vendor:" GridPane.columnIndex="0" GridPane.rowIndex="0"/>
-            <ComboBox fx:id="vendorComboBox" maxWidth="Infinity" promptText="Select vendor..." GridPane.columnIndex="1" GridPane.rowIndex="0"/>
+            <Label text="Select Vendor:" styleClass="form-label" GridPane.columnIndex="0" GridPane.rowIndex="0"/>
+            <HBox spacing="10" alignment="CENTER_LEFT" GridPane.columnIndex="1" GridPane.rowIndex="0">
+                <ComboBox fx:id="vendorComboBox" maxWidth="Infinity" HBox.hgrow="ALWAYS" promptText="Select vendor..." prefHeight="35" editable="true"/>
+                <Label fx:id="balanceLabel" text="Bal: Rs. 0.00" style="-fx-font-weight: bold; -fx-text-fill: -t-danger; -fx-font-size: 13px;"/>
+            </HBox>
 
-            <Label text="Payment Date:" GridPane.columnIndex="0" GridPane.rowIndex="1"/>
-            <DatePicker fx:id="paymentDate" maxWidth="Infinity" GridPane.columnIndex="1" GridPane.rowIndex="1"/>
+            <Label text="Purchase Invoice:" styleClass="form-label" GridPane.columnIndex="0" GridPane.rowIndex="1"/>
+            <ComboBox fx:id="invoiceComboBox" maxWidth="Infinity" promptText="Select specific invoice (Optional)" GridPane.columnIndex="1" GridPane.rowIndex="1" prefHeight="35"/>
 
-            <Label text="Payment Amount:" GridPane.columnIndex="0" GridPane.rowIndex="2"/>
-            <TextField fx:id="amountField" promptText="0.00" GridPane.columnIndex="1" GridPane.rowIndex="2"/>
+            <Label text="Payment Date:" styleClass="form-label" GridPane.columnIndex="0" GridPane.rowIndex="2"/>
+            <DatePicker fx:id="paymentDate" maxWidth="Infinity" GridPane.columnIndex="1" GridPane.rowIndex="2" prefHeight="35"/>
 
-            <Label text="Payment Mode:" GridPane.columnIndex="0" GridPane.rowIndex="3"/>
-            <ComboBox fx:id="modeComboBox" maxWidth="Infinity" GridPane.columnIndex="1" GridPane.rowIndex="3"/>
+            <Label text="Payment Amount:" styleClass="form-label" GridPane.columnIndex="0" GridPane.rowIndex="3"/>
+            <TextField fx:id="amountField" promptText="0.00" GridPane.columnIndex="1" GridPane.rowIndex="3" prefHeight="35"/>
 
-            <Label text="Reference/Notes:" GridPane.columnIndex="0" GridPane.rowIndex="4"/>
-            <TextArea fx:id="notesField" prefHeight="80" promptText="Transaction ID, Cheque No, etc..." wrapText="true" GridPane.columnIndex="1" GridPane.rowIndex="4"/>
+            <Label text="Payment Mode:" styleClass="form-label" GridPane.columnIndex="0" GridPane.rowIndex="4"/>
+            <ComboBox fx:id="modeComboBox" maxWidth="Infinity" GridPane.columnIndex="1" GridPane.rowIndex="4" prefHeight="35"/>
+
+            <Label text="Reference / Notes:" styleClass="form-label" GridPane.columnIndex="0" GridPane.rowIndex="5" GridPane.valignment="TOP" style="-fx-padding: 5 0 0 0;"/>
+            <TextArea fx:id="notesField" prefHeight="80" promptText="Transaction ID, Cheque No, etc..." wrapText="true" GridPane.columnIndex="1" GridPane.rowIndex="5"/>
         </GridPane>
     </VBox>
 
     <HBox spacing="15" alignment="CENTER_RIGHT">
-        <Button text="Cancel" onAction="#handleCancel" styleClass="action-button, secondary"/>
-        <Button text="Confirm Payment" onAction="#handleSavePayment" styleClass="action-button"/>
+        <Button fx:id="cancelPaymentBtn" text="Cancel" onAction="#handleCancel" styleClass="action-button, secondary"/>
+        <Button fx:id="confirmPaymentBtn" text="Confirm Payment" onAction="#handleSavePayment" styleClass="action-button"/>
     </HBox>
 </VBox>

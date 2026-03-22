@@ -5,7 +5,9 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import com.saitech.pos.util.SalePaymentUtil;
 
 @Data
 @NoArgsConstructor
@@ -31,7 +33,27 @@ public class SaleInvoice {
     private String notes;
     private String appliedCreditNoteNo;
     private BigDecimal appliedCreditAmount;
+    private String reissuedCreditNoteNo;
+    private BigDecimal reissuedCreditAmount;
     private int createdBy;
+    private String createdByUsername;
     private String createdAt;
     private List<SaleItem> items;
+    private List<SalePayment> payments = new ArrayList<>();
+    private BigDecimal paidAmount;
+    private BigDecimal balanceAmount;
+
+    // Integrated Payment Details
+    private String transactionId;
+    private String terminalId;
+    private String paymentResponse;
+    private SaleReturn reissuedCreditNote;
+
+    public String getPaymentSummary() {
+        return SalePaymentUtil.summarize(payments, paymentMode);
+    }
+
+    public BigDecimal getCreditPaymentAmount() {
+        return SalePaymentUtil.amountForMode(payments, "Credit");
+    }
 }

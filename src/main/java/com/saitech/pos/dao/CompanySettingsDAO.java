@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 
 import java.sql.*;
@@ -29,15 +30,10 @@ public class CompanySettingsDAO {
      */
     public CompanySettings loadSettings() {
         int tenantId = TenantContext.getCurrentTenantId();
-        // 1. Try Loading for Current Tenant
-        String sql = "SELECT * FROM company_settings WHERE tenant_id = ? ORDER BY id LIMIT 1";
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, tenantId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapResultSet(rs);
-                }
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            CompanySettings directHit = loadSettingsForTenant(conn, tenantId);
+            if (directHit != null) {
+                return directHit;
             }
 
             // 2. FALLBACK: If TenantContext is 0 (bootstrap), try to find ANY saved settings
@@ -51,6 +47,17 @@ public class CompanySettingsDAO {
                     }
                 }
             }
+
+            if (SessionManager.isTrainingMode()) {
+                int liveTenantId = SessionManager.getBaseTenantId();
+                if (liveTenantId != tenantId) {
+                    CompanySettings trainingFallback = loadSettingsForTenant(conn, liveTenantId);
+                    if (trainingFallback != null) {
+                        logger.info("Training mode fallback: using company settings from live tenant {}", liveTenantId);
+                        return trainingFallback;
+                    }
+                }
+            }
         } catch (SQLException e) {
             logger.error("Error loading company settings", e);
         }
@@ -58,6 +65,19 @@ public class CompanySettingsDAO {
         // 3. Return defaults if no settings found anywhere
         // Do not cache defaults to allow for later initialization
         return getDefaultSettings();
+    }
+
+    private CompanySettings loadSettingsForTenant(Connection conn, int tenantId) throws SQLException {
+        String sql = "SELECT * FROM company_settings WHERE tenant_id = ? ORDER BY id LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSet(rs);
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -73,17 +93,21 @@ public class CompanySettingsDAO {
 
     private boolean insertSettings(CompanySettings s) {
         String sql = "INSERT INTO company_settings (pharmacy_name, address, city, state, pincode, " +
-                "phone, email, website, dl_no_1, dl_no_2, gstin, fssai, pan_no, state_code, " +
+                "phone, mobile, email, website, dl_no_1, dl_no_2, gstin, fssai, pan_no, state_code, " +
                 "invoice_prefix, purchase_prefix, return_prefix, financial_year_start, " +
                 "receipt_footer, is_gst_registered, " +
                 "default_printer_name, paper_size, print_font_size, is_silent_print, " +
-                "print_logo, print_gst, print_license, print_doctor, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "print_logo, print_gst, print_license, print_doctor, " +
+                "ped_enabled, ped_provider, ped_connection_mode, ped_ip_address, ped_config, " +
+                "phonepe_merchant_id, phonepe_terminal_id, phonepe_salt_key, phonepe_salt_index, " +
+                "address_line_2, cin_no, footer_message, gst_no, drug_license_no, fssai_no, " +
+                "loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             setParameters(ps, s);
-            ps.setInt(29, TenantContext.getCurrentTenantId());
+            ps.setInt(49, TenantContext.getCurrentTenantId());
             int affected = ps.executeUpdate();
             if (affected > 0) {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -100,19 +124,23 @@ public class CompanySettingsDAO {
 
     private boolean updateSettings(CompanySettings s) {
         String sql = "UPDATE company_settings SET pharmacy_name=?, address=?, city=?, state=?, pincode=?, " +
-                "phone=?, email=?, website=?, dl_no_1=?, dl_no_2=?, gstin=?, fssai=?, pan_no=?, state_code=?, " +
+                "phone=?, mobile=?, email=?, website=?, dl_no_1=?, dl_no_2=?, gstin=?, fssai=?, pan_no=?, state_code=?, " +
                 "invoice_prefix=?, purchase_prefix=?, return_prefix=?, financial_year_start=?, " +
                 "receipt_footer=?, is_gst_registered=?, " +
                 "default_printer_name=?, paper_size=?, print_font_size=?, is_silent_print=?, " +
                 "print_logo=?, print_gst=?, print_license=?, print_doctor=?, " +
+                "ped_enabled=?, ped_provider=?, ped_connection_mode=?, ped_ip_address=?, ped_config=?, " +
+                "phonepe_merchant_id=?, phonepe_terminal_id=?, phonepe_salt_key=?, phonepe_salt_index=?, " +
+                "address_line_2=?, cin_no=?, footer_message=?, gst_no=?, drug_license_no=?, fssai_no=?, " +
+                "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, " +
                 "updated_at=CURRENT_TIMESTAMP " +
                 "WHERE id=? AND tenant_id=?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             setParameters(ps, s);
-            ps.setInt(29, s.getId());
-            ps.setInt(30, TenantContext.getCurrentTenantId());
+            ps.setInt(49, s.getId());
+            ps.setInt(50, TenantContext.getCurrentTenantId());
             boolean result = ps.executeUpdate() > 0;
             if (result) tenantCache.put(TenantContext.getCurrentTenantId(), s);
             return result;
@@ -129,30 +157,54 @@ public class CompanySettingsDAO {
         ps.setString(4, s.getState());
         ps.setString(5, s.getPincode());
         ps.setString(6, s.getPhone());
-        ps.setString(7, s.getEmail());
-        ps.setString(8, s.getWebsite());
-        ps.setString(9, s.getDlNo1());
-        ps.setString(10, s.getDlNo2());
-        ps.setString(11, s.getGstin());
-        ps.setString(12, s.getFssai());
-        ps.setString(13, s.getPanNo());
-        ps.setString(14, s.getStateCode());
-        ps.setString(15, s.getInvoicePrefix());
-        ps.setString(16, s.getPurchasePrefix());
-        ps.setString(17, s.getReturnPrefix());
-        ps.setInt(18, s.getFinancialYearStart());
-        ps.setString(19, s.getReceiptFooter());
-        ps.setBoolean(20, s.isGstRegistered());
+        ps.setString(7, s.getMobile());
+        ps.setString(8, s.getEmail());
+        ps.setString(9, s.getWebsite());
+        ps.setString(10, s.getDlNo1());
+        ps.setString(11, s.getDlNo2());
+        ps.setString(12, s.getGstin());
+        ps.setString(13, s.getFssai());
+        ps.setString(14, s.getPanNo());
+        ps.setString(15, s.getStateCode());
+        ps.setString(16, s.getInvoicePrefix());
+        ps.setString(17, s.getPurchasePrefix());
+        ps.setString(18, s.getReturnPrefix());
+        ps.setInt(19, s.getFinancialYearStart());
+        ps.setString(20, s.getReceiptFooter());
+        ps.setBoolean(21, s.isGstRegistered());
         
         // Printer Settings
-        ps.setString(21, s.getDefaultPrinterName());
-        ps.setString(22, s.getPaperSize());
-        ps.setInt(23, s.getPrintFontSize());
-        ps.setBoolean(24, s.isSilentPrint());
-        ps.setBoolean(25, s.isPrintLogo());
-        ps.setBoolean(26, s.isPrintGst());
-        ps.setBoolean(27, s.isPrintLicense());
-        ps.setBoolean(28, s.isPrintDoctor());
+        ps.setString(22, s.getDefaultPrinterName());
+        ps.setString(23, s.getPaperSize());
+        ps.setInt(24, s.getPrintFontSize());
+        ps.setBoolean(25, s.isSilentPrint());
+        ps.setBoolean(26, s.isPrintLogo());
+        ps.setBoolean(27, s.isPrintGst());
+        ps.setBoolean(28, s.isPrintLicense());
+        ps.setBoolean(29, s.isPrintDoctor());
+        
+        // Integrated Payment
+        ps.setBoolean(30, s.isPedEnabled());
+        ps.setString(31, s.getPedProvider());
+        ps.setString(32, s.getPedConnectionMode());
+        ps.setString(33, s.getPedIpAddress());
+        ps.setString(34, s.getPedConfig());
+        ps.setString(35, s.getPhonepeMerchantId());
+        ps.setString(36, s.getPhonepeTerminalId());
+        ps.setString(37, s.getPhonepeSaltKey());
+        ps.setInt(38, s.getPhonepeSaltIndex());
+        
+        // New Fields
+        ps.setString(39, s.getAddressLine2());
+        ps.setString(40, s.getCinNo());
+        ps.setString(41, s.getFooterMessage());
+        ps.setString(42, s.getGstNo());
+        ps.setString(43, s.getDrugLicenseNo());
+        ps.setString(44, s.getFssaiNo());
+        ps.setBoolean(45, s.isLoyaltyEnabled());
+        ps.setInt(46, s.getLoyaltyPointsPer100());
+        ps.setInt(47, s.getLoyaltyMinimumRedeemPoints());
+        ps.setBigDecimal(48, s.getLoyaltyValuePerPoint());
     }
 
     private CompanySettings mapResultSet(ResultSet rs) throws SQLException {
@@ -188,6 +240,28 @@ public class CompanySettingsDAO {
         s.setPrintGst(rs.getBoolean("print_gst"));
         s.setPrintLicense(rs.getBoolean("print_license"));
         s.setPrintDoctor(rs.getBoolean("print_doctor"));
+        
+        // Integrated Payment Settings
+        s.setPedEnabled(rs.getBoolean("ped_enabled"));
+        s.setPedProvider(rs.getString("ped_provider"));
+        s.setPedConnectionMode(rs.getString("ped_connection_mode"));
+        s.setPedIpAddress(rs.getString("ped_ip_address"));
+        s.setPedConfig(rs.getString("ped_config"));
+        s.setPhonepeMerchantId(rs.getString("phonepe_merchant_id"));
+        s.setPhonepeTerminalId(rs.getString("phonepe_terminal_id"));
+        s.setPhonepeSaltKey(rs.getString("phonepe_salt_key"));
+        s.setPhonepeSaltIndex(rs.getInt("phonepe_salt_index"));
+        s.setMobile(rs.getString("mobile"));
+        s.setAddressLine2(rs.getString("address_line_2"));
+        s.setCinNo(rs.getString("cin_no"));
+        s.setFooterMessage(rs.getString("footer_message"));
+        s.setGstNo(rs.getString("gst_no"));
+        s.setDrugLicenseNo(rs.getString("drug_license_no"));
+        s.setFssaiNo(rs.getString("fssai_no"));
+        s.setLoyaltyEnabled(rs.getBoolean("loyalty_enabled"));
+        s.setLoyaltyPointsPer100(rs.getInt("loyalty_points_per_100"));
+        s.setLoyaltyMinimumRedeemPoints(rs.getInt("loyalty_min_redeem_points"));
+        s.setLoyaltyValuePerPoint(rs.getBigDecimal("loyalty_value_per_point"));
         return s;
     }
 
@@ -216,6 +290,10 @@ public class CompanySettingsDAO {
         s.setFinancialYearStart(4);
         s.setReceiptFooter("Thank you for your visit! Get Well Soon!");
         s.setGstRegistered(true);
+        s.setLoyaltyEnabled(true);
+        s.setLoyaltyPointsPer100(1);
+        s.setLoyaltyMinimumRedeemPoints(100);
+        s.setLoyaltyValuePerPoint(java.math.BigDecimal.ONE);
         return s;
     }
 }

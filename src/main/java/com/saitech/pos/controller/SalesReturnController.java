@@ -2,6 +2,7 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleItem;
 import com.saitech.pos.model.SaleReturn;
@@ -18,21 +19,27 @@ import javafx.geometry.Insets;
 import javafx.util.Callback;
 import java.math.BigDecimal;
 import java.net.URL;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.ResourceBundle;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class SalesReturnController implements Initializable {
+    private static final Logger logger = LoggerFactory.getLogger(SalesReturnController.class);
 
     @FXML
     private TextField invoiceSearchField;
+    @FXML
+    private Button searchInvoiceBtn;
     @FXML
     private TableView<SaleItem> originalItemsTable;
     @FXML
     private TableColumn<SaleItem, String> itemNameCol;
     @FXML
     private TableColumn<SaleItem, String> batchCol;
+    @FXML
+    private TableColumn<SaleItem, java.time.LocalDate> expiryCol;
     @FXML
     private TableColumn<SaleItem, Integer> qtyCol;
     @FXML
@@ -62,7 +69,13 @@ public class SalesReturnController implements Initializable {
     @FXML
     private ProgressIndicator returnProgress;
     @FXML
-    private Button processReturnBtn; // Added ID in FXML or need to handle disability manually
+    private Button processReturnBtn;
+    @FXML
+    private Button addSelectedReturnItemBtn;
+    @FXML
+    private Pagination originalPagination;
+
+    private static final int ROWS_PER_PAGE = 10;
 
     private SaleDAO saleDAO = new SaleDAO();
     private SaleInvoice currentInvoice;
@@ -72,11 +85,34 @@ public class SalesReturnController implements Initializable {
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTables();
+        setupPagination();
+    }
+
+    private void setupPagination() {
+        if (originalPagination != null) {
+            originalPagination.setPageFactory(this::createOriginalPage);
+            originalPagination.setVisible(false);
+            originalPagination.setManaged(false);
+        }
+    }
+
+    private javafx.scene.Node createOriginalPage(int pageIndex) {
+        if (originalItems == null || originalItems.isEmpty()) {
+            return new Label();
+        }
+        int fromIndex = pageIndex * ROWS_PER_PAGE;
+        int toIndex = Math.min(fromIndex + ROWS_PER_PAGE, originalItems.size());
+        
+        if (fromIndex < originalItems.size()) {
+            originalItemsTable.setItems(FXCollections.observableArrayList(originalItems.subList(fromIndex, toIndex)));
+        }
+        return new Label(); // Dummy to satisfy Pagination factory
     }
 
     private void setupTables() {
         itemNameCol.setCellValueFactory(new PropertyValueFactory<>("itemName"));
         batchCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
+        expiryCol.setCellValueFactory(new PropertyValueFactory<>("expiryDate"));
         qtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));  // Using mrp instead of rate
 
@@ -88,6 +124,27 @@ public class SalesReturnController implements Initializable {
 
         addButtonToTable();
         addRemoveButtonToTable();
+        enableRowDoubleClickAdd();
+        bindSelectionActions();
+    }
+
+    private void bindSelectionActions() {
+        if (addSelectedReturnItemBtn != null) {
+            addSelectedReturnItemBtn.disableProperty().bind(originalItemsTable.getSelectionModel()
+                    .selectedItemProperty().isNull());
+        }
+    }
+
+    private void enableRowDoubleClickAdd() {
+        originalItemsTable.setRowFactory(tableView -> {
+            TableRow<SaleItem> row = new TableRow<>();
+            row.setOnMouseClicked(event -> {
+                if (event.getClickCount() == 2 && !row.isEmpty()) {
+                    addToReturn(row.getItem());
+                }
+            });
+            return row;
+        });
     }
 
     private void addButtonToTable() {
@@ -97,6 +154,7 @@ public class SalesReturnController implements Initializable {
                 final TableCell<SaleItem, Void> cell = new TableCell<SaleItem, Void>() {
                     private final Button btn = new Button("Add");
                     {
+                        btn.setId("addReturnItemBtn");
                         btn.setOnAction((event) -> {
                             SaleItem item = getTableView().getItems().get(getIndex());
                             addToReturn(item);
@@ -127,22 +185,19 @@ public class SalesReturnController implements Initializable {
                 final TableCell<SaleReturnItem, Void> cell = new TableCell<SaleReturnItem, Void>() {
                     private final Button btn = new Button("✖");
                     {
+                        btn.getStyleClass().add("action-button");
+                        btn.setStyle("-fx-background-color: -t-danger; -fx-padding: 2 5;");
                         btn.setOnAction((event) -> {
                             SaleReturnItem item = getTableView().getItems().get(getIndex());
-                            returnItems.remove(item);
-                            calculateTotal();
+                            removeFromReturn(item);
                         });
-                        btn.getStyleClass().add("action-button");
-                        btn.setStyle("-fx-background-color: -color-danger; -fx-padding: 2 5;");
                     }
 
                     @Override
                     public void updateItem(Void item, boolean empty) {
                         super.updateItem(item, empty);
-                        if (empty)
-                            setGraphic(null);
-                        else
-                            setGraphic(btn);
+                        if (empty) setGraphic(null);
+                        else setGraphic(btn);
                     }
                 };
                 return cell;
@@ -151,72 +206,154 @@ public class SalesReturnController implements Initializable {
         retActionCol.setCellFactory(cellFactory);
     }
 
-    private void addToReturn(SaleItem si) {
-        int alreadyReturned = saleDAO.getAlreadyReturnedQuantity(si.getId());
-        int currentInReturn = 0;
-        
-        // Find if already in the current return list
-        SaleReturnItem existingRi = null;
-        for (SaleReturnItem ri : returnItems) {
-            if (ri.getSalesItemId() == si.getId()) {
-                existingRi = ri;
-                currentInReturn = ri.getQuantity();
-                break;
-            }
+    private void removeFromReturn(SaleReturnItem ri) {
+        if (ri == null || currentInvoice == null || ri.getQuantity() <= 0) return;
+
+        // Find reference template from original invoice items
+        SaleItem template = currentInvoice.getItems().stream()
+                .filter(i -> i.getId() == ri.getSalesItemId())
+                .findFirst().orElse(null);
+
+        if (template == null) return;
+
+        // Restore to Original List
+        SaleItem existingSi = originalItems.stream()
+                .filter(i -> i.getId() == ri.getSalesItemId())
+                .findFirst().orElse(null);
+
+        if (existingSi == null) {
+            SaleItem restoredSi = cloneSaleItem(template);
+            restoredSi.setQuantity(1);
+            originalItems.add(restoredSi);
+            // Sort to keep order if needed, but adding to end is usually fine
+        } else {
+            existingSi.setQuantity(existingSi.getQuantity() + 1);
         }
 
-        // Validate: alreadyReturned + currentInReturn + 1 <= purchasedQty
-        if (alreadyReturned + currentInReturn + 1 > si.getQuantity()) {
-            showAlert("Validation Error", "Cannot return more than purchased. \n" +
-                    "Purchased: " + si.getQuantity() + "\n" +
-                    "Already Returned: " + alreadyReturned + "\n" +
-                    "Current Selection: " + currentInReturn);
-            return;
+        // Update Return List
+        ri.setQuantity(ri.getQuantity() - 1);
+        if (ri.getQuantity() <= 0) {
+            returnItems.remove(ri);
+        } else {
+            updateReturnItemAmounts(ri, template);
         }
+
+        updateOriginalPagination();
+        originalItemsTable.refresh();
+        returnItemsTable.refresh();
+        calculateTotal();
+    }
+
+    private void updateReturnItemAmounts(SaleReturnItem ri, SaleItem template) {
+        SaleReturnItem temp = buildReturnItem(template, ri.getQuantity());
+        ri.setTaxAmount(temp.getTaxAmount());
+        ri.setCgstAmount(temp.getCgstAmount());
+        ri.setSgstAmount(temp.getSgstAmount());
+        ri.setNetAmount(temp.getNetAmount());
+    }
+
+    private SaleItem cloneSaleItem(SaleItem si) {
+        SaleItem copy = new SaleItem();
+        copy.setId(si.getId());
+        copy.setSalesId(si.getSalesId());
+        copy.setItemId(si.getItemId());
+        copy.setItemName(si.getItemName());
+        copy.setBatchNo(si.getBatchNo());
+        copy.setQuantity(si.getQuantity());
+        copy.setMrp(si.getMrp());
+        copy.setTaxPercent(si.getTaxPercent());
+        copy.setCgstAmount(si.getCgstAmount());
+        copy.setSgstAmount(si.getSgstAmount());
+        copy.setNetAmount(si.getNetAmount());
+        return copy;
+    }
+
+    private void addToReturn(SaleItem si) {
+        if (si == null || si.getQuantity() <= 0) return;
+        SaleItem template = findOriginalSaleItemTemplate(si.getId());
+        if (template == null) {
+            template = si;
+        }
+
+        // Find if already in the current return list
+        SaleReturnItem existingRi = returnItems.stream()
+                .filter(ri -> ri.getSalesItemId() == si.getId())
+                .findFirst().orElse(null);
 
         if (existingRi != null) {
             existingRi.setQuantity(existingRi.getQuantity() + 1);
-            // Re-calculate based on per-unit logic
-            BigDecimal qty = new BigDecimal(existingRi.getQuantity());
-            BigDecimal rate = existingRi.getMrp(); // MRP is used as rate here
-            BigDecimal taxPercent = existingRi.getTaxPercent();
-            
-            BigDecimal taxable = rate.multiply(qty);
-            BigDecimal taxTotal = taxable.multiply(taxPercent).divide(new BigDecimal(100), 2, java.math.RoundingMode.HALF_UP);
-            BigDecimal halfTax = taxTotal.divide(new BigDecimal(2), 2, java.math.RoundingMode.HALF_UP);
-            
-            existingRi.setTaxAmount(taxTotal);
-            existingRi.setCgstAmount(halfTax);
-            existingRi.setSgstAmount(halfTax);
-            existingRi.setNetAmount(taxable.add(taxTotal));
-            
-            returnItemsTable.refresh();
+            updateReturnItemAmounts(existingRi, template);
         } else {
-            SaleReturnItem ri = new SaleReturnItem();
-            ri.setSalesItemId(si.getId());
-            ri.setItemId(si.getItemId());
-            ri.setItemName(si.getItemName());
-            ri.setBatchNo(si.getBatchNo());
-            ri.setQuantity(1);
-            ri.setMrp(si.getMrp());
-            
-            // Get original tax percent (default to 12 if missing, but SaleItem usually has it)
-            BigDecimal taxPercent = si.getTaxPercent() != null ? si.getTaxPercent() : new BigDecimal("12.00");
-            ri.setTaxPercent(taxPercent);
-            
-            BigDecimal taxable = ri.getMrp();
-            BigDecimal taxTotal = taxable.multiply(taxPercent).divide(new BigDecimal(100), 2, java.math.RoundingMode.HALF_UP);
-            BigDecimal halfTax = taxTotal.divide(new BigDecimal(2), 2, java.math.RoundingMode.HALF_UP);
-            
-            ri.setTaxAmount(taxTotal);
-            ri.setCgstAmount(halfTax);
-            ri.setSgstAmount(halfTax);
-            ri.setNetAmount(taxable.add(taxTotal));
-            
-            returnItems.add(ri);
+            returnItems.add(buildReturnItem(template, 1));
             returnItemsTable.setItems(returnItems);
         }
+
+        // Update Original List available quantity
+        si.setQuantity(si.getQuantity() - 1);
+        if (si.getQuantity() <= 0) {
+            originalItems.remove(si);
+        }
+
+        updateOriginalPagination();
+        originalItemsTable.refresh();
+        returnItemsTable.refresh();
         calculateTotal();
+    }
+
+    private SaleItem findOriginalSaleItemTemplate(int salesItemId) {
+        if (currentInvoice == null || currentInvoice.getItems() == null) {
+            return null;
+        }
+        return currentInvoice.getItems().stream()
+                .filter(item -> item.getId() == salesItemId)
+                .findFirst()
+                .orElse(null);
+    }
+
+    static SaleReturnItem buildReturnItem(SaleItem originalItem, int quantity) {
+        if (originalItem == null) {
+            throw new IllegalArgumentException("Original sale item is required.");
+        }
+        if (quantity <= 0) {
+            throw new IllegalArgumentException("Return quantity must be greater than zero.");
+        }
+
+        BigDecimal originalQty = BigDecimal.valueOf(Math.max(originalItem.getQuantity(), 1));
+        SaleReturnItem returnItem = new SaleReturnItem();
+        returnItem.setSalesItemId(originalItem.getId());
+        returnItem.setItemId(originalItem.getItemId());
+        returnItem.setItemName(originalItem.getItemName());
+        returnItem.setBatchNo(originalItem.getBatchNo());
+        returnItem.setQuantity(quantity);
+        returnItem.setMrp(zero(originalItem.getMrp()));
+        returnItem.setTaxPercent(zero(originalItem.getTaxPercent()));
+        BigDecimal cgstAmount = scaleLineComponent(originalItem.getCgstAmount(), quantity, originalQty);
+        BigDecimal sgstAmount = scaleLineComponent(originalItem.getSgstAmount(), quantity, originalQty);
+        returnItem.setCgstAmount(cgstAmount);
+        returnItem.setSgstAmount(sgstAmount);
+        returnItem.setTaxAmount(cgstAmount.add(sgstAmount));
+        returnItem.setNetAmount(scaleLineComponent(originalItem.getNetAmount(), quantity, originalQty));
+        return returnItem;
+    }
+
+    private static BigDecimal scaleLineComponent(BigDecimal lineAmount, int quantity, BigDecimal originalQty) {
+        return zero(lineAmount)
+                .multiply(BigDecimal.valueOf(quantity))
+                .divide(originalQty, 2, java.math.RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal zero(BigDecimal value) {
+        return value != null ? value : BigDecimal.ZERO;
+    }
+
+    static boolean isPartialReturn(SaleInvoice invoice, List<SaleReturnItem> returnItems) {
+        int totalOriginalQty = invoice != null && invoice.getItems() != null
+                ? invoice.getItems().stream().mapToInt(SaleItem::getQuantity).sum()
+                : 0;
+        int totalReturnQty = returnItems != null
+                ? returnItems.stream().mapToInt(SaleReturnItem::getQuantity).sum()
+                : 0;
+        return totalReturnQty < totalOriginalQty;
     }
 
     private void calculateTotal() {
@@ -233,23 +370,16 @@ public class SalesReturnController implements Initializable {
 
     @FXML
     private void handleSearch() {
-        String query = invoiceSearchField.getText();
-        if (query == null || query.isEmpty())
+        String query = invoiceSearchField.getText() != null ? invoiceSearchField.getText().trim() : "";
+        if (query.isEmpty())
             return;
+        invoiceSearchField.setText(query);
 
         setUIBusy(true);
         javafx.concurrent.Task<SaleInvoice> searchTask = new javafx.concurrent.Task<>() {
             @Override
             protected SaleInvoice call() throws Exception {
-                // For simplicity, we search directly for invoice NO
-                List<SaleInvoice> res = saleDAO.getInvoicesByDateRange(LocalDate.now().minusYears(1).atStartOfDay(),
-                        LocalDate.now().atTime(23, 59));
-                for (SaleInvoice inv : res) {
-                    if (inv.getInvoiceNo().equalsIgnoreCase(query)) {
-                        return saleDAO.getInvoiceById(inv.getId());
-                    }
-                }
-                return null;
+                return saleDAO.getInvoiceByNo(query);
             }
 
             @Override
@@ -257,8 +387,34 @@ public class SalesReturnController implements Initializable {
                 setUIBusy(false);
                 currentInvoice = getValue();
                 if (currentInvoice != null) {
-                    originalItems.setAll(currentInvoice.getItems());
-                    originalItemsTable.setItems(originalItems);
+                    if ("Cancelled".equalsIgnoreCase(currentInvoice.getStatus())) {
+                        currentInvoice = null;
+                        originalItems.clear();
+                        returnItems.clear();
+                        showAlert("Invalid Invoice", "Cancelled invoices cannot be returned.");
+                        return;
+                    }
+                    if ("Returned".equalsIgnoreCase(currentInvoice.getStatus())) {
+                        currentInvoice = null;
+                        originalItems.clear();
+                        returnItems.clear();
+                        showAlert("Invalid Invoice", "This invoice has already been fully returned.");
+                        return;
+                    }
+                    // Filter out already returned quantities to show "Available to Return"
+                    List<SaleItem> availableItems = new ArrayList<>();
+                    for (SaleItem item : currentInvoice.getItems()) {
+                        int alreadyReturned = saleDAO.getAlreadyReturnedQuantity(item.getId());
+                        if (alreadyReturned < item.getQuantity()) {
+                            SaleItem availableItem = cloneSaleItem(item);
+                            availableItem.setQuantity(item.getQuantity() - alreadyReturned);
+                            availableItems.add(availableItem);
+                        }
+                    }
+                    originalItems.setAll(availableItems);
+                    updateOriginalPagination();
+                    returnItems.clear();
+                    returnItemsTable.setItems(returnItems);
                 } else {
                     showAlert("Invoice not found", "No invoice with number " + query + " found.");
                 }
@@ -275,32 +431,55 @@ public class SalesReturnController implements Initializable {
 
     @FXML
     private void handleClear() {
+        if (invoiceSearchField != null) invoiceSearchField.clear();
+        currentInvoice = null;
+        originalItems.clear();
         returnItems.clear();
+        updateOriginalPagination();
+        returnItemsTable.setItems(returnItems);
         calculateTotal();
         reasonField.clear();
     }
 
     @FXML
+    private void handleAddSelectedItem() {
+        SaleItem selectedItem = originalItemsTable != null ? originalItemsTable.getSelectionModel().getSelectedItem() : null;
+        if (selectedItem == null) {
+            showAlert("No item selected", "Please select an item to return.");
+            return;
+        }
+        addToReturn(selectedItem);
+    }
+
+    @FXML
     private void handleSaveReturn() {
+        if (currentInvoice == null) {
+            showAlert("No invoice selected", "Please search and select a valid invoice first.");
+            return;
+        }
         if (returnItems.isEmpty()) {
             showAlert("No items", "Please add items to return.");
             return;
         }
+        if (reasonField.getText() == null || reasonField.getText().trim().isEmpty()) {
+            showAlert("Reason required", "Please capture a return reason for audit and customer service tracking.");
+            return;
+        }
 
         // Calculate if it's a partial return
-        int totalOriginalQty = originalItems.stream().mapToInt(SaleItem::getQuantity).sum();
-        int totalReturnQty = returnItems.stream().mapToInt(SaleReturnItem::getQuantity).sum();
-        boolean isPartial = totalReturnQty < totalOriginalQty;
+        boolean isPartial = isPartialReturn(currentInvoice, returnItems);
 
         SaleReturn sr = new SaleReturn();
         sr.setSalesId(currentInvoice.getId());
         sr.setSalesInvoiceNo(currentInvoice.getInvoiceNo());
         String returnNo = "RET-" + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         sr.setReturnNo(returnNo);
-        sr.setReason(reasonField.getText());
+        sr.setReason(reasonField.getText().trim());
         sr.setItems(new ArrayList<>(returnItems));
         
-        BigDecimal totalAmount = returnItems.stream().map(ri -> ri.getMrp().multiply(new BigDecimal(ri.getQuantity()))).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalAmount = returnItems.stream()
+                .map(ri -> ri.getNetAmount().subtract(ri.getTaxAmount()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalTax = returnItems.stream().map(SaleReturnItem::getTaxAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalCgst = returnItems.stream().map(SaleReturnItem::getCgstAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalSgst = returnItems.stream().map(SaleReturnItem::getSgstAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -326,14 +505,16 @@ public class SalesReturnController implements Initializable {
                     // Store a local copy to print
                     SaleReturn printedReturn = sr;
                     printedReturn.setReturnDate(java.time.LocalDateTime.now());
+                    String customerName = currentInvoice != null ? currentInvoice.getCustomerName() : "Walk-in Customer";
                     
                     handleClear();
-                    originalItems.clear();
                     invoiceSearchField.clear();
                     showAlert("Success", "Sales return processed successfully.");
                     
-                    // Print Credit Note
-                    printCreditNote(printedReturn, currentInvoice.getCustomerName());
+                    if (printedReturn.getRedeemableAmount() != null
+                            && printedReturn.getRedeemableAmount().compareTo(BigDecimal.ZERO) > 0) {
+                        printCreditNote(printedReturn, customerName);
+                    }
                 } else {
                     showAlert("Error", "Could not process return.");
                 }
@@ -382,10 +563,11 @@ public class SalesReturnController implements Initializable {
 
             VBox root = new VBox(0, scrollPane, buttonBar);
             javafx.scene.Scene scene = new javafx.scene.Scene(root, 450, 700);
+            UiUtil.applyAppStyles(getClass(), scene);
             previewStage.setScene(scene);
             previewStage.showAndWait();
         } catch (Exception e) {
-            e.printStackTrace();
+            logger.error("Could not load credit note preview for invoice {}", sr.getSalesInvoiceNo(), e);
             showAlert("Error", "Could not load Credit Note preview.");
         }
     }
@@ -393,6 +575,7 @@ public class SalesReturnController implements Initializable {
     private void setUIBusy(boolean busy) {
         if (returnProgress != null) returnProgress.setVisible(busy);
         if (processReturnBtn != null) processReturnBtn.setDisable(busy);
+        if (searchInvoiceBtn != null) searchInvoiceBtn.setDisable(busy);
         invoiceSearchField.setDisable(busy);
         originalItemsTable.setDisable(busy);
         returnItemsTable.setDisable(busy);
@@ -407,5 +590,28 @@ public class SalesReturnController implements Initializable {
             alert.setContentText(content);
             alert.showAndWait();
         });
+    }
+
+    private void updateOriginalPagination() {
+        if (originalPagination == null) return;
+
+        int totalItems = originalItems.size();
+        int pageCount = (totalItems + ROWS_PER_PAGE - 1) / ROWS_PER_PAGE;
+        int currentPage = originalPagination.getCurrentPageIndex();
+
+        originalPagination.setPageCount(Math.max(pageCount, 1));
+        
+        // Maintain current page if valid
+        if (currentPage >= pageCount) {
+            currentPage = Math.max(0, pageCount - 1);
+        }
+        originalPagination.setCurrentPageIndex(currentPage);
+
+        boolean showPagination = totalItems > ROWS_PER_PAGE;
+        originalPagination.setVisible(showPagination);
+        originalPagination.setManaged(showPagination);
+
+        // Refresh current page view
+        createOriginalPage(currentPage);
     }
 }

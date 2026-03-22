@@ -19,6 +19,8 @@
                 <Label text="Enterprise Pharmacy ERP by ArogyaPOS" style="-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 600; -fx-padding: 3 0 0 0;" />
                 <Region HBox.hgrow="ALWAYS" />
                 <HBox spacing="15" alignment="CENTER">
+                    <Label fx:id="trainingModeBadge" managed="false" styleClass="training-mode-badge" text="TRAINING SANDBOX" visible="false" />
+                    <ToggleButton fx:id="trainingModeToggle" onAction="#toggleTrainingMode" styleClass="mode-toggle-button" text="Training Mode" />
                     <Label fx:id="dateLabel" style="-fx-text-fill: -t-text-muted; -fx-font-size: 13px; -fx-font-weight: 600;" />
                     <Separator orientation="VERTICAL" prefHeight="20" />
                     <Label fx:id="userLabel" style="-fx-text-fill: -t-text-primary; -fx-font-size: 13px; -fx-font-weight: 700;" />
@@ -98,13 +100,7 @@
                     <graphic><Label text="⚙️" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
     
-                <Button text="Customers" onAction="#showCustomers" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="👥" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
-    
-                <Button text="Vendors" onAction="#showVendors" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="🏭" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
+                <!-- Spacer -->
     
                 <!-- Spacer -->
                 <Region VBox.vgrow="ALWAYS" />
@@ -136,7 +132,7 @@
             </padding>
             <Label text="🟢 Database Connected" style="-fx-text-fill: -t-success; -fx-font-weight: 600; -fx-font-size: 11px;" />
             <Separator orientation="VERTICAL" prefHeight="14" />
-            <Label text="Environment: Production" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px; -fx-font-weight: 500;" />
+            <Label fx:id="environmentLabel" text="Environment: Production" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px; -fx-font-weight: 500;" />
             <Region HBox.hgrow="ALWAYS" />
             <Label fx:id="licenseStatusLabel" style="-fx-font-weight: 700; -fx-font-size: 11px;" />
             <Separator orientation="VERTICAL" prefHeight="14" />

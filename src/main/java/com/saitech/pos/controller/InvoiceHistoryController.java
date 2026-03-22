@@ -1,15 +1,22 @@
 package com.saitech.pos.controller;
 
+import com.saitech.pos.dao.CustomerDAO;
 import com.saitech.pos.dao.SaleDAO;
+import com.saitech.pos.model.Customer;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.PrinterUtil;
+import com.saitech.pos.util.UiUtil;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
+import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.stage.Stage;
 import java.net.URL;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -47,6 +54,7 @@ public class InvoiceHistoryController implements Initializable {
     private ProgressIndicator historyProgress;
 
     private SaleDAO saleDAO = new SaleDAO();
+    private CustomerDAO customerDAO = new CustomerDAO();
     private ObservableList<SaleInvoice> invoiceList = FXCollections.observableArrayList();
 
     @Override
@@ -80,6 +88,124 @@ public class InvoiceHistoryController implements Initializable {
                 }
             }
         });
+
+        invoiceTable.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
+
+        // Double-click to view details
+        invoiceTable.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2 && invoiceTable.getSelectionModel().getSelectedItem() != null) {
+                handleViewDetails();
+            }
+        });
+
+        // Enable Ctrl+C / Cmd+C to copy selected row
+        invoiceTable.setOnKeyPressed(event -> {
+            if (new javafx.scene.input.KeyCodeCombination(javafx.scene.input.KeyCode.C, javafx.scene.input.KeyCombination.SHORTCUT_DOWN).match(event)) {
+                copySelectionToClipboard(invoiceTable);
+            }
+        });
+    }
+
+    private void copySelectionToClipboard(TableView<?> table) {
+        StringBuilder clipboardString = new StringBuilder();
+        ObservableList<?> selectedItems = table.getSelectionModel().getSelectedItems();
+        for (Object item : selectedItems) {
+            if (item instanceof SaleInvoice) {
+                SaleInvoice inv = (SaleInvoice) item;
+                clipboardString.append(inv.getInvoiceNo()).append("\t")
+                               .append(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) : "").append("\t")
+                               .append(inv.getCustomerName() != null ? inv.getCustomerName() : "Walk-in").append("\t")
+                               .append(inv.getNetAmount()).append("\n");
+            }
+        }
+        javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
+        content.putString(clipboardString.toString());
+        javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
+    }
+
+    @FXML
+    private void handleViewDetails() {
+        SaleInvoice selected = invoiceTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert("No Selection", "Please select an invoice to view details.");
+            return;
+        }
+
+        setUIBusy(true);
+        javafx.concurrent.Task<SaleInvoice> fetchTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected SaleInvoice call() throws Exception {
+                // The DAO's getInvoiceById fully loads items
+                return saleDAO.getInvoiceById(selected.getId());
+            }
+
+            @Override
+            protected void succeeded() {
+                setUIBusy(false);
+                showDetailsDialog(getValue());
+            }
+
+            @Override
+            protected void failed() {
+                setUIBusy(false);
+                logger.error("Failed to fetch invoice details", getException());
+                showAlert("Error", "Could not load invoice data.");
+            }
+        };
+        AppExecutor.runTask(fetchTask);
+    }
+
+    private void showDetailsDialog(SaleInvoice invoice) {
+        if (invoice == null) return;
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== SALES INVOICE DETAILS ===\n");
+        sb.append("Invoice No     : ").append(invoice.getInvoiceNo()).append("\n");
+        sb.append("Date           : ").append(invoice.getInvoiceDate() != null ? invoice.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) : "").append("\n");
+        sb.append("Customer       : ").append(invoice.getCustomerName() != null ? invoice.getCustomerName() : "Walk-in").append("\n");
+        sb.append("Doctor         : ").append(invoice.getDoctorName() != null ? invoice.getDoctorName() : "Self").append("\n");
+        sb.append("Payment Mode   : ").append(invoice.getPaymentSummary()).append("\n");
+        sb.append("Payment Status : ").append(invoice.getPaymentStatus()).append("\n");
+        sb.append("Paid Amount    : Rs. ").append(invoice.getPaidAmount() != null ? invoice.getPaidAmount() : 0).append("\n");
+        sb.append("Balance Due    : Rs. ").append(invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : 0).append("\n");
+        
+        sb.append("\n=== FINANCIALS ===\n");
+        sb.append("Total Amount   : Rs. ").append(invoice.getTotalAmount()).append("\n");
+        sb.append("Tax Amount     : Rs. ").append(invoice.getTaxAmount()).append("\n");
+        sb.append("Discount       : Rs. ").append(invoice.getDiscountAmount()).append("\n");
+        sb.append("Net Amount     : Rs. ").append(invoice.getNetAmount()).append("\n\n");
+
+        sb.append("=== ITEMS (").append(invoice.getItems() != null ? invoice.getItems().size() : 0).append(") ===\n");
+        sb.append(String.format("%-30s | %-12s | %-8s | %-8s | %-10s\n", 
+                "Item Name", "Batch", "Qty", "Rate", "Net Amt"));
+        sb.append("-".repeat(80)).append("\n");
+        
+        if (invoice.getItems() != null) {
+            for (com.saitech.pos.model.SaleItem item : invoice.getItems()) {
+                sb.append(String.format("%-30s | %-12s | %-8s | %-8s | %-10s\n",
+                        item.getItemName() != null ? (item.getItemName().length() > 28 ? item.getItemName().substring(0, 28) + ".." : item.getItemName()) : "Unknown",
+                        item.getBatchNo(),
+                        item.getQuantity(),
+                        item.getItemPrice(), // Rate
+                        item.getNetAmount()
+                ));
+            }
+        }
+        
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle("Invoice Details");
+        alert.setHeaderText("Invoice: " + invoice.getInvoiceNo());
+        
+        TextArea textArea = new TextArea(sb.toString());
+        textArea.setEditable(false);
+        textArea.setWrapText(false);
+        textArea.setPrefWidth(700);
+        textArea.setPrefHeight(400);
+        textArea.setStyle("-fx-font-family: 'Courier New', monospace; -fx-font-size: 14px;");
+        
+        alert.getDialogPane().setContent(textArea);
+        alert.getDialogPane().setMinWidth(750);
+        alert.showAndWait();
     }
 
     private void loadInvoices() {
@@ -112,6 +238,14 @@ public class InvoiceHistoryController implements Initializable {
 
     @FXML
     public void handleSearch() {
+        loadInvoices();
+    }
+
+    @FXML
+    private void handleReset() {
+        searchField.clear();
+        startDate.setValue(LocalDate.now().minusDays(30));
+        endDate.setValue(LocalDate.now());
         loadInvoices();
     }
 
@@ -221,10 +355,70 @@ public class InvoiceHistoryController implements Initializable {
             if (parentController != null) {
                 parentController.switchToReturnTab(selected.getInvoiceNo());
             } else {
-                showAlert("Feature Ready", "Select this invoice in the 'Sales Return' tab to process a return.");
+                try {
+                    FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/sales_return.fxml"));
+                    Parent page = loader.load();
+                    Stage stage = new Stage();
+                    stage.setTitle("Process Sales Return");
+                    UiUtil.configureModal(stage, invoiceTable.getScene().getWindow());
+                    stage.setScene(UiUtil.createStyledScene(getClass(), page));
+
+                    SalesReturnController controller = loader.getController();
+                    controller.loadInvoice(selected.getInvoiceNo());
+                    stage.showAndWait();
+                    loadInvoices();
+                } catch (Exception e) {
+                    logger.error("Error opening sales return dialog", e);
+                    showAlert("Error", "Could not open sales return screen.");
+                }
             }
         } else {
             showAlert("No Selection", "Please select an invoice for return.");
+        }
+    }
+
+    @FXML
+    private void handleReceivePayment() {
+        SaleInvoice selected = invoiceTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert("No Selection", "Please select an invoice to receive payment against.");
+            return;
+        }
+        if (selected.getCustomerId() <= 0) {
+            showAlert("Walk-in Invoice", "This invoice is not linked to a customer ledger.");
+            return;
+        }
+        if ("Cancelled".equalsIgnoreCase(selected.getStatus())) {
+            showAlert("Action Prevented", "Cancelled invoices cannot receive payment.");
+            return;
+        }
+        if (selected.getBalanceAmount() == null || selected.getBalanceAmount().compareTo(java.math.BigDecimal.ZERO) <= 0) {
+            showAlert("Nothing Pending", "This invoice has no outstanding balance.");
+            return;
+        }
+
+        Customer customer = customerDAO.getCustomerById(selected.getCustomerId());
+        if (customer == null) {
+            showAlert("Customer Missing", "Linked customer could not be loaded.");
+            return;
+        }
+
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/customer_payment.fxml"));
+            Parent page = loader.load();
+            Stage stage = new Stage();
+            stage.setTitle("Receive Customer Payment");
+            UiUtil.configureModal(stage, invoiceTable.getScene().getWindow());
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
+            stage.setScene(scene);
+
+            CustomerPaymentController controller = loader.getController();
+            controller.setInitialSelection(customer, selected);
+            stage.showAndWait();
+            loadInvoices();
+        } catch (Exception e) {
+            logger.error("Error opening customer payment dialog", e);
+            showAlert("Error", "Could not open customer payment dialog.");
         }
     }
 

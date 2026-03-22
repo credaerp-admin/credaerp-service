@@ -14,37 +14,56 @@ import org.slf4j.LoggerFactory;
 
 public class DatabaseUtil {
     private static final Logger logger = LoggerFactory.getLogger(DatabaseUtil.class);
-    private static final HikariDataSource dataSource;
-
-    static {
-        HikariConfig config = new HikariConfig();
-        config.setJdbcUrl(Constants.DB_URL);
-        config.setUsername(Constants.DB_USER);
-        config.setPassword(Constants.DB_PASSWORD);
-        config.setDriverClassName("org.postgresql.Driver");
-        config.setMaximumPoolSize(Constants.DB_POOL_MAX_SIZE);
-        config.setMinimumIdle(Constants.DB_POOL_MIN_IDLE);
-        config.setConnectionTimeout(30000);
-        config.setIdleTimeout(600000);
-        config.setMaxLifetime(1800000);
-
-        // PostgreSQL specific settings
-        config.addDataSourceProperty("cachePrepStmts", "true");
-        config.addDataSourceProperty("prepStmtCacheSize", "250");
-        config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
-
-        logger.info("Initializing HikariCP connection pool for database: {}", Constants.DB_URL);
-        dataSource = new HikariDataSource(config);
-    }
+    private static volatile HikariDataSource dataSource;
 
     private static final int MAX_RETRY_ATTEMPTS = 3;
     private static final long RETRY_BASE_DELAY_MS = 500;
+
+    private static HikariDataSource getDataSource() {
+        if (dataSource == null || dataSource.isClosed()) {
+            synchronized (DatabaseUtil.class) {
+                if (dataSource == null || dataSource.isClosed()) {
+                    HikariConfig config = new HikariConfig();
+                    int maxPoolSize = Math.max(2, Constants.DB_POOL_MAX_SIZE);
+                    int minIdle = Math.max(0, Math.min(Constants.DB_POOL_MIN_IDLE, maxPoolSize));
+                    config.setJdbcUrl(Constants.DB_URL);
+                    config.setUsername(Constants.DB_USER);
+                    config.setPassword(Constants.DB_PASSWORD);
+                    config.setDriverClassName(Constants.DB_DRIVER);
+                    config.setMaximumPoolSize(maxPoolSize);
+                    config.setMinimumIdle(minIdle);
+                    config.setConnectionTimeout(Constants.DB_POOL_CONNECTION_TIMEOUT);
+                    config.setIdleTimeout(Constants.DB_POOL_IDLE_TIMEOUT);
+                    config.setMaxLifetime(Constants.DB_POOL_MAX_LIFETIME);
+                    config.setValidationTimeout(Constants.DB_POOL_VALIDATION_TIMEOUT);
+                    config.setPoolName(Constants.APP_NAME + "-Pool");
+                    if (Constants.DB_POOL_KEEPALIVE_TIME > 0) {
+                        config.setKeepaliveTime(Constants.DB_POOL_KEEPALIVE_TIME);
+                    }
+                    if (Constants.DB_POOL_LEAK_DETECTION_THRESHOLD > 0) {
+                        config.setLeakDetectionThreshold(Constants.DB_POOL_LEAK_DETECTION_THRESHOLD);
+                    }
+
+                    if (isPostgresUrl(Constants.DB_URL)) {
+                        config.addDataSourceProperty("ApplicationName", Constants.APP_NAME);
+                        config.addDataSourceProperty("reWriteBatchedInserts", "true");
+                        config.addDataSourceProperty("tcpKeepAlive", "true");
+                    }
+
+                    logger.info("Initializing HikariCP connection pool for database: {} (driver: {})",
+                            Constants.DB_URL, Constants.DB_DRIVER);
+                    dataSource = new HikariDataSource(config);
+                }
+            }
+        }
+        return dataSource;
+    }
 
     public static Connection getConnection() throws SQLException {
         SQLException lastException = null;
         for (int attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
             try {
-                return dataSource.getConnection();
+                return getDataSource().getConnection();
             } catch (SQLException e) {
                 lastException = e;
                 if (attempt < MAX_RETRY_ATTEMPTS) {
@@ -65,8 +84,14 @@ public class DatabaseUtil {
     }
 
     public static void closePool() {
-        if (dataSource != null && !dataSource.isClosed()) {
-            dataSource.close();
+        HikariDataSource currentDataSource;
+        synchronized (DatabaseUtil.class) {
+            currentDataSource = dataSource;
+            dataSource = null;
+        }
+        if (currentDataSource != null && !currentDataSource.isClosed()) {
+            logger.info("Closing HikariCP connection pool");
+            currentDataSource.close();
         }
     }
 
@@ -82,6 +107,9 @@ public class DatabaseUtil {
     }
 
     public static long getDatabaseSize() {
+        if (!isPostgresUrl(Constants.DB_URL)) {
+            return 0;
+        }
         String sql = "SELECT pg_database_size(current_database()) as size";
         try (Connection conn = getConnection();
              Statement stmt = conn.createStatement();
@@ -116,9 +144,14 @@ public class DatabaseUtil {
      * Get active connection count from pool
      */
     public static int getActiveConnections() {
-        if (dataSource != null && !dataSource.isClosed()) {
-            return dataSource.getHikariPoolMXBean().getActiveConnections();
+        HikariDataSource currentDataSource = dataSource;
+        if (currentDataSource != null && !currentDataSource.isClosed()) {
+            return currentDataSource.getHikariPoolMXBean().getActiveConnections();
         }
         return 0;
+    }
+
+    private static boolean isPostgresUrl(String jdbcUrl) {
+        return jdbcUrl != null && jdbcUrl.startsWith("jdbc:postgresql:");
     }
 }

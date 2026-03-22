@@ -3,17 +3,21 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.PrinterUtil;
+import com.saitech.pos.util.UiUtil;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.print.Printer;
 import javafx.scene.control.*;
 import javafx.stage.Stage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.net.URL;
 import java.util.ResourceBundle;
 
 public class PrinterSettingsController implements Initializable {
+    private static final Logger logger = LoggerFactory.getLogger(PrinterSettingsController.class);
 
     @FXML
     private ComboBox<String> printerCombo;
@@ -50,16 +54,16 @@ public class PrinterSettingsController implements Initializable {
     }
 
     private void loadPrinters() {
-        System.out.println("Refreshing printer list...");
+        logger.info("Refreshing printer list");
         printerCombo.getItems().clear();
         javafx.collections.ObservableSet<Printer> printers = Printer.getAllPrinters();
         
         if (printers.isEmpty()) {
-            System.out.println("No system printers detected.");
+            logger.warn("No system printers detected");
             printerCombo.setPromptText("No printers found. Check Mac System Settings.");
         } else {
             printers.forEach(printer -> {
-                System.out.println("Found printer: " + printer.getName());
+                logger.debug("Found printer: {}", printer.getName());
                 printerCombo.getItems().add(printer.getName());
             });
         }
@@ -98,6 +102,10 @@ public class PrinterSettingsController implements Initializable {
     private void loadSettings() {
         CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
         CompanySettings cs = settingsDAO.getSettings();
+        if (cs == null) {
+            logger.warn("Company settings unavailable while loading printer settings. Using defaults.");
+            cs = new CompanySettings();
+        }
 
         // Printer selection
         if (cs.getDefaultPrinterName() != null) {
@@ -151,12 +159,15 @@ public class PrinterSettingsController implements Initializable {
             testContent.append("=== END TEST ===");
 
             // Send to printer
-            PrinterUtil.printTestPage(testContent.toString());
-
-            showAlert("Test Print", "Test page sent to printer.");
+            boolean success = PrinterUtil.printTestPage(testContent.toString());
+            if (success) {
+                showAlert("Test Print", "Test page sent to printer.");
+            } else {
+                showAlert("Print Failed", "Test page could not be printed. Check printer selection, system printers, or print dialog cancellation.");
+            }
 
         } catch (Exception e) {
-            e.printStackTrace();
+            logger.error("Test print failed", e);
             showAlert("Error", "Test print failed: " + e.getMessage());
         }
     }
@@ -166,6 +177,9 @@ public class PrinterSettingsController implements Initializable {
         try {
             CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
             CompanySettings cs = settingsDAO.getSettings();
+            if (cs == null) {
+                cs = new CompanySettings();
+            }
 
             cs.setDefaultPrinterName(printerCombo.getValue());
             cs.setPaperSize(paperSizeCombo.getValue());
@@ -200,6 +214,7 @@ public class PrinterSettingsController implements Initializable {
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(content);
+        UiUtil.styleAlert(getClass(), alert);
         alert.showAndWait();
     }
 }

@@ -61,8 +61,10 @@ class ItemDAOTest {
 
         assertFalse(results.isEmpty());
         assertEquals("Paracetamol", results.get(0).getName());
-        verify(mockPreparedStatement).setString(1, "%Para%");
-        verify(mockPreparedStatement).setInt(4, 1);
+        verify(mockPreparedStatement, atLeastOnce()).setInt(1, 1);
+        verify(mockPreparedStatement, atLeastOnce()).setString(2, "Para");
+        verify(mockPreparedStatement, atLeastOnce()).setString(3, "para%");
+        verify(mockPreparedStatement).setInt(10, 20);
     }
 
     @Test

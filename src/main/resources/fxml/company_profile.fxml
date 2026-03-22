@@ -97,6 +97,47 @@
                     </HBox>
                 </VBox>
             </TitledPane>
+
+            <TitledPane text="Integrated Payments (PED)" expanded="true">
+                <GridPane hgap="10" vgap="10" style="-fx-padding: 10;">
+                    <columnConstraints>
+                        <ColumnConstraints prefWidth="120" />
+                        <ColumnConstraints hgrow="ALWAYS" />
+                    </columnConstraints>
+
+                    <Label text="Integrated PED" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                    <CheckBox fx:id="pedEnabledCheck" text="Enable integrated payments" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+
+                    <Label text="PED Provider" GridPane.rowIndex="1" GridPane.columnIndex="0" />
+                    <ComboBox fx:id="pedProviderCombo" prefWidth="200" GridPane.rowIndex="1" GridPane.columnIndex="1" />
+
+                    <Label text="Connection Mode" GridPane.rowIndex="2" GridPane.columnIndex="0" style="-fx-text-fill: #e67e22; -fx-font-weight: bold;" />
+                    <HBox spacing="10" alignment="CENTER_LEFT" GridPane.rowIndex="2" GridPane.columnIndex="1">
+                        <RadioButton fx:id="cloudModeRadio" text="Cloud API" selected="true">
+                            <toggleGroup><ToggleGroup fx:id="connectionModeGroup"/></toggleGroup>
+                        </RadioButton>
+                        <RadioButton fx:id="localModeRadio" text="Local Bridge (Wired/USB)" toggleGroup="$connectionModeGroup" />
+                    </HBox>
+
+                    <Label text="Terminal ID" GridPane.rowIndex="3" GridPane.columnIndex="0" style="-fx-text-fill: #2c3e50; -fx-font-weight: bold;"/>
+                    <TextField fx:id="phonepeTerminalIdField" promptText="PhonePe Terminal ID (e.g. T12345)" GridPane.rowIndex="3" GridPane.columnIndex="1" />
+
+                    <Label text="Bridge IP / IP" GridPane.rowIndex="4" GridPane.columnIndex="0" />
+                    <TextField fx:id="pedIpField" promptText="localhost (for wired) or Terminal IP" GridPane.rowIndex="4" GridPane.columnIndex="1" />
+
+                    <Label text="Additional Config" GridPane.rowIndex="5" GridPane.columnIndex="0" />
+                    <TextField fx:id="pedConfigField" promptText="Provider specific config (JSON)" GridPane.rowIndex="5" GridPane.columnIndex="1" />
+
+                    <Label text="Merchant ID" GridPane.rowIndex="6" GridPane.columnIndex="0" style="-fx-text-fill: #2980b9; -fx-font-weight: bold;"/>
+                    <TextField fx:id="phonepeMerchantIdField" promptText="PhonePe Merchant ID" GridPane.rowIndex="6" GridPane.columnIndex="1" />
+
+                    <Label text="Salt Key" GridPane.rowIndex="7" GridPane.columnIndex="0" style="-fx-text-fill: #2980b9; -fx-font-weight: bold;"/>
+                    <PasswordField fx:id="phonepeSaltKeyField" promptText="PhonePe Salt Key" GridPane.rowIndex="7" GridPane.columnIndex="1" />
+
+                    <Label text="Salt Index" GridPane.rowIndex="8" GridPane.columnIndex="0" style="-fx-text-fill: #2980b9; -fx-font-weight: bold;"/>
+                    <Spinner fx:id="phonepeSaltIndexSpinner" editable="true" GridPane.rowIndex="8" GridPane.columnIndex="1" />
+                </GridPane>
+            </TitledPane>
         </VBox>
     </ScrollPane>
 
@@ -104,6 +145,6 @@
 
     <HBox spacing="10" alignment="CENTER_RIGHT">
         <Button text="Save Settings" onAction="#handleSave" style="-fx-background-color: #27ae60; -fx-text-fill: white; -fx-padding: 8 20; -fx-font-weight: bold;" />
-        <Button text="Close" onAction="#handleClose" style="-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-padding: 8 20;" />
+        <Button fx:id="closeBtn" text="Close" onAction="#handleClose" style="-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-padding: 8 20;" />
     </HBox>
 </VBox>

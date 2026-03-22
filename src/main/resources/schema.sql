@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS tax (
 -- Unit Master
 CREATE TABLE IF NOT EXISTS unit (
     id SERIAL PRIMARY KEY,
-    unit_code VARCHAR(20) UNIQUE,
+    unit_code VARCHAR(20),
     name VARCHAR(50) NOT NULL,
     symbol VARCHAR(10),
     short_name VARCHAR(10),
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS unit (
 -- Brand Master
 CREATE TABLE IF NOT EXISTS brand (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(255) NOT NULL UNIQUE,
+    name VARCHAR(255) NOT NULL,
     description TEXT,
     is_active BOOLEAN DEFAULT true,
     tenant_id INTEGER DEFAULT 1,
@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS brand (
 -- Manufacturer Master
 CREATE TABLE IF NOT EXISTS manufacturer (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(255) NOT NULL UNIQUE,
+    name VARCHAR(255) NOT NULL,
     contact_person VARCHAR(100),
     phone VARCHAR(20),
     email VARCHAR(100),
@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS manufacturer (
 -- Category Master (Self-Referencing)
 CREATE TABLE IF NOT EXISTS category (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(255) NOT NULL UNIQUE,
+    name VARCHAR(255) NOT NULL,
     parent_id INTEGER REFERENCES category(id),
     description TEXT,
     is_active BOOLEAN DEFAULT true,
@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS category (
 -- Generic Content / Salt Composition
 CREATE TABLE IF NOT EXISTS generic_content (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(500) NOT NULL UNIQUE,
+    name VARCHAR(500) NOT NULL,
     description TEXT,
     is_active BOOLEAN DEFAULT true,
     tenant_id INTEGER DEFAULT 1,
@@ -155,18 +155,38 @@ CREATE TABLE IF NOT EXISTS invoice_counter (
 -- ======================================================
 
 -- Default Roles
-INSERT INTO role (name, description) VALUES 
-('ADMIN', 'Full system access'),
-('STAFF', 'Limited access for sales and inventory')
-ON CONFLICT (name) DO NOTHING;
+INSERT INTO role (name, description, tenant_id)
+SELECT seed.name, seed.description, 1
+FROM (
+    VALUES
+        ('ADMIN', 'Full system access'),
+        ('MANAGER', 'Manager with elevated privileges'),
+        ('PHARMACIST', 'Licensed pharmacist with dispensing and inventory access'),
+        ('CASHIER', 'Cashier with basic POS access'),
+        ('STAFF', 'Limited access for sales and inventory')
+) AS seed(name, description)
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM role r
+    WHERE r.name = seed.name
+);
 
 -- Default Drug Schedules
-INSERT INTO drug_schedule (name, description, warning_message) VALUES 
-('H', 'Prescription Drugs', 'Schedule H Drug - Warning: To be sold by retail on the prescription of a Registered Medical Practitioner only.'),
-('H1', 'Restricted Antibiotics', 'Schedule H1 Drug - Warning: Dangerous to take this preparation except in accordance with the medical advice.'),
-('X', 'Narcotics & Psychotropic', 'Schedule X Drug - Warning: To be sold by retail on the prescription of a Registered Medical Practitioner only. Signature required.'),
-('G', 'Medical Supervision', 'Schedule G Drug - Warning: It is dangerous to take this preparation except under medical supervision.')
-ON CONFLICT (name) DO NOTHING;
+INSERT INTO drug_schedule (name, description, warning_message, tenant_id)
+SELECT seed.name, seed.description, seed.warning_message, 1
+FROM (
+    VALUES
+        ('H', 'Prescription Drugs', 'Schedule H Drug - Warning: To be sold by retail on the prescription of a Registered Medical Practitioner only.'),
+        ('H1', 'Restricted Antibiotics', 'Schedule H1 Drug - Warning: Dangerous to take this preparation except in accordance with the medical advice.'),
+        ('X', 'Narcotics & Psychotropic', 'Schedule X Drug - Warning: To be sold by retail on the prescription of a Registered Medical Practitioner only. Signature required.'),
+        ('G', 'Medical Supervision', 'Schedule G Drug - Warning: It is dangerous to take this preparation except under medical supervision.')
+) AS seed(name, description, warning_message)
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM drug_schedule ds
+    WHERE ds.tenant_id = 1
+      AND ds.name = seed.name
+);
 
 -- ======================================================
 -- 4. CORE ENTITY TABLES (Users, Customers, Vendors)
@@ -175,7 +195,7 @@ ON CONFLICT (name) DO NOTHING;
 -- Users
 CREATE TABLE IF NOT EXISTS app_user (
     id SERIAL PRIMARY KEY,
-    username VARCHAR(50) NOT NULL UNIQUE,
+    username VARCHAR(50) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     full_name VARCHAR(100) NOT NULL,
     role_id INTEGER REFERENCES role(id),
@@ -190,7 +210,7 @@ CREATE TABLE IF NOT EXISTS app_user (
 CREATE TABLE IF NOT EXISTS customer (
     id SERIAL PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
-    phone VARCHAR(20) UNIQUE,
+    phone VARCHAR(20),
     email VARCHAR(100),
     address TEXT,
     pincode VARCHAR(10),
@@ -231,7 +251,7 @@ CREATE TABLE IF NOT EXISTS vendor (
 CREATE TABLE IF NOT EXISTS item (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
-    barcode VARCHAR(100) UNIQUE,
+    barcode VARCHAR(100),
     generic_name VARCHAR(500),
     hsn_code VARCHAR(50),
     brand_id INTEGER REFERENCES brand(id),
@@ -269,7 +289,7 @@ CREATE TABLE IF NOT EXISTS item_batch (
     mrp DECIMAL(10,2) NOT NULL,
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(item_id, batch_no)
+    UNIQUE(item_id, batch_no, tenant_id)
 );
 
 -- ======================================================
@@ -279,7 +299,7 @@ CREATE TABLE IF NOT EXISTS item_batch (
 -- Sales Invoice
 CREATE TABLE IF NOT EXISTS sales_invoice (
     id SERIAL PRIMARY KEY,
-    invoice_no VARCHAR(50) NOT NULL UNIQUE,
+    invoice_no VARCHAR(50) NOT NULL,
     customer_id INTEGER REFERENCES customer(id),
     doctor_id INTEGER REFERENCES doctor(id),
     doctor_name VARCHAR(150),
@@ -297,8 +317,28 @@ CREATE TABLE IF NOT EXISTS sales_invoice (
     status VARCHAR(20) DEFAULT 'Active',
     applied_credit_note_no VARCHAR(100),
     applied_credit_amount DECIMAL(12,2) DEFAULT 0,
+    reissued_credit_note_no VARCHAR(100),
+    reissued_credit_amount DECIMAL(12,2) DEFAULT 0,
+    paid_amount DECIMAL(12,2) DEFAULT 0,
+    balance_amount DECIMAL(12,2) DEFAULT 0,
+    transaction_id VARCHAR(100),
+    terminal_id VARCHAR(100),
+    payment_response TEXT,
     notes TEXT,
     created_by INTEGER REFERENCES app_user(id),
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sales_invoice_payment (
+    id SERIAL PRIMARY KEY,
+    sales_invoice_id INTEGER REFERENCES sales_invoice(id) ON DELETE CASCADE,
+    line_no INTEGER NOT NULL DEFAULT 1,
+    payment_mode VARCHAR(50) NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    transaction_id VARCHAR(100),
+    terminal_id VARCHAR(100),
+    payment_response TEXT,
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -330,7 +370,7 @@ CREATE TABLE IF NOT EXISTS sales_item (
 -- Purchase Invoice
 CREATE TABLE IF NOT EXISTS purchase_invoice (
     id SERIAL PRIMARY KEY,
-    invoice_no VARCHAR(50) NOT NULL UNIQUE,
+    invoice_no VARCHAR(50) NOT NULL,
     vendor_id INTEGER REFERENCES vendor(id),
     invoice_date DATE NOT NULL,
     total_amount DECIMAL(12,2) NOT NULL,
@@ -340,6 +380,8 @@ CREATE TABLE IF NOT EXISTS purchase_invoice (
     net_amount DECIMAL(12,2) NOT NULL,
     payment_mode VARCHAR(50),
     payment_status VARCHAR(50) DEFAULT 'Pending',
+    paid_amount DECIMAL(12,2) DEFAULT 0,
+    balance_amount DECIMAL(12,2) DEFAULT 0,
     notes TEXT,
     created_by INTEGER REFERENCES app_user(id),
     tenant_id INTEGER DEFAULT 1,
@@ -360,7 +402,11 @@ CREATE TABLE IF NOT EXISTS purchase_item (
     rate DECIMAL(10,2) NOT NULL,
     purchase_rate DECIMAL(10,2) DEFAULT 0,
     mrp DECIMAL(10,2) DEFAULT 0,
+    discount_percent DECIMAL(5,2) DEFAULT 0,
+    discount_amount DECIMAL(10,2) DEFAULT 0,
     tax_percent DECIMAL(5,2) DEFAULT 0,
+    cgst_amount DECIMAL(10,2) DEFAULT 0,
+    sgst_amount DECIMAL(10,2) DEFAULT 0,
     tax_amount DECIMAL(10,2) DEFAULT 0,
     net_amount DECIMAL(10,2) NOT NULL,
     tenant_id INTEGER DEFAULT 1
@@ -373,7 +419,7 @@ CREATE TABLE IF NOT EXISTS purchase_item (
 -- Sales Return
 CREATE TABLE IF NOT EXISTS sales_return (
     id SERIAL PRIMARY KEY,
-    return_no VARCHAR(50) NOT NULL UNIQUE,
+    return_no VARCHAR(50) NOT NULL,
     sales_id INTEGER REFERENCES sales_invoice(id),
     return_date TIMESTAMP NOT NULL,
     total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -409,14 +455,18 @@ CREATE TABLE IF NOT EXISTS sales_return_item (
 -- Purchase Return / Debit Note
 CREATE TABLE IF NOT EXISTS purchase_return (
     id SERIAL PRIMARY KEY,
-    return_no VARCHAR(50) NOT NULL UNIQUE,
+    return_no VARCHAR(50) NOT NULL,
     purchase_id INTEGER REFERENCES purchase_invoice(id),
     vendor_id INTEGER REFERENCES vendor(id),
     return_date TIMESTAMP NOT NULL,
     total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
     tax_amount DECIMAL(12,2) DEFAULT 0,
     net_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    document_type VARCHAR(30) NOT NULL DEFAULT 'Purchase Return',
+    issue_type VARCHAR(50),
+    claim_status VARCHAR(30) DEFAULT 'Processed',
     reason TEXT,
+    inventory_updated BOOLEAN DEFAULT TRUE,
     created_by INTEGER REFERENCES app_user(id),
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -467,12 +517,89 @@ CREATE TABLE IF NOT EXISTS vendor_payment (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Customer Payments / Receipts
+CREATE TABLE IF NOT EXISTS customer_payment (
+    id SERIAL PRIMARY KEY,
+    receipt_no VARCHAR(50),
+    customer_id INTEGER REFERENCES customer(id),
+    sales_invoice_id INTEGER REFERENCES sales_invoice(id),
+    payment_date DATE NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    payment_mode VARCHAR(50) NOT NULL,
+    notes TEXT,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Shortage Tracking
 CREATE TABLE IF NOT EXISTS shortage (
     id SERIAL PRIMARY KEY,
     item_id INTEGER REFERENCES item(id),
     requested_qty INTEGER DEFAULT 1,
-    status VARCHAR(20) DEFAULT 'Pending', -- Pending, Ordered, Fulfilled
+    fulfilled_qty INTEGER DEFAULT 0,
+    vendor_id INTEGER REFERENCES vendor(id),
+    order_ref VARCHAR(50),
+    ordered_at TIMESTAMP,
+    fulfilled_at TIMESTAMP,
+    fulfilled_purchase_invoice_id INTEGER REFERENCES purchase_invoice(id),
+    status VARCHAR(30) DEFAULT 'Pending', -- Pending, Ordered, Partially Fulfilled, Fulfilled
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS held_sale (
+    id SERIAL PRIMARY KEY,
+    hold_no VARCHAR(50) NOT NULL,
+    customer_id INTEGER REFERENCES customer(id),
+    customer_name VARCHAR(255),
+    customer_phone VARCHAR(20),
+    doctor_name VARCHAR(255),
+    payment_mode VARCHAR(30) DEFAULT 'Cash',
+    applied_credit_note_no VARCHAR(50),
+    applied_credit_amount DECIMAL(12,2) DEFAULT 0,
+    item_count INTEGER DEFAULT 0,
+    total_amount DECIMAL(12,2) DEFAULT 0,
+    notes TEXT,
+    created_by INTEGER REFERENCES app_user(id),
+    tenant_id INTEGER DEFAULT 1,
+    held_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (hold_no, tenant_id)
+);
+
+CREATE TABLE IF NOT EXISTS held_sale_item (
+    id SERIAL PRIMARY KEY,
+    held_sale_id INTEGER REFERENCES held_sale(id) ON DELETE CASCADE,
+    item_id INTEGER REFERENCES item(id),
+    item_name VARCHAR(255) NOT NULL,
+    generic_name VARCHAR(500),
+    batch_no VARCHAR(100),
+    hsn_code VARCHAR(50),
+    expiry_date DATE,
+    quantity INTEGER NOT NULL DEFAULT 1,
+    mrp DECIMAL(10,2) DEFAULT 0,
+    item_price DECIMAL(10,2) DEFAULT 0,
+    discount_percent DECIMAL(10,2) DEFAULT 0,
+    discount_amount DECIMAL(10,2) DEFAULT 0,
+    taxable_value DECIMAL(12,2) DEFAULT 0,
+    tax_percent DECIMAL(10,2) DEFAULT 0,
+    cgst_amount DECIMAL(10,2) DEFAULT 0,
+    sgst_amount DECIMAL(10,2) DEFAULT 0,
+    tax_amount DECIMAL(10,2) DEFAULT 0,
+    net_amount DECIMAL(12,2) DEFAULT 0,
+    purchase_rate DECIMAL(10,2) DEFAULT 0,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS held_sale_payment (
+    id SERIAL PRIMARY KEY,
+    held_sale_id INTEGER REFERENCES held_sale(id) ON DELETE CASCADE,
+    line_no INTEGER NOT NULL DEFAULT 1,
+    payment_mode VARCHAR(50) NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    transaction_id VARCHAR(100),
+    terminal_id VARCHAR(100),
+    payment_response TEXT,
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -589,6 +716,10 @@ CREATE TABLE IF NOT EXISTS company_settings (
     print_gst BOOLEAN DEFAULT true,
     print_license BOOLEAN DEFAULT true,
     print_doctor BOOLEAN DEFAULT true,
+    loyalty_enabled BOOLEAN DEFAULT true,
+    loyalty_points_per_100 INTEGER DEFAULT 1,
+    loyalty_min_redeem_points INTEGER DEFAULT 100,
+    loyalty_value_per_point DECIMAL(10,2) DEFAULT 1.00,
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -598,6 +729,37 @@ INSERT INTO company_settings (pharmacy_name, address, city, state, pincode, phon
 SELECT 'ArogyaPOS Pharmacy', '123, Health Street, Sector 5', 'Kolkata', 'West Bengal', '700001', 
         '+91 98765 43210', 'DL No: 20/WB/KOL/2026', 'GSTIN: 19ABCDE1234F1Z5', 'FSSAI: 12818019000000'
 WHERE NOT EXISTS (SELECT 1 FROM company_settings);
+
+-- Financial Year Closure Snapshot
+CREATE TABLE IF NOT EXISTS financial_year_closure (
+    id SERIAL PRIMARY KEY,
+    closure_date DATE NOT NULL,
+    financial_year_label VARCHAR(20) NOT NULL,
+    item_count INTEGER DEFAULT 0,
+    total_quantity INTEGER DEFAULT 0,
+    total_cost_value DECIMAL(14,2) DEFAULT 0,
+    total_mrp_value DECIMAL(14,2) DEFAULT 0,
+    closed_by INTEGER REFERENCES app_user(id),
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (closure_date, tenant_id)
+);
+
+CREATE TABLE IF NOT EXISTS financial_year_closure_item (
+    id SERIAL PRIMARY KEY,
+    closure_id INTEGER REFERENCES financial_year_closure(id) ON DELETE CASCADE,
+    item_id INTEGER REFERENCES item(id),
+    item_name VARCHAR(255) NOT NULL,
+    barcode VARCHAR(100),
+    quantity INTEGER NOT NULL DEFAULT 0,
+    purchase_rate DECIMAL(10,2) DEFAULT 0,
+    selling_rate DECIMAL(10,2) DEFAULT 0,
+    mrp DECIMAL(10,2) DEFAULT 0,
+    cost_value DECIMAL(14,2) DEFAULT 0,
+    mrp_value DECIMAL(14,2) DEFAULT 0,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
 -- ======================================================
 -- 9. VIEWS & INDEXES
@@ -624,15 +786,55 @@ CREATE INDEX IF NOT EXISTS idx_narcotics_item ON narcotics_register(item_id);
 CREATE INDEX IF NOT EXISTS idx_item_tenant ON item(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_item_name ON item(name);
 CREATE INDEX IF NOT EXISTS idx_item_barcode ON item(barcode);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_item_tenant_barcode ON item(tenant_id, barcode) WHERE barcode IS NOT NULL AND barcode <> '';
 CREATE INDEX IF NOT EXISTS idx_item_generic ON item(generic_name);
+CREATE INDEX IF NOT EXISTS idx_item_active_tenant_barcode ON item(tenant_id, barcode) WHERE is_active = true;
+CREATE INDEX IF NOT EXISTS idx_item_active_tenant_name_prefix ON item(tenant_id, lower(name) text_pattern_ops) WHERE is_active = true;
+CREATE INDEX IF NOT EXISTS idx_item_active_tenant_generic_prefix ON item(tenant_id, lower(generic_name) text_pattern_ops) WHERE is_active = true AND generic_name IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_drug_schedule_tenant_name ON drug_schedule(tenant_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_unit_tenant_code ON unit(tenant_id, unit_code) WHERE unit_code IS NOT NULL AND unit_code <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_brand_tenant_name ON brand(tenant_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_manufacturer_tenant_name ON manufacturer(tenant_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_category_tenant_name ON category(tenant_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_generic_content_tenant_name ON generic_content(tenant_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_app_user_tenant_username ON app_user(tenant_id, username);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_tenant_phone ON customer(tenant_id, phone) WHERE phone IS NOT NULL AND phone <> '';
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant ON sales_invoice(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_date ON sales_invoice(invoice_date);
+CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice(tenant_id, invoice_date DESC);
+CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_invoice_no ON sales_invoice(tenant_id, invoice_no);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_invoice_tenant_invoice_no ON sales_invoice(tenant_id, invoice_no);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant ON purchase_invoice(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_date ON purchase_invoice(invoice_date);
+CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice(tenant_id, invoice_date DESC);
+CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_invoice_no ON purchase_invoice(tenant_id, invoice_no);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_invoice_tenant_invoice_no ON purchase_invoice(tenant_id, invoice_no);
+CREATE INDEX IF NOT EXISTS idx_sales_item_sales_tenant ON sales_item(sales_id, tenant_id);
+CREATE INDEX IF NOT EXISTS idx_sales_invoice_payment_invoice_tenant ON sales_invoice_payment(sales_invoice_id, tenant_id, line_no);
+CREATE INDEX IF NOT EXISTS idx_purchase_item_purchase_tenant ON purchase_item(purchase_id, tenant_id);
+CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_return_no ON sales_return(tenant_id, return_no);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_return_tenant_return_no ON sales_return(tenant_id, return_no);
+CREATE INDEX IF NOT EXISTS idx_sales_return_item_sales_item_tenant ON sales_return_item(sales_item_id, tenant_id);
+CREATE INDEX IF NOT EXISTS idx_vendor_payment_tenant_vendor_date ON vendor_payment(tenant_id, vendor_id, payment_date DESC);
+CREATE INDEX IF NOT EXISTS idx_customer_payment_tenant_customer_date ON customer_payment(tenant_id, customer_id, payment_date DESC);
+CREATE INDEX IF NOT EXISTS idx_customer_payment_tenant_invoice ON customer_payment(tenant_id, sales_invoice_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_payment_tenant_receipt_no ON customer_payment(tenant_id, receipt_no) WHERE receipt_no IS NOT NULL AND receipt_no <> '';
+CREATE INDEX IF NOT EXISTS idx_shortage_tenant_status_created ON shortage(tenant_id, status, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_return_tenant_return_no ON purchase_return(tenant_id, return_no);
+CREATE INDEX IF NOT EXISTS idx_item_batch_tenant_expiry ON item_batch(tenant_id, expiry_date);
 CREATE INDEX IF NOT EXISTS idx_customer_tenant ON customer(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_customer_tenant_name ON customer(tenant_id, name);
 CREATE INDEX IF NOT EXISTS idx_vendor_tenant ON vendor(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_vendor_tenant_name ON vendor(tenant_id, name);
 CREATE INDEX IF NOT EXISTS idx_app_user_tenant ON app_user(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_app_user_tenant_username ON app_user(tenant_id, username);
 CREATE INDEX IF NOT EXISTS idx_audit_log_tenant ON audit_log(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_held_sale_tenant_held_at ON held_sale(tenant_id, held_at DESC);
+CREATE INDEX IF NOT EXISTS idx_held_sale_item_sale ON held_sale_item(held_sale_id);
+CREATE INDEX IF NOT EXISTS idx_held_sale_payment_sale ON held_sale_payment(held_sale_id, tenant_id, line_no);
+CREATE INDEX IF NOT EXISTS idx_financial_year_closure_tenant_date ON financial_year_closure(tenant_id, closure_date DESC);
+CREATE INDEX IF NOT EXISTS idx_financial_year_closure_item_closure ON financial_year_closure_item(closure_id);
+CREATE INDEX IF NOT EXISTS idx_financial_year_closure_item_tenant_item ON financial_year_closure_item(tenant_id, item_id);
 
 -- ======================================================
 -- 10. IDEMPOTENT MAINTENANCE (For existing databases)
@@ -641,9 +843,60 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_tenant ON audit_log(tenant_id);
 
 DO $$ 
 BEGIN 
+    -- Align tenant-owned unique identifiers with tenant scope
+    ALTER TABLE app_user DROP CONSTRAINT IF EXISTS app_user_username_key;
+    ALTER TABLE customer DROP CONSTRAINT IF EXISTS customer_phone_key;
+    ALTER TABLE item DROP CONSTRAINT IF EXISTS item_barcode_key;
+    ALTER TABLE drug_schedule DROP CONSTRAINT IF EXISTS drug_schedule_name_key;
+    ALTER TABLE unit DROP CONSTRAINT IF EXISTS unit_unit_code_key;
+    ALTER TABLE brand DROP CONSTRAINT IF EXISTS brand_name_key;
+    ALTER TABLE manufacturer DROP CONSTRAINT IF EXISTS manufacturer_name_key;
+    ALTER TABLE category DROP CONSTRAINT IF EXISTS category_name_key;
+    ALTER TABLE generic_content DROP CONSTRAINT IF EXISTS generic_content_name_key;
+    ALTER TABLE sales_invoice DROP CONSTRAINT IF EXISTS sales_invoice_invoice_no_key;
+    ALTER TABLE purchase_invoice DROP CONSTRAINT IF EXISTS purchase_invoice_invoice_no_key;
+    ALTER TABLE sales_return DROP CONSTRAINT IF EXISTS sales_return_return_no_key;
+    ALTER TABLE purchase_return DROP CONSTRAINT IF EXISTS purchase_return_return_no_key;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_drug_schedule_tenant_name ON drug_schedule(tenant_id, name);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_unit_tenant_code ON unit(tenant_id, unit_code) WHERE unit_code IS NOT NULL AND unit_code <> '';
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_brand_tenant_name ON brand(tenant_id, name);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_manufacturer_tenant_name ON manufacturer(tenant_id, name);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_category_tenant_name ON category(tenant_id, name);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_generic_content_tenant_name ON generic_content(tenant_id, name);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_app_user_tenant_username ON app_user(tenant_id, username);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_tenant_phone ON customer(tenant_id, phone) WHERE phone IS NOT NULL AND phone <> '';
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_item_tenant_barcode ON item(tenant_id, barcode) WHERE barcode IS NOT NULL AND barcode <> '';
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_invoice_tenant_invoice_no ON sales_invoice(tenant_id, invoice_no);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_invoice_tenant_invoice_no ON purchase_invoice(tenant_id, invoice_no);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_return_tenant_return_no ON sales_return(tenant_id, return_no);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_return_tenant_return_no ON purchase_return(tenant_id, return_no);
+
     -- Generic salt sync
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='item' AND column_name='drug_schedule_id') THEN
         ALTER TABLE item ADD COLUMN drug_schedule_id INTEGER REFERENCES drug_schedule(id);
+    END IF;
+
+    -- Company Settings missing columns
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='mobile') THEN
+        ALTER TABLE company_settings ADD COLUMN mobile VARCHAR(20);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='address_line_2') THEN
+        ALTER TABLE company_settings ADD COLUMN address_line_2 TEXT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='cin_no') THEN
+        ALTER TABLE company_settings ADD COLUMN cin_no VARCHAR(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='footer_message') THEN
+        ALTER TABLE company_settings ADD COLUMN footer_message TEXT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='gst_no') THEN
+        ALTER TABLE company_settings ADD COLUMN gst_no VARCHAR(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='drug_license_no') THEN
+        ALTER TABLE company_settings ADD COLUMN drug_license_no VARCHAR(100);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='fssai_no') THEN
+        ALTER TABLE company_settings ADD COLUMN fssai_no VARCHAR(50);
     END IF;
 
     -- Increase column lengths for medicine data
@@ -655,4 +908,143 @@ BEGIN
     ALTER TABLE generic_content ALTER COLUMN name TYPE VARCHAR(500);
     ALTER TABLE item ALTER COLUMN name TYPE VARCHAR(255);
     ALTER TABLE item ALTER COLUMN generic_name TYPE VARCHAR(500);
+    -- Shortage missing columns
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shortage' AND column_name='vendor_id') THEN
+        ALTER TABLE shortage ADD COLUMN vendor_id INTEGER REFERENCES vendor(id);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shortage' AND column_name='fulfilled_qty') THEN
+        ALTER TABLE shortage ADD COLUMN fulfilled_qty INTEGER DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shortage' AND column_name='order_ref') THEN
+        ALTER TABLE shortage ADD COLUMN order_ref VARCHAR(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shortage' AND column_name='ordered_at') THEN
+        ALTER TABLE shortage ADD COLUMN ordered_at TIMESTAMP;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shortage' AND column_name='fulfilled_at') THEN
+        ALTER TABLE shortage ADD COLUMN fulfilled_at TIMESTAMP;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shortage' AND column_name='fulfilled_purchase_invoice_id') THEN
+        ALTER TABLE shortage ADD COLUMN fulfilled_purchase_invoice_id INTEGER REFERENCES purchase_invoice(id);
+    END IF;
+    CREATE INDEX IF NOT EXISTS idx_shortage_tenant_order_ref ON shortage(tenant_id, order_ref);
+
+    -- Vendor Payment missing columns
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vendor_payment' AND column_name='purchase_invoice_id') THEN
+        ALTER TABLE vendor_payment ADD COLUMN purchase_invoice_id INTEGER REFERENCES purchase_invoice(id);
+    END IF;
+
+    -- Customer payment ledger
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='customer_payment') THEN
+        CREATE TABLE customer_payment (
+            id SERIAL PRIMARY KEY,
+            receipt_no VARCHAR(50),
+            customer_id INTEGER REFERENCES customer(id),
+            sales_invoice_id INTEGER REFERENCES sales_invoice(id),
+            payment_date DATE NOT NULL,
+            amount DECIMAL(12,2) NOT NULL,
+            payment_mode VARCHAR(50) NOT NULL,
+            notes TEXT,
+            tenant_id INTEGER DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='customer_payment' AND column_name='receipt_no') THEN
+        ALTER TABLE customer_payment ADD COLUMN receipt_no VARCHAR(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='customer_payment' AND column_name='sales_invoice_id') THEN
+        ALTER TABLE customer_payment ADD COLUMN sales_invoice_id INTEGER REFERENCES sales_invoice(id);
+    END IF;
+
+    -- Purchase return / debit note tracking fields
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return' AND column_name='document_type') THEN
+        ALTER TABLE purchase_return ADD COLUMN document_type VARCHAR(30) NOT NULL DEFAULT 'Purchase Return';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return' AND column_name='issue_type') THEN
+        ALTER TABLE purchase_return ADD COLUMN issue_type VARCHAR(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return' AND column_name='claim_status') THEN
+        ALTER TABLE purchase_return ADD COLUMN claim_status VARCHAR(30) DEFAULT 'Processed';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return' AND column_name='inventory_updated') THEN
+        ALTER TABLE purchase_return ADD COLUMN inventory_updated BOOLEAN DEFAULT TRUE;
+    END IF;
+    UPDATE purchase_return
+    SET document_type = 'Debit Note',
+        issue_type = COALESCE(NULLIF(issue_type, ''), 'Supplier Claim'),
+        claim_status = CASE
+            WHEN claim_status IS NULL OR claim_status = '' OR claim_status = 'Processed' THEN 'Open'
+            ELSE claim_status
+        END,
+        inventory_updated = FALSE
+    WHERE return_no LIKE 'DN-%';
+    CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_type_status_date ON purchase_return(tenant_id, document_type, claim_status, return_date DESC);
+
+    -- Sales invoice payment integration fields
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='transaction_id') THEN
+        ALTER TABLE sales_invoice ADD COLUMN transaction_id VARCHAR(100);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='terminal_id') THEN
+        ALTER TABLE sales_invoice ADD COLUMN terminal_id VARCHAR(100);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='payment_response') THEN
+        ALTER TABLE sales_invoice ADD COLUMN payment_response TEXT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='paid_amount') THEN
+        ALTER TABLE sales_invoice ADD COLUMN paid_amount DECIMAL(12,2) DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='reissued_credit_note_no') THEN
+        ALTER TABLE sales_invoice ADD COLUMN reissued_credit_note_no VARCHAR(100);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='reissued_credit_amount') THEN
+        ALTER TABLE sales_invoice ADD COLUMN reissued_credit_amount DECIMAL(12,2) DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='balance_amount') THEN
+        ALTER TABLE sales_invoice ADD COLUMN balance_amount DECIMAL(12,2) DEFAULT 0;
+    END IF;
+
+    -- Purchase invoice settlement fields
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice' AND column_name='paid_amount') THEN
+        ALTER TABLE purchase_invoice ADD COLUMN paid_amount DECIMAL(12,2) DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice' AND column_name='balance_amount') THEN
+        ALTER TABLE purchase_invoice ADD COLUMN balance_amount DECIMAL(12,2) DEFAULT 0;
+    END IF;
+    CREATE INDEX IF NOT EXISTS idx_purchase_invoice_pending_vendor ON purchase_invoice(tenant_id, vendor_id, invoice_date) WHERE balance_amount > 0;
+
+    -- Purchase item tax and discount breakdown
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='discount_percent') THEN
+        ALTER TABLE purchase_item ADD COLUMN discount_percent DECIMAL(5,2) DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='discount_amount') THEN
+        ALTER TABLE purchase_item ADD COLUMN discount_amount DECIMAL(10,2) DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='cgst_amount') THEN
+        ALTER TABLE purchase_item ADD COLUMN cgst_amount DECIMAL(10,2) DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='sgst_amount') THEN
+        ALTER TABLE purchase_item ADD COLUMN sgst_amount DECIMAL(10,2) DEFAULT 0;
+    END IF;
+
+    -- Company settings loyalty configuration
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='loyalty_enabled') THEN
+        ALTER TABLE company_settings ADD COLUMN loyalty_enabled BOOLEAN DEFAULT true;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='loyalty_points_per_100') THEN
+        ALTER TABLE company_settings ADD COLUMN loyalty_points_per_100 INTEGER DEFAULT 1;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='loyalty_min_redeem_points') THEN
+        ALTER TABLE company_settings ADD COLUMN loyalty_min_redeem_points INTEGER DEFAULT 100;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='loyalty_value_per_point') THEN
+        ALTER TABLE company_settings ADD COLUMN loyalty_value_per_point DECIMAL(10,2) DEFAULT 1.00;
+    END IF;
+
+    -- Multi-tenant batch uniqueness
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname='item_batch_item_id_batch_no_key') THEN
+        ALTER TABLE item_batch DROP CONSTRAINT item_batch_item_id_batch_no_key;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='item_batch_item_id_batch_no_tenant_id_key') THEN
+        ALTER TABLE item_batch ADD CONSTRAINT item_batch_item_id_batch_no_tenant_id_key UNIQUE (item_id, batch_no, tenant_id);
+    END IF;
 END $$;

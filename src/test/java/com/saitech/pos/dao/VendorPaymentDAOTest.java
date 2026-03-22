@@ -53,22 +53,29 @@ class VendorPaymentDAOTest {
     void testSavePayment_Success() throws SQLException {
         VendorPayment payment = new VendorPayment();
         payment.setVendorId(1);
+        payment.setPurchaseInvoiceId(99);
         payment.setPaymentDate(LocalDate.now());
         payment.setAmount(new BigDecimal("1000.00"));
         payment.setPaymentMode("UPI");
 
         when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
         when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
         when(mockPreparedStatement.executeUpdate()).thenReturn(1);
         when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
-        when(mockResultSet.next()).thenReturn(true);
+        when(mockResultSet.next()).thenReturn(true, true, true, true);
+        when(mockResultSet.getBigDecimal("outstanding_balance")).thenReturn(new BigDecimal("1500.00"));
+        when(mockResultSet.getInt("vendor_id")).thenReturn(1);
+        when(mockResultSet.getBigDecimal("balance_amount")).thenReturn(new BigDecimal("1000.00"));
+        when(mockResultSet.getBigDecimal(1)).thenReturn(BigDecimal.ZERO);
         when(mockResultSet.getInt(1)).thenReturn(456);
 
         boolean success = vendorPaymentDAO.savePayment(payment);
 
         assertTrue(success);
         assertEquals(456, payment.getId());
-        verify(mockPreparedStatement, times(2)).executeUpdate();
+        verify(mockConnection).commit();
+        verify(mockPreparedStatement, atLeast(3)).executeUpdate();
     }
 
     @Test

@@ -24,7 +24,6 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 public class PurchaseReturnController {
 
@@ -108,17 +107,7 @@ public class PurchaseReturnController {
         Task<PurchaseInvoice> searchTask = new Task<>() {
             @Override
             protected PurchaseInvoice call() throws Exception {
-                List<PurchaseInvoice> invoices = purchaseDAO.getInvoicesByCriteria(invoiceNo, null, null);
-                Optional<PurchaseInvoice> match = invoices.stream()
-                        .filter(inv -> inv.getInvoiceNo().equalsIgnoreCase(invoiceNo))
-                        .findFirst();
-
-                if (match.isPresent()) {
-                    PurchaseInvoice fullInvoice = match.get();
-                    fullInvoice.setItems(purchaseDAO.getItemsByPurchaseId(fullInvoice.getId()));
-                    return fullInvoice;
-                }
-                return null;
+                return purchaseDAO.getInvoiceByNo(invoiceNo);
             }
 
             @Override
@@ -210,6 +199,9 @@ public class PurchaseReturnController {
                 pReturn.setTotalAmount(finalTotalReturn.subtract(finalTotalTax));
                 pReturn.setNetAmount(finalTotalReturn);
                 pReturn.setTaxAmount(finalTotalTax);
+                pReturn.setDocumentType("Purchase Return");
+                pReturn.setIssueType("Physical Return");
+                pReturn.setClaimStatus("Processed");
                 pReturn.setReason(reasonField.getText());
                 pReturn.setCreatedBy(SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
                 pReturn.setItems(returnItems);

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="20" prefWidth="620" prefHeight="480" style="-fx-background-color: #f8fafc;" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.LoyaltySettingsController">
+    <padding>
+        <Insets top="24" right="24" bottom="24" left="24"/>
+    </padding>
+
+    <VBox spacing="6">
+        <Label text="Loyalty Program Configuration" style="-fx-font-size: 22px; -fx-font-weight: 800; -fx-text-fill: #0f172a;" />
+        <Label text="Configure how points are earned across billing operations for the current tenant." style="-fx-text-fill: #64748b;" wrapText="true" />
+    </VBox>
+
+    <VBox spacing="18" style="-fx-background-color: white; -fx-padding: 20; -fx-background-radius: 12; -fx-border-color: #e2e8f0; -fx-border-radius: 12;">
+        <CheckBox fx:id="loyaltyEnabledCheckBox" text="Enable loyalty point accrual on sales" style="-fx-font-weight: 700; -fx-text-fill: #0f172a;" />
+
+        <GridPane hgap="16" vgap="14">
+            <columnConstraints>
+                <ColumnConstraints prefWidth="220" />
+                <ColumnConstraints hgrow="ALWAYS" />
+            </columnConstraints>
+
+            <Label text="Points per Rs. 100 sale" GridPane.columnIndex="0" GridPane.rowIndex="0" />
+            <TextField fx:id="pointsPer100Field" promptText="1" GridPane.columnIndex="1" GridPane.rowIndex="0" />
+
+            <Label text="Minimum points for redemption" GridPane.columnIndex="0" GridPane.rowIndex="1" />
+            <TextField fx:id="minRedeemPointsField" promptText="100" GridPane.columnIndex="1" GridPane.rowIndex="1" />
+
+            <Label text="Value per point (Rs.)" GridPane.columnIndex="0" GridPane.rowIndex="2" />
+            <TextField fx:id="valuePerPointField" promptText="1.00" GridPane.columnIndex="1" GridPane.rowIndex="2" />
+        </GridPane>
+    </VBox>
+
+    <VBox spacing="8" style="-fx-background-color: #eff6ff; -fx-padding: 18; -fx-background-radius: 12; -fx-border-color: #bfdbfe; -fx-border-radius: 12;">
+        <Label text="Program preview" style="-fx-font-weight: 800; -fx-text-fill: #1d4ed8;" />
+        <Label fx:id="previewLabel" wrapText="true" style="-fx-text-fill: #1e3a8a;" />
+    </VBox>
+
+    <Region VBox.vgrow="ALWAYS" />
+
+    <HBox spacing="12" alignment="CENTER_RIGHT">
+        <Button text="Cancel" onAction="#handleClose" style="-fx-background-color: transparent; -fx-text-fill: #64748b; -fx-font-weight: 700;" />
+        <Button text="Save Settings" onAction="#handleSave" style="-fx-background-color: #1066c2; -fx-text-fill: white; -fx-font-weight: 800; -fx-padding: 10 24; -fx-background-radius: 8;" />
+    </HBox>
+</VBox>

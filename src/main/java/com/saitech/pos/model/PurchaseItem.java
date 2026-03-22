@@ -25,6 +25,8 @@ public class PurchaseItem {
     private BigDecimal discountPercent;
     private BigDecimal discountAmount;
     private BigDecimal taxPercent;
+    private BigDecimal cgstAmount;
+    private BigDecimal sgstAmount;
     private BigDecimal taxAmount;
     private BigDecimal netAmount;
 }

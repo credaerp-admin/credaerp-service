@@ -1,8 +1,10 @@
 package com.saitech.pos.controller;
 
+import com.saitech.pos.App;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.BackupManager;
+import com.saitech.pos.util.BackupSettings;
 import com.saitech.pos.util.DatabaseUtil;
-import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.control.*;
@@ -14,8 +16,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.net.URL;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ResourceBundle;
 
 public class DatabaseSettingsController implements Initializable {
@@ -54,6 +54,8 @@ public class DatabaseSettingsController implements Initializable {
         loadSettings();
         updateDatabaseInfo();
         backupProgress.setVisible(false);
+        autoBackupCheck.selectedProperty().addListener((obs, oldVal, newVal) -> updateScheduleControls());
+        backupScheduleCombo.valueProperty().addListener((obs, oldVal, newVal) -> updateScheduleControls());
     }
 
     private void setupBackupSchedule() {
@@ -72,9 +74,20 @@ public class DatabaseSettingsController implements Initializable {
     }
 
     private void loadSettings() {
-        // Load from preferences or database
-        String defaultPath = System.getProperty("user.home") + File.separator + "POS_Backups";
-        backupPathField.setText(defaultPath);
+        backupPathField.setText(BackupSettings.getBackupDirectory());
+        autoBackupCheck.setSelected(BackupSettings.isAutoBackupEnabled());
+        backupScheduleCombo.setValue(BackupSettings.getBackupSchedule());
+        backupTimeHourSpinner.getValueFactory().setValue(BackupSettings.getBackupHour());
+        backupTimeMinuteSpinner.getValueFactory().setValue(BackupSettings.getBackupMinute());
+        backupOnExitCheck.setSelected(BackupSettings.isBackupOnExitEnabled());
+        updateScheduleControls();
+    }
+
+    private void updateScheduleControls() {
+        boolean scheduleEnabled = autoBackupCheck.isSelected() && !"Never".equals(backupScheduleCombo.getValue());
+        backupScheduleCombo.setDisable(!autoBackupCheck.isSelected());
+        backupTimeHourSpinner.setDisable(!scheduleEnabled);
+        backupTimeMinuteSpinner.setDisable(!scheduleEnabled);
     }
 
     private void updateDatabaseInfo() {
@@ -110,45 +123,38 @@ public class DatabaseSettingsController implements Initializable {
 
     @FXML
     private void handleBackupNow() {
+        String backupPath = backupPathField.getText() != null ? backupPathField.getText().trim() : "";
+        if (backupPath.isEmpty()) {
+            showAlert("Validation Error", "Please choose a backup directory first.");
+            return;
+        }
+
+        BackupSettings.setBackupDirectory(backupPath);
         backupProgress.setVisible(true);
         backupNowButton.setDisable(true);
+        restoreButton.setDisable(true);
 
-        javafx.concurrent.Task<Integer> backupTask = new javafx.concurrent.Task<>() {
+        javafx.concurrent.Task<String> backupTask = new javafx.concurrent.Task<>() {
             @Override
-            protected Integer call() throws Exception {
-                String backupPath = backupPathField.getText();
-                String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
-                String fileName = "pos_backup_" + timestamp + ".sql";
-
+            protected String call() {
                 File backupDir = new File(backupPath);
                 if (!backupDir.exists()) {
                     backupDir.mkdirs();
                 }
-
-                // Perform PostgreSQL backup using pg_dump
-                ProcessBuilder pb = new ProcessBuilder(
-                        "pg_dump",
-                        "-h", "localhost",
-                        "-U", "postgres",
-                        "-d", "pos_db",
-                        "-f", backupPath + File.separator + fileName
-                );
-                pb.environment().put("PGPASSWORD", "password"); // Change to your password
-
-                Process process = pb.start();
-                return process.waitFor();
+                return BackupManager.performBackup();
             }
 
             @Override
             protected void succeeded() {
                 backupProgress.setVisible(false);
                 backupNowButton.setDisable(false);
-                int exitCode = getValue();
-                if (exitCode == 0) {
-                    showAlert("Success", "Backup created successfully.");
-                    lastBackupLabel.setText(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")));
+                restoreButton.setDisable(false);
+                String backupFile = getValue();
+                if (backupFile != null) {
+                    updateDatabaseInfo();
+                    showAlert("Success", "Backup created successfully.\n" + backupFile);
                 } else {
-                    showAlert("Error", "Backup failed. Please check PostgreSQL configuration.");
+                    showAlert("Error", "Backup failed. Please check PostgreSQL tools and database configuration.");
                 }
             }
 
@@ -157,6 +163,7 @@ public class DatabaseSettingsController implements Initializable {
                 logger.error("Error during manual backup process", getException());
                 backupProgress.setVisible(false);
                 backupNowButton.setDisable(false);
+                restoreButton.setDisable(false);
                 showAlert("Error", "Backup failed: " + getException().getMessage());
             }
         };
@@ -169,7 +176,7 @@ public class DatabaseSettingsController implements Initializable {
         FileChooser fileChooser = new FileChooser();
         fileChooser.setTitle("Select Backup File to Restore");
         fileChooser.getExtensionFilters().add(
-                new FileChooser.ExtensionFilter("SQL Files", "*.sql")
+                new FileChooser.ExtensionFilter("PostgreSQL Backup Files", "*.backup", "*.dump", "*.sql")
         );
 
         File selectedFile = fileChooser.showOpenDialog(backupPathField.getScene().getWindow());
@@ -179,7 +186,7 @@ public class DatabaseSettingsController implements Initializable {
             confirm.setHeaderText("Restore Database");
             confirm.setContentText("This will overwrite the current database. All unsaved data will be lost. Continue?");
 
-            if (confirm.showAndWait().get() == ButtonType.OK) {
+            if (confirm.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) {
                 performRestore(selectedFile);
             }
         }
@@ -188,33 +195,24 @@ public class DatabaseSettingsController implements Initializable {
     private void performRestore(File backupFile) {
         backupProgress.setVisible(true);
         restoreButton.setDisable(true);
+        backupNowButton.setDisable(true);
 
-        javafx.concurrent.Task<Integer> restoreTask = new javafx.concurrent.Task<>() {
+        javafx.concurrent.Task<Boolean> restoreTask = new javafx.concurrent.Task<>() {
             @Override
-            protected Integer call() throws Exception {
-                // Perform PostgreSQL restore using psql
-                ProcessBuilder pb = new ProcessBuilder(
-                        "psql",
-                        "-h", "localhost",
-                        "-U", "postgres",
-                        "-d", "pos_db",
-                        "-f", backupFile.getAbsolutePath()
-                );
-                pb.environment().put("PGPASSWORD", "password"); // Change to your password
-
-                Process process = pb.start();
-                return process.waitFor();
+            protected Boolean call() {
+                return BackupManager.restoreBackup(backupFile.getAbsolutePath());
             }
 
             @Override
             protected void succeeded() {
                 backupProgress.setVisible(false);
                 restoreButton.setDisable(false);
-                int exitCode = getValue();
-                if (exitCode == 0) {
+                backupNowButton.setDisable(false);
+                if (Boolean.TRUE.equals(getValue())) {
+                    updateDatabaseInfo();
                     showAlert("Success", "Database restored successfully.");
                 } else {
-                    showAlert("Error", "Restore failed. Please check the backup file.");
+                    showAlert("Error", "Restore failed. Please check the selected backup file and PostgreSQL configuration.");
                 }
             }
 
@@ -223,6 +221,7 @@ public class DatabaseSettingsController implements Initializable {
                 logger.error("Error during database restore process", getException());
                 backupProgress.setVisible(false);
                 restoreButton.setDisable(false);
+                backupNowButton.setDisable(false);
                 showAlert("Error", "Restore failed: " + getException().getMessage());
             }
         };
@@ -232,7 +231,26 @@ public class DatabaseSettingsController implements Initializable {
 
     @FXML
     private void handleSave() {
-        // Save backup settings to preferences
+        String backupPath = backupPathField.getText() != null ? backupPathField.getText().trim() : "";
+        if (backupPath.isEmpty()) {
+            showAlert("Validation Error", "Backup directory is required.");
+            return;
+        }
+
+        File backupDir = new File(backupPath);
+        if (!backupDir.exists() && !backupDir.mkdirs()) {
+            showAlert("Validation Error", "Could not create the selected backup directory.");
+            return;
+        }
+
+        BackupSettings.setBackupDirectory(backupPath);
+        BackupSettings.setAutoBackupEnabled(autoBackupCheck.isSelected());
+        BackupSettings.setBackupSchedule(backupScheduleCombo.getValue());
+        BackupSettings.setBackupHour(backupTimeHourSpinner.getValue());
+        BackupSettings.setBackupMinute(backupTimeMinuteSpinner.getValue());
+        BackupSettings.setBackupOnExitEnabled(backupOnExitCheck.isSelected());
+
+        App.refreshBackupSchedulerConfig();
         showAlert("Success", "Backup settings saved successfully.");
     }
 

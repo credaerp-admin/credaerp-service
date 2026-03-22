@@ -19,17 +19,17 @@ public class TaxReportDAO {
     public List<Map<String, Object>> getGSTSummaryReport(LocalDate start, LocalDate end) {
         List<Map<String, Object>> reports = new ArrayList<>();
         String sql = "SELECT " +
-                     "  t.percentage as gst_rate, " +
-                     "  SUM(si.tax_amount) as total_tax, " +
-                     "  SUM(si.net_amount - si.tax_amount) as taxable_value, " +
-                     "  SUM(si.net_amount) as total_value " +
+                     "  si.tax_percent as gst_rate, " +
+                     "  COALESCE(SUM(si.tax_amount), 0) as total_tax, " +
+                     "  COALESCE(SUM(si.taxable_value), 0) as taxable_value, " +
+                     "  COALESCE(SUM(si.net_amount), 0) as total_value " +
                      "FROM sales_item si " +
                      "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
-                     "JOIN tax t ON si.tax_id = t.id " +
                      "WHERE DATE(sinv.invoice_date) BETWEEN ? AND ? " +
-                     "AND sinv.tenant_id = ? AND t.tenant_id = ? " +
-                     "GROUP BY t.percentage " +
-                     "ORDER BY t.percentage";
+                     "AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                     "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+                     "GROUP BY si.tax_percent " +
+                     "ORDER BY si.tax_percent";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -40,13 +40,14 @@ public class TaxReportDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> map = new HashMap<>();
-                BigDecimal rate = rs.getBigDecimal("gst_rate");
+                BigDecimal rate = zero(rs.getBigDecimal("gst_rate"));
+                BigDecimal totalTax = zero(rs.getBigDecimal("total_tax"));
                 map.put("rate", rate);
-                map.put("taxable_value", rs.getBigDecimal("taxable_value"));
-                map.put("total_tax", rs.getBigDecimal("total_tax"));
-                map.put("cgst", rs.getBigDecimal("total_tax").divide(new BigDecimal(2)));
-                map.put("sgst", rs.getBigDecimal("total_tax").divide(new BigDecimal(2)));
-                map.put("total_value", rs.getBigDecimal("total_value"));
+                map.put("taxable_value", zero(rs.getBigDecimal("taxable_value")));
+                map.put("total_tax", totalTax);
+                map.put("cgst", totalTax.divide(new BigDecimal(2), 2, java.math.RoundingMode.HALF_UP));
+                map.put("sgst", totalTax.divide(new BigDecimal(2), 2, java.math.RoundingMode.HALF_UP));
+                map.put("total_value", zero(rs.getBigDecimal("total_value")));
                 reports.add(map);
             }
         } catch (SQLException e) {
@@ -63,18 +64,17 @@ public class TaxReportDAO {
                         "  sinv.invoice_no, " +
                         "  sinv.invoice_date, " +
                         "  c.gst_no as gstin, " +
-                        "  t.percentage as rate, " +
-                        "  SUM(si.net_amount - si.tax_amount) as taxable_value, " +
-                        "  SUM(si.tax_amount) as total_tax " +
+                        "  si.tax_percent as rate, " +
+                        "  COALESCE(SUM(si.taxable_value), 0) as taxable_value, " +
+                        "  COALESCE(SUM(si.tax_amount), 0) as total_tax " +
                         "FROM sales_item si " +
                         "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
                         "JOIN customer c ON sinv.customer_id = c.id " +
-                        "JOIN tax t ON si.tax_id = t.id " +
                         "WHERE DATE(sinv.invoice_date) BETWEEN ? AND ? " +
                         "  AND c.gst_no IS NOT NULL AND c.gst_no != '' " +
                         "  AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
-                        "  AND sinv.tenant_id = ? AND c.tenant_id = ? AND t.tenant_id = ? " +
-                        "GROUP BY sinv.invoice_no, sinv.invoice_date, c.gst_no, t.percentage " +
+                        "  AND sinv.tenant_id = ? AND si.tenant_id = ? AND c.tenant_id = ? " +
+                        "GROUP BY sinv.invoice_no, sinv.invoice_date, c.gst_no, si.tax_percent " +
                         "ORDER BY sinv.invoice_date, sinv.invoice_no";
 
         // B2C Sales (Grouped by Rate)
@@ -82,19 +82,18 @@ public class TaxReportDAO {
                         "  'B2C-Others' as invoice_no, " +
                         "  MIN(sinv.invoice_date) as invoice_date, " +
                         "  'URD' as gstin, " +
-                        "  t.percentage as rate, " +
-                        "  SUM(si.net_amount - si.tax_amount) as taxable_value, " +
-                        "  SUM(si.tax_amount) as total_tax " +
+                        "  si.tax_percent as rate, " +
+                        "  COALESCE(SUM(si.taxable_value), 0) as taxable_value, " +
+                        "  COALESCE(SUM(si.tax_amount), 0) as total_tax " +
                         "FROM sales_item si " +
                         "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
                         "LEFT JOIN customer c ON sinv.customer_id = c.id " +
-                        "JOIN tax t ON si.tax_id = t.id " +
                         "WHERE DATE(sinv.invoice_date) BETWEEN ? AND ? " +
                         "  AND (c.id IS NULL OR c.gst_no IS NULL OR c.gst_no = '') " +
                         "  AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
-                        "  AND sinv.tenant_id = ? AND t.tenant_id = ? " +
-                        "GROUP BY t.percentage " +
-                        "ORDER BY t.percentage";
+                        "  AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                        "GROUP BY si.tax_percent " +
+                        "ORDER BY si.tax_percent";
 
         try (Connection conn = DatabaseUtil.getConnection()) {
             // Fetch B2B
@@ -143,5 +142,9 @@ public class TaxReportDAO {
         map.put("cgst", totalTax.divide(new BigDecimal(2), 2, java.math.RoundingMode.HALF_UP));
         map.put("sgst", totalTax.divide(new BigDecimal(2), 2, java.math.RoundingMode.HALF_UP));
         return map;
+    }
+
+    private BigDecimal zero(BigDecimal value) {
+        return value != null ? value : BigDecimal.ZERO;
     }
 }

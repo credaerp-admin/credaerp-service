@@ -2,10 +2,12 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.model.SaleReturn;
+import com.saitech.pos.util.UiUtil;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
+import javafx.application.Platform;
 import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.layout.HBox;
@@ -17,11 +19,18 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.ResourceBundle;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class ReturnHistoryController implements Initializable {
+    private static final Logger logger = LoggerFactory.getLogger(ReturnHistoryController.class);
 
     @FXML
+    private VBox rootContainer;
+    @FXML
     private TextField searchField;
+    @FXML
+    private Button searchBtn;
     @FXML
     private TableView<SaleReturn> returnTable;
     @FXML
@@ -42,6 +51,21 @@ public class ReturnHistoryController implements Initializable {
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
         loadReturns();
+
+        if (rootContainer != null) {
+            rootContainer.visibleProperty().addListener((obs, wasVisible, isVisible) -> {
+                if (isVisible) {
+                    loadReturns();
+                    applyCurrentFilter();
+                }
+            });
+            Platform.runLater(() -> {
+                if (rootContainer.isVisible()) {
+                    loadReturns();
+                    applyCurrentFilter();
+                }
+            });
+        }
 
         searchField.textProperty().addListener((obs, oldVal, newVal) -> {
             filterReturns(newVal);
@@ -66,6 +90,33 @@ public class ReturnHistoryController implements Initializable {
                 }
             }
         });
+
+        // Double-click to view details
+        returnTable.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2 && returnTable.getSelectionModel().getSelectedItem() != null) {
+                handleViewDetails();
+            }
+        });
+    }
+
+    @FXML
+    private void handleViewDetails() {
+        SaleReturn selected = returnTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert("No Selection", "Please select a return record to view details.", Alert.AlertType.WARNING);
+            return;
+        }
+
+        List<com.saitech.pos.model.SaleReturnItem> items = saleDAO.getReturnItems(selected.getId());
+        
+        StringBuilder sb = new StringBuilder("Items in Return: " + selected.getReturnNo() + "\n\n");
+        for (com.saitech.pos.model.SaleReturnItem item : items) {
+            sb.append(item.getItemName()).append(" (Batch: ").append(item.getBatchNo())
+              .append(") - Qty: ").append(item.getQuantity())
+              .append(", Rate: ").append(item.getMrp()).append("\n");
+        }
+        
+        showAlert("Return Details", sb.toString(), Alert.AlertType.INFORMATION);
     }
 
     private void loadReturns() {
@@ -77,6 +128,11 @@ public class ReturnHistoryController implements Initializable {
     @FXML
     public void handleSearch() {
         loadReturns();
+        applyCurrentFilter();
+    }
+
+    private void applyCurrentFilter() {
+        filterReturns(searchField != null ? searchField.getText() : "");
     }
 
     private void filterReturns(String query) {
@@ -87,8 +143,8 @@ public class ReturnHistoryController implements Initializable {
 
         String lowerQuery = query.toLowerCase();
         ObservableList<SaleReturn> filteredList = returnList.stream()
-                .filter(r -> r.getReturnNo().toLowerCase().contains(lowerQuery) ||
-                        r.getSalesInvoiceNo().toLowerCase().contains(lowerQuery))
+                .filter(r -> (r.getReturnNo() != null && r.getReturnNo().toLowerCase().contains(lowerQuery)) ||
+                        (r.getSalesInvoiceNo() != null && r.getSalesInvoiceNo().toLowerCase().contains(lowerQuery)))
                 .collect(Collectors.toCollection(FXCollections::observableArrayList));
         returnTable.setItems(filteredList);
     }
@@ -142,10 +198,11 @@ public class ReturnHistoryController implements Initializable {
 
             VBox root = new VBox(0, scrollPane, buttonBar);
             javafx.scene.Scene scene = new javafx.scene.Scene(root, 450, 700);
+            UiUtil.applyAppStyles(getClass(), scene);
             previewStage.setScene(scene);
             previewStage.showAndWait();
         } catch (Exception e) {
-            e.printStackTrace();
+            logger.error("Could not load credit note preview for return {}", selected.getReturnNo(), e);
             showAlert("Error", "Could not load Credit Note preview.", Alert.AlertType.ERROR);
         }
     }
@@ -155,6 +212,7 @@ public class ReturnHistoryController implements Initializable {
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(content);
+        UiUtil.styleAlert(getClass(), alert);
         alert.showAndWait();
     }
 }

@@ -24,7 +24,7 @@ public class UserDAO {
     public User authenticate(String username, String password) {
         logger.info("Login attempt for username: {}", username);
 
-        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at "
+        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id "
                 +
                 "FROM app_user u " +
                 "LEFT JOIN role r ON u.role_id = r.id " +
@@ -90,7 +90,7 @@ public class UserDAO {
 
     public List<User> getAllUsers() {
         List<User> users = new ArrayList<>();
-        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at "
+        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id "
                 +
                 "FROM app_user u " +
                 "LEFT JOIN role r ON u.role_id = r.id " +
@@ -112,8 +112,22 @@ public class UserDAO {
         return users;
     }
 
+    public boolean hasAnyUsers() {
+        String sql = "SELECT 1 FROM app_user WHERE tenant_id = ? LIMIT 1";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            logger.error("Database error in UserDAO.hasAnyUsers", e);
+        }
+        return false;
+    }
+
     public User getUserById(int id) {
-        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at "
+        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id "
                 +
                 "FROM app_user u " +
                 "LEFT JOIN role r ON u.role_id = r.id " +
@@ -134,7 +148,7 @@ public class UserDAO {
     }
 
     public User getUserByUsername(String username) {
-        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at "
+        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id "
                 +
                 "FROM app_user u " +
                 "LEFT JOIN role r ON u.role_id = r.id " +
@@ -158,7 +172,7 @@ public class UserDAO {
         if (user.getId() == 0) {
             return insertUser(user);
         } else {
-            return updateUser(user);
+            return updateUser(user, null);
         }
     }
 
@@ -192,8 +206,14 @@ public class UserDAO {
     }
 
     public boolean updateUser(User user) {
-        String sql = "UPDATE app_user SET username = ?, full_name = ?, role_id = (SELECT id FROM role WHERE name = ?), is_active = ? " +
-                "WHERE id = ? AND tenant_id = ?";
+        return updateUser(user, null);
+    }
+
+    public boolean updateUser(User user, String rawPassword) {
+        boolean updatePassword = rawPassword != null && !rawPassword.trim().isEmpty();
+        String sql = "UPDATE app_user SET username = ?, full_name = ?, role_id = (SELECT id FROM role WHERE name = ?), is_active = ?"
+                + (updatePassword ? ", password_hash = ?" : "")
+                + " WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -202,8 +222,12 @@ public class UserDAO {
             ps.setString(2, user.getFullName());
             ps.setString(3, user.getRole());
             ps.setBoolean(4, user.isActive());
-            ps.setInt(5, user.getId());
-            ps.setInt(6, TenantContext.getCurrentTenantId());
+            int parameterIndex = 5;
+            if (updatePassword) {
+                ps.setString(parameterIndex++, hashPassword(rawPassword.trim()));
+            }
+            ps.setInt(parameterIndex++, user.getId());
+            ps.setInt(parameterIndex, TenantContext.getCurrentTenantId());
 
             int affected = ps.executeUpdate();
             if (affected > 0) {
@@ -368,35 +392,29 @@ public class UserDAO {
         user.setRole(rs.getString("role"));
         user.setActive(rs.getBoolean("is_active"));
         user.setCreatedAt(rs.getString("created_at"));
+        user.setTenantId(rs.getInt("tenant_id"));
         return user;
     }
 
     // Initialize default roles if they don't exist
     public void initializeRoles() {
-        String checkSql = "SELECT COUNT(*) FROM role";
         String insertSql = "INSERT INTO role (name, description) VALUES (?, ?) ON CONFLICT (name) DO NOTHING";
 
         try (Connection conn = DatabaseUtil.getConnection();
-             Statement checkStmt = conn.createStatement();
              PreparedStatement insertStmt = conn.prepareStatement(insertSql)) {
-
-            ResultSet rs = checkStmt.executeQuery(checkSql);
-            if (rs.next() && rs.getInt(1) == 0) {
-                // Insert default roles
-                insertStmt.setString(1, "ADMIN");
-                insertStmt.setString(2, "Administrator with full access");
-                insertStmt.executeUpdate();
-
-                insertStmt.setString(1, "MANAGER");
-                insertStmt.setString(2, "Manager with elevated privileges");
-                insertStmt.executeUpdate();
-
-                insertStmt.setString(1, "CASHIER");
-                insertStmt.setString(2, "Cashier with basic POS access");
-                insertStmt.executeUpdate();
-            }
+            insertRole(insertStmt, "ADMIN", "Administrator with full access");
+            insertRole(insertStmt, "MANAGER", "Manager with elevated privileges");
+            insertRole(insertStmt, "PHARMACIST", "Licensed pharmacist with dispensing and inventory access");
+            insertRole(insertStmt, "CASHIER", "Cashier with basic POS access");
+            insertRole(insertStmt, "STAFF", "Legacy staff role with limited sales and inventory access");
         } catch (SQLException e) {
-            e.printStackTrace();
+            logger.error("Failed to initialize roles", e);
         }
+    }
+
+    private void insertRole(PreparedStatement insertStmt, String roleName, String description) throws SQLException {
+        insertStmt.setString(1, roleName);
+        insertStmt.setString(2, description);
+        insertStmt.executeUpdate();
     }
 }

@@ -52,22 +52,12 @@ class InventoryIntelligenceLogicTest {
 
     @Test
     void testInventoryIntelligence_RiskClassification() throws SQLException {
-        // Mock ADS results for last 30 days
-        ResultSet mockAdsRs = mock(ResultSet.class);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockAdsRs);
-        when(mockAdsRs.next()).thenReturn(true, false);
-        when(mockAdsRs.getInt("item_id")).thenReturn(1);
-        when(mockAdsRs.getBigDecimal("ads")).thenReturn(new BigDecimal("10.00")); // Selling 10 units/day
-
-        // Mock Item Stock
-        ResultSet mockItemRs = mock(ResultSet.class);
-        // After getAverageDailySales, the code calls ps.executeQuery() again in getInventoryIntelligence
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockAdsRs, mockItemRs);
-        
-        when(mockItemRs.next()).thenReturn(true, false);
-        when(mockItemRs.getInt("id")).thenReturn(1);
-        when(mockItemRs.getString("name")).thenReturn("Fevicol");
-        when(mockItemRs.getBigDecimal("current_stock")).thenReturn(new BigDecimal("20.00")); // 2 days cover
+        when(mockResultSet.next()).thenReturn(true, false);
+        when(mockResultSet.getInt("id")).thenReturn(1);
+        when(mockResultSet.getString("name")).thenReturn("Fevicol");
+        when(mockResultSet.getBigDecimal("current_stock")).thenReturn(new BigDecimal("20.00"));
+        when(mockResultSet.getBigDecimal("reorder_level")).thenReturn(BigDecimal.ZERO);
+        when(mockResultSet.getBigDecimal("ads")).thenReturn(new BigDecimal("10.00")); // Selling 10 units/day
 
         List<Map<String, Object>> results = analyticsDAO.getInventoryIntelligence();
         
@@ -85,18 +75,12 @@ class InventoryIntelligenceLogicTest {
 
     @Test
     void testInventoryIntelligence_InfiniteCover() throws SQLException {
-        // Mock ADS = 0
-        ResultSet mockAdsRs = mock(ResultSet.class);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockAdsRs);
-        when(mockAdsRs.next()).thenReturn(false);
-
-        // Mock Item Stock
-        ResultSet mockItemRs = mock(ResultSet.class);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockAdsRs, mockItemRs);
-        
-        when(mockItemRs.next()).thenReturn(true, false);
-        when(mockItemRs.getInt("id")).thenReturn(2);
-        when(mockItemRs.getBigDecimal("current_stock")).thenReturn(new BigDecimal("100.00"));
+        when(mockResultSet.next()).thenReturn(true, false);
+        when(mockResultSet.getInt("id")).thenReturn(2);
+        when(mockResultSet.getString("name")).thenReturn("Bandage");
+        when(mockResultSet.getBigDecimal("current_stock")).thenReturn(new BigDecimal("100.00"));
+        when(mockResultSet.getBigDecimal("reorder_level")).thenReturn(BigDecimal.ZERO);
+        when(mockResultSet.getBigDecimal("ads")).thenReturn(BigDecimal.ZERO);
 
         List<Map<String, Object>> results = analyticsDAO.getInventoryIntelligence();
         Map<String, Object> intel = results.get(0);

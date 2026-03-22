@@ -20,8 +20,7 @@ public class DatabaseInitializer {
         try (Connection conn = DatabaseUtil.getConnection()) {
             String schema = readSchema();
             if (schema == null || schema.isEmpty()) {
-                logger.error("Could not read schema.sql from resources");
-                return;
+                throw new IllegalStateException("Could not read schema.sql from resources");
             }
 
             try (Statement stmt = conn.createStatement()) {
@@ -36,6 +35,7 @@ public class DatabaseInitializer {
             logger.info("Database initialization completed successfully.");
         } catch (Exception e) {
             logger.error("Failed to initialize database", e);
+            throw new IllegalStateException("Database initialization failed", e);
         }
     }
 

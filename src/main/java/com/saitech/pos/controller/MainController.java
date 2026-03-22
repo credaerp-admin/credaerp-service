@@ -6,10 +6,12 @@ import com.saitech.pos.dao.DashboardDAO;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.DashboardStats;
 import com.saitech.pos.model.LicenseInfo;
+import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.LicenseManager;
 import com.saitech.pos.model.User;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.SessionManager;
+import com.saitech.pos.util.TrainingModeService;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -17,12 +19,15 @@ import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
 import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.stage.Stage;
 import javafx.util.Duration;
 import java.io.IOException;
 import java.net.URL;
@@ -45,22 +50,28 @@ public class MainController implements Initializable {
     @FXML private Label licenseStatusLabel;
     @FXML private Label sidebarBrandLabel;
     @FXML private Label versionLabel;
+    @FXML private Label environmentLabel;
+    @FXML private Label trainingModeBadge;
     @FXML private StackPane contentArea;
     @FXML private VBox navMenu;
+    @FXML private ToggleButton trainingModeToggle;
 
     private DashboardDAO dashboardDAO = new DashboardDAO();
     private AuditDAO auditDAO = new AuditDAO();
     private CompanySettingsDAO companySettingsDAO = new CompanySettingsDAO();
+    private final TrainingModeService trainingModeService = new TrainingModeService();
     
     private Timeline clock;
     private Timeline sessionTimeline;
     private boolean isLoggedOut = false;
+    private boolean updatingTrainingToggle = false;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         updateDateTime();
         updateQuickStats();
         loadUserInfo();
+        updateEnvironmentIndicators();
         javafx.application.Platform.runLater(this::loadPharmacyBranding);
         checkLicenseStatus();
         applyRoleBasedAccess();
@@ -92,7 +103,8 @@ public class MainController implements Initializable {
     private void loadUserInfo() {
         User user = SessionManager.getCurrentUser();
         if (user != null) {
-            userLabel.setText("👤 " + user.getFullName() + " (" + user.getRole() + ")");
+            String suffix = SessionManager.isTrainingMode() ? " • Training" : "";
+            userLabel.setText("👤 " + user.getFullName() + " (" + user.getRole() + ")" + suffix);
         }
     }
 
@@ -117,6 +129,7 @@ public class MainController implements Initializable {
                 if (sidebarBrandLabel != null) {
                     sidebarBrandLabel.setText(pharmacyName);
                 }
+                updateWindowTitle(pharmacyName);
             }
         });
 
@@ -340,6 +353,117 @@ public class MainController implements Initializable {
         } catch (IOException e) {
             logger.error("Error loading FXML view: {}", fxml, e);
         }
+    }
+
+    @FXML
+    private void toggleTrainingMode() {
+        if (updatingTrainingToggle || trainingModeToggle == null) {
+            return;
+        }
+
+        boolean enableTraining = trainingModeToggle.isSelected();
+        if (enableTraining == SessionManager.isTrainingMode()) {
+            return;
+        }
+
+        SessionManager.touchSession();
+
+        if (enableTraining) {
+            boolean confirmed = AlertUtil.showConfirm(
+                    "Enable Training Mode",
+                    "Switch this session to an isolated training sandbox?",
+                    "New bills, purchases, returns, vendor payments, stock updates, and reports will stay separate from live business data. The workspace will reload.");
+            if (!confirmed) {
+                setTrainingToggleSelected(false);
+                return;
+            }
+
+            try {
+                User liveUser = SessionManager.getLiveUser() != null ? SessionManager.getLiveUser() : SessionManager.getCurrentUser();
+                SessionManager.enableTrainingMode(trainingModeService.prepareTrainingUser(liveUser));
+                CompanySettingsDAO.invalidateCache();
+                LicenseManager.invalidateCache();
+                reloadMainScene();
+            } catch (Exception e) {
+                logger.error("Unable to enable training mode", e);
+                AlertUtil.showError("Training Mode", "Unable to start training mode. Please try again.");
+                setTrainingToggleSelected(false);
+            }
+            return;
+        }
+
+        boolean confirmed = AlertUtil.showConfirm(
+                "Exit Training Mode",
+                "Return this session to live operations?",
+                "The workspace will reload back to live data. Existing training entries will remain isolated inside the training sandbox.");
+        if (!confirmed) {
+            setTrainingToggleSelected(true);
+            return;
+        }
+
+        try {
+            SessionManager.disableTrainingMode();
+            CompanySettingsDAO.invalidateCache();
+            LicenseManager.invalidateCache();
+            reloadMainScene();
+        } catch (Exception e) {
+            logger.error("Unable to exit training mode", e);
+            AlertUtil.showError("Training Mode", "Unable to return to live mode. Please log in again if this continues.");
+            setTrainingToggleSelected(true);
+        }
+    }
+
+    private void updateEnvironmentIndicators() {
+        boolean training = SessionManager.isTrainingMode();
+        setTrainingToggleSelected(training);
+
+        if (trainingModeBadge != null) {
+            trainingModeBadge.setVisible(training);
+            trainingModeBadge.setManaged(training);
+        }
+
+        if (environmentLabel != null) {
+            environmentLabel.setText(training ? "Environment: Training Sandbox" : "Environment: Production");
+        }
+    }
+
+    private void setTrainingToggleSelected(boolean selected) {
+        if (trainingModeToggle == null) {
+            return;
+        }
+        updatingTrainingToggle = true;
+        trainingModeToggle.setSelected(selected);
+        updatingTrainingToggle = false;
+    }
+
+    private void reloadMainScene() {
+        try {
+            if (contentArea.getScene() == null) {
+                return;
+            }
+            if (clock != null) {
+                clock.stop();
+            }
+            if (sessionTimeline != null) {
+                sessionTimeline.stop();
+            }
+            Parent root = FXMLLoader.load(getClass().getResource("/fxml/main.fxml"));
+            contentArea.getScene().setRoot(root);
+        } catch (IOException e) {
+            logger.error("Error reloading main workspace", e);
+        }
+    }
+
+    private void updateWindowTitle(String pharmacyName) {
+        if (contentArea == null) {
+            return;
+        }
+        Scene scene = contentArea.getScene();
+        if (scene == null || !(scene.getWindow() instanceof Stage stage)) {
+            return;
+        }
+        String suffix = SessionManager.isTrainingMode() ? " — Training Sandbox" : " — Pharmacy Management System";
+        stage.setTitle(pharmacyName + suffix);
     }
 
     /**

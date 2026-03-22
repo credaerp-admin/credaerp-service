@@ -16,6 +16,7 @@ import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.concurrent.Task;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.UiUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -57,6 +58,7 @@ public class MasterSetupController<T> implements Initializable {
     private Class<?> controllerClass; // Add this to store the controller class
 
     private ObservableList<T> masterList = FXCollections.observableArrayList();
+    private boolean initialized;
 
     public void setConfig(String entityName,
                           Supplier<List<T>> getAllFunction,
@@ -72,15 +74,16 @@ public class MasterSetupController<T> implements Initializable {
         this.deleteFunction = deleteFunction;
         this.formFxml = formFxml;
         this.controllerClass = controllerClass;
+        if (initialized) {
+            applyConfig();
+        }
     }
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
-        if (entityName != null) {
-            titleLabel.setText(entityName + " Master");
-        }
         setupTable();
-        loadData();
+        initialized = true;
+        applyConfig();
 
         searchField.textProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null && newVal.length() >= 2) {
@@ -98,6 +101,22 @@ public class MasterSetupController<T> implements Initializable {
         nameCol.setCellFactory(TextFieldTableCell.forTableColumn());
         nameCol.setOnEditCommit(event -> {
             T item = event.getRowValue();
+            String previousValue = event.getOldValue();
+            String newValue = event.getNewValue() != null ? event.getNewValue().trim() : "";
+            if (newValue.isEmpty()) {
+                loadData();
+                showAlert("Validation Error", "Name cannot be blank.");
+                return;
+            }
+            try {
+                item.getClass().getMethod("setName", String.class).invoke(item, newValue);
+            } catch (Exception e) {
+                logger.error("Error updating name field inline for {}", entityName, e);
+                restoreProperty(item, "setName", previousValue);
+                loadData();
+                showAlert("Error", "Could not update name inline.");
+                return;
+            }
             if (saveFunction != null) {
                 setUIBusy(true);
                 Task<Void> saveTask = new Task<>() {
@@ -116,8 +135,10 @@ public class MasterSetupController<T> implements Initializable {
                     @Override
                     protected void failed() {
                         setUIBusy(false);
+                        restoreProperty(item, "setName", previousValue);
                         logger.error("Error saving record", getException());
                         showAlert("Error", "Save failed: " + getException().getMessage());
+                        loadData();
                     }
                 };
                 AppExecutor.runTask(saveTask);
@@ -136,6 +157,7 @@ public class MasterSetupController<T> implements Initializable {
         descriptionCol.setCellFactory(TextFieldTableCell.forTableColumn());
         descriptionCol.setOnEditCommit(event -> {
             T item = event.getRowValue();
+            String previousValue = event.getOldValue();
             try {
                 item.getClass().getMethod("setDescription", String.class)
                         .invoke(item, event.getNewValue());
@@ -157,14 +179,19 @@ public class MasterSetupController<T> implements Initializable {
                         @Override
                         protected void failed() {
                             setUIBusy(false);
+                            restoreProperty(item, "setDescription", previousValue);
                             logger.error("Error saving record", getException());
                             showAlert("Error", "Save failed: " + getException().getMessage());
+                            loadData();
                         }
                     };
                     AppExecutor.runTask(saveTask);
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                logger.error("Error updating description inline for {}", entityName, e);
+                restoreProperty(item, "setDescription", previousValue);
+                loadData();
+                showAlert("Error", "Could not update description inline.");
             }
         });
 
@@ -200,6 +227,7 @@ public class MasterSetupController<T> implements Initializable {
 
     private void loadData() {
         if (getAllFunction != null) {
+            setUIBusy(true);
             masterTable.setPlaceholder(new Label("Loading " + entityName + " data..."));
             javafx.concurrent.Task<List<T>> loadTask = new javafx.concurrent.Task<>() {
                 @Override
@@ -209,6 +237,7 @@ public class MasterSetupController<T> implements Initializable {
             };
 
             loadTask.setOnSucceeded(e -> {
+                setUIBusy(false);
                 List<T> data = loadTask.getValue();
                 masterList.setAll(data);
                 masterTable.setItems(masterList);
@@ -218,7 +247,10 @@ public class MasterSetupController<T> implements Initializable {
             });
 
             loadTask.setOnFailed(e -> {
+                setUIBusy(false);
+                logger.error("Failed to load master data for {}", entityName, loadTask.getException());
                 masterTable.setPlaceholder(new Label("Failed to load data."));
+                showAlert("Error", "Could not load " + entityName + " data.");
             });
 
             AppExecutor.runTask(loadTask);
@@ -227,6 +259,7 @@ public class MasterSetupController<T> implements Initializable {
 
     private void searchData(String query) {
         if (searchFunction != null) {
+            setUIBusy(true);
             // No need for placeholder here as it's a quick search usually
             javafx.concurrent.Task<List<T>> searchTask = new javafx.concurrent.Task<>() {
                 @Override
@@ -236,9 +269,16 @@ public class MasterSetupController<T> implements Initializable {
             };
 
             searchTask.setOnSucceeded(e -> {
+                setUIBusy(false);
                 List<T> data = searchTask.getValue();
                 masterList.setAll(data);
                 masterTable.setItems(masterList);
+            });
+
+            searchTask.setOnFailed(e -> {
+                setUIBusy(false);
+                logger.error("Failed to search master data for {}", entityName, searchTask.getException());
+                showAlert("Error", "Could not search " + entityName + " data.");
             });
 
             AppExecutor.runTask(searchTask);
@@ -257,10 +297,8 @@ public class MasterSetupController<T> implements Initializable {
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle((entity == null ? "Add New " : "Edit ") + entityName);
-            dialogStage.initModality(Modality.WINDOW_MODAL);
-            dialogStage.initOwner(masterTable.getScene().getWindow());
-            Scene scene = new Scene(page);
-            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            UiUtil.configureModal(dialogStage, masterTable.getScene().getWindow());
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
 
             // Get the controller
@@ -324,6 +362,7 @@ public class MasterSetupController<T> implements Initializable {
                     masterController.setEntity(entity);
                     masterController.setSaveFunction(saveFunction);
                     masterController.setOnSaved(this::loadData);
+                    masterController.setEntityFactory(() -> instantiateEntity(entity));
                 }
             }
 
@@ -331,7 +370,7 @@ public class MasterSetupController<T> implements Initializable {
             loadData(); // Refresh after form closes
 
         } catch (Exception e) {
-            e.printStackTrace();
+            logger.error("Error opening master form for {}", entityName, e);
             showAlert("Error", "Could not open form: " + e.getMessage());
         }
     }
@@ -377,9 +416,51 @@ public class MasterSetupController<T> implements Initializable {
                 }
             } catch (Exception e) {
                 setUIBusy(false);
-                e.printStackTrace();
+                logger.error("Error preparing delete for {}", entityName, e);
                 showAlert("Error", "Could not delete item: " + e.getMessage());
             }
+        }
+    }
+
+    private void applyConfig() {
+        if (titleLabel != null && entityName != null) {
+            titleLabel.setText(entityName + " Master");
+        }
+        if (initialized && getAllFunction != null) {
+            loadData();
+        }
+    }
+
+    private void restoreProperty(T item, String setterName, String value) {
+        if (item == null) {
+            return;
+        }
+        try {
+            item.getClass().getMethod(setterName, String.class).invoke(item, value);
+        } catch (Exception restoreException) {
+            logger.debug("Unable to restore property via {}", setterName, restoreException);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private T instantiateEntity(T currentEntity) {
+        Class<?> entityType = null;
+        if (currentEntity != null) {
+            entityType = currentEntity.getClass();
+        } else if (!masterList.isEmpty() && masterList.get(0) != null) {
+            entityType = masterList.get(0).getClass();
+        }
+
+        if (entityType == null) {
+            logger.warn("Cannot infer entity type for generic master form: {}", entityName);
+            return null;
+        }
+
+        try {
+            return (T) entityType.getDeclaredConstructor().newInstance();
+        } catch (Exception e) {
+            logger.error("Unable to instantiate entity type {} for {}", entityType.getName(), entityName, e);
+            return null;
         }
     }
 
@@ -395,6 +476,7 @@ public class MasterSetupController<T> implements Initializable {
             alert.setTitle(title);
             alert.setHeaderText(null);
             alert.setContentText(content);
+            UiUtil.styleAlert(getClass(), alert);
             alert.showAndWait();
         });
     }

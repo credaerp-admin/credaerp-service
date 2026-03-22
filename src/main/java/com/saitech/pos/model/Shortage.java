@@ -8,7 +8,14 @@ public class Shortage {
     private int id;
     private int itemId;
     private String itemName;
+    private int vendorId;
+    private String vendorName;
     private int requestedQty;
+    private int fulfilledQty;
+    private String orderRef;
+    private LocalDateTime orderedAt;
+    private LocalDateTime fulfilledAt;
+    private Integer fulfilledPurchaseInvoiceId;
     private String status;
     private LocalDateTime createdAt;
 }

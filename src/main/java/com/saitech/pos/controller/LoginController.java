@@ -19,10 +19,13 @@ import javafx.stage.Stage;
 
 import java.io.IOException;
 import java.net.URL;
+import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.HashMap;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.model.CompanySettings;
@@ -43,8 +46,11 @@ public class LoginController implements Initializable {
     private CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
 
     // Track failed login attempts per username
-    private static final Map<String, Integer> failedAttempts = new HashMap<>();
-    private static final Map<String, LocalDateTime> lockoutUntil = new HashMap<>();
+    private static final Map<String, Integer> failedAttempts = new ConcurrentHashMap<>();
+    private static final Map<String, LocalDateTime> lockoutUntil = new ConcurrentHashMap<>();
+    private static final Map<String, LocalDateTime> lastAttemptAt = new ConcurrentHashMap<>();
+    private static final Duration LOGIN_TRACKING_TTL = Duration.ofHours(24);
+    private static final int MAX_TRACKED_LOGINS = 5000;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -61,7 +67,9 @@ public class LoginController implements Initializable {
     @FXML
     void handleLogin() {
         String username = usernameField.getText().trim();
+        String trackingKey = normalizeTrackingKey(username);
         String password = passwordField.getText().trim();
+        cleanupStaleLoginTracking();
 
         if (username.isEmpty() || password.isEmpty()) {
             messageLabel.setText("Please enter username and password");
@@ -70,8 +78,8 @@ public class LoginController implements Initializable {
         }
 
         // Check if account is locked out
-        if (isLockedOut(username)) {
-            long minutesLeft = getLockoutMinutesRemaining(username);
+        if (isLockedOut(trackingKey)) {
+            long minutesLeft = getLockoutMinutesRemaining(trackingKey);
             messageLabel.setText("Account locked. Try again in " + minutesLeft + " minutes.");
             messageLabel.setStyle("-fx-text-fill: -t-danger; -fx-font-weight: 600;");
             auditDAO.logLogin(username, false);
@@ -92,14 +100,13 @@ public class LoginController implements Initializable {
             protected void succeeded() {
                 User user = getValue();
                 if (user != null) {
-                    failedAttempts.remove(username);
-                    lockoutUntil.remove(username);
+                    clearLoginTracking(trackingKey);
                     SessionManager.setCurrentUser(user);
                     auditDAO.logLogin(username, true);
                     loadMainScreen();
                 } else {
                     loginButton.setDisable(false);
-                    handleFailedLogin(username);
+                    handleFailedLogin(username, trackingKey);
                 }
             }
 
@@ -114,14 +121,16 @@ public class LoginController implements Initializable {
         AppExecutor.runTask(loginTask);
     }
 
-    private void handleFailedLogin(String username) {
-        int attempts = failedAttempts.getOrDefault(username, 0) + 1;
-        failedAttempts.put(username, attempts);
+    private void handleFailedLogin(String username, String trackingKey) {
+        cleanupStaleLoginTracking();
+        int attempts = failedAttempts.getOrDefault(trackingKey, 0) + 1;
+        failedAttempts.put(trackingKey, attempts);
+        lastAttemptAt.put(trackingKey, LocalDateTime.now());
         auditDAO.logLogin(username, false);
 
         int remaining = Constants.MAX_LOGIN_ATTEMPTS - attempts;
         if (remaining <= 0) {
-            lockoutUntil.put(username, LocalDateTime.now().plusMinutes(Constants.LOGIN_LOCKOUT_MINUTES));
+            lockoutUntil.put(trackingKey, LocalDateTime.now().plusMinutes(Constants.LOGIN_LOCKOUT_MINUTES));
             messageLabel.setText("Too many failed attempts. Account locked for " +
                     Constants.LOGIN_LOCKOUT_MINUTES + " minutes.");
         } else if (remaining <= 2) {
@@ -132,21 +141,50 @@ public class LoginController implements Initializable {
         messageLabel.setStyle("-fx-text-fill: -t-danger; -fx-font-weight: 600;");
     }
 
-    private boolean isLockedOut(String username) {
-        LocalDateTime until = lockoutUntil.get(username);
+    private boolean isLockedOut(String trackingKey) {
+        LocalDateTime until = lockoutUntil.get(trackingKey);
         if (until == null) return false;
         if (LocalDateTime.now().isAfter(until)) {
-            lockoutUntil.remove(username);
-            failedAttempts.remove(username);
+            clearLoginTracking(trackingKey);
             return false;
         }
         return true;
     }
 
-    private long getLockoutMinutesRemaining(String username) {
-        LocalDateTime until = lockoutUntil.get(username);
+    private long getLockoutMinutesRemaining(String trackingKey) {
+        LocalDateTime until = lockoutUntil.get(trackingKey);
         if (until == null) return 0;
         return java.time.Duration.between(LocalDateTime.now(), until).toMinutes() + 1;
+    }
+
+    private void clearLoginTracking(String trackingKey) {
+        failedAttempts.remove(trackingKey);
+        lockoutUntil.remove(trackingKey);
+        lastAttemptAt.remove(trackingKey);
+    }
+
+    private void cleanupStaleLoginTracking() {
+        LocalDateTime cutoff = LocalDateTime.now().minus(LOGIN_TRACKING_TTL);
+        lastAttemptAt.entrySet().removeIf(entry -> entry.getValue().isBefore(cutoff));
+        failedAttempts.keySet().removeIf(key -> !lastAttemptAt.containsKey(key));
+        lockoutUntil.entrySet().stream()
+                .filter(entry -> LocalDateTime.now().isAfter(entry.getValue()))
+                .map(Map.Entry::getKey)
+                .toList()
+                .forEach(this::clearLoginTracking);
+
+        if (lastAttemptAt.size() > MAX_TRACKED_LOGINS) {
+            lastAttemptAt.entrySet().stream()
+                    .sorted(Map.Entry.comparingByValue(Comparator.naturalOrder()))
+                    .limit(lastAttemptAt.size() - MAX_TRACKED_LOGINS)
+                    .map(Map.Entry::getKey)
+                    .toList()
+                    .forEach(this::clearLoginTracking);
+        }
+    }
+
+    private String normalizeTrackingKey(String username) {
+        return username == null ? "" : username.trim().toLowerCase(Locale.ROOT);
     }
 
     private void loadMainScreen() {

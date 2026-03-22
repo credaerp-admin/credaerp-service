@@ -29,9 +29,9 @@ public class POSMainController implements Initializable {
     @FXML
     private SalesReturnController returnTabPageController;
     @FXML
-    private ReturnHistoryController modifyReturnTabController;
+    private ReturnHistoryController modifyReturnTabPageController;
     @FXML
-    private CustomerMasterController customerTabController;
+    private CustomerMasterController customerTabPageController;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -43,10 +43,10 @@ public class POSMainController implements Initializable {
         posTabPane.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> {
             if (newTab == modifyInvoiceTab && modifyInvoiceTabPageController != null) {
                 modifyInvoiceTabPageController.handleSearch();
-            } else if (newTab == modifyReturnTab && modifyReturnTabController != null) {
-                modifyReturnTabController.handleSearch();
-            } else if (newTab == customerTab && customerTabController != null) {
-                customerTabController.handleSearch();
+            } else if (newTab == modifyReturnTab && modifyReturnTabPageController != null) {
+                modifyReturnTabPageController.handleSearch();
+            } else if (newTab == customerTab && customerTabPageController != null) {
+                customerTabPageController.handleSearch();
             }
         });
     }

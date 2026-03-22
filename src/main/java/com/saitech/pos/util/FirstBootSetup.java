@@ -37,7 +37,7 @@ public class FirstBootSetup {
             UserDAO userDAO = new UserDAO();
             
             // Check if ANY users exist to ensure we don't accidentally overwrite an active system
-            if (!userDAO.getAllUsers().isEmpty()) {
+            if (userDAO.hasAnyUsers()) {
                 logger.warn("Users already exist in the database. Discarding first boot request to prevent security issues.");
                 deleteSecurely(firstBootFile);
                 return;

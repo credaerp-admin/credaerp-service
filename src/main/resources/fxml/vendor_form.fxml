@@ -53,7 +53,8 @@
                     <Label text="Statutory Compliance &amp; Address" styleClass="card-title-small"/>
                     <GridPane hgap="15" vgap="12">
                         <columnConstraints>
-                            <ColumnConstraints percentWidth="100" />
+                            <ColumnConstraints percentWidth="50" />
+                            <ColumnConstraints percentWidth="50" />
                         </columnConstraints>
                         
                         <VBox spacing="5" GridPane.columnIndex="0">
@@ -96,6 +97,6 @@
     <!-- Footer Actions -->
     <HBox spacing="12" alignment="CENTER_RIGHT" style="-fx-padding: 10 25 25 25;">
         <Button fx:id="cancelBtn" text="Cancel" onAction="#handleCancel" styleClass="secondary-button"/>
-        <Button fx:id="saveBtn" text="Update Supplier Profile" onAction="#handleSave" styleClass="primary-button"/>
+        <Button fx:id="saveBtn" text="Save Supplier Profile" onAction="#handleSave" styleClass="primary-button"/>
     </HBox>
 </VBox>
