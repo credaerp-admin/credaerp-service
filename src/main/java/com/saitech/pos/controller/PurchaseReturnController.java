@@ -72,18 +72,18 @@ public class PurchaseReturnController {
     private void setupTable() {
         itemNameCol.setCellValueFactory(new PropertyValueFactory<>("itemName"));
         batchNoCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
-        purchasedQtyCol.setCellValueFactory(new PropertyValueFactory<>("purchasedQty"));
+        purchasedQtyCol.setCellValueFactory(new PropertyValueFactory<>("availableQty"));
         rateCol.setCellValueFactory(new PropertyValueFactory<>("rate"));
         
         returnQtyCol.setCellValueFactory(new PropertyValueFactory<>("returnQty"));
         returnQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
         returnQtyCol.setOnEditCommit(event -> {
             PurchaseItemWrapper item = event.getRowValue();
-            int qty = event.getNewValue();
+            int qty = event.getNewValue() != null ? event.getNewValue() : 0;
             if (qty < 0) qty = 0;
-            if (qty > item.getPurchasedQty()) {
-                qty = item.getPurchasedQty();
-                showAlert("Limit Exceeded", "Return quantity cannot exceed purchased quantity (" + item.getPurchasedQty() + ")");
+            if (qty > item.getAvailableQty()) {
+                qty = item.getAvailableQty();
+                showAlert("Limit Exceeded", "Return quantity cannot exceed remaining eligible quantity (" + item.getAvailableQty() + ")");
             }
             item.setReturnQty(qty);
             item.calculateNetAmount();
@@ -139,7 +139,12 @@ public class PurchaseReturnController {
         
         tableItems.clear();
         for (PurchaseItem item : invoice.getItems()) {
-            tableItems.add(new PurchaseItemWrapper(item));
+            if (item.getAvailableQuantity() > 0) {
+                tableItems.add(new PurchaseItemWrapper(item));
+            }
+        }
+        if (tableItems.isEmpty()) {
+            showAlert("Fully Adjusted", "All eligible quantities for this purchase invoice have already been returned or claimed.");
         }
         updateTotal();
     }
@@ -259,6 +264,7 @@ public class PurchaseReturnController {
         private String itemName;
         private String batchNo;
         private int purchasedQty;
+        private int availableQty;
         private int returnQty;
         private BigDecimal rate;
         private BigDecimal taxPercent;
@@ -271,6 +277,7 @@ public class PurchaseReturnController {
             this.itemName = item.getItemName();
             this.batchNo = item.getBatchNo();
             this.purchasedQty = item.getQuantity();
+            this.availableQty = item.getAvailableQuantity() > 0 ? item.getAvailableQuantity() : item.getQuantity();
             this.returnQty = 0;
             this.rate = item.getPurchaseRate();
             this.taxPercent = item.getTaxPercent() != null ? item.getTaxPercent() : BigDecimal.ZERO;
@@ -291,6 +298,7 @@ public class PurchaseReturnController {
         public String getItemName() { return itemName; }
         public String getBatchNo() { return batchNo; }
         public int getPurchasedQty() { return purchasedQty; }
+        public int getAvailableQty() { return availableQty; }
         public int getReturnQty() { return returnQty; }
         public void setReturnQty(int returnQty) { this.returnQty = returnQty; }
         public BigDecimal getRate() { return rate; }

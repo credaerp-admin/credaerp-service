@@ -875,7 +875,7 @@ public class ReportsController implements Initializable {
 
         javafx.application.Platform.runLater(() -> {
             setReportData(data);
-            setReportSummaryText(String.format("Invoices: %d | Items: %d | Total Purchase: Rs. %.2f",
+            setReportSummaryText(String.format("Invoices: %d | Items: %d | Total Procurement: Rs. %.2f",
                     invCount, tItems, tAmount));
         });
     }
@@ -941,7 +941,7 @@ public class ReportsController implements Initializable {
 
         javafx.application.Platform.runLater(() -> {
             setReportData(data);
-            setReportSummaryText(String.format("Sales: Rs. %.2f | Purchases: Rs. %.2f | Gross Profit: Rs. %.2f | Discount: Rs. %.2f",
+            setReportSummaryText(String.format("Sales: Rs. %.2f | Procurement: Rs. %.2f | Gross Profit: Rs. %.2f | Discount: Rs. %.2f",
                     fTotalSales, fTotalPurchases, fTotalProfit, fTotalDiscount));
         });
     }
@@ -1297,7 +1297,7 @@ public class ReportsController implements Initializable {
         } else if (selected == btnSales) {
             return new ReportMeta("Sales Register", "Invoice-level sales ledger for customer service, cashier review, and revenue analysis.", "Use this for daily sales review, dispute handling, and payment checks.", "Operations workspace", "Business analytics", "Operational sales visibility for branch and counter teams.");
         } else if (selected == btnPurchase) {
-            return new ReportMeta("Purchase Register", "Vendor invoice summary for stock intake review, payable checks, and procurement analysis.", "Useful for GRN verification, vendor follow-up, and purchase audits.", "Operations workspace", "Business analytics", "Focused on purchasing control and vendor reconciliation.");
+            return new ReportMeta("Procurement Register", "Vendor invoice summary for stock intake review, payable checks, and procurement analysis.", "Useful for GRN verification, vendor follow-up, and procurement audits.", "Operations workspace", "Business analytics", "Focused on procurement control and vendor reconciliation.");
         } else if (selected == btnStockValue) {
             return new ReportMeta("Stock Valuation", "Cost and MRP-based inventory valuation for working-capital and stock health review.", "Helps owners and managers understand locked inventory value.", "Operations workspace", "Inventory analytics", "Supports inventory planning and valuation control.");
         } else if (selected == btnMovement) {

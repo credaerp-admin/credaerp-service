@@ -14,6 +14,7 @@ import java.sql.SQLException;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -101,5 +102,26 @@ class StockAdjustmentDAOTest {
         assertTrue(result);
         verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(90)); // New batch stock
         verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(-10)); // Master stock diff
+    }
+
+    @Test
+    void testSaveStockAdjustments_RejectsNegativePhysicalStock() throws SQLException {
+        AdjustmentItem item = new AdjustmentItem();
+        item.setBatchId(501);
+        item.setItemId(10);
+        item.setSystemStock(100);
+        item.setPhysicalStock(-5);
+        item.setDifference(-105);
+
+        boolean result = itemDAO.saveStockAdjustments(
+                Collections.singletonList(item),
+                "Bad Count",
+                "NEG-01",
+                1
+        );
+
+        assertFalse(result);
+        verify(mockConnection, never()).commit();
+        verify(mockPreparedStatement, never()).executeBatch();
     }
 }

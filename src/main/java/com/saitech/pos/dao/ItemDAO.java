@@ -526,6 +526,19 @@ public class ItemDAO {
     }
 
     public boolean saveStockAdjustments(List<com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem> adjustmentList, String reason, String reference, int userId) {
+        if (adjustmentList == null) {
+            return false;
+        }
+        for (com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem item : adjustmentList) {
+            if (item == null) {
+                continue;
+            }
+            if (item.getPhysicalStock() < 0) {
+                logger.warn("Rejected stock adjustment because physical stock was negative for batch {} / item {}.",
+                        item.getBatchId(), item.getItemId());
+                return false;
+            }
+        }
         Connection conn = null;
         try {
             conn = DatabaseUtil.getConnection();

@@ -63,6 +63,7 @@
                     <TableColumn fx:id="dateCol" text="Date" prefWidth="150"/>
                     <TableColumn fx:id="documentTypeCol" text="Type" prefWidth="130"/>
                     <TableColumn fx:id="claimStatusCol" text="Status" prefWidth="110"/>
+                    <TableColumn fx:id="ledgerImpactCol" text="Ledger" prefWidth="100"/>
                     <TableColumn fx:id="vendorCol" text="Vendor Name" prefWidth="200"/>
                     <TableColumn fx:id="amountCol" text="Net Amount" prefWidth="120"/>
                     <TableColumn fx:id="reasonCol" text="Reason" prefWidth="200"/>

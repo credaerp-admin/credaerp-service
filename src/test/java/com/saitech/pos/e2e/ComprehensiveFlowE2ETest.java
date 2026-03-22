@@ -86,8 +86,10 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         clearAndWrite("#batchField", "BT-" + suffix);
         setDatePicker("#expiryDatePicker", LocalDate.now().plusYears(2));
         clearAndWrite("#qtyField", "100");
-        clearAndWrite("#rateField", "150.00");
         clearAndWrite("#mrpField", "250.00");
+        clearAndWrite("#vendorMrpDiscountField", "40");
+        clickOn("#calcRateFromMrpBtn");
+        waitForText("#rateField", "150.00", 5000);
         clickOn("#addPurchaseItemBtn");
         waitFor(1000);
         clickOn("#paymentStatusComboBox");
@@ -100,6 +102,9 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         dismissAlertIfPresent("OK", 10000);
         waitForText("#netTotalLabel", "Rs. 0.00", 10000);
         waitForSecondaryWindowsToClose(3000);
+
+        BigDecimal savedPurchaseRate = purchaseLineRate(purchaseInvoiceNo);
+        assertEquals(new BigDecimal("150.00"), savedPurchaseRate);
 
         selectTab("#procurementTabPane", "🏭 Vendors");
         scrollToAndClickOn("💸 Vendor Payment");
@@ -138,8 +143,8 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         submitTextField("#invoiceSearchField", saleInvoiceNo);
         waitForNode("#originalItemsTable", 10000);
         waitForTableRowCount("#originalItemsTable", 1, 10000);
-        selectTableRow("#originalItemsTable", 0);
-        clickOn("#addSelectedReturnItemBtn");
+        waitForNode("#addReturnItemBtn", 10000);
+        clickOn("#addReturnItemBtn");
         clearAndWrite("#reasonField", "Damaged strip");
         clickOn("#processReturnBtn");
         dismissAlertIfPresent("OK");
@@ -187,6 +192,16 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
             }
         }
         return BigDecimal.ZERO;
+    }
+
+    private BigDecimal purchaseLineRate(String invoiceNo) throws Exception {
+        return querySingleBigDecimal(
+                "SELECT pi.purchase_rate " +
+                        "FROM purchase_item pi " +
+                        "JOIN purchase_invoice p ON p.id = pi.purchase_id " +
+                        "WHERE p.invoice_no = ? AND p.tenant_id = ? " +
+                        "ORDER BY pi.id DESC LIMIT 1",
+                invoiceNo, E2E_TENANT_ID);
     }
 
     private String querySingleString(String sql) throws Exception {

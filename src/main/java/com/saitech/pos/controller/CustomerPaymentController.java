@@ -90,18 +90,15 @@ public class CustomerPaymentController implements Initializable {
 
     @FXML
     private void handleSavePayment() {
+        syncCustomerSelectionFromEditor();
         Customer selected = customerComboBox.getValue();
-        if (selected == null) {
-            syncCustomerSelectionFromEditor();
-            selected = customerComboBox.getValue();
-        }
         if (selected == null && customerComboBox.getItems().size() == 1) {
             customerComboBox.getSelectionModel().selectFirst();
             selected = customerComboBox.getValue();
         }
         if (selected == null) {
             logger.warn("Customer payment save blocked because no customer is selected in the dialog.");
-            showAlert(Alert.AlertType.WARNING, "Required", "Please select a customer.");
+            showAlert(Alert.AlertType.WARNING, "Required", "Please select a valid customer.");
             return;
         }
 
@@ -273,24 +270,52 @@ public class CustomerPaymentController implements Initializable {
     private void syncCustomerSelectionFromEditor() {
         String typedValue = customerComboBox.getEditor().getText();
         if (typedValue == null || typedValue.trim().isEmpty()) {
-            customerComboBox.getSelectionModel().clearSelection();
+            clearCustomerSelection();
             return;
         }
 
+        Customer matchedCustomer = findCustomerMatch(customerComboBox.getItems(), typedValue);
+
+        if (matchedCustomer == null) {
+            clearCustomerSelection();
+            return;
+        }
+
+        if (matchedCustomer != customerComboBox.getValue()) {
+            customerComboBox.getSelectionModel().select(matchedCustomer);
+        }
+        customerComboBox.getEditor().setText(matchedCustomer.getName());
+    }
+
+    private void clearCustomerSelection() {
+        customerComboBox.getSelectionModel().clearSelection();
+        if (invoiceComboBox != null) {
+            invoiceComboBox.getSelectionModel().clearSelection();
+            invoiceComboBox.setItems(FXCollections.observableArrayList());
+            invoiceComboBox.setDisable(true);
+        }
+        if (balanceLabel != null) {
+            balanceLabel.setText("Outstanding: Rs. 0.00");
+        }
+        if (amountField != null) {
+            amountField.clear();
+        }
+    }
+
+    static Customer findCustomerMatch(List<Customer> customers, String typedValue) {
+        if (customers == null || typedValue == null || typedValue.trim().isEmpty()) {
+            return null;
+        }
         String normalizedTypedValue = typedValue.trim().toLowerCase(Locale.ROOT);
-        Customer matchedCustomer = customerComboBox.getItems().stream()
+        return customers.stream()
                 .filter(customer -> customer.getName() != null)
                 .filter(customer -> customer.getName().trim().equalsIgnoreCase(typedValue.trim()))
                 .findFirst()
-                .orElseGet(() -> customerComboBox.getItems().stream()
+                .orElseGet(() -> customers.stream()
                         .filter(customer -> customer.getName() != null)
                         .filter(customer -> customer.getName().trim().toLowerCase(Locale.ROOT).startsWith(normalizedTypedValue))
                         .findFirst()
                         .orElse(null));
-
-        if (matchedCustomer != null && matchedCustomer != customerComboBox.getValue()) {
-            customerComboBox.getSelectionModel().select(matchedCustomer);
-        }
     }
 
     private BigDecimal defaultZero(BigDecimal value) {

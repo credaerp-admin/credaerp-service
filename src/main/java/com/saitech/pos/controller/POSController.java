@@ -2,6 +2,7 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.DrugScheduleDAO;
 import com.saitech.pos.dao.CustomerDAO;
+import com.saitech.pos.dao.DoctorDAO;
 import com.saitech.pos.dao.HeldSaleDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.util.AppExecutor;
@@ -163,6 +164,7 @@ public class POSController implements Initializable {
     private ObservableList<SaleItem> billItems = FXCollections.observableArrayList();
     private ItemDAO itemDAO = new ItemDAO();
     private CustomerDAO customerDAO = new CustomerDAO();
+    private DoctorDAO doctorDAO = new DoctorDAO();
     private SaleDAO saleDAO = new SaleDAO();
     private HeldSaleDAO heldSaleDAO = new HeldSaleDAO();
     private DrugScheduleDAO scheduleDAO = new DrugScheduleDAO();
@@ -1105,6 +1107,10 @@ public class POSController implements Initializable {
             return;
         }
 
+        if (!validateControlledSaleCompliance()) {
+            return;
+        }
+
         BigDecimal netAmount = calculateCurrentNetTotal();
         List<SalePayment> payments = buildActivePayments(netAmount);
 
@@ -1130,6 +1136,94 @@ public class POSController implements Initializable {
         } else {
             processIntegratedPayment(paymentService, payments);
         }
+    }
+
+    private boolean validateControlledSaleCompliance() {
+        java.util.Set<Integer> checkedItemIds = new java.util.HashSet<>();
+        for (SaleItem billItem : billItems) {
+            if (!checkedItemIds.add(billItem.getItemId())) {
+                continue;
+            }
+            Item item = itemDAO.getItemById(billItem.getItemId());
+            if (item == null || !item.isPrescriptionRequired()) {
+                continue;
+            }
+
+            String scheduleName = normalizeScheduleName(item.getDrugScheduleName());
+            if (!"H1".equalsIgnoreCase(scheduleName) && !"X".equalsIgnoreCase(scheduleName)) {
+                continue;
+            }
+
+            Customer customer = resolveSelectedCustomerForCompliance();
+            if (customer == null) {
+                showAlert("Schedule " + scheduleName + " sale requires a registered customer/patient record before billing.",
+                        Alert.AlertType.WARNING);
+                selectCustomer();
+                return false;
+            }
+            if (customer.getAddress() == null || customer.getAddress().trim().isEmpty()) {
+                showAlert("Selected customer is missing address. Update Customer Master before billing Schedule "
+                        + scheduleName + " medicines.", Alert.AlertType.WARNING);
+                return false;
+            }
+
+            String doctorName = doctorNameField != null ? doctorNameField.getText().trim() : "";
+            if (doctorName.isEmpty()) {
+                showAlert("Doctor details are mandatory before billing Schedule " + scheduleName + " medicines.",
+                        Alert.AlertType.WARNING);
+                if (doctorNameField != null) {
+                    doctorNameField.requestFocus();
+                }
+                return false;
+            }
+
+            final com.saitech.pos.model.Doctor doctor;
+            try {
+                doctor = doctorDAO.findByNameExact(doctorName);
+            } catch (RuntimeException e) {
+                logger.error("Error validating doctor master data for POS sale", e);
+                showAlert("Could not validate doctor master data. Please try again.", Alert.AlertType.ERROR);
+                return false;
+            }
+            if (doctor == null) {
+                showAlert("Doctor '" + doctorName + "' must exist in Doctor Master before billing Schedule "
+                        + scheduleName + " medicines.", Alert.AlertType.WARNING);
+                return false;
+            }
+            if (doctor.getRegistrationNo() == null || doctor.getRegistrationNo().trim().isEmpty()
+                    || doctor.getAddress() == null || doctor.getAddress().trim().isEmpty()) {
+                showAlert("Doctor Master entry for '" + doctorName
+                        + "' is incomplete. Registration number and address are required for Schedule "
+                        + scheduleName + " sales.", Alert.AlertType.WARNING);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private Customer resolveSelectedCustomerForCompliance() {
+        if (selectedCustomer == null) {
+            return null;
+        }
+        if ((selectedCustomer.getAddress() == null || selectedCustomer.getAddress().trim().isEmpty())
+                && selectedCustomer.getId() > 0) {
+            Customer refreshed = customerDAO.getCustomerById(selectedCustomer.getId());
+            if (refreshed != null) {
+                selectedCustomer = refreshed;
+            }
+        }
+        return selectedCustomer;
+    }
+
+    private String normalizeScheduleName(String scheduleName) {
+        if (scheduleName == null) {
+            return "";
+        }
+        return scheduleName.trim()
+                .toUpperCase()
+                .replace("SCHEDULE", "")
+                .replace("-", "")
+                .replace(" ", "");
     }
 
     private void processIntegratedPayment(PaymentService paymentService, List<SalePayment> payments) {

@@ -81,7 +81,7 @@
                 <columns>
                     <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="200" />
                     <TableColumn fx:id="batchNoCol" text="Batch" prefWidth="100" />
-                    <TableColumn fx:id="purchasedQtyCol" text="Invoiced Qty" prefWidth="90" />
+                    <TableColumn fx:id="purchasedQtyCol" text="Eligible Qty" prefWidth="90" />
                     <TableColumn fx:id="debitQtyCol" text="Debit Qty" prefWidth="90" />
                     <TableColumn fx:id="rateCol" text="Rate" prefWidth="90" />
                     <TableColumn fx:id="debitAmountCol" text="Debit Amount" prefWidth="120" />

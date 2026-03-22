@@ -69,7 +69,7 @@ public class PurchaseOrderHistoryController implements Initializable {
         if (selected == null) return;
 
         String details = "Item: " + selected.getItemName() + "\n" +
-                        "Order Ref: " + (selected.getOrderRef() != null ? selected.getOrderRef() : "Direct Purchase") + "\n" +
+                        "Order Ref: " + (selected.getOrderRef() != null ? selected.getOrderRef() : "Direct Procurement") + "\n" +
                         "Requested Qty: " + selected.getRequestedQty() + "\n" +
                         "Fulfilled Qty: " + selected.getFulfilledQty() + "\n" +
                         "Vendor: " + (selected.getVendorName() != null ? selected.getVendorName() : "N/A") + "\n" +

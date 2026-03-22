@@ -11,6 +11,8 @@ class PurchaseReturnControllerTest {
     @Test
     void testPurchaseItemWrapperCalculation() {
         PurchaseItem item = new PurchaseItem();
+        item.setQuantity(5);
+        item.setAvailableQuantity(3);
         item.setPurchaseRate(new BigDecimal("100.00"));
         item.setTaxPercent(new BigDecimal("18.00"));
         
@@ -24,11 +26,14 @@ class PurchaseReturnControllerTest {
         
         assertEquals(new BigDecimal("236.00"), wrapper.getNetAmount());
         assertEquals(new BigDecimal("36.00"), wrapper.getTaxAmount());
+        assertEquals(3, wrapper.getAvailableQty());
     }
 
     @Test
     void testPurchaseItemWrapperWithFractionalTax() {
         PurchaseItem item = new PurchaseItem();
+        item.setQuantity(4);
+        item.setAvailableQuantity(1);
         item.setPurchaseRate(new BigDecimal("105.50"));
         item.setTaxPercent(new BigDecimal("12.00"));
         
@@ -41,5 +46,6 @@ class PurchaseReturnControllerTest {
         
         assertEquals(new BigDecimal("118.16"), wrapper.getNetAmount());
         assertEquals(new BigDecimal("12.66"), wrapper.getTaxAmount());
+        assertEquals(1, wrapper.getAvailableQty());
     }
 }

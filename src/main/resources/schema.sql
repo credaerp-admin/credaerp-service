@@ -467,6 +467,7 @@ CREATE TABLE IF NOT EXISTS purchase_return (
     claim_status VARCHAR(30) DEFAULT 'Processed',
     reason TEXT,
     inventory_updated BOOLEAN DEFAULT TRUE,
+    financial_impact_applied BOOLEAN DEFAULT FALSE,
     created_by INTEGER REFERENCES app_user(id),
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -809,8 +810,6 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_date ON audit_log(created_at);
 CREATE INDEX IF NOT EXISTS idx_narcotics_date ON narcotics_register(dispensed_at);
 CREATE INDEX IF NOT EXISTS idx_narcotics_item ON narcotics_register(item_id);
-CREATE INDEX IF NOT EXISTS idx_narcotics_tenant_date_status ON narcotics_register(tenant_id, dispensed_at DESC, record_status);
-CREATE INDEX IF NOT EXISTS idx_h1_register_tenant_date_status ON h1_dispensing_register(tenant_id, dispensed_at DESC, record_status);
 CREATE INDEX IF NOT EXISTS idx_h1_register_tenant_invoice ON h1_dispensing_register(tenant_id, sale_invoice_id);
 CREATE INDEX IF NOT EXISTS idx_doctor_tenant_name_lower ON doctor(tenant_id, LOWER(name));
 
@@ -1079,6 +1078,9 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return' AND column_name='inventory_updated') THEN
         ALTER TABLE purchase_return ADD COLUMN inventory_updated BOOLEAN DEFAULT TRUE;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return' AND column_name='financial_impact_applied') THEN
+        ALTER TABLE purchase_return ADD COLUMN financial_impact_applied BOOLEAN DEFAULT FALSE;
+    END IF;
     UPDATE purchase_return
     SET document_type = 'Debit Note',
         issue_type = COALESCE(NULLIF(issue_type, ''), 'Supplier Claim'),
@@ -1088,6 +1090,53 @@ BEGIN
         END,
         inventory_updated = FALSE
     WHERE return_no LIKE 'DN-%';
+    UPDATE purchase_invoice pi
+    SET balance_amount = GREATEST(COALESCE(pi.balance_amount, 0) - adj.total_adjustment, 0),
+        payment_status = CASE
+            WHEN GREATEST(COALESCE(pi.balance_amount, 0) - adj.total_adjustment, 0) <= 0 THEN 'Paid'
+            WHEN COALESCE(pi.paid_amount, 0) > 0 THEN 'Partial'
+            ELSE 'Pending'
+        END
+    FROM (
+        SELECT purchase_id, tenant_id, COALESCE(SUM(net_amount), 0) AS total_adjustment
+        FROM purchase_return
+        WHERE purchase_id IS NOT NULL
+          AND COALESCE(financial_impact_applied, FALSE) = FALSE
+          AND (
+              document_type = 'Purchase Return'
+              OR inventory_updated = TRUE
+              OR (document_type = 'Debit Note' AND LOWER(COALESCE(claim_status, '')) IN ('settled', 'closed'))
+          )
+        GROUP BY purchase_id, tenant_id
+    ) adj
+    WHERE pi.id = adj.purchase_id
+      AND pi.tenant_id = adj.tenant_id;
+    UPDATE purchase_return
+    SET financial_impact_applied = TRUE
+    WHERE COALESCE(financial_impact_applied, FALSE) = FALSE
+      AND (
+          document_type = 'Purchase Return'
+          OR inventory_updated = TRUE
+          OR (document_type = 'Debit Note' AND LOWER(COALESCE(claim_status, '')) IN ('settled', 'closed'))
+      );
+    UPDATE vendor v
+    SET outstanding_balance = COALESCE(adj.total_outstanding, 0)
+    FROM (
+        SELECT vendor_id, tenant_id, COALESCE(SUM(balance_amount), 0) AS total_outstanding
+        FROM purchase_invoice
+        WHERE balance_amount > 0
+        GROUP BY vendor_id, tenant_id
+    ) adj
+    WHERE v.id = adj.vendor_id
+      AND v.tenant_id = adj.tenant_id;
+    UPDATE vendor
+    SET outstanding_balance = 0
+    WHERE NOT EXISTS (
+        SELECT 1 FROM purchase_invoice pi
+        WHERE pi.vendor_id = vendor.id
+          AND pi.tenant_id = vendor.tenant_id
+          AND pi.balance_amount > 0
+    );
     CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_type_status_date ON purchase_return(tenant_id, document_type, claim_status, return_date DESC);
 
     -- Sales invoice payment integration fields

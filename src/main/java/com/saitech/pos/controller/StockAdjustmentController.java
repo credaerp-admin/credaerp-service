@@ -81,7 +81,13 @@ public class StockAdjustmentController {
         physicalStockCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
         physicalStockCol.setOnEditCommit(event -> {
             AdjustmentItem item = event.getRowValue();
-            int newValue = event.getNewValue();
+            int newValue = event.getNewValue() != null ? event.getNewValue() : item.getSystemStock();
+            if (newValue < 0) {
+                item.setPhysicalStock(item.getSystemStock());
+                stockTable.refresh();
+                showAlert("Invalid Stock", "Physical stock cannot be negative.");
+                return;
+            }
             item.setPhysicalStock(newValue);
             item.setDifference(newValue - item.getSystemStock());
             stockTable.refresh();
@@ -179,6 +185,10 @@ public class StockAdjustmentController {
         List<AdjustmentItem> changedItems = new ArrayList<>();
         for (AdjustmentItem item : adjustmentList) {
             if (item.getDifference() != 0) {
+                if (item.getPhysicalStock() < 0) {
+                    showAlert("Invalid Stock", "Physical stock cannot be negative.");
+                    return;
+                }
                 hasChanges = true;
                 changedItems.add(item);
             }

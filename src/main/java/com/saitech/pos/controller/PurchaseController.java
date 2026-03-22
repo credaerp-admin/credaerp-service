@@ -85,6 +85,8 @@ public class PurchaseController implements Initializable {
     @FXML
     private TextField discountPercentField;
     @FXML
+    private TextField vendorMrpDiscountField;
+    @FXML
     private TextField cgstPercentField;
     @FXML
     private TextField sgstPercentField;
@@ -156,7 +158,7 @@ public class PurchaseController implements Initializable {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/shortage.fxml"));
             VBox page = loader.load();
             Stage stage = new Stage();
-            stage.setTitle("Shortage / Purchase Order Planning");
+            stage.setTitle("Shortage / Procurement Planning");
             stage.initModality(Modality.WINDOW_MODAL);
             stage.initOwner(purchaseTable.getScene().getWindow());
             stage.setScene(UiUtil.createStyledScene(getClass(), page));
@@ -173,7 +175,7 @@ public class PurchaseController implements Initializable {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase_return.fxml"));
             Parent page = loader.load();
             Stage dialogStage = new Stage();
-            dialogStage.setTitle("Purchase Return / Debit Note");
+            dialogStage.setTitle("Procurement Return / Debit Note");
             dialogStage.initModality(Modality.WINDOW_MODAL);
             dialogStage.initOwner(purchaseTable.getScene().getWindow());
             Scene scene = UiUtil.createStyledScene(getClass(), page);
@@ -181,7 +183,7 @@ public class PurchaseController implements Initializable {
             dialogStage.showAndWait();
         } catch (Exception e) {
             logger.error("Error opening Purchase Return", e);
-            showAlert("Error", "Could not open Purchase Return: " + e.getMessage());
+            showAlert("Error", "Could not open Procurement Return: " + e.getMessage());
         }
     }
 
@@ -208,7 +210,7 @@ public class PurchaseController implements Initializable {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase_invoice_history.fxml"));
             Parent page = loader.load();
-            contentAreaLoad("Purchase Invoice Register", page);
+            contentAreaLoad("Procurement Invoice Register", page);
         } catch (Exception e) {
             logger.error("Error opening Invoice Register", e);
             showAlert("Error", "Could not open Invoice Register: " + e.getMessage());
@@ -232,7 +234,7 @@ public class PurchaseController implements Initializable {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase_order_history.fxml"));
             Parent page = loader.load();
-            contentAreaLoad("Purchase Order Register", page);
+            contentAreaLoad("Procurement Order Register", page);
         } catch (Exception e) {
             logger.error("Error opening Order Register", e);
             showAlert("Error", "Could not open Order Register: " + e.getMessage());
@@ -525,8 +527,22 @@ public class PurchaseController implements Initializable {
                 return;
             }
 
-            if (rateField.getText().trim().isEmpty()) {
-                showAlert("Validation Error", "Please enter purchase rate");
+            int quantity = parseRequiredPositiveInt(qtyField.getText(), "Quantity");
+            int freeQuantity = parseOptionalNonNegativeInt(freeQtyField.getText(), "Free quantity");
+            BigDecimal mrp = mrpField.getText().trim().isEmpty()
+                    ? BigDecimal.ZERO
+                    : parseOptionalNonNegativeBigDecimal(mrpField.getText(), "MRP");
+            BigDecimal vendorMrpDiscount = parseOptionalPercent(vendorMrpDiscountField.getText(), "Vendor MRP discount");
+            BigDecimal purchaseRate = resolvePurchaseRate(rateField.getText(), mrp, vendorMrpDiscount);
+            if (mrp.compareTo(BigDecimal.ZERO) <= 0) {
+                mrp = purchaseRate;
+            }
+            BigDecimal discountPercent = parseOptionalPercent(discountPercentField.getText(), "Discount percent");
+            BigDecimal cgstPct = parseOptionalNonNegativeBigDecimal(cgstPercentField.getText(), "CGST percent");
+            BigDecimal sgstPct = parseOptionalNonNegativeBigDecimal(sgstPercentField.getText(), "SGST percent");
+
+            if (expiryDatePicker.getValue().isBefore(invoiceDatePicker.getValue())) {
+                showAlert("Validation Error", "Expiry date cannot be earlier than the invoice date.");
                 return;
             }
 
@@ -536,20 +552,12 @@ public class PurchaseController implements Initializable {
             pi.setGenericName(selectedItem.getGenericName());
             pi.setBatchNo(batchField.getText().trim());
             pi.setExpiryDate(expiryDatePicker.getValue());
-            pi.setQuantity(Integer.parseInt(qtyField.getText().trim()));
-            pi.setFreeQuantity(parseSafeInt(freeQtyField.getText()));
-            pi.setPurchaseRate(new BigDecimal(rateField.getText().trim()));
-
-            if (!mrpField.getText().trim().isEmpty()) {
-                pi.setMrp(new BigDecimal(mrpField.getText().trim()));
-            } else {
-                pi.setMrp(pi.getPurchaseRate());
-            }
-
-            BigDecimal cgstPct = parseSafeBigDecimal(cgstPercentField.getText());
-            BigDecimal sgstPct = parseSafeBigDecimal(sgstPercentField.getText());
+            pi.setQuantity(quantity);
+            pi.setFreeQuantity(freeQuantity);
+            pi.setPurchaseRate(purchaseRate);
+            pi.setMrp(mrp);
             pi.setTaxPercent(cgstPct.add(sgstPct));
-            pi.setDiscountPercent(parseSafeBigDecimal(discountPercentField.getText()));
+            pi.setDiscountPercent(discountPercent);
 
             // Calculation: base = qty × rate (free qty doesn't affect cost)
             BigDecimal baseAmount = pi.getPurchaseRate().multiply(new BigDecimal(pi.getQuantity()));
@@ -576,8 +584,8 @@ public class PurchaseController implements Initializable {
             // Clear form
             clearItemForm();
 
-        } catch (NumberFormatException e) {
-            showAlert("Validation Error", "Please enter valid numbers in quantity, rate and MRP fields");
+        } catch (IllegalArgumentException e) {
+            showAlert("Validation Error", e.getMessage());
         } catch (Exception e) {
             logger.error("Error adding purchase item", e);
             showAlert("Error", "Error adding item: " + e.getMessage());
@@ -592,6 +600,7 @@ public class PurchaseController implements Initializable {
         freeQtyField.clear();
         rateField.clear();
         mrpField.clear();
+        vendorMrpDiscountField.clear();
         discountPercentField.clear();
         cgstPercentField.clear();
         sgstPercentField.clear();
@@ -602,6 +611,103 @@ public class PurchaseController implements Initializable {
     private int parseSafeInt(String text) {
         if (text == null || text.trim().isEmpty()) return 0;
         try { return Integer.parseInt(text.trim()); } catch (NumberFormatException e) { return 0; }
+    }
+
+    static int parseRequiredPositiveInt(String text, String fieldName) {
+        try {
+            int value = Integer.parseInt(text.trim());
+            if (value <= 0) {
+                throw new IllegalArgumentException(fieldName + " must be greater than zero.");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(fieldName + " must be a valid whole number.");
+        }
+    }
+
+    static int parseOptionalNonNegativeInt(String text, String fieldName) {
+        if (text == null || text.trim().isEmpty()) {
+            return 0;
+        }
+        try {
+            int value = Integer.parseInt(text.trim());
+            if (value < 0) {
+                throw new IllegalArgumentException(fieldName + " cannot be negative.");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(fieldName + " must be a valid whole number.");
+        }
+    }
+
+    static BigDecimal parseRequiredPositiveBigDecimal(String text, String fieldName) {
+        try {
+            BigDecimal value = new BigDecimal(text.trim());
+            if (value.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException(fieldName + " must be greater than zero.");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(fieldName + " must be a valid number.");
+        }
+    }
+
+    static BigDecimal parseOptionalNonNegativeBigDecimal(String text, String fieldName) {
+        if (text == null || text.trim().isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        try {
+            BigDecimal value = new BigDecimal(text.trim());
+            if (value.compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException(fieldName + " cannot be negative.");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(fieldName + " must be a valid number.");
+        }
+    }
+
+    static BigDecimal parseOptionalPercent(String text, String fieldName) {
+        BigDecimal value = parseOptionalNonNegativeBigDecimal(text, fieldName);
+        if (value.compareTo(new BigDecimal("100")) > 0) {
+            throw new IllegalArgumentException(fieldName + " cannot exceed 100.");
+        }
+        return value;
+    }
+
+    static BigDecimal calculatePurchaseRateFromMrp(BigDecimal mrp, BigDecimal vendorDiscountPercent) {
+        if (mrp == null || mrp.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("MRP must be greater than zero.");
+        }
+        BigDecimal discount = vendorDiscountPercent == null ? BigDecimal.ZERO : vendorDiscountPercent;
+        if (discount.compareTo(BigDecimal.ZERO) < 0 || discount.compareTo(new BigDecimal("100")) > 0) {
+            throw new IllegalArgumentException("Vendor MRP discount cannot exceed 100.");
+        }
+        BigDecimal multiplier = new BigDecimal("100").subtract(discount)
+                .divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
+        return mrp.multiply(multiplier).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    static BigDecimal resolvePurchaseRate(String rateText, BigDecimal mrp, BigDecimal vendorDiscountPercent) {
+        if (rateText != null && !rateText.trim().isEmpty()) {
+            return parseRequiredPositiveBigDecimal(rateText, "Purchase rate");
+        }
+        if (mrp != null && mrp.compareTo(BigDecimal.ZERO) > 0) {
+            return calculatePurchaseRateFromMrp(mrp, vendorDiscountPercent);
+        }
+        throw new IllegalArgumentException("Please enter purchase rate or provide MRP with vendor discount.");
+    }
+
+    @FXML
+    private void handleCalculateRateFromMrp() {
+        try {
+            BigDecimal mrp = parseRequiredPositiveBigDecimal(mrpField.getText(), "MRP");
+            BigDecimal vendorDiscount = parseOptionalPercent(vendorMrpDiscountField.getText(), "Vendor MRP discount");
+            BigDecimal derivedRate = calculatePurchaseRateFromMrp(mrp, vendorDiscount);
+            rateField.setText(derivedRate.toPlainString());
+        } catch (IllegalArgumentException e) {
+            showAlert("Validation Error", e.getMessage());
+        }
     }
 
     private BigDecimal parseSafeBigDecimal(String text) {
@@ -743,10 +849,10 @@ public class PurchaseController implements Initializable {
                 setUIBusy(false);
                 int result = getValue();
                 if (result > 0) {
-                    showAlert("Success", "Purchase Invoice saved & stock updated!");
+                    showAlert("Success", "Procurement invoice saved and stock updated.");
                     newPurchase();
                 } else {
-                    showAlert("Error", "Error occurred while saving Purchase Invoice.");
+                    showAlert("Error", "Error occurred while saving procurement invoice.");
                 }
             }
 

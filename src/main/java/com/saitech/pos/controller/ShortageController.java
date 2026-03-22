@@ -118,23 +118,23 @@ public class ShortageController implements Initializable {
 
         com.saitech.pos.model.Vendor selectedVendor = vendorComboBox.getValue();
         if (selectedVendor == null) {
-            showAlert("Select a vendor before creating a purchase order.", Alert.AlertType.WARNING);
+            showAlert("Select a vendor before creating a procurement order.", Alert.AlertType.WARNING);
             return;
         }
 
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setTitle("Process Orders");
         alert.setHeaderText("Mark all pending shortages as 'Ordered'?");
-        alert.setContentText("This will create a purchase order reference for " + shortages.size() + " items under vendor " + selectedVendor.getName() + ".");
+        alert.setContentText("This will create a procurement order reference for " + shortages.size() + " items under vendor " + selectedVendor.getName() + ".");
 
         alert.showAndWait().ifPresent(type -> {
             if (type == ButtonType.OK) {
                 String orderRef = shortageDAO.markShortagesOrdered(new java.util.ArrayList<>(shortages), selectedVendor.getId());
                 loadShortages();
                 if (orderRef != null) {
-                    showAlert("Purchase order " + orderRef + " created successfully.", Alert.AlertType.INFORMATION);
+                    showAlert("Procurement order " + orderRef + " created successfully.", Alert.AlertType.INFORMATION);
                 } else {
-                    showAlert("Could not create the purchase order.", Alert.AlertType.ERROR);
+                    showAlert("Could not create the procurement order.", Alert.AlertType.ERROR);
                 }
             }
         });

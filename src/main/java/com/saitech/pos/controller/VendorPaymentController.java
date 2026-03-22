@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import java.math.BigDecimal;
 import java.net.URL;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
 
@@ -146,9 +147,10 @@ public class VendorPaymentController implements Initializable {
 
     @FXML
     private void handleSavePayment() {
+        syncVendorSelectionFromEditor();
         Vendor selected = vendorComboBox.getValue();
         if (selected == null) {
-            showAlert("Required", "Please select a vendor.");
+            showAlert("Required", "Please select a valid vendor.");
             return;
         }
 
@@ -237,23 +239,51 @@ public class VendorPaymentController implements Initializable {
     private void syncVendorSelectionFromEditor() {
         String typedValue = vendorComboBox.getEditor().getText();
         if (typedValue == null || typedValue.trim().isEmpty()) {
-            vendorComboBox.getSelectionModel().clearSelection();
+            clearVendorSelection();
             return;
         }
 
+        Vendor matchedVendor = findVendorMatch(vendorComboBox.getItems(), typedValue);
+
+        if (matchedVendor == null) {
+            clearVendorSelection();
+            return;
+        }
+
+        if (matchedVendor != vendorComboBox.getValue()) {
+            vendorComboBox.getSelectionModel().select(matchedVendor);
+        }
+        vendorComboBox.getEditor().setText(matchedVendor.getName());
+    }
+
+    private void clearVendorSelection() {
+        vendorComboBox.getSelectionModel().clearSelection();
+        if (invoiceComboBox != null) {
+            invoiceComboBox.getSelectionModel().clearSelection();
+            invoiceComboBox.setItems(FXCollections.observableArrayList());
+            invoiceComboBox.setDisable(true);
+        }
+        if (balanceLabel != null) {
+            balanceLabel.setText("Bal: Rs. 0.00");
+        }
+        if (amountField != null) {
+            amountField.clear();
+        }
+    }
+
+    static Vendor findVendorMatch(List<Vendor> vendors, String typedValue) {
+        if (vendors == null || typedValue == null || typedValue.trim().isEmpty()) {
+            return null;
+        }
         String normalizedTypedValue = typedValue.trim().toLowerCase(Locale.ROOT);
-        Vendor matchedVendor = vendorComboBox.getItems().stream()
+        return vendors.stream()
                 .filter(vendor -> vendor.getName() != null)
                 .filter(vendor -> vendor.getName().trim().equalsIgnoreCase(typedValue.trim()))
                 .findFirst()
-                .orElseGet(() -> vendorComboBox.getItems().stream()
+                .orElseGet(() -> vendors.stream()
                         .filter(vendor -> vendor.getName() != null)
                         .filter(vendor -> vendor.getName().trim().toLowerCase(Locale.ROOT).startsWith(normalizedTypedValue))
                         .findFirst()
                         .orElse(null));
-
-        if (matchedVendor != null && matchedVendor != vendorComboBox.getValue()) {
-            vendorComboBox.getSelectionModel().select(matchedVendor);
-        }
     }
 }

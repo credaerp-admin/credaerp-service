@@ -101,7 +101,16 @@ public class PurchaseDAO {
             psUpdateMaster = conn.prepareStatement(sqlUpdateMasterStock);
 
             for (PurchaseItem item : invoice.getItems()) {
-                if (item.getItemId() <= 0 || item.getQuantity() < 0 || item.getFreeQuantity() < 0) {
+                if (item.getItemId() <= 0
+                        || item.getBatchNo() == null || item.getBatchNo().trim().isEmpty()
+                        || item.getExpiryDate() == null
+                        || item.getQuantity() <= 0
+                        || item.getFreeQuantity() < 0
+                        || zero(item.getPurchaseRate()).compareTo(BigDecimal.ZERO) <= 0
+                        || zero(item.getMrp()).compareTo(BigDecimal.ZERO) < 0
+                        || zero(item.getDiscountPercent()).compareTo(BigDecimal.ZERO) < 0
+                        || zero(item.getDiscountPercent()).compareTo(new BigDecimal("100")) > 0
+                        || zero(item.getTaxPercent()).compareTo(BigDecimal.ZERO) < 0) {
                     logger.warn("Validation failed: invalid purchase item payload for invoice {}", invoice.getInvoiceNo());
                     conn.rollback();
                     return 0;
@@ -279,14 +288,26 @@ public class PurchaseDAO {
 
     private List<PurchaseItem> getItemsForPurchaseInvoice(Connection conn, int invoiceId) throws SQLException {
         List<PurchaseItem> items = new ArrayList<>();
-        String sql = "SELECT pi.*, COALESCE(i.name, pi.item_name) as display_name, i.generic_name FROM purchase_item pi " +
+        String sql = "SELECT pi.*, COALESCE(i.name, pi.item_name) as display_name, i.generic_name, " +
+                "COALESCE(adj.adjusted_qty, 0) as adjusted_qty, " +
+                "GREATEST(pi.quantity - COALESCE(adj.adjusted_qty, 0), 0) as available_qty " +
+                "FROM purchase_item pi " +
                 "LEFT JOIN item i ON pi.item_id = i.id " +
+                "LEFT JOIN (" +
+                "    SELECT pri.purchase_item_id, SUM(pri.quantity) as adjusted_qty " +
+                "    FROM purchase_return_item pri " +
+                "    JOIN purchase_return pr ON pr.id = pri.return_id AND pr.tenant_id = pri.tenant_id " +
+                "    WHERE pri.tenant_id = ? " +
+                "    GROUP BY pri.purchase_item_id" +
+                ") adj ON adj.purchase_item_id = pi.id " +
                 "WHERE pi.purchase_id = ? AND pi.tenant_id = ? AND (i.id IS NULL OR i.tenant_id = ?)";
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, invoiceId);
-            ps.setInt(2, TenantContext.getCurrentTenantId());
-            ps.setInt(3, TenantContext.getCurrentTenantId());
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(1, tenantId);
+            ps.setInt(2, invoiceId);
+            ps.setInt(3, tenantId);
+            ps.setInt(4, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     PurchaseItem item = new PurchaseItem();
@@ -312,6 +333,8 @@ public class PurchaseDAO {
                     item.setSgstAmount(safeGetBigDecimal(rs, "sgst_amount"));
                     item.setTaxAmount(safeGetBigDecimal(rs, "tax_amount"));
                     item.setNetAmount(safeGetBigDecimal(rs, "net_amount"));
+                    item.setAdjustedQuantity(rs.getInt("adjusted_qty"));
+                    item.setAvailableQuantity(rs.getInt("available_qty"));
                     
                     items.add(item);
                 }

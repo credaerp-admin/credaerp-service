@@ -12,7 +12,7 @@
     <!-- Header -->
     <HBox alignment="CENTER_LEFT" spacing="15">
         <VBox HBox.hgrow="ALWAYS">
-            <Label text="📑 Purchase Order Register" styleClass="header-label" style="-fx-font-size: 20px; -fx-font-weight: 800;"/>
+            <Label text="📑 Procurement Order Register" styleClass="header-label" style="-fx-font-size: 20px; -fx-font-weight: 800;"/>
             <Label text="Review items currently marked as 'Ordered' from shortages" styleClass="sub-header-label"/>
         </VBox>
     </HBox>
@@ -38,7 +38,7 @@
         <!-- Main Content Table -->
         <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="kpi-card" style="-fx-padding: 20;">
             <HBox alignment="CENTER_LEFT">
-                <Label text="Pending Orders" style="-fx-font-weight: 800;" HBox.hgrow="ALWAYS"/>
+                <Label text="Pending Procurement Orders" style="-fx-font-weight: 800;" HBox.hgrow="ALWAYS"/>
             </HBox>
             
             <TableView fx:id="orderTable" VBox.vgrow="ALWAYS">

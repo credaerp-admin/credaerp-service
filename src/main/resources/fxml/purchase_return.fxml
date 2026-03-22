@@ -59,7 +59,7 @@
                 <columns>
                     <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="250"/>
                     <TableColumn fx:id="batchNoCol" text="Batch No" prefWidth="120"/>
-                    <TableColumn fx:id="purchasedQtyCol" text="Purchased Qty" prefWidth="100"/>
+                    <TableColumn fx:id="purchasedQtyCol" text="Eligible Qty" prefWidth="100"/>
                     <TableColumn fx:id="returnQtyCol" text="Return Qty" prefWidth="100"/>
                     <TableColumn fx:id="rateCol" text="Purchase Rate" prefWidth="120"/>
                     <TableColumn fx:id="netAmountCol" text="Return Amount" prefWidth="150"/>

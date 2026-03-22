@@ -199,11 +199,11 @@ public class MainController implements Initializable {
                     btn.setDisable(!canSettings);
                     btn.setOpacity(canSettings ? 1.0 : 0.6);
                     logger.debug("Button 'Settings' access: {}", canSettings);
-                } else if (text.contains("Purchase")) {
+                } else if (text.contains("Purchase") || text.contains("Procurement")) {
                     boolean canManage = SessionManager.isManager();
                     btn.setDisable(!canManage);
                     btn.setOpacity(canManage ? 1.0 : 0.6);
-                    logger.debug("Button 'Purchase' access: {}", canManage);
+                    logger.debug("Button 'Procurement' access: {}", canManage);
                 } else if (text.contains("Reports")) {
                     boolean canManage = SessionManager.isManager();
                     btn.setDisable(!canManage);
@@ -250,7 +250,7 @@ public class MainController implements Initializable {
             if (stats != null) {
                 inventoryLabel.setText("📦 Stock: " + stats.getTotalItems() + "/" + stats.getLowStockItems());
                 saleLabel.setText("💰 Today: Rs. " + String.format("%,.0f", stats.getTodaySale()));
-                purchaseLabel.setText("📥 Purchase: Rs. " + String.format("%,.0f", stats.getTodayPurchase()));
+                purchaseLabel.setText("📥 Procurement: Rs. " + String.format("%,.0f", stats.getTodayPurchase()));
                 expiryLabel.setText("⚠️ Expiring: " + stats.getExpiringSoonItems());
             }
         });
@@ -468,7 +468,7 @@ public class MainController implements Initializable {
 
     /**
      * Register global keyboard shortcuts on the scene.
-     * F1=POS, F2=Purchase, F5=Customers, F8=Reports, F9=Inventory, Ctrl+L=Logout
+     * F1=POS, F2=Procurement, F5=Customers, F8=Reports, F9=Inventory, Ctrl+L=Logout
      */
     private void registerGlobalShortcuts() {
         if (contentArea.getScene() == null) return;

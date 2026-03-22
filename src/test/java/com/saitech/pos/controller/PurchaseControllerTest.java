@@ -13,7 +13,6 @@ import static org.testfx.util.WaitForAsyncUtils.waitForFxEvents;
 import org.testfx.api.FxRobot;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -84,4 +83,5 @@ public class PurchaseControllerTest extends BaseControllerTest {
         Label netTotalLabel = getField(controller, "netTotalLabel");
         assertEquals("Rs. 1062.00", netTotalLabel.getText());
     }
+
 }

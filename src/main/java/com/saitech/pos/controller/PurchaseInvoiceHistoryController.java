@@ -27,6 +27,8 @@ public class PurchaseInvoiceHistoryController implements Initializable {
     @FXML private TableColumn<PurchaseInvoice, LocalDate> dateCol;
     @FXML private TableColumn<PurchaseInvoice, String> vendorCol;
     @FXML private TableColumn<PurchaseInvoice, BigDecimal> amountCol;
+    @FXML private TableColumn<PurchaseInvoice, BigDecimal> paidCol;
+    @FXML private TableColumn<PurchaseInvoice, BigDecimal> balanceCol;
     @FXML private TableColumn<PurchaseInvoice, String> statusCol;
 
     private PurchaseDAO purchaseDAO = new PurchaseDAO();
@@ -43,6 +45,8 @@ public class PurchaseInvoiceHistoryController implements Initializable {
         dateCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getInvoiceDate()));
         vendorCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getVendorName()));
         amountCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getNetAmount()));
+        paidCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(safeAmount(cellData.getValue().getPaidAmount())));
+        balanceCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(safeAmount(cellData.getValue().getBalanceAmount())));
         statusCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getPaymentStatus()));
 
         purchaseTable.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
@@ -72,7 +76,10 @@ public class PurchaseInvoiceHistoryController implements Initializable {
                 clipboardString.append(inv.getInvoiceNo()).append("\t")
                                .append(inv.getInvoiceDate()).append("\t")
                                .append(inv.getVendorName()).append("\t")
-                               .append(inv.getNetAmount()).append("\n");
+                               .append(safeAmount(inv.getNetAmount())).append("\t")
+                               .append(safeAmount(inv.getPaidAmount())).append("\t")
+                               .append(safeAmount(inv.getBalanceAmount())).append("\t")
+                               .append(inv.getPaymentStatus()).append("\n");
             }
         }
         javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
@@ -145,6 +152,8 @@ public class PurchaseInvoiceHistoryController implements Initializable {
         BigDecimal discPct = selected.getDiscountPercent() != null ? selected.getDiscountPercent() : BigDecimal.ZERO;
         sb.append("Discount       : Rs. ").append(discAmt).append(" (").append(discPct).append("%)\n");
         sb.append("Net Amount     : Rs. ").append(selected.getNetAmount() != null ? selected.getNetAmount() : "0.00").append("\n\n");
+        sb.append("Paid Amount    : Rs. ").append(safeAmount(selected.getPaidAmount())).append("\n");
+        sb.append("Balance Amount : Rs. ").append(safeAmount(selected.getBalanceAmount())).append("\n\n");
 
         sb.append("=== ITEMS (").append(items != null ? items.size() : 0).append(") ===\n");
         sb.append(String.format("%-25s | %-12s | %-10s | %-5s | %-5s | %-8s | %-8s | %-8s | %-5s | %-9s\n", 
@@ -169,7 +178,7 @@ public class PurchaseInvoiceHistoryController implements Initializable {
         }
         
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        alert.setTitle("Purchase Details");
+        alert.setTitle("Procurement Details");
         alert.setHeaderText("Invoice: " + (selected.getInvoiceNo() != null ? selected.getInvoiceNo() : "Unknown"));
         
         // Use a TextArea so text is selectable and copyable
@@ -207,5 +216,9 @@ public class PurchaseInvoiceHistoryController implements Initializable {
         alert.setHeaderText(null);
         alert.setContentText(message);
         alert.showAndWait();
+    }
+
+    private BigDecimal safeAmount(BigDecimal amount) {
+        return amount != null ? amount : BigDecimal.ZERO;
     }
 }

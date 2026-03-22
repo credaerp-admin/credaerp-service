@@ -53,7 +53,7 @@
                         <Label text="📥" style="-fx-font-size: 22px;" />
                     </VBox>
                     <VBox spacing="2">
-                        <Label text="TODAY'S PURCHASE" styleClass="kpi-title" />
+                        <Label text="TODAY'S PROCUREMENT" styleClass="kpi-title" />
                         <Label fx:id="todayPurchaseLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-text-fill: -t-warning;" />
                         <Label text="Inward stock value" styleClass="kpi-subtitle" />
                     </VBox>

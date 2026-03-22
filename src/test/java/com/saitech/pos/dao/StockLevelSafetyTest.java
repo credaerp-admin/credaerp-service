@@ -68,23 +68,16 @@ class StockLevelSafetyTest {
 
     @Test
     void testUpdateBatchStock_NegativePreventionPotential() throws SQLException {
-        // This test documents the behavior when trying to deduct more than available. 
-        // Currently, ItemDAO uses "quantity = quantity + ?" which in SQL might result in negative.
-        // We verify that the DAO submits the update as requested.
-        
         List<AdjustmentItem> list = new ArrayList<>();
         AdjustmentItem item = new AdjustmentItem();
         item.setItemId(1);
         item.setBatchNo("B13");
+        item.setPhysicalStock(-1);
         item.setDifference(-1000); // Massive deduction
         list.add(item);
 
-        when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1});
-
         boolean success = itemDAO.saveStockAdjustments(list, "Extreme Deduction", "REF999", 1);
-        assertTrue(success);
-        
-        // Verify the logic sent to DB
-        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(-1000));
+        assertFalse(success);
+        verify(mockPreparedStatement, never()).executeBatch();
     }
 }
