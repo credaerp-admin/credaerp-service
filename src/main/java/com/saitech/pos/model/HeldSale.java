@@ -18,6 +18,7 @@ public class HeldSale {
     private String paymentMode;
     private String appliedCreditNoteNo;
     private BigDecimal appliedCreditAmount;
+    private List<SalePayment> payments = new ArrayList<>();
     private int itemCount;
     private BigDecimal totalAmount;
     private String notes;

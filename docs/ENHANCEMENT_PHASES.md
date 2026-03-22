@@ -17,16 +17,16 @@
 - Status: in progress
 - Completed in code:
   - Persistent POS hold/resume bills with resume-safe recovery before stock posting.
+  - Split-tender POS checkout with persisted invoice payment lines and hold/resume restoration.
   - Procurement queue now generates vendor-linked purchase order references.
   - Purchase receipt automatically fulfills matching shortages and preserves partial-fulfillment state.
+  - Supplier debit-note claim flow with explicit document type, claim status, and non-stock financial adjustment tracking.
 - POS:
   - Exchange workflow.
-  - Split tender payments.
   - Quote/proforma invoice mode.
 - Purchase:
   - Purchase order lifecycle with partial receipt.
   - GRN-style receiving workflow.
-  - Supplier claim flow for shortages and damages.
 - Inventory:
   - Stock transfer between locations.
   - Scheduled cycle counts.

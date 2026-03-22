@@ -16,19 +16,22 @@ import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.dao.PurchaseDAO;
 import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.util.PrinterUtil;
+import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.UiUtil;
+import com.saitech.pos.util.print.ReportPrintDocument;
+import com.saitech.pos.util.print.ReportPrintLayout;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.application.Platform;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.scene.control.TableCell;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.VBox;
-import javafx.scene.text.Text;
 import javafx.stage.FileChooser;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
@@ -147,6 +150,7 @@ public class ReportsController implements Initializable {
 
     private static final int ROWS_PER_PAGE = 20;
     private ObservableList<ObservableList<String>> masterData = FXCollections.observableArrayList();
+    private ObservableList<ObservableList<String>> filteredData = FXCollections.observableArrayList();
     private ObservableList<ObservableList<String>> currentData = FXCollections.observableArrayList();
 
     // DAOs
@@ -211,15 +215,15 @@ public class ReportsController implements Initializable {
     }
 
     private javafx.scene.Node createPage(int pageIndex) {
-        if (masterData == null || masterData.isEmpty()) {
+        if (filteredData == null || filteredData.isEmpty()) {
             reportsTable.setItems(FXCollections.observableArrayList());
             return reportsTable;
         }
 
         int fromIndex = pageIndex * ROWS_PER_PAGE;
-        int toIndex = Math.min(fromIndex + ROWS_PER_PAGE, masterData.size());
+        int toIndex = Math.min(fromIndex + ROWS_PER_PAGE, filteredData.size());
         
-        currentData = FXCollections.observableArrayList(masterData.subList(fromIndex, toIndex));
+        currentData = FXCollections.observableArrayList(filteredData.subList(fromIndex, toIndex));
         reportsTable.setItems(currentData);
         
         // Ensure at least 10 records are visible (approx 45px per row + header)
@@ -260,17 +264,22 @@ public class ReportsController implements Initializable {
     }
 
     private void refreshPagination(ObservableList<ObservableList<String>> data) {
-        int pageCount = (int) Math.ceil((double) data.size() / ROWS_PER_PAGE);
-        if (pageCount == 0) pageCount = 1;
+        filteredData = data != null ? FXCollections.observableArrayList(data) : FXCollections.observableArrayList();
 
-        masterData = data;
+        int pageCount = (int) Math.ceil((double) filteredData.size() / ROWS_PER_PAGE);
+        if (pageCount == 0) pageCount = 1;
 
         pagination.setPageCount(pageCount);
         pagination.setCurrentPageIndex(0);
 
         // Re-run page factory for index 0
         createPage(0);
-        updateRecordMetrics(data.size());
+        updateRecordMetrics(filteredData.size());
+    }
+
+    private void setReportData(ObservableList<ObservableList<String>> data) {
+        masterData = data != null ? FXCollections.observableArrayList(data) : FXCollections.observableArrayList();
+        refreshPagination(masterData);
     }
 
     @FXML
@@ -303,7 +312,7 @@ public class ReportsController implements Initializable {
         reportsTable.getColumns().clear();
         reportsTable.getItems().clear();
         setReportSummaryText("Ready to generate report");
-        refreshPagination(FXCollections.observableArrayList());
+        setReportData(FXCollections.observableArrayList());
         updateReportWorkspace(selected);
 
         if (selected == btnDayBook) {
@@ -457,19 +466,36 @@ public class ReportsController implements Initializable {
             row.add(inv.getInvoiceNo());
             row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) : "-");
             row.add(inv.getCustomerName() != null ? inv.getCustomerName() : "Walk-in");
-            row.add(inv.getPaymentMode());
+            row.add(inv.getPaymentSummary());
             row.add(String.format("%.2f", inv.getTaxAmount()));
             row.add(String.format("%.2f", inv.getNetAmount()));
             data.add(row);
 
             grandTotal = grandTotal.add(inv.getNetAmount());
-
-            switch (inv.getPaymentMode()) {
-                case "Cash": totalCash = totalCash.add(inv.getNetAmount()); break;
-                case "Card": totalCard = totalCard.add(inv.getNetAmount()); break;
-                case "UPI": totalUpi = totalUpi.add(inv.getNetAmount()); break;
-                case "Credit": totalCredit = totalCredit.add(inv.getNetAmount()); break;
-            }
+            totalCash = totalCash.add(inv.getPayments() != null && !inv.getPayments().isEmpty()
+                    ? inv.getPayments().stream()
+                    .filter(payment -> "Cash".equalsIgnoreCase(payment.getPaymentMode()))
+                    .map(payment -> payment.getAmount() != null ? payment.getAmount() : BigDecimal.ZERO)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    : ("Cash".equalsIgnoreCase(inv.getPaymentMode()) ? inv.getNetAmount() : BigDecimal.ZERO));
+            totalCard = totalCard.add(inv.getPayments() != null && !inv.getPayments().isEmpty()
+                    ? inv.getPayments().stream()
+                    .filter(payment -> "Card".equalsIgnoreCase(payment.getPaymentMode()))
+                    .map(payment -> payment.getAmount() != null ? payment.getAmount() : BigDecimal.ZERO)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    : ("Card".equalsIgnoreCase(inv.getPaymentMode()) ? inv.getNetAmount() : BigDecimal.ZERO));
+            totalUpi = totalUpi.add(inv.getPayments() != null && !inv.getPayments().isEmpty()
+                    ? inv.getPayments().stream()
+                    .filter(payment -> "UPI".equalsIgnoreCase(payment.getPaymentMode()))
+                    .map(payment -> payment.getAmount() != null ? payment.getAmount() : BigDecimal.ZERO)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    : ("UPI".equalsIgnoreCase(inv.getPaymentMode()) ? inv.getNetAmount() : BigDecimal.ZERO));
+            totalCredit = totalCredit.add(inv.getPayments() != null && !inv.getPayments().isEmpty()
+                    ? inv.getPayments().stream()
+                    .filter(payment -> "Credit".equalsIgnoreCase(payment.getPaymentMode()))
+                    .map(payment -> payment.getAmount() != null ? payment.getAmount() : BigDecimal.ZERO)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    : ("Credit".equalsIgnoreCase(inv.getPaymentMode()) ? inv.getNetAmount() : BigDecimal.ZERO));
         }
 
         final BigDecimal fTotalCash = totalCash;
@@ -480,7 +506,7 @@ public class ReportsController implements Initializable {
         final int invCount = invoices.size();
 
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText(String.format("Cash: Rs. %.2f | Card: Rs. %.2f | UPI: Rs. %.2f | Credit: Rs. %.2f | Total: Rs. %.2f | Invoices: %d",
                     fTotalCash, fTotalCard, fTotalUpi, fTotalCredit, fGrandTotal, invCount));
         });
@@ -512,7 +538,7 @@ public class ReportsController implements Initializable {
         final BigDecimal fTotalTaxable = totalTaxable;
         final BigDecimal fTotalTax = totalTax;
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText(String.format("GSTR-1 Format | Taxable: Rs. %.2f | Total Tax: Rs. %.2f (CGST + SGST)",
                     fTotalTaxable, fTotalTax));
         });
@@ -554,7 +580,7 @@ public class ReportsController implements Initializable {
         final int totalSize = items.size();
 
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText(String.format(
                     "Fast: %d | Slow: %d | Non-Moving: %d | Total Items: %d",
                     fCount, sCount, nmCount, totalSize));
@@ -574,7 +600,7 @@ public class ReportsController implements Initializable {
         }
 
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText("Top doctors by prescription volume in the selected period.");
         });
     }
@@ -598,7 +624,7 @@ public class ReportsController implements Initializable {
 
         final int recordCount = records.size();
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText("Schedule H1 Register: " + recordCount + " records found.");
         });
     }
@@ -618,7 +644,7 @@ public class ReportsController implements Initializable {
 
         final int itemCount = items.size();
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText("Reorder List: " + itemCount + " items below reorder level.");
         });
     }
@@ -669,7 +695,7 @@ public class ReportsController implements Initializable {
         final BigDecimal tTax = totalTax;
 
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText(String.format("HSN Codes: %d | Taxable: Rs. %.2f | Total Tax: Rs. %.2f",
                     hsnCount, tTaxable, tTax));
         });
@@ -691,7 +717,7 @@ public class ReportsController implements Initializable {
 
         final int recordCount = records.size();
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText("Returns Register: " + recordCount + " records found.");
         });
     }
@@ -716,7 +742,7 @@ public class ReportsController implements Initializable {
 
         final int recordCount = records.size();
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText("Narcotics (Schedule X) Register: " + recordCount + " records found.");
         });
     }
@@ -742,7 +768,7 @@ public class ReportsController implements Initializable {
             row.add(String.format("%.2f", inv.getTaxAmount()));
             row.add(String.format("%.2f", inv.getDiscountAmount()));
             row.add(String.format("%.2f", inv.getNetAmount()));
-            row.add(inv.getPaymentMode());
+            row.add(inv.getPaymentSummary());
             row.add(inv.getCreatedByUsername() != null && !inv.getCreatedByUsername().isBlank()
                     ? inv.getCreatedByUsername()
                     : (inv.getCreatedBy() > 0 ? "User #" + inv.getCreatedBy() : "System"));
@@ -759,7 +785,7 @@ public class ReportsController implements Initializable {
         final BigDecimal tAmount = totalAmount;
 
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText(String.format("Invoices: %d | Items: %d | Discount: Rs. %.2f | Total: Rs. %.2f",
                     invCount, tItems, tDiscount, tAmount));
         });
@@ -806,7 +832,7 @@ public class ReportsController implements Initializable {
         final BigDecimal tValue = totalValue;
 
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText(String.format("Expired: %d | Expiring Soon: %d | Total Value at Risk: Rs. %.2f",
                     expdCount, expgCount, tValue));
         });
@@ -848,7 +874,7 @@ public class ReportsController implements Initializable {
         final BigDecimal tAmount = totalAmount;
 
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText(String.format("Invoices: %d | Items: %d | Total Purchase: Rs. %.2f",
                     invCount, tItems, tAmount));
         });
@@ -914,7 +940,7 @@ public class ReportsController implements Initializable {
         final BigDecimal fTotalDiscount = totalDiscount;
 
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText(String.format("Sales: Rs. %.2f | Purchases: Rs. %.2f | Gross Profit: Rs. %.2f | Discount: Rs. %.2f",
                     fTotalSales, fTotalPurchases, fTotalProfit, fTotalDiscount));
         });
@@ -946,7 +972,7 @@ public class ReportsController implements Initializable {
         final BigDecimal fTotalNet = totalNet;
 
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText(String.format("Tax Summary | Taxable: Rs. %.2f | Tax: Rs. %.2f | Total: Rs. %.2f",
                     fTotalTaxable, fTotalTax, fTotalNet));
         });
@@ -1292,7 +1318,7 @@ public class ReportsController implements Initializable {
 
     @FXML
     private void exportToExcel() {
-        if (reportsTable.getItems().isEmpty()) {
+        if (filteredData.isEmpty()) {
             showAlert("No Data", "Please generate a report first.");
             return;
         }
@@ -1312,7 +1338,7 @@ public class ReportsController implements Initializable {
         }
         
         List<List<String>> dataRows = new ArrayList<>();
-        for (ObservableList<String> row : masterData) {
+        for (ObservableList<String> row : filteredData) {
             dataRows.add(new ArrayList<>(row));
         }
 
@@ -1355,7 +1381,7 @@ public class ReportsController implements Initializable {
 
     @FXML
     private void printReport() {
-        if (reportsTable.getItems().isEmpty()) {
+        if (filteredData.isEmpty()) {
             showAlert("No Data", "Please generate a report first.");
             return;
         }
@@ -1385,171 +1411,103 @@ public class ReportsController implements Initializable {
     }
 
     private void showPrintDialog(CompanySettings cs) {
-        // Create print preview
-        Dialog<ButtonType> preview = new Dialog<>();
-        preview.setTitle("Print Preview - " + reportTitleLabel.getText());
-        preview.setHeaderText(null);
+        ReportPrintDocument reportDocument = buildReportPrintDocument();
+        List<Node> pages = ReportPrintLayout.buildPages(reportDocument, cs);
+        Node previewContent = ReportPrintLayout.buildPreview(pages);
 
-        // Create the print content
-        VBox printContent = new VBox(10);
-        printContent.setStyle("-fx-background-color: white; -fx-padding: 30; -fx-font-family: 'Courier New';");
-        printContent.setPrefWidth(800);
-
-        // Header (Dynamic from CompanySettings)
-        Label title = new Label(cs != null ? cs.getPharmacyName() : "Arogya Pharmacy");
-        title.setStyle("-fx-font-size: 24px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;");
-        title.setAlignment(javafx.geometry.Pos.CENTER);
-        title.setMaxWidth(Double.MAX_VALUE);
-
-        Label address = new Label(cs != null ? cs.getFullAddress() : "");
-        address.setStyle("-fx-font-size: 12px;");
-        address.setAlignment(javafx.geometry.Pos.CENTER);
-        address.setMaxWidth(Double.MAX_VALUE);
-
-        String contactLine = "";
-        if (cs != null) {
-            if (cs.getPhone() != null) contactLine += "Tel: " + cs.getPhone();
-            if (cs.getEmail() != null) contactLine += " | Email: " + cs.getEmail();
-        }
-        Label contact = new Label(contactLine);
-        contact.setStyle("-fx-font-size: 11px;");
-        contact.setAlignment(javafx.geometry.Pos.CENTER);
-        contact.setMaxWidth(Double.MAX_VALUE);
-
-        Separator sep1 = new Separator();
-        sep1.setStyle("-fx-background-color: #34495e; -fx-padding: 5 0;");
-
-        // Report Title
-        Label reportTitle = new Label(reportTitleLabel.getText().toUpperCase());
-        reportTitle.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #27ae60;");
-        reportTitle.setAlignment(javafx.geometry.Pos.CENTER);
-        reportTitle.setMaxWidth(Double.MAX_VALUE);
-
-        // Date Range
-        Label dateRange = new Label(String.format("Period: %s to %s",
-                startDatePicker.getValue().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")),
-                endDatePicker.getValue().format(DateTimeFormatter.ofPattern("dd-MM-yyyy"))));
-        dateRange.setStyle("-fx-font-size: 11px; -fx-font-weight: bold;");
-        dateRange.setAlignment(javafx.geometry.Pos.CENTER);
-        dateRange.setMaxWidth(Double.MAX_VALUE);
-
-        // Summary
-        Label summary = new Label(reportSummaryLabel.getText());
-        summary.setStyle("-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #27ae60;");
-        summary.setAlignment(javafx.geometry.Pos.CENTER);
-        summary.setMaxWidth(Double.MAX_VALUE);
-
-        Separator sep2 = new Separator();
-        sep2.setStyle("-fx-background-color: #34495e; -fx-padding: 5 0;");
-
-        printContent.getChildren().addAll(title, address, contact, sep1, reportTitle, dateRange, summary, sep2);
-
-        // Calculate column widths for proper alignment
-        int[] colWidths = new int[reportsTable.getColumns().size()];
-        for (int i = 0; i < reportsTable.getColumns().size(); i++) {
-            TableColumn<?, ?> col = reportsTable.getColumns().get(i);
-            // Set minimum width based on content
-            int width = Math.max(col.getText().length(), 10);
-            for (ObservableList<String> row : reportsTable.getItems()) {
-                if (row.size() > i && row.get(i) != null) {
-                    width = Math.max(width, row.get(i).length());
-                }
-            }
-            colWidths[i] = Math.min(width + 2, 30); // Cap at 30 chars
-        }
-
-        // Build header with proper spacing
-        StringBuilder headerBuilder = new StringBuilder();
-        for (int i = 0; i < reportsTable.getColumns().size(); i++) {
-            String header = reportsTable.getColumns().get(i).getText();
-            headerBuilder.append(String.format("%-" + colWidths[i] + "s", header));
-        }
-
-        Text headerText = new Text(headerBuilder.toString());
-        headerText.setStyle("-fx-font-weight: bold; -fx-font-size: 11px;");
-        headerText.setFont(javafx.scene.text.Font.font("Courier New", javafx.scene.text.FontWeight.BOLD, 11));
-
-        // Separator line
-        StringBuilder lineBuilder = new StringBuilder();
-        for (int width : colWidths) {
-            lineBuilder.append("-".repeat(width));
-        }
-        Text lineText = new Text(lineBuilder.toString());
-        lineText.setStyle("-fx-font-size: 11px;");
-        lineText.setFont(javafx.scene.text.Font.font("Courier New", 11));
-
-        printContent.getChildren().addAll(headerText, lineText);
-
-        // Add data rows
-        for (ObservableList<String> row : reportsTable.getItems()) {
-            StringBuilder rowBuilder = new StringBuilder();
-            for (int i = 0; i < row.size(); i++) {
-                String value = row.get(i) != null ? row.get(i) : "";
-                rowBuilder.append(String.format("%-" + colWidths[i] + "s", value));
-            }
-            Text rowText = new Text(rowBuilder.toString());
-            rowText.setStyle("-fx-font-size: 11px;");
-            rowText.setFont(javafx.scene.text.Font.font("Courier New", 11));
-            printContent.getChildren().add(rowText);
-        }
-
-        // Footer separator
-        Text footerLine = new Text(lineBuilder.toString());
-        footerLine.setStyle("-fx-font-size: 11px;");
-        footerLine.setFont(javafx.scene.text.Font.font("Courier New", 11));
-        printContent.getChildren().add(footerLine);
-
-        // Footer message
-        Label footer = new Label("This is a computer generated report - valid without signature");
-        footer.setStyle("-fx-font-size: 10px; -fx-font-style: italic; -fx-text-fill: #7f8c8d;");
-        footer.setAlignment(javafx.geometry.Pos.CENTER);
-        footer.setMaxWidth(Double.MAX_VALUE);
-
-        Label generatedTime = new Label("Generated on: " +
-                LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss")));
-        generatedTime.setStyle("-fx-font-size: 10px; -fx-text-fill: #7f8c8d;");
-        generatedTime.setAlignment(javafx.geometry.Pos.CENTER);
-        generatedTime.setMaxWidth(Double.MAX_VALUE);
-
-        printContent.getChildren().addAll(footer, generatedTime);
-
-        // Add scroll pane for the content
-        ScrollPane scrollPane = new ScrollPane(printContent);
+        ScrollPane scrollPane = new ScrollPane(previewContent);
         scrollPane.setFitToWidth(true);
         scrollPane.setPrefViewportWidth(850);
         scrollPane.setPrefViewportHeight(700);
+        scrollPane.setStyle("-fx-background: #EEF3F7; -fx-background-color: #EEF3F7;");
 
-        // Buttons
-        Button printButton = new Button("🖨️ Print");
-        printButton.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 30; -fx-cursor: hand; -fx-background-radius: 5;");
-        printButton.setOnAction(event -> {
-            Alert success = new Alert(Alert.AlertType.INFORMATION);
-            success.setTitle("Print");
-            success.setHeaderText(null);
-            success.setContentText("Report sent to printer successfully!");
-            success.showAndWait();
-            ((Stage) printButton.getScene().getWindow()).close();
-        });
-
-        Button closeButton = new Button("Close");
-        closeButton.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 30; -fx-cursor: hand; -fx-background-radius: 5;");
-        closeButton.setOnAction(e -> ((Stage) closeButton.getScene().getWindow()).close());
-
-        HBox buttonBar = new HBox(20, printButton, closeButton);
-        buttonBar.setAlignment(javafx.geometry.Pos.CENTER);
-        buttonBar.setPadding(new javafx.geometry.Insets(15));
-        buttonBar.setStyle("-fx-background-color: #f5f5f5;");
-
-        VBox root = new VBox(10, scrollPane, buttonBar);
-        root.setStyle("-fx-background-color: #f0f0f0; -fx-padding: 10;");
-
-        Scene scene = UiUtil.createStyledScene(getClass(), root);
         Stage stage = new Stage();
         stage.setTitle("Print Preview - " + reportTitleLabel.getText());
         stage.initModality(Modality.WINDOW_MODAL);
         stage.initOwner(reportsTable.getScene().getWindow());
+
+        Button printButton = new Button("Print");
+        printButton.getStyleClass().add("report-toolbar-button");
+        printButton.setPrefHeight(40);
+        printButton.setOnAction(event -> {
+            boolean printed = PrinterUtil.printReport(reportDocument);
+            if (printed) {
+                showAlert("Print", "Report sent to printer successfully.");
+                stage.close();
+            } else {
+                showAlert("Print Not Completed", "Report printing was cancelled or could not be completed.");
+            }
+        });
+
+        Button closeButton = new Button("Close");
+        closeButton.getStyleClass().add("report-toolbar-button-secondary");
+        closeButton.setPrefHeight(40);
+        closeButton.setOnAction(e -> stage.close());
+
+        HBox buttonBar = new HBox(20, printButton, closeButton);
+        buttonBar.setAlignment(javafx.geometry.Pos.CENTER);
+        buttonBar.setPadding(new javafx.geometry.Insets(15));
+        buttonBar.setStyle("-fx-background-color: #F5F8FA;");
+
+        javafx.scene.layout.VBox root = new javafx.scene.layout.VBox(10, scrollPane, buttonBar);
+        root.setStyle("-fx-background-color: #EEF3F7; -fx-padding: 10;");
+
+        Scene scene = UiUtil.createStyledScene(getClass(), root);
         stage.setScene(scene);
         stage.showAndWait();
+    }
+
+    private ReportPrintDocument buildReportPrintDocument() {
+        String generatedBy = SessionManager.getCurrentUser() != null
+                ? SessionManager.getCurrentUser().getUsername()
+                : "System";
+        String activeFilter = searchField != null ? searchField.getText() : null;
+        String workspace = activeReportContextLabel != null && activeReportContextLabel.getText() != null && !activeReportContextLabel.getText().isBlank()
+                ? activeReportContextLabel.getText()
+                : (workspaceBadgeLabel != null ? workspaceBadgeLabel.getText() : "Operations workspace");
+
+        List<String> headers = new ArrayList<>();
+        for (TableColumn<?, ?> col : reportsTable.getColumns()) {
+            if (col.isVisible()) {
+                headers.add(col.getText());
+            }
+        }
+
+        List<List<String>> rows = new ArrayList<>();
+        for (ObservableList<String> row : filteredData) {
+            rows.add(new ArrayList<>(row));
+        }
+
+        return new ReportPrintDocument(
+                reportTitleLabel != null ? reportTitleLabel.getText() : "Operational Report",
+                reportDescriptionLabel != null ? reportDescriptionLabel.getText() : null,
+                workspace,
+                complianceValueLabel != null ? complianceValueLabel.getText() : null,
+                complianceNoteLabel != null ? complianceNoteLabel.getText() : null,
+                buildReportPeriodLabel(),
+                reportSummaryLabel != null ? reportSummaryLabel.getText() : null,
+                generatedBy,
+                LocalDateTime.now(),
+                activeFilter,
+                headers,
+                rows);
+    }
+
+    private String buildReportPeriodLabel() {
+        LocalDate start = startDatePicker != null ? startDatePicker.getValue() : null;
+        LocalDate end = endDatePicker != null ? endDatePicker.getValue() : null;
+        if (start == null && end == null) {
+            return "All dates";
+        }
+        if (start == null) {
+            return "Until " + end.format(DateTimeFormatter.ofPattern("dd MMM yyyy"));
+        }
+        if (end == null) {
+            return "From " + start.format(DateTimeFormatter.ofPattern("dd MMM yyyy"));
+        }
+        return String.format("%s to %s",
+                start.format(DateTimeFormatter.ofPattern("dd MMM yyyy")),
+                end.format(DateTimeFormatter.ofPattern("dd MMM yyyy")));
     }
 
     private void showAlert(String title, String content) {
@@ -1619,7 +1577,7 @@ public class ReportsController implements Initializable {
         final BigDecimal gTotal = grandTotal;
 
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText(String.format("Items: %d | Total Qty: %d | Total Value: Rs. %.2f",
                     mapSize, totQty, gTotal));
         });
@@ -1668,7 +1626,7 @@ public class ReportsController implements Initializable {
         final BigDecimal tMrpValue = totalMrpValue;
 
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText(String.format("Items: %d | Cost Value: Rs. %.2f | MRP Value: Rs. %.2f | Margin: Rs. %.2f",
                     iCount, tCostValue, tMrpValue, tMrpValue.subtract(tCostValue)));
         });
@@ -1719,7 +1677,7 @@ public class ReportsController implements Initializable {
         final BigDecimal gTotal = grandTotal;
 
         javafx.application.Platform.runLater(() -> {
-            refreshPagination(data);
+            setReportData(data);
             setReportSummaryText(String.format("GSTR-2 Preview | Invoices: %d | Taxable: Rs. %.2f | Tax: Rs. %.2f | Total: Rs. %.2f",
                     invCount, tTaxable, tTax, gTotal));
         });

@@ -156,7 +156,7 @@ public class InvoiceHistoryController implements Initializable {
         sb.append("Date           : ").append(invoice.getInvoiceDate() != null ? invoice.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) : "").append("\n");
         sb.append("Customer       : ").append(invoice.getCustomerName() != null ? invoice.getCustomerName() : "Walk-in").append("\n");
         sb.append("Doctor         : ").append(invoice.getDoctorName() != null ? invoice.getDoctorName() : "Self").append("\n");
-        sb.append("Payment Mode   : ").append(invoice.getPaymentMode()).append("\n");
+        sb.append("Payment Mode   : ").append(invoice.getPaymentSummary()).append("\n");
         sb.append("Payment Status : ").append(invoice.getPaymentStatus()).append("\n");
         
         sb.append("\n=== FINANCIALS ===\n");

@@ -3,10 +3,12 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleItem;
+import com.saitech.pos.model.SalePayment;
 import com.saitech.pos.model.SaleReturn;
 import com.saitech.pos.model.SaleReturnItem;
 import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.SalePaymentUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import java.sql.*;
@@ -39,6 +41,22 @@ public class SaleDAO {
                 return 0;
             }
         }
+        List<SalePayment> normalizedPayments = SalePaymentUtil.normalize(invoice.getPayments());
+        BigDecimal netAmount = SalePaymentUtil.zero(invoice.getNetAmount());
+        if (!normalizedPayments.isEmpty() && SalePaymentUtil.total(normalizedPayments).compareTo(netAmount) != 0) {
+            logger.warn("Validation failed: Payment total does not match invoice net amount.");
+            return 0;
+        }
+        BigDecimal creditAmount = normalizedPayments.isEmpty()
+                ? ("Credit".equalsIgnoreCase(invoice.getPaymentMode()) ? netAmount : BigDecimal.ZERO)
+                : SalePaymentUtil.amountForMode(normalizedPayments, "Credit");
+        BigDecimal paidAmount = netAmount.subtract(creditAmount).max(BigDecimal.ZERO);
+        BigDecimal balanceAmount = creditAmount.max(BigDecimal.ZERO);
+        invoice.setPayments(normalizedPayments);
+        invoice.setPaymentMode(SalePaymentUtil.summaryMode(normalizedPayments, invoice.getPaymentMode()));
+        invoice.setPaymentStatus(SalePaymentUtil.determinePaymentStatus(normalizedPayments, netAmount));
+        invoice.setPaidAmount(paidAmount);
+        invoice.setBalanceAmount(balanceAmount);
 
         Connection conn = null;
         PreparedStatement psInvoice = null;
@@ -60,9 +78,9 @@ public class SaleDAO {
                     "total_amount, discount_amount, taxable_amount, " +
                     "cgst_amount, sgst_amount, tax_amount, net_amount, " +
                     "payment_mode, payment_status, status, notes, created_by, " +
-                    "applied_credit_note_no, applied_credit_amount, " +
+                    "applied_credit_note_no, applied_credit_amount, paid_amount, balance_amount, " +
                     "transaction_id, terminal_id, payment_response, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             psInvoice = conn.prepareStatement(sqlInvoice, Statement.RETURN_GENERATED_KEYS);
 
@@ -85,6 +103,8 @@ public class SaleDAO {
             psInvoice.setInt(paramIndex++, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
             psInvoice.setString(paramIndex++, invoice.getAppliedCreditNoteNo());
             psInvoice.setBigDecimal(paramIndex++, invoice.getAppliedCreditAmount() != null ? invoice.getAppliedCreditAmount() : BigDecimal.ZERO);
+            psInvoice.setBigDecimal(paramIndex++, invoice.getPaidAmount() != null ? invoice.getPaidAmount() : BigDecimal.ZERO);
+            psInvoice.setBigDecimal(paramIndex++, invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : BigDecimal.ZERO);
             psInvoice.setString(paramIndex++, invoice.getTransactionId());
             psInvoice.setString(paramIndex++, invoice.getTerminalId());
             psInvoice.setString(paramIndex++, invoice.getPaymentResponse());
@@ -148,6 +168,7 @@ public class SaleDAO {
             psItem.executeBatch();
             int[] batchResults = psBatch.executeBatch();
             ensureBatchAdjustmentSucceeded(batchResults, "sale batch stock deduction");
+            saveInvoicePayments(conn, invoiceId, invoice.getPayments());
 
             // Update item master stock
             updateItemStock(conn, invoice.getItems());
@@ -162,10 +183,9 @@ public class SaleDAO {
 
             // Credit sales increase customer outstanding within the same transaction.
             if (invoice.getCustomerId() > 0
-                    && "Credit".equalsIgnoreCase(invoice.getPaymentMode())
-                    && invoice.getNetAmount() != null
-                    && invoice.getNetAmount().compareTo(BigDecimal.ZERO) > 0) {
-                updateCustomerCreditBalance(conn, invoice.getCustomerId(), invoice.getNetAmount());
+                    && invoice.getBalanceAmount() != null
+                    && invoice.getBalanceAmount().compareTo(BigDecimal.ZERO) > 0) {
+                updateCustomerCreditBalance(conn, invoice.getCustomerId(), invoice.getBalanceAmount());
             }
 
             // Deduct from Credit Note if applied
@@ -304,6 +324,30 @@ public class SaleDAO {
         }
     }
 
+    private void saveInvoicePayments(Connection conn, int invoiceId, List<SalePayment> payments) throws SQLException {
+        List<SalePayment> normalizedPayments = SalePaymentUtil.normalize(payments);
+        if (normalizedPayments.isEmpty()) {
+            return;
+        }
+        String sql = "INSERT INTO sales_invoice_payment (sales_invoice_id, line_no, payment_mode, amount, transaction_id, terminal_id, payment_response, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            int lineNo = 1;
+            for (SalePayment payment : normalizedPayments) {
+                ps.setInt(1, invoiceId);
+                ps.setInt(2, lineNo++);
+                ps.setString(3, payment.getPaymentMode());
+                ps.setBigDecimal(4, SalePaymentUtil.zero(payment.getAmount()));
+                ps.setString(5, payment.getTransactionId());
+                ps.setString(6, payment.getTerminalId());
+                ps.setString(7, payment.getPaymentResponse());
+                ps.setInt(8, TenantContext.getCurrentTenantId());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
     private void updateCustomerCreditBalance(Connection conn, int customerId, BigDecimal amount) throws SQLException {
         String sql = "UPDATE customer SET credit_balance = credit_balance + ? WHERE id = ? AND tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -428,6 +472,7 @@ public class SaleDAO {
                 if (rs.next()) {
                     SaleInvoice invoice = mapResultSetToSaleInvoice(rs);
                     invoice.setItems(getItemsForInvoice(conn, id));
+                    invoice.setPayments(getPaymentsForInvoice(conn, id));
                     return invoice;
                 }
             }
@@ -450,6 +495,7 @@ public class SaleDAO {
                 if (rs.next()) {
                     SaleInvoice invoice = mapResultSetToSaleInvoice(rs);
                     invoice.setItems(getItemsForInvoice(conn, invoice.getId()));
+                    invoice.setPayments(getPaymentsForInvoice(conn, invoice.getId()));
                     return invoice;
                 }
             }
@@ -502,6 +548,27 @@ public class SaleDAO {
         return items;
     }
 
+    private List<SalePayment> getPaymentsForInvoice(Connection conn, int invoiceId) throws SQLException {
+        List<SalePayment> payments = new ArrayList<>();
+        String sql = "SELECT payment_mode, amount, transaction_id, terminal_id, payment_response " +
+                "FROM sales_invoice_payment WHERE sales_invoice_id = ? AND tenant_id = ? ORDER BY line_no, id";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, invoiceId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    payments.add(new SalePayment(
+                            rs.getString("payment_mode"),
+                            SalePaymentUtil.zero(rs.getBigDecimal("amount")),
+                            rs.getString("transaction_id"),
+                            rs.getString("terminal_id"),
+                            rs.getString("payment_response")));
+                }
+            }
+        }
+        return payments;
+    }
+
     private SaleInvoice mapResultSetToSaleInvoice(ResultSet rs) throws SQLException {
         SaleInvoice invoice = new SaleInvoice();
         invoice.setId(rs.getInt("id"));
@@ -525,6 +592,16 @@ public class SaleDAO {
         invoice.setAppliedCreditAmount(rs.getBigDecimal("applied_credit_amount"));
         invoice.setNotes(rs.getString("notes"));
         invoice.setCreatedBy(rs.getInt("created_by"));
+        try {
+            invoice.setPaidAmount(rs.getBigDecimal("paid_amount"));
+        } catch (SQLException ignored) {
+            invoice.setPaidAmount(null);
+        }
+        try {
+            invoice.setBalanceAmount(rs.getBigDecimal("balance_amount"));
+        } catch (SQLException ignored) {
+            invoice.setBalanceAmount(null);
+        }
         try {
             invoice.setCreatedByUsername(rs.getString("created_by_username"));
         } catch (SQLException ignored) {
@@ -577,9 +654,11 @@ public class SaleDAO {
                 }
             }
 
-            if (invoice.getCustomerId() > 0 && "Credit".equalsIgnoreCase(invoice.getPaymentMode())
-                    && invoice.getNetAmount() != null && invoice.getNetAmount().compareTo(BigDecimal.ZERO) > 0) {
-                updateCustomerCreditBalance(conn, invoice.getCustomerId(), invoice.getNetAmount().negate());
+            BigDecimal invoiceBalance = invoice.getBalanceAmount() != null
+                    ? invoice.getBalanceAmount()
+                    : invoice.getCreditPaymentAmount();
+            if (invoice.getCustomerId() > 0 && invoiceBalance.compareTo(BigDecimal.ZERO) > 0) {
+                updateCustomerCreditBalance(conn, invoice.getCustomerId(), invoiceBalance.negate());
             }
 
             if (invoice.getCustomerId() > 0 && invoice.getNetAmount() != null && invoice.getNetAmount().compareTo(BigDecimal.ZERO) > 0) {
@@ -632,6 +711,7 @@ public class SaleDAO {
             while (rs.next()) {
                 SaleInvoice invoice = mapResultSetToSaleInvoice(rs);
                 invoice.setItems(getItemsForInvoice(conn, invoice.getId()));
+                invoice.setPayments(getPaymentsForInvoice(conn, invoice.getId()));
                 invoices.add(invoice);
             }
         } catch (SQLException e) {
@@ -655,12 +735,10 @@ public class SaleDAO {
                 throw new SQLException("Original sale not found for return processing.");
             }
 
-            BigDecimal redeemableAmount = sr.getNetAmount();
-            String creditStatus = "Available";
-            if ("Credit".equalsIgnoreCase(saleContext.paymentMode())) {
-                redeemableAmount = BigDecimal.ZERO;
-                creditStatus = "Adjusted";
-            }
+            BigDecimal outstandingBeforeReturn = SalePaymentUtil.zero(saleContext.balanceAmount());
+            BigDecimal adjustedAgainstReceivable = sr.getNetAmount().min(outstandingBeforeReturn);
+            BigDecimal redeemableAmount = sr.getNetAmount().subtract(adjustedAgainstReceivable).max(BigDecimal.ZERO);
+            String creditStatus = redeemableAmount.compareTo(BigDecimal.ZERO) > 0 ? "Available" : "Adjusted";
             sr.setRedeemableAmount(redeemableAmount);
             sr.setCreditStatus(creditStatus);
 
@@ -735,9 +813,10 @@ public class SaleDAO {
             ensureBatchAdjustmentSucceeded(psBatch.executeBatch(), "sale return batch stock restoration");
             ensureBatchAdjustmentSucceeded(psItemStock.executeBatch(), "sale return item stock restoration");
 
-            // Financial Integrity: credit sales reduce receivable, paid sales create redeemable credit.
-            if ("Credit".equalsIgnoreCase(saleContext.paymentMode()) && saleContext.customerId() > 0) {
-                updateCustomerCreditBalance(conn, saleContext.customerId(), sr.getNetAmount().negate());
+            // Financial Integrity: returns first reduce receivable, then create redeemable credit for the overpaid portion.
+            if (saleContext.customerId() > 0 && adjustedAgainstReceivable.compareTo(BigDecimal.ZERO) > 0) {
+                updateCustomerCreditBalance(conn, saleContext.customerId(), adjustedAgainstReceivable.negate());
+                reduceSalesInvoiceBalance(conn, sr.getSalesId(), adjustedAgainstReceivable);
             }
 
             String sqlUpdateInvoice = "UPDATE sales_invoice SET status = ? WHERE id = ? AND tenant_id = ?";
@@ -891,7 +970,7 @@ public class SaleDAO {
     }
 
     private SaleFinancialContext getSaleFinancialContext(Connection conn, int salesId) throws SQLException {
-        String sql = "SELECT customer_id, payment_mode FROM sales_invoice WHERE id = ? AND tenant_id = ?";
+        String sql = "SELECT customer_id, payment_mode, balance_amount FROM sales_invoice WHERE id = ? AND tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, salesId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
@@ -903,7 +982,29 @@ public class SaleDAO {
                 if (rs.wasNull()) {
                     customerId = 0;
                 }
-                return new SaleFinancialContext(customerId, rs.getString("payment_mode"));
+                return new SaleFinancialContext(customerId, rs.getString("payment_mode"),
+                        SalePaymentUtil.zero(rs.getBigDecimal("balance_amount")));
+            }
+        }
+    }
+
+    private void reduceSalesInvoiceBalance(Connection conn, int salesId, BigDecimal adjustmentAmount) throws SQLException {
+        if (adjustmentAmount == null || adjustmentAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        String sql = "UPDATE sales_invoice SET balance_amount = GREATEST(balance_amount - ?, 0), " +
+                "payment_status = CASE " +
+                "WHEN GREATEST(balance_amount - ?, 0) <= 0 THEN 'Paid' " +
+                "WHEN paid_amount > 0 THEN 'Partial' " +
+                "ELSE 'Pending' END " +
+                "WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setBigDecimal(1, adjustmentAmount);
+            ps.setBigDecimal(2, adjustmentAmount);
+            ps.setInt(3, salesId);
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException("Unable to reduce outstanding balance for sale " + salesId);
             }
         }
     }
@@ -937,5 +1038,5 @@ public class SaleDAO {
         }
     }
 
-    private record SaleFinancialContext(int customerId, String paymentMode) {}
+    private record SaleFinancialContext(int customerId, String paymentMode, BigDecimal balanceAmount) {}
 }

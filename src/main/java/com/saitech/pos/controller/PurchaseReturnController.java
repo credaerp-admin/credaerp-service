@@ -199,6 +199,9 @@ public class PurchaseReturnController {
                 pReturn.setTotalAmount(finalTotalReturn.subtract(finalTotalTax));
                 pReturn.setNetAmount(finalTotalReturn);
                 pReturn.setTaxAmount(finalTotalTax);
+                pReturn.setDocumentType("Purchase Return");
+                pReturn.setIssueType("Physical Return");
+                pReturn.setClaimStatus("Processed");
                 pReturn.setReason(reasonField.getText());
                 pReturn.setCreatedBy(SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
                 pReturn.setItems(returnItems);

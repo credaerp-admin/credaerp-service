@@ -300,11 +300,26 @@ CREATE TABLE IF NOT EXISTS sales_invoice (
     status VARCHAR(20) DEFAULT 'Active',
     applied_credit_note_no VARCHAR(100),
     applied_credit_amount DECIMAL(12,2) DEFAULT 0,
+    paid_amount DECIMAL(12,2) DEFAULT 0,
+    balance_amount DECIMAL(12,2) DEFAULT 0,
     transaction_id VARCHAR(100),
     terminal_id VARCHAR(100),
     payment_response TEXT,
     notes TEXT,
     created_by INTEGER REFERENCES app_user(id),
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sales_invoice_payment (
+    id SERIAL PRIMARY KEY,
+    sales_invoice_id INTEGER REFERENCES sales_invoice(id) ON DELETE CASCADE,
+    line_no INTEGER NOT NULL DEFAULT 1,
+    payment_mode VARCHAR(50) NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    transaction_id VARCHAR(100),
+    terminal_id VARCHAR(100),
+    payment_response TEXT,
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -428,7 +443,11 @@ CREATE TABLE IF NOT EXISTS purchase_return (
     total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
     tax_amount DECIMAL(12,2) DEFAULT 0,
     net_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    document_type VARCHAR(30) NOT NULL DEFAULT 'Purchase Return',
+    issue_type VARCHAR(50),
+    claim_status VARCHAR(30) DEFAULT 'Processed',
     reason TEXT,
+    inventory_updated BOOLEAN DEFAULT TRUE,
     created_by INTEGER REFERENCES app_user(id),
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -535,6 +554,19 @@ CREATE TABLE IF NOT EXISTS held_sale_item (
     tax_amount DECIMAL(10,2) DEFAULT 0,
     net_amount DECIMAL(12,2) DEFAULT 0,
     purchase_rate DECIMAL(10,2) DEFAULT 0,
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS held_sale_payment (
+    id SERIAL PRIMARY KEY,
+    held_sale_id INTEGER REFERENCES held_sale(id) ON DELETE CASCADE,
+    line_no INTEGER NOT NULL DEFAULT 1,
+    payment_mode VARCHAR(50) NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    transaction_id VARCHAR(100),
+    terminal_id VARCHAR(100),
+    payment_response TEXT,
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -733,8 +765,8 @@ CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant ON purchase_invoice(tenan
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_date ON purchase_invoice(invoice_date);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice(tenant_id, invoice_date DESC);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_invoice_no ON purchase_invoice(tenant_id, invoice_no);
-CREATE INDEX IF NOT EXISTS idx_purchase_invoice_pending_vendor ON purchase_invoice(tenant_id, vendor_id, invoice_date) WHERE balance_amount > 0;
 CREATE INDEX IF NOT EXISTS idx_sales_item_sales_tenant ON sales_item(sales_id, tenant_id);
+CREATE INDEX IF NOT EXISTS idx_sales_invoice_payment_invoice_tenant ON sales_invoice_payment(sales_invoice_id, tenant_id, line_no);
 CREATE INDEX IF NOT EXISTS idx_purchase_item_purchase_tenant ON purchase_item(purchase_id, tenant_id);
 CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_return_no ON sales_return(tenant_id, return_no);
 CREATE INDEX IF NOT EXISTS idx_sales_return_item_sales_item_tenant ON sales_return_item(sales_item_id, tenant_id);
@@ -750,6 +782,7 @@ CREATE INDEX IF NOT EXISTS idx_app_user_tenant_username ON app_user(tenant_id, u
 CREATE INDEX IF NOT EXISTS idx_audit_log_tenant ON audit_log(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_held_sale_tenant_held_at ON held_sale(tenant_id, held_at DESC);
 CREATE INDEX IF NOT EXISTS idx_held_sale_item_sale ON held_sale_item(held_sale_id);
+CREATE INDEX IF NOT EXISTS idx_held_sale_payment_sale ON held_sale_payment(held_sale_id, tenant_id, line_no);
 CREATE INDEX IF NOT EXISTS idx_financial_year_closure_tenant_date ON financial_year_closure(tenant_id, closure_date DESC);
 CREATE INDEX IF NOT EXISTS idx_financial_year_closure_item_closure ON financial_year_closure_item(closure_id);
 CREATE INDEX IF NOT EXISTS idx_financial_year_closure_item_tenant_item ON financial_year_closure_item(tenant_id, item_id);
@@ -824,6 +857,30 @@ BEGIN
         ALTER TABLE vendor_payment ADD COLUMN purchase_invoice_id INTEGER REFERENCES purchase_invoice(id);
     END IF;
 
+    -- Purchase return / debit note tracking fields
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return' AND column_name='document_type') THEN
+        ALTER TABLE purchase_return ADD COLUMN document_type VARCHAR(30) NOT NULL DEFAULT 'Purchase Return';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return' AND column_name='issue_type') THEN
+        ALTER TABLE purchase_return ADD COLUMN issue_type VARCHAR(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return' AND column_name='claim_status') THEN
+        ALTER TABLE purchase_return ADD COLUMN claim_status VARCHAR(30) DEFAULT 'Processed';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return' AND column_name='inventory_updated') THEN
+        ALTER TABLE purchase_return ADD COLUMN inventory_updated BOOLEAN DEFAULT TRUE;
+    END IF;
+    UPDATE purchase_return
+    SET document_type = 'Debit Note',
+        issue_type = COALESCE(NULLIF(issue_type, ''), 'Supplier Claim'),
+        claim_status = CASE
+            WHEN claim_status IS NULL OR claim_status = '' OR claim_status = 'Processed' THEN 'Open'
+            ELSE claim_status
+        END,
+        inventory_updated = FALSE
+    WHERE return_no LIKE 'DN-%';
+    CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_type_status_date ON purchase_return(tenant_id, document_type, claim_status, return_date DESC);
+
     -- Sales invoice payment integration fields
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='transaction_id') THEN
         ALTER TABLE sales_invoice ADD COLUMN transaction_id VARCHAR(100);
@@ -834,6 +891,12 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='payment_response') THEN
         ALTER TABLE sales_invoice ADD COLUMN payment_response TEXT;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='paid_amount') THEN
+        ALTER TABLE sales_invoice ADD COLUMN paid_amount DECIMAL(12,2) DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='balance_amount') THEN
+        ALTER TABLE sales_invoice ADD COLUMN balance_amount DECIMAL(12,2) DEFAULT 0;
+    END IF;
 
     -- Purchase invoice settlement fields
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice' AND column_name='paid_amount') THEN
@@ -842,6 +905,7 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice' AND column_name='balance_amount') THEN
         ALTER TABLE purchase_invoice ADD COLUMN balance_amount DECIMAL(12,2) DEFAULT 0;
     END IF;
+    CREATE INDEX IF NOT EXISTS idx_purchase_invoice_pending_vendor ON purchase_invoice(tenant_id, vendor_id, invoice_date) WHERE balance_amount > 0;
 
     -- Purchase item tax and discount breakdown
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='discount_percent') THEN

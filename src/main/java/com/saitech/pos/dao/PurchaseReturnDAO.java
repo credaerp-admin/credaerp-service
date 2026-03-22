@@ -31,16 +31,25 @@ public class PurchaseReturnDAO {
         try {
             conn = DatabaseUtil.getConnection();
             conn.setAutoCommit(false);
+            String documentType = resolveDocumentType(pReturn);
+            String issueType = resolveIssueType(pReturn);
+            String claimStatus = resolveClaimStatus(pReturn);
+            pReturn.setDocumentType(documentType);
+            pReturn.setIssueType(issueType);
+            pReturn.setClaimStatus(claimStatus);
 
             // 1. Insert Purchase Return
             String sqlReturn = "INSERT INTO purchase_return (return_no, purchase_id, vendor_id, return_date, " +
-                    "total_amount, tax_amount, net_amount, reason, created_by, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "total_amount, tax_amount, net_amount, document_type, issue_type, claim_status, reason, inventory_updated, created_by, tenant_id) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-            // Generate sequential return number if not provided
+            // Generate sequential document number if not provided.
             String rtnNo = pReturn.getReturnNo();
-            if (rtnNo == null || rtnNo.trim().isEmpty() || rtnNo.startsWith("RTN-1")) { // Handle the placeholder format
-                rtnNo = generateSequentialInvoiceNo("PURCHASE_RETURN", "RET-");
+            if (rtnNo == null || rtnNo.trim().isEmpty() || rtnNo.startsWith("RTN-1")
+                    || "Auto-generated on save".equalsIgnoreCase(rtnNo)) {
+                String counterType = "Purchase Return".equalsIgnoreCase(documentType) ? "PURCHASE_RETURN" : "DEBIT_NOTE";
+                String prefix = "Purchase Return".equalsIgnoreCase(documentType) ? "RET-" : "DN-";
+                rtnNo = generateSequentialInvoiceNo(counterType, prefix);
             }
             pReturn.setReturnNo(rtnNo);
 
@@ -52,9 +61,13 @@ public class PurchaseReturnDAO {
             psReturn.setBigDecimal(5, pReturn.getTotalAmount());
             psReturn.setBigDecimal(6, pReturn.getTaxAmount());
             psReturn.setBigDecimal(7, pReturn.getNetAmount());
-            psReturn.setString(8, pReturn.getReason());
-            psReturn.setInt(9, pReturn.getCreatedBy());
-            psReturn.setInt(10, TenantContext.getCurrentTenantId());
+            psReturn.setString(8, documentType);
+            psReturn.setString(9, issueType);
+            psReturn.setString(10, claimStatus);
+            psReturn.setString(11, pReturn.getReason());
+            psReturn.setBoolean(12, pReturn.isUpdateInventory());
+            psReturn.setInt(13, pReturn.getCreatedBy());
+            psReturn.setInt(14, TenantContext.getCurrentTenantId());
             psReturn.executeUpdate();
 
             generatedKeys = psReturn.getGeneratedKeys();
@@ -129,19 +142,26 @@ public class PurchaseReturnDAO {
             logger.error("Database error saving purchase return: {}", pReturn.getReturnNo(), e);
             return 0;
         } finally {
+            try { if (generatedKeys != null) generatedKeys.close(); } catch (SQLException e) {}
+            try { if (psReturn != null) psReturn.close(); } catch (SQLException e) {}
+            try { if (psItem != null) psItem.close(); } catch (SQLException e) {}
+            try { if (psBatch != null) psBatch.close(); } catch (SQLException e) {}
+            try { if (psUpdateMaster != null) psUpdateMaster.close(); } catch (SQLException e) {}
             try { if (conn != null) conn.close(); } catch (SQLException e) {}
         }
     }
     public java.util.List<PurchaseReturn> getReturnsByCriteria(String query, java.time.LocalDate start, java.time.LocalDate end) {
         java.util.List<PurchaseReturn> returns = new java.util.ArrayList<>();
-        StringBuilder sql = new StringBuilder("SELECT r.*, v.name as vendor_name FROM purchase_return r " +
+        StringBuilder sql = new StringBuilder("SELECT r.*, v.name as vendor_name, p.invoice_no as purchase_invoice_no FROM purchase_return r " +
                 "LEFT JOIN vendor v ON r.vendor_id = v.id " +
+                "LEFT JOIN purchase_invoice p ON r.purchase_id = p.id AND p.tenant_id = r.tenant_id " +
                 "WHERE r.tenant_id = ? ");
 
         if (start != null) sql.append(" AND CAST(r.return_date AS DATE) >= ? ");
         if (end != null) sql.append(" AND CAST(r.return_date AS DATE) <= ? ");
         if (query != null && !query.isEmpty()) {
-            sql.append(" AND (r.return_no ILIKE ? OR v.name ILIKE ?) ");
+            sql.append(" AND (r.return_no ILIKE ? OR v.name ILIKE ? OR COALESCE(p.invoice_no, '') ILIKE ? " +
+                    "OR COALESCE(r.document_type, '') ILIKE ? OR COALESCE(r.claim_status, '') ILIKE ? OR COALESCE(r.issue_type, '') ILIKE ?) ");
         }
         sql.append(" ORDER BY r.return_date DESC, r.id DESC");
 
@@ -155,6 +175,10 @@ public class PurchaseReturnDAO {
                 String q = "%" + query + "%";
                 ps.setString(paramIdx++, q);
                 ps.setString(paramIdx++, q);
+                ps.setString(paramIdx++, q);
+                ps.setString(paramIdx++, q);
+                ps.setString(paramIdx++, q);
+                ps.setString(paramIdx++, q);
             }
 
             ResultSet rs = ps.executeQuery();
@@ -163,20 +187,42 @@ public class PurchaseReturnDAO {
                 pReturn.setId(rs.getInt("id"));
                 pReturn.setReturnNo(rs.getString("return_no"));
                 pReturn.setPurchaseId(rs.getInt("purchase_id"));
+                pReturn.setPurchaseInvoiceNo(rs.getString("purchase_invoice_no"));
                 pReturn.setVendorId(rs.getInt("vendor_id"));
                 pReturn.setVendorName(rs.getString("vendor_name"));
                 pReturn.setReturnDate(rs.getTimestamp("return_date").toLocalDateTime());
                 pReturn.setTotalAmount(rs.getBigDecimal("total_amount"));
                 pReturn.setTaxAmount(rs.getBigDecimal("tax_amount"));
                 pReturn.setNetAmount(rs.getBigDecimal("net_amount"));
+                pReturn.setDocumentType(rs.getString("document_type"));
+                pReturn.setIssueType(rs.getString("issue_type"));
+                pReturn.setClaimStatus(rs.getString("claim_status"));
                 pReturn.setReason(rs.getString("reason"));
                 pReturn.setCreatedBy(rs.getInt("created_by"));
+                pReturn.setUpdateInventory(rs.getBoolean("inventory_updated"));
                 returns.add(pReturn);
             }
         } catch (SQLException e) {
             logger.error("Error retrieving purchase returns by criteria", e);
         }
         return returns;
+    }
+
+    public boolean updateClaimStatus(int returnId, String claimStatus) {
+        if (claimStatus == null || claimStatus.isBlank()) {
+            return false;
+        }
+        String sql = "UPDATE purchase_return SET claim_status = ? WHERE id = ? AND tenant_id = ? AND document_type = 'Debit Note'";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, claimStatus);
+            ps.setInt(2, returnId);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            logger.error("Error updating debit note claim status for return {}", returnId, e);
+            return false;
+        }
     }
 
     public java.util.List<PurchaseReturnItem> getReturnItems(int returnId) {
@@ -270,5 +316,37 @@ public class PurchaseReturnDAO {
                 throw new SQLException("Unable to complete " + operation + " due to insufficient or missing stock records.");
             }
         }
+    }
+
+    static String resolveDocumentType(PurchaseReturn pReturn) {
+        if (pReturn != null && pReturn.getDocumentType() != null && !pReturn.getDocumentType().isBlank()) {
+            return pReturn.getDocumentType().trim();
+        }
+        return pReturn != null && pReturn.isUpdateInventory() ? "Purchase Return" : "Debit Note";
+    }
+
+    static String resolveIssueType(PurchaseReturn pReturn) {
+        if (pReturn != null && pReturn.getIssueType() != null && !pReturn.getIssueType().isBlank()) {
+            return pReturn.getIssueType().trim();
+        }
+        return pReturn != null && pReturn.isUpdateInventory() ? "Physical Return" : "Supplier Claim";
+    }
+
+    static String resolveClaimStatus(PurchaseReturn pReturn) {
+        if (pReturn != null && pReturn.getClaimStatus() != null && !pReturn.getClaimStatus().isBlank()) {
+            return pReturn.getClaimStatus().trim();
+        }
+        return pReturn != null && pReturn.isUpdateInventory() ? "Processed" : "Open";
+    }
+
+    public static String nextClaimStatus(String currentStatus) {
+        if (currentStatus == null || currentStatus.isBlank()) {
+            return "Open";
+        }
+        return switch (currentStatus.trim().toLowerCase()) {
+            case "open" -> "Settled";
+            case "settled" -> "Closed";
+            default -> currentStatus;
+        };
     }
 }

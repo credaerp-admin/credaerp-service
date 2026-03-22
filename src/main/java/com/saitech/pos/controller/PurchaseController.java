@@ -220,7 +220,7 @@ public class PurchaseController implements Initializable {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase_return_history.fxml"));
             Parent page = loader.load();
-            contentAreaLoad("Purchase Return Register", page);
+            contentAreaLoad("Procurement Adjustment Register", page);
         } catch (Exception e) {
             logger.error("Error opening Return Register", e);
             showAlert("Error", "Could not open Return Register: " + e.getMessage());

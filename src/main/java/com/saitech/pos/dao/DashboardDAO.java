@@ -125,14 +125,24 @@ public class DashboardDAO {
 
             // Payment mode split
             Map<String, BigDecimal> paymentSplit = new LinkedHashMap<>();
-            String paymentSql = "SELECT payment_mode, COALESCE(SUM(net_amount), 0) as total " +
-                    "FROM sales_invoice " +
-                    "WHERE invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
-                    "AND invoice_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' AND tenant_id = ? " +
-                    "AND (status IS NULL OR status != 'Cancelled') " +
-                    "GROUP BY payment_mode";
+            String paymentSql = "SELECT payment_mode, COALESCE(SUM(amount), 0) as total FROM (" +
+                    "SELECT sip.payment_mode, sip.amount " +
+                    "FROM sales_invoice_payment sip " +
+                    "JOIN sales_invoice si ON si.id = sip.sales_invoice_id AND si.tenant_id = sip.tenant_id " +
+                    "WHERE si.invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
+                    "AND si.invoice_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' " +
+                    "AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled') " +
+                    "UNION ALL " +
+                    "SELECT si.payment_mode, si.net_amount AS amount " +
+                    "FROM sales_invoice si " +
+                    "WHERE si.invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
+                    "AND si.invoice_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' " +
+                    "AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled') " +
+                    "AND NOT EXISTS (SELECT 1 FROM sales_invoice_payment sip WHERE sip.sales_invoice_id = si.id AND sip.tenant_id = si.tenant_id)" +
+                    ") payment_ledger GROUP BY payment_mode";
             try (PreparedStatement ps = conn.prepareStatement(paymentSql)) {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
+                ps.setInt(2, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         paymentSplit.put(rs.getString("payment_mode"), rs.getBigDecimal("total"));

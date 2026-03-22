@@ -12,8 +12,8 @@
     <!-- Header -->
     <HBox alignment="CENTER_LEFT" spacing="15">
         <VBox HBox.hgrow="ALWAYS">
-            <Label text="📉 Purchase Return Register" styleClass="header-label" style="-fx-font-size: 20px; -fx-font-weight: 800;"/>
-            <Label text="Review past purchase returns and debit notes" styleClass="sub-header-label"/>
+            <Label text="📉 Procurement Adjustment Register" styleClass="header-label" style="-fx-font-size: 20px; -fx-font-weight: 800;"/>
+            <Label text="Review physical purchase returns and supplier debit-note claims in one ledger" styleClass="sub-header-label"/>
         </VBox>
     </HBox>
 
@@ -48,11 +48,12 @@
         <!-- Main Content Table -->
         <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="kpi-card" style="-fx-padding: 20;">
             <HBox alignment="CENTER_LEFT">
-                <Label text="Return History" style="-fx-font-weight: 800;" HBox.hgrow="ALWAYS"/>
+                <Label text="Adjustment History" style="-fx-font-weight: 800;" HBox.hgrow="ALWAYS"/>
                 <Region HBox.hgrow="ALWAYS"/>
                 <HBox spacing="10">
+                    <Button fx:id="advanceStatusBtn" text="Advance Claim Status" onAction="#handleAdvanceStatus" styleClass="action-button, secondary"/>
                     <Button text="👁️ View Details" onAction="#handleViewDetails" styleClass="action-button, secondary"/>
-                    <Button text="🖨️ Print Debit Note" onAction="#handlePrint" styleClass="action-button, secondary"/>
+                    <Button text="🖨️ Print Document" onAction="#handlePrint" styleClass="action-button, secondary"/>
                 </HBox>
             </HBox>
             
@@ -60,6 +61,8 @@
                 <columns>
                     <TableColumn fx:id="returnNoCol" text="Return No" prefWidth="150"/>
                     <TableColumn fx:id="dateCol" text="Date" prefWidth="150"/>
+                    <TableColumn fx:id="documentTypeCol" text="Type" prefWidth="130"/>
+                    <TableColumn fx:id="claimStatusCol" text="Status" prefWidth="110"/>
                     <TableColumn fx:id="vendorCol" text="Vendor Name" prefWidth="200"/>
                     <TableColumn fx:id="amountCol" text="Net Amount" prefWidth="120"/>
                     <TableColumn fx:id="reasonCol" text="Reason" prefWidth="200"/>

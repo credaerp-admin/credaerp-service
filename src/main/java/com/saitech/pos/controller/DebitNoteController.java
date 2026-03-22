@@ -85,8 +85,7 @@ public class DebitNoteController {
     }
 
     private void generateDebitNoteNo() {
-        String noteNo = "DN-" + System.currentTimeMillis();
-        debitNoteNoLabel.setText(noteNo);
+        debitNoteNoLabel.setText("Auto-generated on save");
         debitNoteNoLabel.setStyle("-fx-font-weight: 700; -fx-text-fill: -t-primary;");
     }
 
@@ -228,17 +227,20 @@ public class DebitNoteController {
         final BigDecimal finalTotalDebit = totalDebit;
         final BigDecimal finalTotalTax = totalTax;
 
-        Task<Integer> saveTask = new Task<>() {
+        Task<String> saveTask = new Task<>() {
             @Override
-            protected Integer call() throws Exception {
+            protected String call() throws Exception {
                 PurchaseReturn debitNote = new PurchaseReturn();
-                debitNote.setReturnNo(debitNoteNoLabel.getText());
+                debitNote.setReturnNo(null);
                 debitNote.setPurchaseId(currentInvoice.getId());
                 debitNote.setVendorId(currentInvoice.getVendorId());
                 debitNote.setReturnDate(LocalDateTime.now());
                 debitNote.setTotalAmount(finalTotalDebit.subtract(finalTotalTax));
                 debitNote.setNetAmount(finalTotalDebit);
                 debitNote.setTaxAmount(finalTotalTax);
+                debitNote.setDocumentType("Debit Note");
+                debitNote.setIssueType(noteTypeCombo.getValue());
+                debitNote.setClaimStatus("Open");
                 String reason = "[" + noteTypeCombo.getValue() + "] " +
                         (remarksField.getText() != null ? remarksField.getText().trim() : "");
                 debitNote.setReason(reason);
@@ -246,15 +248,17 @@ public class DebitNoteController {
                 debitNote.setItems(debitItems);
                 debitNote.setUpdateInventory(false); // Debit notes are financial adjustments, not physical returns
 
-                return returnDAO.saveReturn(debitNote);
+                int result = returnDAO.saveReturn(debitNote);
+                return result > 0 ? debitNote.getReturnNo() : null;
             }
 
             @Override
             protected void succeeded() {
                 setUIBusy(false);
-                int result = getValue();
-                if (result > 0) {
-                    showAlert("Success", "Debit Note issued successfully.\nNote No: " + debitNoteNoLabel.getText());
+                String savedNoteNo = getValue();
+                if (savedNoteNo != null && !savedNoteNo.isBlank()) {
+                    debitNoteNoLabel.setText(savedNoteNo);
+                    showAlert("Success", "Debit Note issued successfully.\nStatus: Open Claim\nNote No: " + savedNoteNo);
                     handleClose();
                 } else {
                     showAlert("Error", "Failed to issue debit note.");

@@ -3,6 +3,7 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.PurchaseReturnDAO;
 import com.saitech.pos.model.PurchaseReturn;
 import com.saitech.pos.model.PurchaseReturnItem;
+import com.saitech.pos.util.AppExecutor;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -25,9 +26,12 @@ public class PurchaseReturnHistoryController implements Initializable {
     @FXML private TableView<PurchaseReturn> returnTable;
     @FXML private TableColumn<PurchaseReturn, String> returnNoCol;
     @FXML private TableColumn<PurchaseReturn, LocalDateTime> dateCol;
+    @FXML private TableColumn<PurchaseReturn, String> documentTypeCol;
+    @FXML private TableColumn<PurchaseReturn, String> claimStatusCol;
     @FXML private TableColumn<PurchaseReturn, String> vendorCol;
     @FXML private TableColumn<PurchaseReturn, BigDecimal> amountCol;
     @FXML private TableColumn<PurchaseReturn, String> reasonCol;
+    @FXML private Button advanceStatusBtn;
 
     private PurchaseReturnDAO returnDAO = new PurchaseReturnDAO();
     private ObservableList<PurchaseReturn> returns = FXCollections.observableArrayList();
@@ -41,6 +45,8 @@ public class PurchaseReturnHistoryController implements Initializable {
     private void setupTable() {
         returnNoCol.setCellValueFactory(new PropertyValueFactory<>("returnNo"));
         dateCol.setCellValueFactory(new PropertyValueFactory<>("returnDate"));
+        documentTypeCol.setCellValueFactory(new PropertyValueFactory<>("documentType"));
+        claimStatusCol.setCellValueFactory(new PropertyValueFactory<>("claimStatus"));
         vendorCol.setCellValueFactory(new PropertyValueFactory<>("vendorName"));
         amountCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
         reasonCol.setCellValueFactory(new PropertyValueFactory<>("reason"));
@@ -58,6 +64,7 @@ public class PurchaseReturnHistoryController implements Initializable {
         });
 
         returnTable.setItems(returns);
+        returnTable.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> refreshActions());
 
         // Double-click to view details
         returnTable.setOnMouseClicked(event -> {
@@ -65,6 +72,7 @@ public class PurchaseReturnHistoryController implements Initializable {
                 handleViewDetails();
             }
         });
+        refreshActions();
     }
 
     @FXML
@@ -96,6 +104,11 @@ public class PurchaseReturnHistoryController implements Initializable {
         List<PurchaseReturnItem> items = returnDAO.getReturnItems(selected.getId());
         
         StringBuilder sb = new StringBuilder("Items in Return: " + selected.getReturnNo() + "\n\n");
+        sb.append("Type: ").append(selected.getDocumentType()).append("\n");
+        sb.append("Status: ").append(selected.getClaimStatus()).append("\n");
+        sb.append("Issue Type: ").append(selected.getIssueType() != null ? selected.getIssueType() : "-").append("\n");
+        sb.append("Reference Invoice: ").append(selected.getPurchaseInvoiceNo() != null ? selected.getPurchaseInvoiceNo() : "N/A").append("\n");
+        sb.append("Inventory Impact: ").append(selected.isUpdateInventory() ? "Stock deducted from inventory" : "Financial claim only").append("\n\n");
         for (PurchaseReturnItem item : items) {
             sb.append(item.getItemName()).append(" (Batch: ").append(item.getBatchNo())
               .append(") - Qty: ").append(item.getQuantity())
@@ -123,6 +136,65 @@ public class PurchaseReturnHistoryController implements Initializable {
         }
 
         com.saitech.pos.util.PrinterUtil.printPurchaseReturn(selected);
+    }
+
+    @FXML
+    private void handleAdvanceStatus() {
+        PurchaseReturn selected = returnTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert("Selection Required", "Please select a debit note to update claim status.");
+            return;
+        }
+        if (!selected.isDebitNote()) {
+            showAlert("Not Applicable", "Only supplier debit notes support claim status progression.");
+            return;
+        }
+
+        String nextStatus = PurchaseReturnDAO.nextClaimStatus(selected.getClaimStatus());
+        if (nextStatus.equalsIgnoreCase(selected.getClaimStatus())) {
+            showAlert("No Further Status", "This debit note is already in its final status.");
+            return;
+        }
+
+        javafx.concurrent.Task<Boolean> updateTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected Boolean call() {
+                return returnDAO.updateClaimStatus(selected.getId(), nextStatus);
+            }
+
+            @Override
+            protected void succeeded() {
+                if (Boolean.TRUE.equals(getValue())) {
+                    selected.setClaimStatus(nextStatus);
+                    returnTable.refresh();
+                    refreshActions();
+                    showAlert("Status Updated", "Debit note " + selected.getReturnNo() + " moved to " + nextStatus + ".");
+                } else {
+                    showAlert("Update Failed", "Could not update the claim status.");
+                }
+            }
+
+            @Override
+            protected void failed() {
+                showAlert("Update Failed", "Could not update the claim status: " + getException().getMessage());
+            }
+        };
+        AppExecutor.runTask(updateTask);
+    }
+
+    private void refreshActions() {
+        if (advanceStatusBtn == null) {
+            return;
+        }
+        PurchaseReturn selected = returnTable != null ? returnTable.getSelectionModel().getSelectedItem() : null;
+        boolean actionable = selected != null && selected.isDebitNote()
+                && !PurchaseReturnDAO.nextClaimStatus(selected.getClaimStatus()).equalsIgnoreCase(selected.getClaimStatus());
+        advanceStatusBtn.setDisable(!actionable);
+        if (selected == null || !selected.isDebitNote()) {
+            advanceStatusBtn.setText("Advance Claim Status");
+        } else {
+            advanceStatusBtn.setText("Move to " + PurchaseReturnDAO.nextClaimStatus(selected.getClaimStatus()));
+        }
     }
 
     private void showAlert(String title, String message) {

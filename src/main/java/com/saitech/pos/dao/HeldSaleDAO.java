@@ -1,8 +1,10 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.model.HeldSale;
+import com.saitech.pos.model.SalePayment;
 import com.saitech.pos.model.SaleItem;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.SalePaymentUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
@@ -100,6 +102,8 @@ public class HeldSaleDAO {
                 }
                 psItem.executeBatch();
             }
+
+            saveHeldSalePayments(conn, heldSaleId, SalePaymentUtil.normalize(heldSale.getPayments()), tenantId);
 
             conn.commit();
             heldSale.setId(heldSaleId);
@@ -209,7 +213,53 @@ public class HeldSaleDAO {
             }
         }
 
+        heldSale.setPayments(getHeldSalePayments(conn, heldSaleId));
+
         return heldSale;
+    }
+
+    private void saveHeldSalePayments(Connection conn, int heldSaleId, List<SalePayment> payments, int tenantId) throws SQLException {
+        if (payments == null || payments.isEmpty()) {
+            return;
+        }
+        String paymentSql = "INSERT INTO held_sale_payment (held_sale_id, line_no, payment_mode, amount, transaction_id, terminal_id, payment_response, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        try (PreparedStatement ps = conn.prepareStatement(paymentSql)) {
+            int lineNo = 1;
+            for (SalePayment payment : payments) {
+                ps.setInt(1, heldSaleId);
+                ps.setInt(2, lineNo++);
+                ps.setString(3, payment.getPaymentMode());
+                ps.setBigDecimal(4, zero(payment.getAmount()));
+                ps.setString(5, payment.getTransactionId());
+                ps.setString(6, payment.getTerminalId());
+                ps.setString(7, payment.getPaymentResponse());
+                ps.setInt(8, tenantId);
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    private List<SalePayment> getHeldSalePayments(Connection conn, int heldSaleId) throws SQLException {
+        List<SalePayment> payments = new ArrayList<>();
+        String sql = "SELECT payment_mode, amount, transaction_id, terminal_id, payment_response " +
+                "FROM held_sale_payment WHERE held_sale_id = ? AND tenant_id = ? ORDER BY line_no, id";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, heldSaleId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    payments.add(new SalePayment(
+                            rs.getString("payment_mode"),
+                            zero(rs.getBigDecimal("amount")),
+                            rs.getString("transaction_id"),
+                            rs.getString("terminal_id"),
+                            rs.getString("payment_response")));
+                }
+            }
+        }
+        return payments;
     }
 
     private HeldSale mapHeader(ResultSet rs) throws SQLException {

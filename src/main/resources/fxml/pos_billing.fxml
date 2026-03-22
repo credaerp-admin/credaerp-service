@@ -154,6 +154,12 @@
                             <ToggleButton fx:id="upiBtn" maxWidth="Infinity" onAction="#setPaymentModeUPI" text="UPI" toggleGroup="$paymentGroup" HBox.hgrow="ALWAYS" />
                             <ToggleButton fx:id="creditBtn" maxWidth="Infinity" onAction="#setPaymentModeCredit" text="CREDIT" toggleGroup="$paymentGroup" HBox.hgrow="ALWAYS" />
                         </HBox>
+                        <HBox alignment="CENTER_LEFT" spacing="10">
+                            <Label text="Tender Plan" styleClass="pos-kpi-label" />
+                            <Region HBox.hgrow="ALWAYS" />
+                            <Button fx:id="splitPaymentBtn" id="posSplitPaymentBtn" onAction="#configureSplitTender" prefHeight="32" styleClass="action-button-subtle" text="SPLIT TENDER" />
+                        </HBox>
+                        <Label fx:id="paymentSummaryLabel" id="posPaymentSummaryLabel" text="Select payment mode" styleClass="text-muted" wrapText="true" />
                     </VBox>
 
                     <VBox alignment="CENTER" styleClass="net-total-display" VBox.vgrow="ALWAYS">
