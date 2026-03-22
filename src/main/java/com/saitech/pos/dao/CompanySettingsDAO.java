@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 
 import java.sql.*;
@@ -29,15 +30,10 @@ public class CompanySettingsDAO {
      */
     public CompanySettings loadSettings() {
         int tenantId = TenantContext.getCurrentTenantId();
-        // 1. Try Loading for Current Tenant
-        String sql = "SELECT * FROM company_settings WHERE tenant_id = ? ORDER BY id LIMIT 1";
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, tenantId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapResultSet(rs);
-                }
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            CompanySettings directHit = loadSettingsForTenant(conn, tenantId);
+            if (directHit != null) {
+                return directHit;
             }
 
             // 2. FALLBACK: If TenantContext is 0 (bootstrap), try to find ANY saved settings
@@ -51,6 +47,17 @@ public class CompanySettingsDAO {
                     }
                 }
             }
+
+            if (SessionManager.isTrainingMode()) {
+                int liveTenantId = SessionManager.getBaseTenantId();
+                if (liveTenantId != tenantId) {
+                    CompanySettings trainingFallback = loadSettingsForTenant(conn, liveTenantId);
+                    if (trainingFallback != null) {
+                        logger.info("Training mode fallback: using company settings from live tenant {}", liveTenantId);
+                        return trainingFallback;
+                    }
+                }
+            }
         } catch (SQLException e) {
             logger.error("Error loading company settings", e);
         }
@@ -58,6 +65,19 @@ public class CompanySettingsDAO {
         // 3. Return defaults if no settings found anywhere
         // Do not cache defaults to allow for later initialization
         return getDefaultSettings();
+    }
+
+    private CompanySettings loadSettingsForTenant(Connection conn, int tenantId) throws SQLException {
+        String sql = "SELECT * FROM company_settings WHERE tenant_id = ? ORDER BY id LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSet(rs);
+                }
+            }
+        }
+        return null;
     }
 
     /**

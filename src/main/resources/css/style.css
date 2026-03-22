@@ -214,6 +214,39 @@
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.03), 8, 0, 0, 2);
 }
 
+.mode-toggle-button {
+    -fx-background-color: #fff7ed;
+    -fx-text-fill: #9a3412;
+    -fx-font-size: 12px;
+    -fx-font-weight: 700;
+    -fx-padding: 8 14;
+    -fx-border-color: #fdba74;
+    -fx-border-radius: 999;
+    -fx-background-radius: 999;
+}
+
+.mode-toggle-button:hover {
+    -fx-background-color: #ffedd5;
+}
+
+.mode-toggle-button:selected {
+    -fx-background-color: #ea580c;
+    -fx-text-fill: white;
+    -fx-border-color: #ea580c;
+}
+
+.training-mode-badge {
+    -fx-background-color: #fef3c7;
+    -fx-text-fill: #92400e;
+    -fx-font-size: 11px;
+    -fx-font-weight: 800;
+    -fx-padding: 5 12;
+    -fx-background-radius: 999;
+    -fx-border-radius: 999;
+    -fx-border-color: #f59e0b;
+    -fx-border-width: 1;
+}
+
 /* ===== KPI CARDS ===== */
 .kpi-card {
     -fx-background-color: -t-surface;

@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS role (
 -- Drug Schedule (Regulatory Compliance)
 CREATE TABLE IF NOT EXISTS drug_schedule (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(50) NOT NULL UNIQUE, -- H, H1, X, G, Narcotics
+    name VARCHAR(50) NOT NULL, -- H, H1, X, G, Narcotics
     description TEXT,
     warning_message TEXT,
     is_active BOOLEAN DEFAULT true,
@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS tax (
 -- Unit Master
 CREATE TABLE IF NOT EXISTS unit (
     id SERIAL PRIMARY KEY,
-    unit_code VARCHAR(20) UNIQUE,
+    unit_code VARCHAR(20),
     name VARCHAR(50) NOT NULL,
     symbol VARCHAR(10),
     short_name VARCHAR(10),
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS unit (
 -- Brand Master
 CREATE TABLE IF NOT EXISTS brand (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(255) NOT NULL UNIQUE,
+    name VARCHAR(255) NOT NULL,
     description TEXT,
     is_active BOOLEAN DEFAULT true,
     tenant_id INTEGER DEFAULT 1,
@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS brand (
 -- Manufacturer Master
 CREATE TABLE IF NOT EXISTS manufacturer (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(255) NOT NULL UNIQUE,
+    name VARCHAR(255) NOT NULL,
     contact_person VARCHAR(100),
     phone VARCHAR(20),
     email VARCHAR(100),
@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS manufacturer (
 -- Category Master (Self-Referencing)
 CREATE TABLE IF NOT EXISTS category (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(255) NOT NULL UNIQUE,
+    name VARCHAR(255) NOT NULL,
     parent_id INTEGER REFERENCES category(id),
     description TEXT,
     is_active BOOLEAN DEFAULT true,
@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS category (
 -- Generic Content / Salt Composition
 CREATE TABLE IF NOT EXISTS generic_content (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(500) NOT NULL UNIQUE,
+    name VARCHAR(500) NOT NULL,
     description TEXT,
     is_active BOOLEAN DEFAULT true,
     tenant_id INTEGER DEFAULT 1,
@@ -178,7 +178,7 @@ ON CONFLICT (name) DO NOTHING;
 -- Users
 CREATE TABLE IF NOT EXISTS app_user (
     id SERIAL PRIMARY KEY,
-    username VARCHAR(50) NOT NULL UNIQUE,
+    username VARCHAR(50) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     full_name VARCHAR(100) NOT NULL,
     role_id INTEGER REFERENCES role(id),
@@ -193,7 +193,7 @@ CREATE TABLE IF NOT EXISTS app_user (
 CREATE TABLE IF NOT EXISTS customer (
     id SERIAL PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
-    phone VARCHAR(20) UNIQUE,
+    phone VARCHAR(20),
     email VARCHAR(100),
     address TEXT,
     pincode VARCHAR(10),
@@ -234,7 +234,7 @@ CREATE TABLE IF NOT EXISTS vendor (
 CREATE TABLE IF NOT EXISTS item (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
-    barcode VARCHAR(100) UNIQUE,
+    barcode VARCHAR(100),
     generic_name VARCHAR(500),
     hsn_code VARCHAR(50),
     brand_id INTEGER REFERENCES brand(id),
@@ -282,7 +282,7 @@ CREATE TABLE IF NOT EXISTS item_batch (
 -- Sales Invoice
 CREATE TABLE IF NOT EXISTS sales_invoice (
     id SERIAL PRIMARY KEY,
-    invoice_no VARCHAR(50) NOT NULL UNIQUE,
+    invoice_no VARCHAR(50) NOT NULL,
     customer_id INTEGER REFERENCES customer(id),
     doctor_id INTEGER REFERENCES doctor(id),
     doctor_name VARCHAR(150),
@@ -351,7 +351,7 @@ CREATE TABLE IF NOT EXISTS sales_item (
 -- Purchase Invoice
 CREATE TABLE IF NOT EXISTS purchase_invoice (
     id SERIAL PRIMARY KEY,
-    invoice_no VARCHAR(50) NOT NULL UNIQUE,
+    invoice_no VARCHAR(50) NOT NULL,
     vendor_id INTEGER REFERENCES vendor(id),
     invoice_date DATE NOT NULL,
     total_amount DECIMAL(12,2) NOT NULL,
@@ -400,7 +400,7 @@ CREATE TABLE IF NOT EXISTS purchase_item (
 -- Sales Return
 CREATE TABLE IF NOT EXISTS sales_return (
     id SERIAL PRIMARY KEY,
-    return_no VARCHAR(50) NOT NULL UNIQUE,
+    return_no VARCHAR(50) NOT NULL,
     sales_id INTEGER REFERENCES sales_invoice(id),
     return_date TIMESTAMP NOT NULL,
     total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -436,7 +436,7 @@ CREATE TABLE IF NOT EXISTS sales_return_item (
 -- Purchase Return / Debit Note
 CREATE TABLE IF NOT EXISTS purchase_return (
     id SERIAL PRIMARY KEY,
-    return_no VARCHAR(50) NOT NULL UNIQUE,
+    return_no VARCHAR(50) NOT NULL,
     purchase_id INTEGER REFERENCES purchase_invoice(id),
     vendor_id INTEGER REFERENCES vendor(id),
     return_date TIMESTAMP NOT NULL,
@@ -753,25 +753,38 @@ CREATE INDEX IF NOT EXISTS idx_narcotics_item ON narcotics_register(item_id);
 CREATE INDEX IF NOT EXISTS idx_item_tenant ON item(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_item_name ON item(name);
 CREATE INDEX IF NOT EXISTS idx_item_barcode ON item(barcode);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_item_tenant_barcode ON item(tenant_id, barcode) WHERE barcode IS NOT NULL AND barcode <> '';
 CREATE INDEX IF NOT EXISTS idx_item_generic ON item(generic_name);
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_barcode ON item(tenant_id, barcode) WHERE is_active = true;
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_name_prefix ON item(tenant_id, lower(name) text_pattern_ops) WHERE is_active = true;
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_generic_prefix ON item(tenant_id, lower(generic_name) text_pattern_ops) WHERE is_active = true AND generic_name IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_drug_schedule_tenant_name ON drug_schedule(tenant_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_unit_tenant_code ON unit(tenant_id, unit_code) WHERE unit_code IS NOT NULL AND unit_code <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_brand_tenant_name ON brand(tenant_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_manufacturer_tenant_name ON manufacturer(tenant_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_category_tenant_name ON category(tenant_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_generic_content_tenant_name ON generic_content(tenant_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_app_user_tenant_username ON app_user(tenant_id, username);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_tenant_phone ON customer(tenant_id, phone) WHERE phone IS NOT NULL AND phone <> '';
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant ON sales_invoice(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_date ON sales_invoice(invoice_date);
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice(tenant_id, invoice_date DESC);
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_invoice_no ON sales_invoice(tenant_id, invoice_no);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_invoice_tenant_invoice_no ON sales_invoice(tenant_id, invoice_no);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant ON purchase_invoice(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_date ON purchase_invoice(invoice_date);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice(tenant_id, invoice_date DESC);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_invoice_no ON purchase_invoice(tenant_id, invoice_no);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_invoice_tenant_invoice_no ON purchase_invoice(tenant_id, invoice_no);
 CREATE INDEX IF NOT EXISTS idx_sales_item_sales_tenant ON sales_item(sales_id, tenant_id);
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_payment_invoice_tenant ON sales_invoice_payment(sales_invoice_id, tenant_id, line_no);
 CREATE INDEX IF NOT EXISTS idx_purchase_item_purchase_tenant ON purchase_item(purchase_id, tenant_id);
 CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_return_no ON sales_return(tenant_id, return_no);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_return_tenant_return_no ON sales_return(tenant_id, return_no);
 CREATE INDEX IF NOT EXISTS idx_sales_return_item_sales_item_tenant ON sales_return_item(sales_item_id, tenant_id);
 CREATE INDEX IF NOT EXISTS idx_vendor_payment_tenant_vendor_date ON vendor_payment(tenant_id, vendor_id, payment_date DESC);
 CREATE INDEX IF NOT EXISTS idx_shortage_tenant_status_created ON shortage(tenant_id, status, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_return_tenant_return_no ON purchase_return(tenant_id, return_no);
 CREATE INDEX IF NOT EXISTS idx_item_batch_tenant_expiry ON item_batch(tenant_id, expiry_date);
 CREATE INDEX IF NOT EXISTS idx_customer_tenant ON customer(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_customer_tenant_name ON customer(tenant_id, name);
@@ -794,6 +807,34 @@ CREATE INDEX IF NOT EXISTS idx_financial_year_closure_item_tenant_item ON financ
 
 DO $$ 
 BEGIN 
+    -- Align tenant-owned unique identifiers with tenant scope
+    ALTER TABLE app_user DROP CONSTRAINT IF EXISTS app_user_username_key;
+    ALTER TABLE customer DROP CONSTRAINT IF EXISTS customer_phone_key;
+    ALTER TABLE item DROP CONSTRAINT IF EXISTS item_barcode_key;
+    ALTER TABLE drug_schedule DROP CONSTRAINT IF EXISTS drug_schedule_name_key;
+    ALTER TABLE unit DROP CONSTRAINT IF EXISTS unit_unit_code_key;
+    ALTER TABLE brand DROP CONSTRAINT IF EXISTS brand_name_key;
+    ALTER TABLE manufacturer DROP CONSTRAINT IF EXISTS manufacturer_name_key;
+    ALTER TABLE category DROP CONSTRAINT IF EXISTS category_name_key;
+    ALTER TABLE generic_content DROP CONSTRAINT IF EXISTS generic_content_name_key;
+    ALTER TABLE sales_invoice DROP CONSTRAINT IF EXISTS sales_invoice_invoice_no_key;
+    ALTER TABLE purchase_invoice DROP CONSTRAINT IF EXISTS purchase_invoice_invoice_no_key;
+    ALTER TABLE sales_return DROP CONSTRAINT IF EXISTS sales_return_return_no_key;
+    ALTER TABLE purchase_return DROP CONSTRAINT IF EXISTS purchase_return_return_no_key;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_drug_schedule_tenant_name ON drug_schedule(tenant_id, name);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_unit_tenant_code ON unit(tenant_id, unit_code) WHERE unit_code IS NOT NULL AND unit_code <> '';
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_brand_tenant_name ON brand(tenant_id, name);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_manufacturer_tenant_name ON manufacturer(tenant_id, name);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_category_tenant_name ON category(tenant_id, name);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_generic_content_tenant_name ON generic_content(tenant_id, name);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_app_user_tenant_username ON app_user(tenant_id, username);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_tenant_phone ON customer(tenant_id, phone) WHERE phone IS NOT NULL AND phone <> '';
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_item_tenant_barcode ON item(tenant_id, barcode) WHERE barcode IS NOT NULL AND barcode <> '';
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_invoice_tenant_invoice_no ON sales_invoice(tenant_id, invoice_no);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_invoice_tenant_invoice_no ON purchase_invoice(tenant_id, invoice_no);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_return_tenant_return_no ON sales_return(tenant_id, return_no);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_return_tenant_return_no ON purchase_return(tenant_id, return_no);
+
     -- Generic salt sync
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='item' AND column_name='drug_schedule_id') THEN
         ALTER TABLE item ADD COLUMN drug_schedule_id INTEGER REFERENCES drug_schedule(id);

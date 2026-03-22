@@ -361,7 +361,7 @@ public class SaleDAO {
     }
 
     private String generateInvoiceNo() {
-        return generateSequentialInvoiceNo("SALE", Constants.INVOICE_PREFIX);
+        return generateSequentialInvoiceNo("SALE", withTrainingPrefix(Constants.INVOICE_PREFIX));
     }
 
     /**
@@ -421,6 +421,13 @@ public class SaleDAO {
             DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
             return prefix + LocalDateTime.now().format(formatter);
         }
+    }
+
+    private String withTrainingPrefix(String prefix) {
+        if (!SessionManager.isTrainingMode() || prefix == null || prefix.isBlank() || prefix.startsWith("TRN-")) {
+            return prefix;
+        }
+        return "TRN-" + prefix;
     }
 
     /**
@@ -749,7 +756,7 @@ public class SaleDAO {
             // Generate professional sequential return number if it's the default format
             String returnNo = sr.getReturnNo();
             if (returnNo == null || returnNo.trim().isEmpty() || returnNo.startsWith("RTN-1")) { // Handle placeholder timestamp
-                returnNo = generateSequentialInvoiceNo("SALE_RETURN", "S-RET-");
+                returnNo = generateSequentialInvoiceNo("SALE_RETURN", withTrainingPrefix("S-RET-"));
             }
             sr.setReturnNo(returnNo);
 

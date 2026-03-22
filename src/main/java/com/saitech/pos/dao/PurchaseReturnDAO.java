@@ -3,6 +3,7 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.PurchaseReturn;
 import com.saitech.pos.model.PurchaseReturnItem;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import java.sql.*;
 import java.time.LocalDateTime;
@@ -49,6 +50,7 @@ public class PurchaseReturnDAO {
                     || "Auto-generated on save".equalsIgnoreCase(rtnNo)) {
                 String counterType = "Purchase Return".equalsIgnoreCase(documentType) ? "PURCHASE_RETURN" : "DEBIT_NOTE";
                 String prefix = "Purchase Return".equalsIgnoreCase(documentType) ? "RET-" : "DN-";
+                prefix = withTrainingPrefix(prefix);
                 rtnNo = generateSequentialInvoiceNo(counterType, prefix);
             }
             pReturn.setReturnNo(rtnNo);
@@ -308,6 +310,13 @@ public class PurchaseReturnDAO {
         int month = now.getMonthValue();
         if (month < 4) return String.format("%02d%02d", (year - 1) % 100, year % 100);
         else return String.format("%02d%02d", year % 100, (year + 1) % 100);
+    }
+
+    private String withTrainingPrefix(String prefix) {
+        if (!SessionManager.isTrainingMode() || prefix == null || prefix.isBlank() || prefix.startsWith("TRN-")) {
+            return prefix;
+        }
+        return "TRN-" + prefix;
     }
 
     private void ensureBatchAdjustmentSucceeded(int[] results, String operation) throws SQLException {

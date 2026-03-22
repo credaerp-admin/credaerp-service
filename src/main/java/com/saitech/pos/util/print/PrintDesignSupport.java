@@ -1,6 +1,7 @@
 package com.saitech.pos.util.print;
 
 import com.saitech.pos.model.CompanySettings;
+import com.saitech.pos.util.SessionManager;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -84,7 +85,21 @@ final class PrintDesignSupport {
                 "-fx-text-fill: white;" +
                 "-fx-letter-spacing: 0.8px;");
 
-        titleRow.getChildren().addAll(brandBox, documentChip);
+        if (SessionManager.isTrainingMode()) {
+            VBox chips = new VBox(8);
+            chips.setAlignment(Pos.CENTER_RIGHT);
+            Label trainingChip = new Label("TRAINING USE ONLY");
+            trainingChip.setStyle("-fx-background-color: " + COLOR_DANGER + ";" +
+                    "-fx-background-radius: 999;" +
+                    "-fx-padding: 6 14;" +
+                    "-fx-font-size: 10px;" +
+                    "-fx-font-weight: 700;" +
+                    "-fx-text-fill: white;");
+            chips.getChildren().addAll(trainingChip, documentChip);
+            titleRow.getChildren().addAll(brandBox, chips);
+        } else {
+            titleRow.getChildren().addAll(brandBox, documentChip);
+        }
 
         header.getChildren().addAll(titleRow, createDivider());
         return header;

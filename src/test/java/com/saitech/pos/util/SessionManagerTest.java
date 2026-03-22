@@ -56,4 +56,32 @@ public class SessionManagerTest {
         SessionManager.setCurrentUser(user);
         assertFalse(SessionManager.isSessionExpired());
     }
+
+    @Test
+    public void testTrainingModeSwitchesTenantAndRestoresLiveSession() {
+        User liveUser = new User();
+        liveUser.setId(11);
+        liveUser.setUsername("trainer");
+        liveUser.setRole("MANAGER");
+        liveUser.setTenantId(7);
+
+        SessionManager.setCurrentUser(liveUser);
+
+        User trainingUser = new User();
+        trainingUser.setId(1000000011);
+        trainingUser.setUsername("trainer");
+        trainingUser.setRole("MANAGER");
+        trainingUser.setTenantId(1000007);
+
+        SessionManager.enableTrainingMode(trainingUser);
+        assertTrue(SessionManager.isTrainingMode());
+        assertEquals(1000007, TenantContext.getCurrentTenantId());
+        assertEquals(1000000011, SessionManager.getCurrentUser().getId());
+        assertEquals(7, SessionManager.getBaseTenantId());
+
+        SessionManager.disableTrainingMode();
+        assertFalse(SessionManager.isTrainingMode());
+        assertEquals(7, TenantContext.getCurrentTenantId());
+        assertEquals(11, SessionManager.getCurrentUser().getId());
+    }
 }

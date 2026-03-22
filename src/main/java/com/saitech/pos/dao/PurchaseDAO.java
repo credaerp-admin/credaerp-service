@@ -53,7 +53,7 @@ public class PurchaseDAO {
             // Generate invoice number if not provided
             String invNo = invoice.getInvoiceNo();
             if (invNo == null || invNo.trim().isEmpty()) {
-                invNo = generateSequentialInvoiceNo("PURCHASE", "PUR-");
+                invNo = generateSequentialInvoiceNo("PURCHASE", withTrainingPrefix("PUR-"));
             }
             invoice.setInvoiceNo(invNo);
 
@@ -449,6 +449,13 @@ public class PurchaseDAO {
             logger.error("Error generating sequential invoice number", e);
             return prefix + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         }
+    }
+
+    private String withTrainingPrefix(String prefix) {
+        if (!SessionManager.isTrainingMode() || prefix == null || prefix.isBlank() || prefix.startsWith("TRN-")) {
+            return prefix;
+        }
+        return "TRN-" + prefix;
     }
 
     public List<PurchaseInvoice> getInvoicesByCriteria(String query, java.time.LocalDate start, java.time.LocalDate end) {

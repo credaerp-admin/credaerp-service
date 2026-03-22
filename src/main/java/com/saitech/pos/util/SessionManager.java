@@ -10,22 +10,71 @@ import java.time.LocalDateTime;
  */
 public class SessionManager {
     private static User currentUser;
+    private static User liveUser;
+    private static User trainingUser;
     private static LocalDateTime loginTime;
     private static LocalDateTime lastActivityTime;
     private static String currentTenant; // for future multi-tenant
+    private static boolean trainingMode;
 
     public static void setCurrentUser(User user) {
-        currentUser = user;
+        currentUser = copyUser(user);
+        liveUser = copyUser(user);
+        trainingUser = null;
+        trainingMode = false;
         loginTime = LocalDateTime.now();
         lastActivityTime = LocalDateTime.now();
-        if (user != null) {
-            TenantContext.setCurrentTenantId(user.getTenantId() > 0 ? user.getTenantId() : 1);
-            currentTenant = String.valueOf(TenantContext.getCurrentTenantId());
+        if (currentUser != null) {
+            applyTenant(currentUser.getTenantId());
         }
     }
 
     public static User getCurrentUser() {
         return currentUser;
+    }
+
+    public static User getLiveUser() {
+        return liveUser;
+    }
+
+    public static boolean isTrainingMode() {
+        return trainingMode;
+    }
+
+    public static int getBaseTenantId() {
+        if (liveUser == null || liveUser.getTenantId() <= 0) {
+            return 1;
+        }
+        return liveUser.getTenantId();
+    }
+
+    public static int getActiveTenantId() {
+        if (currentUser != null && currentUser.getTenantId() > 0) {
+            return currentUser.getTenantId();
+        }
+        return TenantContext.getCurrentTenantId();
+    }
+
+    public static void enableTrainingMode(User shadowUser) {
+        if (shadowUser == null) {
+            throw new IllegalArgumentException("Training user cannot be null");
+        }
+        trainingUser = copyUser(shadowUser);
+        currentUser = copyUser(shadowUser);
+        trainingMode = true;
+        lastActivityTime = LocalDateTime.now();
+        applyTenant(currentUser.getTenantId());
+    }
+
+    public static void disableTrainingMode() {
+        if (liveUser == null) {
+            throw new IllegalStateException("Cannot leave training mode without an authenticated live user");
+        }
+        currentUser = copyUser(liveUser);
+        trainingUser = null;
+        trainingMode = false;
+        lastActivityTime = LocalDateTime.now();
+        applyTenant(currentUser.getTenantId());
     }
 
     public static boolean isLoggedIn() {
@@ -118,10 +167,35 @@ public class SessionManager {
 
     public static void logout() {
         currentUser = null;
+        liveUser = null;
+        trainingUser = null;
         loginTime = null;
         lastActivityTime = null;
         currentTenant = null;
+        trainingMode = false;
         TenantContext.clear();
+    }
+
+    private static void applyTenant(int tenantId) {
+        int normalizedTenantId = tenantId > 0 ? tenantId : 1;
+        TenantContext.setCurrentTenantId(normalizedTenantId);
+        currentTenant = String.valueOf(normalizedTenantId);
+    }
+
+    private static User copyUser(User user) {
+        if (user == null) {
+            return null;
+        }
+        User copy = new User();
+        copy.setId(user.getId());
+        copy.setUsername(user.getUsername());
+        copy.setPassword(user.getPassword());
+        copy.setFullName(user.getFullName());
+        copy.setRole(user.getRole());
+        copy.setActive(user.isActive());
+        copy.setCreatedAt(user.getCreatedAt());
+        copy.setTenantId(user.getTenantId());
+        return copy;
     }
 
     private static String normalizeRole() {

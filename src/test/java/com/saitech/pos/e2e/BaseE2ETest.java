@@ -575,6 +575,7 @@ public abstract class BaseE2ETest extends ApplicationTest {
 
     private void seedTestUser() {
         TenantContext.setCurrentTenantId(E2E_TENANT_ID);
+        UserDAO userDAO = new UserDAO();
         User user = new User();
         user.setUsername(E2E_USERNAME);
         user.setPassword(E2E_PASSWORD);
@@ -582,7 +583,18 @@ public abstract class BaseE2ETest extends ApplicationTest {
         user.setRole("ADMIN");
         user.setActive(true);
 
-        if (!new UserDAO().saveUser(user)) {
+        User existing = userDAO.getUserByUsername(E2E_USERNAME);
+        if (existing != null) {
+            existing.setFullName(user.getFullName());
+            existing.setRole(user.getRole());
+            existing.setActive(true);
+            if (!userDAO.updateUser(existing, E2E_PASSWORD)) {
+                throw new RuntimeException("Failed to refresh existing E2E admin user");
+            }
+            return;
+        }
+
+        if (!userDAO.saveUser(user)) {
             throw new RuntimeException("Failed to create E2E admin user");
         }
     }
