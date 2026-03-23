@@ -89,12 +89,40 @@ public class PurchaseInvoiceHistoryController implements Initializable {
 
     @FXML
     private void handleSearch() {
-        List<PurchaseInvoice> invoices = purchaseDAO.getInvoicesByCriteria(
-                searchField.getText(),
-                startDate.getValue(),
-                endDate.getValue()
-        );
-        purchaseInvoices.setAll(invoices);
+        if (startDate.getValue() != null && endDate.getValue() != null
+                && startDate.getValue().isAfter(endDate.getValue())) {
+            showAlert("Invalid Date Range", "From Date cannot be later than To Date.");
+            return;
+        }
+
+        purchaseTable.setPlaceholder(new Label("Loading procurement invoices..."));
+        setSearchBusy(true);
+
+        javafx.concurrent.Task<List<PurchaseInvoice>> searchTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<PurchaseInvoice> call() {
+                return purchaseDAO.getInvoicesByCriteria(
+                        searchField.getText(),
+                        startDate.getValue(),
+                        endDate.getValue()
+                );
+            }
+
+            @Override
+            protected void succeeded() {
+                purchaseInvoices.setAll(getValue());
+                purchaseTable.setPlaceholder(new Label("No procurement invoices found."));
+                setSearchBusy(false);
+            }
+
+            @Override
+            protected void failed() {
+                purchaseTable.setPlaceholder(new Label("Error loading procurement invoices."));
+                setSearchBusy(false);
+                showAlert("Search Failed", "Could not load procurement invoices.");
+            }
+        };
+        AppExecutor.runTask(searchTask);
     }
 
     @FXML
@@ -220,5 +248,17 @@ public class PurchaseInvoiceHistoryController implements Initializable {
 
     private BigDecimal safeAmount(BigDecimal amount) {
         return amount != null ? amount : BigDecimal.ZERO;
+    }
+
+    private void setSearchBusy(boolean busy) {
+        if (searchField != null) {
+            searchField.setDisable(busy);
+        }
+        if (startDate != null) {
+            startDate.setDisable(busy);
+        }
+        if (endDate != null) {
+            endDate.setDisable(busy);
+        }
     }
 }

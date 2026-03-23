@@ -31,8 +31,8 @@ public class ShortageDAO {
     public List<Shortage> getShortagesByStatus(String status) {
         List<Shortage> list = new ArrayList<>();
         String sql = "SELECT s.*, i.name as item_name, v.name as vendor_name FROM shortage s " +
-                "JOIN item i ON s.item_id = i.id " +
-                "LEFT JOIN vendor v ON s.vendor_id = v.id " +
+                "JOIN item i ON s.item_id = i.id AND i.tenant_id = s.tenant_id " +
+                "LEFT JOIN vendor v ON s.vendor_id = v.id AND v.tenant_id = s.tenant_id " +
                 "WHERE s.status = ? AND s.tenant_id = ? ORDER BY s.created_at DESC";
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -60,8 +60,8 @@ public class ShortageDAO {
     public List<Shortage> getProcurementHistory() {
         List<Shortage> list = new ArrayList<>();
         String sql = "SELECT s.*, i.name as item_name, v.name as vendor_name FROM shortage s " +
-                "JOIN item i ON s.item_id = i.id " +
-                "LEFT JOIN vendor v ON s.vendor_id = v.id " +
+                "JOIN item i ON s.item_id = i.id AND i.tenant_id = s.tenant_id " +
+                "LEFT JOIN vendor v ON s.vendor_id = v.id AND v.tenant_id = s.tenant_id " +
                 "WHERE s.tenant_id = ? AND s.status IN ('Ordered', 'Partially Fulfilled', 'Fulfilled') " +
                 "ORDER BY COALESCE(s.ordered_at, s.created_at) DESC, s.id DESC";
         try (Connection conn = DatabaseUtil.getConnection();
@@ -143,8 +143,8 @@ public class ShortageDAO {
         int tenantId = TenantContext.getCurrentTenantId();
         Timestamp now = Timestamp.valueOf(LocalDateTime.now());
         String selectSql = "SELECT s.*, i.name as item_name, v.name as vendor_name FROM shortage s " +
-                "JOIN item i ON s.item_id = i.id " +
-                "LEFT JOIN vendor v ON s.vendor_id = v.id " +
+                "JOIN item i ON s.item_id = i.id AND i.tenant_id = s.tenant_id " +
+                "LEFT JOIN vendor v ON s.vendor_id = v.id AND v.tenant_id = s.tenant_id " +
                 "WHERE s.item_id = ? AND s.tenant_id = ? AND s.status IN ('Ordered', 'Pending', 'Partially Fulfilled') " +
                 "AND (s.vendor_id IS NULL OR s.vendor_id = ?) " +
                 "ORDER BY CASE s.status WHEN 'Ordered' THEN 0 WHEN 'Partially Fulfilled' THEN 1 ELSE 2 END, s.created_at ASC";

@@ -1,6 +1,7 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.AnalyticsDAO;
+import com.saitech.pos.util.AppExecutor;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -11,13 +12,15 @@ import javafx.scene.chart.BarChart;
 import javafx.scene.chart.PieChart;
 import javafx.scene.chart.XYChart;
 import javafx.scene.control.*;
+import javafx.stage.FileChooser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.File;
+import java.io.PrintWriter;
 import java.math.BigDecimal;
 import java.net.URL;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.ResourceBundle;
@@ -27,6 +30,8 @@ public class ClinicalController implements Initializable {
 
     @FXML private DatePicker startDatePicker;
     @FXML private DatePicker endDatePicker;
+    @FXML private Button refreshBtn;
+    @FXML private Button exportBtn;
     @FXML private BarChart<String, Number> doctorRevenueChart;
     @FXML private PieChart volumePieChart;
     @FXML private TableView<Map<String, Object>> doctorTable;
@@ -36,6 +41,7 @@ public class ClinicalController implements Initializable {
     @FXML private TableColumn<Map<String, Object>, BigDecimal> apvColumn;
 
     private AnalyticsDAO analyticsDAO = new AnalyticsDAO();
+    private final ObservableList<Map<String, Object>> doctorData = FXCollections.observableArrayList();
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -44,6 +50,7 @@ public class ClinicalController implements Initializable {
         endDatePicker.setValue(LocalDate.now());
 
         setupTable();
+        doctorTable.setItems(doctorData);
         refreshData();
     }
 
@@ -80,18 +87,44 @@ public class ClinicalController implements Initializable {
     private void refreshData() {
         LocalDate start = startDatePicker.getValue();
         LocalDate end = endDatePicker.getValue();
-        
+        String validationMessage = validateDateRange(start, end);
+        if (validationMessage != null) {
+            showAlert(Alert.AlertType.WARNING, "Invalid Date Range", validationMessage);
+            return;
+        }
+
         logger.info("Refreshing clinical data from {} to {}", start, end);
+        doctorTable.setPlaceholder(new Label("Loading clinical analytics..."));
+        setUiBusy(true);
 
-        // Calculate days from start date to today for the DAO call
-        int days = (int) ChronoUnit.DAYS.between(start, LocalDate.now());
-        if (days < 0) days = 0; // Ensure days is not negative
+        javafx.concurrent.Task<List<Map<String, Object>>> loadTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<Map<String, Object>> call() {
+                return analyticsDAO.getDoctorPerformance(start, end);
+            }
 
-        List<Map<String, Object>> data = analyticsDAO.getDoctorPerformance(days);
-        ObservableList<Map<String, Object>> observableData = FXCollections.observableArrayList(data);
-        doctorTable.setItems(observableData);
+            @Override
+            protected void succeeded() {
+                doctorData.setAll(getValue());
+                updateCharts(doctorData);
+                if (doctorData.isEmpty()) {
+                    doctorTable.setPlaceholder(new Label("No doctor analytics found for the selected period."));
+                }
+                setUiBusy(false);
+            }
 
-        updateCharts(data);
+            @Override
+            protected void failed() {
+                logger.error("Error refreshing clinical analytics", getException());
+                doctorData.clear();
+                updateCharts(doctorData);
+                doctorTable.setPlaceholder(new Label("Unable to load clinical analytics."));
+                setUiBusy(false);
+                showAlert(Alert.AlertType.ERROR, "Load Error", "Failed to load clinical analytics.");
+            }
+        };
+
+        AppExecutor.runTask(loadTask);
     }
 
     private void updateCharts(List<Map<String, Object>> data) {
@@ -119,7 +152,71 @@ public class ClinicalController implements Initializable {
 
     @FXML
     private void exportToCSV() {
-        // Implementation for CSV export can be added here
-        logger.info("Exporting clinical data to CSV...");
+        if (doctorData.isEmpty()) {
+            showAlert(Alert.AlertType.INFORMATION, "No Data", "There is no clinical analytics data to export.");
+            return;
+        }
+
+        FileChooser fileChooser = new FileChooser();
+        fileChooser.setTitle("Export Clinical Analytics");
+        fileChooser.setInitialFileName("clinical_analytics.csv");
+        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV Files", "*.csv"));
+
+        File file = fileChooser.showSaveDialog(doctorTable.getScene().getWindow());
+        if (file == null) {
+            return;
+        }
+
+        try (PrintWriter writer = new PrintWriter(file)) {
+            writer.println("Doctor Name,Total Prescriptions,Total Revenue,Average Prescription Value");
+            for (Map<String, Object> row : doctorData) {
+                writer.printf("\"%s\",%d,%.2f,%.2f%n",
+                        escapeCsv(String.valueOf(row.get("doctor"))),
+                        ((Number) row.get("visits")).intValue(),
+                        ((BigDecimal) row.get("revenue")).doubleValue(),
+                        ((BigDecimal) row.get("apv")).doubleValue());
+            }
+            showAlert(Alert.AlertType.INFORMATION, "Export Complete", "Clinical analytics exported to " + file.getName() + ".");
+        } catch (Exception e) {
+            logger.error("Failed to export clinical analytics", e);
+            showAlert(Alert.AlertType.ERROR, "Export Failed", "Unable to export clinical analytics.");
+        }
+    }
+
+    private void setUiBusy(boolean busy) {
+        if (refreshBtn != null) {
+            refreshBtn.setDisable(busy);
+        }
+        if (exportBtn != null) {
+            exportBtn.setDisable(busy || doctorData.isEmpty());
+        }
+        if (doctorTable != null) {
+            doctorTable.setDisable(busy);
+        }
+    }
+
+    private void showAlert(Alert.AlertType type, String title, String content) {
+        Alert alert = new Alert(type);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(content);
+        alert.showAndWait();
+    }
+
+    private String escapeCsv(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("\"", "\"\"");
+    }
+
+    static String validateDateRange(LocalDate start, LocalDate end) {
+        if (start == null || end == null) {
+            return "Please select both start and end dates.";
+        }
+        if (start.isAfter(end)) {
+            return "Start date cannot be after end date.";
+        }
+        return null;
     }
 }

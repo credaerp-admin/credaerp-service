@@ -627,13 +627,16 @@ public class ItemFormController {
             errmsg.append("Tax Category is required.\n");
         if (mrpField.getText() == null || mrpField.getText().isEmpty())
             errmsg.append("MRP is required.\n");
+        if (sellingRateField.getText() == null || sellingRateField.getText().isEmpty())
+            errmsg.append("Sale Rate is required.\n");
 
-        try {
-            if (mrpField.getText() != null) new BigDecimal(mrpField.getText());
-            if (sellingRateField.getText() != null) new BigDecimal(sellingRateField.getText());
-        } catch (Exception e) {
-            errmsg.append("MRP and Sale Rate must be valid numbers.\n");
-        }
+        errmsg.append(validatePricingRules(
+                mrpField.getText(),
+                sellingRateField.getText(),
+                reorderLevelField.getText(),
+                ratioField.getText(),
+                markupField.getText()
+        ));
 
         if (errmsg.length() == 0)
             return true;
@@ -661,5 +664,64 @@ public class ItemFormController {
 
     private void closeStage() {
         ((Stage) nameField.getScene().getWindow()).close();
+    }
+
+    static String validatePricingRules(String mrpText, String sellingRateText, String reorderLevelText, String ratioText, String markupText) {
+        StringBuilder errors = new StringBuilder();
+        BigDecimal mrp = null;
+        BigDecimal sellingRate = null;
+
+        try {
+            mrp = new BigDecimal(mrpText.trim());
+            if (mrp.compareTo(BigDecimal.ZERO) <= 0) {
+                errors.append("MRP must be greater than zero.\n");
+            }
+        } catch (Exception e) {
+            errors.append("MRP must be a valid number.\n");
+        }
+
+        try {
+            sellingRate = new BigDecimal(sellingRateText.trim());
+            if (sellingRate.compareTo(BigDecimal.ZERO) <= 0) {
+                errors.append("Sale Rate must be greater than zero.\n");
+            }
+        } catch (Exception e) {
+            errors.append("Sale Rate must be a valid number.\n");
+        }
+
+        if (mrp != null && sellingRate != null && sellingRate.compareTo(mrp) > 0) {
+            errors.append("Sale Rate cannot exceed MRP.\n");
+        }
+
+        try {
+            int reorderLevel = Integer.parseInt(reorderLevelText.trim());
+            if (reorderLevel < 0) {
+                errors.append("Reorder Level cannot be negative.\n");
+            }
+        } catch (Exception e) {
+            errors.append("Reorder Level must be a valid whole number.\n");
+        }
+
+        if (ratioText != null && !ratioText.trim().isEmpty()) {
+            try {
+                if (new BigDecimal(ratioText.trim()).compareTo(BigDecimal.ZERO) <= 0) {
+                    errors.append("Ratio must be greater than zero when provided.\n");
+                }
+            } catch (Exception e) {
+                errors.append("Ratio must be a valid number.\n");
+            }
+        }
+
+        if (markupText != null && !markupText.trim().isEmpty()) {
+            try {
+                if (new BigDecimal(markupText.trim()).compareTo(BigDecimal.ZERO) < 0) {
+                    errors.append("Markup Percentage cannot be negative.\n");
+                }
+            } catch (Exception e) {
+                errors.append("Markup Percentage must be a valid number.\n");
+            }
+        }
+
+        return errors.toString();
     }
 }

@@ -156,7 +156,7 @@ public class PurchaseReturnDAO {
     public java.util.List<PurchaseReturn> getReturnsByCriteria(String query, java.time.LocalDate start, java.time.LocalDate end) {
         java.util.List<PurchaseReturn> returns = new java.util.ArrayList<>();
         StringBuilder sql = new StringBuilder("SELECT r.*, v.name as vendor_name, p.invoice_no as purchase_invoice_no FROM purchase_return r " +
-                "LEFT JOIN vendor v ON r.vendor_id = v.id " +
+                "LEFT JOIN vendor v ON r.vendor_id = v.id AND v.tenant_id = r.tenant_id " +
                 "LEFT JOIN purchase_invoice p ON r.purchase_id = p.id AND p.tenant_id = r.tenant_id " +
                 "WHERE r.tenant_id = ? ");
 

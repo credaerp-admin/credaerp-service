@@ -6,7 +6,19 @@ import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.stage.Stage;
 
+import java.math.BigDecimal;
+import java.util.regex.Pattern;
+
 public class VendorFormController {
+
+    private static final Pattern EMAIL_PATTERN = Pattern.compile(
+            "^[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}$",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern GSTIN_PATTERN = Pattern.compile(
+            "^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$",
+            Pattern.CASE_INSENSITIVE
+    );
 
     @FXML
     private TextField nameField;
@@ -51,6 +63,12 @@ public class VendorFormController {
             outstandingBalanceField.setText(vendor.getOutstandingBalance() != null ? vendor.getOutstandingBalance().toString() : "0.00");
             addressArea.setText(vendor.getAddress());
         }
+        boolean allowOpeningBalanceEdit = shouldAllowOpeningBalanceEdit(vendor);
+        openingBalanceField.setEditable(allowOpeningBalanceEdit);
+        openingBalanceField.setDisable(!allowOpeningBalanceEdit);
+        openingBalanceField.setTooltip(allowOpeningBalanceEdit
+                ? null
+                : new Tooltip("Opening balance is a setup-only value. Use procurement invoices, returns, and vendor payments to adjust an existing supplier ledger."));
     }
 
     public boolean isSaveClicked() {
@@ -70,16 +88,10 @@ public class VendorFormController {
             currentVendor.setEmail(emailField.getText().trim());
             currentVendor.setGstNo(gstNoField.getText().trim());
             currentVendor.setRegistrationNo(registrationNoField.getText().trim());
-            try {
-                currentVendor.setOpeningBalance(new java.math.BigDecimal(openingBalanceField.getText().trim()));
-            } catch (Exception e) {
-                currentVendor.setOpeningBalance(java.math.BigDecimal.ZERO);
+            if (shouldAllowOpeningBalanceEdit(currentVendor)) {
+                currentVendor.setOpeningBalance(parseNonNegativeAmount(openingBalanceField.getText(), "Opening balance"));
             }
-            try {
-                currentVendor.setCreditLimit(new java.math.BigDecimal(creditLimitField.getText().trim()));
-            } catch (Exception e) {
-                currentVendor.setCreditLimit(java.math.BigDecimal.ZERO);
-            }
+            currentVendor.setCreditLimit(parseNonNegativeAmount(creditLimitField.getText(), "Credit limit"));
             currentVendor.setAddress(addressArea.getText().trim());
 
             if (vendorDAO.saveVendor(currentVendor)) {
@@ -113,6 +125,26 @@ public class VendorFormController {
             }
         }
 
+        if (!isOptionalEmailValid(emailField.getText())) {
+            errorMessage += "Email Address is not valid.\n";
+        }
+
+        if (!isOptionalGstinValid(gstNoField.getText())) {
+            errorMessage += "GSTIN format is not valid.\n";
+        }
+
+        try {
+            parseNonNegativeAmount(openingBalanceField.getText(), "Opening balance");
+        } catch (IllegalArgumentException e) {
+            errorMessage += e.getMessage() + "\n";
+        }
+
+        try {
+            parseNonNegativeAmount(creditLimitField.getText(), "Credit limit");
+        } catch (IllegalArgumentException e) {
+            errorMessage += e.getMessage() + "\n";
+        }
+
         if (errorMessage.isEmpty()) {
             return true;
         } else {
@@ -131,5 +163,38 @@ public class VendorFormController {
 
     private void closeStage() {
         ((Stage) nameField.getScene().getWindow()).close();
+    }
+
+    static boolean shouldAllowOpeningBalanceEdit(Vendor vendor) {
+        return vendor == null || vendor.getId() == 0;
+    }
+
+    static boolean isOptionalEmailValid(String email) {
+        if (email == null || email.trim().isEmpty()) {
+            return true;
+        }
+        return EMAIL_PATTERN.matcher(email.trim()).matches();
+    }
+
+    static boolean isOptionalGstinValid(String gstin) {
+        if (gstin == null || gstin.trim().isEmpty()) {
+            return true;
+        }
+        return GSTIN_PATTERN.matcher(gstin.trim()).matches();
+    }
+
+    static BigDecimal parseNonNegativeAmount(String text, String fieldName) {
+        if (text == null || text.trim().isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        try {
+            BigDecimal value = new BigDecimal(text.trim());
+            if (value.compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException(fieldName + " cannot be negative.");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(fieldName + " must be a valid amount.");
+        }
     }
 }

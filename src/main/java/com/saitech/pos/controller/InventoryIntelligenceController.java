@@ -24,6 +24,7 @@ public class InventoryIntelligenceController implements Initializable {
     @FXML private Label riskCountLabel;
     @FXML private Label reorderCountLabel;
     @FXML private TextField searchField;
+    @FXML private Button runAdsBtn;
     @FXML private TableView<Map<String, Object>> intelligenceTable;
     @FXML private TableColumn<Map<String, Object>, String> nameColumn;
     @FXML private TableColumn<Map<String, Object>, BigDecimal> stockColumn;
@@ -60,12 +61,14 @@ public class InventoryIntelligenceController implements Initializable {
                     setStyle("");
                 } else {
                     setText(item);
-                    if ("CRITICAL".equals(item)) {
+                    if ("Out of Stock".equals(item) || "CRITICAL".equals(item)) {
                         setStyle("-fx-text-fill: #ef4444; -fx-font-weight: bold;");
                     } else if ("High".equals(item)) {
                         setStyle("-fx-text-fill: #f59e0b; -fx-font-weight: bold;");
                     } else if ("Medium".equals(item)) {
                         setStyle("-fx-text-fill: #3b82f6;");
+                    } else if ("No Movement".equals(item)) {
+                        setStyle("-fx-text-fill: -color-text-muted; -fx-font-style: italic;");
                     } else {
                         setStyle("-fx-text-fill: #10b981;");
                     }
@@ -73,13 +76,41 @@ public class InventoryIntelligenceController implements Initializable {
             }
         });
 
-        // Cell factory for ADS and Suggestion to show decimals
+        stockColumn.setCellFactory(column -> new TableCell<>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : formatNumber(item));
+            }
+        });
+
         adsColumn.setCellFactory(column -> new TableCell<>() {
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
-                if (empty || item == null) setText(null);
-                else setText(String.format("%.2f", item));
+                setText(empty || item == null ? null : String.format("%.2f", item));
+            }
+        });
+
+        docColumn.setCellFactory(column -> new TableCell<>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else if (item.compareTo(new BigDecimal("999")) >= 0) {
+                    setText("NA");
+                } else {
+                    setText(String.format("%.1f", item));
+                }
+            }
+        });
+
+        suggestionColumn.setCellFactory(column -> new TableCell<>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : formatNumber(item));
             }
         });
     }
@@ -87,6 +118,7 @@ public class InventoryIntelligenceController implements Initializable {
     @FXML
     private void refreshData() {
         intelligenceTable.setPlaceholder(new Label("Analyzing inventory intelligence..."));
+        setUiBusy(true);
         
         javafx.concurrent.Task<List<Map<String, Object>>> loadTask = new javafx.concurrent.Task<>() {
             @Override
@@ -97,10 +129,10 @@ public class InventoryIntelligenceController implements Initializable {
             @Override
             protected void succeeded() {
                 masterData = getValue();
-                updateDisplay(masterData);
+                applySearchFilter(searchField.getText());
 
                 long riskCount = masterData.stream()
-                        .filter(m -> "CRITICAL".equals(m.get("risk")) || "High".equals(m.get("risk")))
+                        .filter(m -> "Out of Stock".equals(m.get("risk")) || "CRITICAL".equals(m.get("risk")) || "High".equals(m.get("risk")))
                         .count();
                 long reorderCount = masterData.stream()
                         .filter(m -> ((BigDecimal) m.get("suggestion")).compareTo(BigDecimal.ZERO) > 0)
@@ -112,12 +144,14 @@ public class InventoryIntelligenceController implements Initializable {
                 if (masterData.isEmpty()) {
                     intelligenceTable.setPlaceholder(new Label("No inventory data found."));
                 }
+                setUiBusy(false);
             }
 
             @Override
             protected void failed() {
                 logger.error("Error refreshing inventory intelligence", getException());
                 intelligenceTable.setPlaceholder(new Label("Error loading analysis data."));
+                setUiBusy(false);
             }
         };
 
@@ -130,16 +164,47 @@ public class InventoryIntelligenceController implements Initializable {
 
     private void setupSearch() {
         searchField.textProperty().addListener((observable, oldValue, newValue) -> {
-            if (masterData == null) return;
-            if (newValue == null || newValue.isEmpty()) {
-                updateDisplay(masterData);
-            } else {
-                String search = newValue.toLowerCase();
-                List<Map<String, Object>> filtered = masterData.stream()
-                        .filter(m -> ((String) m.get("name")).toLowerCase().contains(search))
-                        .collect(Collectors.toList());
-                updateDisplay(filtered);
-            }
+            applySearchFilter(newValue);
         });
+    }
+
+    private void applySearchFilter(String rawSearch) {
+        if (masterData == null) {
+            intelligenceTable.setItems(FXCollections.observableArrayList());
+            return;
+        }
+
+        String search = rawSearch == null ? "" : rawSearch.trim().toLowerCase();
+        if (search.isEmpty()) {
+            updateDisplay(masterData);
+            intelligenceTable.setPlaceholder(new Label("No inventory data found."));
+            return;
+        }
+
+        List<Map<String, Object>> filtered = masterData.stream()
+                .filter(m -> ((String) m.get("name")).toLowerCase().contains(search)
+                        || String.valueOf(m.get("risk")).toLowerCase().contains(search))
+                .collect(Collectors.toList());
+        updateDisplay(filtered);
+        if (filtered.isEmpty()) {
+            intelligenceTable.setPlaceholder(new Label("No medicines match the current filter."));
+        }
+    }
+
+    private void setUiBusy(boolean busy) {
+        if (runAdsBtn != null) {
+            runAdsBtn.setDisable(busy);
+        }
+        if (searchField != null) {
+            searchField.setDisable(busy);
+        }
+        if (intelligenceTable != null) {
+            intelligenceTable.setDisable(busy);
+        }
+    }
+
+    private String formatNumber(BigDecimal value) {
+        BigDecimal normalized = value.stripTrailingZeros();
+        return normalized.scale() < 0 ? normalized.setScale(0).toPlainString() : normalized.toPlainString();
     }
 }

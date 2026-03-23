@@ -222,7 +222,7 @@ public class PurchaseDAO {
     public List<PurchaseInvoice> getInvoicesByDateRange(LocalDateTime start, LocalDateTime end) {
         List<PurchaseInvoice> invoices = new ArrayList<>();
         String sql = "SELECT p.*, v.name as vendor_name FROM purchase_invoice p " +
-                "LEFT JOIN vendor v ON p.vendor_id = v.id " +
+                "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
                 "WHERE (p.invoice_date BETWEEN ? AND ?) AND p.tenant_id = ? " +
                 "ORDER BY p.invoice_date DESC";
 
@@ -246,7 +246,7 @@ public class PurchaseDAO {
 
     public PurchaseInvoice getInvoiceByNo(String invoiceNo) {
         String sql = "SELECT p.*, v.name as vendor_name FROM purchase_invoice p " +
-                "LEFT JOIN vendor v ON p.vendor_id = v.id " +
+                "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
                 "WHERE p.invoice_no = ? AND p.tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -292,7 +292,7 @@ public class PurchaseDAO {
                 "COALESCE(adj.adjusted_qty, 0) as adjusted_qty, " +
                 "GREATEST(pi.quantity - COALESCE(adj.adjusted_qty, 0), 0) as available_qty " +
                 "FROM purchase_item pi " +
-                "LEFT JOIN item i ON pi.item_id = i.id " +
+                "LEFT JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id " +
                 "LEFT JOIN (" +
                 "    SELECT pri.purchase_item_id, SUM(pri.quantity) as adjusted_qty " +
                 "    FROM purchase_return_item pri " +
@@ -484,7 +484,7 @@ public class PurchaseDAO {
     public List<PurchaseInvoice> getInvoicesByCriteria(String query, java.time.LocalDate start, java.time.LocalDate end) {
         List<PurchaseInvoice> invoices = new ArrayList<>();
         StringBuilder sql = new StringBuilder("SELECT p.*, v.name as vendor_name FROM purchase_invoice p " +
-                "LEFT JOIN vendor v ON p.vendor_id = v.id " +
+                "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
                 "WHERE p.tenant_id = ? ");
         
         if (start != null) sql.append(" AND p.invoice_date >= ? ");

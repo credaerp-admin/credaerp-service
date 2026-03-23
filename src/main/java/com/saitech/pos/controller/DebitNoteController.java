@@ -120,7 +120,10 @@ public class DebitNoteController {
     @FXML
     private void handleSearchInvoice() {
         String invoiceNo = invoiceSearchField.getText().trim();
-        if (invoiceNo.isEmpty()) return;
+        if (invoiceNo.isEmpty()) {
+            resetInvoiceContext(false);
+            return;
+        }
 
         setUIBusy(true);
 
@@ -137,6 +140,7 @@ public class DebitNoteController {
                 if (invoice != null) {
                     loadInvoice(invoice);
                 } else {
+                    resetInvoiceContext(false);
                     showAlert("Not Found", "No purchase invoice found with number: " + invoiceNo);
                 }
             }
@@ -144,6 +148,7 @@ public class DebitNoteController {
             @Override
             protected void failed() {
                 setUIBusy(false);
+                resetInvoiceContext(false);
                 logger.error("Error searching invoice", getException());
                 showAlert("Error", "Search failed: " + getException().getMessage());
             }
@@ -156,6 +161,7 @@ public class DebitNoteController {
         this.currentInvoice = invoice;
         vendorLabel.setText(invoice.getVendorName());
         invoiceDateLabel.setText(invoice.getInvoiceDate().toString());
+        remarksField.clear();
 
         tableItems.clear();
         for (PurchaseItem item : invoice.getItems()) {
@@ -199,6 +205,10 @@ public class DebitNoteController {
 
         if (noteTypeCombo.getValue() == null) {
             showAlert("Error", "Please select a note type.");
+            return;
+        }
+        if (!hasAuditRemarks(remarksField.getText())) {
+            showAlert("Remarks Required", "Please capture remarks describing the debit-note discrepancy.");
             return;
         }
 
@@ -285,6 +295,26 @@ public class DebitNoteController {
         if (debitNoteProgress != null) debitNoteProgress.setVisible(busy);
         if (saveDebitNoteBtn != null) saveDebitNoteBtn.setDisable(busy);
         invoiceSearchField.setDisable(busy);
+    }
+
+    static boolean hasAuditRemarks(String text) {
+        return text != null && !text.trim().isEmpty();
+    }
+
+    private void resetInvoiceContext(boolean clearSearchField) {
+        currentInvoice = null;
+        tableItems.clear();
+        itemsTable.refresh();
+        vendorLabel.setText("--");
+        invoiceDateLabel.setText("--");
+        itemCountLabel.setText("0 items");
+        totalDeductionLabel.setText("Rs. 0.00");
+        taxDeductionLabel.setText("Rs. 0.00");
+        netDebitAmountLabel.setText("Rs. 0.00");
+        remarksField.clear();
+        if (clearSearchField) {
+            invoiceSearchField.clear();
+        }
     }
 
     @FXML

@@ -10,6 +10,7 @@ import org.mockito.MockedStatic;
 
 import java.sql.*;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -83,5 +84,27 @@ class VendorDAOTest {
 
         assertTrue(success);
         verify(mockPreparedStatement).executeUpdate();
+    }
+
+    @Test
+    void testSaveVendorUpdateDoesNotMutateOpeningBalance() throws SQLException {
+        Vendor vendor = new Vendor();
+        vendor.setId(7);
+        vendor.setName("Existing Vendor");
+        vendor.setOpeningBalance(new java.math.BigDecimal("250.00"));
+        vendor.setCreditLimit(new java.math.BigDecimal("5000.00"));
+
+        AtomicReference<String> capturedSql = new AtomicReference<>();
+        when(mockConnection.prepareStatement(anyString())).thenAnswer(invocation -> {
+            capturedSql.set(invocation.getArgument(0));
+            return mockPreparedStatement;
+        });
+        when(mockPreparedStatement.executeUpdate()).thenReturn(1);
+
+        boolean success = vendorDAO.saveVendor(vendor);
+
+        assertTrue(success);
+        assertNotNull(capturedSql.get());
+        assertFalse(capturedSql.get().contains("opening_balance"));
     }
 }

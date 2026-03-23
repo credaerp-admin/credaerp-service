@@ -109,7 +109,7 @@ public class VendorDAO {
     }
 
     private boolean updateVendor(Vendor vendor) {
-        String sql = "UPDATE vendor SET name=?, contact_person=?, phone=?, email=?, address=?, gst_no=?, registration_no=?, opening_balance=?, credit_limit=? WHERE id=? AND tenant_id=?";
+        String sql = "UPDATE vendor SET name=?, contact_person=?, phone=?, email=?, address=?, gst_no=?, registration_no=?, credit_limit=? WHERE id=? AND tenant_id=?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -120,10 +120,9 @@ public class VendorDAO {
             ps.setString(5, vendor.getAddress());
             ps.setString(6, vendor.getGstNo());
             ps.setString(7, vendor.getRegistrationNo());
-            ps.setBigDecimal(8, vendor.getOpeningBalance());
-            ps.setBigDecimal(9, vendor.getCreditLimit());
-            ps.setInt(10, vendor.getId());
-            ps.setInt(11, TenantContext.getCurrentTenantId());
+            ps.setBigDecimal(8, vendor.getCreditLimit());
+            ps.setInt(9, vendor.getId());
+            ps.setInt(10, TenantContext.getCurrentTenantId());
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
             logger.error("Database error in VendorDAO", e);

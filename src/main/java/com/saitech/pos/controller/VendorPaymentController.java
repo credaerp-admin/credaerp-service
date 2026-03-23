@@ -64,6 +64,8 @@ public class VendorPaymentController implements Initializable {
         invoiceComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
                 amountField.setText(defaultZero(newVal.getBalanceAmount()).toPlainString());
+            } else {
+                amountField.clear();
             }
         });
 
@@ -87,6 +89,7 @@ public class VendorPaymentController implements Initializable {
         java.util.List<PurchaseInvoice> pendingInvoices = purchaseDAO.getPendingInvoicesByVendor(vendorId);
         logger.debug("Loaded {} pending invoices for vendor {}", pendingInvoices.size(), vendorId);
         invoiceComboBox.setItems(FXCollections.observableArrayList(pendingInvoices));
+        invoiceComboBox.setDisable(pendingInvoices.isEmpty());
         if (pendingInvoices.size() == 1) {
             invoiceComboBox.getSelectionModel().selectFirst();
         } else {

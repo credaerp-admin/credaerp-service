@@ -179,12 +179,14 @@ public class AnalyticsDAO {
                     int itemId = rs.getInt("id");
                     BigDecimal stock = defaultZero(rs.getBigDecimal("current_stock"));
                     BigDecimal ads = defaultZero(rs.getBigDecimal("ads"));
+                    BigDecimal reorderLevel = defaultZero(rs.getBigDecimal("reorder_level"));
                 
                     Map<String, Object> map = new HashMap<>();
                     map.put("id", itemId);
                     map.put("name", rs.getString("name"));
                     map.put("stock", stock);
                     map.put("ads", ads);
+                    map.put("reorder_level", reorderLevel);
                     
                     // Days of Cover (DOC)
                     BigDecimal doc = ads.compareTo(BigDecimal.ZERO) > 0 ? 
@@ -192,16 +194,11 @@ public class AnalyticsDAO {
                                      new BigDecimal(999); // Infinite cover
                     map.put("doc", doc);
                     
-                    // Risk Level
-                    String risk = "Low";
-                    if (doc.compareTo(new BigDecimal(3)) < 0) risk = "CRITICAL";
-                    else if (doc.compareTo(new BigDecimal(7)) < 0) risk = "High";
-                    else if (doc.compareTo(new BigDecimal(15)) < 0) risk = "Medium";
+                    String risk = classifyInventoryRisk(stock, ads, reorderLevel, doc);
                     map.put("risk", risk);
                     
-                    // Suggestion: Build 21 days of stock
-                    BigDecimal suggestion = ads.multiply(new BigDecimal(21)).subtract(stock);
-                    map.put("suggestion", suggestion.compareTo(BigDecimal.ZERO) > 0 ? suggestion.setScale(0, java.math.RoundingMode.CEILING) : BigDecimal.ZERO);
+                    BigDecimal suggestion = calculateSuggestedReorder(stock, ads, reorderLevel);
+                    map.put("suggestion", suggestion);
 
                     data.add(map);
                 }
@@ -209,6 +206,19 @@ public class AnalyticsDAO {
         } catch (SQLException e) {
             logger.error("Error retrieving inventory intelligence", e);
         }
+        data.sort((left, right) -> {
+            int riskCompare = Integer.compare(riskPriority((String) left.get("risk")), riskPriority((String) right.get("risk")));
+            if (riskCompare != 0) {
+                return riskCompare;
+            }
+            BigDecimal leftSuggestion = defaultZero((BigDecimal) left.get("suggestion"));
+            BigDecimal rightSuggestion = defaultZero((BigDecimal) right.get("suggestion"));
+            int suggestionCompare = rightSuggestion.compareTo(leftSuggestion);
+            if (suggestionCompare != 0) {
+                return suggestionCompare;
+            }
+            return String.valueOf(left.get("name")).compareToIgnoreCase(String.valueOf(right.get("name")));
+        });
         return data;
     }
 
@@ -217,22 +227,37 @@ public class AnalyticsDAO {
     }
 
     public List<Map<String, Object>> getDoctorPerformance(int days) {
-        List<Map<String, Object>> data = new ArrayList<>();
         int effectiveDays = positiveOrDefault(days, 30);
-        String sql = "SELECT doctor_name, COUNT(id) as visit_count, SUM(net_amount) as total_revenue, " +
+        LocalDate endDate = LocalDate.now();
+        LocalDate startDate = endDate.minusDays(effectiveDays - 1L);
+        return getDoctorPerformance(startDate, endDate);
+    }
+
+    public List<Map<String, Object>> getDoctorPerformance(LocalDate startDate, LocalDate endDate) {
+        List<Map<String, Object>> data = new ArrayList<>();
+        LocalDate safeEnd = endDate != null ? endDate : LocalDate.now();
+        LocalDate safeStart = startDate != null ? startDate : safeEnd.minusDays(29);
+        if (safeStart.isAfter(safeEnd)) {
+            LocalDate temp = safeStart;
+            safeStart = safeEnd;
+            safeEnd = temp;
+        }
+
+        String sql = "SELECT MIN(TRIM(doctor_name)) as doctor_name, COUNT(id) as visit_count, SUM(net_amount) as total_revenue, " +
                      "AVG(net_amount) as avg_value " +
                      "FROM sales_invoice " +
-                     "WHERE invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
-                     "AND doctor_name IS NOT NULL AND doctor_name != '' " +
+                     "WHERE invoice_date >= ? AND invoice_date <= ? " +
+                     "AND TRIM(COALESCE(doctor_name, '')) != '' " +
                      "AND tenant_id = ? " +
                      "AND (status IS NULL OR status != 'Cancelled') " +
-                     "GROUP BY doctor_name " +
+                     "GROUP BY LOWER(TRIM(doctor_name)) " +
                      "ORDER BY total_revenue DESC";
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, effectiveDays);
-            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ps.setTimestamp(1, Timestamp.valueOf(safeStart.atStartOfDay()));
+            ps.setTimestamp(2, Timestamp.valueOf(safeEnd.atTime(23, 59, 59)));
+            ps.setInt(3, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> map = new HashMap<>();
@@ -469,5 +494,60 @@ public class AnalyticsDAO {
 
     private int positiveOrDefault(int value, int fallback) {
         return value > 0 ? value : fallback;
+    }
+
+    static String classifyInventoryRisk(BigDecimal stock, BigDecimal ads, BigDecimal reorderLevel, BigDecimal doc) {
+        BigDecimal safeStock = stock != null ? stock : BigDecimal.ZERO;
+        BigDecimal safeAds = ads != null ? ads : BigDecimal.ZERO;
+        BigDecimal safeReorderLevel = reorderLevel != null ? reorderLevel : BigDecimal.ZERO;
+        BigDecimal safeDoc = doc != null ? doc : new BigDecimal(999);
+
+        if (safeStock.compareTo(BigDecimal.ZERO) <= 0) {
+            return "Out of Stock";
+        }
+        if (safeAds.compareTo(BigDecimal.ZERO) <= 0) {
+            return safeStock.compareTo(safeReorderLevel) <= 0 && safeReorderLevel.compareTo(BigDecimal.ZERO) > 0 ? "High" : "No Movement";
+        }
+        if (safeDoc.compareTo(new BigDecimal("3")) < 0) {
+            return "CRITICAL";
+        }
+        if (safeStock.compareTo(safeReorderLevel) <= 0 || safeDoc.compareTo(new BigDecimal("7")) < 0) {
+            return "High";
+        }
+        if (safeDoc.compareTo(new BigDecimal("15")) < 0) {
+            return "Medium";
+        }
+        return "Low";
+    }
+
+    static BigDecimal calculateSuggestedReorder(BigDecimal stock, BigDecimal ads, BigDecimal reorderLevel) {
+        BigDecimal safeStock = stock != null ? stock : BigDecimal.ZERO;
+        BigDecimal safeAds = ads != null ? ads : BigDecimal.ZERO;
+        BigDecimal safeReorderLevel = reorderLevel != null ? reorderLevel : BigDecimal.ZERO;
+        BigDecimal demandTarget = safeAds.compareTo(BigDecimal.ZERO) > 0
+                ? safeAds.multiply(new BigDecimal(21)).setScale(0, RoundingMode.CEILING)
+                : BigDecimal.ZERO;
+        BigDecimal targetStock = demandTarget.max(safeReorderLevel);
+        BigDecimal suggestion = targetStock.subtract(safeStock);
+        return suggestion.compareTo(BigDecimal.ZERO) > 0 ? suggestion.setScale(0, RoundingMode.CEILING) : BigDecimal.ZERO;
+    }
+
+    private static int riskPriority(String risk) {
+        if ("Out of Stock".equals(risk)) {
+            return 0;
+        }
+        if ("CRITICAL".equals(risk)) {
+            return 1;
+        }
+        if ("High".equals(risk)) {
+            return 2;
+        }
+        if ("Medium".equals(risk)) {
+            return 3;
+        }
+        if ("No Movement".equals(risk)) {
+            return 4;
+        }
+        return 5;
     }
 }

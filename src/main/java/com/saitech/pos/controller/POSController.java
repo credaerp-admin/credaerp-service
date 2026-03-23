@@ -299,19 +299,45 @@ public class POSController implements Initializable {
                 @Override
                 protected void succeeded() {
                     List<ItemBatch> batches = getValue();
-                    if (batches.isEmpty()) {
-                        showStockOutAlert(item);
-                    } else if (batches.size() == 1) {
-                        addItemToBill(item, batches.get(0));
+                    List<ItemBatch> sellableBatches = filterSellableBatches(batches, LocalDate.now());
+                    if (sellableBatches.isEmpty()) {
+                        if (batches.isEmpty()) {
+                            showStockOutAlert(item);
+                        } else {
+                            showExpiredBatchUnavailableAlert(item);
+                        }
+                    } else if (sellableBatches.size() == 1) {
+                        addItemToBill(item, sellableBatches.get(0));
                         searchField.clear();
                     } else {
-                        showBatchSelectionDialog(item, batches);
+                        showBatchSelectionDialog(item, sellableBatches);
                         searchField.clear();
                     }
                 }
             };
             AppExecutor.runTask(loadBatchesTask);
         }
+    }
+
+    static boolean isBatchSellable(ItemBatch batch, LocalDate today) {
+        if (batch == null || batch.getQuantity() <= 0) {
+            return false;
+        }
+        LocalDate expiryDate = batch.getExpiryDate();
+        return expiryDate == null || !expiryDate.isBefore(today);
+    }
+
+    static boolean exceedsAvailableQuantity(int requestedQuantity, int availableQuantity) {
+        return availableQuantity > 0 && requestedQuantity > availableQuantity;
+    }
+
+    static List<ItemBatch> filterSellableBatches(List<ItemBatch> batches, LocalDate today) {
+        if (batches == null || batches.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return batches.stream()
+                .filter(batch -> isBatchSellable(batch, today))
+                .toList();
     }
 
     private void handlePaymentToggle() {
@@ -381,9 +407,15 @@ public class POSController implements Initializable {
         qtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
         qtyCol.setOnEditCommit(event -> {
             SaleItem item = event.getRowValue();
-            int newQty = event.getNewValue();
+            Integer newQtyValue = event.getNewValue();
+            int newQty = newQtyValue != null ? newQtyValue : event.getOldValue();
             if (newQty <= 0) {
                 billItems.remove(item);
+            } else if (exceedsAvailableQuantity(newQty, item.getAvailableQuantity())) {
+                item.setQuantity(event.getOldValue());
+                showAlert("Cannot bill more than available batch stock (" + item.getAvailableQuantity()
+                        + ") for batch " + item.getBatchNo() + ".", Alert.AlertType.WARNING);
+                billTable.refresh();
             } else {
                 item.setQuantity(newQty);
                 recalculateItemTaxes(item);
@@ -721,14 +753,11 @@ public class POSController implements Initializable {
             }
         }
 
-        if (batch != null && batch.getExpiryDate().isBefore(LocalDate.now())) {
-            Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
-            alert.setTitle("Expired Medicine Warning");
-            alert.setHeaderText("🛑 Caution: This batch is EXPIRED (" + batch.getExpiryDate() + ")");
-            alert.setContentText("Selling expired medicine is illegal. Are you sure you want to proceed?");
-            Optional<ButtonType> result = alert.showAndWait();
-            if (result.isEmpty() || result.get() != ButtonType.OK)
-                return;
+        if (batch != null && !isBatchSellable(batch, LocalDate.now())) {
+            showAlert("Expired batch " + batch.getBatchNo()
+                    + " cannot be billed from POS. Use the expiry workflow to quarantine or process it.",
+                    Alert.AlertType.ERROR);
+            return;
         }
 
         Optional<SaleItem> existing = billItems.stream()
@@ -738,7 +767,13 @@ public class POSController implements Initializable {
 
         if (existing.isPresent()) {
             SaleItem existingItem = existing.get();
-            existingItem.setQuantity(existingItem.getQuantity() + 1);
+            int requestedQuantity = existingItem.getQuantity() + 1;
+            if (exceedsAvailableQuantity(requestedQuantity, existingItem.getAvailableQuantity())) {
+                showAlert("Cannot bill more than available batch stock (" + existingItem.getAvailableQuantity()
+                        + ") for batch " + existingItem.getBatchNo() + ".", Alert.AlertType.WARNING);
+                return;
+            }
+            existingItem.setQuantity(requestedQuantity);
             recalculateItemTaxes(existingItem);
             billTable.refresh();
         } else {
@@ -752,6 +787,7 @@ public class POSController implements Initializable {
             saleItem.setQuantity(1);
             saleItem.setMrp(batch != null ? batch.getMrp() : item.getMrp());
             saleItem.setPurchaseRate(batch != null ? batch.getPurchaseRate() : item.getPurchaseRate());
+            saleItem.setAvailableQuantity(batch != null ? batch.getQuantity() : Integer.MAX_VALUE);
             saleItem.setDiscountPercent(BigDecimal.ZERO);
             saleItem.setTaxPercent(item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO);
 
@@ -775,10 +811,17 @@ public class POSController implements Initializable {
         dialog.setContentText("Choose the item:");
         dialog.showAndWait().ifPresent(item -> {
             List<ItemBatch> batches = itemDAO.getBatchesForItem(item.getId());
-            if (batches.size() > 1) {
-                showBatchSelectionDialog(item, batches);
+            List<ItemBatch> sellableBatches = filterSellableBatches(batches, LocalDate.now());
+            if (sellableBatches.isEmpty()) {
+                if (batches.isEmpty()) {
+                    showStockOutAlert(item);
+                } else {
+                    showExpiredBatchUnavailableAlert(item);
+                }
+            } else if (sellableBatches.size() > 1) {
+                showBatchSelectionDialog(item, sellableBatches);
             } else {
-                addItemToBill(item, batches.isEmpty() ? null : batches.get(0));
+                addItemToBill(item, sellableBatches.get(0));
             }
         });
     }
@@ -1891,6 +1934,7 @@ public class POSController implements Initializable {
         clone.setTaxAmount(item.getTaxAmount());
         clone.setNetAmount(item.getNetAmount());
         clone.setPurchaseRate(item.getPurchaseRate());
+        clone.setAvailableQuantity(item.getAvailableQuantity());
         return clone;
     }
 
@@ -2043,10 +2087,17 @@ public class POSController implements Initializable {
                 Item selectedItem = controller.getSelectedItem();
                 if (selectedItem != null) {
                     List<ItemBatch> batches = itemDAO.getBatchesForItem(selectedItem.getId());
-                    if (batches.size() > 1) {
-                        showBatchSelectionDialog(selectedItem, batches);
+                    List<ItemBatch> sellableBatches = filterSellableBatches(batches, LocalDate.now());
+                    if (sellableBatches.isEmpty()) {
+                        if (batches.isEmpty()) {
+                            showStockOutAlert(selectedItem);
+                        } else {
+                            showExpiredBatchUnavailableAlert(selectedItem);
+                        }
+                    } else if (sellableBatches.size() > 1) {
+                        showBatchSelectionDialog(selectedItem, sellableBatches);
                     } else {
-                        addItemToBill(selectedItem, batches.isEmpty() ? null : batches.get(0));
+                        addItemToBill(selectedItem, sellableBatches.get(0));
                     }
                 }
             }
@@ -2072,6 +2123,14 @@ public class POSController implements Initializable {
                 recordShortage(item);
             }
         });
+    }
+
+    private void showExpiredBatchUnavailableAlert(Item item) {
+        Alert alert = new Alert(Alert.AlertType.ERROR);
+        alert.setTitle("Expired Stock");
+        alert.setHeaderText("Only expired stock is available for: " + item.getName());
+        alert.setContentText("Expired batches cannot be billed from POS. Process them through the expiry workflow first.");
+        alert.showAndWait();
     }
 
     private void recordShortage(Item item) {

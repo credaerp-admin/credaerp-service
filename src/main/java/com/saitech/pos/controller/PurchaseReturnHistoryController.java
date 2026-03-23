@@ -79,12 +79,41 @@ public class PurchaseReturnHistoryController implements Initializable {
 
     @FXML
     private void handleSearch() {
-        List<PurchaseReturn> result = returnDAO.getReturnsByCriteria(
-                searchField.getText(),
-                startDate.getValue(),
-                endDate.getValue()
-        );
-        returns.setAll(result);
+        if (startDate.getValue() != null && endDate.getValue() != null
+                && startDate.getValue().isAfter(endDate.getValue())) {
+            showAlert("Invalid Date Range", "From Date cannot be later than To Date.");
+            return;
+        }
+
+        returnTable.setPlaceholder(new Label("Loading procurement adjustments..."));
+        setSearchBusy(true);
+
+        javafx.concurrent.Task<List<PurchaseReturn>> searchTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<PurchaseReturn> call() {
+                return returnDAO.getReturnsByCriteria(
+                        searchField.getText(),
+                        startDate.getValue(),
+                        endDate.getValue()
+                );
+            }
+
+            @Override
+            protected void succeeded() {
+                returns.setAll(getValue());
+                returnTable.setPlaceholder(new Label("No procurement adjustments found."));
+                setSearchBusy(false);
+                refreshActions();
+            }
+
+            @Override
+            protected void failed() {
+                returnTable.setPlaceholder(new Label("Error loading procurement adjustments."));
+                setSearchBusy(false);
+                showAlert("Search Failed", "Could not load procurement adjustments.");
+            }
+        };
+        AppExecutor.runTask(searchTask);
     }
 
     @FXML
@@ -219,5 +248,17 @@ public class PurchaseReturnHistoryController implements Initializable {
         alert.setHeaderText(null);
         alert.setContentText(message);
         alert.showAndWait();
+    }
+
+    private void setSearchBusy(boolean busy) {
+        if (searchField != null) {
+            searchField.setDisable(busy);
+        }
+        if (startDate != null) {
+            startDate.setDisable(busy);
+        }
+        if (endDate != null) {
+            endDate.setDisable(busy);
+        }
     }
 }

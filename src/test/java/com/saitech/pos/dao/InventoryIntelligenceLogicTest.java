@@ -87,6 +87,23 @@ class InventoryIntelligenceLogicTest {
         
         // DOC should be 999 for zero sales
         assertEquals(new BigDecimal("999"), intel.get("doc"));
-        assertEquals("Low", intel.get("risk"));
+        assertEquals("No Movement", intel.get("risk"));
+        assertEquals(BigDecimal.ZERO, intel.get("suggestion"));
+    }
+
+    @Test
+    void testInventoryIntelligence_ReorderLevelDrivesSuggestionWithoutSales() throws SQLException {
+        when(mockResultSet.next()).thenReturn(true, false);
+        when(mockResultSet.getInt("id")).thenReturn(3);
+        when(mockResultSet.getString("name")).thenReturn("Cough Syrup");
+        when(mockResultSet.getBigDecimal("current_stock")).thenReturn(new BigDecimal("2.00"));
+        when(mockResultSet.getBigDecimal("reorder_level")).thenReturn(new BigDecimal("10.00"));
+        when(mockResultSet.getBigDecimal("ads")).thenReturn(BigDecimal.ZERO);
+
+        List<Map<String, Object>> results = analyticsDAO.getInventoryIntelligence();
+        Map<String, Object> intel = results.get(0);
+
+        assertEquals("High", intel.get("risk"));
+        assertEquals(new BigDecimal("8"), intel.get("suggestion"));
     }
 }

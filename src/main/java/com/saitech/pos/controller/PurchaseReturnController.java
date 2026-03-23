@@ -100,7 +100,10 @@ public class PurchaseReturnController {
     @FXML
     private void handleSearchInvoice() {
         String invoiceNo = invoiceSearchField.getText().trim();
-        if (invoiceNo.isEmpty()) return;
+        if (invoiceNo.isEmpty()) {
+            resetInvoiceContext(false);
+            return;
+        }
 
         setUIBusy(true);
 
@@ -117,6 +120,7 @@ public class PurchaseReturnController {
                 if (invoice != null) {
                     loadInvoice(invoice);
                 } else {
+                    resetInvoiceContext(false);
                     showAlert("Not Found", "No purchase invoice found with number: " + invoiceNo);
                 }
             }
@@ -124,6 +128,7 @@ public class PurchaseReturnController {
             @Override
             protected void failed() {
                 setUIBusy(false);
+                resetInvoiceContext(false);
                 logger.error("Error searching invoice", getException());
                 showAlert("Error", "Search failed: " + getException().getMessage());
             }
@@ -136,6 +141,7 @@ public class PurchaseReturnController {
         this.currentInvoice = invoice;
         vendorLabel.setText("Vendor: " + invoice.getVendorName());
         invoiceDateLabel.setText("Date: " + invoice.getInvoiceDate().toString());
+        reasonField.clear();
         
         tableItems.clear();
         for (PurchaseItem item : invoice.getItems()) {
@@ -160,6 +166,10 @@ public class PurchaseReturnController {
     private void handleSaveReturn() {
         if (currentInvoice == null) {
             showAlert("Error", "Please select a purchase invoice first.");
+            return;
+        }
+        if (!hasAuditReason(reasonField.getText())) {
+            showAlert("Reason Required", "Please capture a return reason for supplier audit and stock traceability.");
             return;
         }
 
@@ -241,6 +251,23 @@ public class PurchaseReturnController {
         if (returnProgress != null) returnProgress.setVisible(busy);
         if (saveReturnBtn != null) saveReturnBtn.setDisable(busy);
         invoiceSearchField.setDisable(busy);
+    }
+
+    static boolean hasAuditReason(String text) {
+        return text != null && !text.trim().isEmpty();
+    }
+
+    private void resetInvoiceContext(boolean clearSearchField) {
+        currentInvoice = null;
+        tableItems.clear();
+        itemsTable.refresh();
+        vendorLabel.setText("Vendor: --");
+        invoiceDateLabel.setText("Date: --");
+        totalReturnAmountLabel.setText("Total Return: Rs. 0.00");
+        reasonField.clear();
+        if (clearSearchField) {
+            invoiceSearchField.clear();
+        }
     }
 
     @FXML
