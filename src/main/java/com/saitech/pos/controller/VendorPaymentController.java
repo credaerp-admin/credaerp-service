@@ -99,7 +99,10 @@ public class VendorPaymentController implements Initializable {
     }
 
     private void setupVendorComboBox() {
-        // StringConverter to display only the vendor name
+        // Enable editable to allow typing
+        vendorComboBox.setEditable(true);
+        
+        // StringConverter to display only the vendor name and handle text-to-object conversion
         vendorComboBox.setConverter(new javafx.util.StringConverter<Vendor>() {
             @Override
             public String toString(Vendor v) {
@@ -107,10 +110,17 @@ public class VendorPaymentController implements Initializable {
             }
             @Override
             public Vendor fromString(String string) {
-                return null;
+                if (string == null || string.trim().isEmpty()) {
+                    return null;
+                }
+                return vendorComboBox.getItems().stream()
+                        .filter(v -> v.getName().equalsIgnoreCase(string.trim()))
+                        .findFirst()
+                        .orElse(null);
             }
         });
 
+        // Custom CellFactory for the dropdown list
         vendorComboBox.setCellFactory(lv -> new ListCell<Vendor>() {
             @Override
             protected void updateItem(Vendor item, boolean empty) {
@@ -120,19 +130,47 @@ public class VendorPaymentController implements Initializable {
         });
 
         loadVendors();
-
-        vendorComboBox.getEditor().setOnAction(event -> syncVendorSelectionFromEditor());
-        vendorComboBox.getEditor().focusedProperty().addListener((obs, wasFocused, isFocused) -> {
-            if (!isFocused) {
-                syncVendorSelectionFromEditor();
+        
+        // Add a listener to filter items as the user types (simple autocomplete)
+        vendorComboBox.getEditor().textProperty().addListener((obs, oldText, newText) -> {
+            if (!vendorComboBox.isShowing() && vendorComboBox.getEditor().isFocused()) {
+               vendorComboBox.show();
             }
         });
-
-        // Optional: Add autocomplete for better UX if many vendors exist
-        org.controlsfx.control.textfield.TextFields.bindAutoCompletion(
-            vendorComboBox.getEditor(), 
-            vendorComboBox.getItems()
-        );
+        
+        // Handle focus lost to ensure valid selection
+        vendorComboBox.getEditor().focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+            if (!isFocused) {
+                String text = vendorComboBox.getEditor().getText();
+                Vendor current = vendorComboBox.getValue();
+                
+                // If text is empty, clear selection
+                if (text == null || text.trim().isEmpty()) {
+                     vendorComboBox.setValue(null);
+                     return;
+                }
+                
+                // If current selection matches text, do nothing
+                if (current != null && current.getName().equalsIgnoreCase(text)) {
+                    return;
+                }
+                
+                // Try to find a match
+                Vendor match = vendorComboBox.getItems().stream()
+                        .filter(v -> v.getName().equalsIgnoreCase(text.trim()))
+                        .findFirst()
+                        .orElse(null);
+                
+                if (match != null) {
+                    vendorComboBox.setValue(match);
+                } else {
+                    // Invalid entry, revert to null or previous valid (optional decision)
+                    // For now, let's clear it to force valid selection
+                    vendorComboBox.setValue(null); 
+                    vendorComboBox.getEditor().setText(""); 
+                }
+            }
+        });
     }
 
     private void loadVendors() {
@@ -150,7 +188,6 @@ public class VendorPaymentController implements Initializable {
 
     @FXML
     private void handleSavePayment() {
-        syncVendorSelectionFromEditor();
         Vendor selected = vendorComboBox.getValue();
         if (selected == null) {
             showAlert("Required", "Please select a valid vendor.");
@@ -239,54 +276,5 @@ public class VendorPaymentController implements Initializable {
         return value != null ? value : BigDecimal.ZERO;
     }
 
-    private void syncVendorSelectionFromEditor() {
-        String typedValue = vendorComboBox.getEditor().getText();
-        if (typedValue == null || typedValue.trim().isEmpty()) {
-            clearVendorSelection();
-            return;
-        }
 
-        Vendor matchedVendor = findVendorMatch(vendorComboBox.getItems(), typedValue);
-
-        if (matchedVendor == null) {
-            clearVendorSelection();
-            return;
-        }
-
-        if (matchedVendor != vendorComboBox.getValue()) {
-            vendorComboBox.getSelectionModel().select(matchedVendor);
-        }
-        vendorComboBox.getEditor().setText(matchedVendor.getName());
-    }
-
-    private void clearVendorSelection() {
-        vendorComboBox.getSelectionModel().clearSelection();
-        if (invoiceComboBox != null) {
-            invoiceComboBox.getSelectionModel().clearSelection();
-            invoiceComboBox.setItems(FXCollections.observableArrayList());
-            invoiceComboBox.setDisable(true);
-        }
-        if (balanceLabel != null) {
-            balanceLabel.setText("Bal: Rs. 0.00");
-        }
-        if (amountField != null) {
-            amountField.clear();
-        }
-    }
-
-    static Vendor findVendorMatch(List<Vendor> vendors, String typedValue) {
-        if (vendors == null || typedValue == null || typedValue.trim().isEmpty()) {
-            return null;
-        }
-        String normalizedTypedValue = typedValue.trim().toLowerCase(Locale.ROOT);
-        return vendors.stream()
-                .filter(vendor -> vendor.getName() != null)
-                .filter(vendor -> vendor.getName().trim().equalsIgnoreCase(typedValue.trim()))
-                .findFirst()
-                .orElseGet(() -> vendors.stream()
-                        .filter(vendor -> vendor.getName() != null)
-                        .filter(vendor -> vendor.getName().trim().toLowerCase(Locale.ROOT).startsWith(normalizedTypedValue))
-                        .findFirst()
-                        .orElse(null));
-    }
 }
