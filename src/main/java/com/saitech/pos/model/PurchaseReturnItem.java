@@ -16,7 +16,10 @@ public class PurchaseReturnItem {
     private String itemName;
     private String batchNo;
     private int quantity;
+    private int freeQuantity;
     private BigDecimal rate;
+    private BigDecimal discountAmount;
+    private BigDecimal taxableValue;
     private BigDecimal taxAmount;
     private BigDecimal netAmount;
 }

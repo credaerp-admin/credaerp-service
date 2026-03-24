@@ -32,4 +32,6 @@ public class PurchaseItem {
     private BigDecimal landedCost;
     private int adjustedQuantity;
     private int availableQuantity;
+    private int eligibleFreeQty;
+    private int physicalStock;
 }

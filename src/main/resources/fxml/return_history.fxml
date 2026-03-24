@@ -4,28 +4,54 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<VBox fx:id="rootContainer" spacing="15" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ReturnHistoryController">
-    <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
-
-    <HBox spacing="15" alignment="CENTER_LEFT">
-        <Label text="Search Return History:" />
-        <TextField fx:id="searchField" promptText="Enter Return No or Invoice No..." onAction="#handleSearch" HBox.hgrow="ALWAYS" styleClass="text-field" />
-        <Button fx:id="searchBtn" text="Search" onAction="#handleSearch" styleClass="action-button" />
+<VBox fx:id="rootContainer" spacing="20" styleClass="main-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ReturnHistoryController">
+    <padding>
+        <Insets top="20" right="20" bottom="20" left="20"/>
+    </padding>
+    
+    <!-- Header -->
+    <HBox alignment="CENTER_LEFT" spacing="15">
+        <VBox HBox.hgrow="ALWAYS">
+            <Label text="Sales Return History" styleClass="header-label"/>
+            <Label text="Track and manage credit notes and product returns from patients" styleClass="sub-header-label"/>
+        </VBox>
     </HBox>
 
-    <TableView fx:id="returnTable" VBox.vgrow="ALWAYS" styleClass="table-view">
-        <columns>
-            <TableColumn fx:id="returnNoCol" text="Return No" prefWidth="150" />
-            <TableColumn fx:id="dateCol" text="Date" prefWidth="150" />
-            <TableColumn fx:id="invoiceNoCol" text="Original Invoice" prefWidth="150" />
-            <TableColumn fx:id="amountCol" text="Return Amount" prefWidth="120" />
-            <TableColumn fx:id="reasonCol" text="Reason" prefWidth="200" />
-            <TableColumn fx:id="actionCol" text="Actions" prefWidth="100" />
-        </columns>
-        <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
-    </TableView>
-
-    <HBox spacing="10" alignment="CENTER_RIGHT">
-        <Button text="🖨️ Print Credit Note" onAction="#handlePrint" styleClass="action-button" />
+    <!-- Top Bar Filters -->
+    <HBox fx:id="filterContainer" alignment="CENTER_LEFT" spacing="15" styleClass="card" style="-fx-padding: 15 20;">
+        <VBox spacing="5" HBox.hgrow="ALWAYS">
+            <Label text="Search Return" styleClass="details-label" style="-fx-font-weight: bold;"/>
+            <TextField fx:id="searchField" promptText="Return No or Invoice No..." onAction="#handleSearch" styleClass="premium-text-field" maxWidth="Infinity"/>
+        </VBox>
+        
+        <VBox spacing="5" alignment="BOTTOM_CENTER">
+            <Label text="" styleClass="details-label"/>
+            <HBox spacing="10" alignment="CENTER">
+                <Button fx:id="searchBtn" text="🔍 Search" onAction="#handleSearch" styleClass="action-button, search-button" prefHeight="40"/>
+            </HBox>
+        </VBox>
     </HBox>
+
+    <VBox spacing="15" VBox.vgrow="ALWAYS" styleClass="card">
+        <HBox alignment="CENTER_LEFT">
+            <Label text="Return Transactions" styleClass="card-title" HBox.hgrow="ALWAYS"/>
+            <Region HBox.hgrow="ALWAYS"/>
+            <HBox spacing="10">
+                <Button text="🖨️ Print Credit Note" onAction="#handlePrint" styleClass="secondary-button"/>
+            </HBox>
+        </HBox>
+            
+        <TableView fx:id="returnTable" VBox.vgrow="ALWAYS" styleClass="table-view">
+            <placeholder><Label text="No sales returns found for the selected period" style="-fx-text-fill: -t-text-muted;"/></placeholder>
+            <columns>
+                <TableColumn fx:id="returnNoCol" text="Return No" prefWidth="150" />
+                <TableColumn fx:id="dateCol" text="Date" prefWidth="150" />
+                <TableColumn fx:id="invoiceNoCol" text="Original Invoice" prefWidth="150" />
+                <TableColumn fx:id="amountCol" text="Return Amount" prefWidth="120" />
+                <TableColumn fx:id="reasonCol" text="Reason" prefWidth="200" />
+                <TableColumn fx:id="actionCol" text="Actions" prefWidth="100" />
+            </columns>
+            <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
+        </TableView>
+    </VBox>
 </VBox>

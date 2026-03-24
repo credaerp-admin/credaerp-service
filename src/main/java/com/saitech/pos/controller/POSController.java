@@ -84,6 +84,8 @@ public class POSController implements Initializable {
     @FXML
     private TableColumn<SaleItem, Integer> qtyCol;
     @FXML
+    private TableColumn<SaleItem, Integer> freeQtyCol;
+    @FXML
     private TableColumn<SaleItem, BigDecimal> mrpCol; // MRP (incl tax)
     @FXML
     private TableColumn<SaleItem, BigDecimal> itemPriceCol; // Base price (excl tax)
@@ -425,14 +427,35 @@ public class POSController implements Initializable {
             int newQty = newQtyValue != null ? newQtyValue : event.getOldValue();
             if (newQty <= 0) {
                 billItems.remove(item);
-            } else if (exceedsAvailableQuantity(newQty, item.getAvailableQuantity())) {
+            } else if (exceedsAvailableQuantity(newQty + item.getFreeQuantity(), item.getAvailableQuantity())) {
                 item.setQuantity(event.getOldValue());
                 showAlert("Cannot bill more than available batch stock (" + item.getAvailableQuantity()
-                        + ") for batch " + item.getBatchNo() + ".", Alert.AlertType.WARNING);
+                        + ") including free items.", Alert.AlertType.WARNING);
                 billTable.refresh();
             } else {
                 item.setQuantity(newQty);
                 recalculateItemTaxes(item);
+                billTable.refresh();
+                updateTotals();
+            }
+        });
+
+        // Free Qty Column
+        freeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
+        freeQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
+        freeQtyCol.setOnEditCommit(event -> {
+            SaleItem item = event.getRowValue();
+            Integer newFreeValue = event.getNewValue();
+            int newFree = newFreeValue != null ? newFreeValue : 0;
+            if (newFree < 0) newFree = 0;
+
+            if (exceedsAvailableQuantity(item.getQuantity() + newFree, item.getAvailableQuantity())) {
+                item.setFreeQuantity(event.getOldValue());
+                showAlert("Cannot give more than available batch stock (" + item.getAvailableQuantity()
+                        + ") including billed items.", Alert.AlertType.WARNING);
+                billTable.refresh();
+            } else {
+                item.setFreeQuantity(newFree);
                 billTable.refresh();
                 updateTotals();
             }
@@ -784,13 +807,13 @@ public class POSController implements Initializable {
 
         if (existing.isPresent()) {
             SaleItem existingItem = existing.get();
-            int requestedQuantity = existingItem.getQuantity() + 1;
-            if (exceedsAvailableQuantity(requestedQuantity, existingItem.getAvailableQuantity())) {
+            int requestedTotalQuantity = existingItem.getQuantity() + existingItem.getFreeQuantity() + 1;
+            if (exceedsAvailableQuantity(requestedTotalQuantity, existingItem.getAvailableQuantity())) {
                 showAlert("Cannot bill more than available batch stock (" + existingItem.getAvailableQuantity()
-                        + ") for batch " + existingItem.getBatchNo() + ".", Alert.AlertType.WARNING);
+                        + ") for batch " + existingItem.getBatchNo() + " (inclusive of free items).", Alert.AlertType.WARNING);
                 return;
             }
-            existingItem.setQuantity(requestedQuantity);
+            existingItem.setQuantity(existingItem.getQuantity() + 1);
             recalculateItemTaxes(existingItem);
             billTable.refresh();
         } else {

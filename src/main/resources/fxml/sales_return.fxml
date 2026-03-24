@@ -44,6 +44,7 @@
                         <TableColumn fx:id="batchCol" text="Batch" prefWidth="80" />
                         <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="80" />
                         <TableColumn fx:id="qtyCol" text="Qty" prefWidth="50" />
+                        <TableColumn fx:id="freeQtyCol" text="Free" prefWidth="50" />
                         <TableColumn fx:id="mrpCol" text="MRP" prefWidth="70" />
                         <TableColumn fx:id="actionCol" text="Add" prefWidth="50" />
                     </columns>
@@ -69,6 +70,7 @@
                         <TableColumn fx:id="retItemNameCol" text="Item Name" prefWidth="150" />
                         <TableColumn fx:id="retBatchCol" text="Batch" prefWidth="80" />
                         <TableColumn fx:id="retQtyCol" text="Qty" prefWidth="50" />
+                        <TableColumn fx:id="retFreeQtyCol" text="Free" prefWidth="50" />
                         <TableColumn fx:id="retMrpCol" text="MRP" prefWidth="70" />
                         <TableColumn fx:id="retNetCol" text="Sub Total" prefWidth="80" />
                         <TableColumn fx:id="retActionCol" text="Remove" prefWidth="50" />

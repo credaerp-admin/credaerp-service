@@ -16,7 +16,11 @@ public class SaleReturnItem {
     private String itemName;
     private String batchNo;
     private int quantity;
+    private int freeQuantity;
     private BigDecimal mrp;
+    private BigDecimal price;            // Base price before tax
+    private BigDecimal discountAmount;
+    private BigDecimal taxableValue;
     private BigDecimal taxPercent;
     private BigDecimal taxAmount;
     private BigDecimal cgstAmount;

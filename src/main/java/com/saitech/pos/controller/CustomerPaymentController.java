@@ -243,10 +243,7 @@ public class CustomerPaymentController implements Initializable {
                 }
 
                 // Try to find a match
-                Customer match = customerComboBox.getItems().stream()
-                        .filter(c -> c.getName().equalsIgnoreCase(text.trim()))
-                        .findFirst()
-                        .orElse(null);
+                Customer match = findCustomerMatch(customerComboBox.getItems(), text);
 
                 if (match != null) {
                     customerComboBox.setValue(match);
@@ -319,5 +316,26 @@ public class CustomerPaymentController implements Initializable {
         alert.setContentText(message);
         UiUtil.styleAlert(getClass(), alert);
         alert.showAndWait();
+    }
+
+    /**
+     * Helper for tests and UI to find a matching customer from a list.
+     * Supports exact match and prefix match.
+     */
+    public static Customer findCustomerMatch(List<Customer> customers, String text) {
+        if (text == null || text.trim().isEmpty()) return null;
+        String query = text.trim().toLowerCase();
+
+        // Exact match check
+        for (Customer c : customers) {
+            if (c.getName().equalsIgnoreCase(query)) return c;
+        }
+
+        // Prefix match check
+        for (Customer c : customers) {
+            if (c.getName().toLowerCase().startsWith(query)) return c;
+        }
+
+        return null;
     }
 }

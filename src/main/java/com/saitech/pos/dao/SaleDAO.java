@@ -125,12 +125,12 @@ public class SaleDAO {
                 invoiceId = generatedKeys.getInt(1);
             }
 
-            // Insert items with all fields including rate (18 parameters)
+            // Insert items with all fields including rate (19 parameters)
             String sqlItem = "INSERT INTO sales_item (" +
                     "sales_id, item_id, batch_no, hsn_code, expiry_date, quantity, " +
                     "rate, mrp, item_price, discount_percent, discount_amount, taxable_value, " +
-                    "tax_percent, cgst_amount, sgst_amount, tax_amount, net_amount, purchase_rate, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "tax_percent, cgst_amount, sgst_amount, tax_amount, net_amount, purchase_rate, free_quantity, tenant_id) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             psItem = conn.prepareStatement(sqlItem);
 
             String sqlBatchUpdate = "UPDATE item_batch SET quantity = quantity - ? " +
@@ -162,15 +162,17 @@ public class SaleDAO {
                 psItem.setBigDecimal(paramIndex++, item.getTaxAmount() != null ? item.getTaxAmount() : BigDecimal.ZERO);
                 psItem.setBigDecimal(paramIndex++, item.getNetAmount() != null ? item.getNetAmount() : BigDecimal.ZERO);
                 psItem.setBigDecimal(paramIndex++, item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO);
+                psItem.setInt(paramIndex++, item.getFreeQuantity());
                 psItem.setInt(paramIndex++, TenantContext.getCurrentTenantId());
                 psItem.addBatch();
 
-                // Update batch stock
-                psBatch.setInt(1, item.getQuantity());
+                // Update batch stock (total deduction = quantity + freeQuantity)
+                int totalDeduction = item.getQuantity() + item.getFreeQuantity();
+                psBatch.setInt(1, totalDeduction);
                 psBatch.setInt(2, item.getItemId());
                 psBatch.setString(3, item.getBatchNo());
                 psBatch.setInt(4, TenantContext.getCurrentTenantId());
-                psBatch.setInt(5, item.getQuantity());
+                psBatch.setInt(5, totalDeduction);
                 psBatch.addBatch();
             }
             psItem.executeBatch();
@@ -241,10 +243,11 @@ public class SaleDAO {
         String sql = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             for (SaleItem item : items) {
-                ps.setInt(1, item.getQuantity());
+                int totalDeduction = item.getQuantity() + item.getFreeQuantity();
+                ps.setInt(1, totalDeduction);
                 ps.setInt(2, item.getItemId());
                 ps.setInt(3, TenantContext.getCurrentTenantId());
-                ps.setInt(4, item.getQuantity());
+                ps.setInt(4, totalDeduction);
                 ps.addBatch();
             }
             ensureBatchAdjustmentSucceeded(ps.executeBatch(), "sale item stock deduction");
@@ -434,17 +437,7 @@ public class SaleDAO {
     }
 
     private void updateCustomerCreditBalance(Connection conn, int customerId, BigDecimal amount) throws SQLException {
-        String sql = "UPDATE customer SET credit_balance = credit_balance + ?, current_balance = current_balance + ? " +
-                "WHERE id = ? AND tenant_id = ?";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setBigDecimal(1, amount);
-            ps.setBigDecimal(2, amount);
-            ps.setInt(3, customerId);
-            ps.setInt(4, TenantContext.getCurrentTenantId());
-            if (ps.executeUpdate() == 0) {
-                throw new SQLException("Unable to update customer credit balance for customer " + customerId);
-            }
-        }
+        new CustomerDAO().syncOutstandingBalance(conn, customerId);
     }
 
     private String generateInvoiceNo() {
@@ -636,6 +629,7 @@ public class SaleDAO {
                 item.setTaxAmount(rs.getBigDecimal("tax_amount"));
                 item.setNetAmount(rs.getBigDecimal("net_amount"));
                 item.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
+                item.setFreeQuantity(rs.getInt("free_quantity"));
                 items.add(item);
             }
         }
@@ -734,26 +728,44 @@ public class SaleDAO {
                 ps.setInt(2, TenantContext.getCurrentTenantId());
                 ps.executeUpdate();
             }
-
             for (SaleItem item : invoice.getItems()) {
-                String sqlBatch = "UPDATE item_batch SET quantity = quantity + ? WHERE item_id = ? AND batch_no = ? AND tenant_id = ?";
-                try (PreparedStatement ps = conn.prepareStatement(sqlBatch)) {
-                    ps.setInt(1, item.getQuantity());
-                    ps.setInt(2, item.getItemId());
-                    ps.setString(3, item.getBatchNo());
-                    ps.setInt(4, TenantContext.getCurrentTenantId());
-                    if (ps.executeUpdate() == 0) {
-                        throw new SQLException("Unable to restore cancelled invoice batch stock for item " + item.getItemId());
+                // IMPORTANT: If items were already returned, those quantities were already restored.
+                // We must only restore the quantities that were NOT already returned.
+                int alreadyReturnedQty = 0;
+                int alreadyReturnedFreeQty = 0;
+                
+                String sqlReturned = "SELECT SUM(quantity), SUM(free_quantity) FROM sales_return_item WHERE sales_item_id = ? AND tenant_id = ?";
+                try (PreparedStatement psRet = conn.prepareStatement(sqlReturned)) {
+                    psRet.setInt(1, item.getId());
+                    psRet.setInt(2, TenantContext.getCurrentTenantId());
+                    try (ResultSet rsRet = psRet.executeQuery()) {
+                        if (rsRet.next()) {
+                            alreadyReturnedQty = rsRet.getInt(1);
+                            alreadyReturnedFreeQty = rsRet.getInt(2);
+                        }
                     }
                 }
 
-                String sqlItem = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ?";
-                try (PreparedStatement ps = conn.prepareStatement(sqlItem)) {
-                    ps.setInt(1, item.getQuantity());
-                    ps.setInt(2, item.getItemId());
-                    ps.setInt(3, TenantContext.getCurrentTenantId());
-                    if (ps.executeUpdate() == 0) {
-                        throw new SQLException("Unable to restore cancelled invoice item stock for item " + item.getItemId());
+                int effectiveQtyToRestore = Math.max(item.getQuantity() - alreadyReturnedQty, 0);
+                int effectiveFreeToRestore = Math.max(item.getFreeQuantity() - alreadyReturnedFreeQty, 0);
+                int totalQtyToRestore = effectiveQtyToRestore + effectiveFreeToRestore;
+
+                if (totalQtyToRestore > 0) {
+                    String sqlBatch = "UPDATE item_batch SET quantity = quantity + ? WHERE item_id = ? AND batch_no = ? AND tenant_id = ?";
+                    try (PreparedStatement ps = conn.prepareStatement(sqlBatch)) {
+                        ps.setInt(1, totalQtyToRestore);
+                        ps.setInt(2, item.getItemId());
+                        ps.setString(3, item.getBatchNo());
+                        ps.setInt(4, TenantContext.getCurrentTenantId());
+                        ps.executeUpdate();
+                    }
+
+                    String sqlItem = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ?";
+                    try (PreparedStatement ps = conn.prepareStatement(sqlItem)) {
+                        ps.setInt(1, totalQtyToRestore);
+                        ps.setInt(2, item.getItemId());
+                        ps.setInt(3, TenantContext.getCurrentTenantId());
+                        ps.executeUpdate();
                     }
                 }
             }
@@ -857,8 +869,8 @@ public class SaleDAO {
             sr.setCreditStatus(creditStatus);
 
             String sqlReturn = "INSERT INTO sales_return (return_no, sales_id, return_date, total_amount, tax_amount, " +
-                    "cgst_amount, sgst_amount, net_amount, redeemable_amount, credit_status, reason, created_by, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "cgst_amount, sgst_amount, net_amount, round_off, redeemable_amount, credit_status, reason, created_by, tenant_id) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             // Generate professional sequential return number if it's the default format
             String returnNo = sr.getReturnNo();
@@ -876,11 +888,12 @@ public class SaleDAO {
             psReturn.setBigDecimal(6, sr.getCgstAmount());
             psReturn.setBigDecimal(7, sr.getSgstAmount());
             psReturn.setBigDecimal(8, sr.getNetAmount());
-            psReturn.setBigDecimal(9, redeemableAmount);
-            psReturn.setString(10, creditStatus);
-            psReturn.setString(11, sr.getReason());
-            psReturn.setInt(12, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
-            psReturn.setInt(13, TenantContext.getCurrentTenantId());
+            psReturn.setBigDecimal(9, sr.getRoundOff() != null ? sr.getRoundOff() : BigDecimal.ZERO);
+            psReturn.setBigDecimal(10, redeemableAmount);
+            psReturn.setString(11, creditStatus);
+            psReturn.setString(12, sr.getReason());
+            psReturn.setInt(13, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
+            psReturn.setInt(14, TenantContext.getCurrentTenantId());
             psReturn.executeUpdate();
 
             ResultSet rs = psReturn.getGeneratedKeys();
@@ -888,7 +901,7 @@ public class SaleDAO {
             if (rs.next())
                 returnId = rs.getInt(1);
 
-            String sqlItem = "INSERT INTO sales_return_item (return_id, sales_item_id, item_id, batch_no, quantity, rate, tax_percent, tax_amount, cgst_amount, sgst_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            String sqlItem = "INSERT INTO sales_return_item (return_id, sales_item_id, item_id, batch_no, quantity, free_quantity, rate, price, discount_amount, taxable_value, tax_percent, tax_amount, cgst_amount, sgst_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             psItem = conn.prepareStatement(sqlItem);
 
             String sqlBatch = "UPDATE item_batch SET quantity = quantity + ? WHERE item_id = ? AND batch_no = ? AND tenant_id = ?";
@@ -903,22 +916,27 @@ public class SaleDAO {
                 psItem.setInt(3, item.getItemId());
                 psItem.setString(4, item.getBatchNo());
                 psItem.setInt(5, item.getQuantity());
-                psItem.setBigDecimal(6, item.getMrp());
-                psItem.setBigDecimal(7, item.getTaxPercent());
-                psItem.setBigDecimal(8, item.getTaxAmount());
-                psItem.setBigDecimal(9, item.getCgstAmount());
-                psItem.setBigDecimal(10, item.getSgstAmount());
-                psItem.setBigDecimal(11, item.getNetAmount());
-                psItem.setInt(12, TenantContext.getCurrentTenantId());
+                psItem.setInt(6, item.getFreeQuantity());
+                psItem.setBigDecimal(7, item.getMrp());
+                psItem.setBigDecimal(8, item.getPrice());
+                psItem.setBigDecimal(9, item.getDiscountAmount());
+                psItem.setBigDecimal(10, item.getTaxableValue());
+                psItem.setBigDecimal(11, item.getTaxPercent());
+                psItem.setBigDecimal(12, item.getTaxAmount());
+                psItem.setBigDecimal(13, item.getCgstAmount());
+                psItem.setBigDecimal(14, item.getSgstAmount());
+                psItem.setBigDecimal(15, item.getNetAmount());
+                psItem.setInt(16, TenantContext.getCurrentTenantId());
                 psItem.addBatch();
 
-                psBatch.setInt(1, item.getQuantity());
+                int totalQtyToRestore = item.getQuantity() + item.getFreeQuantity();
+                psBatch.setInt(1, totalQtyToRestore);
                 psBatch.setInt(2, item.getItemId());
                 psBatch.setString(3, item.getBatchNo());
                 psBatch.setInt(4, TenantContext.getCurrentTenantId());
                 psBatch.addBatch();
 
-                psItemStock.setInt(1, item.getQuantity());
+                psItemStock.setInt(1, totalQtyToRestore);
                 psItemStock.setInt(2, item.getItemId());
                 psItemStock.setInt(3, TenantContext.getCurrentTenantId());
                 psItemStock.addBatch();
@@ -990,7 +1008,11 @@ public class SaleDAO {
                 item.setItemName(rs.getString("item_name"));
                 item.setBatchNo(rs.getString("batch_no"));
                 item.setQuantity(rs.getInt("quantity"));
+                item.setFreeQuantity(rs.getInt("free_quantity"));
                 item.setMrp(rs.getBigDecimal("rate"));
+                item.setPrice(rs.getBigDecimal("price"));
+                item.setDiscountAmount(rs.getBigDecimal("discount_amount"));
+                item.setTaxableValue(rs.getBigDecimal("taxable_value"));
                 item.setTaxPercent(rs.getBigDecimal("tax_percent"));
                 item.setTaxAmount(rs.getBigDecimal("tax_amount"));
                 item.setCgstAmount(rs.getBigDecimal("cgst_amount"));
@@ -1026,6 +1048,9 @@ public class SaleDAO {
                 r.setCgstAmount(rs.getBigDecimal("cgst_amount"));
                 r.setSgstAmount(rs.getBigDecimal("sgst_amount"));
                 r.setNetAmount(rs.getBigDecimal("net_amount"));
+                r.setRoundOff(rs.getBigDecimal("round_off"));
+                r.setRedeemableAmount(rs.getBigDecimal("redeemable_amount"));
+                r.setCreditStatus(rs.getString("credit_status"));
                 r.setReason(rs.getString("reason"));
                 r.setCreatedBy(rs.getInt("created_by"));
                 returns.add(r);
@@ -1056,6 +1081,7 @@ public class SaleDAO {
                     r.setTotalAmount(rs.getBigDecimal("total_amount"));
                     r.setTaxAmount(rs.getBigDecimal("tax_amount"));
                     r.setNetAmount(rs.getBigDecimal("net_amount"));
+                    r.setRoundOff(rs.getBigDecimal("round_off"));
                     r.setRedeemableAmount(rs.getBigDecimal("redeemable_amount"));
                     r.setCreditStatus(rs.getString("credit_status"));
                     return r;
@@ -1216,19 +1242,23 @@ public class SaleDAO {
         String reason = "Carry-forward balance reissued from credit note " + originalCreditNoteNo +
                 " after redemption on invoice " + salesInvoiceNo;
         String sql = "INSERT INTO sales_return (return_no, sales_id, return_date, total_amount, tax_amount, " +
-                "cgst_amount, sgst_amount, net_amount, redeemable_amount, credit_status, reason, created_by, tenant_id) " +
-                "VALUES (?, ?, ?, ?, 0, 0, 0, ?, ?, 'Available', ?, ?, ?)";
+                "cgst_amount, sgst_amount, net_amount, round_off, redeemable_amount, credit_status, reason, created_by, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Available', ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             LocalDateTime now = LocalDateTime.now();
             ps.setString(1, returnNo);
             ps.setInt(2, salesInvoiceId);
             ps.setTimestamp(3, Timestamp.valueOf(now));
             ps.setBigDecimal(4, remainingAmount);
-            ps.setBigDecimal(5, remainingAmount);
-            ps.setBigDecimal(6, remainingAmount);
-            ps.setString(7, reason);
-            ps.setInt(8, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
-            ps.setInt(9, TenantContext.getCurrentTenantId());
+            ps.setBigDecimal(5, BigDecimal.ZERO); // tax_amount
+            ps.setBigDecimal(6, BigDecimal.ZERO); // cgst_amount
+            ps.setBigDecimal(7, BigDecimal.ZERO); // sgst_amount
+            ps.setBigDecimal(8, remainingAmount);
+            ps.setBigDecimal(9, BigDecimal.ZERO); // round_off
+            ps.setBigDecimal(10, remainingAmount); // redeemable_amount
+            ps.setString(11, reason);
+            ps.setInt(12, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
+            ps.setInt(13, TenantContext.getCurrentTenantId());
             if (ps.executeUpdate() == 0) {
                 throw new SQLException("Unable to create carry-forward credit note for " + originalCreditNoteNo);
             }

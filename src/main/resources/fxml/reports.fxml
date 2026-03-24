@@ -45,6 +45,7 @@
                             <ToggleButton fx:id="btnStockValue" onAction="#switchReportView" styleClass="report-nav-item" text="📦 Stock Valuation" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
                             <ToggleButton fx:id="btnMovement" onAction="#switchReportView" styleClass="report-nav-item" text="🔄 Movement Analysis" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
                             <ToggleButton fx:id="btnReturns" onAction="#switchReportView" styleClass="report-nav-item" text="↩️ Returns Register" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
+                            <ToggleButton fx:id="btnCreditNotes" onAction="#switchReportView" styleClass="report-nav-item" text="💳 Credit Notes" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
                             <ToggleButton fx:id="btnReorder" onAction="#switchReportView" styleClass="report-nav-item" text="🔔 Reorder Alerts" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
                             <ToggleButton fx:id="btnItemWise" onAction="#switchReportView" styleClass="report-nav-item" text="💎 Item Performance" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />
                             <ToggleButton fx:id="btnProfitLoss" onAction="#switchReportView" styleClass="report-nav-item" text="💰 Profit &amp; Loss" toggleGroup="$reportGroup" maxWidth="Infinity" alignment="BASELINE_LEFT" />

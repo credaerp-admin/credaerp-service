@@ -56,6 +56,7 @@
             </HBox>
             
             <TableView fx:id="purchaseTable" VBox.vgrow="ALWAYS">
+                <placeholder><Label text="No purchase invoices found matching your search" style="-fx-text-fill: -t-text-muted;"/></placeholder>
                 <columns>
                     <TableColumn fx:id="invoiceNoCol" text="Invoice No" prefWidth="150"/>
                     <TableColumn fx:id="dateCol" text="Date" prefWidth="120"/>

@@ -43,8 +43,8 @@ public class PurchaseReturnDAO {
 
             // 1. Insert Purchase Return
             String sqlReturn = "INSERT INTO purchase_return (return_no, purchase_id, vendor_id, return_date, " +
-                    "total_amount, tax_amount, net_amount, document_type, issue_type, claim_status, reason, inventory_updated, financial_impact_applied, created_by, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "total_amount, tax_amount, net_amount, round_off, document_type, issue_type, claim_status, reason, inventory_updated, financial_impact_applied, created_by, tenant_id) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             // Generate sequential document number if not provided.
             String rtnNo = pReturn.getReturnNo();
@@ -65,14 +65,15 @@ public class PurchaseReturnDAO {
             psReturn.setBigDecimal(5, pReturn.getTotalAmount());
             psReturn.setBigDecimal(6, pReturn.getTaxAmount());
             psReturn.setBigDecimal(7, pReturn.getNetAmount());
-            psReturn.setString(8, documentType);
-            psReturn.setString(9, issueType);
-            psReturn.setString(10, claimStatus);
-            psReturn.setString(11, pReturn.getReason());
-            psReturn.setBoolean(12, pReturn.isUpdateInventory());
-            psReturn.setBoolean(13, financialImpactApplied);
-            psReturn.setInt(14, pReturn.getCreatedBy());
-            psReturn.setInt(15, TenantContext.getCurrentTenantId());
+            psReturn.setBigDecimal(8, pReturn.getRoundOff() != null ? pReturn.getRoundOff() : BigDecimal.ZERO);
+            psReturn.setString(9, documentType);
+            psReturn.setString(10, issueType);
+            psReturn.setString(11, claimStatus);
+            psReturn.setString(12, pReturn.getReason());
+            psReturn.setBoolean(13, pReturn.isUpdateInventory());
+            psReturn.setBoolean(14, financialImpactApplied);
+            psReturn.setInt(15, pReturn.getCreatedBy());
+            psReturn.setInt(16, TenantContext.getCurrentTenantId());
             psReturn.executeUpdate();
 
             generatedKeys = psReturn.getGeneratedKeys();
@@ -82,7 +83,7 @@ public class PurchaseReturnDAO {
 
             // 2. Prepare statements for items and stock update
             String sqlItem = "INSERT INTO purchase_return_item (return_id, purchase_item_id, item_id, batch_no, " +
-                    "quantity, rate, tax_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "quantity, free_quantity, rate, discount_amount, taxable_value, tax_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             psItem = conn.prepareStatement(sqlItem);
 
             String sqlUpdateBatch = "UPDATE item_batch SET quantity = quantity - ? WHERE item_id = ? AND batch_no = ? AND tenant_id = ? AND quantity >= ?";
@@ -98,25 +99,29 @@ public class PurchaseReturnDAO {
                 psItem.setInt(3, item.getItemId());
                 psItem.setString(4, item.getBatchNo());
                 psItem.setInt(5, item.getQuantity());
-                psItem.setBigDecimal(6, item.getRate());
-                psItem.setBigDecimal(7, item.getTaxAmount());
-                psItem.setBigDecimal(8, item.getNetAmount());
-                psItem.setInt(9, TenantContext.getCurrentTenantId());
+                psItem.setInt(6, item.getFreeQuantity());
+                psItem.setBigDecimal(7, item.getRate());
+                psItem.setBigDecimal(8, item.getDiscountAmount());
+                psItem.setBigDecimal(9, item.getTaxableValue());
+                psItem.setBigDecimal(10, item.getTaxAmount());
+                psItem.setBigDecimal(11, item.getNetAmount());
+                psItem.setInt(12, TenantContext.getCurrentTenantId());
                 psItem.addBatch();
 
                 // Deduct stock from batch
-                psBatch.setInt(1, item.getQuantity());
+                int totalQtyToDeduct = item.getQuantity() + item.getFreeQuantity();
+                psBatch.setInt(1, totalQtyToDeduct);
                 psBatch.setInt(2, item.getItemId());
                 psBatch.setString(3, item.getBatchNo());
                 psBatch.setInt(4, TenantContext.getCurrentTenantId());
-                psBatch.setInt(5, item.getQuantity());
+                psBatch.setInt(5, totalQtyToDeduct);
                 psBatch.addBatch();
 
                 // Deduct stock from master
-                psUpdateMaster.setInt(1, item.getQuantity());
+                psUpdateMaster.setInt(1, totalQtyToDeduct);
                 psUpdateMaster.setInt(2, item.getItemId());
                 psUpdateMaster.setInt(3, TenantContext.getCurrentTenantId());
-                psUpdateMaster.setInt(4, item.getQuantity());
+                psUpdateMaster.setInt(4, totalQtyToDeduct);
                 psUpdateMaster.addBatch();
             }
 
@@ -197,6 +202,7 @@ public class PurchaseReturnDAO {
                 pReturn.setTotalAmount(rs.getBigDecimal("total_amount"));
                 pReturn.setTaxAmount(rs.getBigDecimal("tax_amount"));
                 pReturn.setNetAmount(rs.getBigDecimal("net_amount"));
+                pReturn.setRoundOff(rs.getBigDecimal("round_off"));
                 pReturn.setDocumentType(rs.getString("document_type"));
                 pReturn.setIssueType(rs.getString("issue_type"));
                 pReturn.setClaimStatus(rs.getString("claim_status"));
@@ -291,7 +297,10 @@ public class PurchaseReturnDAO {
                 item.setItemName(rs.getString("item_name"));
                 item.setBatchNo(rs.getString("batch_no"));
                 item.setQuantity(rs.getInt("quantity"));
+                item.setFreeQuantity(rs.getInt("free_quantity"));
                 item.setRate(rs.getBigDecimal("rate"));
+                item.setDiscountAmount(rs.getBigDecimal("discount_amount"));
+                item.setTaxableValue(rs.getBigDecimal("taxable_value"));
                 item.setTaxAmount(rs.getBigDecimal("tax_amount"));
                 item.setNetAmount(rs.getBigDecimal("net_amount"));
                 items.add(item);
@@ -413,9 +422,9 @@ public class PurchaseReturnDAO {
             return;
         }
         String sql = "UPDATE purchase_invoice SET " +
-                "balance_amount = GREATEST(COALESCE(balance_amount, 0) - ?, 0), " +
+                "balance_amount = COALESCE(balance_amount, 0) - ?, " +
                 "payment_status = CASE " +
-                "    WHEN GREATEST(COALESCE(balance_amount, 0) - ?, 0) <= 0 THEN 'Paid' " +
+                "    WHEN COALESCE(balance_amount, 0) - ? <= 0 THEN 'Paid' " +
                 "    WHEN COALESCE(paid_amount, 0) > 0 THEN 'Partial' " +
                 "    ELSE 'Pending' END " +
                 "WHERE id = ? AND tenant_id = ?";
@@ -431,31 +440,7 @@ public class PurchaseReturnDAO {
     }
 
     private void syncVendorOutstandingBalance(Connection conn, int vendorId) throws SQLException {
-        if (vendorId <= 0) {
-            return;
-        }
-        BigDecimal outstanding = BigDecimal.ZERO;
-        String balanceSql = "SELECT COALESCE(SUM(balance_amount), 0) FROM purchase_invoice " +
-                "WHERE vendor_id = ? AND balance_amount > 0 AND tenant_id = ?";
-        try (PreparedStatement balancePs = conn.prepareStatement(balanceSql)) {
-            balancePs.setInt(1, vendorId);
-            balancePs.setInt(2, TenantContext.getCurrentTenantId());
-            try (ResultSet rs = balancePs.executeQuery()) {
-                if (rs.next() && rs.getBigDecimal(1) != null) {
-                    outstanding = rs.getBigDecimal(1);
-                }
-            }
-        }
-
-        String updateSql = "UPDATE vendor SET outstanding_balance = ? WHERE id = ? AND tenant_id = ?";
-        try (PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
-            updatePs.setBigDecimal(1, outstanding);
-            updatePs.setInt(2, vendorId);
-            updatePs.setInt(3, TenantContext.getCurrentTenantId());
-            if (updatePs.executeUpdate() == 0) {
-                throw new SQLException("Unable to sync vendor outstanding balance for vendor " + vendorId);
-            }
-        }
+        new VendorDAO().syncOutstandingBalance(conn, vendorId);
     }
 
     static String resolveDocumentType(PurchaseReturn pReturn) {

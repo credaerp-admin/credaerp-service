@@ -3,6 +3,8 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
+
+import java.math.BigDecimal;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
@@ -143,6 +145,33 @@ public class VendorDAO {
         String sql = "UPDATE vendor SET outstanding_balance = outstanding_balance + ? WHERE id = ? AND tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setBigDecimal(1, amount);
+            ps.setInt(2, vendorId);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    public boolean syncOutstandingBalance(Connection conn, int vendorId) throws SQLException {
+        String query = "SELECT COALESCE(opening_balance, 0) + " +
+                       "COALESCE((SELECT SUM(balance_amount) FROM purchase_invoice WHERE vendor_id = ? AND tenant_id = ?), 0) " +
+                       "FROM vendor WHERE id = ? AND tenant_id = ?";
+        
+        BigDecimal total = BigDecimal.ZERO;
+        try (PreparedStatement ps = conn.prepareStatement(query)) {
+            ps.setInt(1, vendorId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ps.setInt(3, vendorId);
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    total = rs.getBigDecimal(1);
+                }
+            }
+        }
+        
+        String update = "UPDATE vendor SET outstanding_balance = ? WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(update)) {
+            ps.setBigDecimal(1, total != null ? total : BigDecimal.ZERO);
             ps.setInt(2, vendorId);
             ps.setInt(3, TenantContext.getCurrentTenantId());
             return ps.executeUpdate() > 0;

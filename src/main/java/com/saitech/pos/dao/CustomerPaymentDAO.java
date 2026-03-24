@@ -298,15 +298,7 @@ public class CustomerPaymentDAO {
     }
 
     private boolean syncCustomerCreditBalance(Connection conn, int customerId) throws SQLException {
-        String sql = "UPDATE customer SET credit_balance = ?, current_balance = ? WHERE id = ? AND tenant_id = ?";
-        BigDecimal openInvoiceBalance = getCustomerOpenInvoiceBalance(conn, customerId);
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setBigDecimal(1, openInvoiceBalance);
-            ps.setBigDecimal(2, openInvoiceBalance);
-            ps.setInt(3, customerId);
-            ps.setInt(4, TenantContext.getCurrentTenantId());
-            return ps.executeUpdate() > 0;
-        }
+        return new CustomerDAO().syncOutstandingBalance(conn, customerId);
     }
 
     public List<CustomerPayment> getPaymentsByInvoice(int invoiceId) {

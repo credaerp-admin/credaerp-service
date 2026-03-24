@@ -21,6 +21,7 @@ public class SaleReturn {
     private BigDecimal cgstAmount;
     private BigDecimal sgstAmount;
     private BigDecimal netAmount;
+    private BigDecimal roundOff;
     private BigDecimal redeemableAmount;
     private String creditStatus;
     private String reason;

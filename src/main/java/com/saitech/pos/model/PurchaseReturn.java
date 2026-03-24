@@ -21,6 +21,7 @@ public class PurchaseReturn {
     private BigDecimal totalAmount;
     private BigDecimal taxAmount;
     private BigDecimal netAmount;
+    private BigDecimal roundOff;
     private String documentType;
     private String issueType;
     private String claimStatus;

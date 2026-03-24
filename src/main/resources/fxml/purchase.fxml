@@ -148,6 +148,7 @@
                         </VBox>
 
                         <TableView fx:id="purchaseTable" VBox.vgrow="ALWAYS" minHeight="200" styleClass="table-view">
+                            <placeholder><Label text="No items added to procurement entry yet" style="-fx-text-fill: -color-text-muted;" /></placeholder>
                             <columns>
                                 <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="220" />
                                 <TableColumn fx:id="batchCol" text="Batch" prefWidth="90" />

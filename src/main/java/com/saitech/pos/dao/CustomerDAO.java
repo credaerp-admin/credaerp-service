@@ -3,6 +3,8 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.Customer;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
+
+import java.math.BigDecimal;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
@@ -182,6 +184,35 @@ public class CustomerDAO {
             logger.error("Database error updating credit balance for customer: {}", customerId, e);
         }
         return false;
+    }
+
+    public boolean syncOutstandingBalance(Connection conn, int customerId) throws SQLException {
+        String query = "SELECT COALESCE(opening_balance, 0) + " +
+                       "COALESCE((SELECT SUM(balance_amount) FROM sales_invoice WHERE customer_id = ? AND status <> 'Cancelled' AND tenant_id = ?), 0) " +
+                       "FROM customer WHERE id = ? AND tenant_id = ?";
+        
+        BigDecimal total = BigDecimal.ZERO;
+        try (PreparedStatement ps = conn.prepareStatement(query)) {
+            ps.setInt(1, customerId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ps.setInt(3, customerId);
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    total = rs.getBigDecimal(1);
+                }
+            }
+        }
+        
+        String update = "UPDATE customer SET credit_balance = ?, current_balance = ? WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(update)) {
+            BigDecimal finalTotal = (total != null ? total : BigDecimal.ZERO);
+            ps.setBigDecimal(1, finalTotal);
+            ps.setBigDecimal(2, finalTotal);
+            ps.setInt(3, customerId);
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            return ps.executeUpdate() > 0;
+        }
     }
 
     private Customer mapResultSetToCustomer(ResultSet rs) throws SQLException {

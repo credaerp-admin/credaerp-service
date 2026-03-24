@@ -159,7 +159,7 @@ public class VendorPaymentDAO {
 
     private BigDecimal getVendorOpenInvoiceBalance(Connection conn, int vendorId) throws SQLException {
         String sql = "SELECT COALESCE(SUM(balance_amount), 0) FROM purchase_invoice " +
-                "WHERE vendor_id = ? AND balance_amount > 0 AND tenant_id = ?";
+                "WHERE vendor_id = ? AND balance_amount != 0 AND tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, vendorId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
@@ -227,13 +227,7 @@ public class VendorPaymentDAO {
     }
 
     private boolean syncVendorOutstandingBalance(Connection conn, int vendorId) throws SQLException {
-        String sql = "UPDATE vendor SET outstanding_balance = ? WHERE id = ? AND tenant_id = ?";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setBigDecimal(1, getVendorOpenInvoiceBalance(conn, vendorId));
-            ps.setInt(2, vendorId);
-            ps.setInt(3, TenantContext.getCurrentTenantId());
-            return ps.executeUpdate() > 0;
-        }
+        return new VendorDAO().syncOutstandingBalance(conn, vendorId);
     }
 
     public List<VendorPayment> getPaymentsByVendor(int vendorId) {

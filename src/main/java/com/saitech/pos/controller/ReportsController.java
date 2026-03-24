@@ -87,6 +87,8 @@ public class ReportsController implements Initializable {
     @FXML
     private ToggleButton btnReturns;
     @FXML
+    private ToggleButton btnCreditNotes;
+    @FXML
     private ToggleButton btnReorder;
 
     @FXML
@@ -366,6 +368,8 @@ public class ReportsController implements Initializable {
             setupTaxSummaryColumns();
         } else if (selected == btnReturns) {
             setupReturnsColumns();
+        } else if (selected == btnCreditNotes) {
+            setupCreditNoteColumns();
         } else if (selected == btnReorder) {
             setupReorderColumns();
         }
@@ -427,6 +431,7 @@ public class ReportsController implements Initializable {
                 else if (selected == btnGstr2) generateGstr2Report();
                 else if (selected == btnTaxSummary) generateTaxSummaryReport();
                 else if (selected == btnReturns) generateReturnsReport();
+                else if (selected == btnCreditNotes) generateCreditNoteReport();
                 else if (selected == btnReorder) generateReorderReport();
                 return null;
             }
@@ -746,7 +751,10 @@ public class ReportsController implements Initializable {
             row.add(rec.get("no").toString());
             row.add(((LocalDateTime) rec.get("date")).format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
             row.add(rec.get("type").toString());
-            row.add(String.format("%.2f", rec.get("amount")));
+            row.add(String.format("%.2f", rec.get("taxable")));
+            row.add(String.format("%.2f", rec.get("tax")));
+            row.add(String.format("%.2f", rec.get("round_off")));
+            row.add(String.format("%.2f", rec.get("net")));
             row.add(rec.get("reason") != null ? rec.get("reason").toString() : "-");
             data.add(row);
         }
@@ -756,6 +764,41 @@ public class ReportsController implements Initializable {
             setReportData(data);
             setReportSummaryText("Returns Register: " + recordCount + " records found.");
         });
+    }
+
+    private void generateCreditNoteReport() {
+        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
+        List<Map<String, Object>> records = analyticsDAO.getOutstandingCreditNotes();
+
+        BigDecimal totalCredit = BigDecimal.ZERO;
+        for (Map<String, Object> rec : records) {
+            ObservableList<String> row = FXCollections.observableArrayList();
+            row.add(rec.get("return_no").toString());
+            row.add(((LocalDateTime) rec.get("date")).format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
+            row.add(rec.get("customer").toString());
+            row.add(rec.get("phone") != null ? rec.get("phone").toString() : "-");
+            BigDecimal amount = (BigDecimal) rec.get("amount");
+            row.add(String.format("%.2f", amount));
+            row.add(rec.get("status").toString());
+            data.add(row);
+            totalCredit = totalCredit.add(amount);
+        }
+
+        final int recordCount = records.size();
+        final BigDecimal fTotal = totalCredit;
+        javafx.application.Platform.runLater(() -> {
+            setReportData(data);
+            setReportSummaryText(String.format("Available Credit Notes: %d | Total Outstanding: Rs. %.2f", recordCount, fTotal));
+        });
+    }
+
+    private void setupCreditNoteColumns() {
+        addColumn("Return No", 0, 130);
+        addColumn("Date", 1, 100);
+        addColumn("Customer Name", 2, 200);
+        addColumn("Phone", 3, 120);
+        addColumn("Redeemable", 4, 120);
+        addColumn("Status", 5, 100);
     }
 
     private void generateNarcoticsReport() {
@@ -1151,9 +1194,12 @@ public class ReportsController implements Initializable {
     private void setupReturnsColumns() {
         addColumn("Return No", 0, 130);
         addColumn("Date", 1, 100);
-        addColumn("Type", 2, 100);
-        addColumn("Net Amount", 3, 120);
-        addColumn("Reason", 4, 200);
+        addColumn("Type", 2, 80);
+        addColumn("Taxable", 3, 100);
+        addColumn("Tax", 4, 80);
+        addColumn("Round Off", 5, 80);
+        addColumn("Net Amount", 6, 120);
+        addColumn("Reason", 7, 200);
     }
 
     private void setupReorderColumns() {

@@ -39,12 +39,14 @@
                 <!-- Table Section -->
                 <VBox styleClass="kpi-card" style="-fx-padding: 0;">
                     <TableView fx:id="billTable" id="posBillTable" minHeight="450" styleClass="table-view" style="-fx-background-radius: 12 12 0 0;">
+                        <placeholder><Label text="Scan Barcode or Search Items to start billing" style="-fx-text-fill: -t-text-muted; -fx-font-size: 14px;"/></placeholder>
                         <columns>
                             <TableColumn fx:id="itemNameCol" text="Medicine / Item" prefWidth="350" />
                             <TableColumn fx:id="hsnCol" text="HSN" prefWidth="80" visible="true" />
                             <TableColumn fx:id="batchCol" text="Batch" prefWidth="100" />
                             <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="85" />
                             <TableColumn fx:id="qtyCol" text="Qty" prefWidth="55" />
+                            <TableColumn fx:id="freeQtyCol" text="Free" prefWidth="55" />
                             <TableColumn fx:id="mrpCol" text="MRP" prefWidth="90" />
                             <TableColumn fx:id="itemPriceCol" text="Rate" prefWidth="90" visible="true" />
                             <TableColumn fx:id="discountCol" text="Disc%" prefWidth="60" visible="true" />

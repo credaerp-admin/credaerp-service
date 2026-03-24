@@ -19,6 +19,7 @@ public class SaleItem {
     private String hsnCode;
     private LocalDate expiryDate;
     private int quantity;
+    private int freeQuantity;            // Bonus/Promotional quantity (reduces stock but doesn't affect bill)
     private BigDecimal mrp;              // MRP (includes tax)
     private BigDecimal itemPrice;        // Base price before tax
     private BigDecimal discountPercent;  // Discount percentage on MRP

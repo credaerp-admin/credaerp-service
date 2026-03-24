@@ -522,12 +522,12 @@ public class AnalyticsDAO {
         List<Map<String, Object>> returns = new ArrayList<>();
         
         // Sales Returns
-        String sSql = "SELECT return_no, return_date, 'SALE' as type, net_amount, reason " +
+        String sSql = "SELECT return_no, return_date, 'SALE' as type, total_amount, tax_amount, net_amount, round_off, reason " +
                       "FROM sales_return " +
                       "WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?";
         
         // Purchase Returns
-        String pSql = "SELECT return_no, return_date, 'PURCHASE' as type, net_amount, reason " +
+        String pSql = "SELECT return_no, return_date, 'PURCHASE' as type, total_amount, tax_amount, net_amount, round_off, reason " +
                       "FROM purchase_return " +
                       "WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?";
         
@@ -543,7 +543,10 @@ public class AnalyticsDAO {
                     map.put("no", rs.getString("return_no"));
                     map.put("date", rs.getTimestamp("return_date").toLocalDateTime());
                     map.put("type", "SALE");
-                    map.put("amount", rs.getBigDecimal("net_amount"));
+                    map.put("taxable", rs.getBigDecimal("total_amount"));
+                    map.put("tax", rs.getBigDecimal("tax_amount"));
+                    map.put("net", rs.getBigDecimal("net_amount"));
+                    map.put("round_off", rs.getBigDecimal("round_off"));
                     map.put("reason", rs.getString("reason"));
                     returns.add(map);
                 }
@@ -560,7 +563,10 @@ public class AnalyticsDAO {
                     map.put("no", rs.getString("return_no"));
                     map.put("date", rs.getTimestamp("return_date").toLocalDateTime());
                     map.put("type", "PURCHASE");
-                    map.put("amount", rs.getBigDecimal("net_amount"));
+                    map.put("taxable", rs.getBigDecimal("total_amount"));
+                    map.put("tax", rs.getBigDecimal("tax_amount"));
+                    map.put("net", rs.getBigDecimal("net_amount"));
+                    map.put("round_off", rs.getBigDecimal("round_off"));
                     map.put("reason", rs.getString("reason"));
                     returns.add(map);
                 }
@@ -572,6 +578,39 @@ public class AnalyticsDAO {
         // Sort by date desc
         returns.sort((a, b) -> ((LocalDateTime) b.get("date")).compareTo((LocalDateTime) a.get("date")));
         return returns;
+    }
+
+    public List<Map<String, Object>> getOutstandingCreditNotes() {
+        List<Map<String, Object>> notes = new ArrayList<>();
+        String sql = "SELECT sr.return_no, sr.return_date, c.name as customer, c.phone, sr.redeemable_amount, sr.credit_status " +
+                     "FROM sales_return sr " +
+                     "JOIN sales_invoice si ON sr.sales_id = si.id " +
+                     "JOIN customer c ON si.customer_id = c.id " +
+                     "WHERE sr.redeemable_amount > 0 AND sr.credit_status = 'Available' " +
+                     "AND sr.tenant_id = ? AND si.tenant_id = ? AND c.tenant_id = ? " +
+                     "ORDER BY sr.return_date DESC";
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(1, tenantId);
+            ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                Map<String, Object> map = new HashMap<>();
+                map.put("return_no", rs.getString("return_no"));
+                map.put("date", rs.getTimestamp("return_date").toLocalDateTime());
+                map.put("customer", rs.getString("customer"));
+                map.put("phone", rs.getString("phone"));
+                map.put("amount", rs.getBigDecimal("redeemable_amount"));
+                map.put("status", rs.getString("credit_status"));
+                notes.add(map);
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving outstanding credit notes", e);
+        }
+        return notes;
     }
 
     private int positiveOrDefault(int value, int fallback) {

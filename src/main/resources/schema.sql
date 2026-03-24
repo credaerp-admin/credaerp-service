@@ -366,6 +366,7 @@ CREATE TABLE IF NOT EXISTS sales_item (
     cgst_amount DECIMAL(10,2) DEFAULT 0,
     sgst_amount DECIMAL(10,2) DEFAULT 0,
     net_amount DECIMAL(10,2) NOT NULL,
+    free_quantity INTEGER DEFAULT 0,
     tenant_id INTEGER DEFAULT 1
 );
 
@@ -429,6 +430,7 @@ CREATE TABLE IF NOT EXISTS sales_return (
     cgst_amount DECIMAL(12,2) DEFAULT 0,
     sgst_amount DECIMAL(12,2) DEFAULT 0,
     net_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    round_off DECIMAL(12,2) DEFAULT 0,
     reason TEXT,
     redeemable_amount DECIMAL(12,2),
     credit_status VARCHAR(20) DEFAULT 'Available',
@@ -445,7 +447,11 @@ CREATE TABLE IF NOT EXISTS sales_return_item (
     item_id INTEGER REFERENCES item(id),
     batch_no VARCHAR(100),
     quantity INTEGER NOT NULL,
+    free_quantity INTEGER DEFAULT 0,
     rate DECIMAL(10,2) NOT NULL DEFAULT 0,
+    price DECIMAL(10,2) DEFAULT 0,
+    discount_amount DECIMAL(10,2) DEFAULT 0,
+    taxable_value DECIMAL(10,2) DEFAULT 0,
     tax_percent DECIMAL(5,2) DEFAULT 0,
     tax_amount DECIMAL(10,2) DEFAULT 0,
     cgst_amount DECIMAL(10,2) DEFAULT 0,
@@ -464,6 +470,7 @@ CREATE TABLE IF NOT EXISTS purchase_return (
     total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
     tax_amount DECIMAL(12,2) DEFAULT 0,
     net_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    round_off DECIMAL(12,2) DEFAULT 0,
     document_type VARCHAR(30) NOT NULL DEFAULT 'Purchase Return',
     issue_type VARCHAR(50),
     claim_status VARCHAR(30) DEFAULT 'Processed',
@@ -483,7 +490,10 @@ CREATE TABLE IF NOT EXISTS purchase_return_item (
     item_id INTEGER REFERENCES item(id),
     batch_no VARCHAR(100),
     quantity INTEGER NOT NULL,
+    free_quantity INTEGER DEFAULT 0,
     rate DECIMAL(10,2) NOT NULL DEFAULT 0,
+    discount_amount DECIMAL(10,2) DEFAULT 0,
+    taxable_value DECIMAL(10,2) DEFAULT 0,
     tax_amount DECIMAL(10,2) DEFAULT 0,
     net_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
     tenant_id INTEGER DEFAULT 1

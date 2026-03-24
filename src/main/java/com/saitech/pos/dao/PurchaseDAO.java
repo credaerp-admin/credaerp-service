@@ -173,10 +173,10 @@ public class PurchaseDAO {
             psBatch.executeBatch();
             ensureBatchUpdateSucceeded(psUpdateMaster.executeBatch(), "purchase item stock update");
 
-            // Update Vendor Outstanding Balance by the balance amount
-            if (invoice.getVendorId() > 0 && invoice.getBalanceAmount() != null && invoice.getBalanceAmount().compareTo(BigDecimal.ZERO) > 0) {
-                if (!vendorDAO.updateOutstandingBalance(conn, invoice.getVendorId(), invoice.getBalanceAmount())) {
-                    throw new SQLException("Unable to update vendor outstanding balance for vendor " + invoice.getVendorId());
+            // Update Vendor Outstanding Balance (Full Reconciliation)
+            if (invoice.getVendorId() > 0) {
+                if (!vendorDAO.syncOutstandingBalance(conn, invoice.getVendorId())) {
+                    throw new SQLException("Unable to sync vendor outstanding balance for vendor " + invoice.getVendorId());
                 }
             }
 
@@ -285,11 +285,15 @@ public class PurchaseDAO {
         List<PurchaseItem> items = new ArrayList<>();
         String sql = "SELECT pi.*, COALESCE(i.name, pi.item_name) as display_name, i.generic_name, " +
                 "COALESCE(adj.adjusted_qty, 0) as adjusted_qty, " +
-                "GREATEST(pi.quantity - COALESCE(adj.adjusted_qty, 0), 0) as available_qty " +
+                "COALESCE(adj.adjusted_free_qty, 0) as adjusted_free_qty, " +
+                "GREATEST(pi.quantity - COALESCE(adj.adjusted_qty, 0), 0) as eligible_qty, " +
+                "GREATEST(pi.free_quantity - COALESCE(adj.adjusted_free_qty, 0), 0) as eligible_free_qty, " +
+                "COALESCE(ib.quantity, 0) as physical_stock " +
                 "FROM purchase_item pi " +
                 "LEFT JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id " +
+                "LEFT JOIN item_batch ib ON pi.item_id = ib.item_id AND pi.batch_no = ib.batch_no AND pi.tenant_id = ib.tenant_id " +
                 "LEFT JOIN (" +
-                "    SELECT pri.purchase_item_id, SUM(pri.quantity) as adjusted_qty " +
+                "    SELECT pri.purchase_item_id, SUM(pri.quantity) as adjusted_qty, SUM(pri.free_quantity) as adjusted_free_qty " +
                 "    FROM purchase_return_item pri " +
                 "    JOIN purchase_return pr ON pr.id = pri.return_id AND pr.tenant_id = pri.tenant_id " +
                 "    WHERE pri.tenant_id = ? " +
@@ -329,7 +333,9 @@ public class PurchaseDAO {
                     item.setTaxAmount(safeGetBigDecimal(rs, "tax_amount"));
                     item.setNetAmount(safeGetBigDecimal(rs, "net_amount"));
                     item.setAdjustedQuantity(rs.getInt("adjusted_qty"));
-                    item.setAvailableQuantity(rs.getInt("available_qty"));
+                    item.setAvailableQuantity(rs.getInt("eligible_qty"));
+                    item.setEligibleFreeQty(rs.getInt("eligible_free_qty"));
+                    item.setPhysicalStock(rs.getInt("physical_stock"));
                     
                     items.add(item);
                 }
@@ -527,7 +533,7 @@ public class PurchaseDAO {
         List<PurchaseInvoice> invoices = new ArrayList<>();
         String sql = "SELECT p.*, v.name as vendor_name FROM purchase_invoice p " +
                 "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
-                "WHERE p.vendor_id = ? AND p.balance_amount > 0 AND p.tenant_id = ? " +
+                "WHERE p.vendor_id = ? AND p.balance_amount != 0 AND p.tenant_id = ? " +
                 "ORDER BY p.invoice_date ASC";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {

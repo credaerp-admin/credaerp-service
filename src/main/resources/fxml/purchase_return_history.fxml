@@ -57,6 +57,7 @@
             </HBox>
             
             <TableView fx:id="returnTable" VBox.vgrow="ALWAYS">
+                <placeholder><Label text="No purchase returns tracked yet for the selected period" style="-fx-text-fill: -t-text-muted;"/></placeholder>
                 <columns>
                     <TableColumn fx:id="returnNoCol" text="Return No" prefWidth="150"/>
                     <TableColumn fx:id="dateCol" text="Date" prefWidth="150"/>

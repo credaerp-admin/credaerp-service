@@ -54,6 +54,7 @@ public abstract class BaseControllerTest {
         return loader.getController();
     }
 
+    @SuppressWarnings("unchecked")
     protected <T> T lookup(String id) {
         if (id.startsWith("#")) {
             id = id.substring(1);
