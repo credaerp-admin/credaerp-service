@@ -13,6 +13,7 @@ Most POS systems in the market were built a decade ago and force you to adapt to
 
 | Feature | 🌟 ArogyaPOS | 📉 Legacy POS Systems |
 |---------|-------------|---------------------|
+| **🎁 Built-In Customer Loyalty Engine** | Automatically awards points based on spend. Customers can redeem points linearly on future visits, locking in repeat business and higher order values. | Requires expensive third-party plugins, SMS subscriptions, or manual tracking. |
 | **💵 True Split-Tender Payments** | Bill paid via `400 Cash` + `200 UPI` + `100 Card`? We track *every* slice individually in the Sales & Procurement ledgers perfectly. | Only tracks a single generic "Amount Paid", destroying your end-of-day reconciliation. |
 | **🛒 Dynamic Per-Item PO Routing** | Short on 5 items? Assign 2 to Vendor A and 3 to Vendor B right from the table. One click generates **multiple unique Purchase Orders** automatically. | Forces you to create one single massive PO per vendor, wasting hours of manual sorting. |
 | **🔊 SmartSpeaker & Cloud Bridge Integration** | Real-time PhonePe / Cloud payment reconciliation built directly into the cash-register flow. | Manual entry only. Cashiers have to repeatedly check their mobile phones for payment SMS. |
@@ -34,6 +35,7 @@ A lightning-fast, keyboard-shortcut driven Point of Sale terminal designed for h
 - **Intelligent Search:** Instant barcode or name matching.
 - **Batch Precision:** Auto-selects the nearest expiring batch line to ensure zero wastage.
 - **Prescription Linkage:** Attach doctor metadata to specific sales seamlessly.
+- **Customer Rewards:** Built-in programmatic loyalty point generation to guarantee repeat footfall.
 </details>
 
 <details open>
