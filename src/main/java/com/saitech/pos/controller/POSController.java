@@ -5,6 +5,7 @@ import com.saitech.pos.dao.CustomerDAO;
 import com.saitech.pos.dao.DoctorDAO;
 import com.saitech.pos.dao.HeldSaleDAO;
 import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.AppExecutor;
 import java.util.Map;
 import com.saitech.pos.dao.SaleDAO;
@@ -166,14 +167,29 @@ public class POSController implements Initializable {
     private CustomerDAO customerDAO = new CustomerDAO();
     private DoctorDAO doctorDAO = new DoctorDAO();
     private SaleDAO saleDAO = new SaleDAO();
+    private com.saitech.pos.dao.CompanySettingsDAO companySettingsDAO = new com.saitech.pos.dao.CompanySettingsDAO();
     private HeldSaleDAO heldSaleDAO = new HeldSaleDAO();
     private DrugScheduleDAO scheduleDAO = new DrugScheduleDAO();
     private com.saitech.pos.dao.ShortageDAO shortageDAO = new com.saitech.pos.dao.ShortageDAO();
     private String paymentMode = "Cash";
     private List<SalePayment> configuredPayments = new ArrayList<>();
+    @FXML
+    private Label customerPointsLabel;
+    @FXML
+    private Button redeemPointsBtn;
+    @FXML
+    private VBox loyaltyStatusBox;
+    @FXML
+    private Label appliedLoyaltyPointsLabel;
+    @FXML
+    private Label appliedLoyaltyValueLabel;
     private Customer selectedCustomer = null;
     private SaleReturn appliedCreditNote = null;
     private BigDecimal appliedCreditAmountVal = BigDecimal.ZERO;
+    
+    // Loyalty Redemption State
+    private int appliedLoyaltyPoints = 0;
+    private BigDecimal appliedLoyaltyAmountVal = BigDecimal.ZERO;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -181,6 +197,20 @@ public class POSController implements Initializable {
         billTable.setItems(billItems);
         billTable.setEditable(true);
 
+        // Gate all loyalty UI based on admin setting
+        boolean loyaltyOn = isLoyaltyEnabled();
+        if (customerPointsLabel != null) {
+            customerPointsLabel.setVisible(loyaltyOn);
+            customerPointsLabel.setManaged(loyaltyOn);
+        }
+        if (redeemPointsBtn != null) {
+            redeemPointsBtn.setVisible(loyaltyOn);
+            redeemPointsBtn.setManaged(loyaltyOn);
+        }
+        if (loyaltyStatusBox != null) {
+            loyaltyStatusBox.setVisible(false);
+            loyaltyStatusBox.setManaged(false);
+        }
 
         // Enable keyboard shortcuts
         billTable.addEventFilter(KeyEvent.KEY_PRESSED, this::handleTableKeyPress);
@@ -190,7 +220,7 @@ public class POSController implements Initializable {
         TextFields.bindAutoCompletion(searchField, param -> {
             String text = param.getUserText();
             if (text.length() < 3) {
-                return new ArrayList<>();
+                return new ArrayList<Item>();
             }
 
             // Note: ControlsFX's AutoCompletionBinding has built-in support for suggestions
@@ -202,19 +232,29 @@ public class POSController implements Initializable {
             // using the default suggestion provider, but let's be explicit and
             // ensure we aren't doing blocking work on the FX thread.
 
-            return itemDAO.searchItems(text).stream()
-                    .limit(20)
-                    .map(item -> item.getName() +
-                            (item.getGenericName() != null && !item.getGenericName().isEmpty()
-                                    ? " [" + item.getGenericName() + "]"
-                                    : "")
-                            +
-                            " (" + item.getBarcode() + ")")
-                    .toList();
+            return itemDAO.searchItems(text);
+        }, new javafx.util.StringConverter<Item>() {
+            @Override
+            public String toString(Item item) {
+                if (item == null) return "";
+                String display = item.getName();
+                if (item.getGenericName() != null && !item.getGenericName().isEmpty()) {
+                    display += " [" + item.getGenericName() + "]";
+                }
+                if (item.getBarcode() != null && !item.getBarcode().isEmpty()) {
+                    display += " (" + item.getBarcode() + ")";
+                }
+                return display;
+            }
+
+            @Override
+            public Item fromString(String string) {
+                return null;
+            }
         }).setOnAutoCompleted(event -> {
-            String selected = event.getCompletion();
-            if (selected != null && !selected.isEmpty()) {
-                handleAutocompleteSelection(selected);
+            Item selected = event.getCompletion();
+            if (selected != null) {
+                addSelectedItemToBill(selected);
             }
         });
 
@@ -260,33 +300,7 @@ public class POSController implements Initializable {
         });
     }
 
-    private void handleAutocompleteSelection(String selected) {
-        try {
-            int lastOpenBracket = selected.lastIndexOf("(");
-            int lastCloseBracket = selected.lastIndexOf(")");
-            if (lastOpenBracket != -1 && lastCloseBracket != -1) {
-                String barcode = selected.substring(lastOpenBracket + 1, lastCloseBracket);
 
-                Task<Item> lookupTask = new Task<>() {
-                    @Override
-                    protected Item call() throws Exception {
-                        return itemDAO.findByBarcode(barcode);
-                    }
-
-                    @Override
-                    protected void succeeded() {
-                        Item item = getValue();
-                        if (item != null) {
-                            addSelectedItemToBill(item);
-                        }
-                    }
-                };
-                AppExecutor.runTask(lookupTask);
-            }
-        } catch (Exception e) {
-            logger.error("Error parsing autocomplete selection", e);
-        }
-    }
 
     private void addSelectedItemToBill(Item item) {
         if (item != null) {
@@ -328,7 +342,7 @@ public class POSController implements Initializable {
     }
 
     static boolean exceedsAvailableQuantity(int requestedQuantity, int availableQuantity) {
-        return availableQuantity > 0 && requestedQuantity > availableQuantity;
+        return requestedQuantity > availableQuantity;
     }
 
     static List<ItemBatch> filterSellableBatches(List<ItemBatch> batches, LocalDate today) {
@@ -466,6 +480,9 @@ public class POSController implements Initializable {
         discountCol.setOnEditCommit(event -> {
             SaleItem item = event.getRowValue();
             BigDecimal discount = event.getNewValue();
+            if (discount == null) {
+                discount = event.getOldValue() != null ? event.getOldValue() : BigDecimal.ZERO;
+            }
             // Validate discount (0-100%)
             if (discount.compareTo(BigDecimal.ZERO) < 0) {
                 discount = BigDecimal.ZERO;
@@ -637,7 +654,7 @@ public class POSController implements Initializable {
         // Set all values
         item.setItemPrice(itemPrice.setScale(2, RoundingMode.HALF_UP));
         item.setCgstAmount(roundedCgst);
-        item.setSgstAmount(roundedCgst); // Always set to same as CGST
+        item.setSgstAmount(roundedSgst); // Use the computed SGST variable
         item.setTaxableValue(itemPrice.setScale(2, RoundingMode.HALF_UP));
         item.setTaxAmount(roundedCgst.add(roundedSgst).setScale(2, RoundingMode.HALF_UP));
         item.setNetAmount(expectedNetAmount);
@@ -968,6 +985,19 @@ public class POSController implements Initializable {
             doctorNameField.setText(customer.getDoctorName());
         }
 
+        // Display Loyalty Points — visible only when loyalty is admin-enabled
+        boolean loyaltyOn = isLoyaltyEnabled();
+        if (customerPointsLabel != null) {
+            customerPointsLabel.setText("Points: " + customer.getLoyaltyPoints());
+            customerPointsLabel.setVisible(loyaltyOn);
+            customerPointsLabel.setManaged(loyaltyOn);
+        }
+        if (redeemPointsBtn != null) {
+            redeemPointsBtn.setVisible(loyaltyOn);
+            redeemPointsBtn.setManaged(loyaltyOn);
+        }
+        cancelRedemption(); // Reset any redemption when customer changes
+
         if (customer.getCreditBalance() != null && customer.getCreditBalance().compareTo(BigDecimal.ZERO) > 0) {
             customerOutstandingLabel.setText("Debt: Rs. " + String.format("%.2f", customer.getCreditBalance()));
             customerOutstandingLabel.setVisible(true);
@@ -1144,6 +1174,94 @@ public class POSController implements Initializable {
     }
 
     @FXML
+    private void handleRedeemPoints() {
+        if (selectedCustomer == null) {
+            showAlert("Please select a customer first.", Alert.AlertType.WARNING);
+            return;
+        }
+
+        CompanySettings settings = companySettingsDAO.getSettings();
+        if (settings == null || !settings.isLoyaltyEnabled()) {
+            showAlert("Loyalty program is currently disabled in system settings.", Alert.AlertType.WARNING);
+            return;
+        }
+
+        if (selectedCustomer.getLoyaltyPoints() < settings.getLoyaltyMinimumRedeemPoints()) {
+            showAlert("Insufficient points. Minimum " + settings.getLoyaltyMinimumRedeemPoints() + " points required to redeem.", Alert.AlertType.WARNING);
+            return;
+        }
+
+        // Open input dialog for points to redeem
+        TextInputDialog dialog = new TextInputDialog(String.valueOf(selectedCustomer.getLoyaltyPoints()));
+        dialog.setTitle("Redeem Loyalty Points");
+        dialog.setHeaderText("Available: " + selectedCustomer.getLoyaltyPoints() + " points");
+        dialog.setContentText("Enter points to redeem:");
+        
+        dialog.showAndWait().ifPresent(input -> {
+            try {
+                int pointsToRedeem = Integer.parseInt(input.trim());
+                if (pointsToRedeem <= 0) {
+                    showAlert("Please enter a positive number of points.", Alert.AlertType.WARNING);
+                    return;
+                }
+                if (pointsToRedeem > selectedCustomer.getLoyaltyPoints()) {
+                    showAlert("Cannot redeem more than available points (" + selectedCustomer.getLoyaltyPoints() + ").", Alert.AlertType.WARNING);
+                    return;
+                }
+                if (pointsToRedeem < settings.getLoyaltyMinimumRedeemPoints()) {
+                    showAlert("Minimum " + settings.getLoyaltyMinimumRedeemPoints() + " points must be redeemed.", Alert.AlertType.WARNING);
+                    return;
+                }
+
+                BigDecimal valuePerPoint = settings.getLoyaltyValuePerPoint();
+                BigDecimal redemptionValue = valuePerPoint.multiply(new BigDecimal(pointsToRedeem));
+                
+                // Cap redemption at bill net amount
+                BigDecimal currentNet = billItems.stream().map(SaleItem::getNetAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+                if (redemptionValue.compareTo(currentNet) > 0) {
+                    redemptionValue = currentNet;
+                    // Adjust points accordingly if possible or just cap value
+                }
+
+                appliedLoyaltyPoints = pointsToRedeem;
+                appliedLoyaltyAmountVal = redemptionValue;
+
+                loyaltyStatusBox.setVisible(true);
+                loyaltyStatusBox.setManaged(true);
+                appliedLoyaltyPointsLabel.setText("Points Used: " + appliedLoyaltyPoints);
+                appliedLoyaltyValueLabel.setText("Deduction: Rs. " + String.format("%.2f", appliedLoyaltyAmountVal));
+
+                updateTotals();
+                showAlert("Loyalty Points Applied: Rs. " + appliedLoyaltyAmountVal, Alert.AlertType.INFORMATION);
+
+            } catch (NumberFormatException e) {
+                showAlert("Invalid point amount.", Alert.AlertType.ERROR);
+            }
+        });
+    }
+
+    @FXML
+    private void cancelRedemption() {
+        appliedLoyaltyPoints = 0;
+        appliedLoyaltyAmountVal = BigDecimal.ZERO;
+        if (loyaltyStatusBox != null) {
+            loyaltyStatusBox.setVisible(false);
+            loyaltyStatusBox.setManaged(false);
+        }
+        updateTotals();
+    }
+
+    /** Returns true only when the admin has enabled the loyalty program in Settings. */
+    private boolean isLoyaltyEnabled() {
+        try {
+            com.saitech.pos.model.CompanySettings s = companySettingsDAO.getSettings();
+            return s != null && s.isLoyaltyEnabled();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @FXML
     private void saveBill() {
         if (billItems.isEmpty()) {
             showAlert("No items in bill", Alert.AlertType.WARNING);
@@ -1272,10 +1390,19 @@ public class POSController implements Initializable {
     private void processIntegratedPayment(PaymentService paymentService, List<SalePayment> payments) {
         setUIBusy(true);
 
-        BigDecimal paymentAmount = SalePaymentUtil.total(payments);
-        String integratedMode = payments.get(0).getPaymentMode();
+        String integratedMode = null;
+        BigDecimal paymentAmount = BigDecimal.ZERO;
 
-        if (paymentAmount.compareTo(BigDecimal.ZERO) <= 0) {
+        for (SalePayment p : payments) {
+            PaymentService service = PaymentServiceFactory.getPaymentService(p.getPaymentMode());
+            if (service != null && service.getClass().equals(paymentService.getClass())) {
+                integratedMode = p.getPaymentMode();
+                paymentAmount = p.getAmount();
+                break;
+            }
+        }
+
+        if (integratedMode == null || paymentAmount == null || paymentAmount.compareTo(BigDecimal.ZERO) <= 0) {
             executeSaveTask(payments, null);
             return;
         }
@@ -1288,10 +1415,11 @@ public class POSController implements Initializable {
                 .customerPhone(selectedCustomer != null ? selectedCustomer.getPhone() : null)
                 .build();
 
+        String finalIntegratedMode = integratedMode;
         Task<PaymentResponse> paymentTask = new Task<>() {
             @Override
             protected PaymentResponse call() throws Exception {
-                updateMessage("Communicating with " + integratedMode + " Terminal...");
+                updateMessage("Communicating with " + finalIntegratedMode + " Terminal...");
                 return paymentService.processPayment(request);
             }
 
@@ -1299,7 +1427,7 @@ public class POSController implements Initializable {
             protected void succeeded() {
                 PaymentResponse response = getValue();
                 if (response != null && response.isSuccess()) {
-                    executeSaveTask(attachIntegratedResponse(payments, integratedMode, response), response);
+                    executeSaveTask(attachIntegratedResponse(payments, finalIntegratedMode, response), response);
                 } else {
                     setUIBusy(false);
                     showAlert("Payment Failed: " + (response != null ? response.getMessage() : "No response from payment terminal"), Alert.AlertType.ERROR);
@@ -1325,8 +1453,32 @@ public class POSController implements Initializable {
         AppExecutor.runTask(paymentTask);
     }
 
-    private void executeSaveTask(List<SalePayment> payments, PaymentResponse paymentResponse) {
+    private void executeSaveTask(final List<SalePayment> payments, final PaymentResponse paymentResponse) {
         setUIBusy(true);
+
+        BigDecimal totalAmount_ = BigDecimal.ZERO;
+        BigDecimal totalDiscount_ = BigDecimal.ZERO;
+        BigDecimal netAmountBeforeCredit_ = BigDecimal.ZERO;
+        BigDecimal totalCgst_ = BigDecimal.ZERO;
+        BigDecimal totalSgst_ = BigDecimal.ZERO;
+
+        for (SaleItem item : billItems) {
+            totalAmount_ = totalAmount_.add(item.getMrp().multiply(new BigDecimal(item.getQuantity())));
+            totalDiscount_ = totalDiscount_.add(item.getDiscountAmount());
+            netAmountBeforeCredit_ = netAmountBeforeCredit_.add(item.getNetAmount());
+            totalCgst_ = totalCgst_.add(item.getCgstAmount());
+            totalSgst_ = totalSgst_.add(item.getSgstAmount());
+        }
+
+        final BigDecimal totalAmount = totalAmount_;
+        final BigDecimal totalDiscount = totalDiscount_;
+        final BigDecimal netAmountBeforeCredit = netAmountBeforeCredit_;
+        final BigDecimal totalCgst = totalCgst_;
+        final BigDecimal totalSgst = totalSgst_;
+        final BigDecimal totalTaxAmount = totalCgst.add(totalSgst);
+
+        final BigDecimal appliedCredit = appliedCreditAmountVal != null ? appliedCreditAmountVal : BigDecimal.ZERO;
+        final BigDecimal appliedLoyalty = appliedLoyaltyAmountVal != null ? appliedLoyaltyAmountVal : BigDecimal.ZERO;
 
         Task<SaleInvoice> saveTask = new Task<>() {
             @Override
@@ -1334,6 +1486,7 @@ public class POSController implements Initializable {
                 SaleInvoice invoice = new SaleInvoice();
                 invoice.setInvoiceDate(LocalDateTime.now());
                 invoice.setCustomerId(selectedCustomer != null ? selectedCustomer.getId() : 0);
+
                 invoice.setCustomerName(selectedCustomer != null ? selectedCustomer.getName() : null);
                 invoice.setCustomerPhone(selectedCustomer != null ? selectedCustomer.getPhone() : null);
                 String doctorName = doctorNameField.getText() != null ? doctorNameField.getText().trim() : "";
@@ -1352,24 +1505,12 @@ public class POSController implements Initializable {
                     invoice.setAppliedCreditAmount(appliedCreditAmountVal);
                 }
 
-                // Get fresh totals without credit applied to save to database correctly
-                BigDecimal totalAmount = BigDecimal.ZERO;
-                BigDecimal totalDiscount = BigDecimal.ZERO;
-                BigDecimal netAmountBeforeCredit = BigDecimal.ZERO;
-                BigDecimal totalTaxAmount = BigDecimal.ZERO;
-                BigDecimal totalCgst = BigDecimal.ZERO;
-                BigDecimal totalSgst = BigDecimal.ZERO;
-
-                for (SaleItem item : billItems) {
-                    totalAmount = totalAmount.add(item.getItemPrice().multiply(new BigDecimal(item.getQuantity())));
-                    totalDiscount = totalDiscount.add(item.getDiscountAmount());
-                    netAmountBeforeCredit = netAmountBeforeCredit.add(item.getNetAmount());
-                    totalCgst = totalCgst.add(item.getCgstAmount());
-                    totalSgst = totalSgst.add(item.getSgstAmount());
+                // Loyalty Redemption Tracking
+                if (appliedLoyaltyPoints > 0 && appliedLoyaltyAmountVal.compareTo(BigDecimal.ZERO) > 0) {
+                    invoice.setLoyaltyPointsRedeemed(appliedLoyaltyPoints);
+                    invoice.setLoyaltyAmountRedeemed(appliedLoyaltyAmountVal);
                 }
-                totalTaxAmount = totalCgst.add(totalSgst);
 
-                BigDecimal appliedCredit = appliedCreditAmountVal != null ? appliedCreditAmountVal : BigDecimal.ZERO;
 
                 invoice.setTotalAmount(totalAmount);
                 invoice.setDiscountAmount(totalDiscount);
@@ -1377,7 +1518,7 @@ public class POSController implements Initializable {
                 invoice.setCgstAmount(totalCgst);
                 invoice.setSgstAmount(totalSgst);
                 invoice.setTaxAmount(totalTaxAmount);
-                invoice.setNetAmount(netAmountBeforeCredit.subtract(appliedCredit));
+                invoice.setNetAmount(netAmountBeforeCredit.subtract(appliedCredit).subtract(appliedLoyalty));
                 invoice.setPaymentMode(SalePaymentUtil.summaryMode(payments, paymentMode));
                 invoice.setPaymentStatus(SalePaymentUtil.determinePaymentStatus(payments, invoice.getNetAmount()));
                 invoice.setNotes("Generated from POS Terminal"
@@ -1424,8 +1565,21 @@ public class POSController implements Initializable {
             @Override
             protected void failed() {
                 setUIBusy(false);
-                logger.error("Error saving bill", getException());
-                showAlert("Error saving bill: " + getException().getMessage(), Alert.AlertType.ERROR);
+                Throwable e = getException();
+                logger.error("Error saving bill", e);
+
+                if (paymentResponse != null && paymentResponse.isSuccess()) {
+                    String msg = "⚠️ CRITICAL RECONCILIATION REQUIRED!\n\n"
+                            + "The payment was SUCCESSFUL at the terminal, but the bill could NOT be saved to the database.\n\n"
+                            + "Transaction ID: " + paymentResponse.getTransactionId() + "\n"
+                            + "Terminal ID: " + paymentResponse.getTerminalId() + "\n"
+                            + "Amount: Rs. " + netAmountBeforeCredit.subtract(appliedCredit).subtract(appliedLoyalty) + "\n\n"
+                            + "Error: " + e.getMessage() + "\n\n"
+                            + "Please take a screenshot of this message and manually record the sale if retry fails.";
+                    showAlert(msg, Alert.AlertType.ERROR);
+                } else {
+                    showAlert("Error saving bill: " + e.getMessage(), Alert.AlertType.ERROR);
+                }
             }
         };
 
@@ -1433,10 +1587,16 @@ public class POSController implements Initializable {
     }
 
     private PaymentService getIntegratedPaymentService(List<SalePayment> payments) {
-        if (payments == null || payments.size() != 1) {
+        if (payments == null || payments.isEmpty()) {
             return new ManualPaymentService();
         }
-        return PaymentServiceFactory.getPaymentService(payments.get(0).getPaymentMode());
+        for (SalePayment payment : payments) {
+            PaymentService service = PaymentServiceFactory.getPaymentService(payment.getPaymentMode());
+            if (!(service instanceof ManualPaymentService)) {
+                return service;
+            }
+        }
+        return new ManualPaymentService();
     }
 
     private List<SalePayment> attachIntegratedResponse(List<SalePayment> payments, String paymentMode, PaymentResponse response) {
