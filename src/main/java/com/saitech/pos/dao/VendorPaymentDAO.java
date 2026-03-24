@@ -260,6 +260,30 @@ public class VendorPaymentDAO {
         return payments;
     }
 
+    public List<VendorPayment> getPaymentsByInvoice(int invoiceId) {
+        List<VendorPayment> payments = new ArrayList<>();
+        String sql = "SELECT vp.*, v.name as vendor_name, pi.invoice_no as purchase_invoice_no " +
+                     "FROM vendor_payment vp " +
+                     "JOIN vendor v ON vp.vendor_id = v.id AND v.tenant_id = vp.tenant_id " +
+                     "LEFT JOIN purchase_invoice pi ON vp.purchase_invoice_id = pi.id AND pi.tenant_id = vp.tenant_id " +
+                     "WHERE vp.purchase_invoice_id = ? AND vp.tenant_id = ? ORDER BY vp.payment_date DESC, vp.id DESC";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, invoiceId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    payments.add(mapResultSetToPayment(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching vendor payments by invoice", e);
+        }
+        return payments;
+    }
+
     private String buildAuditDescription(VendorPayment payment) {
         StringBuilder description = new StringBuilder("Vendor payment recorded: Rs. ")
                 .append(payment.getAmount())

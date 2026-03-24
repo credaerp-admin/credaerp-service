@@ -28,6 +28,7 @@ public class PurchaseReturnHistoryController implements Initializable {
     @FXML private TableColumn<PurchaseReturn, LocalDateTime> dateCol;
     @FXML private TableColumn<PurchaseReturn, String> documentTypeCol;
     @FXML private TableColumn<PurchaseReturn, String> claimStatusCol;
+    @FXML private TableColumn<PurchaseReturn, String> ledgerImpactCol;
     @FXML private TableColumn<PurchaseReturn, String> vendorCol;
     @FXML private TableColumn<PurchaseReturn, BigDecimal> amountCol;
     @FXML private TableColumn<PurchaseReturn, String> reasonCol;
@@ -47,6 +48,7 @@ public class PurchaseReturnHistoryController implements Initializable {
         dateCol.setCellValueFactory(new PropertyValueFactory<>("returnDate"));
         documentTypeCol.setCellValueFactory(new PropertyValueFactory<>("documentType"));
         claimStatusCol.setCellValueFactory(new PropertyValueFactory<>("claimStatus"));
+        ledgerImpactCol.setCellValueFactory(new PropertyValueFactory<>("ledgerImpactStatus"));
         vendorCol.setCellValueFactory(new PropertyValueFactory<>("vendorName"));
         amountCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
         reasonCol.setCellValueFactory(new PropertyValueFactory<>("reason"));
@@ -77,12 +79,41 @@ public class PurchaseReturnHistoryController implements Initializable {
 
     @FXML
     private void handleSearch() {
-        List<PurchaseReturn> result = returnDAO.getReturnsByCriteria(
-                searchField.getText(),
-                startDate.getValue(),
-                endDate.getValue()
-        );
-        returns.setAll(result);
+        if (startDate.getValue() != null && endDate.getValue() != null
+                && startDate.getValue().isAfter(endDate.getValue())) {
+            showAlert("Invalid Date Range", "From Date cannot be later than To Date.");
+            return;
+        }
+
+        returnTable.setPlaceholder(new Label("Loading procurement adjustments..."));
+        setSearchBusy(true);
+
+        javafx.concurrent.Task<List<PurchaseReturn>> searchTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<PurchaseReturn> call() {
+                return returnDAO.getReturnsByCriteria(
+                        searchField.getText(),
+                        startDate.getValue(),
+                        endDate.getValue()
+                );
+            }
+
+            @Override
+            protected void succeeded() {
+                returns.setAll(getValue());
+                returnTable.setPlaceholder(new Label("No procurement adjustments found."));
+                setSearchBusy(false);
+                refreshActions();
+            }
+
+            @Override
+            protected void failed() {
+                returnTable.setPlaceholder(new Label("Error loading procurement adjustments."));
+                setSearchBusy(false);
+                showAlert("Search Failed", "Could not load procurement adjustments.");
+            }
+        };
+        AppExecutor.runTask(searchTask);
     }
 
     @FXML
@@ -106,9 +137,16 @@ public class PurchaseReturnHistoryController implements Initializable {
         StringBuilder sb = new StringBuilder("Items in Return: " + selected.getReturnNo() + "\n\n");
         sb.append("Type: ").append(selected.getDocumentType()).append("\n");
         sb.append("Status: ").append(selected.getClaimStatus()).append("\n");
+        sb.append("Ledger Impact: ").append(selected.getLedgerImpactStatus()).append("\n");
         sb.append("Issue Type: ").append(selected.getIssueType() != null ? selected.getIssueType() : "-").append("\n");
         sb.append("Reference Invoice: ").append(selected.getPurchaseInvoiceNo() != null ? selected.getPurchaseInvoiceNo() : "N/A").append("\n");
-        sb.append("Inventory Impact: ").append(selected.isUpdateInventory() ? "Stock deducted from inventory" : "Financial claim only").append("\n\n");
+        sb.append("Inventory Impact: ").append(selected.isUpdateInventory() ? "Stock deducted from inventory" : "Financial claim only").append("\n");
+        if (selected.isDebitNote()) {
+            sb.append("Payable Adjustment: ").append(selected.isFinancialImpactApplied()
+                    ? "Vendor payable already reduced"
+                    : "Vendor payable will reduce only after claim settlement").append("\n");
+        }
+        sb.append("\n");
         for (PurchaseReturnItem item : items) {
             sb.append(item.getItemName()).append(" (Batch: ").append(item.getBatchNo())
               .append(") - Qty: ").append(item.getQuantity())
@@ -166,9 +204,16 @@ public class PurchaseReturnHistoryController implements Initializable {
             protected void succeeded() {
                 if (Boolean.TRUE.equals(getValue())) {
                     selected.setClaimStatus(nextStatus);
+                    if (PurchaseReturnDAO.isClaimFinanciallySettled(nextStatus)) {
+                        selected.setFinancialImpactApplied(true);
+                    }
                     returnTable.refresh();
                     refreshActions();
-                    showAlert("Status Updated", "Debit note " + selected.getReturnNo() + " moved to " + nextStatus + ".");
+                    String message = "Debit note " + selected.getReturnNo() + " moved to " + nextStatus + ".";
+                    if (selected.isFinancialImpactApplied()) {
+                        message += " Vendor payable impact is now applied.";
+                    }
+                    showAlert("Status Updated", message);
                 } else {
                     showAlert("Update Failed", "Could not update the claim status.");
                 }
@@ -203,5 +248,17 @@ public class PurchaseReturnHistoryController implements Initializable {
         alert.setHeaderText(null);
         alert.setContentText(message);
         alert.showAndWait();
+    }
+
+    private void setSearchBusy(boolean busy) {
+        if (searchField != null) {
+            searchField.setDisable(busy);
+        }
+        if (startDate != null) {
+            startDate.setDisable(busy);
+        }
+        if (endDate != null) {
+            endDate.setDisable(busy);
+        }
     }
 }

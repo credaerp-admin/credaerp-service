@@ -28,31 +28,19 @@ public class ShortageController implements Initializable {
     @FXML private TableColumn<Shortage, Integer> qtyCol;
     @FXML private TableColumn<Shortage, String> dateCol;
     @FXML private TableColumn<Shortage, Void> actionCol;
-    @FXML private ComboBox<com.saitech.pos.model.Vendor> vendorComboBox;
+    @FXML private TableColumn<Shortage, com.saitech.pos.model.Vendor> vendorSelectCol;
+
+    private java.util.Map<Shortage, com.saitech.pos.model.Vendor> shortageVendorMap = new java.util.HashMap<>();
+    private java.util.List<com.saitech.pos.model.Vendor> allVendors;
 
     private ShortageDAO shortageDAO = new ShortageDAO();
     private ObservableList<Shortage> shortages = FXCollections.observableArrayList();
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        allVendors = new com.saitech.pos.dao.VendorDAO().getAllVendors();
         setupTable();
         loadShortages();
-        setupVendorComboBox();
-    }
-
-    private void setupVendorComboBox() {
-        vendorComboBox.setConverter(new javafx.util.StringConverter<com.saitech.pos.model.Vendor>() {
-            @Override
-            public String toString(com.saitech.pos.model.Vendor v) {
-                return v == null ? "" : v.getName();
-            }
-            @Override
-            public com.saitech.pos.model.Vendor fromString(String string) {
-                return null;
-            }
-        });
-        
-        vendorComboBox.setItems(FXCollections.observableArrayList(new com.saitech.pos.dao.VendorDAO().getAllVendors()));
     }
 
     private void setupTable() {
@@ -69,6 +57,7 @@ public class ShortageController implements Initializable {
                 clearBtn.setOnAction(event -> {
                     Shortage item = getTableView().getItems().get(getIndex());
                     shortageDAO.updateStatus(item.getId(), "Cleared");
+                    shortageVendorMap.remove(item);
                     loadShortages();
                 });
             }
@@ -77,6 +66,40 @@ public class ShortageController implements Initializable {
             protected void updateItem(Void item, boolean empty) {
                 super.updateItem(item, empty);
                 setGraphic(empty ? null : clearBtn);
+            }
+        });
+
+        vendorSelectCol.setCellFactory(param -> new TableCell<>() {
+            private final ComboBox<com.saitech.pos.model.Vendor> cb = new ComboBox<>(FXCollections.observableArrayList(allVendors));
+            {
+                cb.setConverter(new javafx.util.StringConverter<com.saitech.pos.model.Vendor>() {
+                    @Override
+                    public String toString(com.saitech.pos.model.Vendor v) { return v == null ? "Select Vendor..." : v.getName(); }
+                    @Override
+                    public com.saitech.pos.model.Vendor fromString(String s) { return null; }
+                });
+                cb.setMaxWidth(Double.MAX_VALUE);
+            }
+
+            @Override
+            protected void updateItem(com.saitech.pos.model.Vendor item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || getIndex() < 0 || getIndex() >= getTableView().getItems().size()) {
+                    setGraphic(null);
+                } else {
+                    Shortage s = getTableView().getItems().get(getIndex());
+                    cb.setOnAction(null);
+                    cb.setValue(shortageVendorMap.get(s));
+                    cb.setOnAction(e -> {
+                        com.saitech.pos.model.Vendor selected = cb.getValue();
+                        if (selected != null) {
+                            shortageVendorMap.put(s, selected);
+                        } else {
+                            shortageVendorMap.remove(s);
+                        }
+                    });
+                    setGraphic(cb);
+                }
             }
         });
     }
@@ -116,25 +139,41 @@ public class ShortageController implements Initializable {
             return;
         }
 
-        com.saitech.pos.model.Vendor selectedVendor = vendorComboBox.getValue();
-        if (selectedVendor == null) {
-            showAlert("Select a vendor before creating a purchase order.", Alert.AlertType.WARNING);
+        java.util.Map<com.saitech.pos.model.Vendor, java.util.List<Shortage>> groupedShortages = new java.util.HashMap<>();
+        for (Shortage s : shortages) {
+            com.saitech.pos.model.Vendor assignedVendor = shortageVendorMap.get(s);
+            if (assignedVendor != null) {
+                groupedShortages.computeIfAbsent(assignedVendor, k -> new java.util.ArrayList<>()).add(s);
+            }
+        }
+
+        if (groupedShortages.isEmpty()) {
+            showAlert("No vendors assigned. Please assign a vendor to at least one shortage item.", Alert.AlertType.WARNING);
             return;
         }
 
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setTitle("Process Orders");
-        alert.setHeaderText("Mark all pending shortages as 'Ordered'?");
-        alert.setContentText("This will create a purchase order reference for " + shortages.size() + " items under vendor " + selectedVendor.getName() + ".");
+        alert.setHeaderText("Create Procurement Orders?");
+        alert.setContentText("This will generate " + groupedShortages.size() + " separate Purchase Order(s) for the selected vendors.");
 
         alert.showAndWait().ifPresent(type -> {
             if (type == ButtonType.OK) {
-                String orderRef = shortageDAO.markShortagesOrdered(new java.util.ArrayList<>(shortages), selectedVendor.getId());
+                int successCount = 0;
+                for (java.util.Map.Entry<com.saitech.pos.model.Vendor, java.util.List<Shortage>> entry : groupedShortages.entrySet()) {
+                    String orderRef = shortageDAO.markShortagesOrdered(entry.getValue(), entry.getKey().getId());
+                    if (orderRef != null) {
+                        successCount++;
+                    }
+                }
+                
+                shortageVendorMap.clear();
                 loadShortages();
-                if (orderRef != null) {
-                    showAlert("Purchase order " + orderRef + " created successfully.", Alert.AlertType.INFORMATION);
+                
+                if (successCount > 0) {
+                    showAlert("Successfully generated " + successCount + " Procurement Order(s).", Alert.AlertType.INFORMATION);
                 } else {
-                    showAlert("Could not create the purchase order.", Alert.AlertType.ERROR);
+                    showAlert("Could not create the procurement orders.", Alert.AlertType.ERROR);
                 }
             }
         });

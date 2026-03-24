@@ -3,7 +3,6 @@ package com.saitech.pos.controller;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
-import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -25,6 +24,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.ResourceBundle;
 
 public class ExpiryRegisterController implements Initializable {
@@ -58,6 +58,7 @@ public class ExpiryRegisterController implements Initializable {
     private Label summaryLabel;
 
     private ObservableList<BatchItem> batchList = FXCollections.observableArrayList();
+    private record ExpiryRegisterData(List<BatchItem> items, int totalBatches, BigDecimal totalValue) {}
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -177,10 +178,6 @@ public class ExpiryRegisterController implements Initializable {
     }
 
     private void loadData() {
-        // Clear the list first
-        batchList.clear();
-
-        // Check if dates are selected
         if (fromDatePicker.getValue() == null || toDatePicker.getValue() == null) {
             showAlert("Date Required", "Please select both from and to dates.");
             return;
@@ -192,79 +189,83 @@ public class ExpiryRegisterController implements Initializable {
             return;
         }
 
-        String sql = "SELECT ib.*, i.name as item_name, COALESCE(m.name, 'N/A') as manufacturer_name " +
-                "FROM item_batch ib " +
-                "JOIN item i ON ib.item_id = i.id " +
-                "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id " +
-                "WHERE ib.expiry_date BETWEEN ? AND ? AND ib.tenant_id = ? AND i.tenant_id = ? " +
-                "ORDER BY ib.expiry_date";
+        batchList.clear();
+        expiryRegisterTable.setPlaceholder(new Label("Loading expiry register..."));
+        summaryLabel.setText("Loading...");
 
-        logger.info("Generating expiry report for period: {} to {}", fromDatePicker.getValue(), toDatePicker.getValue());
+        final LocalDate fromDate = fromDatePicker.getValue();
+        final LocalDate toDate = toDatePicker.getValue();
+        logger.info("Generating expiry report for period: {} to {}", fromDate, toDate);
 
-        try (Connection conn = DatabaseUtil.getConnection();
-            PreparedStatement ps = conn.prepareStatement(sql)) {
+        AppExecutor.runTask(new javafx.concurrent.Task<ExpiryRegisterData>() {
+            @Override
+            protected ExpiryRegisterData call() throws Exception {
+                String sql = "SELECT ib.*, i.name as item_name, COALESCE(m.name, 'N/A') as manufacturer_name " +
+                        "FROM item_batch ib " +
+                        "JOIN item i ON ib.item_id = i.id AND i.tenant_id = ib.tenant_id " +
+                        "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id AND m.tenant_id = i.tenant_id " +
+                        "WHERE ib.expiry_date BETWEEN ? AND ? AND ib.quantity > 0 AND ib.tenant_id = ? " +
+                        "ORDER BY ib.expiry_date";
 
-            ps.setDate(1, java.sql.Date.valueOf(fromDatePicker.getValue()));
-            ps.setDate(2, java.sql.Date.valueOf(toDatePicker.getValue()));
-            ps.setInt(3, TenantContext.getCurrentTenantId());
-            ps.setInt(4, TenantContext.getCurrentTenantId());
+                List<BatchItem> items = new java.util.ArrayList<>();
+                BigDecimal totalValue = BigDecimal.ZERO;
+                int totalBatches = 0;
 
-            ResultSet rs = ps.executeQuery();
+                try (Connection conn = DatabaseUtil.getConnection();
+                     PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.setDate(1, java.sql.Date.valueOf(fromDate));
+                    ps.setDate(2, java.sql.Date.valueOf(toDate));
+                    ps.setInt(3, TenantContext.getCurrentTenantId());
 
-            BigDecimal totalValue = BigDecimal.ZERO;
-            int totalBatches = 0;
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            BatchItem item = new BatchItem();
+                            item.setItemName(rs.getString("item_name"));
+                            item.setBatchNo(rs.getString("batch_no"));
+                            item.setManufacturer(rs.getString("manufacturer_name"));
+                            item.setExpiryDate(rs.getDate("expiry_date") != null ?
+                                    rs.getDate("expiry_date").toLocalDate() : null);
+                            item.setQuantity(rs.getInt("quantity"));
+                            item.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
+                            item.setMrp(rs.getBigDecimal("mrp"));
+                            items.add(item);
 
-            while (rs.next()) {
-                BatchItem item = new BatchItem();
-                item.setItemName(rs.getString("item_name"));
-                item.setBatchNo(rs.getString("batch_no"));
-                item.setManufacturer(rs.getString("manufacturer_name"));
-                item.setExpiryDate(rs.getDate("expiry_date") != null ?
-                        rs.getDate("expiry_date").toLocalDate() : null);
-                item.setQuantity(rs.getInt("quantity"));
-                item.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
-                item.setMrp(rs.getBigDecimal("mrp"));
-
-                batchList.add(item);
-                logger.debug("Added report item: {}, Expiry: {}", item.getItemName(), item.getExpiryDate());
-
-                if (item.getMrp() != null) {
-                    totalValue = totalValue.add(item.getMrp().multiply(new BigDecimal(item.getQuantity())));
+                            if (item.getMrp() != null) {
+                                totalValue = totalValue.add(item.getMrp().multiply(new BigDecimal(item.getQuantity())));
+                            }
+                            totalBatches++;
+                        }
+                    }
                 }
-                totalBatches++;
+
+                return new ExpiryRegisterData(items, totalBatches, totalValue);
             }
 
-            summaryLabel.setText(String.format("Total Batches: %d | Total Value: Rs. %.2f",
-                    totalBatches, totalValue));
+            @Override
+            protected void succeeded() {
+                ExpiryRegisterData data = getValue();
+                batchList.setAll(data.items());
+                summaryLabel.setText(String.format("Total Batches: %d | Total Value: Rs. %.2f",
+                        data.totalBatches(), data.totalValue()));
+                expiryRegisterTable.setPlaceholder(new Label("No expiring stock found."));
+                expiryRegisterTable.refresh();
+                logger.info("Successfully loaded {} batches for expiry report", data.totalBatches());
+            }
 
-            logger.info("Successfully loaded {} batches for expiry report", totalBatches);
-
-            // Force table refresh
-            expiryRegisterTable.refresh();
-
-        } catch (Exception e) {
-            logger.error("Error generating expiry report", e);
-            showAlert("Error", "Failed to load expiry data: " + e.getMessage());
-        }
+            @Override
+            protected void failed() {
+                logger.error("Error generating expiry report", getException());
+                summaryLabel.setText("Unable to load expiry register");
+                expiryRegisterTable.setPlaceholder(new Label("Error loading expiry register."));
+                showAlert("Error", "Failed to load expiry data: " + getException().getMessage());
+            }
+        });
     }
 
     @FXML
     private void handleGenerate() {
         logger.debug("Generating expiry report (background thread triggered)");
-
-        AppExecutor.runTask(new javafx.concurrent.Task<Void>() {
-            @Override
-            protected Void call() throws Exception {
-                // Simulate loading
-                Thread.sleep(100);
-
-                // Update UI on JavaFX thread
-                Platform.runLater(() -> {
-                    loadData();
-                });
-                return null;
-            }
-        });
+        loadData();
     }
 
     @FXML

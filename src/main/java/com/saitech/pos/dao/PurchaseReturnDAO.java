@@ -5,6 +5,7 @@ import com.saitech.pos.model.PurchaseReturnItem;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
+import java.math.BigDecimal;
 import java.sql.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -13,7 +14,6 @@ import org.slf4j.LoggerFactory;
 
 public class PurchaseReturnDAO {
     private static final Logger logger = LoggerFactory.getLogger(PurchaseReturnDAO.class);
-    private VendorDAO vendorDAO = new VendorDAO();
 
     public int saveReturn(PurchaseReturn pReturn) {
         if (pReturn == null || pReturn.getItems() == null || pReturn.getItems().isEmpty()) {
@@ -35,14 +35,16 @@ public class PurchaseReturnDAO {
             String documentType = resolveDocumentType(pReturn);
             String issueType = resolveIssueType(pReturn);
             String claimStatus = resolveClaimStatus(pReturn);
+            boolean financialImpactApplied = shouldApplyFinancialImpact(documentType, claimStatus, pReturn.isUpdateInventory());
             pReturn.setDocumentType(documentType);
             pReturn.setIssueType(issueType);
             pReturn.setClaimStatus(claimStatus);
+            validateAdjustableQuantities(conn, pReturn);
 
             // 1. Insert Purchase Return
             String sqlReturn = "INSERT INTO purchase_return (return_no, purchase_id, vendor_id, return_date, " +
-                    "total_amount, tax_amount, net_amount, document_type, issue_type, claim_status, reason, inventory_updated, created_by, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "total_amount, tax_amount, net_amount, document_type, issue_type, claim_status, reason, inventory_updated, financial_impact_applied, created_by, tenant_id) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             // Generate sequential document number if not provided.
             String rtnNo = pReturn.getReturnNo();
@@ -68,8 +70,9 @@ public class PurchaseReturnDAO {
             psReturn.setString(10, claimStatus);
             psReturn.setString(11, pReturn.getReason());
             psReturn.setBoolean(12, pReturn.isUpdateInventory());
-            psReturn.setInt(13, pReturn.getCreatedBy());
-            psReturn.setInt(14, TenantContext.getCurrentTenantId());
+            psReturn.setBoolean(13, financialImpactApplied);
+            psReturn.setInt(14, pReturn.getCreatedBy());
+            psReturn.setInt(15, TenantContext.getCurrentTenantId());
             psReturn.executeUpdate();
 
             generatedKeys = psReturn.getGeneratedKeys();
@@ -123,11 +126,9 @@ public class PurchaseReturnDAO {
                 ensureBatchAdjustmentSucceeded(psUpdateMaster.executeBatch(), "purchase return item stock deduction");
             }
 
-            // Update Vendor Outstanding Balance (Credit Note/Debit Note)
-            if (pReturn.getVendorId() > 0) {
-                if (!vendorDAO.updateOutstandingBalance(conn, pReturn.getVendorId(), pReturn.getNetAmount().negate())) {
-                    throw new SQLException("Unable to update vendor outstanding balance for vendor " + pReturn.getVendorId());
-                }
+            if (financialImpactApplied) {
+                applyPurchaseAdjustmentToInvoice(conn, pReturn.getPurchaseId(), pReturn.getNetAmount());
+                syncVendorOutstandingBalance(conn, pReturn.getVendorId());
             }
 
             conn.commit();
@@ -155,7 +156,7 @@ public class PurchaseReturnDAO {
     public java.util.List<PurchaseReturn> getReturnsByCriteria(String query, java.time.LocalDate start, java.time.LocalDate end) {
         java.util.List<PurchaseReturn> returns = new java.util.ArrayList<>();
         StringBuilder sql = new StringBuilder("SELECT r.*, v.name as vendor_name, p.invoice_no as purchase_invoice_no FROM purchase_return r " +
-                "LEFT JOIN vendor v ON r.vendor_id = v.id " +
+                "LEFT JOIN vendor v ON r.vendor_id = v.id AND v.tenant_id = r.tenant_id " +
                 "LEFT JOIN purchase_invoice p ON r.purchase_id = p.id AND p.tenant_id = r.tenant_id " +
                 "WHERE r.tenant_id = ? ");
 
@@ -202,6 +203,7 @@ public class PurchaseReturnDAO {
                 pReturn.setReason(rs.getString("reason"));
                 pReturn.setCreatedBy(rs.getInt("created_by"));
                 pReturn.setUpdateInventory(rs.getBoolean("inventory_updated"));
+                pReturn.setFinancialImpactApplied(rs.getBoolean("financial_impact_applied"));
                 returns.add(pReturn);
             }
         } catch (SQLException e) {
@@ -214,13 +216,54 @@ public class PurchaseReturnDAO {
         if (claimStatus == null || claimStatus.isBlank()) {
             return false;
         }
-        String sql = "UPDATE purchase_return SET claim_status = ? WHERE id = ? AND tenant_id = ? AND document_type = 'Debit Note'";
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, claimStatus);
-            ps.setInt(2, returnId);
-            ps.setInt(3, TenantContext.getCurrentTenantId());
-            return ps.executeUpdate() > 0;
+
+        String selectSql = "SELECT purchase_id, vendor_id, net_amount, financial_impact_applied " +
+                "FROM purchase_return WHERE id = ? AND tenant_id = ? AND document_type = 'Debit Note'";
+        String updateSql = "UPDATE purchase_return SET claim_status = ?, financial_impact_applied = ? " +
+                "WHERE id = ? AND tenant_id = ? AND document_type = 'Debit Note'";
+
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            conn.setAutoCommit(false);
+
+            int purchaseId;
+            int vendorId;
+            BigDecimal netAmount;
+            boolean alreadyApplied;
+            try (PreparedStatement selectPs = conn.prepareStatement(selectSql)) {
+                selectPs.setInt(1, returnId);
+                selectPs.setInt(2, TenantContext.getCurrentTenantId());
+                try (ResultSet rs = selectPs.executeQuery()) {
+                    if (!rs.next()) {
+                        conn.rollback();
+                        return false;
+                    }
+                    purchaseId = rs.getInt("purchase_id");
+                    vendorId = rs.getInt("vendor_id");
+                    netAmount = rs.getBigDecimal("net_amount");
+                    alreadyApplied = rs.getBoolean("financial_impact_applied");
+                }
+            }
+
+            boolean applyFinancialImpactNow = !alreadyApplied && isClaimFinanciallySettled(claimStatus);
+            if (applyFinancialImpactNow) {
+                applyPurchaseAdjustmentToInvoice(conn, purchaseId, netAmount);
+                syncVendorOutstandingBalance(conn, vendorId);
+            }
+
+            try (PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
+                updatePs.setString(1, claimStatus);
+                updatePs.setBoolean(2, alreadyApplied || applyFinancialImpactNow);
+                updatePs.setInt(3, returnId);
+                updatePs.setInt(4, TenantContext.getCurrentTenantId());
+                boolean updated = updatePs.executeUpdate() > 0;
+                if (!updated) {
+                    conn.rollback();
+                    return false;
+                }
+            }
+
+            conn.commit();
+            return true;
         } catch (SQLException e) {
             logger.error("Error updating debit note claim status for return {}", returnId, e);
             return false;
@@ -327,6 +370,94 @@ public class PurchaseReturnDAO {
         }
     }
 
+    private void validateAdjustableQuantities(Connection conn, PurchaseReturn pReturn) throws SQLException {
+        if (pReturn.getPurchaseId() <= 0) {
+            throw new SQLException("Purchase return or debit note must reference a purchase invoice.");
+        }
+        String sql = "SELECT pi.quantity AS invoiced_qty, " +
+                "COALESCE((SELECT SUM(pri.quantity) " +
+                "    FROM purchase_return_item pri " +
+                "    JOIN purchase_return pr ON pr.id = pri.return_id AND pr.tenant_id = pri.tenant_id " +
+                "    WHERE pri.purchase_item_id = pi.id AND pri.tenant_id = ?), 0) AS adjusted_qty " +
+                "FROM purchase_item pi " +
+                "WHERE pi.id = ? AND pi.purchase_id = ? AND pi.tenant_id = ? FOR UPDATE";
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            for (PurchaseReturnItem item : pReturn.getItems()) {
+                if (item.getPurchaseItemId() <= 0 || item.getQuantity() <= 0) {
+                    throw new SQLException("Each purchase adjustment item must contain a valid purchase line and quantity.");
+                }
+                ps.setInt(1, tenantId);
+                ps.setInt(2, item.getPurchaseItemId());
+                ps.setInt(3, pReturn.getPurchaseId());
+                ps.setInt(4, tenantId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new SQLException("Purchase line " + item.getPurchaseItemId() + " was not found for the selected invoice.");
+                    }
+                    int invoicedQty = rs.getInt("invoiced_qty");
+                    int adjustedQty = rs.getInt("adjusted_qty");
+                    int availableQty = Math.max(invoicedQty - adjustedQty, 0);
+                    if (item.getQuantity() > availableQty) {
+                        throw new SQLException("Requested quantity for item " + item.getItemId()
+                                + " exceeds remaining eligible quantity (" + availableQty + ").");
+                    }
+                }
+            }
+        }
+    }
+
+    private void applyPurchaseAdjustmentToInvoice(Connection conn, int purchaseId, BigDecimal adjustmentAmount) throws SQLException {
+        if (purchaseId <= 0 || adjustmentAmount == null || adjustmentAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        String sql = "UPDATE purchase_invoice SET " +
+                "balance_amount = GREATEST(COALESCE(balance_amount, 0) - ?, 0), " +
+                "payment_status = CASE " +
+                "    WHEN GREATEST(COALESCE(balance_amount, 0) - ?, 0) <= 0 THEN 'Paid' " +
+                "    WHEN COALESCE(paid_amount, 0) > 0 THEN 'Partial' " +
+                "    ELSE 'Pending' END " +
+                "WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setBigDecimal(1, adjustmentAmount);
+            ps.setBigDecimal(2, adjustmentAmount);
+            ps.setInt(3, purchaseId);
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException("Unable to apply purchase adjustment to invoice " + purchaseId);
+            }
+        }
+    }
+
+    private void syncVendorOutstandingBalance(Connection conn, int vendorId) throws SQLException {
+        if (vendorId <= 0) {
+            return;
+        }
+        BigDecimal outstanding = BigDecimal.ZERO;
+        String balanceSql = "SELECT COALESCE(SUM(balance_amount), 0) FROM purchase_invoice " +
+                "WHERE vendor_id = ? AND balance_amount > 0 AND tenant_id = ?";
+        try (PreparedStatement balancePs = conn.prepareStatement(balanceSql)) {
+            balancePs.setInt(1, vendorId);
+            balancePs.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = balancePs.executeQuery()) {
+                if (rs.next() && rs.getBigDecimal(1) != null) {
+                    outstanding = rs.getBigDecimal(1);
+                }
+            }
+        }
+
+        String updateSql = "UPDATE vendor SET outstanding_balance = ? WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
+            updatePs.setBigDecimal(1, outstanding);
+            updatePs.setInt(2, vendorId);
+            updatePs.setInt(3, TenantContext.getCurrentTenantId());
+            if (updatePs.executeUpdate() == 0) {
+                throw new SQLException("Unable to sync vendor outstanding balance for vendor " + vendorId);
+            }
+        }
+    }
+
     static String resolveDocumentType(PurchaseReturn pReturn) {
         if (pReturn != null && pReturn.getDocumentType() != null && !pReturn.getDocumentType().isBlank()) {
             return pReturn.getDocumentType().trim();
@@ -346,6 +477,21 @@ public class PurchaseReturnDAO {
             return pReturn.getClaimStatus().trim();
         }
         return pReturn != null && pReturn.isUpdateInventory() ? "Processed" : "Open";
+    }
+
+    static boolean shouldApplyFinancialImpact(String documentType, String claimStatus, boolean updateInventory) {
+        if (updateInventory || "Purchase Return".equalsIgnoreCase(documentType)) {
+            return true;
+        }
+        return isClaimFinanciallySettled(claimStatus);
+    }
+
+    public static boolean isClaimFinanciallySettled(String claimStatus) {
+        if (claimStatus == null || claimStatus.isBlank()) {
+            return false;
+        }
+        String normalized = claimStatus.trim().toLowerCase();
+        return "settled".equals(normalized) || "closed".equals(normalized) || "processed".equals(normalized);
     }
 
     public static String nextClaimStatus(String currentStatus) {

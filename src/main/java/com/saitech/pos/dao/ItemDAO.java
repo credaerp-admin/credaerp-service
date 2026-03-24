@@ -16,7 +16,18 @@ import org.slf4j.LoggerFactory;
 public class ItemDAO {
     private static final Logger logger = LoggerFactory.getLogger(ItemDAO.class);
     private static final int SEARCH_RESULT_LIMIT = 20;
+    private static final String ITEM_SELECT_FIELDS = "SELECT i.*, b.name as brand_name, c.name as category_name, " +
+            "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, " +
+            "ds.name as drug_schedule_name ";
+    private static final String ITEM_MASTER_JOINS = "FROM item i " +
+            "LEFT JOIN brand b ON i.brand_id = b.id AND b.tenant_id = i.tenant_id " +
+            "LEFT JOIN category c ON i.category_id = c.id AND c.tenant_id = i.tenant_id " +
+            "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id AND m.tenant_id = i.tenant_id " +
+            "LEFT JOIN tax t ON i.tax_id = t.id AND t.tenant_id = i.tenant_id " +
+            "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id AND ds.tenant_id = i.tenant_id ";
     private AuditDAO auditDAO = new AuditDAO();
+
+    public record InventoryPage(List<Item> items, int totalCount) {}
 
     public List<Item> searchItems(String query) {
         String trimmedQuery = query == null ? "" : query.trim();
@@ -35,15 +46,7 @@ public class ItemDAO {
     }
 
     public Item findByBarcode(String barcode) {
-        String sql = "SELECT i.*, b.name as brand_name, c.name as category_name, " +
-                "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, " +
-                "ds.name as drug_schedule_name " +
-                "FROM item i " +
-                "LEFT JOIN brand b ON i.brand_id = b.id " +
-                "LEFT JOIN category c ON i.category_id = c.id " +
-                "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id " +
-                "LEFT JOIN tax t ON i.tax_id = t.id " +
-                "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id " +
+        String sql = ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
                 "WHERE i.barcode = ? AND i.is_active = true AND i.tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -63,15 +66,7 @@ public class ItemDAO {
 
     public List<Item> getAllItems() {
         List<Item> items = new ArrayList<>();
-        String sql = "SELECT i.*, b.name as brand_name, c.name as category_name, " +
-                "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, " +
-                "ds.name as drug_schedule_name " +
-                "FROM item i " +
-                "LEFT JOIN brand b ON i.brand_id = b.id " +
-                "LEFT JOIN category c ON i.category_id = c.id " +
-                "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id " +
-                "LEFT JOIN tax t ON i.tax_id = t.id " +
-                "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id " +
+        String sql = ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
                 "WHERE i.is_active = true AND i.tenant_id = ? " +
                 "ORDER BY i.name";
 
@@ -91,15 +86,7 @@ public class ItemDAO {
 
     public List<Item> getItemsPaginated(int offset, int limit) {
         List<Item> items = new ArrayList<>();
-        String sql = "SELECT i.*, b.name as brand_name, c.name as category_name, " +
-                "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, " +
-                "ds.name as drug_schedule_name " +
-                "FROM item i " +
-                "LEFT JOIN brand b ON i.brand_id = b.id " +
-                "LEFT JOIN category c ON i.category_id = c.id " +
-                "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id " +
-                "LEFT JOIN tax t ON i.tax_id = t.id " +
-                "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id " +
+        String sql = ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
                 "WHERE i.is_active = true AND i.tenant_id = ? " +
                 "ORDER BY i.name LIMIT ? OFFSET ?";
 
@@ -136,15 +123,7 @@ public class ItemDAO {
     }
 
     public Item getItemById(int id) {
-        String sql = "SELECT i.*, b.name as brand_name, c.name as category_name, " +
-                "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, " +
-                "ds.name as drug_schedule_name " +
-                "FROM item i " +
-                "LEFT JOIN brand b ON i.brand_id = b.id " +
-                "LEFT JOIN category c ON i.category_id = c.id " +
-                "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id " +
-                "LEFT JOIN tax t ON i.tax_id = t.id " +
-                "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id " +
+        String sql = ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
                 "WHERE i.id = ? AND i.tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -162,15 +141,34 @@ public class ItemDAO {
         return null;
     }
 
+    public InventoryPage getInventoryPage(String searchText, String categoryName, String stockStatus, int offset, int limit) {
+        List<Item> items = getInventoryItemsByCriteria(searchText, categoryName, stockStatus, offset, limit);
+        int totalCount = getInventoryItemCount(searchText, categoryName, stockStatus);
+        return new InventoryPage(items, totalCount);
+    }
+
+    public List<Item> getInventoryItemsByCriteria(String searchText, String categoryName, String stockStatus) {
+        return getInventoryItemsByCriteria(searchText, categoryName, stockStatus, 0, Integer.MAX_VALUE);
+    }
+
     public boolean saveItem(Item item) {
-        if (item.getId() == 0) {
-            return insertItem(item);
-        } else {
-            return updateItem(item);
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return saveItem(conn, item);
+        } catch (SQLException e) {
+            logger.error("Error connecting for saveItem", e);
+            return false;
         }
     }
 
-    private boolean insertItem(Item item) {
+    public boolean saveItem(Connection conn, Item item) {
+        if (item.getId() == 0) {
+            return insertItem(conn, item);
+        } else {
+            return updateItem(conn, item);
+        }
+    }
+
+    private boolean insertItem(Connection conn, Item item) {
         if (item == null || item.getName() == null || item.getName().trim().isEmpty() || item.getMrp() == null) {
             logger.warn("Validation failed: Item name and MRP cannot be null or empty.");
             return false;
@@ -181,8 +179,7 @@ public class ItemDAO {
                 "is_prescription_required, drug_schedule_id, ratio, is_loose_sale, net_content, markup_percentage, note, tenant_id) " +
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-                PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, item.getName());
             ps.setString(2, item.getBarcode());
             ps.setString(3, item.getGenericName());
@@ -212,7 +209,7 @@ public class ItemDAO {
                     if (keys.next())
                         item.setId(keys.getInt(1));
                 }
-                auditDAO.log("item", item.getId(), "INSERT", "Created item: " + item.getName());
+                auditDAO.log(conn, "item", item.getId(), "INSERT", "Created item: " + item.getName());
                 return true;
             }
         } catch (SQLException e) {
@@ -221,7 +218,7 @@ public class ItemDAO {
         return false;
     }
 
-    private boolean updateItem(Item item) {
+    private boolean updateItem(Connection conn, Item item) {
         if (item == null || item.getId() <= 0 || item.getName() == null || item.getName().trim().isEmpty() || item.getMrp() == null) {
             logger.warn("Validation failed for update: Item ID must be > 0 and Name/MRP cannot be null or empty.");
             return false;
@@ -233,8 +230,7 @@ public class ItemDAO {
                 "ratio=?, is_loose_sale=?, net_content=?, markup_percentage=?, note=? " +
                 "WHERE id=? AND tenant_id=?";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-                PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, item.getName());
             ps.setString(2, item.getBarcode());
             ps.setString(3, item.getGenericName());
@@ -526,12 +522,25 @@ public class ItemDAO {
     }
 
     public boolean saveStockAdjustments(List<com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem> adjustmentList, String reason, String reference, int userId) {
+        if (adjustmentList == null) {
+            return false;
+        }
+        for (com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem item : adjustmentList) {
+            if (item == null) {
+                continue;
+            }
+            if (item.getPhysicalStock() < 0) {
+                logger.warn("Rejected stock adjustment because physical stock was negative for batch {} / item {}.",
+                        item.getBatchId(), item.getItemId());
+                return false;
+            }
+        }
         Connection conn = null;
         try {
             conn = DatabaseUtil.getConnection();
             conn.setAutoCommit(false);
 
-            String sqlBatch = "UPDATE item_batch SET quantity = ? WHERE id = ? AND tenant_id = ?";
+            String sqlBatch = "UPDATE item_batch SET quantity = quantity + ? WHERE id = ? AND tenant_id = ? AND quantity + ? >= 0";
             String sqlItem = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ? AND current_stock + ? >= 0";
             String sqlLog = "INSERT INTO stock_adjustment_log " +
                     "(batch_id, item_id, old_quantity, new_quantity, difference, reason, reference, adjusted_by, adjustment_date, tenant_id) " +
@@ -547,9 +556,10 @@ public class ItemDAO {
                     if (item.getDifference() == 0) continue;
 
                     // 1. Update batch
-                    psBatch.setInt(1, item.getPhysicalStock());
+                    psBatch.setInt(1, item.getDifference());
                     psBatch.setInt(2, item.getBatchId());
                     psBatch.setInt(3, tenantId);
+                    psBatch.setInt(4, item.getDifference());
                     psBatch.addBatch();
 
                     // 2. Update master
@@ -610,15 +620,8 @@ public class ItemDAO {
         List<Item> items = new ArrayList<>();
         String matchPattern = (prefixOnly ? normalizedQuery + "%" : "%" + normalizedQuery + "%");
         StringBuilder sql = new StringBuilder(
-                "SELECT i.*, b.name as brand_name, c.name as category_name, " +
-                        "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, " +
-                        "ds.name as drug_schedule_name " +
-                        "FROM item i " +
-                        "LEFT JOIN brand b ON i.brand_id = b.id " +
-                        "LEFT JOIN category c ON i.category_id = c.id " +
-                        "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id " +
-                        "LEFT JOIN tax t ON i.tax_id = t.id " +
-                        "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id " +
+                ITEM_SELECT_FIELDS +
+                        ITEM_MASTER_JOINS +
                         "WHERE i.is_active = true AND i.tenant_id = ? " +
                         "AND (i.barcode = ? OR LOWER(COALESCE(i.barcode, '')) LIKE ? OR LOWER(i.name) LIKE ? OR LOWER(COALESCE(i.generic_name, '')) LIKE ?)");
 
@@ -666,5 +669,90 @@ public class ItemDAO {
             logger.error("Error searching items with query: {}", trimmedQuery, e);
         }
         return items;
+    }
+
+    private List<Item> getInventoryItemsByCriteria(String searchText, String categoryName, String stockStatus, int offset, int limit) {
+        List<Item> items = new ArrayList<>();
+        StringBuilder sql = new StringBuilder(ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
+                "WHERE i.is_active = true AND i.tenant_id = ? ");
+        appendInventoryCriteria(sql, searchText, categoryName, stockStatus);
+        sql.append(" ORDER BY i.name ");
+        if (limit > 0 && limit < Integer.MAX_VALUE) {
+            sql.append(" LIMIT ? OFFSET ? ");
+        }
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int index = bindInventoryCriteria(ps, searchText, categoryName, stockStatus);
+            if (limit > 0 && limit < Integer.MAX_VALUE) {
+                ps.setInt(index++, limit);
+                ps.setInt(index, Math.max(offset, 0));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    items.add(mapResultSetToItem(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving filtered inventory items", e);
+        }
+        return items;
+    }
+
+    private int getInventoryItemCount(String searchText, String categoryName, String stockStatus) {
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) " + ITEM_MASTER_JOINS +
+                "WHERE i.is_active = true AND i.tenant_id = ? ");
+        appendInventoryCriteria(sql, searchText, categoryName, stockStatus);
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            bindInventoryCriteria(ps, searchText, categoryName, stockStatus);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting filtered inventory items", e);
+        }
+        return 0;
+    }
+
+    private void appendInventoryCriteria(StringBuilder sql, String searchText, String categoryName, String stockStatus) {
+        if (searchText != null && !searchText.trim().isEmpty()) {
+            sql.append(" AND (LOWER(i.name) LIKE ? OR LOWER(COALESCE(i.generic_name, '')) LIKE ? " +
+                    "OR LOWER(COALESCE(i.barcode, '')) LIKE ? OR LOWER(COALESCE(b.name, '')) LIKE ? " +
+                    "OR LOWER(COALESCE(m.name, '')) LIKE ?) ");
+        }
+        if (categoryName != null && !categoryName.isBlank() && !"All Categories".equalsIgnoreCase(categoryName)) {
+            sql.append(" AND LOWER(COALESCE(c.name, '')) = ? ");
+        }
+        if (stockStatus != null && !stockStatus.isBlank() && !"All Status".equalsIgnoreCase(stockStatus)) {
+            switch (stockStatus) {
+                case "In Stock" -> sql.append(" AND i.current_stock > i.reorder_level ");
+                case "Low Stock" -> sql.append(" AND i.current_stock > 0 AND i.current_stock <= i.reorder_level ");
+                case "Out of Stock" -> sql.append(" AND i.current_stock <= 0 ");
+                default -> {
+                }
+            }
+        }
+    }
+
+    private int bindInventoryCriteria(PreparedStatement ps, String searchText, String categoryName, String stockStatus) throws SQLException {
+        int index = 1;
+        ps.setInt(index++, TenantContext.getCurrentTenantId());
+
+        if (searchText != null && !searchText.trim().isEmpty()) {
+            String q = "%" + searchText.trim().toLowerCase(Locale.ROOT) + "%";
+            ps.setString(index++, q);
+            ps.setString(index++, q);
+            ps.setString(index++, q);
+            ps.setString(index++, q);
+            ps.setString(index++, q);
+        }
+        if (categoryName != null && !categoryName.isBlank() && !"All Categories".equalsIgnoreCase(categoryName)) {
+            ps.setString(index++, categoryName.trim().toLowerCase(Locale.ROOT));
+        }
+        return index;
     }
 }

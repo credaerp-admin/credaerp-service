@@ -54,7 +54,7 @@ public class ExpiryDAO {
             conn = DatabaseUtil.getConnection();
             conn.setAutoCommit(false);
 
-            String sqlBatch = "UPDATE item_batch SET quantity = 0 WHERE id = ? AND tenant_id = ?";
+            String sqlBatch = "UPDATE item_batch SET quantity = quantity - ? WHERE id = ? AND tenant_id = ? AND quantity >= ?";
             String sqlItem = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
             String sqlReturn = "INSERT INTO expiry_return (batch_id, item_id, quantity, mrp, total_value, " +
                     "vendor_id, credit_note_no, remarks, returned_by, return_date, tenant_id) " +
@@ -68,8 +68,10 @@ public class ExpiryDAO {
 
                 for (com.saitech.pos.controller.ExpiryIssueController.ExpiryItem item : items) {
                     // 1. Update batch
-                    psBatch.setInt(1, item.getBatchId());
-                    psBatch.setInt(2, tenantId);
+                    psBatch.setInt(1, item.getQuantity());
+                    psBatch.setInt(2, item.getBatchId());
+                    psBatch.setInt(3, tenantId);
+                    psBatch.setInt(4, item.getQuantity());
                     psBatch.addBatch();
 
                     // 2. Update master

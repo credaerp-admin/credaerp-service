@@ -28,14 +28,54 @@ public class DatabaseInitializer {
                 stmt.execute(schema);
             }
 
+            // Ensure schema is up to date with migrations
+            applyMigrations(conn);
+
             // Initialize Master Data schemas and offline datasets
             new MedicineMasterDAO().initializeMasterData();
             new HsnMasterDAO().initializeMasterData();
 
-            logger.info("Database initialization completed successfully.");
+            logger.info("Database initialization and migrations completed successfully.");
         } catch (Exception e) {
             logger.error("Failed to initialize database", e);
             throw new IllegalStateException("Database initialization failed", e);
+        }
+    }
+
+    private static void applyMigrations(Connection conn) {
+        logger.info("Ensuring database schema is up to date (running migrations)...");
+        try (Statement stmt = conn.createStatement()) {
+            // 1. Add loyalty columns to sales_invoice if they don't exist
+            addColumnIfNotExists(stmt, "sales_invoice", "loyalty_points_redeemed", "INTEGER DEFAULT 0");
+            addColumnIfNotExists(stmt, "sales_invoice", "loyalty_amount_redeemed", "DECIMAL(12,2) DEFAULT 0");
+            
+            // 2. Add other potential missing columns for transactional integrity if needed
+            addColumnIfNotExists(stmt, "sales_invoice", "applied_credit_note_no", "VARCHAR(100)");
+            addColumnIfNotExists(stmt, "sales_invoice", "applied_credit_amount", "DECIMAL(12,2) DEFAULT 0");
+            addColumnIfNotExists(stmt, "sales_invoice", "reissued_credit_note_no", "VARCHAR(100)");
+            addColumnIfNotExists(stmt, "sales_invoice", "reissued_credit_amount", "DECIMAL(12,2) DEFAULT 0");
+            
+            logger.info("Schema migration checks completed.");
+        } catch (Exception e) {
+            logger.error("Error during schema migrations", e);
+            // We don't throw here to avoid blocking app startup for minor migration issues, 
+            // unless they are critical.
+        }
+    }
+
+    private static void addColumnIfNotExists(Statement stmt, String table, String column, String definition) throws java.sql.SQLException {
+        String checkSql = String.format(
+            "SELECT count(*) FROM information_schema.columns WHERE table_name = '%s' AND column_name = '%s'",
+            table.toLowerCase(), column.toLowerCase()
+        );
+        
+        try (java.sql.ResultSet rs = stmt.executeQuery(checkSql)) {
+            if (rs.next() && rs.getInt(1) == 0) {
+                logger.info("Migration required: Adding column {} to table {}", column, table);
+                String alterSql = String.format("ALTER TABLE %s ADD COLUMN %s %s", table, column, definition);
+                stmt.execute(alterSql);
+                logger.info("Successfully added column {} to table {}", column, table);
+            }
         }
     }
 

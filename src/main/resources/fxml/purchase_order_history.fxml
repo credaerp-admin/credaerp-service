@@ -12,33 +12,33 @@
     <!-- Header -->
     <HBox alignment="CENTER_LEFT" spacing="15">
         <VBox HBox.hgrow="ALWAYS">
-            <Label text="📑 Purchase Order Register" styleClass="header-label" style="-fx-font-size: 20px; -fx-font-weight: 800;"/>
+            <Label text="📑 Procurement Order Register" styleClass="header-label" style="-fx-font-size: 20px; -fx-font-weight: 800;"/>
             <Label text="Review items currently marked as 'Ordered' from shortages" styleClass="sub-header-label"/>
         </VBox>
     </HBox>
 
-    <HBox spacing="20" VBox.vgrow="ALWAYS">
-        <!-- Sidebar Filters -->
-        <VBox spacing="15" prefWidth="300" styleClass="kpi-card" style="-fx-padding: 20;">
-            <Label text="Filter Orders" style="-fx-font-weight: 800;"/>
-            
-            <VBox spacing="5">
-                <Label text="Search Item" style="-fx-font-size: 11px; -fx-font-weight: 700;"/>
-                <TextField fx:id="searchField" promptText="Item Name..."/>
-            </VBox>
-            
-            <Separator/>
-            
-            <Region VBox.vgrow="ALWAYS"/>
-            
-            <Button text="🔍 Refresh" onAction="#handleSearch" maxWidth="Infinity" styleClass="action-button, search-button"/>
-            <Button fx:id="closeBtn" text="Close" onAction="#handleClose" maxWidth="Infinity" styleClass="action-button, secondary"/>
+    <!-- Top Bar Filters -->
+    <HBox fx:id="filterContainer" alignment="CENTER_LEFT" spacing="15" styleClass="kpi-card" style="-fx-padding: 15 20;">
+        <VBox spacing="5" HBox.hgrow="ALWAYS">
+            <Label text="Search Item" style="-fx-font-size: 11px; -fx-font-weight: 700;"/>
+            <TextField fx:id="searchField" promptText="Item Name..." styleClass="premium-text-field" maxWidth="Infinity"/>
         </VBox>
+        
+        <VBox spacing="5" alignment="BOTTOM_CENTER">
+            <!-- Invisible padding element to align buttons with text fields properly -->
+            <Label text="" style="-fx-font-size: 11px;"/>
+            <HBox spacing="10" alignment="CENTER">
+                <Button text="🔍 Refresh" onAction="#handleSearch" styleClass="action-button, search-button" prefHeight="40"/>
+                <Button fx:id="closeBtn" text="Close" onAction="#handleClose" styleClass="action-button, secondary" prefHeight="40"/>
+            </HBox>
+        </VBox>
+    </HBox>
 
-        <!-- Main Content Table -->
+    <!-- Main Content Table -->
         <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="kpi-card" style="-fx-padding: 20;">
-            <HBox alignment="CENTER_LEFT">
-                <Label text="Pending Orders" style="-fx-font-weight: 800;" HBox.hgrow="ALWAYS"/>
+            <HBox alignment="CENTER_LEFT" spacing="15">
+                <Label text="Pending Procurement Orders" style="-fx-font-weight: 800;" HBox.hgrow="ALWAYS"/>
+                <Button text="📥 Receive Against PO" onAction="#handleReceiveAgainstPO" styleClass="action-button, success" style="-fx-font-weight: bold;"/>
             </HBox>
             
             <TableView fx:id="orderTable" VBox.vgrow="ALWAYS">
@@ -53,7 +53,5 @@
                 <columnResizePolicy>
                     <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
                 </columnResizePolicy>
-            </TableView>
         </VBox>
-    </HBox>
 </VBox>

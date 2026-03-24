@@ -91,17 +91,13 @@ public class CustomerPaymentController implements Initializable {
     @FXML
     private void handleSavePayment() {
         Customer selected = customerComboBox.getValue();
-        if (selected == null) {
-            syncCustomerSelectionFromEditor();
-            selected = customerComboBox.getValue();
-        }
         if (selected == null && customerComboBox.getItems().size() == 1) {
             customerComboBox.getSelectionModel().selectFirst();
             selected = customerComboBox.getValue();
         }
         if (selected == null) {
             logger.warn("Customer payment save blocked because no customer is selected in the dialog.");
-            showAlert(Alert.AlertType.WARNING, "Required", "Please select a customer.");
+            showAlert(Alert.AlertType.WARNING, "Required", "Please select a valid customer.");
             return;
         }
 
@@ -190,6 +186,9 @@ public class CustomerPaymentController implements Initializable {
     }
 
     private void setupCustomerComboBox() {
+        // Enable editable to allow typing
+        customerComboBox.setEditable(true);
+
         customerComboBox.setConverter(new StringConverter<>() {
             @Override
             public String toString(Customer customer) {
@@ -198,7 +197,13 @@ public class CustomerPaymentController implements Initializable {
 
             @Override
             public Customer fromString(String string) {
-                return null;
+                if (string == null || string.trim().isEmpty()) {
+                    return null;
+                }
+                return customerComboBox.getItems().stream()
+                        .filter(c -> c.getName().equalsIgnoreCase(string.trim()))
+                        .findFirst()
+                        .orElse(null);
             }
         });
 
@@ -213,14 +218,45 @@ public class CustomerPaymentController implements Initializable {
         List<Customer> customers = customerDAO.getAllCustomers();
         customerComboBox.setItems(FXCollections.observableArrayList(customers));
 
-        customerComboBox.getEditor().setOnAction(event -> syncCustomerSelectionFromEditor());
-        customerComboBox.getEditor().focusedProperty().addListener((obs, wasFocused, isFocused) -> {
-            if (!isFocused) {
-                syncCustomerSelectionFromEditor();
+        // Add a listener to filter items as the user types (simple autocomplete)
+        customerComboBox.getEditor().textProperty().addListener((obs, oldText, newText) -> {
+            if (!customerComboBox.isShowing() && customerComboBox.getEditor().isFocused()) {
+                customerComboBox.show();
             }
         });
 
-        TextFields.bindAutoCompletion(customerComboBox.getEditor(), customerComboBox.getItems());
+        // Handle focus lost to ensure valid selection
+        customerComboBox.getEditor().focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+            if (!isFocused) {
+                String text = customerComboBox.getEditor().getText();
+                Customer current = customerComboBox.getValue();
+
+                // If text is empty, clear selection
+                if (text == null || text.trim().isEmpty()) {
+                    customerComboBox.setValue(null);
+                    return;
+                }
+
+                // If current selection matches text, do nothing
+                if (current != null && current.getName().equalsIgnoreCase(text)) {
+                    return;
+                }
+
+                // Try to find a match
+                Customer match = customerComboBox.getItems().stream()
+                        .filter(c -> c.getName().equalsIgnoreCase(text.trim()))
+                        .findFirst()
+                        .orElse(null);
+
+                if (match != null) {
+                    customerComboBox.setValue(match);
+                } else {
+                    // Invalid entry, clear it to force valid selection
+                    customerComboBox.setValue(null);
+                    customerComboBox.getEditor().setText("");
+                }
+            }
+        });
     }
 
     private void setupInvoiceComboBox() {
@@ -270,28 +306,7 @@ public class CustomerPaymentController implements Initializable {
         }
     }
 
-    private void syncCustomerSelectionFromEditor() {
-        String typedValue = customerComboBox.getEditor().getText();
-        if (typedValue == null || typedValue.trim().isEmpty()) {
-            customerComboBox.getSelectionModel().clearSelection();
-            return;
-        }
 
-        String normalizedTypedValue = typedValue.trim().toLowerCase(Locale.ROOT);
-        Customer matchedCustomer = customerComboBox.getItems().stream()
-                .filter(customer -> customer.getName() != null)
-                .filter(customer -> customer.getName().trim().equalsIgnoreCase(typedValue.trim()))
-                .findFirst()
-                .orElseGet(() -> customerComboBox.getItems().stream()
-                        .filter(customer -> customer.getName() != null)
-                        .filter(customer -> customer.getName().trim().toLowerCase(Locale.ROOT).startsWith(normalizedTypedValue))
-                        .findFirst()
-                        .orElse(null));
-
-        if (matchedCustomer != null && matchedCustomer != customerComboBox.getValue()) {
-            customerComboBox.getSelectionModel().select(matchedCustomer);
-        }
-    }
 
     private BigDecimal defaultZero(BigDecimal value) {
         return value != null ? value : BigDecimal.ZERO;

@@ -1,15 +1,22 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.ShortageDAO;
+import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.model.Shortage;
+import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.UiUtil;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
+import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.*;
+import javafx.stage.Modality;
 import javafx.stage.Stage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -69,7 +76,7 @@ public class PurchaseOrderHistoryController implements Initializable {
         if (selected == null) return;
 
         String details = "Item: " + selected.getItemName() + "\n" +
-                        "Order Ref: " + (selected.getOrderRef() != null ? selected.getOrderRef() : "Direct Purchase") + "\n" +
+                        "Order Ref: " + (selected.getOrderRef() != null ? selected.getOrderRef() : "Direct Procurement") + "\n" +
                         "Requested Qty: " + selected.getRequestedQty() + "\n" +
                         "Fulfilled Qty: " + selected.getFulfilledQty() + "\n" +
                         "Vendor: " + (selected.getVendorName() != null ? selected.getVendorName() : "N/A") + "\n" +
@@ -123,6 +130,72 @@ public class PurchaseOrderHistoryController implements Initializable {
                     .collect(Collectors.toList());
             orderTable.setItems(FXCollections.observableArrayList(filtered));
         }
+    }
+
+    @FXML
+    private void handleReceiveAgainstPO() {
+        Shortage selected = orderTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert("Please select a PO row first.", Alert.AlertType.WARNING);
+            return;
+        }
+        String orderRef = selected.getOrderRef();
+        if (orderRef == null || orderRef.isEmpty()) {
+            showAlert("Selected item has no PO reference.", Alert.AlertType.WARNING);
+            return;
+        }
+
+        // Only allow receiving against open POs (Ordered or Partially Fulfilled)
+        if ("Fulfilled".equals(selected.getStatus()) || "Cleared".equals(selected.getStatus())) {
+            showAlert("This PO is already fulfilled/cleared.", Alert.AlertType.INFORMATION);
+            return;
+        }
+
+        try {
+            // Fetch all items in this PO
+            List<Shortage> poItems = shortageDAO.getShortagesByOrderRef(orderRef);
+            if (poItems.isEmpty()) {
+                showAlert("No items found for PO " + orderRef, Alert.AlertType.WARNING);
+                return;
+            }
+
+            // Resolve vendor
+            Vendor vendor;
+            if (selected.getVendorId() > 0) {
+                VendorDAO vendorDAO = new VendorDAO();
+                vendor = vendorDAO.getVendorById(selected.getVendorId());
+            } else {
+                vendor = null;
+            }
+
+            // Open Procurement Entry
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase.fxml"));
+            Parent page = loader.load();
+            PurchaseController purchaseController = loader.getController();
+
+            Stage stage = new Stage();
+            stage.setTitle("Procurement Entry — Receiving Against " + orderRef);
+            stage.initModality(Modality.WINDOW_MODAL);
+            stage.initOwner(orderTable.getScene().getWindow());
+            Scene scene = UiUtil.createStyledScene(getClass(), page);
+            stage.setScene(scene);
+            stage.setMaximized(true);
+
+            // Pre-fill the form after the scene is shown
+            stage.setOnShown(e -> purchaseController.prefillFromPurchaseOrder(orderRef, vendor, poItems));
+            stage.show();
+
+        } catch (Exception e) {
+            logger.error("Error opening Procurement Entry for PO: {}", orderRef, e);
+            showAlert("Could not open Procurement Entry: " + e.getMessage(), Alert.AlertType.ERROR);
+        }
+    }
+
+    private void showAlert(String message, Alert.AlertType type) {
+        Alert alert = new Alert(type);
+        alert.setHeaderText(null);
+        alert.setContentText(message);
+        alert.showAndWait();
     }
 
     @FXML

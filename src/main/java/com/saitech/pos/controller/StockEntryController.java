@@ -4,16 +4,16 @@ import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.PurchaseDAO;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.model.Item;
-import com.saitech.pos.model.ItemBatch;
 import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.util.SessionManager;
-import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 
+import java.sql.Connection;
+import com.saitech.pos.util.DatabaseUtil;
 import java.io.File;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -154,6 +154,10 @@ public class StockEntryController {
             showAlert("Expiry Required", "Please select expiry date.");
             return;
         }
+        if (expiryDatePicker.getValue().isBefore(LocalDate.now())) {
+            showAlert("Invalid Expiry", "Expiry date cannot be earlier than today for inward stock entry.");
+            return;
+        }
 
         if (quantityField.getText().trim().isEmpty()) {
             showAlert("Quantity Required", "Please enter quantity.");
@@ -169,36 +173,21 @@ public class StockEntryController {
             return;
         }
 
-        BigDecimal purchaseRate = BigDecimal.ZERO;
-        if (!purchaseRateField.getText().trim().isEmpty()) {
-            try {
-                purchaseRate = new BigDecimal(purchaseRateField.getText().trim());
-            } catch (NumberFormatException e) {
-                showAlert("Invalid Purchase Rate", "Please enter a valid number.");
-                return;
-            }
+        final BigDecimal purchaseRate;
+        final BigDecimal mrp;
+        final BigDecimal sellingRate;
+        try {
+            purchaseRate = parseRequiredPositiveAmount(purchaseRateField.getText(), "Purchase Rate");
+            mrp = parseRequiredPositiveAmount(mrpField.getText(), "MRP");
+            sellingRate = parseRequiredPositiveAmount(sellingRateField.getText(), "Selling Rate");
+        } catch (IllegalArgumentException e) {
+            showAlert("Validation Error", e.getMessage());
+            return;
         }
-
-        BigDecimal mrp = BigDecimal.ZERO;
-        if (!mrpField.getText().trim().isEmpty()) {
-            try {
-                mrp = new BigDecimal(mrpField.getText().trim());
-            } catch (NumberFormatException e) {
-                showAlert("Invalid MRP", "Please enter a valid number.");
-                return;
-            }
+        if (sellingRate.compareTo(mrp) > 0) {
+            showAlert("Invalid Selling Rate", "Selling Rate cannot exceed MRP.");
+            return;
         }
-
-        BigDecimal sellingRateVal = BigDecimal.ZERO;
-        if (!sellingRateField.getText().trim().isEmpty()) {
-            try {
-                sellingRateVal = new BigDecimal(sellingRateField.getText().trim());
-            } catch (NumberFormatException e) {
-                showAlert("Invalid Selling Rate", "Please enter a valid number.");
-                return;
-            }
-        }
-        final BigDecimal sellingRate = sellingRateVal;
 
         // Create a purchase invoice for this stock entry
         PurchaseInvoice invoice = new PurchaseInvoice();
@@ -289,17 +278,19 @@ public class StockEntryController {
                 int errorCount = 0;
                 StringBuilder errors = new StringBuilder();
 
-                try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(selectedFile))) {
-                    String line;
-                    // Skip header if present
-                    line = br.readLine();
-                    if (line != null && line.toLowerCase().contains("item")) {
-                        line = br.readLine(); // Read first data line
-                    }
+                try (Connection conn = DatabaseUtil.getConnection()) {
+                    conn.setAutoCommit(false);
+                    try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(selectedFile))) {
+                        String line;
+                        // Skip header if present
+                        line = br.readLine();
+                        if (line != null && line.toLowerCase().contains("item")) {
+                            line = br.readLine(); // Read first data line
+                        }
 
                     while (line != null && !line.trim().isEmpty()) {
                         try {
-                            String[] data = line.split(",");
+                            String[] data = splitCsvLine(line);
                             if (data.length >= 6) {
                                 // Parse CSV: ItemCode/Barcode, BatchNo, ExpiryDate, Quantity, PurchaseRate, MRP, SellingRate
                                 String itemCode = data[0].trim();
@@ -311,45 +302,57 @@ public class StockEntryController {
                                 BigDecimal sellingRate = data.length > 6 ? new BigDecimal(data[6].trim()) : BigDecimal.ZERO;
 
                                 // Find item
-                                Item item = itemDAO.findByBarcode(itemCode);
-                                if (item == null) {
-                                    List<Item> items = itemDAO.searchItems(itemCode);
-                                    if (!items.isEmpty()) {
-                                        item = items.get(0);
-                                    }
-                                }
+                                Item item = resolveBulkImportItem(
+                                        itemCode,
+                                        itemDAO.findByBarcode(itemCode),
+                                        itemDAO.searchItems(itemCode)
+                                );
 
                                 if (item != null) {
+                                    if (expiryDate.isBefore(LocalDate.now())) {
+                                        throw new IllegalArgumentException("Expiry date cannot be in the past.");
+                                    }
+                                    if (purchaseRate.compareTo(BigDecimal.ZERO) <= 0) {
+                                        throw new IllegalArgumentException("Purchase Rate must be greater than zero.");
+                                    }
+                                    if (mrp.compareTo(BigDecimal.ZERO) <= 0) {
+                                        throw new IllegalArgumentException("MRP must be greater than zero.");
+                                    }
+                                    if (sellingRate.compareTo(BigDecimal.ZERO) <= 0) {
+                                        throw new IllegalArgumentException("Selling Rate must be greater than zero.");
+                                    }
+                                    if (sellingRate.compareTo(mrp) > 0) {
+                                        throw new IllegalArgumentException("Selling Rate cannot exceed MRP.");
+                                    }
+
                                     // Create purchase invoice
-                                    PurchaseInvoice invoice = new PurchaseInvoice();
-                                    invoice.setInvoiceNo("BLK-" + System.currentTimeMillis() + "-" + successCount);
-                                    invoice.setVendorId(0);
+                                    com.saitech.pos.model.PurchaseInvoice invoice = new com.saitech.pos.model.PurchaseInvoice();
+                                    invoice.setInvoiceNo("BULK-" + System.currentTimeMillis());
+                                    invoice.setVendorId(1); // Default vendor
                                     invoice.setVendorName("Bulk Upload");
                                     invoice.setInvoiceDate(LocalDate.now());
                                     invoice.setPaymentMode("Cash");
                                     invoice.setPaymentStatus("Paid");
                                     invoice.setNotes("Bulk stock upload");
+                                    
+                                    com.saitech.pos.model.PurchaseItem pItem = new com.saitech.pos.model.PurchaseItem();
+                                    pItem.setItemId(item.getId());
+                                    pItem.setItemName(item.getName());
+                                    pItem.setBatchNo(batchNo);
+                                    pItem.setExpiryDate(expiryDate);
+                                    pItem.setQuantity(quantity);
+                                    pItem.setPurchaseRate(purchaseRate);
+                                    pItem.setMrp(mrp);
+                                    pItem.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
+                                    invoice.setItems(java.util.List.of(pItem));
 
-                                    List<PurchaseItem> items = new ArrayList<>();
-                                    PurchaseItem purchaseItem = new PurchaseItem();
-                                    purchaseItem.setItemId(item.getId());
-                                    purchaseItem.setItemName(item.getName());
-                                    purchaseItem.setBatchNo(batchNo);
-                                    purchaseItem.setExpiryDate(expiryDate);
-                                    purchaseItem.setQuantity(quantity);
-                                    purchaseItem.setPurchaseRate(purchaseRate);
-                                    purchaseItem.setMrp(mrp);
-                                    purchaseItem.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
-                                    items.add(purchaseItem);
-
-                                    invoice.setItems(items);
                                     invoice.setTotalAmount(purchaseRate.multiply(new BigDecimal(quantity)));
                                     invoice.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
 
-                                    if (purchaseDAO.savePurchase(invoice) > 0) {
+                                    if (purchaseDAO.savePurchase(conn, invoice) > 0) {
                                         if (sellingRate.compareTo(BigDecimal.ZERO) > 0) {
                                             item.setSellingRate(sellingRate);
-                                            itemDAO.saveItem(item);
+                                            itemDAO.saveItem(conn, item);
                                         }
                                         successCount++;
                                     } else {
@@ -358,7 +361,7 @@ public class StockEntryController {
                                     }
                                 } else {
                                     errorCount++;
-                                    errors.append("Item not found: ").append(itemCode).append("\n");
+                                    errors.append("Item not found with an exact barcode/name match: ").append(itemCode).append("\n");
                                 }
                             }
                         } catch (Exception e) {
@@ -368,6 +371,14 @@ public class StockEntryController {
                         line = br.readLine();
                     }
                 }
+                conn.commit();
+            } catch (Exception e) {
+                // logger.error("Bulk upload transaction failed", e); // Assuming logger is available
+                if (e instanceof java.sql.SQLException) {
+                    System.err.println("SQL Error during bulk upload: " + e.getMessage());
+                }
+                throw e;
+            }
 
                 String resultMsg = String.format("Bulk upload completed.\nSuccessful: %d\nFailed: %d", successCount, errorCount);
                 if (errorCount > 0) {
@@ -430,5 +441,36 @@ public class StockEntryController {
             alert.setContentText(content);
             alert.showAndWait();
         });
+    }
+
+    static BigDecimal parseRequiredPositiveAmount(String text, String fieldName) {
+        try {
+            BigDecimal value = new BigDecimal(text.trim());
+            if (value.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException(fieldName + " must be greater than zero.");
+            }
+            return value;
+        } catch (Exception e) {
+            throw new IllegalArgumentException(fieldName + " must be a valid number.");
+        }
+    }
+
+    static Item resolveBulkImportItem(String itemCode, Item barcodeMatch, List<Item> searchResults) {
+        if (barcodeMatch != null) {
+            return barcodeMatch;
+        }
+        if (itemCode == null || itemCode.trim().isEmpty() || searchResults == null || searchResults.isEmpty()) {
+            return null;
+        }
+        String normalizedCode = itemCode.trim();
+        List<Item> exactMatches = searchResults.stream()
+                .filter(item -> item != null && item.getName() != null)
+                .filter(item -> item.getName().trim().equalsIgnoreCase(normalizedCode))
+                .toList();
+        return exactMatches.size() == 1 ? exactMatches.get(0) : null;
+    }
+
+    static String[] splitCsvLine(String line) {
+        return line.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", -1);
     }
 }

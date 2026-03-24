@@ -92,18 +92,18 @@ public class DebitNoteController {
     private void setupTable() {
         itemNameCol.setCellValueFactory(new PropertyValueFactory<>("itemName"));
         batchNoCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
-        purchasedQtyCol.setCellValueFactory(new PropertyValueFactory<>("purchasedQty"));
+        purchasedQtyCol.setCellValueFactory(new PropertyValueFactory<>("availableQty"));
         rateCol.setCellValueFactory(new PropertyValueFactory<>("rate"));
 
         debitQtyCol.setCellValueFactory(new PropertyValueFactory<>("debitQty"));
         debitQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
         debitQtyCol.setOnEditCommit(event -> {
             DebitItemWrapper item = event.getRowValue();
-            int qty = event.getNewValue();
+            int qty = event.getNewValue() != null ? event.getNewValue() : 0;
             if (qty < 0) qty = 0;
-            if (qty > item.getPurchasedQty()) {
-                qty = item.getPurchasedQty();
-                showAlert("Limit Exceeded", "Debit quantity cannot exceed invoiced quantity (" + item.getPurchasedQty() + ")");
+            if (qty > item.getAvailableQty()) {
+                qty = item.getAvailableQty();
+                showAlert("Limit Exceeded", "Debit quantity cannot exceed remaining eligible quantity (" + item.getAvailableQty() + ")");
             }
             item.setDebitQty(qty);
             item.calculateDebitAmount();
@@ -120,7 +120,10 @@ public class DebitNoteController {
     @FXML
     private void handleSearchInvoice() {
         String invoiceNo = invoiceSearchField.getText().trim();
-        if (invoiceNo.isEmpty()) return;
+        if (invoiceNo.isEmpty()) {
+            resetInvoiceContext(false);
+            return;
+        }
 
         setUIBusy(true);
 
@@ -137,6 +140,7 @@ public class DebitNoteController {
                 if (invoice != null) {
                     loadInvoice(invoice);
                 } else {
+                    resetInvoiceContext(false);
                     showAlert("Not Found", "No purchase invoice found with number: " + invoiceNo);
                 }
             }
@@ -144,6 +148,7 @@ public class DebitNoteController {
             @Override
             protected void failed() {
                 setUIBusy(false);
+                resetInvoiceContext(false);
                 logger.error("Error searching invoice", getException());
                 showAlert("Error", "Search failed: " + getException().getMessage());
             }
@@ -156,10 +161,16 @@ public class DebitNoteController {
         this.currentInvoice = invoice;
         vendorLabel.setText(invoice.getVendorName());
         invoiceDateLabel.setText(invoice.getInvoiceDate().toString());
+        remarksField.clear();
 
         tableItems.clear();
         for (PurchaseItem item : invoice.getItems()) {
-            tableItems.add(new DebitItemWrapper(item));
+            if (item.getAvailableQuantity() > 0) {
+                tableItems.add(new DebitItemWrapper(item));
+            }
+        }
+        if (tableItems.isEmpty()) {
+            showAlert("Fully Adjusted", "All eligible quantities for this purchase invoice have already been returned or claimed.");
         }
         itemCountLabel.setText(tableItems.size() + " items");
         updateTotals();
@@ -194,6 +205,10 @@ public class DebitNoteController {
 
         if (noteTypeCombo.getValue() == null) {
             showAlert("Error", "Please select a note type.");
+            return;
+        }
+        if (!hasAuditRemarks(remarksField.getText())) {
+            showAlert("Remarks Required", "Please capture remarks describing the debit-note discrepancy.");
             return;
         }
 
@@ -282,6 +297,26 @@ public class DebitNoteController {
         invoiceSearchField.setDisable(busy);
     }
 
+    static boolean hasAuditRemarks(String text) {
+        return text != null && !text.trim().isEmpty();
+    }
+
+    private void resetInvoiceContext(boolean clearSearchField) {
+        currentInvoice = null;
+        tableItems.clear();
+        itemsTable.refresh();
+        vendorLabel.setText("--");
+        invoiceDateLabel.setText("--");
+        itemCountLabel.setText("0 items");
+        totalDeductionLabel.setText("Rs. 0.00");
+        taxDeductionLabel.setText("Rs. 0.00");
+        netDebitAmountLabel.setText("Rs. 0.00");
+        remarksField.clear();
+        if (clearSearchField) {
+            invoiceSearchField.clear();
+        }
+    }
+
     @FXML
     private void handleClose() {
         ((Stage) invoiceSearchField.getScene().getWindow()).close();
@@ -304,6 +339,7 @@ public class DebitNoteController {
         private String itemName;
         private String batchNo;
         private int purchasedQty;
+        private int availableQty;
         private int debitQty;
         private BigDecimal rate;
         private BigDecimal taxPercent;
@@ -316,6 +352,7 @@ public class DebitNoteController {
             this.itemName = item.getItemName();
             this.batchNo = item.getBatchNo();
             this.purchasedQty = item.getQuantity();
+            this.availableQty = item.getAvailableQuantity() > 0 ? item.getAvailableQuantity() : item.getQuantity();
             this.debitQty = 0;
             this.rate = item.getPurchaseRate();
             this.taxPercent = item.getTaxPercent() != null ? item.getTaxPercent() : BigDecimal.ZERO;
@@ -336,6 +373,7 @@ public class DebitNoteController {
         public String getItemName() { return itemName; }
         public String getBatchNo() { return batchNo; }
         public int getPurchasedQty() { return purchasedQty; }
+        public int getAvailableQty() { return availableQty; }
         public int getDebitQty() { return debitQty; }
         public void setDebitQty(int debitQty) { this.debitQty = debitQty; }
         public BigDecimal getRate() { return rate; }

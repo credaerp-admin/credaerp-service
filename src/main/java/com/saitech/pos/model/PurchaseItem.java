@@ -29,4 +29,7 @@ public class PurchaseItem {
     private BigDecimal sgstAmount;
     private BigDecimal taxAmount;
     private BigDecimal netAmount;
+    private BigDecimal landedCost;
+    private int adjustedQuantity;
+    private int availableQuantity;
 }

@@ -96,4 +96,31 @@ class PurchaseDAOTest {
         verify(mockPreparedStatement, atLeastOnce()).setInt(6, 0); // loose
         verify(mockPreparedStatement, atLeastOnce()).setInt(7, 10); // free
     }
+
+    @Test
+    void testSavePurchase_RejectsInvalidLineValues() throws SQLException {
+        PurchaseInvoice invoice = new PurchaseInvoice();
+        invoice.setInvoiceNo("PUR-002");
+        invoice.setInvoiceDate(LocalDate.now());
+        invoice.setTotalAmount(new BigDecimal("0.00"));
+        invoice.setNetAmount(new BigDecimal("0.00"));
+        invoice.setTaxAmount(BigDecimal.ZERO);
+
+        PurchaseItem item = new PurchaseItem();
+        item.setItemId(1);
+        item.setBatchNo(" ");
+        item.setQuantity(0);
+        item.setFreeQuantity(-1);
+        item.setPurchaseRate(BigDecimal.ZERO);
+        item.setMrp(new BigDecimal("-1.00"));
+        item.setDiscountPercent(new BigDecimal("101.00"));
+        invoice.setItems(Collections.singletonList(item));
+
+        int result = purchaseDAO.savePurchase(invoice);
+
+        assertEquals(0, result);
+        verify(mockConnection).setAutoCommit(false);
+        verify(mockConnection).rollback();
+        verify(mockConnection, never()).commit();
+    }
 }

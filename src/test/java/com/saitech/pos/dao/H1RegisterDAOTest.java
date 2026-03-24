@@ -7,7 +7,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
-import java.math.BigDecimal;
 import java.sql.*;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -56,9 +55,13 @@ class H1RegisterDAOTest {
         when(mockResultSet.getTimestamp("invoice_date")).thenReturn(Timestamp.valueOf(LocalDateTime.now()));
         when(mockResultSet.getString("invoice_no")).thenReturn("INV-001");
         when(mockResultSet.getString("item_name")).thenReturn("Tramadol");
+        when(mockResultSet.getString("schedule_name")).thenReturn("H1");
         when(mockResultSet.getString("batch_no")).thenReturn("B1");
         when(mockResultSet.getInt("quantity")).thenReturn(10);
-        when(mockResultSet.getBigDecimal("net_amount")).thenReturn(new BigDecimal("100.00"));
+        when(mockResultSet.getString("customer_name")).thenReturn("Patient");
+        when(mockResultSet.getString("customer_phone")).thenReturn("9999999999");
+        when(mockResultSet.getString("customer_address")).thenReturn("Indore");
+        when(mockResultSet.getString("doctor_name")).thenReturn("Dr. Shah");
 
         List<Map<String, Object>> results = h1RegisterDAO.getH1Records(LocalDateTime.now().minusDays(30), LocalDateTime.now());
 

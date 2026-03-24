@@ -78,9 +78,11 @@ public class SaleDAO {
                     "total_amount, discount_amount, taxable_amount, " +
                     "cgst_amount, sgst_amount, tax_amount, net_amount, " +
                     "payment_mode, payment_status, status, notes, created_by, " +
-                    "applied_credit_note_no, applied_credit_amount, reissued_credit_note_no, reissued_credit_amount, paid_amount, balance_amount, " +
+                    "applied_credit_note_no, applied_credit_amount, reissued_credit_note_no, reissued_credit_amount, " +
+                    "loyalty_points_redeemed, loyalty_amount_redeemed, " +
+                    "paid_amount, balance_amount, " +
                     "transaction_id, terminal_id, payment_response, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             psInvoice = conn.prepareStatement(sqlInvoice, Statement.RETURN_GENERATED_KEYS);
 
@@ -105,6 +107,10 @@ public class SaleDAO {
             psInvoice.setBigDecimal(paramIndex++, invoice.getAppliedCreditAmount() != null ? invoice.getAppliedCreditAmount() : BigDecimal.ZERO);
             psInvoice.setString(paramIndex++, invoice.getReissuedCreditNoteNo());
             psInvoice.setBigDecimal(paramIndex++, invoice.getReissuedCreditAmount() != null ? invoice.getReissuedCreditAmount() : BigDecimal.ZERO);
+            
+            psInvoice.setInt(paramIndex++, invoice.getLoyaltyPointsRedeemed());
+            psInvoice.setBigDecimal(paramIndex++, invoice.getLoyaltyAmountRedeemed() != null ? invoice.getLoyaltyAmountRedeemed() : BigDecimal.ZERO);
+            
             psInvoice.setBigDecimal(paramIndex++, invoice.getPaidAmount() != null ? invoice.getPaidAmount() : BigDecimal.ZERO);
             psInvoice.setBigDecimal(paramIndex++, invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : BigDecimal.ZERO);
             psInvoice.setString(paramIndex++, invoice.getTransactionId());
@@ -175,12 +181,15 @@ public class SaleDAO {
             // Update item master stock
             updateItemStock(conn, invoice.getItems());
 
-            // Schedule X dispensing must be logged within the same transaction.
-            recordNarcoticsDispensing(conn, invoiceId, invoice, invoiceNo);
+            // Controlled-drug compliance registers must be written within the same transaction.
+            recordControlledDispensing(conn, invoiceId, invoice, invoiceNo);
 
             // Update customer loyalty points if applicable
             if (invoice.getCustomerId() > 0) {
                 updateLoyaltyPoints(conn, invoice.getCustomerId(), invoice.getNetAmount());
+                if (invoice.getLoyaltyPointsRedeemed() > 0) {
+                    deductLoyaltyPoints(conn, invoice.getCustomerId(), invoice.getLoyaltyPointsRedeemed());
+                }
             }
 
             // Credit sales increase customer outstanding within the same transaction.
@@ -242,21 +251,27 @@ public class SaleDAO {
         }
     }
 
-    private void recordNarcoticsDispensing(Connection conn, int invoiceId, SaleInvoice invoice, String invoiceNo)
+    private void recordControlledDispensing(Connection conn, int invoiceId, SaleInvoice invoice, String invoiceNo)
             throws SQLException {
         String lookupSql = "SELECT i.name AS item_name, ds.name AS schedule_name, c.id AS customer_id, " +
-                "c.name AS customer_name, c.address AS customer_address " +
+                "c.name AS customer_name, c.phone AS customer_phone, c.address AS customer_address " +
                 "FROM item i " +
                 "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id AND ds.tenant_id = ? " +
                 "LEFT JOIN customer c ON c.id = ? AND c.tenant_id = ? " +
                 "WHERE i.id = ? AND i.tenant_id = ?";
-        String insertSql = "INSERT INTO narcotics_register (" +
+        String insertNarcoticsSql = "INSERT INTO narcotics_register (" +
                 "sale_invoice_id, item_id, item_name, batch_no, quantity, customer_id, customer_name, " +
-                "customer_address, doctor_name, dispensed_by, notes, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "customer_address, doctor_name, doctor_registration_no, doctor_address, prescription_date, dispensed_by, notes, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String insertH1Sql = "INSERT INTO h1_dispensing_register (" +
+                "sale_invoice_id, item_id, item_name, batch_no, quantity, customer_id, customer_name, customer_phone, " +
+                "customer_address, doctor_name, doctor_registration_no, doctor_address, dispensed_by, notes, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (PreparedStatement lookupPs = conn.prepareStatement(lookupSql);
-             PreparedStatement insertPs = conn.prepareStatement(insertSql)) {
+             PreparedStatement insertNarcoticsPs = conn.prepareStatement(insertNarcoticsSql);
+             PreparedStatement insertH1Ps = conn.prepareStatement(insertH1Sql)) {
+            DoctorComplianceInfo doctorInfo = null;
             for (SaleItem item : invoice.getItems()) {
                 lookupPs.setInt(1, TenantContext.getCurrentTenantId());
                 lookupPs.setObject(2, invoice.getCustomerId() > 0 ? invoice.getCustomerId() : null);
@@ -265,34 +280,110 @@ public class SaleDAO {
                 lookupPs.setInt(5, TenantContext.getCurrentTenantId());
 
                 try (ResultSet rs = lookupPs.executeQuery()) {
-                    if (!rs.next() || !"X".equalsIgnoreCase(rs.getString("schedule_name"))) {
+                    if (!rs.next()) {
                         continue;
                     }
-
-                    if (invoice.getCustomerId() <= 0 || rs.getObject("customer_id") == null) {
-                        throw new SQLException("Schedule X sale requires a valid customer record.");
+                    String scheduleName = rs.getString("schedule_name");
+                    if (!"X".equalsIgnoreCase(scheduleName) && !"H1".equalsIgnoreCase(scheduleName)) {
+                        continue;
                     }
-                    if (invoice.getDoctorName() == null || invoice.getDoctorName().trim().isEmpty()) {
-                        throw new SQLException("Schedule X sale requires doctor details.");
+                    validateControlledCustomer(scheduleName, invoice, rs);
+                    if (doctorInfo == null) {
+                        doctorInfo = resolveDoctorComplianceInfo(conn, invoice.getDoctorName(), scheduleName);
                     }
-
-                    insertPs.setInt(1, invoiceId);
-                    insertPs.setInt(2, item.getItemId());
-                    insertPs.setString(3, rs.getString("item_name"));
-                    insertPs.setString(4, item.getBatchNo());
-                    insertPs.setInt(5, item.getQuantity());
-                    insertPs.setInt(6, rs.getInt("customer_id"));
-                    insertPs.setString(7, rs.getString("customer_name"));
-                    insertPs.setString(8, rs.getString("customer_address"));
-                    insertPs.setString(9, invoice.getDoctorName().trim());
-                    insertPs.setInt(10, SessionManager.getCurrentUser() != null
-                            ? SessionManager.getCurrentUser().getId() : 1);
-                    insertPs.setString(11, "Recorded during invoice " + invoiceNo);
-                    insertPs.setInt(12, TenantContext.getCurrentTenantId());
-                    insertPs.addBatch();
+                    if ("X".equalsIgnoreCase(scheduleName)) {
+                        insertNarcoticsPs.setInt(1, invoiceId);
+                        insertNarcoticsPs.setInt(2, item.getItemId());
+                        insertNarcoticsPs.setString(3, rs.getString("item_name"));
+                        insertNarcoticsPs.setString(4, item.getBatchNo());
+                        insertNarcoticsPs.setInt(5, item.getQuantity());
+                        insertNarcoticsPs.setInt(6, rs.getInt("customer_id"));
+                        insertNarcoticsPs.setString(7, rs.getString("customer_name"));
+                        insertNarcoticsPs.setString(8, rs.getString("customer_address"));
+                        insertNarcoticsPs.setString(9, doctorInfo.name());
+                        insertNarcoticsPs.setString(10, doctorInfo.registrationNo());
+                        insertNarcoticsPs.setString(11, doctorInfo.address());
+                        insertNarcoticsPs.setDate(12, invoice.getInvoiceDate() != null
+                                ? Date.valueOf(invoice.getInvoiceDate().toLocalDate()) : null);
+                        insertNarcoticsPs.setInt(13, SessionManager.getCurrentUser() != null
+                                ? SessionManager.getCurrentUser().getId() : 1);
+                        insertNarcoticsPs.setString(14, "Recorded during invoice " + invoiceNo);
+                        insertNarcoticsPs.setInt(15, TenantContext.getCurrentTenantId());
+                        insertNarcoticsPs.addBatch();
+                    } else {
+                        insertH1Ps.setInt(1, invoiceId);
+                        insertH1Ps.setInt(2, item.getItemId());
+                        insertH1Ps.setString(3, rs.getString("item_name"));
+                        insertH1Ps.setString(4, item.getBatchNo());
+                        insertH1Ps.setInt(5, item.getQuantity());
+                        insertH1Ps.setInt(6, rs.getInt("customer_id"));
+                        insertH1Ps.setString(7, rs.getString("customer_name"));
+                        insertH1Ps.setString(8, rs.getString("customer_phone"));
+                        insertH1Ps.setString(9, rs.getString("customer_address"));
+                        insertH1Ps.setString(10, doctorInfo.name());
+                        insertH1Ps.setString(11, doctorInfo.registrationNo());
+                        insertH1Ps.setString(12, doctorInfo.address());
+                        insertH1Ps.setInt(13, SessionManager.getCurrentUser() != null
+                                ? SessionManager.getCurrentUser().getId() : 1);
+                        insertH1Ps.setString(14, "Recorded during invoice " + invoiceNo);
+                        insertH1Ps.setInt(15, TenantContext.getCurrentTenantId());
+                        insertH1Ps.addBatch();
+                    }
                 }
             }
-            insertPs.executeBatch();
+            insertNarcoticsPs.executeBatch();
+            insertH1Ps.executeBatch();
+        }
+    }
+
+    private void validateControlledCustomer(String scheduleName, SaleInvoice invoice, ResultSet rs) throws SQLException {
+        if (invoice.getCustomerId() <= 0 || rs.getObject("customer_id") == null) {
+            throw new SQLException("Schedule " + scheduleName + " sale requires a valid patient/customer record.");
+        }
+        if (rs.getString("customer_name") == null || rs.getString("customer_name").isBlank()) {
+            throw new SQLException("Schedule " + scheduleName + " sale requires patient name.");
+        }
+        if (rs.getString("customer_address") == null || rs.getString("customer_address").isBlank()) {
+            throw new SQLException("Schedule " + scheduleName + " sale requires patient address.");
+        }
+    }
+
+    private DoctorComplianceInfo resolveDoctorComplianceInfo(Connection conn, String doctorName, String scheduleName) throws SQLException {
+        if (doctorName == null || doctorName.trim().isEmpty()) {
+            throw new SQLException("Schedule " + scheduleName + " sale requires prescribing doctor details.");
+        }
+        String sql = "SELECT name, registration_no, address FROM doctor " +
+                "WHERE tenant_id = ? AND LOWER(name) = LOWER(?) AND COALESCE(is_active, TRUE) = TRUE ORDER BY id LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setString(2, doctorName.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new SQLException("Schedule " + scheduleName + " sale requires the prescribing doctor to exist in Doctor Master.");
+                }
+                String registrationNo = rs.getString("registration_no");
+                String address = rs.getString("address");
+                if (registrationNo == null || registrationNo.isBlank()) {
+                    throw new SQLException("Schedule " + scheduleName + " sale requires doctor registration number in Doctor Master.");
+                }
+                if (address == null || address.isBlank()) {
+                    throw new SQLException("Schedule " + scheduleName + " sale requires doctor address in Doctor Master.");
+                }
+                return new DoctorComplianceInfo(rs.getString("name"), registrationNo, address);
+            }
+        }
+    }
+
+    private void deductLoyaltyPoints(Connection conn, int customerId, int points) throws SQLException {
+        String sql = "UPDATE customer SET loyalty_points = loyalty_points - ? WHERE id = ? AND tenant_id = ? AND loyalty_points >= ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, points);
+            ps.setInt(2, customerId);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setInt(4, points);
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException("Insufficient loyalty points for redemption for customer " + customerId);
+            }
         }
     }
 
@@ -692,6 +783,8 @@ public class SaleDAO {
                 }
             }
 
+            voidControlledDispensingRecords(conn, invoiceId);
+
             conn.commit();
             return true;
         } catch (SQLException e) {
@@ -838,6 +931,11 @@ public class SaleDAO {
             if (saleContext.customerId() > 0 && adjustedAgainstReceivable.compareTo(BigDecimal.ZERO) > 0) {
                 updateCustomerCreditBalance(conn, saleContext.customerId(), adjustedAgainstReceivable.negate());
                 reduceSalesInvoiceBalance(conn, sr.getSalesId(), adjustedAgainstReceivable);
+            }
+
+            // Reverse loyalty points for the returned amount
+            if (saleContext.customerId() > 0 && sr.getNetAmount().compareTo(BigDecimal.ZERO) > 0) {
+                reverseLoyaltyPoints(conn, saleContext.customerId(), sr.getNetAmount());
             }
 
             String sqlUpdateInvoice = "UPDATE sales_invoice SET status = ? WHERE id = ? AND tenant_id = ?";
@@ -1034,7 +1132,12 @@ public class SaleDAO {
     }
 
     private void reverseLoyaltyPoints(Connection conn, int customerId, BigDecimal amount) throws SQLException {
-        int points = amount.divide(new BigDecimal(100), 0, RoundingMode.DOWN).intValue();
+        com.saitech.pos.model.CompanySettings settings = new com.saitech.pos.dao.CompanySettingsDAO().getSettings();
+        if (settings == null || !settings.isLoyaltyEnabled()) {
+            return;
+        }
+        int pointsPer100 = Math.max(settings.getLoyaltyPointsPer100(), 0);
+        int points = amount.divide(new BigDecimal(100), 0, RoundingMode.DOWN).intValue() * pointsPer100;
         if (points <= 0) {
             return;
         }
@@ -1188,5 +1291,25 @@ public class SaleDAO {
         }
     }
 
+    private void voidControlledDispensingRecords(Connection conn, int invoiceId) throws SQLException {
+        voidControlledRegister(conn,
+                "UPDATE narcotics_register SET record_status = 'Voided', voided_at = CURRENT_TIMESTAMP, " +
+                        "void_reason = 'Invoice cancelled' WHERE sale_invoice_id = ? AND tenant_id = ? AND record_status = 'Active'",
+                invoiceId);
+        voidControlledRegister(conn,
+                "UPDATE h1_dispensing_register SET record_status = 'Voided', voided_at = CURRENT_TIMESTAMP, " +
+                        "void_reason = 'Invoice cancelled' WHERE sale_invoice_id = ? AND tenant_id = ? AND record_status = 'Active'",
+                invoiceId);
+    }
+
+    private void voidControlledRegister(Connection conn, String sql, int invoiceId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, invoiceId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ps.executeUpdate();
+        }
+    }
+
     private record SaleFinancialContext(int customerId, String paymentMode, BigDecimal balanceAmount) {}
+    private record DoctorComplianceInfo(String name, String registrationNo, String address) {}
 }

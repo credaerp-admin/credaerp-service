@@ -4,46 +4,87 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<VBox spacing="20" styleClass="main-container" stylesheets="@../css/style.css" prefWidth="600" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.VendorPaymentController">
+<BorderPane styleClass="main-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.VendorPaymentController">
     <padding>
-        <Insets top="25" right="25" bottom="25" left="25"/>
+        <Insets top="30" right="30" bottom="30" left="30"/>
     </padding>
 
-    <Label text="💳 Vendor Payment" styleClass="header-label" style="-fx-font-size: 20px; -fx-font-weight: 800;"/>
-    <Label text="Record and track payments made to vendors" styleClass="sub-header-label"/>
+    <top>
+        <VBox spacing="5" BorderPane.alignment="CENTER">
+            <BorderPane.margin>
+                <Insets bottom="25"/>
+            </BorderPane.margin>
+            <Label text="💳 Vendor Payment" styleClass="header-label" style="-fx-font-size: 24px; -fx-font-weight: 800; -fx-text-fill: #2c3e50;"/>
+            <Label text="Record and track payments made to vendors" styleClass="sub-header-label" style="-fx-font-size: 14px; -fx-text-fill: #7f8c8d;"/>
+        </VBox>
+    </top>
 
-    <VBox spacing="15" styleClass="kpi-card" style="-fx-padding: 24;">
-        <GridPane hgap="20" vgap="15">
-            <columnConstraints>
-                <ColumnConstraints prefWidth="140" minWidth="140" halignment="RIGHT"/>
-                <ColumnConstraints hgrow="ALWAYS"/>
-            </columnConstraints>
+    <center>
+        <HBox spacing="25" alignment="TOP_CENTER" BorderPane.alignment="CENTER">
+            <!-- Left Section: Payee Details -->
+            <VBox spacing="20" styleClass="kpi-card" style="-fx-padding: 25; -fx-background-radius: 8;" HBox.hgrow="ALWAYS" prefWidth="400">
+                <Label text="🏢 Payee &amp; Allocation" style="-fx-font-weight: bold; -fx-font-size: 16px; -fx-text-fill: #34495e; -fx-padding: 0 0 10 0;"/>
+                
+                <VBox spacing="8">
+                    <Label text="Select Vendor *" styleClass="form-label" style="-fx-font-weight: bold;"/>
+                    <ComboBox fx:id="vendorComboBox" maxWidth="Infinity" promptText="Type to search vendor..." prefHeight="40" editable="true"/>
+                </VBox>
 
-            <Label text="Select Vendor:" styleClass="form-label" GridPane.columnIndex="0" GridPane.rowIndex="0"/>
-            <HBox spacing="10" alignment="CENTER_LEFT" GridPane.columnIndex="1" GridPane.rowIndex="0">
-                <ComboBox fx:id="vendorComboBox" maxWidth="Infinity" HBox.hgrow="ALWAYS" promptText="Select vendor..." prefHeight="35" editable="true"/>
-                <Label fx:id="balanceLabel" text="Bal: Rs. 0.00" style="-fx-font-weight: bold; -fx-text-fill: -t-danger; -fx-font-size: 13px;"/>
-            </HBox>
+                <!-- Dedicated Outstanding Balance Badge -->
+                <HBox spacing="10" alignment="CENTER_LEFT" style="-fx-background-color: #fdf2e9; -fx-border-color: #e67e22; -fx-border-radius: 5; -fx-background-radius: 5; -fx-padding: 12 15;">
+                    <Label text="Outstanding Balance:" style="-fx-text-fill: #d35400; -fx-font-size: 14px; -fx-font-weight: bold;"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Label fx:id="balanceLabel" text="Rs. 0.00" style="-fx-font-weight: 900; -fx-text-fill: #d35400; -fx-font-size: 16px;"/>
+                </HBox>
 
-            <Label text="Purchase Invoice:" styleClass="form-label" GridPane.columnIndex="0" GridPane.rowIndex="1"/>
-            <ComboBox fx:id="invoiceComboBox" maxWidth="Infinity" promptText="Select specific invoice (Optional)" GridPane.columnIndex="1" GridPane.rowIndex="1" prefHeight="35"/>
+                <VBox spacing="8">
+                    <Label text="Allocate to Invoice (Optional)" styleClass="form-label" style="-fx-font-weight: bold;"/>
+                    <ComboBox fx:id="invoiceComboBox" maxWidth="Infinity" promptText="Select specific pending invoice..." prefHeight="40"/>
+                    <Label text="Leaves payment as on-account if no invoice selected" style="-fx-text-fill: #95a5a6; -fx-font-size: 12px;"/>
+                </VBox>
+            </VBox>
 
-            <Label text="Payment Date:" styleClass="form-label" GridPane.columnIndex="0" GridPane.rowIndex="2"/>
-            <DatePicker fx:id="paymentDate" maxWidth="Infinity" GridPane.columnIndex="1" GridPane.rowIndex="2" prefHeight="35"/>
+            <!-- Right Section: Payment Details -->
+            <VBox spacing="20" styleClass="kpi-card" style="-fx-padding: 25; -fx-background-radius: 8;" HBox.hgrow="ALWAYS" prefWidth="400">
+                <Label text="💵 Payment Details" style="-fx-font-weight: bold; -fx-font-size: 16px; -fx-text-fill: #34495e; -fx-padding: 0 0 10 0;"/>
+                
+                <GridPane hgap="15" vgap="20">
+                    <columnConstraints>
+                        <ColumnConstraints percentWidth="100"/>
+                    </columnConstraints>
 
-            <Label text="Payment Amount:" styleClass="form-label" GridPane.columnIndex="0" GridPane.rowIndex="3"/>
-            <TextField fx:id="amountField" promptText="0.00" GridPane.columnIndex="1" GridPane.rowIndex="3" prefHeight="35"/>
+                    <VBox spacing="8" GridPane.rowIndex="0">
+                        <Label text="Payment Amount (Rs) *" styleClass="form-label" style="-fx-font-weight: bold;"/>
+                        <TextField fx:id="amountField" promptText="0.00" prefHeight="50" style="-fx-font-size: 18px; -fx-font-weight: bold; -fx-alignment: center-right; -fx-text-fill: #27ae60;"/>
+                    </VBox>
 
-            <Label text="Payment Mode:" styleClass="form-label" GridPane.columnIndex="0" GridPane.rowIndex="4"/>
-            <ComboBox fx:id="modeComboBox" maxWidth="Infinity" GridPane.columnIndex="1" GridPane.rowIndex="4" prefHeight="35"/>
+                    <HBox spacing="15" GridPane.rowIndex="1">
+                        <VBox spacing="8" HBox.hgrow="ALWAYS" prefWidth="200">
+                            <Label text="Payment Date" styleClass="form-label" style="-fx-font-weight: bold;"/>
+                            <DatePicker fx:id="paymentDate" maxWidth="Infinity" prefHeight="40"/>
+                        </VBox>
+                        <VBox spacing="8" HBox.hgrow="ALWAYS" prefWidth="200">
+                            <Label text="Payment Mode" styleClass="form-label" style="-fx-font-weight: bold;"/>
+                            <ComboBox fx:id="modeComboBox" maxWidth="Infinity" prefHeight="40"/>
+                        </VBox>
+                    </HBox>
 
-            <Label text="Reference / Notes:" styleClass="form-label" GridPane.columnIndex="0" GridPane.rowIndex="5" GridPane.valignment="TOP" style="-fx-padding: 5 0 0 0;"/>
-            <TextArea fx:id="notesField" prefHeight="80" promptText="Transaction ID, Cheque No, etc..." wrapText="true" GridPane.columnIndex="1" GridPane.rowIndex="5"/>
-        </GridPane>
-    </VBox>
+                    <VBox spacing="8" GridPane.rowIndex="2">
+                        <Label text="Reference / Notes" styleClass="form-label" style="-fx-font-weight: bold;"/>
+                        <TextArea fx:id="notesField" prefHeight="70" promptText="Transaction ID, Cheque No, specific instructions..." wrapText="true"/>
+                    </VBox>
+                </GridPane>
+            </VBox>
+        </HBox>
+    </center>
 
-    <HBox spacing="15" alignment="CENTER_RIGHT">
-        <Button fx:id="cancelPaymentBtn" text="Cancel" onAction="#handleCancel" styleClass="action-button, secondary"/>
-        <Button fx:id="confirmPaymentBtn" text="Confirm Payment" onAction="#handleSavePayment" styleClass="action-button"/>
-    </HBox>
-</VBox>
+    <bottom>
+        <HBox spacing="15" alignment="CENTER_RIGHT" BorderPane.alignment="CENTER">
+            <BorderPane.margin>
+                <Insets top="30"/>
+            </BorderPane.margin>
+            <Button fx:id="cancelPaymentBtn" text="Cancel" onAction="#handleCancel" styleClass="action-button, secondary" style="-fx-font-size: 14px; -fx-padding: 10 25; -fx-background-color: #ecf0f1; -fx-text-fill: #7f8c8d; -fx-border-color: #bdc3c7; -fx-border-radius: 5; -fx-background-radius: 5; -fx-cursor: hand;"/>
+            <Button fx:id="confirmPaymentBtn" text="✅ Confirm Payment" onAction="#handleSavePayment" styleClass="action-button" style="-fx-font-size: 15px; -fx-font-weight: bold; -fx-padding: 10 30; -fx-background-color: #27ae60; -fx-text-fill: white; -fx-background-radius: 5; -fx-cursor: hand;"/>
+        </HBox>
+    </bottom>
+</BorderPane>

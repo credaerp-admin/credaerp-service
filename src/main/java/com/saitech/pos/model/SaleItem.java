@@ -30,4 +30,5 @@ public class SaleItem {
     private BigDecimal taxAmount;        // Total tax (CGST + SGST)
     private BigDecimal netAmount;        // Final amount = Item Price + CGST + SGST
     private BigDecimal purchaseRate;      // Your cost price
+    private int availableQuantity;       // Sellable quantity in the selected batch at add time
 }

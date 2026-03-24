@@ -309,6 +309,48 @@ public class CustomerPaymentDAO {
         }
     }
 
+    public List<CustomerPayment> getPaymentsByInvoice(int invoiceId) {
+        List<CustomerPayment> payments = new ArrayList<>();
+        String sql = "SELECT cp.*, c.name as customer_name, si.invoice_no as sales_invoice_no " +
+                "FROM customer_payment cp " +
+                "JOIN customer c ON cp.customer_id = c.id AND c.tenant_id = cp.tenant_id " +
+                "LEFT JOIN sales_invoice si ON cp.sales_invoice_id = si.id AND si.tenant_id = cp.tenant_id " +
+                "WHERE cp.sales_invoice_id = ? AND cp.tenant_id = ? ORDER BY cp.payment_date DESC, cp.id DESC";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, invoiceId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    payments.add(mapResultSetToPayment(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching customer payments by invoice", e);
+        }
+        return payments;
+    }
+
+    private CustomerPayment mapResultSetToPayment(ResultSet rs) throws SQLException {
+        CustomerPayment cp = new CustomerPayment();
+        cp.setId(rs.getInt("id"));
+        cp.setReceiptNo(rs.getString("receipt_no"));
+        cp.setCustomerId(rs.getInt("customer_id"));
+        cp.setCustomerName(rs.getString("customer_name"));
+        cp.setPaymentDate(rs.getDate("payment_date").toLocalDate());
+        cp.setAmount(rs.getBigDecimal("amount"));
+        cp.setPaymentMode(rs.getString("payment_mode"));
+        cp.setNotes(rs.getString("notes"));
+        cp.setSalesInvoiceId(rs.getInt("sales_invoice_id"));
+        if (rs.wasNull()) cp.setSalesInvoiceId(null);
+        cp.setSalesInvoiceNo(rs.getString("sales_invoice_no"));
+        cp.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
+        cp.setTenantId(rs.getInt("tenant_id"));
+        return cp;
+    }
+
     private String buildAuditDescription(CustomerPayment payment) {
         StringBuilder description = new StringBuilder("Customer payment recorded: Rs. ")
                 .append(payment.getAmount())

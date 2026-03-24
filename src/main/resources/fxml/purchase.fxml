@@ -7,20 +7,20 @@
 <VBox spacing="0" style="-fx-background-color: #f8fafc;" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.PurchaseController">
     <ScrollPane fitToHeight="false" fitToWidth="true" VBox.vgrow="ALWAYS" style="-fx-background-color: transparent; -fx-background: transparent;">
         <TabPane fx:id="procurementTabPane" tabClosingPolicy="UNAVAILABLE" styleClass="main-tabs">
-        <!-- Purchase Entry Tab -->
-        <Tab text="🛒 Purchase Entry">
+        <!-- Procurement Entry Tab -->
+        <Tab text="🛒 Procurement Entry">
             <VBox spacing="20">
                 <padding><Insets top="20" right="25" bottom="25" left="25"/></padding>
 
                 <!-- Header Section -->
                 <HBox alignment="CENTER_LEFT" spacing="15">
                     <VBox>
-                        <Label text="Purchase Invoice Entry" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
+                        <Label text="Procurement Invoice Entry" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
                         <Label text="Log vendor bills and update inventory batches" style="-fx-text-fill: -color-text-muted; -fx-font-size: 13px;" />
                     </VBox>
                     <ProgressIndicator fx:id="purchaseProgress" visible="false" prefWidth="30" prefHeight="30"/>
                     <Region HBox.hgrow="ALWAYS" />
-                    <Button fx:id="newPurchaseBtn" text="➕ New Purchase" onAction="#newPurchase" styleClass="action-button, success" />
+                    <Button fx:id="newPurchaseBtn" text="➕ New Procurement" onAction="#newPurchase" styleClass="action-button, success" />
                 </HBox>
 
                 <VBox spacing="15" VBox.vgrow="ALWAYS">
@@ -52,6 +52,15 @@
                             <Label text="Payment Status" style="-fx-font-size: 12px; -fx-font-weight: 600; -fx-text-fill: -color-text-muted;" />
                             <ComboBox fx:id="paymentStatusComboBox" maxWidth="Infinity" />
                         </VBox>
+                    </HBox>
+
+                    <!-- PO Reference Banner (Hidden by default, shown when receiving against a PO) -->
+                    <HBox fx:id="poReferenceBanner" spacing="10" styleClass="kpi-card" style="-fx-padding: 10 15; -fx-background-color: #EFF6FF; -fx-border-color: #3B82F6; -fx-border-width: 0 0 0 4;" visible="false" managed="false" alignment="CENTER_LEFT">
+                        <VBox spacing="3" HBox.hgrow="ALWAYS">
+                            <Label fx:id="poRefLabel" text="📦 Receiving Against PO: —" style="-fx-font-weight: 800; -fx-font-size: 13px; -fx-text-fill: #1E40AF;" />
+                            <Label fx:id="poItemsLabel" text="" style="-fx-font-size: 11px; -fx-text-fill: #374151; -fx-wrap-text: true;" wrapText="true" />
+                        </VBox>
+                        <Button text="✖ Clear PO" onAction="#clearPoReference" style="-fx-background-color: transparent; -fx-text-fill: #6B7280; -fx-cursor: hand; -fx-font-size: 11px;" />
                     </HBox>
                     
                     <!-- NEW: Partial Payment Details (Hidden by default) -->
@@ -96,20 +105,32 @@
                             </HBox>
                             
                             <HBox spacing="10" alignment="BOTTOM_LEFT">
-                                <VBox spacing="4" minWidth="100" maxWidth="120">
-                                    <Label text="Pur. Rate" styleClass="form-label" />
-                                    <TextField fx:id="rateField" prefHeight="35" />
+                                <VBox spacing="4" minWidth="100" maxWidth="120" visible="false" managed="false">
+                                    <Label text="Tax Mode" styleClass="form-label" />
+                                    <ComboBox fx:id="taxModeComboBox" prefHeight="35" maxWidth="Infinity" />
                                 </VBox>
                                 <VBox spacing="4" minWidth="100" maxWidth="120">
                                     <Label text="MRP" styleClass="form-label" />
                                     <TextField fx:id="mrpField" prefHeight="35" />
                                 </VBox>
+                                <VBox spacing="4" minWidth="90" maxWidth="110">
+                                    <Label text="MRP Disc %" styleClass="form-label" />
+                                    <TextField fx:id="vendorMrpDiscountField" promptText="0" prefHeight="35" />
+                                </VBox>
+                                <VBox spacing="4" minWidth="100" maxWidth="120">
+                                    <Label text="Pur. Rate" styleClass="form-label" />
+                                    <TextField fx:id="rateField" prefHeight="35" />
+                                </VBox>
+                                <VBox spacing="4" minWidth="120" maxWidth="140" visible="false" managed="false">
+                                    <Label text="Rate Helper" styleClass="form-label" />
+                                    <Button fx:id="calcRateFromMrpBtn" text="Calc Pur. Rate" onAction="#handleCalculateRateFromMrp" prefHeight="35" maxWidth="Infinity" />
+                                </VBox>
                                 <VBox spacing="4" minWidth="80" maxWidth="100">
                                     <Label text="Free Qty" styleClass="form-label" />
                                     <TextField fx:id="freeQtyField" promptText="0" prefHeight="35" />
                                 </VBox>
-                                <VBox spacing="4" minWidth="60" maxWidth="80">
-                                    <Label text="Disc %" styleClass="form-label" />
+                                <VBox spacing="4" minWidth="60" maxWidth="80" visible="false" managed="false">
+                                    <Label text="Line Disc %" styleClass="form-label" />
                                     <TextField fx:id="discountPercentField" promptText="0" prefHeight="35" />
                                 </VBox>
                                 <VBox spacing="4" minWidth="60" maxWidth="80">
@@ -123,6 +144,7 @@
                                 <Region HBox.hgrow="ALWAYS" />
                                 <Button fx:id="addPurchaseItemBtn" text="➕ Add to Invoice" onAction="#addPurchaseItem" styleClass="action-button, success" prefHeight="35" minWidth="160" style="-fx-font-weight: bold;" />
                             </HBox>
+                            <Label text="Notes: MRP is considered inclusive of tax. Use `MRP Disc %` to derive the base purchase rate. CGST/SGST pre-fills from master settings." style="-fx-font-size: 11px; -fx-text-fill: -color-text-muted; -fx-font-style: italic;" wrapText="true" />
                         </VBox>
 
                         <TableView fx:id="purchaseTable" VBox.vgrow="ALWAYS" minHeight="200" styleClass="table-view">
@@ -163,7 +185,7 @@
                              </VBox>
                         </HBox>
                         <Region HBox.hgrow="SOMETIMES" minWidth="20" />
-                        <Button fx:id="savePurchaseBtn" text="💾 Save Purchase" onAction="#savePurchase" styleClass="action-button" prefHeight="50" prefWidth="250" style="-fx-font-size: 18px; -fx-font-weight: bold;" />
+                        <Button fx:id="savePurchaseBtn" text="💾 Save Procurement" onAction="#savePurchase" styleClass="action-button" prefHeight="50" prefWidth="250" style="-fx-font-size: 18px; -fx-font-weight: bold;" />
                     </HBox>
                 </VBox>
             </VBox>
@@ -173,9 +195,9 @@
         <Tab text="📋 Orders &amp; Returns">
             <VBox spacing="20">
                 <padding><Insets top="25" right="25" bottom="25" left="25"/></padding>
-                <Label text="Purchase Orders &amp; Returns" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
+                <Label text="Procurement Orders &amp; Returns" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
                 <FlowPane hgap="20" vgap="20">
-                    <Button text="📦 Purchase Order" onAction="#handlePurchaseOrder" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button text="📦 Procurement Order" onAction="#handlePurchaseOrder" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
                     <Button text="🔙 Purchase Return" onAction="#handlePurchaseReturn" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
                     <Button text="📝 Debit Note" onAction="#handleDebitNote" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
                 </FlowPane>
@@ -188,9 +210,9 @@
                 <padding><Insets top="25" right="25" bottom="25" left="25"/></padding>
                 <Label text="Sourcing Registers &amp; History" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
                 <FlowPane hgap="20" vgap="20">
-                    <Button text="📜 Purchase Invoice Register" onAction="#handleInvoiceRegister" styleClass="secondary-nav-button" prefWidth="240" prefHeight="100" />
+                    <Button text="📜 Procurement Invoice Register" onAction="#handleInvoiceRegister" styleClass="secondary-nav-button" prefWidth="240" prefHeight="100" />
                     <Button text="📉 Return Register" onAction="#handleReturnRegister" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
-                    <Button text="📑 Order Register" onAction="#handleOrderRegister" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button text="📑 Procurement Register" onAction="#handleOrderRegister" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
                 </FlowPane>
             </VBox>
         </Tab>

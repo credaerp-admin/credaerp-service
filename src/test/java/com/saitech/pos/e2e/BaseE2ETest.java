@@ -710,6 +710,7 @@ public abstract class BaseE2ETest extends ApplicationTest {
                 "DELETE FROM held_sale WHERE tenant_id = ?",
                 "DELETE FROM customer_payment WHERE tenant_id = ?",
                 "DELETE FROM sales_invoice_payment WHERE tenant_id = ?",
+                "DELETE FROM h1_dispensing_register WHERE tenant_id = ?",
                 "DELETE FROM narcotics_register WHERE tenant_id = ?",
                 "DELETE FROM audit_log WHERE tenant_id = ?",
                 "DELETE FROM vendor_payment WHERE tenant_id = ?",

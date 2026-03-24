@@ -21,6 +21,7 @@ import javafx.stage.Stage;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
 
+import java.math.BigDecimal;
 import java.net.URL;
 import java.util.List;
 import java.util.Optional;
@@ -215,61 +216,34 @@ public class InventoryController implements Initializable {
     }
 
     private void applyFilters() {
-        String searchText = searchField.getText() == null ? "" : searchField.getText().toLowerCase().trim();
-        if (searchText.isEmpty()) {
-            currentPage = 0;
-            loadItemsAsync(0);
-            return;
-        }
-
-        loadingIndicator.setVisible(true);
-        javafx.concurrent.Task<List<Item>> searchTask = new javafx.concurrent.Task<>() {
-            @Override
-            protected List<Item> call() throws Exception {
-                // For now, we search all items returning a limited set
-                // In a perfect world, search would also be paginated
-                return itemDAO.searchItems(searchText);
-            }
-        };
-
-        searchTask.setOnSucceeded(e -> {
-            List<Item> items = searchTask.getValue();
-            itemList.setAll(items);
-            itemTable.setItems(itemList);
-            
-            // Disable pagination during free-text search for now
-            totalItems = items.size();
-            currentPage = 0;
-            updatePaginationUI();
-            nextPageBtn.setDisable(true); // Disable next during search results
-            
-            loadingIndicator.setVisible(false);
-        });
-
-        searchTask.setOnFailed(e -> {
-            loadingIndicator.setVisible(false);
-            showError("Search Error", "Failed to search items.");
-        });
-
-        AppExecutor.runTask(searchTask);
+        currentPage = 0;
+        loadItemsAsync(0);
     }
 
     private void loadItemsAsync(int pageOffset) {
         loadingIndicator.setVisible(true);
         itemTable.setOpacity(0.5);
+        itemTable.setPlaceholder(new Label("Loading inventory..."));
 
-        javafx.concurrent.Task<List<Item>> task = new javafx.concurrent.Task<>() {
+        final String searchText = getSearchText();
+        final String category = getSelectedCategory();
+        final String status = getSelectedStatus();
+
+        javafx.concurrent.Task<ItemDAO.InventoryPage> task = new javafx.concurrent.Task<>() {
             @Override
-            protected List<Item> call() throws Exception {
-                totalItems = itemDAO.getTotalItemCount();
-                return itemDAO.getItemsPaginated(pageOffset * ITEMS_PER_PAGE, ITEMS_PER_PAGE);
+            protected ItemDAO.InventoryPage call() {
+                return itemDAO.getInventoryPage(searchText, category, status, pageOffset * ITEMS_PER_PAGE, ITEMS_PER_PAGE);
             }
         };
 
         task.setOnSucceeded(e -> {
-            List<Item> items = task.getValue();
-            itemList.setAll(items);
+            ItemDAO.InventoryPage page = task.getValue();
+            totalItems = page.totalCount();
+            itemList.setAll(page.items());
             itemTable.setItems(itemList);
+            if (page.items().isEmpty()) {
+                itemTable.setPlaceholder(new Label("No inventory items match the selected filters."));
+            }
             updatePaginationUI();
             loadingIndicator.setVisible(false);
             itemTable.setOpacity(1.0);
@@ -353,13 +327,11 @@ public class InventoryController implements Initializable {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setHeaderText("Confirm Deactivation");
         alert.setContentText("Are you sure you want to deactivate stock listing for: " + item.getName() + "?");
-        alert.show();
-        alert.setOnCloseRequest(event -> {
-            if (alert.getResult() == ButtonType.OK) {
-                itemDAO.deleteItem(item.getId());
-                refreshList();
-            }
-        });
+        Optional<ButtonType> result = alert.showAndWait();
+        if (result.isPresent() && result.get() == ButtonType.OK) {
+            itemDAO.deleteItem(item.getId());
+            refreshList();
+        }
     }
 
     @FXML
@@ -384,7 +356,11 @@ public class InventoryController implements Initializable {
             javafx.concurrent.Task<Void> exportTask = new javafx.concurrent.Task<>() {
                 @Override
                 protected Void call() throws Exception {
-                    List<Item> allItems = itemDAO.getAllItems(); // Note: This might still be large, but let's assume export is okay for now
+                    List<Item> allItems = itemDAO.getInventoryItemsByCriteria(
+                            getSearchText(),
+                            getSelectedCategory(),
+                            getSelectedStatus()
+                    );
                     try (java.io.PrintWriter writer = new java.io.PrintWriter(file)) {
                         writer.println("Barcode,HSN,Medicine Name,Manufacturer,Generic,MRP,Sale Rate,Stock,Min Level,Rx Required");
                         for (Item item : allItems) {
@@ -407,7 +383,7 @@ public class InventoryController implements Initializable {
 
             exportTask.setOnSucceeded(e -> {
                 loadingIndicator.setVisible(false);
-                showInfo("Export Successful", "Inventory list has been exported to: " + file.getName());
+                showInfo("Export Successful", "The current filtered inventory view has been exported to: " + file.getName());
             });
 
             exportTask.setOnFailed(e -> {
@@ -429,44 +405,87 @@ public class InventoryController implements Initializable {
 
         if (file != null) {
             loadingIndicator.setVisible(true);
-            javafx.concurrent.Task<Integer> importTask = new javafx.concurrent.Task<>() {
+            javafx.concurrent.Task<String> importTask = new javafx.concurrent.Task<>() {
                 @Override
-                protected Integer call() throws Exception {
-                    int count = 0;
+                protected String call() throws Exception {
+                    int successCount = 0;
+                    int errorCount = 0;
+                    StringBuilder errors = new StringBuilder();
                     try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(file))) {
                         String line;
                         br.readLine(); // Skip header
+                        int rowNumber = 1;
                         while ((line = br.readLine()) != null) {
-                            String[] data = line.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", -1);
-                            if (data.length >= 10) {
-                                Item item = new Item();
-                                item.setBarcode(cleanCSV(data[0]));
-                                item.setHsnCode(cleanCSV(data[1]));
-                                item.setName(cleanCSV(data[2]).toUpperCase());
-                                item.setMrp(new java.math.BigDecimal(data[5]));
-                                item.setSellingRate(new java.math.BigDecimal(data[6]));
-                                item.setCurrentStock(Integer.parseInt(data[7]));
-                                item.setReorderLevel(Integer.parseInt(data[8]));
-                                item.setPrescriptionRequired(Boolean.parseBoolean(data[9]));
-                                item.setActive(true);
-
-                                Item existing = itemDAO.findByBarcode(item.getBarcode());
-                                if (existing != null) {
-                                    item.setId(existing.getId());
+                            rowNumber++;
+                            if (line.trim().isEmpty()) {
+                                continue;
+                            }
+                            try {
+                                String[] data = splitCsvLine(line);
+                                if (data.length < 10) {
+                                    throw new IllegalArgumentException("Expected 10 columns.");
                                 }
 
-                                if (itemDAO.saveItem(item))
-                                    count++;
+                                String barcode = cleanCSV(data[0]);
+                                String hsn = cleanCSV(data[1]);
+                                String name = cleanCSV(data[2]).toUpperCase();
+                                BigDecimal mrp = parseRequiredPositiveAmount(cleanCSV(data[5]), "MRP");
+                                BigDecimal sellingRate = parseRequiredPositiveAmount(cleanCSV(data[6]), "Sale Rate");
+                                int reorderLevel = parseNonNegativeInteger(cleanCSV(data[8]), "Min Level");
+                                boolean prescriptionRequired = Boolean.parseBoolean(cleanCSV(data[9]));
+
+                                if (barcode.isBlank()) {
+                                    throw new IllegalArgumentException("Barcode is required.");
+                                }
+                                if (name.isBlank()) {
+                                    throw new IllegalArgumentException("Medicine Name is required.");
+                                }
+                                if (sellingRate.compareTo(mrp) > 0) {
+                                    throw new IllegalArgumentException("Sale Rate cannot exceed MRP.");
+                                }
+
+                                Item item = itemDAO.findByBarcode(barcode);
+                                if (item == null) {
+                                    item = new Item();
+                                    item.setBarcode(barcode);
+                                    item.setCurrentStock(0);
+                                    item.setPurchaseRate(BigDecimal.ZERO);
+                                    item.setActive(true);
+                                }
+
+                                item.setHsnCode(hsn);
+                                item.setName(name);
+                                item.setMrp(mrp);
+                                item.setSellingRate(sellingRate);
+                                item.setReorderLevel(reorderLevel);
+                                item.setPrescriptionRequired(prescriptionRequired);
+
+                                if (itemDAO.saveItem(item)) {
+                                    successCount++;
+                                } else {
+                                    throw new IllegalStateException("Item record could not be saved.");
+                                }
+                            } catch (Exception rowError) {
+                                errorCount++;
+                                errors.append("Row ").append(rowNumber).append(": ")
+                                        .append(rowError.getMessage()).append('\n');
                             }
                         }
                     }
-                    return count;
+                    String result = "Item master import completed.\nSuccessful: " + successCount +
+                            "\nFailed: " + errorCount +
+                            "\n\nStock quantities were not imported from CSV. Use Procurement or Stock Entry for live stock updates.";
+                    if (errorCount > 0) {
+                        result += "\n\nErrors:\n" +
+                                (errors.length() > 800 ? errors.substring(0, 800) + "..." : errors.toString());
+                    }
+                    return result;
                 }
             };
 
             importTask.setOnSucceeded(e -> {
                 loadingIndicator.setVisible(false);
-                showInfo("Import Complete", "Successfully processed " + importTask.getValue() + " medicine records.");
+                showInfo("Import Complete", importTask.getValue());
                 refreshList();
             });
 
@@ -493,6 +512,46 @@ public class InventoryController implements Initializable {
         if (value == null)
             return "";
         return value.trim().replaceAll("^\"|\"$", "").replace("\"\"", "\"");
+    }
+
+    static String[] splitCsvLine(String line) {
+        return line.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", -1);
+    }
+
+    static BigDecimal parseRequiredPositiveAmount(String text, String fieldName) {
+        try {
+            BigDecimal value = new BigDecimal(text.trim());
+            if (value.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException(fieldName + " must be greater than zero.");
+            }
+            return value;
+        } catch (Exception e) {
+            throw new IllegalArgumentException(fieldName + " must be a valid number.");
+        }
+    }
+
+    static int parseNonNegativeInteger(String text, String fieldName) {
+        try {
+            int value = Integer.parseInt(text.trim());
+            if (value < 0) {
+                throw new IllegalArgumentException(fieldName + " cannot be negative.");
+            }
+            return value;
+        } catch (Exception e) {
+            throw new IllegalArgumentException(fieldName + " must be a valid whole number.");
+        }
+    }
+
+    private String getSearchText() {
+        return searchField != null && searchField.getText() != null ? searchField.getText().trim() : "";
+    }
+
+    private String getSelectedCategory() {
+        return categoryCombo != null ? categoryCombo.getValue() : null;
+    }
+
+    private String getSelectedStatus() {
+        return statusCombo != null ? statusCombo.getValue() : null;
     }
 
     private void showInfo(String title, String content) {

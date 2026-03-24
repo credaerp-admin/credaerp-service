@@ -427,7 +427,11 @@ public class MasterSetupController<T> implements Initializable {
             titleLabel.setText(entityName + " Master");
         }
         if (initialized && getAllFunction != null) {
-            loadData();
+            // Defer data load to AFTER the stage is shown.
+            // Without this, the async task's UI update fires before the scene is
+            // fully attached, so rows never appear until something (e.g. clicking
+            // "Add") forces a second loadData() call.
+            javafx.application.Platform.runLater(this::loadData);
         }
     }
 

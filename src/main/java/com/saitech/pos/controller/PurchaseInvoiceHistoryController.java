@@ -1,8 +1,10 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.PurchaseDAO;
+import com.saitech.pos.dao.VendorPaymentDAO;
 import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseItem;
+import com.saitech.pos.model.VendorPayment;
 import com.saitech.pos.util.AppExecutor;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -27,9 +29,12 @@ public class PurchaseInvoiceHistoryController implements Initializable {
     @FXML private TableColumn<PurchaseInvoice, LocalDate> dateCol;
     @FXML private TableColumn<PurchaseInvoice, String> vendorCol;
     @FXML private TableColumn<PurchaseInvoice, BigDecimal> amountCol;
+    @FXML private TableColumn<PurchaseInvoice, BigDecimal> paidCol;
+    @FXML private TableColumn<PurchaseInvoice, BigDecimal> balanceCol;
     @FXML private TableColumn<PurchaseInvoice, String> statusCol;
 
     private PurchaseDAO purchaseDAO = new PurchaseDAO();
+    private VendorPaymentDAO vendorPaymentDAO = new VendorPaymentDAO();
     private ObservableList<PurchaseInvoice> purchaseInvoices = FXCollections.observableArrayList();
 
     @Override
@@ -43,6 +48,8 @@ public class PurchaseInvoiceHistoryController implements Initializable {
         dateCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getInvoiceDate()));
         vendorCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getVendorName()));
         amountCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getNetAmount()));
+        paidCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(safeAmount(cellData.getValue().getPaidAmount())));
+        balanceCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(safeAmount(cellData.getValue().getBalanceAmount())));
         statusCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getPaymentStatus()));
 
         purchaseTable.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
@@ -72,7 +79,10 @@ public class PurchaseInvoiceHistoryController implements Initializable {
                 clipboardString.append(inv.getInvoiceNo()).append("\t")
                                .append(inv.getInvoiceDate()).append("\t")
                                .append(inv.getVendorName()).append("\t")
-                               .append(inv.getNetAmount()).append("\n");
+                               .append(safeAmount(inv.getNetAmount())).append("\t")
+                               .append(safeAmount(inv.getPaidAmount())).append("\t")
+                               .append(safeAmount(inv.getBalanceAmount())).append("\t")
+                               .append(inv.getPaymentStatus()).append("\n");
             }
         }
         javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
@@ -82,12 +92,40 @@ public class PurchaseInvoiceHistoryController implements Initializable {
 
     @FXML
     private void handleSearch() {
-        List<PurchaseInvoice> invoices = purchaseDAO.getInvoicesByCriteria(
-                searchField.getText(),
-                startDate.getValue(),
-                endDate.getValue()
-        );
-        purchaseInvoices.setAll(invoices);
+        if (startDate.getValue() != null && endDate.getValue() != null
+                && startDate.getValue().isAfter(endDate.getValue())) {
+            showAlert("Invalid Date Range", "From Date cannot be later than To Date.");
+            return;
+        }
+
+        purchaseTable.setPlaceholder(new Label("Loading procurement invoices..."));
+        setSearchBusy(true);
+
+        javafx.concurrent.Task<List<PurchaseInvoice>> searchTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<PurchaseInvoice> call() {
+                return purchaseDAO.getInvoicesByCriteria(
+                        searchField.getText(),
+                        startDate.getValue(),
+                        endDate.getValue()
+                );
+            }
+
+            @Override
+            protected void succeeded() {
+                purchaseInvoices.setAll(getValue());
+                purchaseTable.setPlaceholder(new Label("No procurement invoices found."));
+                setSearchBusy(false);
+            }
+
+            @Override
+            protected void failed() {
+                purchaseTable.setPlaceholder(new Label("Error loading procurement invoices."));
+                setSearchBusy(false);
+                showAlert("Search Failed", "Could not load procurement invoices.");
+            }
+        };
+        AppExecutor.runTask(searchTask);
     }
 
     @FXML
@@ -106,28 +144,33 @@ public class PurchaseInvoiceHistoryController implements Initializable {
             return;
         }
 
-        // Fetch invoice details and items asynchronously to avoid UI freezing and ensure data is loaded
-        javafx.concurrent.Task<List<PurchaseItem>> fetchTask = new javafx.concurrent.Task<>() {
+        // Local record to hold both items and payments from the background task
+        record InvoiceDetails(List<PurchaseItem> items, List<VendorPayment> payments) {}
+
+        // Fetch invoice details, items, and payments asynchronously to avoid UI freezing
+        javafx.concurrent.Task<InvoiceDetails> fetchTask = new javafx.concurrent.Task<>() {
             @Override
-            protected List<PurchaseItem> call() throws Exception {
-                return purchaseDAO.getItemsByPurchaseId(selected.getId());
+            protected InvoiceDetails call() throws Exception {
+                List<PurchaseItem> items = purchaseDAO.getItemsByPurchaseId(selected.getId());
+                List<VendorPayment> payments = vendorPaymentDAO.getPaymentsByInvoice(selected.getId());
+                return new InvoiceDetails(items, payments);
             }
 
             @Override
             protected void succeeded() {
-                List<PurchaseItem> items = getValue();
-                showDetailsDialog(selected, items);
+                InvoiceDetails details = getValue();
+                showDetailsDialog(selected, details.items(), details.payments());
             }
 
             @Override
             protected void failed() {
-                showAlert("Error", "Could not load invoice items.");
+                showAlert("Error", "Could not load invoice items and payments.");
             }
         };
         AppExecutor.runTask(fetchTask);
     }
 
-    private void showDetailsDialog(PurchaseInvoice selected, List<PurchaseItem> items) {
+    private void showDetailsDialog(PurchaseInvoice selected, List<PurchaseItem> items, List<VendorPayment> payments) {
         StringBuilder sb = new StringBuilder();
         sb.append("=== INVOICE DETAILS ===\n");
         sb.append("Invoice No     : ").append(selected.getInvoiceNo() != null ? selected.getInvoiceNo() : "-").append("\n");
@@ -145,6 +188,47 @@ public class PurchaseInvoiceHistoryController implements Initializable {
         BigDecimal discPct = selected.getDiscountPercent() != null ? selected.getDiscountPercent() : BigDecimal.ZERO;
         sb.append("Discount       : Rs. ").append(discAmt).append(" (").append(discPct).append("%)\n");
         sb.append("Net Amount     : Rs. ").append(selected.getNetAmount() != null ? selected.getNetAmount() : "0.00").append("\n\n");
+        sb.append("Paid Amount    : Rs. ").append(safeAmount(selected.getPaidAmount())).append("\n");
+        sb.append("Balance Amount : Rs. ").append(safeAmount(selected.getBalanceAmount())).append("\n\n");
+
+        sb.append("=== SPLIT PAYMENT HISTORY ===\n");
+        BigDecimal paidOnInvoice = safeAmount(selected.getPaidAmount());
+        if (payments != null && !payments.isEmpty()) {
+            sb.append(String.format("%-12s | %-12s | %-15s | %s\n", "Date", "Amount", "Mode", "Notes"));
+            sb.append("-".repeat(80)).append("\n");
+            BigDecimal totalVendorPayments = BigDecimal.ZERO;
+            for (VendorPayment p : payments) {
+                sb.append(String.format("%-12s | Rs. %-8s | %-15s | %s\n",
+                        p.getPaymentDate(),
+                        safeAmount(p.getAmount()),
+                        p.getPaymentMode(),
+                        p.getNotes() != null ? p.getNotes() : ""));
+                totalVendorPayments = totalVendorPayments.add(safeAmount(p.getAmount()));
+            }
+
+            // Note: If initial payment at creation was larger than total split payments, show it
+            if (paidOnInvoice.compareTo(totalVendorPayments) > 0) {
+                 BigDecimal diff = paidOnInvoice.subtract(totalVendorPayments);
+                 sb.append(String.format("%-12s | Rs. %-8s | %-15s | %s\n",
+                        selected.getInvoiceDate(),
+                        diff,
+                        selected.getPaymentMode() != null ? selected.getPaymentMode() : "Unknown",
+                        "Initial Payment at Invoice Creation"));
+            }
+        } else {
+            if (paidOnInvoice.compareTo(BigDecimal.ZERO) > 0) {
+                 sb.append(String.format("%-12s | %-12s | %-15s | %s\n", "Date", "Amount", "Mode", "Notes"));
+                 sb.append("-".repeat(80)).append("\n");
+                 sb.append(String.format("%-12s | Rs. %-8s | %-15s | %s\n",
+                        selected.getInvoiceDate(),
+                        paidOnInvoice,
+                        selected.getPaymentMode() != null ? selected.getPaymentMode() : "Unknown",
+                        "Initial Payment at Invoice Creation"));
+            } else {
+                 sb.append("No payments recorded yet.\n");
+            }
+        }
+        sb.append("\n");
 
         sb.append("=== ITEMS (").append(items != null ? items.size() : 0).append(") ===\n");
         sb.append(String.format("%-25s | %-12s | %-10s | %-5s | %-5s | %-8s | %-8s | %-8s | %-5s | %-9s\n", 
@@ -169,7 +253,7 @@ public class PurchaseInvoiceHistoryController implements Initializable {
         }
         
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        alert.setTitle("Purchase Details");
+        alert.setTitle("Procurement Details");
         alert.setHeaderText("Invoice: " + (selected.getInvoiceNo() != null ? selected.getInvoiceNo() : "Unknown"));
         
         // Use a TextArea so text is selectable and copyable
@@ -207,5 +291,21 @@ public class PurchaseInvoiceHistoryController implements Initializable {
         alert.setHeaderText(null);
         alert.setContentText(message);
         alert.showAndWait();
+    }
+
+    private BigDecimal safeAmount(BigDecimal amount) {
+        return amount != null ? amount : BigDecimal.ZERO;
+    }
+
+    private void setSearchBusy(boolean busy) {
+        if (searchField != null) {
+            searchField.setDisable(busy);
+        }
+        if (startDate != null) {
+            startDate.setDisable(busy);
+        }
+        if (endDate != null) {
+            endDate.setDisable(busy);
+        }
     }
 }

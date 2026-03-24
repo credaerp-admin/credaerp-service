@@ -28,8 +28,16 @@ public class PurchaseReturn {
     private int createdBy;
     private List<PurchaseReturnItem> items;
     private boolean updateInventory = true; // Default to true for physical returns
+    private boolean financialImpactApplied;
 
     public boolean isDebitNote() {
         return "Debit Note".equalsIgnoreCase(documentType);
+    }
+
+    public String getLedgerImpactStatus() {
+        if (!isDebitNote()) {
+            return "Applied";
+        }
+        return financialImpactApplied ? "Applied" : "Pending";
     }
 }

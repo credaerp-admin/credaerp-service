@@ -321,6 +321,8 @@ CREATE TABLE IF NOT EXISTS sales_invoice (
     reissued_credit_amount DECIMAL(12,2) DEFAULT 0,
     paid_amount DECIMAL(12,2) DEFAULT 0,
     balance_amount DECIMAL(12,2) DEFAULT 0,
+    loyalty_points_redeemed INTEGER DEFAULT 0,
+    loyalty_amount_redeemed DECIMAL(12,2) DEFAULT 0,
     transaction_id VARCHAR(100),
     terminal_id VARCHAR(100),
     payment_response TEXT,
@@ -467,6 +469,7 @@ CREATE TABLE IF NOT EXISTS purchase_return (
     claim_status VARCHAR(30) DEFAULT 'Processed',
     reason TEXT,
     inventory_updated BOOLEAN DEFAULT TRUE,
+    financial_impact_applied BOOLEAN DEFAULT FALSE,
     created_by INTEGER REFERENCES app_user(id),
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -633,10 +636,37 @@ CREATE TABLE IF NOT EXISTS narcotics_register (
     customer_address TEXT,
     doctor_name VARCHAR(150) NOT NULL,
     doctor_registration_no VARCHAR(50),
+    doctor_address TEXT,
     prescription_date DATE,
     dispensed_by INTEGER REFERENCES app_user(id),
     dispensed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     notes TEXT,
+    record_status VARCHAR(20) DEFAULT 'Active',
+    voided_at TIMESTAMP,
+    void_reason TEXT,
+    tenant_id INTEGER DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS h1_dispensing_register (
+    id SERIAL PRIMARY KEY,
+    sale_invoice_id INTEGER REFERENCES sales_invoice(id),
+    item_id INTEGER REFERENCES item(id),
+    item_name VARCHAR(200) NOT NULL,
+    batch_no VARCHAR(100),
+    quantity INTEGER NOT NULL,
+    customer_id INTEGER REFERENCES customer(id),
+    customer_name VARCHAR(150),
+    customer_phone VARCHAR(20),
+    customer_address TEXT,
+    doctor_name VARCHAR(150),
+    doctor_registration_no VARCHAR(50),
+    doctor_address TEXT,
+    dispensed_by INTEGER REFERENCES app_user(id),
+    dispensed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    notes TEXT,
+    record_status VARCHAR(20) DEFAULT 'Active',
+    voided_at TIMESTAMP,
+    void_reason TEXT,
     tenant_id INTEGER DEFAULT 1
 );
 
@@ -782,6 +812,8 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_date ON audit_log(created_at);
 CREATE INDEX IF NOT EXISTS idx_narcotics_date ON narcotics_register(dispensed_at);
 CREATE INDEX IF NOT EXISTS idx_narcotics_item ON narcotics_register(item_id);
+CREATE INDEX IF NOT EXISTS idx_h1_register_tenant_invoice ON h1_dispensing_register(tenant_id, sale_invoice_id);
+CREATE INDEX IF NOT EXISTS idx_doctor_tenant_name_lower ON doctor(tenant_id, LOWER(name));
 
 CREATE INDEX IF NOT EXISTS idx_item_tenant ON item(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_item_name ON item(name);
@@ -934,6 +966,85 @@ BEGIN
         ALTER TABLE vendor_payment ADD COLUMN purchase_invoice_id INTEGER REFERENCES purchase_invoice(id);
     END IF;
 
+    -- Controlled drug compliance registers
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='narcotics_register' AND column_name='doctor_address') THEN
+        ALTER TABLE narcotics_register ADD COLUMN doctor_address TEXT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='narcotics_register' AND column_name='record_status') THEN
+        ALTER TABLE narcotics_register ADD COLUMN record_status VARCHAR(20) DEFAULT 'Active';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='narcotics_register' AND column_name='voided_at') THEN
+        ALTER TABLE narcotics_register ADD COLUMN voided_at TIMESTAMP;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='narcotics_register' AND column_name='void_reason') THEN
+        ALTER TABLE narcotics_register ADD COLUMN void_reason TEXT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='h1_dispensing_register') THEN
+        CREATE TABLE h1_dispensing_register (
+            id SERIAL PRIMARY KEY,
+            sale_invoice_id INTEGER REFERENCES sales_invoice(id),
+            item_id INTEGER REFERENCES item(id),
+            item_name VARCHAR(200) NOT NULL,
+            batch_no VARCHAR(100),
+            quantity INTEGER NOT NULL,
+            customer_id INTEGER REFERENCES customer(id),
+            customer_name VARCHAR(150),
+            customer_phone VARCHAR(20),
+            customer_address TEXT,
+            doctor_name VARCHAR(150),
+            doctor_registration_no VARCHAR(50),
+            doctor_address TEXT,
+            dispensed_by INTEGER REFERENCES app_user(id),
+            dispensed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            notes TEXT,
+            record_status VARCHAR(20) DEFAULT 'Active',
+            voided_at TIMESTAMP,
+            void_reason TEXT,
+            tenant_id INTEGER DEFAULT 1
+        );
+    END IF;
+    INSERT INTO h1_dispensing_register (
+        sale_invoice_id, item_id, item_name, batch_no, quantity, customer_id, customer_name, customer_phone,
+        customer_address, doctor_name, doctor_registration_no, doctor_address, dispensed_by, dispensed_at, notes, tenant_id
+    )
+    SELECT
+        si.id,
+        sit.item_id,
+        i.name,
+        sit.batch_no,
+        sit.quantity,
+        c.id,
+        c.name,
+        c.phone,
+        c.address,
+        si.doctor_name,
+        d.registration_no,
+        d.address,
+        si.created_by,
+        si.invoice_date,
+        'Backfilled from historical H1 sales',
+        si.tenant_id
+    FROM sales_item sit
+    JOIN sales_invoice si ON sit.sales_id = si.id AND sit.tenant_id = si.tenant_id
+    JOIN item i ON sit.item_id = i.id AND i.tenant_id = si.tenant_id
+    JOIN drug_schedule ds ON i.drug_schedule_id = ds.id AND ds.tenant_id = si.tenant_id
+    LEFT JOIN customer c ON si.customer_id = c.id AND c.tenant_id = si.tenant_id
+    LEFT JOIN doctor d ON LOWER(d.name) = LOWER(si.doctor_name) AND d.tenant_id = si.tenant_id
+    WHERE ds.name = 'H1'
+      AND COALESCE(si.status, 'Active') <> 'Cancelled'
+      AND NOT EXISTS (
+          SELECT 1
+          FROM h1_dispensing_register h1
+          WHERE h1.sale_invoice_id = si.id
+            AND h1.item_id = sit.item_id
+            AND COALESCE(h1.batch_no, '') = COALESCE(sit.batch_no, '')
+            AND h1.tenant_id = si.tenant_id
+      );
+    CREATE INDEX IF NOT EXISTS idx_narcotics_tenant_date_status ON narcotics_register(tenant_id, dispensed_at DESC, record_status);
+    CREATE INDEX IF NOT EXISTS idx_h1_register_tenant_date_status ON h1_dispensing_register(tenant_id, dispensed_at DESC, record_status);
+    CREATE INDEX IF NOT EXISTS idx_h1_register_tenant_invoice ON h1_dispensing_register(tenant_id, sale_invoice_id);
+    CREATE INDEX IF NOT EXISTS idx_doctor_tenant_name_lower ON doctor(tenant_id, LOWER(name));
+
     -- Customer payment ledger
     IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='customer_payment') THEN
         CREATE TABLE customer_payment (
@@ -969,6 +1080,9 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return' AND column_name='inventory_updated') THEN
         ALTER TABLE purchase_return ADD COLUMN inventory_updated BOOLEAN DEFAULT TRUE;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return' AND column_name='financial_impact_applied') THEN
+        ALTER TABLE purchase_return ADD COLUMN financial_impact_applied BOOLEAN DEFAULT FALSE;
+    END IF;
     UPDATE purchase_return
     SET document_type = 'Debit Note',
         issue_type = COALESCE(NULLIF(issue_type, ''), 'Supplier Claim'),
@@ -978,6 +1092,53 @@ BEGIN
         END,
         inventory_updated = FALSE
     WHERE return_no LIKE 'DN-%';
+    UPDATE purchase_invoice pi
+    SET balance_amount = GREATEST(COALESCE(pi.balance_amount, 0) - adj.total_adjustment, 0),
+        payment_status = CASE
+            WHEN GREATEST(COALESCE(pi.balance_amount, 0) - adj.total_adjustment, 0) <= 0 THEN 'Paid'
+            WHEN COALESCE(pi.paid_amount, 0) > 0 THEN 'Partial'
+            ELSE 'Pending'
+        END
+    FROM (
+        SELECT purchase_id, tenant_id, COALESCE(SUM(net_amount), 0) AS total_adjustment
+        FROM purchase_return
+        WHERE purchase_id IS NOT NULL
+          AND COALESCE(financial_impact_applied, FALSE) = FALSE
+          AND (
+              document_type = 'Purchase Return'
+              OR inventory_updated = TRUE
+              OR (document_type = 'Debit Note' AND LOWER(COALESCE(claim_status, '')) IN ('settled', 'closed'))
+          )
+        GROUP BY purchase_id, tenant_id
+    ) adj
+    WHERE pi.id = adj.purchase_id
+      AND pi.tenant_id = adj.tenant_id;
+    UPDATE purchase_return
+    SET financial_impact_applied = TRUE
+    WHERE COALESCE(financial_impact_applied, FALSE) = FALSE
+      AND (
+          document_type = 'Purchase Return'
+          OR inventory_updated = TRUE
+          OR (document_type = 'Debit Note' AND LOWER(COALESCE(claim_status, '')) IN ('settled', 'closed'))
+      );
+    UPDATE vendor v
+    SET outstanding_balance = COALESCE(adj.total_outstanding, 0)
+    FROM (
+        SELECT vendor_id, tenant_id, COALESCE(SUM(balance_amount), 0) AS total_outstanding
+        FROM purchase_invoice
+        WHERE balance_amount > 0
+        GROUP BY vendor_id, tenant_id
+    ) adj
+    WHERE v.id = adj.vendor_id
+      AND v.tenant_id = adj.tenant_id;
+    UPDATE vendor
+    SET outstanding_balance = 0
+    WHERE NOT EXISTS (
+        SELECT 1 FROM purchase_invoice pi
+        WHERE pi.vendor_id = vendor.id
+          AND pi.tenant_id = vendor.tenant_id
+          AND pi.balance_amount > 0
+    );
     CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_type_status_date ON purchase_return(tenant_id, document_type, claim_status, return_date DESC);
 
     -- Sales invoice payment integration fields
