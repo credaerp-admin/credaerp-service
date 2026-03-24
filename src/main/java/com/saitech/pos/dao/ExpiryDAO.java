@@ -1,6 +1,7 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import java.math.BigDecimal;
 import java.sql.*;
@@ -37,7 +38,7 @@ public class ExpiryDAO {
                     item.setBatchNo(rs.getString("batch_no"));
                     item.setExpiryDate(rs.getDate("expiry_date").toLocalDate());
                     item.setQuantity(rs.getInt("quantity"));
-                    item.setMrp(rs.getBigDecimal("mrp"));
+                    item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                     list.add(item);
                 }
             }

@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.VendorPayment;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -131,7 +132,7 @@ public class VendorPaymentDAO {
                 if (!rs.next()) {
                     return null;
                 }
-                BigDecimal balance = rs.getBigDecimal("outstanding_balance");
+                BigDecimal balance = JdbcUtil.safeGetBigDecimal(rs, "outstanding_balance");
                 return balance != null ? balance : BigDecimal.ZERO;
             }
         }
@@ -151,7 +152,7 @@ public class VendorPaymentDAO {
                     logger.warn("Invoice {} does not belong to vendor {}.", invoiceId, vendorId);
                     return false;
                 }
-                BigDecimal balance = rs.getBigDecimal("balance_amount");
+                BigDecimal balance = JdbcUtil.safeGetBigDecimal(rs, "balance_amount");
                 return balance != null && balance.compareTo(paymentAmount) >= 0;
             }
         }
@@ -165,7 +166,7 @@ public class VendorPaymentDAO {
             ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    BigDecimal balance = rs.getBigDecimal(1);
+                    BigDecimal balance = JdbcUtil.safeGetBigDecimal(rs, 1);
                     return balance != null ? balance : BigDecimal.ZERO;
                 }
             }
@@ -204,7 +205,7 @@ public class VendorPaymentDAO {
             ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next() && remaining.compareTo(BigDecimal.ZERO) > 0) {
-                    BigDecimal invoiceBalance = rs.getBigDecimal("balance_amount");
+                    BigDecimal invoiceBalance = JdbcUtil.safeGetBigDecimal(rs, "balance_amount");
                     if (invoiceBalance == null || invoiceBalance.compareTo(BigDecimal.ZERO) <= 0) {
                         continue;
                     }
@@ -295,18 +296,18 @@ public class VendorPaymentDAO {
 
     private VendorPayment mapResultSetToPayment(ResultSet rs) throws SQLException {
         VendorPayment vp = new VendorPayment();
-        vp.setId(rs.getInt("id"));
-        vp.setVendorId(rs.getInt("vendor_id"));
-        vp.setVendorName(rs.getString("vendor_name"));
-        vp.setPaymentDate(rs.getDate("payment_date").toLocalDate());
-        vp.setAmount(rs.getBigDecimal("amount"));
-        vp.setPaymentMode(rs.getString("payment_mode"));
-        vp.setNotes(rs.getString("notes"));
-        vp.setPurchaseInvoiceId(rs.getInt("purchase_invoice_id"));
-        if (rs.wasNull()) vp.setPurchaseInvoiceId(null);
-        vp.setPurchaseInvoiceNo(rs.getString("purchase_invoice_no"));
-        vp.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
-        vp.setTenantId(rs.getInt("tenant_id"));
+        vp.setId(JdbcUtil.safeGetInt(rs, "id"));
+        vp.setVendorId(JdbcUtil.safeGetInt(rs, "vendor_id"));
+        vp.setVendorName(JdbcUtil.safeGetString(rs, "vendor_name"));
+        vp.setPaymentDate(JdbcUtil.safeGetLocalDate(rs, "payment_date"));
+        vp.setAmount(JdbcUtil.safeGetBigDecimal(rs, "amount"));
+        vp.setPaymentMode(JdbcUtil.safeGetString(rs, "payment_mode"));
+        vp.setNotes(JdbcUtil.safeGetString(rs, "notes"));
+        vp.setPurchaseInvoiceId(JdbcUtil.safeGetInt(rs, "purchase_invoice_id"));
+        if (vp.getPurchaseInvoiceId() != null && vp.getPurchaseInvoiceId() == 0) vp.setPurchaseInvoiceId(null);
+        vp.setPurchaseInvoiceNo(JdbcUtil.safeGetString(rs, "purchase_invoice_no"));
+        vp.setCreatedAt(JdbcUtil.safeGetLocalDateTime(rs, "created_at"));
+        vp.setTenantId(JdbcUtil.safeGetInt(rs, "tenant_id"));
         return vp;
     }
 }

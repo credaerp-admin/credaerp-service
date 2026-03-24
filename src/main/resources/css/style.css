@@ -348,14 +348,17 @@
 
 /* ===== BUTTONS ===== */
 .reports-page {
-    -fx-background-color: linear-gradient(to bottom, #f8fafc 0%, #f3f7fb 100%);
+    -fx-background-color: #f8fafc;
 }
 
 .reports-hero {
-    -fx-background-color: linear-gradient(to right, #0f172a 0%, #123c69 55%, #0f766e 100%);
-    -fx-background-radius: 22;
-    -fx-padding: 24;
-    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.18), 26, 0, 0, 8);
+    -fx-background-color: white;
+    -fx-background-radius: 12;
+    -fx-padding: 15 20;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 12;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.03), 8, 0, 0, 2);
 }
 
 .reports-hero-title {
@@ -1613,7 +1616,15 @@
 
 /* ===== MODERN REPORTS WORKSPACE ===== */
 .reports-page {
-    -fx-background-color: -t-bg;
+    -fx-background-color: white;
+}
+
+/* Hide horizontal scrollbar on reports page */
+.reports-page .scroll-bar:horizontal {
+    -fx-opacity: 0;
+    -fx-pref-height: 0;
+    -fx-max-height: 0;
+    -fx-padding: 0;
 }
 
 .report-nav-item {

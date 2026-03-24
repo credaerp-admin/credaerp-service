@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 
 import java.math.BigDecimal;
@@ -164,7 +165,7 @@ public class VendorDAO {
             ps.setInt(4, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    total = rs.getBigDecimal(1);
+                    total = JdbcUtil.safeGetBigDecimal(rs, 1);
                 }
             }
         }
@@ -194,18 +195,18 @@ public class VendorDAO {
 
     private Vendor mapResultSetToVendor(ResultSet rs) throws SQLException {
         Vendor vendor = new Vendor();
-        vendor.setId(rs.getInt("id"));
-        vendor.setName(rs.getString("name"));
-        vendor.setContactPerson(rs.getString("contact_person"));
-        vendor.setPhone(rs.getString("phone"));
-        vendor.setEmail(rs.getString("email"));
-        vendor.setAddress(rs.getString("address"));
-        vendor.setGstNo(rs.getString("gst_no"));
-        vendor.setRegistrationNo(rs.getString("registration_no"));
-        vendor.setOpeningBalance(rs.getBigDecimal("opening_balance"));
-        vendor.setOutstandingBalance(rs.getBigDecimal("outstanding_balance"));
-        vendor.setCreditLimit(rs.getBigDecimal("credit_limit"));
-        vendor.setCreatedAt(rs.getString("created_at"));
+        vendor.setId(JdbcUtil.safeGetInt(rs, "id"));
+        vendor.setName(JdbcUtil.safeGetString(rs, "name"));
+        vendor.setContactPerson(JdbcUtil.safeGetString(rs, "contact_person"));
+        vendor.setPhone(JdbcUtil.safeGetString(rs, "phone"));
+        vendor.setEmail(JdbcUtil.safeGetString(rs, "email"));
+        vendor.setAddress(JdbcUtil.safeGetString(rs, "address"));
+        vendor.setGstNo(JdbcUtil.safeGetString(rs, "gst_no"));
+        vendor.setRegistrationNo(JdbcUtil.safeGetString(rs, "registration_no"));
+        vendor.setOpeningBalance(JdbcUtil.safeGetBigDecimal(rs, "opening_balance"));
+        vendor.setOutstandingBalance(JdbcUtil.safeGetBigDecimal(rs, "outstanding_balance"));
+        vendor.setCreditLimit(JdbcUtil.safeGetBigDecimal(rs, "credit_limit"));
+        vendor.setCreatedAt(JdbcUtil.safeGetString(rs, "created_at"));
         return vendor;
     }
 }

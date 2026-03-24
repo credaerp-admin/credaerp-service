@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 
@@ -209,59 +210,59 @@ public class CompanySettingsDAO {
 
     private CompanySettings mapResultSet(ResultSet rs) throws SQLException {
         CompanySettings s = new CompanySettings();
-        s.setId(rs.getInt("id"));
-        s.setPharmacyName(rs.getString("pharmacy_name"));
-        s.setAddress(rs.getString("address"));
-        s.setCity(rs.getString("city"));
-        s.setState(rs.getString("state"));
-        s.setPincode(rs.getString("pincode"));
-        s.setPhone(rs.getString("phone"));
-        s.setEmail(rs.getString("email"));
-        s.setWebsite(rs.getString("website"));
-        s.setDlNo1(rs.getString("dl_no_1"));
-        s.setDlNo2(rs.getString("dl_no_2"));
-        s.setGstin(rs.getString("gstin"));
-        s.setFssai(rs.getString("fssai"));
-        s.setPanNo(rs.getString("pan_no"));
-        s.setStateCode(rs.getString("state_code"));
-        s.setInvoicePrefix(rs.getString("invoice_prefix"));
-        s.setPurchasePrefix(rs.getString("purchase_prefix"));
-        s.setReturnPrefix(rs.getString("return_prefix"));
-        s.setFinancialYearStart(rs.getInt("financial_year_start"));
-        s.setReceiptFooter(rs.getString("receipt_footer"));
-        s.setGstRegistered(rs.getBoolean("is_gst_registered"));
+        s.setId(JdbcUtil.safeGetInt(rs, "id"));
+        s.setPharmacyName(JdbcUtil.safeGetString(rs, "pharmacy_name"));
+        s.setAddress(JdbcUtil.safeGetString(rs, "address"));
+        s.setCity(JdbcUtil.safeGetString(rs, "city"));
+        s.setState(JdbcUtil.safeGetString(rs, "state"));
+        s.setPincode(JdbcUtil.safeGetString(rs, "pincode"));
+        s.setPhone(JdbcUtil.safeGetString(rs, "phone"));
+        s.setEmail(JdbcUtil.safeGetString(rs, "email"));
+        s.setWebsite(JdbcUtil.safeGetString(rs, "website"));
+        s.setDlNo1(JdbcUtil.safeGetString(rs, "dl_no_1"));
+        s.setDlNo2(JdbcUtil.safeGetString(rs, "dl_no_2"));
+        s.setGstin(JdbcUtil.safeGetString(rs, "gstin"));
+        s.setFssai(JdbcUtil.safeGetString(rs, "fssai"));
+        s.setPanNo(JdbcUtil.safeGetString(rs, "pan_no"));
+        s.setStateCode(JdbcUtil.safeGetString(rs, "state_code"));
+        s.setInvoicePrefix(JdbcUtil.safeGetString(rs, "invoice_prefix"));
+        s.setPurchasePrefix(JdbcUtil.safeGetString(rs, "purchase_prefix"));
+        s.setReturnPrefix(JdbcUtil.safeGetString(rs, "return_prefix"));
+        s.setFinancialYearStart(JdbcUtil.safeGetInt(rs, "financial_year_start"));
+        s.setReceiptFooter(JdbcUtil.safeGetString(rs, "receipt_footer"));
+        s.setGstRegistered(JdbcUtil.safeGetBoolean(rs, "is_gst_registered"));
         
         // Printer Settings
-        s.setDefaultPrinterName(rs.getString("default_printer_name"));
-        s.setPaperSize(rs.getString("paper_size"));
-        s.setPrintFontSize(rs.getInt("print_font_size"));
-        s.setSilentPrint(rs.getBoolean("is_silent_print"));
-        s.setPrintLogo(rs.getBoolean("print_logo"));
-        s.setPrintGst(rs.getBoolean("print_gst"));
-        s.setPrintLicense(rs.getBoolean("print_license"));
-        s.setPrintDoctor(rs.getBoolean("print_doctor"));
+        s.setDefaultPrinterName(JdbcUtil.safeGetString(rs, "default_printer_name"));
+        s.setPaperSize(JdbcUtil.safeGetString(rs, "paper_size"));
+        s.setPrintFontSize(JdbcUtil.safeGetInt(rs, "print_font_size"));
+        s.setSilentPrint(JdbcUtil.safeGetBoolean(rs, "is_silent_print"));
+        s.setPrintLogo(JdbcUtil.safeGetBoolean(rs, "print_logo"));
+        s.setPrintGst(JdbcUtil.safeGetBoolean(rs, "print_gst"));
+        s.setPrintLicense(JdbcUtil.safeGetBoolean(rs, "print_license"));
+        s.setPrintDoctor(JdbcUtil.safeGetBoolean(rs, "print_doctor"));
         
         // Integrated Payment Settings
-        s.setPedEnabled(rs.getBoolean("ped_enabled"));
-        s.setPedProvider(rs.getString("ped_provider"));
-        s.setPedConnectionMode(rs.getString("ped_connection_mode"));
-        s.setPedIpAddress(rs.getString("ped_ip_address"));
-        s.setPedConfig(rs.getString("ped_config"));
-        s.setPhonepeMerchantId(rs.getString("phonepe_merchant_id"));
-        s.setPhonepeTerminalId(rs.getString("phonepe_terminal_id"));
-        s.setPhonepeSaltKey(rs.getString("phonepe_salt_key"));
-        s.setPhonepeSaltIndex(rs.getInt("phonepe_salt_index"));
-        s.setMobile(rs.getString("mobile"));
-        s.setAddressLine2(rs.getString("address_line_2"));
-        s.setCinNo(rs.getString("cin_no"));
-        s.setFooterMessage(rs.getString("footer_message"));
-        s.setGstNo(rs.getString("gst_no"));
-        s.setDrugLicenseNo(rs.getString("drug_license_no"));
-        s.setFssaiNo(rs.getString("fssai_no"));
-        s.setLoyaltyEnabled(rs.getBoolean("loyalty_enabled"));
-        s.setLoyaltyPointsPer100(rs.getInt("loyalty_points_per_100"));
-        s.setLoyaltyMinimumRedeemPoints(rs.getInt("loyalty_min_redeem_points"));
-        s.setLoyaltyValuePerPoint(rs.getBigDecimal("loyalty_value_per_point"));
+        s.setPedEnabled(JdbcUtil.safeGetBoolean(rs, "ped_enabled"));
+        s.setPedProvider(JdbcUtil.safeGetString(rs, "ped_provider"));
+        s.setPedConnectionMode(JdbcUtil.safeGetString(rs, "ped_connection_mode"));
+        s.setPedIpAddress(JdbcUtil.safeGetString(rs, "ped_ip_address"));
+        s.setPedConfig(JdbcUtil.safeGetString(rs, "ped_config"));
+        s.setPhonepeMerchantId(JdbcUtil.safeGetString(rs, "phonepe_merchant_id"));
+        s.setPhonepeTerminalId(JdbcUtil.safeGetString(rs, "phonepe_terminal_id"));
+        s.setPhonepeSaltKey(JdbcUtil.safeGetString(rs, "phonepe_salt_key"));
+        s.setPhonepeSaltIndex(JdbcUtil.safeGetInt(rs, "phonepe_salt_index"));
+        s.setMobile(JdbcUtil.safeGetString(rs, "mobile"));
+        s.setAddressLine2(JdbcUtil.safeGetString(rs, "address_line_2"));
+        s.setCinNo(JdbcUtil.safeGetString(rs, "cin_no"));
+        s.setFooterMessage(JdbcUtil.safeGetString(rs, "footer_message"));
+        s.setGstNo(JdbcUtil.safeGetString(rs, "gst_no"));
+        s.setDrugLicenseNo(JdbcUtil.safeGetString(rs, "drug_license_no"));
+        s.setFssaiNo(JdbcUtil.safeGetString(rs, "fssai_no"));
+        s.setLoyaltyEnabled(JdbcUtil.safeGetBoolean(rs, "loyalty_enabled"));
+        s.setLoyaltyPointsPer100(JdbcUtil.safeGetInt(rs, "loyalty_points_per_100"));
+        s.setLoyaltyMinimumRedeemPoints(JdbcUtil.safeGetInt(rs, "loyalty_min_redeem_points"));
+        s.setLoyaltyValuePerPoint(JdbcUtil.safeGetBigDecimal(rs, "loyalty_value_per_point"));
         return s;
     }
 

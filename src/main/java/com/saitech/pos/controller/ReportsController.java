@@ -192,6 +192,26 @@ public class ReportsController implements Initializable {
         // Setup Pagination
         pagination.setPageFactory(this::createPage);
 
+        // Colorful nav — assign unique accent colors to each report button
+        applyNavColor(btnDayBook,    "#2563eb"); // Blue
+        applyNavColor(btnSales,      "#059669"); // Emerald
+        applyNavColor(btnPurchase,   "#d97706"); // Amber
+        applyNavColor(btnStockValue, "#7c3aed"); // Violet
+        applyNavColor(btnMovement,   "#0891b2"); // Cyan
+        applyNavColor(btnReturns,    "#dc2626"); // Red
+        applyNavColor(btnCreditNotes,"#db2777"); // Pink
+        applyNavColor(btnReorder,    "#ea580c"); // Orange
+        applyNavColor(btnItemWise,   "#4f46e5"); // Indigo
+        applyNavColor(btnProfitLoss, "#16a34a"); // Green
+        applyNavColor(btnDoctor,     "#0d9488"); // Teal
+        applyNavColor(btnGst,       "#6d28d9"); // Purple
+        applyNavColor(btnGstr2,     "#6d28d9"); // Purple
+        applyNavColor(btnTaxSummary, "#2563eb"); // Blue
+        applyNavColor(btnHsn,       "#0284c7"); // Sky
+        applyNavColor(btnExpiry,    "#b91c1c"); // Dark Red
+        applyNavColor(btnNarcotics, "#be123c"); // Rose
+        applyNavColor(btnH1,        "#4338ca"); // Indigo-dark
+
         // Default Load First Report
         btnDayBook.setSelected(true);
         switchReportView();
@@ -499,11 +519,13 @@ public class ReportsController implements Initializable {
             row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) : "-");
             row.add(inv.getCustomerName() != null ? inv.getCustomerName() : "Walk-in");
             row.add(inv.getPaymentSummary());
-            row.add(String.format("%.2f", inv.getTaxAmount()));
-            row.add(String.format("%.2f", inv.getNetAmount()));
+            BigDecimal taxAmt = inv.getTaxAmount() != null ? inv.getTaxAmount() : BigDecimal.ZERO;
+            BigDecimal netAmt = inv.getNetAmount() != null ? inv.getNetAmount() : BigDecimal.ZERO;
+            row.add(String.format("%.2f", taxAmt));
+            row.add(String.format("%.2f", netAmt));
             data.add(row);
 
-            grandTotal = grandTotal.add(inv.getNetAmount());
+            grandTotal = grandTotal.add(netAmt);
             totalCash = totalCash.add(inv.getPayments() != null && !inv.getPayments().isEmpty()
                     ? inv.getPayments().stream()
                     .filter(payment -> "Cash".equalsIgnoreCase(payment.getPaymentMode()))
@@ -556,15 +578,21 @@ public class ReportsController implements Initializable {
             row.add((String) report.get("invoice_no"));
             row.add(((LocalDateTime) report.get("invoice_date")).format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
             row.add((String) report.get("gstin"));
-            row.add(String.format("%.2f", report.get("taxable_value")));
-            row.add(String.format("%.1f", report.get("rate")));
-            row.add(String.format("%.2f", report.get("cgst")));
-            row.add(String.format("%.2f", report.get("sgst")));
+            BigDecimal taxable = report.get("taxable_value") != null ? (BigDecimal) report.get("taxable_value") : BigDecimal.ZERO;
+            BigDecimal rate = report.get("rate") != null ? (BigDecimal) report.get("rate") : BigDecimal.ZERO;
+            BigDecimal cgst = report.get("cgst") != null ? (BigDecimal) report.get("cgst") : BigDecimal.ZERO;
+            BigDecimal sgst = report.get("sgst") != null ? (BigDecimal) report.get("sgst") : BigDecimal.ZERO;
+            BigDecimal totalTaxAmt = report.get("total_tax") != null ? (BigDecimal) report.get("total_tax") : BigDecimal.ZERO;
+
+            row.add(String.format("%.2f", taxable));
+            row.add(String.format("%.1f", rate));
+            row.add(String.format("%.2f", cgst));
+            row.add(String.format("%.2f", sgst));
             row.add("0.00"); // IGST
 
             data.add(row);
-            totalTaxable = totalTaxable.add((BigDecimal) report.get("taxable_value"));
-            totalTax = totalTax.add((BigDecimal) report.get("total_tax"));
+            totalTaxable = totalTaxable.add(taxable);
+            totalTax = totalTax.add(totalTaxAmt);
         }
 
         final BigDecimal fTotalTaxable = totalTaxable;
@@ -590,9 +618,9 @@ public class ReportsController implements Initializable {
             row.add((String) item.get("name"));
             row.add(String.valueOf(item.get("stock")));
             row.add(String.valueOf(item.get("qty_sold")));
-            row.add(((java.math.BigDecimal) item.get("ads")).toPlainString());
-
-            java.math.BigDecimal doc = (java.math.BigDecimal) item.get("doc");
+            java.math.BigDecimal ads = item.get("ads") != null ? (java.math.BigDecimal) item.get("ads") : java.math.BigDecimal.ZERO;
+            java.math.BigDecimal doc = item.get("doc") != null ? (java.math.BigDecimal) item.get("doc") : java.math.BigDecimal.ZERO;
+            row.add(ads.toPlainString());
             row.add(doc.intValue() >= 999 ? "∞" : doc.toPlainString() + " days");
 
             String classification = (String) item.get("classification");
@@ -704,10 +732,10 @@ public class ReportsController implements Initializable {
                 summary.hsn = hsn;
                 summary.description = item.getItemName();
                 summary.quantity += item.getQuantity();
-                summary.taxableValue = summary.taxableValue.add(item.getTaxableValue());
-                summary.cgst = summary.cgst.add(item.getCgstAmount());
-                summary.sgst = summary.sgst.add(item.getSgstAmount());
-                summary.total = summary.total.add(item.getNetAmount());
+                summary.taxableValue = summary.taxableValue.add(item.getTaxableValue() != null ? item.getTaxableValue() : BigDecimal.ZERO);
+                summary.cgst = summary.cgst.add(item.getCgstAmount() != null ? item.getCgstAmount() : BigDecimal.ZERO);
+                summary.sgst = summary.sgst.add(item.getSgstAmount() != null ? item.getSgstAmount() : BigDecimal.ZERO);
+                summary.total = summary.total.add(item.getNetAmount() != null ? item.getNetAmount() : BigDecimal.ZERO);
                 hsnMap.put(hsn, summary);
             }
         }
@@ -751,10 +779,10 @@ public class ReportsController implements Initializable {
             row.add(rec.get("no").toString());
             row.add(((LocalDateTime) rec.get("date")).format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
             row.add(rec.get("type").toString());
-            row.add(String.format("%.2f", rec.get("taxable")));
-            row.add(String.format("%.2f", rec.get("tax")));
-            row.add(String.format("%.2f", rec.get("round_off")));
-            row.add(String.format("%.2f", rec.get("net")));
+            row.add(String.format("%.2f", rec.get("taxable") != null ? (BigDecimal) rec.get("taxable") : BigDecimal.ZERO));
+            row.add(String.format("%.2f", rec.get("tax") != null ? (BigDecimal) rec.get("tax") : BigDecimal.ZERO));
+            row.add(String.format("%.2f", rec.get("round_off") != null ? (BigDecimal) rec.get("round_off") : BigDecimal.ZERO));
+            row.add(String.format("%.2f", rec.get("net") != null ? (BigDecimal) rec.get("net") : BigDecimal.ZERO));
             row.add(rec.get("reason") != null ? rec.get("reason").toString() : "-");
             data.add(row);
         }
@@ -842,11 +870,17 @@ public class ReportsController implements Initializable {
             row.add(inv.getCustomerPhone() != null ? inv.getCustomerPhone() : "-");
             row.add(inv.getDoctorName() != null ? inv.getDoctorName() : "-");
             row.add(String.valueOf(inv.getItems().size()));
-            row.add(String.format("%.2f", inv.getTotalAmount()));
-            row.add(String.format("%.2f", inv.getTaxableAmount()));
-            row.add(String.format("%.2f", inv.getTaxAmount()));
-            row.add(String.format("%.2f", inv.getDiscountAmount()));
-            row.add(String.format("%.2f", inv.getNetAmount()));
+            BigDecimal totAmt = inv.getTotalAmount() != null ? inv.getTotalAmount() : BigDecimal.ZERO;
+            BigDecimal taxbAmt = inv.getTaxableAmount() != null ? inv.getTaxableAmount() : BigDecimal.ZERO;
+            BigDecimal taxAmt = inv.getTaxAmount() != null ? inv.getTaxAmount() : BigDecimal.ZERO;
+            BigDecimal discAmt = inv.getDiscountAmount() != null ? inv.getDiscountAmount() : BigDecimal.ZERO;
+            BigDecimal netAmt = inv.getNetAmount() != null ? inv.getNetAmount() : BigDecimal.ZERO;
+
+            row.add(String.format("%.2f", totAmt));
+            row.add(String.format("%.2f", taxbAmt));
+            row.add(String.format("%.2f", taxAmt));
+            row.add(String.format("%.2f", discAmt));
+            row.add(String.format("%.2f", netAmt));
             row.add(inv.getPaymentSummary());
             row.add(inv.getCreatedByUsername() != null && !inv.getCreatedByUsername().isBlank()
                     ? inv.getCreatedByUsername()
@@ -854,8 +888,8 @@ public class ReportsController implements Initializable {
             data.add(row);
 
             totalItems += inv.getItems().size();
-            totalDiscount = totalDiscount.add(inv.getDiscountAmount());
-            totalAmount = totalAmount.add(inv.getNetAmount());
+            totalDiscount = totalDiscount.add(discAmt);
+            totalAmount = totalAmount.add(netAmt);
         }
 
         final int invCount = invoices.size();
@@ -973,15 +1007,15 @@ public class ReportsController implements Initializable {
 
         // Calculate sales summary
         for (SaleInvoice inv : sales) {
-            totalSales = totalSales.add(inv.getNetAmount());
-            totalDiscount = totalDiscount.add(inv.getDiscountAmount());
+            totalSales = totalSales.add(inv.getNetAmount() != null ? inv.getNetAmount() : BigDecimal.ZERO);
+            totalDiscount = totalDiscount.add(inv.getDiscountAmount() != null ? inv.getDiscountAmount() : BigDecimal.ZERO);
 
             // Calculate profit per invoice (simplified)
             BigDecimal invoiceProfit = BigDecimal.ZERO;
             for (SaleItem item : inv.getItems()) {
                 if (item.getPurchaseRate() != null && item.getPurchaseRate().compareTo(BigDecimal.ZERO) > 0) {
                     BigDecimal cost = item.getPurchaseRate().multiply(new BigDecimal(item.getQuantity()));
-                    BigDecimal revenue = item.getTaxableValue(); // Use Tax-Exclusive for profit calculation
+                    BigDecimal revenue = item.getTaxableValue() != null ? item.getTaxableValue() : BigDecimal.ZERO; // Use Tax-Exclusive for profit calculation
                     invoiceProfit = invoiceProfit.add(revenue.subtract(cost));
                 }
             }
@@ -1007,7 +1041,8 @@ public class ReportsController implements Initializable {
 
         // Calculate purchase summary
         for (PurchaseInvoice inv : purchases) {
-            totalPurchases = totalPurchases.add(inv.getNetAmount());
+            BigDecimal netAmt = inv.getNetAmount() != null ? inv.getNetAmount() : BigDecimal.ZERO;
+            totalPurchases = totalPurchases.add(netAmt);
 
             ObservableList<String> row = FXCollections.observableArrayList();
             row.add(inv.getInvoiceNo());
@@ -1015,8 +1050,8 @@ public class ReportsController implements Initializable {
             row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "-");
             row.add(inv.getVendorName());
             row.add(String.format("%.2f", BigDecimal.ZERO));
-            row.add(String.format("%.2f", inv.getNetAmount()));
-            row.add(String.format("%.2f", inv.getNetAmount().negate()));
+            row.add(String.format("%.2f", netAmt));
+            row.add(String.format("%.2f", netAmt.negate()));
             data.add(row);
         }
 
@@ -1042,15 +1077,19 @@ public class ReportsController implements Initializable {
 
         for (Map<String, Object> rec : records) {
             ObservableList<String> row = FXCollections.observableArrayList();
+            BigDecimal taxable = rec.get("taxable_value") != null ? (BigDecimal) rec.get("taxable_value") : BigDecimal.ZERO;
+            BigDecimal taxAmt = rec.get("tax_amount") != null ? (BigDecimal) rec.get("tax_amount") : BigDecimal.ZERO;
+            BigDecimal totalAmt = rec.get("total") != null ? (BigDecimal) rec.get("total") : BigDecimal.ZERO;
+
             row.add(rec.get("tax_percent").toString() + "%");
-            row.add(String.format("%.2f", rec.get("taxable_value")));
-            row.add(String.format("%.2f", rec.get("tax_amount")));
-            row.add(String.format("%.2f", rec.get("total")));
+            row.add(String.format("%.2f", taxable));
+            row.add(String.format("%.2f", taxAmt));
+            row.add(String.format("%.2f", totalAmt));
             data.add(row);
 
-            totalTaxable = totalTaxable.add((BigDecimal) rec.get("taxable_value"));
-            totalTax = totalTax.add((BigDecimal) rec.get("tax_amount"));
-            totalNet = totalNet.add((BigDecimal) rec.get("total"));
+            totalTaxable = totalTaxable.add(taxable);
+            totalTax = totalTax.add(taxAmt);
+            totalNet = totalNet.add(totalAmt);
         }
 
         final BigDecimal fTotalTaxable = totalTaxable;
@@ -1636,11 +1675,14 @@ public class ReportsController implements Initializable {
         for (SaleInvoice inv : invoices) {
             for (SaleItem item : inv.getItems()) {
                 String name = item.getItemName();
+                if (name == null || name.isBlank()) {
+                    name = "Unknown Item " + item.getItemId();
+                }
                 double[] vals = itemMap.getOrDefault(name, new double[]{0, 0, 0, 0});
                 vals[0] += item.getQuantity();
-                vals[1] += item.getNetAmount().doubleValue();
-                vals[2] += item.getTaxAmount().doubleValue();
-                vals[3] = item.getTaxPercent() != null ? item.getTaxPercent().doubleValue() : 0;
+                vals[1] += item.getNetAmount() != null ? item.getNetAmount().doubleValue() : 0.0;
+                vals[2] += item.getTaxAmount() != null ? item.getTaxAmount().doubleValue() : 0.0;
+                vals[3] = item.getTaxPercent() != null ? item.getTaxPercent().doubleValue() : 0.0;
                 itemMap.put(name, vals);
             }
         }
@@ -1742,25 +1784,26 @@ public class ReportsController implements Initializable {
         BigDecimal grandTotal = BigDecimal.ZERO;
 
         for (PurchaseInvoice inv : invoices) {
-            BigDecimal totalAmt = inv.getTotalAmount() != null ? inv.getTotalAmount() : inv.getNetAmount();
+            BigDecimal netAmt = inv.getNetAmount() != null ? inv.getNetAmount() : BigDecimal.ZERO;
+            BigDecimal totalAmt = inv.getTotalAmount() != null ? inv.getTotalAmount() : netAmt;
             BigDecimal taxAmt = inv.getTaxAmount() != null ? inv.getTaxAmount() : BigDecimal.ZERO;
             BigDecimal taxableVal = totalAmt.subtract(taxAmt);
             BigDecimal halfTax = taxAmt.divide(new BigDecimal("2"), 2, java.math.RoundingMode.HALF_UP);
 
             ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(inv.getInvoiceNo());
-            row.add(inv.getVendorName());
-            row.add(inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
+            row.add(inv.getInvoiceNo() != null ? inv.getInvoiceNo() : "-");
+            row.add(inv.getVendorName() != null ? inv.getVendorName() : "Unknown");
+            row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "-");
             row.add(String.format("%.2f", taxableVal));
             row.add(String.format("%.2f", halfTax)); // CGST
             row.add(String.format("%.2f", halfTax)); // SGST
-            row.add(String.format("%.2f", inv.getTaxAmount()));
-            row.add(String.format("%.2f", inv.getNetAmount()));
+            row.add(String.format("%.2f", taxAmt));
+            row.add(String.format("%.2f", netAmt));
             data.add(row);
 
             totalTaxable = totalTaxable.add(taxableVal);
-            totalTax = totalTax.add(inv.getTaxAmount());
-            grandTotal = grandTotal.add(inv.getNetAmount());
+            totalTax = totalTax.add(taxAmt);
+            grandTotal = grandTotal.add(netAmt);
         }
 
         final int invCount = invoices.size();
@@ -1773,5 +1816,26 @@ public class ReportsController implements Initializable {
             setReportSummaryText(String.format("GSTR-2 Preview | Invoices: %d | Taxable: Rs. %.2f | Tax: Rs. %.2f | Total: Rs. %.2f",
                     invCount, tTaxable, tTax, gTotal));
         });
+    }
+
+    private void applyNavColor(ToggleButton btn, String color) {
+        if (btn == null) return;
+        String fullText = btn.getText();
+        if (fullText != null && fullText.contains(" ")) {
+            int firstSpace = fullText.indexOf(' ');
+            String emoji = fullText.substring(0, firstSpace);
+            String label = fullText.substring(firstSpace + 1);
+            
+            btn.setText(label);
+            
+            javafx.scene.text.Text icon = new javafx.scene.text.Text(emoji);
+            icon.setStyle("-fx-fill: " + color + "; -fx-font-family: 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif;");
+            
+            btn.setGraphic(icon);
+            btn.setGraphicTextGap(10);
+            btn.setStyle(""); // Ensure button text uses default CSS color
+        } else {
+            btn.setStyle("-fx-text-fill: " + color + ";");
+        }
     }
 }

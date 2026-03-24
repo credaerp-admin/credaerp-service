@@ -3,6 +3,7 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.PurchaseReturn;
 import com.saitech.pos.model.PurchaseReturnItem;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import java.math.BigDecimal;
@@ -192,22 +193,22 @@ public class PurchaseReturnDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 PurchaseReturn pReturn = new PurchaseReturn();
-                pReturn.setId(rs.getInt("id"));
-                pReturn.setReturnNo(rs.getString("return_no"));
-                pReturn.setPurchaseId(rs.getInt("purchase_id"));
-                pReturn.setPurchaseInvoiceNo(rs.getString("purchase_invoice_no"));
-                pReturn.setVendorId(rs.getInt("vendor_id"));
-                pReturn.setVendorName(rs.getString("vendor_name"));
-                pReturn.setReturnDate(rs.getTimestamp("return_date").toLocalDateTime());
-                pReturn.setTotalAmount(rs.getBigDecimal("total_amount"));
-                pReturn.setTaxAmount(rs.getBigDecimal("tax_amount"));
-                pReturn.setNetAmount(rs.getBigDecimal("net_amount"));
-                pReturn.setRoundOff(rs.getBigDecimal("round_off"));
-                pReturn.setDocumentType(rs.getString("document_type"));
-                pReturn.setIssueType(rs.getString("issue_type"));
-                pReturn.setClaimStatus(rs.getString("claim_status"));
-                pReturn.setReason(rs.getString("reason"));
-                pReturn.setCreatedBy(rs.getInt("created_by"));
+                pReturn.setId(JdbcUtil.safeGetInt(rs, "id"));
+                pReturn.setReturnNo(JdbcUtil.safeGetString(rs, "return_no"));
+                pReturn.setPurchaseId(JdbcUtil.safeGetInt(rs, "purchase_id"));
+                pReturn.setPurchaseInvoiceNo(JdbcUtil.safeGetString(rs, "purchase_invoice_no"));
+                pReturn.setVendorId(JdbcUtil.safeGetInt(rs, "vendor_id"));
+                pReturn.setVendorName(JdbcUtil.safeGetString(rs, "vendor_name"));
+                pReturn.setReturnDate(JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
+                pReturn.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
+                pReturn.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                pReturn.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                pReturn.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
+                pReturn.setDocumentType(JdbcUtil.safeGetString(rs, "document_type"));
+                pReturn.setIssueType(JdbcUtil.safeGetString(rs, "issue_type"));
+                pReturn.setClaimStatus(JdbcUtil.safeGetString(rs, "claim_status"));
+                pReturn.setReason(JdbcUtil.safeGetString(rs, "reason"));
+                pReturn.setCreatedBy(JdbcUtil.safeGetInt(rs, "created_by"));
                 pReturn.setUpdateInventory(rs.getBoolean("inventory_updated"));
                 pReturn.setFinancialImpactApplied(rs.getBoolean("financial_impact_applied"));
                 returns.add(pReturn);
@@ -245,7 +246,7 @@ public class PurchaseReturnDAO {
                     }
                     purchaseId = rs.getInt("purchase_id");
                     vendorId = rs.getInt("vendor_id");
-                    netAmount = rs.getBigDecimal("net_amount");
+                    netAmount = JdbcUtil.safeGetBigDecimal(rs, "net_amount");
                     alreadyApplied = rs.getBoolean("financial_impact_applied");
                 }
             }
@@ -290,19 +291,19 @@ public class PurchaseReturnDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 PurchaseReturnItem item = new PurchaseReturnItem();
-                item.setId(rs.getInt("id"));
-                item.setReturnId(rs.getInt("return_id"));
-                item.setPurchaseItemId(rs.getInt("purchase_item_id"));
-                item.setItemId(rs.getInt("item_id"));
-                item.setItemName(rs.getString("item_name"));
-                item.setBatchNo(rs.getString("batch_no"));
-                item.setQuantity(rs.getInt("quantity"));
-                item.setFreeQuantity(rs.getInt("free_quantity"));
-                item.setRate(rs.getBigDecimal("rate"));
-                item.setDiscountAmount(rs.getBigDecimal("discount_amount"));
-                item.setTaxableValue(rs.getBigDecimal("taxable_value"));
-                item.setTaxAmount(rs.getBigDecimal("tax_amount"));
-                item.setNetAmount(rs.getBigDecimal("net_amount"));
+                item.setId(JdbcUtil.safeGetInt(rs, "id"));
+                item.setReturnId(JdbcUtil.safeGetInt(rs, "return_id"));
+                item.setPurchaseItemId(JdbcUtil.safeGetInt(rs, "purchase_item_id"));
+                item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+                item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
+                item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
+                item.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
+                item.setFreeQuantity(JdbcUtil.safeGetInt(rs, "free_quantity"));
+                item.setRate(JdbcUtil.safeGetBigDecimal(rs, "rate"));
+                item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
+                item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
+                item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
                 items.add(item);
             }
         } catch (SQLException e) {

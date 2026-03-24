@@ -1,6 +1,7 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,17 +56,17 @@ public class H1RegisterDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> record = new HashMap<>();
-                record.put("invoice_date", rs.getTimestamp("invoice_date").toLocalDateTime());
-                record.put("invoice_no", rs.getString("invoice_no"));
-                record.put("item_name", rs.getString("item_name"));
-                record.put("schedule_name", rs.getString("schedule_name"));
-                record.put("batch_no", rs.getString("batch_no"));
-                record.put("quantity", rs.getInt("quantity"));
-                record.put("customer_name", rs.getString("customer_name"));
-                record.put("customer_phone", rs.getString("customer_phone"));
-                record.put("customer_address", rs.getString("customer_address"));
-                record.put("doctor_name", rs.getString("doctor_name"));
-                record.put("dispensed_by", rs.getString("dispensed_by"));
+                record.put("invoice_date", JdbcUtil.safeGetLocalDateTime(rs, "invoice_date"));
+                record.put("invoice_no", JdbcUtil.safeGetString(rs, "invoice_no"));
+                record.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
+                record.put("schedule_name", JdbcUtil.safeGetString(rs, "schedule_name"));
+                record.put("batch_no", JdbcUtil.safeGetString(rs, "batch_no"));
+                record.put("quantity", JdbcUtil.safeGetInt(rs, "quantity"));
+                record.put("customer_name", JdbcUtil.safeGetString(rs, "customer_name"));
+                record.put("customer_phone", JdbcUtil.safeGetString(rs, "customer_phone"));
+                record.put("customer_address", JdbcUtil.safeGetString(rs, "customer_address"));
+                record.put("doctor_name", JdbcUtil.safeGetString(rs, "doctor_name"));
+                record.put("dispensed_by", JdbcUtil.safeGetString(rs, "dispensed_by"));
                 records.add(record);
             }
         } catch (SQLException e) {
@@ -107,18 +108,17 @@ public class H1RegisterDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> record = new HashMap<>();
-                record.put("dispensed_at", rs.getTimestamp("dispensed_at").toLocalDateTime());
-                record.put("item_name", rs.getString("item_name"));
-                record.put("batch_no", rs.getString("batch_no"));
-                record.put("quantity", rs.getInt("quantity"));
-                record.put("customer_name", rs.getString("customer_name"));
-                record.put("customer_address", rs.getString("customer_address"));
-                record.put("doctor_name", rs.getString("doctor_name"));
-                record.put("doctor_registration_no", rs.getString("doctor_registration_no"));
-                record.put("prescription_date", rs.getDate("prescription_date") != null ?
-                        rs.getDate("prescription_date").toLocalDate() : null);
-                record.put("dispensed_by", rs.getString("dispensed_by"));
-                record.put("invoice_no", rs.getString("invoice_no"));
+                record.put("dispensed_at", JdbcUtil.safeGetLocalDateTime(rs, "dispensed_at"));
+                record.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
+                record.put("batch_no", JdbcUtil.safeGetString(rs, "batch_no"));
+                record.put("quantity", JdbcUtil.safeGetInt(rs, "quantity"));
+                record.put("customer_name", JdbcUtil.safeGetString(rs, "customer_name"));
+                record.put("customer_address", JdbcUtil.safeGetString(rs, "customer_address"));
+                record.put("doctor_name", JdbcUtil.safeGetString(rs, "doctor_name"));
+                record.put("doctor_registration_no", JdbcUtil.safeGetString(rs, "doctor_registration_no"));
+                record.put("prescription_date", JdbcUtil.safeGetLocalDate(rs, "prescription_date"));
+                record.put("dispensed_by", JdbcUtil.safeGetString(rs, "dispensed_by"));
+                record.put("invoice_no", JdbcUtil.safeGetString(rs, "invoice_no"));
                 records.add(record);
             }
         } catch (SQLException e) {

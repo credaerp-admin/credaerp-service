@@ -8,6 +8,7 @@ import com.saitech.pos.model.SaleReturn;
 import com.saitech.pos.model.SaleReturnItem;
 import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SalePaymentUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
@@ -605,31 +606,30 @@ public class SaleDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 SaleItem item = new SaleItem();
-                item.setId(rs.getInt("id"));
-                item.setSalesId(rs.getInt("sales_id"));
-                item.setItemId(rs.getInt("item_id"));
-                item.setItemName(rs.getString("item_name"));
-                item.setGenericName(rs.getString("generic_name"));
-                item.setBatchNo(rs.getString("batch_no"));
-                item.setHsnCode(rs.getString("hsn_code"));
-                item.setExpiryDate(rs.getDate("expiry_date") != null ? rs.getDate("expiry_date").toLocalDate() : null);
-                item.setQuantity(rs.getInt("quantity"));
+                item.setId(JdbcUtil.safeGetInt(rs, "id"));
+                item.setSalesId(JdbcUtil.safeGetInt(rs, "sales_id"));
+                item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+                item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
+                item.setGenericName(JdbcUtil.safeGetString(rs, "generic_name"));
+                item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
+                item.setHsnCode(JdbcUtil.safeGetString(rs, "hsn_code"));
+                item.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));
+                item.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
 
                 // Rate column maps to selling price
-                BigDecimal rate = rs.getBigDecimal("rate");
-                item.setItemPrice(rate);
+                item.setItemPrice(JdbcUtil.safeGetBigDecimal(rs, "rate"));
 
-                item.setMrp(rs.getBigDecimal("mrp"));
-                item.setDiscountPercent(rs.getBigDecimal("discount_percent"));
-                item.setDiscountAmount(rs.getBigDecimal("discount_amount"));
-                item.setTaxableValue(rs.getBigDecimal("taxable_value"));
-                item.setTaxPercent(rs.getBigDecimal("tax_percent"));
-                item.setCgstAmount(rs.getBigDecimal("cgst_amount"));
-                item.setSgstAmount(rs.getBigDecimal("sgst_amount"));
-                item.setTaxAmount(rs.getBigDecimal("tax_amount"));
-                item.setNetAmount(rs.getBigDecimal("net_amount"));
-                item.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
-                item.setFreeQuantity(rs.getInt("free_quantity"));
+                item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
+                item.setDiscountPercent(JdbcUtil.safeGetBigDecimal(rs, "discount_percent"));
+                item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
+                item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
+                item.setTaxPercent(JdbcUtil.safeGetBigDecimal(rs, "tax_percent"));
+                item.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
+                item.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
+                item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                item.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
+                item.setFreeQuantity(JdbcUtil.safeGetInt(rs, "free_quantity"));
                 items.add(item);
             }
         }
@@ -647,7 +647,7 @@ public class SaleDAO {
                 while (rs.next()) {
                     payments.add(new SalePayment(
                             rs.getString("payment_mode"),
-                            SalePaymentUtil.zero(rs.getBigDecimal("amount")),
+                            JdbcUtil.safeGetBigDecimal(rs, "amount"),
                             rs.getString("transaction_id"),
                             rs.getString("terminal_id"),
                             rs.getString("payment_response")));
@@ -659,56 +659,36 @@ public class SaleDAO {
 
     private SaleInvoice mapResultSetToSaleInvoice(ResultSet rs) throws SQLException {
         SaleInvoice invoice = new SaleInvoice();
-        invoice.setId(rs.getInt("id"));
-        invoice.setInvoiceNo(rs.getString("invoice_no"));
-        invoice.setCustomerId(rs.getInt("customer_id"));
-        invoice.setCustomerName(rs.getString("customer_name"));
-        invoice.setCustomerPhone(rs.getString("customer_phone"));
-        invoice.setDoctorName(rs.getString("doctor_name"));
-        invoice.setInvoiceDate(rs.getTimestamp("invoice_date").toLocalDateTime());
-        invoice.setTotalAmount(rs.getBigDecimal("total_amount"));
-        invoice.setDiscountAmount(rs.getBigDecimal("discount_amount"));
-        invoice.setTaxableAmount(rs.getBigDecimal("taxable_amount"));
-        invoice.setCgstAmount(rs.getBigDecimal("cgst_amount"));
-        invoice.setSgstAmount(rs.getBigDecimal("sgst_amount"));
-        invoice.setTaxAmount(rs.getBigDecimal("tax_amount"));
-        invoice.setNetAmount(rs.getBigDecimal("net_amount"));
-        invoice.setPaymentMode(rs.getString("payment_mode"));
-        invoice.setPaymentStatus(rs.getString("payment_status"));
-        invoice.setStatus(rs.getString("status"));
-        invoice.setAppliedCreditNoteNo(rs.getString("applied_credit_note_no"));
-        invoice.setAppliedCreditAmount(rs.getBigDecimal("applied_credit_amount"));
-        try {
-            invoice.setReissuedCreditNoteNo(rs.getString("reissued_credit_note_no"));
-        } catch (SQLException ignored) {
-            invoice.setReissuedCreditNoteNo(null);
-        }
-        try {
-            invoice.setReissuedCreditAmount(rs.getBigDecimal("reissued_credit_amount"));
-        } catch (SQLException ignored) {
-            invoice.setReissuedCreditAmount(null);
-        }
-        invoice.setNotes(rs.getString("notes"));
-        invoice.setCreatedBy(rs.getInt("created_by"));
-        try {
-            invoice.setPaidAmount(rs.getBigDecimal("paid_amount"));
-        } catch (SQLException ignored) {
-            invoice.setPaidAmount(null);
-        }
-        try {
-            invoice.setBalanceAmount(rs.getBigDecimal("balance_amount"));
-        } catch (SQLException ignored) {
-            invoice.setBalanceAmount(null);
-        }
-        try {
-            invoice.setCreatedByUsername(rs.getString("created_by_username"));
-        } catch (SQLException ignored) {
-            invoice.setCreatedByUsername(null);
-        }
-        invoice.setCreatedAt(rs.getString("created_at"));
-        invoice.setTransactionId(rs.getString("transaction_id"));
-        invoice.setTerminalId(rs.getString("terminal_id"));
-        invoice.setPaymentResponse(rs.getString("payment_response"));
+        invoice.setId(JdbcUtil.safeGetInt(rs, "id"));
+        invoice.setInvoiceNo(JdbcUtil.safeGetString(rs, "invoice_no"));
+        invoice.setCustomerId(JdbcUtil.safeGetInt(rs, "customer_id"));
+        invoice.setCustomerName(JdbcUtil.safeGetString(rs, "customer_name"));
+        invoice.setCustomerPhone(JdbcUtil.safeGetString(rs, "customer_phone"));
+        invoice.setDoctorName(JdbcUtil.safeGetString(rs, "doctor_name"));
+        invoice.setInvoiceDate(JdbcUtil.safeGetLocalDateTime(rs, "invoice_date"));
+        invoice.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
+        invoice.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
+        invoice.setTaxableAmount(JdbcUtil.safeGetBigDecimal(rs, "taxable_amount"));
+        invoice.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
+        invoice.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
+        invoice.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+        invoice.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+        invoice.setPaymentMode(JdbcUtil.safeGetString(rs, "payment_mode"));
+        invoice.setPaymentStatus(JdbcUtil.safeGetString(rs, "payment_status"));
+        invoice.setStatus(JdbcUtil.safeGetString(rs, "status"));
+        invoice.setAppliedCreditNoteNo(JdbcUtil.safeGetString(rs, "applied_credit_note_no"));
+        invoice.setAppliedCreditAmount(JdbcUtil.safeGetBigDecimal(rs, "applied_credit_amount"));
+        invoice.setReissuedCreditNoteNo(JdbcUtil.safeGetString(rs, "reissued_credit_note_no"));
+        invoice.setReissuedCreditAmount(JdbcUtil.safeGetBigDecimal(rs, "reissued_credit_amount"));
+        invoice.setNotes(JdbcUtil.safeGetString(rs, "notes"));
+        invoice.setCreatedBy(JdbcUtil.safeGetInt(rs, "created_by"));
+        invoice.setPaidAmount(JdbcUtil.safeGetBigDecimal(rs, "paid_amount"));
+        invoice.setBalanceAmount(JdbcUtil.safeGetBigDecimal(rs, "balance_amount"));
+        invoice.setCreatedByUsername(JdbcUtil.safeGetString(rs, "created_by_username"));
+        invoice.setCreatedAt(JdbcUtil.safeGetString(rs, "created_at"));
+        invoice.setTransactionId(JdbcUtil.safeGetString(rs, "transaction_id"));
+        invoice.setTerminalId(JdbcUtil.safeGetString(rs, "terminal_id"));
+        invoice.setPaymentResponse(JdbcUtil.safeGetString(rs, "payment_response"));
         return invoice;
     }
 
@@ -1009,15 +989,15 @@ public class SaleDAO {
                 item.setBatchNo(rs.getString("batch_no"));
                 item.setQuantity(rs.getInt("quantity"));
                 item.setFreeQuantity(rs.getInt("free_quantity"));
-                item.setMrp(rs.getBigDecimal("rate"));
-                item.setPrice(rs.getBigDecimal("price"));
-                item.setDiscountAmount(rs.getBigDecimal("discount_amount"));
-                item.setTaxableValue(rs.getBigDecimal("taxable_value"));
-                item.setTaxPercent(rs.getBigDecimal("tax_percent"));
-                item.setTaxAmount(rs.getBigDecimal("tax_amount"));
-                item.setCgstAmount(rs.getBigDecimal("cgst_amount"));
-                item.setSgstAmount(rs.getBigDecimal("sgst_amount"));
-                item.setNetAmount(rs.getBigDecimal("net_amount"));
+                item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "rate"));
+                item.setPrice(JdbcUtil.safeGetBigDecimal(rs, "price"));
+                item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
+                item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
+                item.setTaxPercent(JdbcUtil.safeGetBigDecimal(rs, "tax_percent"));
+                item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                item.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
+                item.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
+                item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
                 items.add(item);
             }
         } catch (SQLException e) {
@@ -1042,14 +1022,14 @@ public class SaleDAO {
                 r.setReturnNo(rs.getString("return_no"));
                 r.setSalesId(rs.getInt("sales_id"));
                 r.setSalesInvoiceNo(rs.getString("sales_invoice_no"));
-                r.setReturnDate(rs.getTimestamp("return_date").toLocalDateTime());
-                r.setTotalAmount(rs.getBigDecimal("total_amount"));
-                r.setTaxAmount(rs.getBigDecimal("tax_amount"));
-                r.setCgstAmount(rs.getBigDecimal("cgst_amount"));
-                r.setSgstAmount(rs.getBigDecimal("sgst_amount"));
-                r.setNetAmount(rs.getBigDecimal("net_amount"));
-                r.setRoundOff(rs.getBigDecimal("round_off"));
-                r.setRedeemableAmount(rs.getBigDecimal("redeemable_amount"));
+                r.setReturnDate(JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
+                r.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
+                r.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                r.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
+                r.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
+                r.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                r.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
+                r.setRedeemableAmount(JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount"));
                 r.setCreditStatus(rs.getString("credit_status"));
                 r.setReason(rs.getString("reason"));
                 r.setCreatedBy(rs.getInt("created_by"));
@@ -1077,12 +1057,12 @@ public class SaleDAO {
                     r.setReturnNo(rs.getString("return_no"));
                     r.setSalesId(rs.getInt("sales_id"));
                     r.setSalesInvoiceNo(rs.getString("sales_invoice_no"));
-                    r.setReturnDate(rs.getTimestamp("return_date").toLocalDateTime());
-                    r.setTotalAmount(rs.getBigDecimal("total_amount"));
-                    r.setTaxAmount(rs.getBigDecimal("tax_amount"));
-                    r.setNetAmount(rs.getBigDecimal("net_amount"));
-                    r.setRoundOff(rs.getBigDecimal("round_off"));
-                    r.setRedeemableAmount(rs.getBigDecimal("redeemable_amount"));
+                    r.setReturnDate(JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
+                    r.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
+                    r.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                    r.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    r.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
+                    r.setRedeemableAmount(JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount"));
                     r.setCreditStatus(rs.getString("credit_status"));
                     return r;
                 }
@@ -1131,7 +1111,7 @@ public class SaleDAO {
                     customerId = 0;
                 }
                 return new SaleFinancialContext(customerId, rs.getString("payment_mode"),
-                        SalePaymentUtil.zero(rs.getBigDecimal("balance_amount")));
+                        JdbcUtil.safeGetBigDecimal(rs, "balance_amount"));
             }
         }
     }
@@ -1202,7 +1182,7 @@ public class SaleDAO {
                 if (!rs.next()) {
                     throw new SQLException("Unable to find credit note " + invoice.getAppliedCreditNoteNo());
                 }
-                BigDecimal availableAmount = SalePaymentUtil.zero(rs.getBigDecimal("redeemable_amount"));
+                BigDecimal availableAmount = JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount");
                 String currentStatus = rs.getString("credit_status");
                 if (!"Available".equalsIgnoreCase(currentStatus) || availableAmount.compareTo(invoice.getAppliedCreditAmount()) < 0) {
                     throw new SQLException("Unable to redeem credit note " + invoice.getAppliedCreditNoteNo());
@@ -1302,7 +1282,7 @@ public class SaleDAO {
                 if (!rs.next()) {
                     throw new SQLException("Carry-forward credit note " + creditNoteNo + " was not found.");
                 }
-                BigDecimal currentAmount = SalePaymentUtil.zero(rs.getBigDecimal("redeemable_amount"));
+                BigDecimal currentAmount = JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount");
                 String currentStatus = rs.getString("credit_status");
                 if (!"Available".equalsIgnoreCase(currentStatus) || currentAmount.compareTo(expectedAmount) != 0) {
                     throw new SQLException("Invoice " + invoiceId + " cannot be cancelled because carry-forward credit note " +

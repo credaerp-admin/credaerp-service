@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.Customer;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 
 import java.math.BigDecimal;
@@ -199,7 +200,7 @@ public class CustomerDAO {
             ps.setInt(4, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    total = rs.getBigDecimal(1);
+                    total = JdbcUtil.safeGetBigDecimal(rs, 1);
                 }
             }
         }
@@ -217,25 +218,18 @@ public class CustomerDAO {
 
     private Customer mapResultSetToCustomer(ResultSet rs) throws SQLException {
         Customer customer = new Customer();
-        customer.setId(rs.getInt("id"));
-        customer.setName(rs.getString("name"));
-        customer.setPhone(rs.getString("phone")); // database column is phone
-        customer.setEmail(rs.getString("email"));
-        customer.setAddress(rs.getString("address"));
-        customer.setPincode(rs.getString("pincode"));
-        customer.setDoctorName(rs.getString("doctor_name"));
-        customer.setGstNo(rs.getString("gst_no"));
-        try {
-            customer.setCreditBalance(rs.getBigDecimal("credit_balance"));
-            customer.setLoyaltyPoints(rs.getInt("loyalty_points"));
-            customer.setCurrentBalance(rs.getBigDecimal("current_balance"));
-        } catch (SQLException e) {
-            // columns might not exist if schema isn't updated, default to zero
-            customer.setCreditBalance(java.math.BigDecimal.ZERO);
-            customer.setLoyaltyPoints(0);
-            customer.setCurrentBalance(java.math.BigDecimal.ZERO);
-        }
-        customer.setCreatedAt(rs.getString("created_at"));
+        customer.setId(JdbcUtil.safeGetInt(rs, "id"));
+        customer.setName(JdbcUtil.safeGetString(rs, "name"));
+        customer.setPhone(JdbcUtil.safeGetString(rs, "phone"));
+        customer.setEmail(JdbcUtil.safeGetString(rs, "email"));
+        customer.setAddress(JdbcUtil.safeGetString(rs, "address"));
+        customer.setPincode(JdbcUtil.safeGetString(rs, "pincode"));
+        customer.setDoctorName(JdbcUtil.safeGetString(rs, "doctor_name"));
+        customer.setGstNo(JdbcUtil.safeGetString(rs, "gst_no"));
+        customer.setCreditBalance(JdbcUtil.safeGetBigDecimal(rs, "credit_balance"));
+        customer.setLoyaltyPoints(JdbcUtil.safeGetInt(rs, "loyalty_points"));
+        customer.setCurrentBalance(JdbcUtil.safeGetBigDecimal(rs, "current_balance"));
+        customer.setCreatedAt(JdbcUtil.safeGetString(rs, "created_at"));
         return customer;
     }
 }

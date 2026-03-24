@@ -3,10 +3,9 @@ package com.saitech.pos.util;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.sql.ResultSet;
-import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import org.slf4j.Logger;
@@ -129,10 +128,8 @@ public class DatabaseUtil {
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             if (rs.next()) {
-                Timestamp ts = rs.getTimestamp("last_backup");
-                if (ts != null) {
-                    return ts.toLocalDateTime().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"));
-                }
+                LocalDateTime lastBackup = JdbcUtil.safeGetLocalDateTime(rs, "last_backup");
+                return lastBackup.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"));
             }
         } catch (SQLException e) {
             // Table might not exist yet, return null

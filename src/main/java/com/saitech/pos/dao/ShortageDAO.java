@@ -3,6 +3,7 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.model.Shortage;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import java.sql.*;
 import java.time.LocalDateTime;
@@ -256,22 +257,20 @@ public class ShortageDAO {
 
     private Shortage mapShortage(ResultSet rs) throws SQLException {
         Shortage item = new Shortage();
-        item.setId(rs.getInt("id"));
-        item.setItemId(rs.getInt("item_id"));
-        item.setItemName(rs.getString("item_name"));
-        item.setVendorId(rs.getInt("vendor_id"));
-        item.setVendorName(rs.getString("vendor_name"));
-        item.setRequestedQty(rs.getInt("requested_qty"));
-        item.setFulfilledQty(rs.getInt("fulfilled_qty"));
-        item.setOrderRef(rs.getString("order_ref"));
-        Timestamp orderedAt = rs.getTimestamp("ordered_at");
-        item.setOrderedAt(orderedAt != null ? orderedAt.toLocalDateTime() : null);
-        Timestamp fulfilledAt = rs.getTimestamp("fulfilled_at");
-        item.setFulfilledAt(fulfilledAt != null ? fulfilledAt.toLocalDateTime() : null);
-        int purchaseInvoiceId = rs.getInt("fulfilled_purchase_invoice_id");
-        item.setFulfilledPurchaseInvoiceId(rs.wasNull() ? null : purchaseInvoiceId);
-        item.setStatus(rs.getString("status"));
-        item.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
+        item.setId(JdbcUtil.safeGetInt(rs, "id"));
+        item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+        item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
+        item.setVendorId(JdbcUtil.safeGetInt(rs, "vendor_id"));
+        item.setVendorName(JdbcUtil.safeGetString(rs, "vendor_name"));
+        item.setRequestedQty(JdbcUtil.safeGetInt(rs, "requested_qty"));
+        item.setFulfilledQty(JdbcUtil.safeGetInt(rs, "fulfilled_qty"));
+        item.setOrderRef(JdbcUtil.safeGetString(rs, "order_ref"));
+        item.setOrderedAt(JdbcUtil.safeGetLocalDateTime(rs, "ordered_at"));
+        item.setFulfilledAt(JdbcUtil.safeGetLocalDateTime(rs, "fulfilled_at"));
+        item.setFulfilledPurchaseInvoiceId(JdbcUtil.safeGetInt(rs, "fulfilled_purchase_invoice_id"));
+        if (item.getFulfilledPurchaseInvoiceId() != null && item.getFulfilledPurchaseInvoiceId() == 0) item.setFulfilledPurchaseInvoiceId(null);
+        item.setStatus(JdbcUtil.safeGetString(rs, "status"));
+        item.setCreatedAt(JdbcUtil.safeGetLocalDateTime(rs, "created_at"));
         return item;
     }
 

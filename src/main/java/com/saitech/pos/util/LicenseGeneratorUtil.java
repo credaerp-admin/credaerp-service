@@ -45,7 +45,7 @@ public class LicenseGeneratorUtil {
     public static void main(String[] args) throws Exception {
         // --- CUSTOMIZE THESE FIELDS FOR THE CLIENT ---
         String pharmacyName = "Bose Meds Pharmacy";
-        String hardwareFingerprint = "9c0c523db9d4dcfe4b77633edb80221d";
+        String hardwareFingerprint = "5bfa6c7c893806d137c3c049615c4d85";
         LocalDate expiryDate = LocalDate.now().plusYears(1);
         String licenseType = "PREMIUM";
         int maxUsers = 5;

@@ -3,6 +3,7 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 
@@ -263,21 +264,21 @@ public class PurchaseDAO {
 
     private PurchaseInvoice mapResultSetToPurchaseInvoice(ResultSet rs) throws SQLException {
         PurchaseInvoice invoice = new PurchaseInvoice();
-        invoice.setId(rs.getInt("id"));
-        invoice.setInvoiceNo(rs.getString("invoice_no"));
-        invoice.setVendorId(rs.getInt("vendor_id"));
-        invoice.setVendorName(safeGetString(rs, "vendor_name"));
-        invoice.setInvoiceDate(rs.getDate("invoice_date").toLocalDate());
-        invoice.setTotalAmount(rs.getBigDecimal("total_amount"));
-        invoice.setDiscountPercent(rs.getBigDecimal("discount_percent"));
-        invoice.setDiscountAmount(rs.getBigDecimal("discount_amount"));
-        invoice.setTaxAmount(rs.getBigDecimal("tax_amount"));
-        invoice.setNetAmount(rs.getBigDecimal("net_amount"));
-        invoice.setPaymentMode(rs.getString("payment_mode"));
-        invoice.setPaymentStatus(rs.getString("payment_status"));
-        invoice.setPaidAmount(safeGetBigDecimal(rs, "paid_amount"));
-        invoice.setBalanceAmount(safeGetBigDecimal(rs, "balance_amount"));
-        invoice.setNotes(rs.getString("notes"));
+        invoice.setId(JdbcUtil.safeGetInt(rs, "id"));
+        invoice.setInvoiceNo(JdbcUtil.safeGetString(rs, "invoice_no"));
+        invoice.setVendorId(JdbcUtil.safeGetInt(rs, "vendor_id"));
+        invoice.setVendorName(JdbcUtil.safeGetString(rs, "vendor_name"));
+        invoice.setInvoiceDate(JdbcUtil.safeGetLocalDate(rs, "invoice_date"));
+        invoice.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
+        invoice.setDiscountPercent(JdbcUtil.safeGetBigDecimal(rs, "discount_percent"));
+        invoice.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
+        invoice.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+        invoice.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+        invoice.setPaymentMode(JdbcUtil.safeGetString(rs, "payment_mode"));
+        invoice.setPaymentStatus(JdbcUtil.safeGetString(rs, "payment_status"));
+        invoice.setPaidAmount(JdbcUtil.safeGetBigDecimal(rs, "paid_amount"));
+        invoice.setBalanceAmount(JdbcUtil.safeGetBigDecimal(rs, "balance_amount"));
+        invoice.setNotes(JdbcUtil.safeGetString(rs, "notes"));
         return invoice;
     }
 
@@ -310,32 +311,34 @@ public class PurchaseDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     PurchaseItem item = new PurchaseItem();
-                    item.setId(rs.getInt("id"));
-                    item.setPurchaseId(rs.getInt("purchase_id"));
-                    item.setItemId(rs.getInt("item_id"));
-                    item.setItemName(rs.getString("display_name"));
-                    item.setGenericName(rs.getString("generic_name"));
-                    item.setBatchNo(rs.getString("batch_no"));
-                    item.setExpiryDate(rs.getDate("expiry_date") != null ? rs.getDate("expiry_date").toLocalDate() : null);
-                    item.setQuantity(rs.getInt("quantity"));
-                    item.setLooseQuantity(rs.getInt("loose_quantity"));
-                    item.setFreeQuantity(rs.getInt("free_quantity"));
+                    item.setId(JdbcUtil.safeGetInt(rs, "id"));
+                    item.setPurchaseId(JdbcUtil.safeGetInt(rs, "purchase_id"));
+                    item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+                    item.setItemName(JdbcUtil.safeGetString(rs, "display_name"));
+                    item.setGenericName(JdbcUtil.safeGetString(rs, "generic_name"));
+                    item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
+                    item.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));
+                    item.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
+                    item.setLooseQuantity(JdbcUtil.safeGetInt(rs, "loose_quantity"));
+                    item.setFreeQuantity(JdbcUtil.safeGetInt(rs, "free_quantity"));
+                    
                     // The 'purchase_item' table stores the transaction rate in 'rate'
-                    item.setPurchaseRate(rs.getBigDecimal("rate"));
-                    item.setMrp(rs.getBigDecimal("mrp"));
+                    item.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "rate"));
+                    item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                     
                     // Safe mapping for newly tracking fields
-                    item.setDiscountPercent(safeGetBigDecimal(rs, "discount_percent"));
-                    item.setDiscountAmount(safeGetBigDecimal(rs, "discount_amount"));
-                    item.setTaxPercent(safeGetBigDecimal(rs, "tax_percent"));
-                    item.setCgstAmount(safeGetBigDecimal(rs, "cgst_amount"));
-                    item.setSgstAmount(safeGetBigDecimal(rs, "sgst_amount"));
-                    item.setTaxAmount(safeGetBigDecimal(rs, "tax_amount"));
-                    item.setNetAmount(safeGetBigDecimal(rs, "net_amount"));
-                    item.setAdjustedQuantity(rs.getInt("adjusted_qty"));
-                    item.setAvailableQuantity(rs.getInt("eligible_qty"));
-                    item.setEligibleFreeQty(rs.getInt("eligible_free_qty"));
-                    item.setPhysicalStock(rs.getInt("physical_stock"));
+                    item.setDiscountPercent(JdbcUtil.safeGetBigDecimal(rs, "discount_percent"));
+                    item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
+                    item.setTaxPercent(JdbcUtil.safeGetBigDecimal(rs, "tax_percent"));
+                    item.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
+                    item.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
+                    item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                    item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    
+                    item.setAdjustedQuantity(JdbcUtil.safeGetInt(rs, "adjusted_qty"));
+                    item.setAvailableQuantity(JdbcUtil.safeGetInt(rs, "eligible_qty"));
+                    item.setEligibleFreeQty(JdbcUtil.safeGetInt(rs, "eligible_free_qty"));
+                    item.setPhysicalStock(JdbcUtil.safeGetInt(rs, "physical_stock"));
                     
                     items.add(item);
                 }
@@ -344,23 +347,6 @@ public class PurchaseDAO {
         return items;
     }
     
-    // Helper to avoid column not found exceptions if schema is out of sync or column is null
-    private BigDecimal safeGetBigDecimal(ResultSet rs, String columnName) {
-        try {
-            BigDecimal val = rs.getBigDecimal(columnName);
-            return val != null ? val : BigDecimal.ZERO;
-        } catch (SQLException e) {
-            return BigDecimal.ZERO;
-        }
-    }
-
-    private String safeGetString(ResultSet rs, String columnName) {
-        try {
-            return rs.getString(columnName);
-        } catch (SQLException e) {
-            return null;
-        }
-    }
 
     private BigDecimal zero(BigDecimal value) {
         return value != null ? value : BigDecimal.ZERO;

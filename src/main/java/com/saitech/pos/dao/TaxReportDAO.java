@@ -1,6 +1,7 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,14 +41,14 @@ public class TaxReportDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> map = new HashMap<>();
-                BigDecimal rate = zero(rs.getBigDecimal("gst_rate"));
-                BigDecimal totalTax = zero(rs.getBigDecimal("total_tax"));
+                BigDecimal rate = JdbcUtil.safeGetBigDecimal(rs, "gst_rate");
+                BigDecimal totalTax = JdbcUtil.safeGetBigDecimal(rs, "total_tax");
                 map.put("rate", rate);
-                map.put("taxable_value", zero(rs.getBigDecimal("taxable_value")));
+                map.put("taxable_value", JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
                 map.put("total_tax", totalTax);
                 map.put("cgst", totalTax.divide(new BigDecimal(2), 2, java.math.RoundingMode.HALF_UP));
                 map.put("sgst", totalTax.divide(new BigDecimal(2), 2, java.math.RoundingMode.HALF_UP));
-                map.put("total_value", zero(rs.getBigDecimal("total_value")));
+                map.put("total_value", JdbcUtil.safeGetBigDecimal(rs, "total_value"));
                 reports.add(map);
             }
         } catch (SQLException e) {
@@ -77,11 +78,11 @@ public class TaxReportDAO {
                         "GROUP BY sinv.invoice_no, sinv.invoice_date, c.gst_no, si.tax_percent " +
                         "ORDER BY sinv.invoice_date, sinv.invoice_no";
 
-        // B2C Sales (Grouped by Rate)
+        // B2C Sales (Individual invoices — unregistered customers)
         String b2cSql = "SELECT " +
-                        "  'B2C-Others' as invoice_no, " +
-                        "  MIN(sinv.invoice_date) as invoice_date, " +
-                        "  'URD' as gstin, " +
+                        "  sinv.invoice_no, " +
+                        "  sinv.invoice_date, " +
+                        "  'B2C' as gstin, " +
                         "  si.tax_percent as rate, " +
                         "  COALESCE(SUM(si.taxable_value), 0) as taxable_value, " +
                         "  COALESCE(SUM(si.tax_amount), 0) as total_tax " +
@@ -92,8 +93,8 @@ public class TaxReportDAO {
                         "  AND (c.id IS NULL OR c.gst_no IS NULL OR c.gst_no = '') " +
                         "  AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                         "  AND sinv.tenant_id = ? AND si.tenant_id = ? " +
-                        "GROUP BY si.tax_percent " +
-                        "ORDER BY si.tax_percent";
+                        "GROUP BY sinv.invoice_no, sinv.invoice_date, si.tax_percent " +
+                        "ORDER BY sinv.invoice_date, sinv.invoice_no";
 
         try (Connection conn = DatabaseUtil.getConnection()) {
             // Fetch B2B
@@ -129,22 +130,18 @@ public class TaxReportDAO {
     private Map<String, Object> mapGstResultSet(ResultSet rs, String type) throws SQLException {
         Map<String, Object> map = new HashMap<>();
         map.put("type", type);
-        map.put("invoice_no", rs.getString("invoice_no"));
-        map.put("invoice_date", rs.getTimestamp("invoice_date").toLocalDateTime());
-        map.put("gstin", rs.getString("gstin"));
-        map.put("rate", rs.getBigDecimal("rate"));
+        map.put("invoice_no", JdbcUtil.safeGetString(rs, "invoice_no"));
+        map.put("invoice_date", JdbcUtil.safeGetLocalDateTime(rs, "invoice_date"));
+        map.put("gstin", JdbcUtil.safeGetString(rs, "gstin"));
+        map.put("rate", JdbcUtil.safeGetBigDecimal(rs, "rate"));
         
-        BigDecimal taxableValue = rs.getBigDecimal("taxable_value");
-        BigDecimal totalTax = rs.getBigDecimal("total_tax");
+        BigDecimal taxableValue = JdbcUtil.safeGetBigDecimal(rs, "taxable_value");
+        BigDecimal totalTax = JdbcUtil.safeGetBigDecimal(rs, "total_tax");
         
         map.put("taxable_value", taxableValue);
         map.put("total_tax", totalTax);
         map.put("cgst", totalTax.divide(new BigDecimal(2), 2, java.math.RoundingMode.HALF_UP));
         map.put("sgst", totalTax.divide(new BigDecimal(2), 2, java.math.RoundingMode.HALF_UP));
         return map;
-    }
-
-    private BigDecimal zero(BigDecimal value) {
-        return value != null ? value : BigDecimal.ZERO;
     }
 }

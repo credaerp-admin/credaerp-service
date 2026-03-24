@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.DashboardStats;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import java.math.BigDecimal;
 import java.sql.*;
@@ -46,7 +47,7 @@ public class DashboardDAO {
                 ps.setInt(2, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        stats.setTodaySale(rs.getBigDecimal("total"));
+                        stats.setTodaySale(JdbcUtil.safeGetBigDecimal(rs, "total"));
                     }
                 }
             }
@@ -58,7 +59,7 @@ public class DashboardDAO {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        stats.setTodayPurchase(rs.getBigDecimal("total"));
+                        stats.setTodayPurchase(JdbcUtil.safeGetBigDecimal(rs, "total"));
                     }
                 }
             }
@@ -72,7 +73,7 @@ public class DashboardDAO {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        stats.setMonthSale(rs.getBigDecimal("total"));
+                        stats.setMonthSale(JdbcUtil.safeGetBigDecimal(rs, "total"));
                     }
                 }
             }
@@ -85,7 +86,7 @@ public class DashboardDAO {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        stats.setMonthPurchase(rs.getBigDecimal("total"));
+                        stats.setMonthPurchase(JdbcUtil.safeGetBigDecimal(rs, "total"));
                     }
                 }
             }
@@ -125,7 +126,7 @@ public class DashboardDAO {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        monthlySales.put(rs.getString("month"), rs.getBigDecimal("total"));
+                        monthlySales.put(JdbcUtil.safeGetString(rs, "month"), JdbcUtil.safeGetBigDecimal(rs, "total"));
                     }
                 }
             }
@@ -153,7 +154,7 @@ public class DashboardDAO {
                 ps.setInt(2, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        paymentSplit.put(rs.getString("payment_mode"), rs.getBigDecimal("total"));
+                        paymentSplit.put(JdbcUtil.safeGetString(rs, "payment_mode"), JdbcUtil.safeGetBigDecimal(rs, "total"));
                     }
                 }
             }
@@ -204,7 +205,7 @@ public class DashboardDAO {
                     ps.setInt(2, TenantContext.getCurrentTenantId());
                     try (ResultSet rs = ps.executeQuery()) {
                         if (rs.next()) {
-                            stats.setGrossProfit(rs.getBigDecimal("profit"));
+                            stats.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs, "profit"));
                         }
                     }
                 }
@@ -242,7 +243,7 @@ public class DashboardDAO {
             ps.setInt(4, limit);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
-                topItems.put(rs.getString("name"), rs.getBigDecimal("total_qty"));
+                topItems.put(JdbcUtil.safeGetString(rs, "name"), JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
             }
         } catch (SQLException e) {
             logger.error("Error retrieving top selling items", e);
@@ -264,8 +265,7 @@ public class DashboardDAO {
             ps.setInt(2, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    BigDecimal riskValue = rs.getBigDecimal("risk_value");
-                    return riskValue != null ? riskValue : BigDecimal.ZERO;
+                    return JdbcUtil.safeGetBigDecimal(rs, "risk_value");
                 }
             }
         } catch (SQLException e) {

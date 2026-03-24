@@ -3,6 +3,7 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.model.ItemBatch;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import java.sql.*;
 import java.time.LocalDate;
@@ -298,14 +299,14 @@ public class ItemDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ItemBatch batch = new ItemBatch();
-                    batch.setId(rs.getInt("id"));
-                    batch.setItemId(rs.getInt("item_id"));
-                    batch.setItemName(rs.getString("item_name"));
-                    batch.setBatchNo(rs.getString("batch_no"));
-                    batch.setExpiryDate(rs.getDate("expiry_date") != null ? rs.getDate("expiry_date").toLocalDate() : null);
-                    batch.setQuantity(rs.getInt("quantity"));
-                    batch.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
-                    batch.setMrp(rs.getBigDecimal("mrp"));
+                    batch.setId(JdbcUtil.safeGetInt(rs, "id"));
+                    batch.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+                    batch.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
+                    batch.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
+                    batch.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));
+                    batch.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
+                    batch.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
+                    batch.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                     batches.add(batch);
                 }
             }
@@ -341,11 +342,11 @@ public class ItemDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Item item = new Item();
-                    item.setId(rs.getInt("id"));
-                    item.setName(rs.getString("name"));
-                    item.setCurrentStock(rs.getInt("current_stock"));
-                    item.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
-                    item.setMrp(rs.getBigDecimal("mrp"));
+                    item.setId(JdbcUtil.safeGetInt(rs, "id"));
+                    item.setName(JdbcUtil.safeGetString(rs, "name"));
+                    item.setCurrentStock(JdbcUtil.safeGetInt(rs, "current_stock"));
+                    item.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
+                    item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                     items.add(item);
                 }
             }
@@ -357,34 +358,34 @@ public class ItemDAO {
 
     private Item mapResultSetToItem(ResultSet rs) throws SQLException {
         Item item = new Item();
-        item.setId(rs.getInt("id"));
-        item.setName(rs.getString("name"));
-        item.setBarcode(rs.getString("barcode"));
-        item.setGenericName(rs.getString("generic_name"));
-        item.setHsnCode(rs.getString("hsn_code"));
-        item.setBrandId(rs.getInt("brand_id"));
-        item.setBrandName(rs.getString("brand_name"));
-        item.setCategoryId(rs.getInt("category_id"));
-        item.setCategoryName(rs.getString("category_name"));
-        item.setManufacturerId(rs.getInt("manufacturer_id"));
-        item.setManufacturerName(rs.getString("manufacturer_name"));
-        item.setUnitId(rs.getInt("unit_id"));
-        item.setTaxId(rs.getInt("tax_id"));
-        item.setTaxName(rs.getString("tax_name"));
-        item.setTaxPercentage(rs.getBigDecimal("tax_percentage"));
-        item.setReorderLevel(rs.getInt("reorder_level"));
-        item.setCurrentStock(rs.getInt("current_stock"));
-        item.setMrp(rs.getBigDecimal("mrp"));
-        item.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
-        item.setSellingRate(rs.getBigDecimal("selling_rate"));
-        item.setRatio(rs.getBigDecimal("ratio"));
+        item.setId(JdbcUtil.safeGetInt(rs, "id"));
+        item.setName(JdbcUtil.safeGetString(rs, "name"));
+        item.setBarcode(JdbcUtil.safeGetString(rs, "barcode"));
+        item.setGenericName(JdbcUtil.safeGetString(rs, "generic_name"));
+        item.setHsnCode(JdbcUtil.safeGetString(rs, "hsn_code"));
+        item.setBrandId(JdbcUtil.safeGetInt(rs, "brand_id"));
+        item.setBrandName(JdbcUtil.safeGetString(rs, "brand_name"));
+        item.setCategoryId(JdbcUtil.safeGetInt(rs, "category_id"));
+        item.setCategoryName(JdbcUtil.safeGetString(rs, "category_name"));
+        item.setManufacturerId(JdbcUtil.safeGetInt(rs, "manufacturer_id"));
+        item.setManufacturerName(JdbcUtil.safeGetString(rs, "manufacturer_name"));
+        item.setUnitId(JdbcUtil.safeGetInt(rs, "unit_id"));
+        item.setTaxId(JdbcUtil.safeGetInt(rs, "tax_id"));
+        item.setTaxName(JdbcUtil.safeGetString(rs, "tax_name"));
+        item.setTaxPercentage(JdbcUtil.safeGetBigDecimal(rs, "tax_percentage"));
+        item.setReorderLevel(JdbcUtil.safeGetInt(rs, "reorder_level"));
+        item.setCurrentStock(JdbcUtil.safeGetInt(rs, "current_stock"));
+        item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
+        item.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
+        item.setSellingRate(JdbcUtil.safeGetBigDecimal(rs, "selling_rate"));
+        item.setRatio(JdbcUtil.safeGetBigDecimal(rs, "ratio"));
         item.setLooseSale(rs.getBoolean("is_loose_sale"));
-        item.setNetContent(rs.getString("net_content"));
-        item.setMarkupPercentage(rs.getBigDecimal("markup_percentage"));
-        item.setNote(rs.getString("note"));
+        item.setNetContent(JdbcUtil.safeGetString(rs, "net_content"));
+        item.setMarkupPercentage(JdbcUtil.safeGetBigDecimal(rs, "markup_percentage"));
+        item.setNote(JdbcUtil.safeGetString(rs, "note"));
         item.setPrescriptionRequired(rs.getBoolean("is_prescription_required"));
-        item.setDrugScheduleId(rs.getInt("drug_schedule_id"));
-        item.setDrugScheduleName(rs.getString("drug_schedule_name"));
+        item.setDrugScheduleId(JdbcUtil.safeGetInt(rs, "drug_schedule_id"));
+        item.setDrugScheduleName(JdbcUtil.safeGetString(rs, "drug_schedule_name"));
         item.setActive(rs.getBoolean("is_active"));
         return item;
     }
@@ -407,14 +408,14 @@ public class ItemDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ItemBatch batch = new ItemBatch();
-                    batch.setId(rs.getInt("id"));
-                    batch.setItemId(rs.getInt("item_id"));
-                    batch.setItemName(rs.getString("item_name"));
-                    batch.setBatchNo(rs.getString("batch_no"));
-                    batch.setExpiryDate(rs.getDate("expiry_date") != null ? rs.getDate("expiry_date").toLocalDate() : null);
-                    batch.setQuantity(rs.getInt("quantity"));
-                    batch.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
-                    batch.setMrp(rs.getBigDecimal("mrp"));
+                    batch.setId(JdbcUtil.safeGetInt(rs, "id"));
+                    batch.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+                    batch.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
+                    batch.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
+                    batch.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));
+                    batch.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
+                    batch.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
+                    batch.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                     batches.add(batch);
                 }
             }
@@ -503,14 +504,13 @@ public class ItemDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem item = new com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem();
-                    item.setBatchId(rs.getInt("id"));
-                    item.setItemId(rs.getInt("item_id"));
-                    item.setItemName(rs.getString("item_name"));
-                    item.setBatchNo(rs.getString("batch_no"));
-                    item.setExpiryDate(rs.getDate("expiry_date") != null ?
-                            rs.getDate("expiry_date").toLocalDate() : null);
-                    item.setSystemStock(rs.getInt("quantity"));
-                    item.setPhysicalStock(rs.getInt("quantity"));
+                    item.setBatchId(JdbcUtil.safeGetInt(rs, "id"));
+                    item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+                    item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
+                    item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
+                    item.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));
+                    item.setSystemStock(JdbcUtil.safeGetInt(rs, "quantity"));
+                    item.setPhysicalStock(JdbcUtil.safeGetInt(rs, "quantity"));
                     item.setDifference(0);
                     items.add(item);
                 }

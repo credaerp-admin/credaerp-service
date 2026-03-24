@@ -1,6 +1,7 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,9 +58,9 @@ public class AnalyticsDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> map = new HashMap<>();
-                map.put("name", rs.getString("name"));
-                map.put("qty", rs.getBigDecimal("total_qty"));
-                map.put("frequency", rs.getInt("order_frequency"));
+                map.put("name", JdbcUtil.safeGetString(rs, "name"));
+                map.put("qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
+                map.put("frequency", JdbcUtil.safeGetInt(rs, "order_frequency"));
                 items.add(map);
             }
         } catch (SQLException e) {
@@ -106,8 +107,8 @@ public class AnalyticsDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> map = new HashMap<>();
-                map.put("name", rs.getString("name"));
-                map.put("qty", rs.getBigDecimal("total_qty"));
+                map.put("name", JdbcUtil.safeGetString(rs, "name"));
+                map.put("qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
                 items.add(map);
             }
         } catch (SQLException e) {
@@ -155,7 +156,7 @@ public class AnalyticsDAO {
             ps.setInt(10, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    stats.put(rs.getString("category"), rs.getBigDecimal("total_sale"));
+                    stats.put(JdbcUtil.safeGetString(rs, "category"), JdbcUtil.safeGetBigDecimal(rs, "total_sale"));
                 }
             }
         } catch (SQLException e) {
@@ -196,7 +197,7 @@ public class AnalyticsDAO {
             ps.setInt(7, tenantId);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
-                adsMap.put(rs.getInt("item_id"), rs.getBigDecimal("ads"));
+                adsMap.put(JdbcUtil.safeGetInt(rs, "item_id"), JdbcUtil.safeGetBigDecimal(rs, "ads"));
             }
         } catch (SQLException e) {
             logger.error("Error calculating ADS", e);
@@ -243,14 +244,14 @@ public class AnalyticsDAO {
             
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    int itemId = rs.getInt("id");
-                    BigDecimal stock = defaultZero(rs.getBigDecimal("current_stock"));
-                    BigDecimal ads = defaultZero(rs.getBigDecimal("ads"));
-                    BigDecimal reorderLevel = defaultZero(rs.getBigDecimal("reorder_level"));
+                    int itemId = JdbcUtil.safeGetInt(rs, "id");
+                    BigDecimal stock = JdbcUtil.safeGetBigDecimal(rs, "current_stock");
+                    BigDecimal ads = JdbcUtil.safeGetBigDecimal(rs, "ads");
+                    BigDecimal reorderLevel = JdbcUtil.safeGetBigDecimal(rs, "reorder_level");
                 
                     Map<String, Object> map = new HashMap<>();
                     map.put("id", itemId);
-                    map.put("name", rs.getString("name"));
+                    map.put("name", JdbcUtil.safeGetString(rs, "name"));
                     map.put("stock", stock);
                     map.put("ads", ads);
                     map.put("reorder_level", reorderLevel);
@@ -278,8 +279,8 @@ public class AnalyticsDAO {
             if (riskCompare != 0) {
                 return riskCompare;
             }
-            BigDecimal leftSuggestion = defaultZero((BigDecimal) left.get("suggestion"));
-            BigDecimal rightSuggestion = defaultZero((BigDecimal) right.get("suggestion"));
+            BigDecimal leftSuggestion = (BigDecimal) left.get("suggestion");
+            BigDecimal rightSuggestion = (BigDecimal) right.get("suggestion");
             int suggestionCompare = rightSuggestion.compareTo(leftSuggestion);
             if (suggestionCompare != 0) {
                 return suggestionCompare;
@@ -289,9 +290,7 @@ public class AnalyticsDAO {
         return data;
     }
 
-    private BigDecimal defaultZero(BigDecimal value) {
-        return value != null ? value : BigDecimal.ZERO;
-    }
+
 
     public List<Map<String, Object>> getDoctorPerformance(int days) {
         int effectiveDays = positiveOrDefault(days, 30);
@@ -328,10 +327,10 @@ public class AnalyticsDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> map = new HashMap<>();
-                    map.put("doctor", rs.getString("doctor_name"));
-                    map.put("visits", rs.getInt("visit_count"));
-                    map.put("revenue", rs.getBigDecimal("total_revenue"));
-                    map.put("apv", rs.getBigDecimal("avg_value"));
+                    map.put("doctor", JdbcUtil.safeGetString(rs, "doctor_name"));
+                    map.put("visits", JdbcUtil.safeGetInt(rs, "visit_count"));
+                    map.put("revenue", JdbcUtil.safeGetBigDecimal(rs, "total_revenue"));
+                    map.put("apv", JdbcUtil.safeGetBigDecimal(rs, "avg_value"));
                     data.add(map);
                 }
             }
@@ -399,11 +398,11 @@ public class AnalyticsDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> row = new HashMap<>();
-                    row.put("name", rs.getString("name"));
-                    row.put("stock", rs.getInt("current_stock"));
-                    int qtySold = rs.getBigDecimal("total_qty_sold").intValue();
+                    row.put("name", JdbcUtil.safeGetString(rs, "name"));
+                    row.put("stock", JdbcUtil.safeGetInt(rs, "current_stock"));
+                    int qtySold = JdbcUtil.safeGetBigDecimal(rs, "total_qty_sold").intValue();
                     row.put("qty_sold", qtySold);
-                    row.put("frequency", rs.getInt("order_frequency"));
+                    row.put("frequency", JdbcUtil.safeGetInt(rs, "order_frequency"));
 
                     BigDecimal ads = BigDecimal.ZERO;
                     if (qtySold > 0) {
@@ -414,7 +413,7 @@ public class AnalyticsDAO {
                     row.put("ads", ads);
 
                     // Days of cover
-                    int stock = rs.getInt("current_stock");
+                    int stock = JdbcUtil.safeGetInt(rs, "current_stock");
                     BigDecimal doc = ads.compareTo(BigDecimal.ZERO) > 0
                             ? new BigDecimal(stock).divide(ads, 0, RoundingMode.HALF_UP)
                             : new BigDecimal(999);
@@ -473,10 +472,10 @@ public class AnalyticsDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> map = new HashMap<>();
-                map.put("name", rs.getString("name"));
-                map.put("stock", rs.getInt("current_stock"));
-                map.put("reorder_level", rs.getInt("reorder_level"));
-                map.put("manufacturer", rs.getString("manufacturer"));
+                map.put("name", JdbcUtil.safeGetString(rs, "name"));
+                map.put("stock", JdbcUtil.safeGetInt(rs, "current_stock"));
+                map.put("reorder_level", JdbcUtil.safeGetInt(rs, "reorder_level"));
+                map.put("manufacturer", JdbcUtil.safeGetString(rs, "manufacturer"));
                 items.add(map);
             }
         } catch (SQLException e) {
@@ -506,10 +505,10 @@ public class AnalyticsDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> map = new HashMap<>();
-                map.put("tax_percent", rs.getBigDecimal("tax_percent"));
-                map.put("taxable_value", rs.getBigDecimal("taxable_sum"));
-                map.put("tax_amount", rs.getBigDecimal("tax_sum"));
-                map.put("total", rs.getBigDecimal("total_sum"));
+                map.put("tax_percent", JdbcUtil.safeGetBigDecimal(rs, "tax_percent"));
+                map.put("taxable_value", JdbcUtil.safeGetBigDecimal(rs, "taxable_sum"));
+                map.put("tax_amount", JdbcUtil.safeGetBigDecimal(rs, "tax_sum"));
+                map.put("total", JdbcUtil.safeGetBigDecimal(rs, "total_sum"));
                 summary.add(map);
             }
         } catch (SQLException e) {
@@ -540,14 +539,14 @@ public class AnalyticsDAO {
                 ResultSet rs = ps.executeQuery();
                 while (rs.next()) {
                     Map<String, Object> map = new HashMap<>();
-                    map.put("no", rs.getString("return_no"));
-                    map.put("date", rs.getTimestamp("return_date").toLocalDateTime());
+                    map.put("no", JdbcUtil.safeGetString(rs, "return_no"));
+                    map.put("date", JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
                     map.put("type", "SALE");
-                    map.put("taxable", rs.getBigDecimal("total_amount"));
-                    map.put("tax", rs.getBigDecimal("tax_amount"));
-                    map.put("net", rs.getBigDecimal("net_amount"));
-                    map.put("round_off", rs.getBigDecimal("round_off"));
-                    map.put("reason", rs.getString("reason"));
+                    map.put("taxable", JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
+                    map.put("tax", JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                    map.put("net", JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    map.put("round_off", JdbcUtil.safeGetBigDecimal(rs, "round_off"));
+                    map.put("reason", JdbcUtil.safeGetString(rs, "reason"));
                     returns.add(map);
                 }
             }
@@ -560,14 +559,14 @@ public class AnalyticsDAO {
                 ResultSet rs = ps.executeQuery();
                 while (rs.next()) {
                     Map<String, Object> map = new HashMap<>();
-                    map.put("no", rs.getString("return_no"));
-                    map.put("date", rs.getTimestamp("return_date").toLocalDateTime());
+                    map.put("no", JdbcUtil.safeGetString(rs, "return_no"));
+                    map.put("date", JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
                     map.put("type", "PURCHASE");
-                    map.put("taxable", rs.getBigDecimal("total_amount"));
-                    map.put("tax", rs.getBigDecimal("tax_amount"));
-                    map.put("net", rs.getBigDecimal("net_amount"));
-                    map.put("round_off", rs.getBigDecimal("round_off"));
-                    map.put("reason", rs.getString("reason"));
+                    map.put("taxable", JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
+                    map.put("tax", JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                    map.put("net", JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    map.put("round_off", JdbcUtil.safeGetBigDecimal(rs, "round_off"));
+                    map.put("reason", JdbcUtil.safeGetString(rs, "reason"));
                     returns.add(map);
                 }
             }
@@ -599,12 +598,12 @@ public class AnalyticsDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> map = new HashMap<>();
-                map.put("return_no", rs.getString("return_no"));
-                map.put("date", rs.getTimestamp("return_date").toLocalDateTime());
-                map.put("customer", rs.getString("customer"));
-                map.put("phone", rs.getString("phone"));
-                map.put("amount", rs.getBigDecimal("redeemable_amount"));
-                map.put("status", rs.getString("credit_status"));
+                map.put("return_no", JdbcUtil.safeGetString(rs, "return_no"));
+                map.put("date", JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
+                map.put("customer", JdbcUtil.safeGetString(rs, "customer"));
+                map.put("phone", JdbcUtil.safeGetString(rs, "phone"));
+                map.put("amount", JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount"));
+                map.put("status", JdbcUtil.safeGetString(rs, "credit_status"));
                 notes.add(map);
             }
         } catch (SQLException e) {

@@ -1,6 +1,7 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 
@@ -146,13 +147,13 @@ public class AuditDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> row = new LinkedHashMap<>();
-                row.put("id", rs.getLong("id"));
-                row.put("table", rs.getString("table_name"));
-                row.put("recordId", rs.getInt("record_id"));
-                row.put("action", rs.getString("action"));
-                row.put("description", rs.getString("description"));
-                row.put("user", rs.getString("username"));
-                row.put("timestamp", rs.getTimestamp("created_at").toLocalDateTime());
+                row.put("id", JdbcUtil.safeGetLong(rs, "id"));
+                row.put("table", JdbcUtil.safeGetString(rs, "table_name"));
+                row.put("recordId", JdbcUtil.safeGetInt(rs, "record_id"));
+                row.put("action", JdbcUtil.safeGetString(rs, "action"));
+                row.put("description", JdbcUtil.safeGetString(rs, "description"));
+                row.put("user", JdbcUtil.safeGetString(rs, "username"));
+                row.put("timestamp", JdbcUtil.safeGetLocalDateTime(rs, "created_at"));
                 results.add(row);
             }
         } catch (SQLException e) {
