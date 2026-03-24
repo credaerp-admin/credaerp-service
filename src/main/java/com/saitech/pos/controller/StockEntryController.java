@@ -4,16 +4,16 @@ import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.PurchaseDAO;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.model.Item;
-import com.saitech.pos.model.ItemBatch;
 import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.util.SessionManager;
-import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 
+import java.sql.Connection;
+import com.saitech.pos.util.DatabaseUtil;
 import java.io.File;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -278,13 +278,15 @@ public class StockEntryController {
                 int errorCount = 0;
                 StringBuilder errors = new StringBuilder();
 
-                try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(selectedFile))) {
-                    String line;
-                    // Skip header if present
-                    line = br.readLine();
-                    if (line != null && line.toLowerCase().contains("item")) {
-                        line = br.readLine(); // Read first data line
-                    }
+                try (Connection conn = DatabaseUtil.getConnection()) {
+                    conn.setAutoCommit(false);
+                    try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(selectedFile))) {
+                        String line;
+                        // Skip header if present
+                        line = br.readLine();
+                        if (line != null && line.toLowerCase().contains("item")) {
+                            line = br.readLine(); // Read first data line
+                        }
 
                     while (line != null && !line.trim().isEmpty()) {
                         try {
@@ -324,35 +326,33 @@ public class StockEntryController {
                                     }
 
                                     // Create purchase invoice
-                                    PurchaseInvoice invoice = new PurchaseInvoice();
-                                    invoice.setInvoiceNo("BLK-" + System.currentTimeMillis() + "-" + successCount);
-                                    invoice.setVendorId(0);
+                                    com.saitech.pos.model.PurchaseInvoice invoice = new com.saitech.pos.model.PurchaseInvoice();
+                                    invoice.setInvoiceNo("BULK-" + System.currentTimeMillis());
+                                    invoice.setVendorId(1); // Default vendor
                                     invoice.setVendorName("Bulk Upload");
                                     invoice.setInvoiceDate(LocalDate.now());
                                     invoice.setPaymentMode("Cash");
                                     invoice.setPaymentStatus("Paid");
                                     invoice.setNotes("Bulk stock upload");
+                                    
+                                    com.saitech.pos.model.PurchaseItem pItem = new com.saitech.pos.model.PurchaseItem();
+                                    pItem.setItemId(item.getId());
+                                    pItem.setItemName(item.getName());
+                                    pItem.setBatchNo(batchNo);
+                                    pItem.setExpiryDate(expiryDate);
+                                    pItem.setQuantity(quantity);
+                                    pItem.setPurchaseRate(purchaseRate);
+                                    pItem.setMrp(mrp);
+                                    pItem.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
+                                    invoice.setItems(java.util.List.of(pItem));
 
-                                    List<PurchaseItem> items = new ArrayList<>();
-                                    PurchaseItem purchaseItem = new PurchaseItem();
-                                    purchaseItem.setItemId(item.getId());
-                                    purchaseItem.setItemName(item.getName());
-                                    purchaseItem.setBatchNo(batchNo);
-                                    purchaseItem.setExpiryDate(expiryDate);
-                                    purchaseItem.setQuantity(quantity);
-                                    purchaseItem.setPurchaseRate(purchaseRate);
-                                    purchaseItem.setMrp(mrp);
-                                    purchaseItem.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
-                                    items.add(purchaseItem);
-
-                                    invoice.setItems(items);
                                     invoice.setTotalAmount(purchaseRate.multiply(new BigDecimal(quantity)));
                                     invoice.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
 
-                                    if (purchaseDAO.savePurchase(invoice) > 0) {
+                                    if (purchaseDAO.savePurchase(conn, invoice) > 0) {
                                         if (sellingRate.compareTo(BigDecimal.ZERO) > 0) {
                                             item.setSellingRate(sellingRate);
-                                            itemDAO.saveItem(item);
+                                            itemDAO.saveItem(conn, item);
                                         }
                                         successCount++;
                                     } else {
@@ -371,6 +371,14 @@ public class StockEntryController {
                         line = br.readLine();
                     }
                 }
+                conn.commit();
+            } catch (Exception e) {
+                // logger.error("Bulk upload transaction failed", e); // Assuming logger is available
+                if (e instanceof java.sql.SQLException) {
+                    System.err.println("SQL Error during bulk upload: " + e.getMessage());
+                }
+                throw e;
+            }
 
                 String resultMsg = String.format("Bulk upload completed.\nSuccessful: %d\nFailed: %d", successCount, errorCount);
                 if (errorCount > 0) {

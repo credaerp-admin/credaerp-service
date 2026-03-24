@@ -321,6 +321,8 @@ CREATE TABLE IF NOT EXISTS sales_invoice (
     reissued_credit_amount DECIMAL(12,2) DEFAULT 0,
     paid_amount DECIMAL(12,2) DEFAULT 0,
     balance_amount DECIMAL(12,2) DEFAULT 0,
+    loyalty_points_redeemed INTEGER DEFAULT 0,
+    loyalty_amount_redeemed DECIMAL(12,2) DEFAULT 0,
     transaction_id VARCHAR(100),
     terminal_id VARCHAR(100),
     payment_response TEXT,

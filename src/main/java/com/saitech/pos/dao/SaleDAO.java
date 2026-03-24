@@ -78,9 +78,11 @@ public class SaleDAO {
                     "total_amount, discount_amount, taxable_amount, " +
                     "cgst_amount, sgst_amount, tax_amount, net_amount, " +
                     "payment_mode, payment_status, status, notes, created_by, " +
-                    "applied_credit_note_no, applied_credit_amount, reissued_credit_note_no, reissued_credit_amount, paid_amount, balance_amount, " +
+                    "applied_credit_note_no, applied_credit_amount, reissued_credit_note_no, reissued_credit_amount, " +
+                    "loyalty_points_redeemed, loyalty_amount_redeemed, " +
+                    "paid_amount, balance_amount, " +
                     "transaction_id, terminal_id, payment_response, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             psInvoice = conn.prepareStatement(sqlInvoice, Statement.RETURN_GENERATED_KEYS);
 
@@ -105,6 +107,10 @@ public class SaleDAO {
             psInvoice.setBigDecimal(paramIndex++, invoice.getAppliedCreditAmount() != null ? invoice.getAppliedCreditAmount() : BigDecimal.ZERO);
             psInvoice.setString(paramIndex++, invoice.getReissuedCreditNoteNo());
             psInvoice.setBigDecimal(paramIndex++, invoice.getReissuedCreditAmount() != null ? invoice.getReissuedCreditAmount() : BigDecimal.ZERO);
+            
+            psInvoice.setInt(paramIndex++, invoice.getLoyaltyPointsRedeemed());
+            psInvoice.setBigDecimal(paramIndex++, invoice.getLoyaltyAmountRedeemed() != null ? invoice.getLoyaltyAmountRedeemed() : BigDecimal.ZERO);
+            
             psInvoice.setBigDecimal(paramIndex++, invoice.getPaidAmount() != null ? invoice.getPaidAmount() : BigDecimal.ZERO);
             psInvoice.setBigDecimal(paramIndex++, invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : BigDecimal.ZERO);
             psInvoice.setString(paramIndex++, invoice.getTransactionId());
@@ -181,6 +187,9 @@ public class SaleDAO {
             // Update customer loyalty points if applicable
             if (invoice.getCustomerId() > 0) {
                 updateLoyaltyPoints(conn, invoice.getCustomerId(), invoice.getNetAmount());
+                if (invoice.getLoyaltyPointsRedeemed() > 0) {
+                    deductLoyaltyPoints(conn, invoice.getCustomerId(), invoice.getLoyaltyPointsRedeemed());
+                }
             }
 
             // Credit sales increase customer outstanding within the same transaction.
@@ -361,6 +370,19 @@ public class SaleDAO {
                     throw new SQLException("Schedule " + scheduleName + " sale requires doctor address in Doctor Master.");
                 }
                 return new DoctorComplianceInfo(rs.getString("name"), registrationNo, address);
+            }
+        }
+    }
+
+    private void deductLoyaltyPoints(Connection conn, int customerId, int points) throws SQLException {
+        String sql = "UPDATE customer SET loyalty_points = loyalty_points - ? WHERE id = ? AND tenant_id = ? AND loyalty_points >= ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, points);
+            ps.setInt(2, customerId);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setInt(4, points);
+            if (ps.executeUpdate() == 0) {
+                throw new SQLException("Insufficient loyalty points for redemption for customer " + customerId);
             }
         }
     }
@@ -911,6 +933,11 @@ public class SaleDAO {
                 reduceSalesInvoiceBalance(conn, sr.getSalesId(), adjustedAgainstReceivable);
             }
 
+            // Reverse loyalty points for the returned amount
+            if (saleContext.customerId() > 0 && sr.getNetAmount().compareTo(BigDecimal.ZERO) > 0) {
+                reverseLoyaltyPoints(conn, saleContext.customerId(), sr.getNetAmount());
+            }
+
             String sqlUpdateInvoice = "UPDATE sales_invoice SET status = ? WHERE id = ? AND tenant_id = ?";
             try (PreparedStatement ps = conn.prepareStatement(sqlUpdateInvoice)) {
                 ps.setString(1, isPartial ? "Partial Return" : "Returned");
@@ -1105,7 +1132,12 @@ public class SaleDAO {
     }
 
     private void reverseLoyaltyPoints(Connection conn, int customerId, BigDecimal amount) throws SQLException {
-        int points = amount.divide(new BigDecimal(100), 0, RoundingMode.DOWN).intValue();
+        com.saitech.pos.model.CompanySettings settings = new com.saitech.pos.dao.CompanySettingsDAO().getSettings();
+        if (settings == null || !settings.isLoyaltyEnabled()) {
+            return;
+        }
+        int pointsPer100 = Math.max(settings.getLoyaltyPointsPer100(), 0);
+        int points = amount.divide(new BigDecimal(100), 0, RoundingMode.DOWN).intValue() * pointsPer100;
         if (points <= 0) {
             return;
         }

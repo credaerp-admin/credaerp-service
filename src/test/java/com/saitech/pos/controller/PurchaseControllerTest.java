@@ -43,7 +43,8 @@ public class PurchaseControllerTest extends BaseControllerTest {
         TextField qtyField = getField(controller, "qtyField");
         TextField freeQtyField = getField(controller, "freeQtyField");
         TextField rateField = getField(controller, "rateField");
-        TextField taxField = getField(controller, "taxField");
+        TextField cgstField = getField(controller, "cgstPercentField");
+        TextField sgstField = getField(controller, "sgstPercentField");
         TextField discField = getField(controller, "discountPercentField");
         TextField batchField = getField(controller, "batchField");
         
@@ -51,6 +52,7 @@ public class PurchaseControllerTest extends BaseControllerTest {
         Item mockItem = new Item();
         mockItem.setId(1);
         mockItem.setName("Paracetamol");
+        mockItem.setBarcode("123456");
         java.lang.reflect.Field selectedItemField = PurchaseController.class.getDeclaredField("selectedItem");
         selectedItemField.setAccessible(true);
         selectedItemField.set(controller, mockItem);
@@ -60,7 +62,8 @@ public class PurchaseControllerTest extends BaseControllerTest {
         freeQtyField.setText("10"); // 10 free
         rateField.setText("10.00"); // 1000 total
         discField.setText("10"); // 10% disc = 100
-        taxField.setText("18"); // 18% tax on 900 = 162
+        cgstField.setText("9"); // 9% CGST
+        sgstField.setText("9"); // 9% SGST = 18% total tax on 900 = 162
         batchField.setText("B1");
         ((javafx.scene.control.DatePicker)getField(controller, "expiryDatePicker")).setValue(java.time.LocalDate.now().plusMonths(6));
         // Expiry handled via DatePicker (can leave null for test logic if not validated strictly)

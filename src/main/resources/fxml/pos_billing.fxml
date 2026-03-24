@@ -84,6 +84,10 @@
                                     <Label fx:id="customerPhoneLabel" text="+91 ..." styleClass="text-muted" />
                                 </VBox>
                             </HBox>
+                            <HBox spacing="10" alignment="CENTER_LEFT">
+                                <Label fx:id="customerPointsLabel" text="Points: 0" style="-fx-font-weight: 800; -fx-text-fill: -color-primary; -fx-background-color: #E0F2FE; -fx-padding: 2 8; -fx-background-radius: 10;" />
+                                <Button fx:id="redeemPointsBtn" onAction="#handleRedeemPoints" text="🎁 Redeem" styleClass="action-button-subtle" style="-fx-font-size: 10px; -fx-padding: 2 8;" />
+                            </HBox>
                             <Label fx:id="customerLocationLabel" text="Location" style="-fx-font-size: 11px;" wrapText="true" />
                             <Label fx:id="customerOutstandingLabel" text="Debt: Rs. 0.00" style="-fx-text-fill: -t-danger; -fx-font-weight: bold; -fx-font-size: 11px;" visible="false"/>
                         </VBox>
@@ -95,6 +99,18 @@
                         <Region HBox.hgrow="ALWAYS" />
                         <Button fx:id="posChangeCustomerBtn" onAction="#selectCustomer" text="Change" style="-fx-background-color: transparent; -fx-text-fill: -t-primary; -fx-font-size: 11px; -fx-font-weight: 800; -fx-padding: 0;" />
                     </HBox>
+                    
+                    <!-- Loyalty Status Banner (if points applied) -->
+                    <VBox fx:id="loyaltyStatusBox" managed="false" visible="false" spacing="4" style="-fx-background-color: #F0F9FF; -fx-padding: 10; -fx-border-color: #BAE6FD; -fx-border-radius: 8; -fx-background-radius: 8;">
+                        <HBox alignment="CENTER_LEFT" spacing="8">
+                            <Label text="🎁" style="-fx-font-size: 14px;" />
+                            <Label text="Loyalty Redemption" style="-fx-font-weight: 800; -fx-text-fill: #0369A1;" />
+                            <Region HBox.hgrow="ALWAYS" />
+                            <Button onAction="#cancelRedemption" text="✕" style="-fx-background-color: transparent; -fx-text-fill: -t-danger;" />
+                        </HBox>
+                        <Label fx:id="appliedLoyaltyPointsLabel" text="Points Used: 0" style="-fx-font-size: 11px;" />
+                        <Label fx:id="appliedLoyaltyValueLabel" text="Deduction: Rs. 0.00" style="-fx-font-weight: 900; -fx-text-fill: -t-success;" />
+                    </VBox>
                 </VBox>
 
                 <!-- Pillar 2: Financial Breakdown -->

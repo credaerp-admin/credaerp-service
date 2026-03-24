@@ -152,14 +152,23 @@ public class ItemDAO {
     }
 
     public boolean saveItem(Item item) {
-        if (item.getId() == 0) {
-            return insertItem(item);
-        } else {
-            return updateItem(item);
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return saveItem(conn, item);
+        } catch (SQLException e) {
+            logger.error("Error connecting for saveItem", e);
+            return false;
         }
     }
 
-    private boolean insertItem(Item item) {
+    public boolean saveItem(Connection conn, Item item) {
+        if (item.getId() == 0) {
+            return insertItem(conn, item);
+        } else {
+            return updateItem(conn, item);
+        }
+    }
+
+    private boolean insertItem(Connection conn, Item item) {
         if (item == null || item.getName() == null || item.getName().trim().isEmpty() || item.getMrp() == null) {
             logger.warn("Validation failed: Item name and MRP cannot be null or empty.");
             return false;
@@ -170,8 +179,7 @@ public class ItemDAO {
                 "is_prescription_required, drug_schedule_id, ratio, is_loose_sale, net_content, markup_percentage, note, tenant_id) " +
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-                PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, item.getName());
             ps.setString(2, item.getBarcode());
             ps.setString(3, item.getGenericName());
@@ -201,7 +209,7 @@ public class ItemDAO {
                     if (keys.next())
                         item.setId(keys.getInt(1));
                 }
-                auditDAO.log("item", item.getId(), "INSERT", "Created item: " + item.getName());
+                auditDAO.log(conn, "item", item.getId(), "INSERT", "Created item: " + item.getName());
                 return true;
             }
         } catch (SQLException e) {
@@ -210,7 +218,7 @@ public class ItemDAO {
         return false;
     }
 
-    private boolean updateItem(Item item) {
+    private boolean updateItem(Connection conn, Item item) {
         if (item == null || item.getId() <= 0 || item.getName() == null || item.getName().trim().isEmpty() || item.getMrp() == null) {
             logger.warn("Validation failed for update: Item ID must be > 0 and Name/MRP cannot be null or empty.");
             return false;
@@ -222,8 +230,7 @@ public class ItemDAO {
                 "ratio=?, is_loose_sale=?, net_content=?, markup_percentage=?, note=? " +
                 "WHERE id=? AND tenant_id=?";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-                PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, item.getName());
             ps.setString(2, item.getBarcode());
             ps.setString(3, item.getGenericName());
@@ -533,7 +540,7 @@ public class ItemDAO {
             conn = DatabaseUtil.getConnection();
             conn.setAutoCommit(false);
 
-            String sqlBatch = "UPDATE item_batch SET quantity = ? WHERE id = ? AND tenant_id = ?";
+            String sqlBatch = "UPDATE item_batch SET quantity = quantity + ? WHERE id = ? AND tenant_id = ? AND quantity + ? >= 0";
             String sqlItem = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ? AND current_stock + ? >= 0";
             String sqlLog = "INSERT INTO stock_adjustment_log " +
                     "(batch_id, item_id, old_quantity, new_quantity, difference, reason, reference, adjusted_by, adjustment_date, tenant_id) " +
@@ -549,9 +556,10 @@ public class ItemDAO {
                     if (item.getDifference() == 0) continue;
 
                     // 1. Update batch
-                    psBatch.setInt(1, item.getPhysicalStock());
+                    psBatch.setInt(1, item.getDifference());
                     psBatch.setInt(2, item.getBatchId());
                     psBatch.setInt(3, tenantId);
+                    psBatch.setInt(4, item.getDifference());
                     psBatch.addBatch();
 
                     // 2. Update master

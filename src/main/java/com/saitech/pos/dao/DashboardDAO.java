@@ -30,12 +30,20 @@ public class DashboardDAO {
                 }
             }
 
-            // Today's sale
-            String todaySaleSql = "SELECT COALESCE(SUM(net_amount), 0) as total FROM sales_invoice " +
-                    "WHERE invoice_date >= CURRENT_DATE AND invoice_date < CURRENT_DATE + INTERVAL '1 day' AND tenant_id = ? " +
-                    "AND (status IS NULL OR status != 'Cancelled')";
+            // Today's net sale (gross sales minus sales returns for today)
+            String todaySaleSql = 
+                "SELECT COALESCE(" +
+                "  (SELECT SUM(si.net_amount) FROM sales_invoice si" +
+                "   WHERE si.invoice_date >= CURRENT_DATE AND si.invoice_date < CURRENT_DATE + INTERVAL '1 day'" +
+                "   AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled'))" +
+                "-" +
+                "  COALESCE((SELECT SUM(sr.net_amount) FROM sales_return sr" +
+                "   WHERE sr.return_date >= CURRENT_DATE AND sr.return_date < CURRENT_DATE + INTERVAL '1 day'" +
+                "   AND sr.tenant_id = ?), 0)" +
+                ", 0) AS total";
             try (PreparedStatement ps = conn.prepareStatement(todaySaleSql)) {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
+                ps.setInt(2, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         stats.setTodaySale(rs.getBigDecimal("total"));
@@ -93,8 +101,8 @@ public class DashboardDAO {
                 }
             }
 
-            // Total vendors
-            String vendorSql = "SELECT COUNT(*) as total FROM vendor WHERE tenant_id = ?";
+            // Total active vendors
+            String vendorSql = "SELECT COUNT(*) as total FROM vendor WHERE is_active = true AND tenant_id = ?";
             try (PreparedStatement ps = conn.prepareStatement(vendorSql)) {
                 ps.setInt(1, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
@@ -180,15 +188,16 @@ public class DashboardDAO {
                 }
             }
 
-            // Gross Profit (This Month) - With column check
+            // Gross Profit (This Month): net_amount - (purchase_rate * quantity) per item
             try {
-                String profitSql = "SELECT COALESCE(SUM((si_item.taxable_value - COALESCE(si_item.purchase_rate, 0)) * si_item.quantity), 0) as profit " +
-                        "FROM sales_invoice si " +
-                        "JOIN sales_item si_item ON si.id = si_item.sales_id " +
-                        "WHERE si.invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
-                        "AND si.invoice_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' " +
-                        "AND si.tenant_id = ? AND si_item.tenant_id = ? " +
-                        "AND (si.status IS NULL OR si.status != 'Cancelled')";
+                String profitSql =
+                    "SELECT COALESCE(SUM(si_item.net_amount - (COALESCE(si_item.purchase_rate, 0) * si_item.quantity)), 0) AS profit " +
+                    "FROM sales_invoice si " +
+                    "JOIN sales_item si_item ON si.id = si_item.sales_id " +
+                    "WHERE si.invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
+                    "AND si.invoice_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' " +
+                    "AND si.tenant_id = ? AND si_item.tenant_id = ? " +
+                    "AND (si.status IS NULL OR si.status != 'Cancelled')";
 
                 try (PreparedStatement ps = conn.prepareStatement(profitSql)) {
                     ps.setInt(1, TenantContext.getCurrentTenantId());
@@ -200,10 +209,7 @@ public class DashboardDAO {
                     }
                 }
             } catch (SQLException e) {
-                // If purchase_rate column doesn't exist, calculate profit differently
-                logger.warn("purchase_rate column may not exist. Using fallback profit calculation.");
-
-                // Fallback: Just return month sale as profit (or 0)
+                logger.warn("purchase_rate column may not exist. Using fallback profit calculation.", e);
                 stats.setGrossProfit(stats.getMonthSale() != null ? stats.getMonthSale() : BigDecimal.ZERO);
             }
 

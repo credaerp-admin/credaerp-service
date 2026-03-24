@@ -53,6 +53,15 @@
                             <ComboBox fx:id="paymentStatusComboBox" maxWidth="Infinity" />
                         </VBox>
                     </HBox>
+
+                    <!-- PO Reference Banner (Hidden by default, shown when receiving against a PO) -->
+                    <HBox fx:id="poReferenceBanner" spacing="10" styleClass="kpi-card" style="-fx-padding: 10 15; -fx-background-color: #EFF6FF; -fx-border-color: #3B82F6; -fx-border-width: 0 0 0 4;" visible="false" managed="false" alignment="CENTER_LEFT">
+                        <VBox spacing="3" HBox.hgrow="ALWAYS">
+                            <Label fx:id="poRefLabel" text="📦 Receiving Against PO: —" style="-fx-font-weight: 800; -fx-font-size: 13px; -fx-text-fill: #1E40AF;" />
+                            <Label fx:id="poItemsLabel" text="" style="-fx-font-size: 11px; -fx-text-fill: #374151; -fx-wrap-text: true;" wrapText="true" />
+                        </VBox>
+                        <Button text="✖ Clear PO" onAction="#clearPoReference" style="-fx-background-color: transparent; -fx-text-fill: #6B7280; -fx-cursor: hand; -fx-font-size: 11px;" />
+                    </HBox>
                     
                     <!-- NEW: Partial Payment Details (Hidden by default) -->
                     <HBox fx:id="partialPaymentHBox" spacing="20" styleClass="kpi-card" style="-fx-padding: 10 15; -fx-background-color: #f8fafc;" visible="false" managed="false" alignment="CENTER_LEFT">
@@ -96,9 +105,9 @@
                             </HBox>
                             
                             <HBox spacing="10" alignment="BOTTOM_LEFT">
-                                <VBox spacing="4" minWidth="100" maxWidth="120">
-                                    <Label text="Pur. Rate" styleClass="form-label" />
-                                    <TextField fx:id="rateField" prefHeight="35" />
+                                <VBox spacing="4" minWidth="100" maxWidth="120" visible="false" managed="false">
+                                    <Label text="Tax Mode" styleClass="form-label" />
+                                    <ComboBox fx:id="taxModeComboBox" prefHeight="35" maxWidth="Infinity" />
                                 </VBox>
                                 <VBox spacing="4" minWidth="100" maxWidth="120">
                                     <Label text="MRP" styleClass="form-label" />
@@ -108,7 +117,11 @@
                                     <Label text="MRP Disc %" styleClass="form-label" />
                                     <TextField fx:id="vendorMrpDiscountField" promptText="0" prefHeight="35" />
                                 </VBox>
-                                <VBox spacing="4" minWidth="120" maxWidth="140">
+                                <VBox spacing="4" minWidth="100" maxWidth="120">
+                                    <Label text="Pur. Rate" styleClass="form-label" />
+                                    <TextField fx:id="rateField" prefHeight="35" />
+                                </VBox>
+                                <VBox spacing="4" minWidth="120" maxWidth="140" visible="false" managed="false">
                                     <Label text="Rate Helper" styleClass="form-label" />
                                     <Button fx:id="calcRateFromMrpBtn" text="Calc Pur. Rate" onAction="#handleCalculateRateFromMrp" prefHeight="35" maxWidth="Infinity" />
                                 </VBox>
@@ -116,7 +129,7 @@
                                     <Label text="Free Qty" styleClass="form-label" />
                                     <TextField fx:id="freeQtyField" promptText="0" prefHeight="35" />
                                 </VBox>
-                                <VBox spacing="4" minWidth="60" maxWidth="80">
+                                <VBox spacing="4" minWidth="60" maxWidth="80" visible="false" managed="false">
                                     <Label text="Line Disc %" styleClass="form-label" />
                                     <TextField fx:id="discountPercentField" promptText="0" prefHeight="35" />
                                 </VBox>
@@ -131,7 +144,7 @@
                                 <Region HBox.hgrow="ALWAYS" />
                                 <Button fx:id="addPurchaseItemBtn" text="➕ Add to Invoice" onAction="#addPurchaseItem" styleClass="action-button, success" prefHeight="35" minWidth="160" style="-fx-font-weight: bold;" />
                             </HBox>
-                            <Label text="Use `MRP Disc %` only when the supplier quotes a discount on MRP. `Line Disc %` is applied on the final purchase rate." style="-fx-font-size: 11px; -fx-text-fill: -color-text-muted; -fx-font-style: italic;" wrapText="true" />
+                            <Label text="Notes: MRP is considered inclusive of tax. Use `MRP Disc %` to derive the base purchase rate. CGST/SGST pre-fills from master settings." style="-fx-font-size: 11px; -fx-text-fill: -color-text-muted; -fx-font-style: italic;" wrapText="true" />
                         </VBox>
 
                         <TableView fx:id="purchaseTable" VBox.vgrow="ALWAYS" minHeight="200" styleClass="table-view">

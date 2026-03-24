@@ -23,14 +23,24 @@ public class AnalyticsDAO {
         List<Map<String, Object>> items = new ArrayList<>();
         int effectiveDays = positiveOrDefault(days, 30);
         int effectiveLimit = positiveOrDefault(limit, 10);
-        String sql = "SELECT i.name, SUM(si.quantity) as total_qty, COUNT(DISTINCT sinv.id) as order_frequency " +
-                     "FROM sales_item si " +
-                     "JOIN item i ON si.item_id = i.id " +
-                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
-                     "WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
-                     "AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
-                     "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
-                     "GROUP BY i.id, i.name " +
+        String sql = "SELECT name, SUM(net_qty) as total_qty, COUNT(DISTINCT invoice_id) as order_frequency " +
+                     "FROM (" +
+                     "    SELECT i.name, si.quantity as net_qty, sinv.id as invoice_id " +
+                     "    FROM sales_item si " +
+                     "    JOIN item i ON si.item_id = i.id " +
+                     "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "    WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                     "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+                     "    UNION ALL " +
+                     "    SELECT i.name, -sri.quantity as net_qty, sr.id as invoice_id " +
+                     "    FROM sales_return_item sri " +
+                     "    JOIN item i ON sri.item_id = i.id " +
+                     "    JOIN sales_return sr ON sri.return_id = sr.id " +
+                     "    WHERE sr.return_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    AND i.tenant_id = ? AND sri.tenant_id = ? " +
+                     ") net_sales " +
+                     "GROUP BY name " +
                      "ORDER BY total_qty DESC LIMIT ?";
         
         try (Connection conn = DatabaseUtil.getConnection();
@@ -40,7 +50,10 @@ public class AnalyticsDAO {
             ps.setInt(2, tenantId);
             ps.setInt(3, tenantId);
             ps.setInt(4, tenantId);
-            ps.setInt(5, effectiveLimit);
+            ps.setInt(5, effectiveDays);
+            ps.setInt(6, tenantId);
+            ps.setInt(7, tenantId);
+            ps.setInt(8, effectiveLimit);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> map = new HashMap<>();
@@ -59,14 +72,24 @@ public class AnalyticsDAO {
         List<Map<String, Object>> items = new ArrayList<>();
         int effectiveDays = positiveOrDefault(days, 30);
         int effectiveLimit = positiveOrDefault(limit, 10);
-        String sql = "SELECT i.name, SUM(si.quantity) as total_qty " +
-                     "FROM sales_item si " +
-                     "JOIN item i ON si.item_id = i.id " +
-                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
-                     "WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
-                     "AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
-                     "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
-                     "GROUP BY i.id, i.name " +
+        String sql = "SELECT name, SUM(net_qty) as total_qty " +
+                     "FROM (" +
+                     "    SELECT i.name, si.quantity as net_qty " +
+                     "    FROM sales_item si " +
+                     "    JOIN item i ON si.item_id = i.id " +
+                     "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "    WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                     "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+                     "    UNION ALL " +
+                     "    SELECT i.name, -sri.quantity as net_qty " +
+                     "    FROM sales_return_item sri " +
+                     "    JOIN item i ON sri.item_id = i.id " +
+                     "    JOIN sales_return sr ON sri.return_id = sr.id " +
+                     "    WHERE sr.return_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    AND i.tenant_id = ? AND sri.tenant_id = ? " +
+                     ") net_sales " +
+                     "GROUP BY name " +
                      "ORDER BY total_qty ASC LIMIT ?";
         
         try (Connection conn = DatabaseUtil.getConnection();
@@ -76,7 +99,10 @@ public class AnalyticsDAO {
             ps.setInt(2, tenantId);
             ps.setInt(3, tenantId);
             ps.setInt(4, tenantId);
-            ps.setInt(5, effectiveLimit);
+            ps.setInt(5, effectiveDays);
+            ps.setInt(6, tenantId);
+            ps.setInt(7, tenantId);
+            ps.setInt(8, effectiveLimit);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> map = new HashMap<>();
@@ -93,15 +119,26 @@ public class AnalyticsDAO {
     public Map<String, BigDecimal> getCategoryWiseSales(int days) {
         Map<String, BigDecimal> stats = new HashMap<>();
         int effectiveDays = positiveOrDefault(days, 30);
-        String sql = "SELECT c.name as category, SUM(si.net_amount) as total_sale " +
-                     "FROM sales_invoice si " +
-                     "JOIN sales_item sitem ON si.id = sitem.sales_id " +
-                     "JOIN item i ON sitem.item_id = i.id " +
-                     "JOIN category c ON i.category_id = c.id " +
-                     "WHERE si.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
-                     "AND si.tenant_id = ? AND i.tenant_id = ? AND c.tenant_id = ? AND sitem.tenant_id = ? " +
-                     "AND (si.status IS NULL OR si.status != 'Cancelled') " +
-                     "GROUP BY c.name";
+        String sql = "SELECT category, SUM(net_amount) as total_sale " +
+                     "FROM (" +
+                     "    SELECT c.name as category, sitem.net_amount " +
+                     "    FROM sales_invoice si " +
+                     "    JOIN sales_item sitem ON si.id = sitem.sales_id " +
+                     "    JOIN item i ON sitem.item_id = i.id " +
+                     "    JOIN category c ON i.category_id = c.id " +
+                     "    WHERE si.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    AND si.tenant_id = ? AND i.tenant_id = ? AND c.tenant_id = ? AND sitem.tenant_id = ? " +
+                     "    AND (si.status IS NULL OR si.status != 'Cancelled') " +
+                     "    UNION ALL " +
+                     "    SELECT c.name as category, -sri.net_amount " +
+                     "    FROM sales_return sr " +
+                     "    JOIN sales_return_item sri ON sr.id = sri.return_id " +
+                     "    JOIN item i ON sri.item_id = i.id " +
+                     "    JOIN category c ON i.category_id = c.id " +
+                     "    WHERE sr.return_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    AND sr.tenant_id = ? AND i.tenant_id = ? AND c.tenant_id = ? AND sri.tenant_id = ? " +
+                     ") net_revenue " +
+                     "GROUP BY category";
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -111,6 +148,11 @@ public class AnalyticsDAO {
             ps.setInt(3, tenantId);
             ps.setInt(4, tenantId);
             ps.setInt(5, tenantId);
+            ps.setInt(6, effectiveDays);
+            ps.setInt(7, tenantId);
+            ps.setInt(8, tenantId);
+            ps.setInt(9, tenantId);
+            ps.setInt(10, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     stats.put(rs.getString("category"), rs.getBigDecimal("total_sale"));
@@ -125,20 +167,33 @@ public class AnalyticsDAO {
     public Map<Integer, BigDecimal> getAverageDailySales(int days) {
         Map<Integer, BigDecimal> adsMap = new HashMap<>();
         int effectiveDays = positiveOrDefault(days, 30);
-        String sql = "SELECT item_id, SUM(quantity)::numeric / ? as ads " +
-                     "FROM sales_item si " +
-                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
-                     "WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
-                     "AND sinv.tenant_id = ? AND si.tenant_id = ? " +
-                     "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+        String sql = "SELECT item_id, SUM(net_qty)::numeric / ? as ads " +
+                     "FROM (" +
+                     "    SELECT si.item_id, si.quantity as net_qty " +
+                     "    FROM sales_item si " +
+                     "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "    WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                     "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+                     "    UNION ALL " +
+                     "    SELECT sri.item_id, -sri.quantity as net_qty " +
+                     "    FROM sales_return_item sri " +
+                     "    JOIN sales_return sr ON sri.return_id = sr.id " +
+                     "    WHERE sr.return_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
+                     "    AND sr.tenant_id = ? AND sri.tenant_id = ? " +
+                     ") net_sales " +
                      "GROUP BY item_id";
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
             ps.setBigDecimal(1, BigDecimal.valueOf(effectiveDays));
             ps.setInt(2, effectiveDays);
-            ps.setInt(3, TenantContext.getCurrentTenantId());
-            ps.setInt(4, TenantContext.getCurrentTenantId());
+            ps.setInt(3, tenantId);
+            ps.setInt(4, tenantId);
+            ps.setInt(5, effectiveDays);
+            ps.setInt(6, tenantId);
+            ps.setInt(7, tenantId);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 adsMap.put(rs.getInt("item_id"), rs.getBigDecimal("ads"));
@@ -153,18 +208,29 @@ public class AnalyticsDAO {
         List<Map<String, Object>> data = new ArrayList<>();
         int tenantId = TenantContext.getCurrentTenantId();
         
-        // Optimized: Calculate ADS and join with items in a single query
+        // Optimized: Calculate Net ADS by summing sales and subtracting returns
         String sql = "SELECT i.id, i.name, COALESCE(i.current_stock, 0) as current_stock, COALESCE(i.reorder_level, 0) as reorder_level, " +
                      "COALESCE(s.ads, 0) as ads " +
                      "FROM item i " +
                      "LEFT JOIN (" +
-                     "    SELECT si.item_id, SUM(si.quantity) / 30.0 as ads " +
-                     "    FROM sales_item si " +
-                     "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
-                     "    WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days') " +
-                     "    AND si.tenant_id = ? AND sinv.tenant_id = ? " +
-                     "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
-                     "    GROUP BY si.item_id" +
+                     "    SELECT item_id, GREATEST(SUM(net_qty) / 30.0, 0) as ads " +
+                     "    FROM (" +
+                     "        SELECT si.item_id, SUM(si.quantity) as net_qty " +
+                     "        FROM sales_item si " +
+                     "        JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "        WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days') " +
+                     "        AND si.tenant_id = ? AND sinv.tenant_id = ? " +
+                     "        AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+                     "        GROUP BY si.item_id " +
+                     "        UNION ALL " +
+                     "        SELECT sri.item_id, SUM(-sri.quantity) as net_qty " +
+                     "        FROM sales_return_item sri " +
+                     "        JOIN sales_return sr ON sri.return_id = sr.id " +
+                     "        WHERE sr.return_date >= (CURRENT_DATE - INTERVAL '30 days') " +
+                     "        AND sri.tenant_id = ? " +
+                     "        GROUP BY sri.item_id " +
+                     "    ) combined " +
+                     "    GROUP BY item_id" +
                      ") s ON i.id = s.item_id " +
                      "WHERE i.is_active = true AND i.tenant_id = ?";
 
@@ -173,6 +239,7 @@ public class AnalyticsDAO {
             ps.setInt(1, tenantId);
             ps.setInt(2, tenantId);
             ps.setInt(3, tenantId);
+            ps.setInt(4, tenantId);
             
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -282,20 +349,30 @@ public class AnalyticsDAO {
         List<Map<String, Object>> results = new ArrayList<>();
         long daysInRange = Math.max(ChronoUnit.DAYS.between(startDate, endDate) + 1, 1);
 
-        // Optimized Query: Aggregate sales first in a subquery, then left join with items.
-        // This avoids a massive intermediate result set when joining 250k+ items with all sales.
+        // Optimized Query: Aggregate net sales by dynamically UNIONing invoices and returns.
         String sql = "SELECT i.name, i.current_stock, " +
-                     "COALESCE(s.total_qty, 0) as total_qty_sold, " +
-                     "COALESCE(s.frequency, 0) as order_frequency " +
+                     "GREATEST(COALESCE(s.total_qty_sold, 0), 0) as total_qty_sold, " +
+                     "COALESCE(s.order_frequency, 0) as order_frequency " +
                      "FROM item i " +
                      "LEFT JOIN (" +
-                     "    SELECT si.item_id, SUM(si.quantity) as total_qty, COUNT(DISTINCT sinv.id) as frequency " +
-                     "    FROM sales_item si " +
-                     "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
-                     "    WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
-                     "    AND si.tenant_id = ? AND sinv.tenant_id = ? " +
-                     "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
-                     "    GROUP BY si.item_id" +
+                     "    SELECT item_id, SUM(net_qty) as total_qty_sold, SUM(freq) as order_frequency " +
+                     "    FROM (" +
+                     "        SELECT si.item_id, SUM(si.quantity) as net_qty, COUNT(DISTINCT sinv.id) as freq " +
+                     "        FROM sales_item si " +
+                     "        JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "        WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
+                     "        AND si.tenant_id = ? AND sinv.tenant_id = ? " +
+                     "        AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+                     "        GROUP BY si.item_id " +
+                     "        UNION ALL " +
+                     "        SELECT sri.item_id, SUM(-sri.quantity) as net_qty, 0 as freq " +
+                     "        FROM sales_return_item sri " +
+                     "        JOIN sales_return sr ON sri.return_id = sr.id " +
+                     "        WHERE sr.return_date >= ? AND sr.return_date <= ? " +
+                     "        AND sri.tenant_id = ? " +
+                     "        GROUP BY sri.item_id " +
+                     "    ) combined " +
+                     "    GROUP BY item_id " +
                      ") s ON i.id = s.item_id " +
                      "WHERE i.is_active = true AND i.tenant_id = ? " +
                      "ORDER BY total_qty_sold DESC";
@@ -303,11 +380,16 @@ public class AnalyticsDAO {
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();
-            ps.setTimestamp(1, Timestamp.valueOf(startDate.atStartOfDay()));
-            ps.setTimestamp(2, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
+            Timestamp startTs = Timestamp.valueOf(startDate.atStartOfDay());
+            Timestamp endTs = Timestamp.valueOf(endDate.atTime(23, 59, 59));
+            ps.setTimestamp(1, startTs);
+            ps.setTimestamp(2, endTs);
             ps.setInt(3, tenantId);
             ps.setInt(4, tenantId);
-            ps.setInt(5, tenantId);
+            ps.setTimestamp(5, startTs);
+            ps.setTimestamp(6, endTs);
+            ps.setInt(7, tenantId);
+            ps.setInt(8, tenantId);
 
             // First pass: collect all rows and compute overall average ADS for classification
             List<Map<String, Object>> rawRows = new ArrayList<>();

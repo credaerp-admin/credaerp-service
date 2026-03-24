@@ -196,9 +196,13 @@ public class CustomerDAO {
         customer.setGstNo(rs.getString("gst_no"));
         try {
             customer.setCreditBalance(rs.getBigDecimal("credit_balance"));
+            customer.setLoyaltyPoints(rs.getInt("loyalty_points"));
+            customer.setCurrentBalance(rs.getBigDecimal("current_balance"));
         } catch (SQLException e) {
-            // column might not exist if schema isn't updated, default to zero
+            // columns might not exist if schema isn't updated, default to zero
             customer.setCreditBalance(java.math.BigDecimal.ZERO);
+            customer.setLoyaltyPoints(0);
+            customer.setCurrentBalance(java.math.BigDecimal.ZERO);
         }
         customer.setCreatedAt(rs.getString("created_at"));
         return customer;

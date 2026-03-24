@@ -70,10 +70,10 @@ public class DashboardController implements Initializable {
     public void initialize(URL url, ResourceBundle rb) {
         try {
             setupTables();
-            refreshDashboard();
-            setupAutoRefresh();
-            registerLifecycleHooks();
-            startAutoRefresh();
+            setupAutoRefresh();      // create timeline once
+            registerLifecycleHooks(); // stop/start on scene change
+            // Initial data load deferred to after scene is attached
+            javafx.application.Platform.runLater(this::refreshDashboard);
         } catch (Exception e) {
             logger.error("Failed to initialize dashboard", e);
             showAlert("Error", "Failed to initialize dashboard. Please check logs.");
@@ -85,8 +85,10 @@ public class DashboardController implements Initializable {
             // Recent Sales Table
             saleInvoiceCol.setCellValueFactory(new PropertyValueFactory<>("invoiceNo"));
             saleCustomerCol.setCellValueFactory(new PropertyValueFactory<>("customerName"));
-            saleAmountCol
-                    .setCellValueFactory(cellData -> new SimpleStringProperty("Rs. " + cellData.getValue().getNetAmount()));
+            saleAmountCol.setCellValueFactory(cellData -> {
+                BigDecimal net = cellData.getValue().getNetAmount();
+                return new SimpleStringProperty(String.format("Rs. %,.2f", net != null ? net : BigDecimal.ZERO));
+            });
             saleTimeCol.setCellValueFactory(cellData -> {
                 LocalDateTime time = cellData.getValue().getInvoiceDate();
                 return new SimpleStringProperty(time.format(DateTimeFormatter.ofPattern("HH:mm:ss")));
@@ -239,11 +241,14 @@ public class DashboardController implements Initializable {
         if (dashboardRoot == null) {
             return;
         }
+        // registerLifecycleHooks() starts the timeline when scene attaches, and
+        // stops it when the dashboard is navigated away from.
         dashboardRoot.sceneProperty().addListener((obs, oldScene, newScene) -> {
             if (newScene == null) {
                 stopAutoRefresh();
             } else {
                 startAutoRefresh();
+                refreshDashboard(); // refresh when user navigates back
             }
         });
     }
@@ -261,7 +266,8 @@ public class DashboardController implements Initializable {
     }
 
     private boolean isViewAttached() {
-        return dashboardRoot == null || dashboardRoot.getScene() != null;
+        // Returns true only when dashboardRoot exists AND has a scene (i.e. is visible)
+        return dashboardRoot != null && dashboardRoot.getScene() != null;
     }
 
     // Navigation Handlers

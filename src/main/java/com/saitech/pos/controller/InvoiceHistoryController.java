@@ -1,8 +1,10 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.CustomerDAO;
+import com.saitech.pos.dao.CustomerPaymentDAO;
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.model.Customer;
+import com.saitech.pos.model.CustomerPayment;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.PrinterUtil;
@@ -17,6 +19,7 @@ import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.stage.Stage;
+import java.math.BigDecimal;
 import java.net.URL;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -55,6 +58,7 @@ public class InvoiceHistoryController implements Initializable {
 
     private SaleDAO saleDAO = new SaleDAO();
     private CustomerDAO customerDAO = new CustomerDAO();
+    private CustomerPaymentDAO customerPaymentDAO = new CustomerPaymentDAO();
     private ObservableList<SaleInvoice> invoiceList = FXCollections.observableArrayList();
 
     @Override
@@ -132,17 +136,22 @@ public class InvoiceHistoryController implements Initializable {
         }
 
         setUIBusy(true);
-        javafx.concurrent.Task<SaleInvoice> fetchTask = new javafx.concurrent.Task<>() {
+        record InvoiceDetails(SaleInvoice invoice, List<CustomerPayment> payments) {}
+
+        javafx.concurrent.Task<InvoiceDetails> fetchTask = new javafx.concurrent.Task<>() {
             @Override
-            protected SaleInvoice call() throws Exception {
+            protected InvoiceDetails call() throws Exception {
                 // The DAO's getInvoiceById fully loads items
-                return saleDAO.getInvoiceById(selected.getId());
+                SaleInvoice inv = saleDAO.getInvoiceById(selected.getId());
+                List<CustomerPayment> pmts = customerPaymentDAO.getPaymentsByInvoice(selected.getId());
+                return new InvoiceDetails(inv, pmts);
             }
 
             @Override
             protected void succeeded() {
                 setUIBusy(false);
-                showDetailsDialog(getValue());
+                InvoiceDetails details = getValue();
+                showDetailsDialog(details.invoice(), details.payments());
             }
 
             @Override
@@ -155,7 +164,7 @@ public class InvoiceHistoryController implements Initializable {
         AppExecutor.runTask(fetchTask);
     }
 
-    private void showDetailsDialog(SaleInvoice invoice) {
+    private void showDetailsDialog(SaleInvoice invoice, List<CustomerPayment> payments) {
         if (invoice == null) return;
 
         StringBuilder sb = new StringBuilder();
@@ -167,9 +176,49 @@ public class InvoiceHistoryController implements Initializable {
         sb.append("Payment Mode   : ").append(invoice.getPaymentSummary()).append("\n");
         sb.append("Payment Status : ").append(invoice.getPaymentStatus()).append("\n");
         sb.append("Paid Amount    : Rs. ").append(invoice.getPaidAmount() != null ? invoice.getPaidAmount() : 0).append("\n");
-        sb.append("Balance Due    : Rs. ").append(invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : 0).append("\n");
+        sb.append("Balance Due    : Rs. ").append(invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : 0).append("\n\n");
         
-        sb.append("\n=== FINANCIALS ===\n");
+        sb.append("=== SPLIT PAYMENT HISTORY ===\n");
+        BigDecimal paidOnInvoice = invoice.getPaidAmount() != null ? invoice.getPaidAmount() : BigDecimal.ZERO;
+        
+        if (payments != null && !payments.isEmpty()) {
+            sb.append(String.format("%-12s | %-12s | %-15s | %s\n", "Date", "Amount", "Mode", "Notes"));
+            sb.append("-".repeat(80)).append("\n");
+            BigDecimal totalCustomerPayments = BigDecimal.ZERO;
+            for (CustomerPayment p : payments) {
+                sb.append(String.format("%-12s | Rs. %-8s | %-15s | %s\n",
+                        p.getPaymentDate() != null ? p.getPaymentDate() : "Unknown",
+                        p.getAmount() != null ? p.getAmount() : BigDecimal.ZERO,
+                        p.getPaymentMode() != null ? p.getPaymentMode() : "Unknown",
+                        p.getNotes() != null ? p.getNotes() : ""));
+                totalCustomerPayments = totalCustomerPayments.add(p.getAmount() != null ? p.getAmount() : BigDecimal.ZERO);
+            }
+
+            // Note: If initial payment at creation was larger than total split payments, show it
+            if (paidOnInvoice.compareTo(totalCustomerPayments) > 0) {
+                 BigDecimal diff = paidOnInvoice.subtract(totalCustomerPayments);
+                 sb.append(String.format("%-12s | Rs. %-8s | %-15s | %s\n",
+                        invoice.getInvoiceDate() != null ? invoice.getInvoiceDate().format(DateTimeFormatter.ofPattern("yyyy-MM-dd")) : "Unknown Date",
+                        diff,
+                        invoice.getPaymentSummary() != null && !invoice.getPaymentSummary().isEmpty() ? invoice.getPaymentSummary() : "Unknown",
+                        "Initial Payment at Invoice Creation"));
+            }
+        } else {
+            if (paidOnInvoice.compareTo(BigDecimal.ZERO) > 0) {
+                 sb.append(String.format("%-12s | %-12s | %-15s | %s\n", "Date", "Amount", "Mode", "Notes"));
+                 sb.append("-".repeat(80)).append("\n");
+                 sb.append(String.format("%-12s | Rs. %-8s | %-15s | %s\n",
+                        invoice.getInvoiceDate() != null ? invoice.getInvoiceDate().format(DateTimeFormatter.ofPattern("yyyy-MM-dd")) : "Unknown Date",
+                        paidOnInvoice,
+                        invoice.getPaymentSummary() != null && !invoice.getPaymentSummary().isEmpty() ? invoice.getPaymentSummary() : "Unknown",
+                        "Initial Payment at Invoice Creation"));
+            } else {
+                 sb.append("No payments recorded yet.\n");
+            }
+        }
+        sb.append("\n");
+
+        sb.append("=== FINANCIALS ===\n");
         sb.append("Total Amount   : Rs. ").append(invoice.getTotalAmount()).append("\n");
         sb.append("Tax Amount     : Rs. ").append(invoice.getTaxAmount()).append("\n");
         sb.append("Discount       : Rs. ").append(invoice.getDiscountAmount()).append("\n");

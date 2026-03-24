@@ -22,6 +22,22 @@ public class PurchaseDAO {
     private ShortageDAO shortageDAO = new ShortageDAO();
 
     public int savePurchase(PurchaseInvoice invoice) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            conn.setAutoCommit(false);
+            int invoiceId = savePurchase(conn, invoice);
+            if (invoiceId > 0) {
+                conn.commit();
+            } else {
+                conn.rollback();
+            }
+            return invoiceId;
+        } catch (SQLException e) {
+            logger.error("Error saving purchase invoice", e);
+            return 0;
+        }
+    }
+
+    public int savePurchase(Connection conn, PurchaseInvoice invoice) throws SQLException {
         if (invoice == null || invoice.getItems() == null || invoice.getItems().isEmpty()) {
             logger.warn("Validation failed: Purchase invoice must contain at least one item.");
             return 0;
@@ -33,17 +49,13 @@ public class PurchaseDAO {
 
         normalizePaymentFields(invoice);
 
-        Connection conn = null;
         PreparedStatement psInvoice = null;
         PreparedStatement psItem = null;
         PreparedStatement psBatch = null;
         PreparedStatement psUpdateMaster = null;
-        ResultSet generatedKeys = null;
         int invoiceId = 0;
 
         try {
-            conn = DatabaseUtil.getConnection();
-            conn.setAutoCommit(false);
 
             // Insert Purchase Invoice
             String sqlInvoice = "INSERT INTO purchase_invoice (invoice_no, vendor_id, invoice_date, total_amount, " +
@@ -144,14 +156,14 @@ public class PurchaseDAO {
                 psBatch.setString(2, item.getBatchNo());
                 psBatch.setDate(3, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
                 psBatch.setInt(4, totalStockQty);
-                psBatch.setBigDecimal(5, zero(item.getPurchaseRate()));
+                psBatch.setBigDecimal(5, zero(item.getLandedCost()));
                 psBatch.setBigDecimal(6, zero(item.getMrp()));
                 psBatch.setInt(7, TenantContext.getCurrentTenantId());
                 psBatch.addBatch();
 
                 // Increase total inventory count in master table
                 psUpdateMaster.setInt(1, totalStockQty);
-                psUpdateMaster.setBigDecimal(2, zero(item.getPurchaseRate()));
+                psUpdateMaster.setBigDecimal(2, zero(item.getLandedCost()));
                 psUpdateMaster.setBigDecimal(3, zero(item.getMrp()));
                 psUpdateMaster.setInt(4, item.getItemId());
                 psUpdateMaster.setInt(5, TenantContext.getCurrentTenantId());
@@ -172,20 +184,12 @@ public class PurchaseDAO {
                 shortageDAO.fulfillShortagesFromPurchase(conn, invoice.getVendorId(), invoiceId, invoice.getItems());
             }
 
-            conn.commit();
-            
-            auditDAO.log("purchase_invoice", invoiceId, "INSERT", 
+            auditDAO.log(conn, "purchase_invoice", invoiceId, "INSERT", 
                     "Purchase invoice " + invoice.getInvoiceNo() + " entered for Rs. " + invoice.getNetAmount());
+            return invoiceId;
         } catch (SQLException e) {
-            if (conn != null) {
-                try {
-                    conn.rollback();
-                } catch (SQLException ex) {
-                    logger.error("Error during rollback in savePurchase", ex);
-                }
-            }
             logger.error("Error saving purchase invoice", e);
-            return 0;
+            throw e;
         } finally {
             try {
                 if (psInvoice != null)
@@ -207,16 +211,7 @@ public class PurchaseDAO {
                     psUpdateMaster.close();
             } catch (SQLException e) {
             }
-            try {
-                if (conn != null) {
-                    conn.setAutoCommit(true);
-                    conn.close();
-                }
-            } catch (SQLException e) {
-                logger.error("Error closing connection or setting auto-commit in savePurchase", e);
-            }
         }
-        return invoiceId;
     }
 
     public List<PurchaseInvoice> getInvoicesByDateRange(LocalDateTime start, LocalDateTime end) {

@@ -36,10 +36,10 @@ class PurchaseValidationLogicTest {
     @Test
     void calculatesPurchaseRateFromMrpDiscount() {
         assertEquals(new BigDecimal("80.00"),
-                PurchaseController.calculatePurchaseRateFromMrp(new BigDecimal("100.00"), new BigDecimal("20.00")));
+                PurchaseController.calculatePurchaseRateFromMrp(new BigDecimal("100.00"), new BigDecimal("20.00"), BigDecimal.ZERO));
         assertEquals(new BigDecimal("90.00"),
-                PurchaseController.resolvePurchaseRate("", new BigDecimal("100.00"), new BigDecimal("10.00")));
+                PurchaseController.resolvePurchaseRate("", new BigDecimal("100.00"), new BigDecimal("10.00"), BigDecimal.ZERO));
         assertEquals(new BigDecimal("88.50"),
-                PurchaseController.resolvePurchaseRate("88.50", new BigDecimal("100.00"), new BigDecimal("10.00")));
+                PurchaseController.resolvePurchaseRate("88.50", new BigDecimal("100.00"), new BigDecimal("10.00"), BigDecimal.ZERO));
     }
 }

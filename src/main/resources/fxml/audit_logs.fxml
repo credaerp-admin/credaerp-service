@@ -21,40 +21,37 @@
         </HBox>
     </HBox>
 
-    <HBox spacing="20" VBox.vgrow="ALWAYS">
-        <!-- Sidebar Filters -->
-        <VBox spacing="15" prefWidth="280" styleClass="card">
-            <Label text="Log Filters" styleClass="card-title"/>
-            
-            <VBox spacing="10">
-                <Label text="Date Range" styleClass="details-label"/>
-                <VBox spacing="5">
-                    <DatePicker fx:id="fromDatePicker" promptText="From Date" maxWidth="Infinity"/>
-                    <DatePicker fx:id="toDatePicker" promptText="To Date" maxWidth="Infinity"/>
-                </VBox>
-            </VBox>
-            
-            <Separator/>
-            
-            <VBox spacing="10">
-                <Label text="User Account" styleClass="details-label"/>
-                <ComboBox fx:id="userCombo" maxWidth="Infinity" styleClass="premium-combo"/>
-            </VBox>
-            
-            <VBox spacing="10">
-                <Label text="Action Type" styleClass="details-label"/>
-                <ComboBox fx:id="actionCombo" maxWidth="Infinity" styleClass="premium-combo"/>
-            </VBox>
-            
-            <Region VBox.vgrow="ALWAYS"/>
-            
-            <VBox spacing="10">
-                <Button fx:id="applyFiltersBtn" text="Apply Filters" onAction="#handleSearch" maxWidth="Infinity" styleClass="primary-button"/>
-                <Label fx:id="summaryLabel" text="Total: 0 logs" style="-fx-font-size: 11px; -fx-text-fill: #94a3b8;" alignment="CENTER" maxWidth="Infinity"/>
-            </VBox>
+    <!-- Top Bar Filters -->
+    <HBox fx:id="filterContainer" alignment="CENTER_LEFT" spacing="15" styleClass="card" style="-fx-padding: 15 20;">
+        <VBox spacing="5">
+            <Label text="From Date" styleClass="details-label" style="-fx-font-weight: bold;"/>
+            <DatePicker fx:id="fromDatePicker" prefWidth="130" prefHeight="40"/>
         </VBox>
+        
+        <VBox spacing="5">
+            <Label text="To Date" styleClass="details-label" style="-fx-font-weight: bold;"/>
+            <DatePicker fx:id="toDatePicker" prefWidth="130" prefHeight="40"/>
+        </VBox>
+        
+        <VBox spacing="5">
+            <Label text="User Account" styleClass="details-label" style="-fx-font-weight: bold;"/>
+            <ComboBox fx:id="userCombo" prefWidth="150" prefHeight="40" styleClass="premium-combo"/>
+        </VBox>
+        
+        <VBox spacing="5" HBox.hgrow="ALWAYS">
+            <Label text="Action Type" styleClass="details-label" style="-fx-font-weight: bold;"/>
+            <ComboBox fx:id="actionCombo" maxWidth="Infinity" prefHeight="40" styleClass="premium-combo"/>
+        </VBox>
+        
+        <VBox spacing="5" alignment="BOTTOM_CENTER">
+            <Label fx:id="summaryLabel" text="Total: 0 logs" style="-fx-font-size: 11px; -fx-text-fill: #94a3b8;" alignment="CENTER"/>
+            <HBox spacing="10" alignment="CENTER">
+                <Button fx:id="applyFiltersBtn" text="🔍 Apply" onAction="#handleSearch" styleClass="primary-button" prefHeight="40"/>
+            </HBox>
+        </VBox>
+    </HBox>
 
-        <!-- Main Content -->
+    <!-- Main Content -->
         <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="card">
             <Label text="Activity Log Stream" styleClass="card-title"/>
             <TableView fx:id="logsTable" VBox.vgrow="ALWAYS">
@@ -68,7 +65,5 @@
                 <columnResizePolicy>
                     <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
                 </columnResizePolicy>
-            </TableView>
         </VBox>
-    </HBox>
 </VBox>

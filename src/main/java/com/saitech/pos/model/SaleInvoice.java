@@ -35,6 +35,8 @@ public class SaleInvoice {
     private BigDecimal appliedCreditAmount;
     private String reissuedCreditNoteNo;
     private BigDecimal reissuedCreditAmount;
+    private int loyaltyPointsRedeemed;
+    private BigDecimal loyaltyAmountRedeemed;
     private int createdBy;
     private String createdByUsername;
     private String createdAt;

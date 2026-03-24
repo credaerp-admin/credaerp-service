@@ -17,5 +17,7 @@ public class Customer {
     private String doctorName;
     private String gstNo;
     private java.math.BigDecimal creditBalance;
+    private int loyaltyPoints;
+    private java.math.BigDecimal currentBalance;
     private String createdAt;
 }

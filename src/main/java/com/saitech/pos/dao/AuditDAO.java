@@ -17,15 +17,19 @@ import org.slf4j.LoggerFactory;
 public class AuditDAO {
     private static final Logger logger = LoggerFactory.getLogger(AuditDAO.class);
 
-    /**
-     * Log an audit action
-     */
     public void log(String tableName, int recordId, String action, String description) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            log(conn, tableName, recordId, action, description);
+        } catch (SQLException e) {
+            logger.error("Audit log connection error: {}", e.getMessage());
+        }
+    }
+
+    public void log(Connection conn, String tableName, int recordId, String action, String description) {
         String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id) " +
                      "VALUES (?, ?, ?, ?, ?, ?, ?)";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, tableName);
             ps.setInt(2, recordId);
             ps.setString(3, action);
@@ -42,21 +46,25 @@ public class AuditDAO {
             ps.setInt(7, TenantContext.getCurrentTenantId());
             ps.executeUpdate();
         } catch (SQLException e) {
-            // Audit logging should never break the main flow
             logger.error("Audit log error for table {}: {}", tableName, e.getMessage());
         }
     }
 
-    /**
-     * Log with old/new JSON values for detailed change tracking
-     */
     public void logWithValues(String tableName, int recordId, String action,
+                              String oldValues, String newValues, String description) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            logWithValues(conn, tableName, recordId, action, oldValues, newValues, description);
+        } catch (SQLException e) {
+            logger.error("Audit log connection error: {}", e.getMessage());
+        }
+    }
+
+    public void logWithValues(Connection conn, String tableName, int recordId, String action,
                               String oldValues, String newValues, String description) {
         String sql = "INSERT INTO audit_log (table_name, record_id, action, old_values, new_values, " +
                      "description, user_id, username, tenant_id) VALUES (?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?)";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, tableName);
             ps.setInt(2, recordId);
             ps.setString(3, action);

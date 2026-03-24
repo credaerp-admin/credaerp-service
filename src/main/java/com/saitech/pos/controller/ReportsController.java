@@ -282,6 +282,17 @@ public class ReportsController implements Initializable {
         refreshPagination(masterData);
     }
 
+    private boolean isSnapshotReport(ToggleButton selected) {
+        return selected == btnExpiry || selected == btnStockValue || selected == btnReorder;
+    }
+
+    private void setDatePickersEnabled(boolean enabled) {
+        if (startDatePicker != null) startDatePicker.setDisable(!enabled);
+        if (endDatePicker != null) endDatePicker.setDisable(!enabled);
+        if (toolbarStartDatePicker != null) toolbarStartDatePicker.setDisable(!enabled);
+        if (toolbarEndDatePicker != null) toolbarEndDatePicker.setDisable(!enabled);
+    }
+
     @FXML
     void switchReportView() {
         if (!Platform.isFxApplicationThread()) {
@@ -311,9 +322,17 @@ public class ReportsController implements Initializable {
         setReportTitleText(selected.getText());
         reportsTable.getColumns().clear();
         reportsTable.getItems().clear();
-        setReportSummaryText("Ready to generate report");
         setReportData(FXCollections.observableArrayList());
         updateReportWorkspace(selected);
+
+        // Snapshot reports don't use date range
+        boolean snapshot = isSnapshotReport(selected);
+        setDatePickersEnabled(!snapshot);
+        if (snapshot) {
+            setReportSummaryText("Snapshot report — date range not applicable. Click Generate to refresh.");
+        } else {
+            setReportSummaryText("Ready to generate report");
+        }
 
         if (selected == btnDayBook) {
             setupDayBookColumns();
@@ -354,28 +373,36 @@ public class ReportsController implements Initializable {
 
     @FXML
     void generateReport() {
-        // Get date range
+        ToggleButton selected = (ToggleButton) reportGroup.getSelectedToggle();
+        if (selected == null) return;
+
+        boolean snapshot = isSnapshotReport(selected);
+
+        // Get date range (skip validation for snapshot reports)
         LocalDate startDate = startDatePicker.getValue();
         LocalDate endDate = endDatePicker.getValue();
 
-        if (startDate == null || endDate == null) {
-            showAlert("Date Range Required", "Please select both start and end dates.");
-            return;
+        if (!snapshot) {
+            if (startDate == null || endDate == null) {
+                showAlert("Date Range Required", "Please select both start and end dates.");
+                return;
+            }
+
+            if (startDate.isAfter(endDate)) {
+                showAlert("Invalid Date Range", "Start date cannot be after end date.");
+                return;
+            }
         }
 
-        if (startDate.isAfter(endDate)) {
-            showAlert("Invalid Date Range", "Start date cannot be after end date.");
-            return;
+        if (startDate != null && endDate != null) {
+            startDateTime = startDate.atStartOfDay();
+            endDateTime = endDate.atTime(23, 59, 59);
         }
-
-        startDateTime = startDate.atStartOfDay();
-        endDateTime = endDate.atTime(23, 59, 59);
 
         // Re-create columns fresh before populating data to prevent column mismatch/hiding
         switchReportView();
 
-        ToggleButton selected = (ToggleButton) reportGroup.getSelectedToggle();
-        if (selected == null) return;
+        // selected already obtained above
 
         // UI Feedback
         setReportSummaryText("Generating report, please wait...");
@@ -589,19 +616,28 @@ public class ReportsController implements Initializable {
 
     private void generateDoctorReport() {
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        Map<String, Integer> stats = dashboardDAO.getDoctorPrescriptionStats();
+        LocalDate startDate = startDatePicker.getValue();
+        LocalDate endDate = endDatePicker.getValue();
+        List<Map<String, Object>> doctors = analyticsDAO.getDoctorPerformance(startDate, endDate);
 
-        for (Map.Entry<String, Integer> entry : stats.entrySet()) {
+        BigDecimal totalRevenue = BigDecimal.ZERO;
+        for (Map<String, Object> doc : doctors) {
             ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(entry.getKey());
-            row.add(String.valueOf(entry.getValue()));
-            row.add("N/A"); // Total Value could be added later
+            row.add(doc.get("doctor") != null ? doc.get("doctor").toString() : "Unknown");
+            row.add(String.valueOf(doc.get("visits")));
+            BigDecimal revenue = doc.get("revenue") != null ? (BigDecimal) doc.get("revenue") : BigDecimal.ZERO;
+            BigDecimal apv = doc.get("apv") != null ? (BigDecimal) doc.get("apv") : BigDecimal.ZERO;
+            row.add(String.format("%.2f", revenue));
+            row.add(String.format("%.2f", apv));
             data.add(row);
+            totalRevenue = totalRevenue.add(revenue);
         }
 
+        final int docCount = doctors.size();
+        final BigDecimal fTotalRevenue = totalRevenue;
         javafx.application.Platform.runLater(() -> {
             setReportData(data);
-            setReportSummaryText("Top doctors by prescription volume in the selected period.");
+            setReportSummaryText(String.format("Doctors: %d | Total Revenue: Rs. %.2f", docCount, fTotalRevenue));
         });
     }
 
@@ -833,7 +869,7 @@ public class ReportsController implements Initializable {
 
         javafx.application.Platform.runLater(() -> {
             setReportData(data);
-            setReportSummaryText(String.format("Expired: %d | Expiring Soon: %d | Total Value at Risk: Rs. %.2f",
+            setReportSummaryText(String.format("Snapshot (next 90 days) | Expired: %d | Expiring Soon: %d | Value at Risk: Rs. %.2f",
                     expdCount, expgCount, tValue));
         });
     }
@@ -914,8 +950,15 @@ public class ReportsController implements Initializable {
             row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "-");
             row.add(inv.getCustomerName() != null ? inv.getCustomerName() : "Walk-in");
             row.add(String.format("%.2f", inv.getNetAmount()));
-            row.add(String.format("%.2f", BigDecimal.ZERO)); // Cost
-            row.add(String.format("%.2f", inv.getNetAmount())); // Profit (simplified)
+            // Calculate actual cost from purchase rates
+            BigDecimal invoiceCost = BigDecimal.ZERO;
+            for (SaleItem item : inv.getItems()) {
+                if (item.getPurchaseRate() != null && item.getPurchaseRate().compareTo(BigDecimal.ZERO) > 0) {
+                    invoiceCost = invoiceCost.add(item.getPurchaseRate().multiply(new BigDecimal(item.getQuantity())));
+                }
+            }
+            row.add(String.format("%.2f", invoiceCost));
+            row.add(String.format("%.2f", invoiceProfit));
             data.add(row);
         }
 
@@ -1069,9 +1112,10 @@ public class ReportsController implements Initializable {
     }
 
     private void setupDoctorColumns() {
-        addColumn("Doctor Name", 0, 250);
-        addColumn("Prescription Count", 1, 150);
-        addColumn("Total Value (Est)", 2, 150);
+        addColumn("Doctor Name", 0, 200);
+        addColumn("Prescriptions", 1, 100);
+        addColumn("Revenue (Rs.)", 2, 120);
+        addColumn("Avg Value (Rs.)", 3, 120);
     }
 
     private void setupH1Columns() {
@@ -1652,8 +1696,10 @@ public class ReportsController implements Initializable {
         BigDecimal grandTotal = BigDecimal.ZERO;
 
         for (PurchaseInvoice inv : invoices) {
-            BigDecimal taxableVal = inv.getNetAmount().subtract(inv.getTaxAmount());
-            BigDecimal halfTax = inv.getTaxAmount().divide(new BigDecimal("2"), 2, java.math.RoundingMode.HALF_UP);
+            BigDecimal totalAmt = inv.getTotalAmount() != null ? inv.getTotalAmount() : inv.getNetAmount();
+            BigDecimal taxAmt = inv.getTaxAmount() != null ? inv.getTaxAmount() : BigDecimal.ZERO;
+            BigDecimal taxableVal = totalAmt.subtract(taxAmt);
+            BigDecimal halfTax = taxAmt.divide(new BigDecimal("2"), 2, java.math.RoundingMode.HALF_UP);
 
             ObservableList<String> row = FXCollections.observableArrayList();
             row.add(inv.getInvoiceNo());

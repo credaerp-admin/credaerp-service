@@ -57,6 +57,28 @@ public class ShortageDAO {
         return getShortagesByStatus("Ordered");
     }
 
+    public List<Shortage> getShortagesByOrderRef(String orderRef) {
+        List<Shortage> list = new ArrayList<>();
+        if (orderRef == null || orderRef.trim().isEmpty()) return list;
+        String sql = "SELECT s.*, i.name as item_name, v.name as vendor_name FROM shortage s " +
+                "JOIN item i ON s.item_id = i.id AND i.tenant_id = s.tenant_id " +
+                "LEFT JOIN vendor v ON s.vendor_id = v.id AND v.tenant_id = s.tenant_id " +
+                "WHERE s.order_ref = ? AND s.tenant_id = ? ORDER BY s.id";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, orderRef);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapShortage(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching shortages by order ref: {}", orderRef, e);
+        }
+        return list;
+    }
+
     public List<Shortage> getProcurementHistory() {
         List<Shortage> list = new ArrayList<>();
         String sql = "SELECT s.*, i.name as item_name, v.name as vendor_name FROM shortage s " +
