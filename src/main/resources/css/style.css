@@ -380,12 +380,14 @@
 }
 
 #topItemsChart .chart-bar {
-    -fx-bar-fill: linear-gradient(to right, #0f766e, #1066c2);
+    -fx-background-color: linear-gradient(to right, #0f766e, #1066c2);
+    -fx-background-insets: 0;
     -fx-background-radius: 0 6 6 0;
 }
 
 #salesChart .chart-bar {
-    -fx-bar-fill: linear-gradient(to top, #1066c2, #3b82f6);
+    -fx-background-color: linear-gradient(to top, #1066c2, #3b82f6);
+    -fx-background-insets: 0;
 }
 
 .chart-plot-background {

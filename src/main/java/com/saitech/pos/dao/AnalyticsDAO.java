@@ -307,14 +307,12 @@ public class AnalyticsDAO {
                      "        WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days') " +
                      "        AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "        AND i.tenant_id = ? AND si.tenant_id = ? AND sinv.tenant_id = ? " +
-                     "        GROUP BY si.item_id " +
                      "        UNION ALL " +
                      "        SELECT sri.item_id, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces " +
                      "        FROM sales_return_item sri " +
                      "        JOIN sales_return sr ON sri.return_id = sr.id " +
                      "        JOIN item i ON sri.item_id = i.id " +
                      "        WHERE sr.return_date >= (CURRENT_DATE - INTERVAL '30 days') AND sri.tenant_id = ? " +
-                     "        GROUP BY sri.item_id " +
                      "    ) combined " +
                      "    GROUP BY item_id" +
                      ") s ON i.id = s.item_id " +
@@ -326,6 +324,7 @@ public class AnalyticsDAO {
             ps.setInt(2, tenantId);
             ps.setInt(3, tenantId);
             ps.setInt(4, tenantId);
+            ps.setInt(5, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     BigDecimal stock = JdbcUtil.safeGetBigDecimal(rs, "current_stock");
