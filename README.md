@@ -13,15 +13,14 @@ Most POS systems in the market were built a decade ago and force you to adapt to
 
 | Feature | 🌟 ArogyaPOS | 📉 Legacy POS Systems |
 |---------|-------------|---------------------|
-| **🎁 Built-In Customer Loyalty Engine** | Automatically awards points based on spend. Customers can redeem points linearly on future visits, locking in repeat business and higher order values. | Requires expensive third-party plugins, SMS subscriptions, or manual tracking. |
-| **💵 True Split-Tender Payments** | Bill paid via `400 Cash` + `200 UPI` + `100 Card`? We track *every* slice individually in the Sales & Procurement ledgers perfectly. | Only tracks a single generic "Amount Paid", destroying your end-of-day reconciliation. |
-| **🛒 Dynamic Per-Item PO Routing** | Short on 5 items? Assign 2 to Vendor A and 3 to Vendor B right from the table. One click generates **multiple unique Purchase Orders** automatically. | Forces you to create one single massive PO per vendor, wasting hours of manual sorting. |
-| **🔊 SmartSpeaker & Cloud Bridge Integration** | Real-time PhonePe / Cloud payment reconciliation built directly into the cash-register flow. | Manual entry only. Cashiers have to repeatedly check their mobile phones for payment SMS. |
-| **⏸️ "Hold & Resume" Cart Logic** | Customer forgot their wallet in the car? Click "Hold Bill", seamlessly serve the next 5 patients, and "Resume" the first cart without losing any scanned items. | Forces you to delete the entire cart and start scanning from scratch, causing massive queues. |
-| **📈 Integrated Returns & Debit Notes** | Customer return? It immediately hits inventory and generates a valid Credit Note. Vendor damage? Instantly generates a Supplier Debit Note. | Returns are treated as "Negative Stock Adjustments" that ruin financial audits. |
+| **🎁 Built-In Customer Loyalty Engine** | Automatically awards points based on spend. Customers can redeem points linearly on future visits. | Requires expensive third-party plugins or manual tracking. |
+| **💵 True Split-Tender Payments** | Bill paid via `400 Cash` + `200 UPI`? We track *every* slice individually in the ledgers perfectly. | Only tracks a single generic "Amount Paid". |
+| **🩺 Dual-Quantity Invoicing (Strips & Pcs)** | Industry standard printing (e.g., `4 Strips / 40 Pcs`) automatically calculated for all transactions. | Confuses users with decimal approximations (e.g., 4.4 strips). |
+| **🛠️ Client Support & Diagnostics Hub** | Built-in UI for pharmacy owners to instantly test database health and 1-click export logs to their Desktop. | Requires IT support calls and manual folder diving to find logs. |
+| **🌐 Enterprise PostgreSQL Architecture** | Fast, responsive, robust offline database with GIN Tri-gram indexing for instant 10,000+ medicine search. | Rely exclusively on slow cloud queries, or use fragile local SQLite DBs. |
+| **🔄 Zero-Loss Automated Deployments** | Included `update_arogya.bat` script safely hot-swaps code patches without ever touching the local database. | Requires a technician to manually uninstall/reinstall the software on-site. |
+| **📈 Integrated Returns & Debit Notes** | Returns immediately hit inventory and generate valid, mathematically precise Credit Notes. | Returns are treated as "Negative Stock" that ruin financial audits. |
 | **💊 H1 & Narcotics Regulation Ready** | Strict traceability from Procurement Batch to Doctor Prescription explicitly built into the data model. | You have to manually maintain paper registers for drug inspectors. |
-| **🌐 Cloud Ready Offline Backbone** | Fast, responsive, robust offline-first SQLite database that never goes down during power/internet outages, with easy Sync protocols for the Cloud. | Rely exclusively on slow cloud queries, or use fragile, bloated local SQL servers. |
-| **📱 Clean, Modern Unified UI** | A beautiful, un-cluttered interface with consistent top-bar filtering across all registers. | Dozens of mismatched, nested screens that require 5 clicks just to find an old invoice. |
 
 ---
 

@@ -269,7 +269,36 @@ When you do the **Purchase Entry** for the new stock, simply type the new MRP fo
 
 ---
 
+## 8. 🛡️ Disaster Recovery & Technical Support
+
+ArogyaPOS is built to never lose your data, but hardware failures happen. Follow these steps to ensure you are 100% protected.
+
+<details>
+<summary><b>☁️ Zero-Cost Cloud Backups (Crucial Setup)</b></summary>
+<br>
+
+ArogyaPOS automatically creates a compressed backup of your entire pharmacy database every single day in the `ArogyaPOS/backups/` folder.
+**To protect yourself from computer crashes or theft:**
+1. Install **Google Drive for Desktop**.
+2. Sign in with your pharmacy Gmail account.
+3. Add the `ArogyaPOS/backups/` folder to sync automatically.
+If your computer breaks, simply download your last backup from Google Drive onto a new computer!
+</details>
+
+<details>
+<summary><b>🛠️ Using the Support & Diagnostics Hub</b></summary>
+<br>
+
+If you experience an unfixable bug and need to call Technical Support, do this first:
+1. Click the **Support & Diagnostics** button on the left menu (under Settings).
+2. Look at the **Database Status**. If it says "Connection Failed", PostgreSQL is turned off on your Windows services.
+3. Click the blue **Export Logs to Desktop** button.
+4. Email the newly created `.zip` file on your Desktop to technical support. This file tells our engineers exactly what went wrong.
+</details>
+
+---
+
 <div align="center">
-  <b>ArogyaPOS Support</b><br>
+  <b>ArogyaPOS Advanced Support</b><br>
   <i>Always take a database backup manually from Settings before calling support for severe data recovery scenarios.</i>
 </div>
