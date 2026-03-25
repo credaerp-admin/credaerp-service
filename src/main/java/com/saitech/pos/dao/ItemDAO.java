@@ -6,6 +6,7 @@ import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import java.sql.*;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -255,9 +256,31 @@ public class ItemDAO {
             ps.setString(21, item.getNote());
             ps.setInt(22, item.getId());
             ps.setInt(23, TenantContext.getCurrentTenantId());
+            // Audit for price changes before update
+            BigDecimal oldMrp = null;
+            BigDecimal oldSellingPrice = null;
+            String sqlCheck = "SELECT mrp, selling_rate FROM item WHERE id = ? AND tenant_id = ?";
+            try (PreparedStatement psCheck = conn.prepareStatement(sqlCheck)) {
+                psCheck.setInt(1, item.getId());
+                psCheck.setInt(2, TenantContext.getCurrentTenantId());
+                try (ResultSet rs = psCheck.executeQuery()) {
+                    if (rs.next()) {
+                        oldMrp = rs.getBigDecimal("mrp");
+                        oldSellingPrice = rs.getBigDecimal("selling_rate");
+                    }
+                }
+            }
+
             boolean success = ps.executeUpdate() > 0;
             if (success) {
-                auditDAO.log("item", item.getId(), "UPDATE", "Updated item: " + item.getName());
+                StringBuilder auditDesc = new StringBuilder("Updated item: " + item.getName());
+                if (oldMrp != null && item.getMrp() != null && oldMrp.compareTo(item.getMrp()) != 0) {
+                    auditDesc.append(String.format(" | MRP changed from %.2f to %.2f", oldMrp, item.getMrp()));
+                }
+                if (oldSellingPrice != null && item.getSellingRate() != null && oldSellingPrice.compareTo(item.getSellingRate()) != 0) {
+                    auditDesc.append(String.format(" | Selling Price changed from %.2f to %.2f", oldSellingPrice, item.getSellingRate()));
+                }
+                auditDAO.log(conn, "item", item.getId(), "UPDATE", auditDesc.toString());
             }
             return success;
         } catch (SQLException e) {
@@ -332,7 +355,7 @@ public class ItemDAO {
 
     public List<Item> getItemsForStockValuation() {
         List<Item> items = new ArrayList<>();
-        String sql = "SELECT id, name, current_stock, purchase_rate, mrp " +
+        String sql = "SELECT id, name, current_stock, purchase_rate, mrp, ratio " +
                 "FROM item WHERE is_active = true AND current_stock > 0 AND tenant_id = ? " +
                 "ORDER BY name";
 
@@ -347,6 +370,7 @@ public class ItemDAO {
                     item.setCurrentStock(JdbcUtil.safeGetInt(rs, "current_stock"));
                     item.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
                     item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
+                    item.setRatio(JdbcUtil.safeGetBigDecimal(rs, "ratio"));
                     items.add(item);
                 }
             }
@@ -586,6 +610,10 @@ public class ItemDAO {
                 ensureUpdatesApplied(psBatch.executeBatch(), "stock adjustment batch update");
                 ensureUpdatesApplied(psItem.executeBatch(), "stock adjustment master update");
                 ensureUpdatesApplied(psLog.executeBatch(), "stock adjustment audit log");
+
+                // Requirement: Regulatory Audit Log for Manual Inventory Correction
+                new AuditDAO().log(conn, "item", 0, "STOCK_ADJUST", 
+                    "Manual adjustment of " + adjustmentList.size() + " batch(es). Reason: " + reason + " / Ref: " + reference);
             }
 
             conn.commit();

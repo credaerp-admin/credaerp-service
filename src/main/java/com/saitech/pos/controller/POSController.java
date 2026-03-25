@@ -9,6 +9,7 @@ import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.AppExecutor;
 import java.util.Map;
 import com.saitech.pos.dao.SaleDAO;
+import com.saitech.pos.dao.AnalyticsDAO;
 import com.saitech.pos.model.Customer;
 import com.saitech.pos.model.HeldSale;
 import com.saitech.pos.model.Item;
@@ -83,6 +84,8 @@ public class POSController implements Initializable {
     private TableColumn<SaleItem, LocalDate> expiryCol;
     @FXML
     private TableColumn<SaleItem, Integer> qtyCol;
+    @FXML
+    private TableColumn<SaleItem, Integer> looseQtyCol;
     @FXML
     private TableColumn<SaleItem, Integer> freeQtyCol;
     @FXML
@@ -169,6 +172,7 @@ public class POSController implements Initializable {
     private CustomerDAO customerDAO = new CustomerDAO();
     private DoctorDAO doctorDAO = new DoctorDAO();
     private SaleDAO saleDAO = new SaleDAO();
+    private AnalyticsDAO analyticsDAO = new AnalyticsDAO();
     private com.saitech.pos.dao.CompanySettingsDAO companySettingsDAO = new com.saitech.pos.dao.CompanySettingsDAO();
     private HeldSaleDAO heldSaleDAO = new HeldSaleDAO();
     private DrugScheduleDAO scheduleDAO = new DrugScheduleDAO();
@@ -221,7 +225,7 @@ public class POSController implements Initializable {
         // lookups
         TextFields.bindAutoCompletion(searchField, param -> {
             String text = param.getUserText();
-            if (text.length() < 3) {
+            if (text.length() < 2) {
                 return new ArrayList<Item>();
             }
 
@@ -322,11 +326,10 @@ public class POSController implements Initializable {
                         } else {
                             showExpiredBatchUnavailableAlert(item);
                         }
-                    } else if (sellableBatches.size() == 1) {
-                        addItemToBill(item, sellableBatches.get(0));
-                        searchField.clear();
                     } else {
-                        showBatchSelectionDialog(item, sellableBatches);
+                        // Production Optimization: Always pick FEFO (First-Expiry, First-Out) batch 
+                        // by default to accelerate checkout. User can change batch in table if needed.
+                        addItemToBill(item, sellableBatches.get(0));
                         searchField.clear();
                     }
                 }
@@ -365,8 +368,14 @@ public class POSController implements Initializable {
                 break;
             }
         }
-        applySinglePaymentMode(modes[currentIndex]);
-        showAlert("Active payment mode: " + paymentMode, Alert.AlertType.INFORMATION);
+        String newMode = modes[currentIndex];
+        applySinglePaymentMode(newMode);
+        
+        // Requirement: Silent toggle for speed. Update label instead of Alert.
+        if (paymentSummaryLabel != null) {
+            paymentSummaryLabel.setText("Active Mode: " + newMode.toUpperCase());
+            paymentSummaryLabel.setStyle("-fx-text-fill: -color-primary; -fx-font-weight: 800;");
+        }
     }
 
     private void setupTableColumns() {
@@ -425,15 +434,42 @@ public class POSController implements Initializable {
             SaleItem item = event.getRowValue();
             Integer newQtyValue = event.getNewValue();
             int newQty = newQtyValue != null ? newQtyValue : event.getOldValue();
-            if (newQty <= 0) {
+            if (newQty < 0) newQty = 0;
+            
+            int totalPieces = newQty * item.getUnitRatio().intValue() + item.getLooseQuantity() + item.getFreeQuantity();
+            if (totalPieces <= 0) {
                 billItems.remove(item);
-            } else if (exceedsAvailableQuantity(newQty + item.getFreeQuantity(), item.getAvailableQuantity())) {
+            } else if (exceedsAvailableQuantity(totalPieces, item.getAvailableQuantity())) {
                 item.setQuantity(event.getOldValue());
-                showAlert("Cannot bill more than available batch stock (" + item.getAvailableQuantity()
-                        + ") including free items.", Alert.AlertType.WARNING);
+                showAlert("Cannot bill more than available batch stock pieces (" + item.getAvailableQuantity()
+                        + ") including free items and pieces.", Alert.AlertType.WARNING);
                 billTable.refresh();
             } else {
                 item.setQuantity(newQty);
+                recalculateItemTaxes(item);
+                billTable.refresh();
+                updateTotals();
+            }
+        });
+
+        // Loose Qty Column (Pieces)
+        looseQtyCol.setCellValueFactory(new PropertyValueFactory<>("looseQuantity"));
+        looseQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
+        looseQtyCol.setOnEditCommit(event -> {
+            SaleItem item = event.getRowValue();
+            Integer newLooseValue = event.getNewValue();
+            int newLoose = newLooseValue != null ? newLooseValue : 0;
+            if (newLoose < 0) newLoose = 0;
+
+            int totalPieces = item.getQuantity() * item.getUnitRatio().intValue() + newLoose + item.getFreeQuantity();
+            if (totalPieces <= 0) {
+                billItems.remove(item);
+            } else if (exceedsAvailableQuantity(totalPieces, item.getAvailableQuantity())) {
+                item.setLooseQuantity(event.getOldValue());
+                showAlert("Cannot bill more than available batch stock pieces (" + item.getAvailableQuantity() + ")", Alert.AlertType.WARNING);
+                billTable.refresh();
+            } else {
+                item.setLooseQuantity(newLoose);
                 recalculateItemTaxes(item);
                 billTable.refresh();
                 updateTotals();
@@ -602,7 +638,11 @@ public class POSController implements Initializable {
     }
 
     private void recalculateItemTaxes(SaleItem item) {
-        BigDecimal mrpValue = item.getMrp().multiply(new BigDecimal(item.getQuantity()));
+        BigDecimal totalPacks = new BigDecimal(item.getQuantity())
+            .add(item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0 
+                ? new BigDecimal(item.getLooseQuantity()).divide(item.getUnitRatio(), 8, RoundingMode.HALF_UP) 
+                : BigDecimal.ZERO);
+        BigDecimal mrpValue = item.getMrp().multiply(totalPacks).setScale(2, RoundingMode.HALF_UP);
 
         // Calculate discount on MRP
         BigDecimal discountAmount = mrpValue.multiply(item.getDiscountPercent())
@@ -807,8 +847,10 @@ public class POSController implements Initializable {
 
         if (existing.isPresent()) {
             SaleItem existingItem = existing.get();
-            int requestedTotalQuantity = existingItem.getQuantity() + existingItem.getFreeQuantity() + 1;
-            if (exceedsAvailableQuantity(requestedTotalQuantity, existingItem.getAvailableQuantity())) {
+            int requestedTotalPieces = (existingItem.getQuantity() + 1) * existingItem.getUnitRatio().intValue() 
+                                     + existingItem.getLooseQuantity() + existingItem.getFreeQuantity();
+            
+            if (exceedsAvailableQuantity(requestedTotalPieces, existingItem.getAvailableQuantity())) {
                 showAlert("Cannot bill more than available batch stock (" + existingItem.getAvailableQuantity()
                         + ") for batch " + existingItem.getBatchNo() + " (inclusive of free items).", Alert.AlertType.WARNING);
                 return;
@@ -825,6 +867,8 @@ public class POSController implements Initializable {
             saleItem.setHsnCode(item.getHsnCode());
             saleItem.setExpiryDate(batch != null ? batch.getExpiryDate() : null);
             saleItem.setQuantity(1);
+            saleItem.setLooseQuantity(0);
+            saleItem.setUnitRatio(item.getRatio() != null ? item.getRatio() : BigDecimal.ONE);
             saleItem.setMrp(batch != null ? batch.getMrp() : item.getMrp());
             saleItem.setPurchaseRate(batch != null ? batch.getPurchaseRate() : item.getPurchaseRate());
             saleItem.setAvailableQuantity(batch != null ? batch.getQuantity() : Integer.MAX_VALUE);
@@ -842,6 +886,23 @@ public class POSController implements Initializable {
             billItems.add(saleItem);
         }
         updateTotals();
+
+        // High-Speed UX: Jump to Quantity cell of the newly added/updated item
+        Platform.runLater(() -> {
+            int rowIndex = -1;
+            if (existing.isPresent()) {
+                rowIndex = billItems.indexOf(existing.get());
+            } else {
+                rowIndex = billItems.size() - 1;
+            }
+
+            if (rowIndex >= 0) {
+                billTable.getSelectionModel().select(rowIndex);
+                billTable.scrollTo(rowIndex);
+                // Trigger edit mode for Quantity column immediately
+                billTable.edit(rowIndex, qtyCol);
+            }
+        });
     }
 
     private void showItemSelectionDialog(List<Item> items) {
@@ -908,15 +969,18 @@ public class POSController implements Initializable {
 
     private void updateTotals() {
         BigDecimal totalMrp = billItems.stream()
-                .map(item -> item.getMrp().multiply(new BigDecimal(item.getQuantity())))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+                .map(item -> {
+                    BigDecimal totalPacks = new BigDecimal(item.getQuantity())
+                        .add(item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0 
+                             ? new BigDecimal(item.getLooseQuantity()).divide(item.getUnitRatio(), 8, RoundingMode.HALF_UP) 
+                             : BigDecimal.ZERO);
+                    return item.getMrp().multiply(totalPacks);
+                })
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
 
         BigDecimal totalDiscount = billItems.stream()
-                .map(item -> {
-                    BigDecimal mrpValue = item.getMrp().multiply(new BigDecimal(item.getQuantity()));
-                    return mrpValue.multiply(item.getDiscountPercent())
-                            .divide(new BigDecimal(100), 2, RoundingMode.HALF_UP);
-                })
+                .map(SaleItem::getDiscountAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal totalItemPrice = billItems.stream()
@@ -1486,7 +1550,11 @@ public class POSController implements Initializable {
         BigDecimal totalSgst_ = BigDecimal.ZERO;
 
         for (SaleItem item : billItems) {
-            totalAmount_ = totalAmount_.add(item.getMrp().multiply(new BigDecimal(item.getQuantity())));
+            BigDecimal totalPacks = new BigDecimal(item.getQuantity())
+                .add(item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0 
+                     ? new BigDecimal(item.getLooseQuantity()).divide(item.getUnitRatio(), 8, RoundingMode.HALF_UP) 
+                     : BigDecimal.ZERO);
+            totalAmount_ = totalAmount_.add(item.getMrp().multiply(totalPacks));
             totalDiscount_ = totalDiscount_.add(item.getDiscountAmount());
             netAmountBeforeCredit_ = netAmountBeforeCredit_.add(item.getNetAmount());
             totalCgst_ = totalCgst_.add(item.getCgstAmount());
@@ -1541,7 +1609,11 @@ public class POSController implements Initializable {
                 invoice.setCgstAmount(totalCgst);
                 invoice.setSgstAmount(totalSgst);
                 invoice.setTaxAmount(totalTaxAmount);
-                invoice.setNetAmount(netAmountBeforeCredit.subtract(appliedCredit).subtract(appliedLoyalty));
+                
+                BigDecimal rawNet = netAmountBeforeCredit.subtract(appliedCredit).subtract(appliedLoyalty);
+                BigDecimal roundedNet = rawNet.setScale(0, RoundingMode.HALF_UP);
+                invoice.setNetAmount(roundedNet);
+                invoice.setRoundOff(roundedNet.subtract(rawNet));
                 invoice.setPaymentMode(SalePaymentUtil.summaryMode(payments, paymentMode));
                 invoice.setPaymentStatus(SalePaymentUtil.determinePaymentStatus(payments, invoice.getNetAmount()));
                 invoice.setNotes("Generated from POS Terminal"
@@ -1554,6 +1626,9 @@ public class POSController implements Initializable {
                         SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0);
 
                 int invoiceId = saleDAO.saveSale(invoice);
+                if (invoiceId > 0) {
+                    analyticsDAO.refreshAnalyticsCache();
+                }
                 if (invoiceId <= 0) {
                     return null;
                 }
@@ -2126,7 +2201,9 @@ public class POSController implements Initializable {
                 .map(item -> item.getNetAmount() != null ? item.getNetAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal appliedCredit = appliedCreditAmountVal != null ? appliedCreditAmountVal : BigDecimal.ZERO;
-        return grossTotal.subtract(appliedCredit).max(BigDecimal.ZERO);
+        BigDecimal appliedLoyalty = appliedLoyaltyAmountVal != null ? appliedLoyaltyAmountVal : BigDecimal.ZERO;
+        BigDecimal rawNet = grossTotal.subtract(appliedCredit).subtract(appliedLoyalty).max(BigDecimal.ZERO);
+        return rawNet.setScale(0, RoundingMode.HALF_UP);
     }
 
     private void restorePaymentMode(String mode) {

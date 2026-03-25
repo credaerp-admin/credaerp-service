@@ -2,20 +2,8 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.*;
 import com.saitech.pos.model.*;
-import com.saitech.pos.util.AppExecutor;
-import com.saitech.pos.model.CompanySettings;
-import com.saitech.pos.model.SaleInvoice;
-import com.saitech.pos.model.PurchaseInvoice;
-import com.saitech.pos.model.Item;
-import com.saitech.pos.model.DashboardStats;
-import com.saitech.pos.dao.AnalyticsDAO;
-import com.saitech.pos.dao.TaxReportDAO;
-import com.saitech.pos.dao.DashboardDAO;
-import com.saitech.pos.dao.H1RegisterDAO;
-import com.saitech.pos.dao.CompanySettingsDAO;
-import com.saitech.pos.dao.SaleDAO;
-import com.saitech.pos.dao.PurchaseDAO;
-import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.util.*;
+import java.math.RoundingMode;
 import com.saitech.pos.util.PrinterUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.UiUtil;
@@ -161,7 +149,7 @@ public class ReportsController implements Initializable {
     private final ItemDAO itemDAO = new ItemDAO();
     private final AnalyticsDAO analyticsDAO = new AnalyticsDAO();
     private final TaxReportDAO taxReportDAO = new TaxReportDAO();
-    private final DashboardDAO dashboardDAO = new DashboardDAO();
+
     private final CompanySettingsDAO companySettingsDAO = new CompanySettingsDAO();
     private final H1RegisterDAO h1RegisterDAO = new H1RegisterDAO();
 
@@ -589,6 +577,9 @@ public class ReportsController implements Initializable {
             row.add(String.format("%.2f", cgst));
             row.add(String.format("%.2f", sgst));
             row.add("0.00"); // IGST
+            
+            BigDecimal invoiceValue = report.get("invoice_value") != null ? (BigDecimal) report.get("invoice_value") : taxable.add(totalTaxAmt);
+            row.add(String.format("%.2f", invoiceValue));
 
             data.add(row);
             totalTaxable = totalTaxable.add(taxable);
@@ -1122,6 +1113,7 @@ public class ReportsController implements Initializable {
         addColumn("CGST (Rs. )", 5, 100);
         addColumn("SGST (Rs. )", 6, 100);
         addColumn("IGST (Rs. )", 7, 100);
+        addColumn("Invoice Value", 8, 110);
     }
 
     private void setupSalesColumns() {
@@ -1284,7 +1276,9 @@ public class ReportsController implements Initializable {
         return "Status".equalsIgnoreCase(title)
                 || "Type".equalsIgnoreCase(title)
                 || "Payment Mode".equalsIgnoreCase(title)
-                || "PayMode".equalsIgnoreCase(title);
+                || "PayMode".equalsIgnoreCase(title)
+                || "Risk".equalsIgnoreCase(title)
+                || "Classification".equalsIgnoreCase(title);
     }
 
     private String resolveBadgeStyle(String value) {
@@ -1292,19 +1286,19 @@ public class ReportsController implements Initializable {
         String bg = "#eff6ff";
         String fg = "#1d4ed8";
 
-        if (normalized.contains("EXPIRED") || normalized.contains("NON-MOVING") || normalized.contains("LOSS")) {
+        if (normalized.contains("EXPIRED") || normalized.contains("NON-MOVING") || normalized.contains("LOSS") || normalized.contains("OUT OF STOCK")) {
             bg = "#fef2f2";
             fg = "#b91c1c";
-        } else if (normalized.contains("WARNING") || normalized.contains("CREDIT") || normalized.contains("PURCHASE")) {
+        } else if (normalized.contains("WARNING") || normalized.contains("CREDIT") || normalized.contains("PURCHASE") || normalized.contains("HIGH")) {
             bg = "#fff7ed";
             fg = "#c2410c";
         } else if (normalized.contains("CRITICAL") || normalized.contains("NARCOTIC")) {
             bg = "#fff1f2";
             fg = "#be123c";
-        } else if (normalized.contains("FAST") || normalized.contains("CASH") || normalized.contains("SALE")) {
+        } else if (normalized.contains("FAST") || normalized.contains("CASH") || normalized.contains("SALE") || normalized.contains("LOW")) {
             bg = "#ecfdf5";
             fg = "#047857";
-        } else if (normalized.contains("UPI") || normalized.contains("CARD")) {
+        } else if (normalized.contains("UPI") || normalized.contains("CARD") || normalized.contains("MEDIUM")) {
             bg = "#eff6ff";
             fg = "#1d4ed8";
         }
@@ -1475,8 +1469,14 @@ public class ReportsController implements Initializable {
             @Override
             protected Void call() throws Exception {
                 try (PrintWriter writer = new PrintWriter(file)) {
-                    // Write headers
-                    writer.println(String.join(",", headers));
+                    // Write headers with quotes for maximum compatibility
+                    StringBuilder headerLine = new StringBuilder();
+                    for (String header : headers) {
+                        headerLine.append("\"").append(header.replace("\"", "\"\"")).append("\",");
+                    }
+                    if (headerLine.length() > 0) {
+                        writer.println(headerLine.substring(0, headerLine.length() - 1));
+                    }
 
                     // Write data
                     for (List<String> row : dataRows) {
@@ -1737,10 +1737,16 @@ public class ReportsController implements Initializable {
             ObservableList<String> row = FXCollections.observableArrayList();
             row.add(item.getName());
             row.add(String.valueOf(item.getCurrentStock()));
+            
+            BigDecimal ratio = item.getRatio() != null ? item.getRatio() : BigDecimal.ONE;
+            if (ratio.compareTo(BigDecimal.ZERO) == 0) ratio = BigDecimal.ONE;
+            
             BigDecimal pRate = item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO;
             BigDecimal mrp = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
-            BigDecimal costVal = pRate.multiply(new BigDecimal(item.getCurrentStock()));
-            BigDecimal mrpVal = mrp.multiply(new BigDecimal(item.getCurrentStock()));
+            
+            // Valuation = (Pieces / Ratio) * PackRate
+            BigDecimal costVal = pRate.multiply(new BigDecimal(item.getCurrentStock())).divide(ratio, 2, RoundingMode.HALF_UP);
+            BigDecimal mrpVal = mrp.multiply(new BigDecimal(item.getCurrentStock())).divide(ratio, 2, RoundingMode.HALF_UP);
 
             row.add(String.format("%.2f", pRate));
             row.add(String.format("%.2f", costVal));

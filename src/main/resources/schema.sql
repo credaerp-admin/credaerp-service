@@ -312,6 +312,7 @@ CREATE TABLE IF NOT EXISTS sales_invoice (
     cgst_amount DECIMAL(12,2) DEFAULT 0,
     sgst_amount DECIMAL(12,2) DEFAULT 0,
     net_amount DECIMAL(12,2) NOT NULL,
+    round_off DECIMAL(12,2) DEFAULT 0,
     payment_mode VARCHAR(50) NOT NULL,
     payment_status VARCHAR(50) DEFAULT 'Paid',
     status VARCHAR(20) DEFAULT 'Active',
@@ -354,6 +355,8 @@ CREATE TABLE IF NOT EXISTS sales_item (
     hsn_code VARCHAR(15),
     expiry_date DATE,
     quantity INTEGER NOT NULL,
+    loose_quantity INTEGER DEFAULT 0,
+    unit_ratio DECIMAL(10,2) DEFAULT 1,
     rate DECIMAL(10,2) NOT NULL,
     mrp DECIMAL(10,2) DEFAULT 0,
     item_price DECIMAL(10,2) DEFAULT 0,
@@ -381,6 +384,7 @@ CREATE TABLE IF NOT EXISTS purchase_invoice (
     discount_amount DECIMAL(10,2) DEFAULT 0,
     tax_amount DECIMAL(12,2) DEFAULT 0,
     net_amount DECIMAL(12,2) NOT NULL,
+    round_off DECIMAL(12,2) DEFAULT 0,
     payment_mode VARCHAR(50),
     payment_status VARCHAR(50) DEFAULT 'Pending',
     paid_amount DECIMAL(12,2) DEFAULT 0,
@@ -447,6 +451,8 @@ CREATE TABLE IF NOT EXISTS sales_return_item (
     item_id INTEGER REFERENCES item(id),
     batch_no VARCHAR(100),
     quantity INTEGER NOT NULL,
+    loose_quantity INTEGER DEFAULT 0,
+    unit_ratio DECIMAL(10,2) DEFAULT 1,
     free_quantity INTEGER DEFAULT 0,
     rate DECIMAL(10,2) NOT NULL DEFAULT 0,
     price DECIMAL(10,2) DEFAULT 0,
@@ -490,6 +496,8 @@ CREATE TABLE IF NOT EXISTS purchase_return_item (
     item_id INTEGER REFERENCES item(id),
     batch_no VARCHAR(100),
     quantity INTEGER NOT NULL,
+    loose_quantity INTEGER DEFAULT 0,
+    unit_ratio DECIMAL(10,2) DEFAULT 1,
     free_quantity INTEGER DEFAULT 0,
     rate DECIMAL(10,2) NOT NULL DEFAULT 0,
     discount_amount DECIMAL(10,2) DEFAULT 0,
@@ -831,6 +839,8 @@ CREATE INDEX IF NOT EXISTS idx_item_barcode ON item(barcode);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_item_tenant_barcode ON item(tenant_id, barcode) WHERE barcode IS NOT NULL AND barcode <> '';
 CREATE INDEX IF NOT EXISTS idx_item_generic ON item(generic_name);
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_barcode ON item(tenant_id, barcode) WHERE is_active = true;
+CREATE INDEX IF NOT EXISTS idx_item_name_trgm ON item USING gin (lower(name) gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_item_generic_trgm ON item USING gin (lower(generic_name) gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_name_prefix ON item(tenant_id, lower(name) text_pattern_ops) WHERE is_active = true;
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_generic_prefix ON item(tenant_id, lower(generic_name) text_pattern_ops) WHERE is_active = true AND generic_name IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_drug_schedule_tenant_name ON drug_schedule(tenant_id, name);
@@ -1054,6 +1064,19 @@ BEGIN
     CREATE INDEX IF NOT EXISTS idx_h1_register_tenant_date_status ON h1_dispensing_register(tenant_id, dispensed_at DESC, record_status);
     CREATE INDEX IF NOT EXISTS idx_h1_register_tenant_invoice ON h1_dispensing_register(tenant_id, sale_invoice_id);
     CREATE INDEX IF NOT EXISTS idx_doctor_tenant_name_lower ON doctor(tenant_id, LOWER(name));
+
+    -- High-Performance Analytics Cache
+    CREATE TABLE IF NOT EXISTS item_analytics (
+        item_id INTEGER PRIMARY KEY REFERENCES item(id),
+        tenant_id INTEGER NOT NULL,
+        average_daily_sales NUMERIC(10,4) DEFAULT 0,
+        days_of_cover NUMERIC(10,2) DEFAULT 999,
+        inventory_risk VARCHAR(50) DEFAULT 'Low',
+        suggested_reorder NUMERIC(12,2) DEFAULT 0,
+        last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_item_analytics_tenant ON item_analytics(tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_item_analytics_risk ON item_analytics(tenant_id, inventory_risk);
 
     -- Customer payment ledger
     IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='customer_payment') THEN

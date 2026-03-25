@@ -82,9 +82,13 @@ public class PurchaseReturnDAO {
                 returnId = generatedKeys.getInt(1);
             }
 
+            // Requirement: Regulatory Audit Log for Procurement Returns / Debit Notes
+            new AuditDAO().log(conn, "purchase_return", returnId, "SAVE", 
+                documentType + " " + rtnNo + " for Vendor ID: " + pReturn.getVendorId());
+
             // 2. Prepare statements for items and stock update
             String sqlItem = "INSERT INTO purchase_return_item (return_id, purchase_item_id, item_id, batch_no, " +
-                    "quantity, free_quantity, rate, discount_amount, taxable_value, tax_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "quantity, loose_quantity, free_quantity, unit_ratio, rate, discount_amount, taxable_value, tax_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             psItem = conn.prepareStatement(sqlItem);
 
             String sqlUpdateBatch = "UPDATE item_batch SET quantity = quantity - ? WHERE item_id = ? AND batch_no = ? AND tenant_id = ? AND quantity >= ?";
@@ -100,29 +104,31 @@ public class PurchaseReturnDAO {
                 psItem.setInt(3, item.getItemId());
                 psItem.setString(4, item.getBatchNo());
                 psItem.setInt(5, item.getQuantity());
-                psItem.setInt(6, item.getFreeQuantity());
-                psItem.setBigDecimal(7, item.getRate());
-                psItem.setBigDecimal(8, item.getDiscountAmount());
-                psItem.setBigDecimal(9, item.getTaxableValue());
-                psItem.setBigDecimal(10, item.getTaxAmount());
-                psItem.setBigDecimal(11, item.getNetAmount());
-                psItem.setInt(12, TenantContext.getCurrentTenantId());
+                psItem.setInt(6, item.getLooseQuantity());
+                psItem.setInt(7, item.getFreeQuantity());
+                psItem.setBigDecimal(8, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
+                psItem.setBigDecimal(9, item.getRate());
+                psItem.setBigDecimal(10, item.getDiscountAmount());
+                psItem.setBigDecimal(11, item.getTaxableValue());
+                psItem.setBigDecimal(12, item.getTaxAmount());
+                psItem.setBigDecimal(13, item.getNetAmount());
+                psItem.setInt(14, TenantContext.getCurrentTenantId());
                 psItem.addBatch();
 
                 // Deduct stock from batch
-                int totalQtyToDeduct = item.getQuantity() + item.getFreeQuantity();
-                psBatch.setInt(1, totalQtyToDeduct);
+                int totalPiecesToDeduct = item.getTotalPieces();
+                psBatch.setInt(1, totalPiecesToDeduct);
                 psBatch.setInt(2, item.getItemId());
                 psBatch.setString(3, item.getBatchNo());
                 psBatch.setInt(4, TenantContext.getCurrentTenantId());
-                psBatch.setInt(5, totalQtyToDeduct);
+                psBatch.setInt(5, totalPiecesToDeduct);
                 psBatch.addBatch();
 
                 // Deduct stock from master
-                psUpdateMaster.setInt(1, totalQtyToDeduct);
+                psUpdateMaster.setInt(1, totalPiecesToDeduct);
                 psUpdateMaster.setInt(2, item.getItemId());
                 psUpdateMaster.setInt(3, TenantContext.getCurrentTenantId());
-                psUpdateMaster.setInt(4, totalQtyToDeduct);
+                psUpdateMaster.setInt(4, totalPiecesToDeduct);
                 psUpdateMaster.addBatch();
             }
 
@@ -314,47 +320,33 @@ public class PurchaseReturnDAO {
 
     private String generateSequentialInvoiceNo(String counterType, String prefix) {
         String financialYear = getCurrentFinancialYear();
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            conn.setAutoCommit(false);
-            String selectSql = "SELECT last_number FROM invoice_counter " +
-                    "WHERE counter_type = ? AND financial_year = ? AND tenant_id = ? FOR UPDATE";
-            String updateSql = "UPDATE invoice_counter SET last_number = last_number + 1 " +
-                    "WHERE counter_type = ? AND financial_year = ? AND tenant_id = ?";
-            String insertSql = "INSERT INTO invoice_counter (counter_type, financial_year, last_number, prefix, tenant_id) " +
-                    "VALUES (?, ?, 1, ?, ?)";
-            
-            int nextNumber;
-            int tenantId = TenantContext.getCurrentTenantId();
-            try (PreparedStatement ps = conn.prepareStatement(selectSql)) {
-                ps.setString(1, counterType);
-                ps.setString(2, financialYear);
-                ps.setInt(3, tenantId);
-                ResultSet rs = ps.executeQuery();
+        int tenantId = TenantContext.getCurrentTenantId();
+
+        String upsertSql = "INSERT INTO invoice_counter (counter_type, financial_year, last_number, prefix, tenant_id) " +
+                "VALUES (?, ?, 1, ?, ?) " +
+                "ON CONFLICT (counter_type, financial_year, tenant_id) " +
+                "DO UPDATE SET last_number = invoice_counter.last_number + 1 " +
+                "RETURNING last_number";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(upsertSql)) {
+
+            ps.setString(1, counterType);
+            ps.setString(2, financialYear);
+            ps.setString(3, prefix);
+            ps.setInt(4, tenantId);
+
+            try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    nextNumber = rs.getInt("last_number") + 1;
-                    try (PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
-                        updatePs.setString(1, counterType);
-                        updatePs.setString(2, financialYear);
-                        updatePs.setInt(3, tenantId);
-                        updatePs.executeUpdate();
-                    }
-                } else {
-                    nextNumber = 1;
-                    try (PreparedStatement insertPs = conn.prepareStatement(insertSql)) {
-                        insertPs.setString(1, counterType);
-                        insertPs.setString(2, financialYear);
-                        insertPs.setString(3, prefix);
-                        insertPs.setInt(4, tenantId);
-                        insertPs.executeUpdate();
-                    }
+                    int nextNumber = rs.getInt("last_number");
+                    return prefix + financialYear + "/" + String.format("%04d", nextNumber);
                 }
             }
-            conn.commit();
-            return prefix + financialYear + "/" + String.format("%04d", nextNumber);
         } catch (SQLException e) {
-            logger.error("Error generating sequential return number", e);
-            return prefix + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+            logger.error("Error generating sequential return number, falling back to timestamp", e);
         }
+
+        return prefix + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
     }
 
     private String getCurrentFinancialYear() {

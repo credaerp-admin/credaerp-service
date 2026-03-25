@@ -24,9 +24,9 @@ public class AnalyticsDAO {
         List<Map<String, Object>> items = new ArrayList<>();
         int effectiveDays = positiveOrDefault(days, 30);
         int effectiveLimit = positiveOrDefault(limit, 10);
-        String sql = "SELECT name, SUM(net_qty) as total_qty, COUNT(DISTINCT invoice_id) as order_frequency " +
+        String sql = "SELECT name, SUM(net_pieces) as total_qty, COUNT(DISTINCT invoice_id) as order_frequency " +
                      "FROM (" +
-                     "    SELECT i.name, si.quantity as net_qty, sinv.id as invoice_id " +
+                     "    SELECT i.name, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces, sinv.id as invoice_id " +
                      "    FROM sales_item si " +
                      "    JOIN item i ON si.item_id = i.id " +
                      "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
@@ -34,7 +34,7 @@ public class AnalyticsDAO {
                      "    AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "    UNION ALL " +
-                     "    SELECT i.name, -sri.quantity as net_qty, sr.id as invoice_id " +
+                     "    SELECT i.name, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces, sr.id as invoice_id " +
                      "    FROM sales_return_item sri " +
                      "    JOIN item i ON sri.item_id = i.id " +
                      "    JOIN sales_return sr ON sri.return_id = sr.id " +
@@ -73,9 +73,9 @@ public class AnalyticsDAO {
         List<Map<String, Object>> items = new ArrayList<>();
         int effectiveDays = positiveOrDefault(days, 30);
         int effectiveLimit = positiveOrDefault(limit, 10);
-        String sql = "SELECT name, SUM(net_qty) as total_qty " +
+        String sql = "SELECT name, SUM(net_pieces) as total_qty " +
                      "FROM (" +
-                     "    SELECT i.name, si.quantity as net_qty " +
+                     "    SELECT i.name, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces " +
                      "    FROM sales_item si " +
                      "    JOIN item i ON si.item_id = i.id " +
                      "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
@@ -83,7 +83,7 @@ public class AnalyticsDAO {
                      "    AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "    UNION ALL " +
-                     "    SELECT i.name, -sri.quantity as net_qty " +
+                     "    SELECT i.name, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces " +
                      "    FROM sales_return_item sri " +
                      "    JOIN item i ON sri.item_id = i.id " +
                      "    JOIN sales_return sr ON sri.return_id = sr.id " +
@@ -168,18 +168,20 @@ public class AnalyticsDAO {
     public Map<Integer, BigDecimal> getAverageDailySales(int days) {
         Map<Integer, BigDecimal> adsMap = new HashMap<>();
         int effectiveDays = positiveOrDefault(days, 30);
-        String sql = "SELECT item_id, SUM(net_qty)::numeric / ? as ads " +
+        String sql = "SELECT item_id, SUM(net_pieces)::numeric / ? as ads " +
                      "FROM (" +
-                     "    SELECT si.item_id, si.quantity as net_qty " +
+                     "    SELECT si.item_id, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces " +
                      "    FROM sales_item si " +
                      "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "    JOIN item i ON si.item_id = i.id " +
                      "    WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "    AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "    UNION ALL " +
-                     "    SELECT sri.item_id, -sri.quantity as net_qty " +
+                     "    SELECT sri.item_id, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces " +
                      "    FROM sales_return_item sri " +
                      "    JOIN sales_return sr ON sri.return_id = sr.id " +
+                     "    JOIN item i ON sri.item_id = i.id " +
                      "    WHERE sr.return_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "    AND sr.tenant_id = ? AND sri.tenant_id = ? " +
                      ") net_sales " +
@@ -205,30 +207,113 @@ public class AnalyticsDAO {
         return adsMap;
     }
 
+    /**
+     * High-Performance: Returns inventory intelligence from the cached 'item_analytics' table.
+     * This avoids expensive on-the-fly subqueries for every Dashboard refresh.
+     */
     public List<Map<String, Object>> getInventoryIntelligence() {
         List<Map<String, Object>> data = new ArrayList<>();
         int tenantId = TenantContext.getCurrentTenantId();
         
-        // Optimized: Calculate Net ADS by summing sales and subtracting returns
+        String sql = "SELECT i.id, i.name, i.current_stock, i.reorder_level, " +
+                     "ia.average_daily_sales as ads, ia.days_of_cover as doc, ia.inventory_risk as risk, ia.suggested_reorder as suggestion " +
+                     "FROM item i " +
+                     "LEFT JOIN item_analytics ia ON i.id = ia.item_id " +
+                     "WHERE i.is_active = true AND i.tenant_id = ? " +
+                     "ORDER BY CASE ia.inventory_risk " +
+                     "  WHEN 'Out of Stock' THEN 0 WHEN 'CRITICAL' THEN 1 WHEN 'High' THEN 2 " +
+                     "  WHEN 'Medium' THEN 3 WHEN 'No Movement' THEN 4 ELSE 5 END, i.name";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("id", JdbcUtil.safeGetInt(rs, "id"));
+                    map.put("name", JdbcUtil.safeGetString(rs, "name"));
+                    map.put("stock", JdbcUtil.safeGetBigDecimal(rs, "current_stock"));
+                    map.put("ads", JdbcUtil.safeGetBigDecimal(rs, "ads"));
+                    map.put("reorder_level", JdbcUtil.safeGetBigDecimal(rs, "reorder_level"));
+                    map.put("doc", JdbcUtil.safeGetBigDecimal(rs, "doc"));
+                    map.put("risk", JdbcUtil.safeGetString(rs, "risk"));
+                    map.put("suggestion", JdbcUtil.safeGetBigDecimal(rs, "suggestion"));
+                    data.add(map);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving cached inventory intelligence", e);
+        }
+        return data;
+    }
+
+    /**
+     * Refreshes the analytics cache by pre-calculating metrics for all active items.
+     * Recommended to run once daily or on app startup.
+     */
+    public boolean refreshAnalyticsCache() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        // Note: The logic for risk and suggestion is complex for SQL-only efficiently.
+        // We will fetch and update in Java for precision, or use a multi-stage SQL.
+        // For now, let's do a robust Java-based refresh since it's a background task.
+        
+        List<Map<String, Object>> freshMetrics = calculateLiveAnalytics(); // Internal private method
+        
+        String upsertSql = "INSERT INTO item_analytics (item_id, tenant_id, average_daily_sales, days_of_cover, inventory_risk, suggested_reorder, last_updated) " +
+                           "VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) " +
+                           "ON CONFLICT (item_id) DO UPDATE SET " +
+                           "average_daily_sales = EXCLUDED.average_daily_sales, " +
+                           "days_of_cover = EXCLUDED.days_of_cover, " +
+                           "inventory_risk = EXCLUDED.inventory_risk, " +
+                           "suggested_reorder = EXCLUDED.suggested_reorder, " +
+                           "last_updated = EXCLUDED.last_updated";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(upsertSql)) {
+            conn.setAutoCommit(false);
+            for (Map<String, Object> m : freshMetrics) {
+                ps.setInt(1, (Integer) m.get("id"));
+                ps.setInt(2, tenantId);
+                ps.setBigDecimal(3, (BigDecimal) m.get("ads"));
+                ps.setBigDecimal(4, (BigDecimal) m.get("doc"));
+                ps.setString(5, (String) m.get("risk"));
+                ps.setBigDecimal(6, (BigDecimal) m.get("suggestion"));
+                ps.addBatch();
+            }
+            ps.executeBatch();
+            conn.commit();
+            return true;
+        } catch (SQLException e) {
+            logger.error("Error refreshing analytics cache", e);
+            return false;
+        }
+    }
+
+    private List<Map<String, Object>> calculateLiveAnalytics() {
+        // This is the original logic moved to a private method for cache population
+        List<Map<String, Object>> data = new ArrayList<>();
+        int tenantId = TenantContext.getCurrentTenantId();
         String sql = "SELECT i.id, i.name, COALESCE(i.current_stock, 0) as current_stock, COALESCE(i.reorder_level, 0) as reorder_level, " +
-                     "COALESCE(s.ads, 0) as ads " +
+                     "COALESCE(i.ratio, 1) as ratio, COALESCE(s.ads_pieces, 0) as ads_pieces " +
                      "FROM item i " +
                      "LEFT JOIN (" +
-                     "    SELECT item_id, GREATEST(SUM(net_qty) / 30.0, 0) as ads " +
+                     "    SELECT item_id, GREATEST(SUM(net_pieces) / 30.0, 0) as ads_pieces " +
                      "    FROM (" +
-                     "        SELECT si.item_id, SUM(si.quantity) as net_qty " +
+                     "        SELECT si.item_id, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces " +
                      "        FROM sales_item si " +
                      "        JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "        JOIN item i ON si.item_id = i.id " +
                      "        WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days') " +
-                     "        AND si.tenant_id = ? AND sinv.tenant_id = ? " +
                      "        AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+                     "        AND i.tenant_id = ? AND si.tenant_id = ? AND sinv.tenant_id = ? " +
                      "        GROUP BY si.item_id " +
                      "        UNION ALL " +
-                     "        SELECT sri.item_id, SUM(-sri.quantity) as net_qty " +
+                     "        SELECT sri.item_id, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces " +
                      "        FROM sales_return_item sri " +
                      "        JOIN sales_return sr ON sri.return_id = sr.id " +
-                     "        WHERE sr.return_date >= (CURRENT_DATE - INTERVAL '30 days') " +
-                     "        AND sri.tenant_id = ? " +
+                     "        JOIN item i ON sri.item_id = i.id " +
+                     "        WHERE sr.return_date >= (CURRENT_DATE - INTERVAL '30 days') AND sri.tenant_id = ? " +
                      "        GROUP BY sri.item_id " +
                      "    ) combined " +
                      "    GROUP BY item_id" +
@@ -241,52 +326,32 @@ public class AnalyticsDAO {
             ps.setInt(2, tenantId);
             ps.setInt(3, tenantId);
             ps.setInt(4, tenantId);
-            
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    int itemId = JdbcUtil.safeGetInt(rs, "id");
                     BigDecimal stock = JdbcUtil.safeGetBigDecimal(rs, "current_stock");
-                    BigDecimal ads = JdbcUtil.safeGetBigDecimal(rs, "ads");
+                    BigDecimal ads_pieces = JdbcUtil.safeGetBigDecimal(rs, "ads_pieces");
                     BigDecimal reorderLevel = JdbcUtil.safeGetBigDecimal(rs, "reorder_level");
-                
-                    Map<String, Object> map = new HashMap<>();
-                    map.put("id", itemId);
-                    map.put("name", JdbcUtil.safeGetString(rs, "name"));
-                    map.put("stock", stock);
-                    map.put("ads", ads);
-                    map.put("reorder_level", reorderLevel);
-                    
-                    // Days of Cover (DOC)
-                    BigDecimal doc = ads.compareTo(BigDecimal.ZERO) > 0 ? 
-                                     stock.divide(ads, 1, java.math.RoundingMode.HALF_UP) : 
-                                     new BigDecimal(999); // Infinite cover
-                    map.put("doc", doc);
-                    
-                    String risk = classifyInventoryRisk(stock, ads, reorderLevel, doc);
-                    map.put("risk", risk);
-                    
-                    BigDecimal suggestion = calculateSuggestedReorder(stock, ads, reorderLevel);
-                    map.put("suggestion", suggestion);
+                    BigDecimal ratio = JdbcUtil.safeGetBigDecimal(rs, "ratio");
+                    if (ratio.compareTo(BigDecimal.ZERO) == 0) ratio = BigDecimal.ONE;
 
+                    // ADS in packs = pieces / ratio
+                    BigDecimal ads = ads_pieces.divide(ratio, 4, RoundingMode.HALF_UP);
+
+                    BigDecimal doc = ads.compareTo(BigDecimal.ZERO) > 0 ? 
+                                     stock.divide(ads, 1, RoundingMode.HALF_UP) : new BigDecimal(999);
+                
+                    BigDecimal currentStockInPacks = stock.divide(ratio, 2, RoundingMode.HALF_UP);
+                    
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("id", JdbcUtil.safeGetInt(rs, "id"));
+                    map.put("ads", ads);
+                    map.put("doc", doc);
+                    map.put("risk", classifyInventoryRisk(currentStockInPacks, ads, reorderLevel, doc));
+                    map.put("suggestion", calculateSuggestedReorder(currentStockInPacks, ads, reorderLevel));
                     data.add(map);
                 }
             }
-        } catch (SQLException e) {
-            logger.error("Error retrieving inventory intelligence", e);
-        }
-        data.sort((left, right) -> {
-            int riskCompare = Integer.compare(riskPriority((String) left.get("risk")), riskPriority((String) right.get("risk")));
-            if (riskCompare != 0) {
-                return riskCompare;
-            }
-            BigDecimal leftSuggestion = (BigDecimal) left.get("suggestion");
-            BigDecimal rightSuggestion = (BigDecimal) right.get("suggestion");
-            int suggestionCompare = rightSuggestion.compareTo(leftSuggestion);
-            if (suggestionCompare != 0) {
-                return suggestionCompare;
-            }
-            return String.valueOf(left.get("name")).compareToIgnoreCase(String.valueOf(right.get("name")));
-        });
+        } catch (SQLException e) { logger.error("Calculation error", e); }
         return data;
     }
 
@@ -650,24 +715,5 @@ public class AnalyticsDAO {
         BigDecimal targetStock = demandTarget.max(safeReorderLevel);
         BigDecimal suggestion = targetStock.subtract(safeStock);
         return suggestion.compareTo(BigDecimal.ZERO) > 0 ? suggestion.setScale(0, RoundingMode.CEILING) : BigDecimal.ZERO;
-    }
-
-    private static int riskPriority(String risk) {
-        if ("Out of Stock".equals(risk)) {
-            return 0;
-        }
-        if ("CRITICAL".equals(risk)) {
-            return 1;
-        }
-        if ("High".equals(risk)) {
-            return 2;
-        }
-        if ("Medium".equals(risk)) {
-            return 3;
-        }
-        if ("No Movement".equals(risk)) {
-            return 4;
-        }
-        return 5;
     }
 }

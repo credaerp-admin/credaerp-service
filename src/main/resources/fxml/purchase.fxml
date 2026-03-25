@@ -102,6 +102,10 @@
                                     <Label text="Qty" styleClass="form-label" />
                                     <TextField fx:id="qtyField" prefHeight="35" />
                                 </VBox>
+                                <VBox spacing="4" minWidth="80" maxWidth="100">
+                                    <Label text="Pcs" styleClass="form-label" />
+                                    <TextField fx:id="looseQtyField" prefHeight="35" promptText="0" />
+                                </VBox>
                             </HBox>
                             
                             <HBox spacing="10" alignment="BOTTOM_LEFT">
@@ -154,6 +158,7 @@
                                 <TableColumn fx:id="batchCol" text="Batch" prefWidth="90" />
                                 <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="90" />
                                 <TableColumn fx:id="qtyCol" text="Qty" prefWidth="50" />
+                                <TableColumn fx:id="looseQtyCol" text="Pcs" prefWidth="50" />
                                 <TableColumn fx:id="freeQtyCol" text="Free" prefWidth="50" />
                                 <TableColumn fx:id="rateCol" text="Rate" prefWidth="70" />
                                 <TableColumn fx:id="mrpCol" text="MRP" prefWidth="70" />

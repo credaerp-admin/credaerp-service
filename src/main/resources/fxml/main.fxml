@@ -100,7 +100,10 @@
                     <graphic><Label text="⚙️" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
     
-                <!-- Spacer -->
+                <Button fx:id="supportNavBtn" text="Support &amp; Diagnostics" onAction="#showSupport" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                    <graphic><Label text="🛠️" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                </Button>
+
     
                 <!-- Spacer -->
                 <Region VBox.vgrow="ALWAYS" />

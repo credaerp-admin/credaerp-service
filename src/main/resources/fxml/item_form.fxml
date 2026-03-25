@@ -69,7 +69,10 @@
                     </VBox>
                     <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
                         <Label text="Barcode / SKU" styleClass="details-label"/>
-                        <TextField fx:id="barcodeField" promptText="Scan or Enter" styleClass="premium-text-field"/>
+                        <HBox spacing="5">
+                            <TextField fx:id="barcodeField" promptText="Scan or Enter" HBox.hgrow="ALWAYS" styleClass="premium-text-field"/>
+                            <Button text="Generate" onAction="#handleGenerateBarcode" styleClass="secondary-button" style="-fx-padding: 7 12;"/>
+                        </HBox>
                     </VBox>
                 </GridPane>
             </VBox>

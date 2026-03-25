@@ -373,6 +373,56 @@
     -fx-max-width: 700;
 }
 
+/* ===== DASHBOARD CHART AESTHETICS ===== */
+.chart-bar {
+    -fx-bar-fill: -t-primary;
+    -fx-background-radius: 4 4 0 0;
+}
+
+#topItemsChart .chart-bar {
+    -fx-bar-fill: linear-gradient(to right, #0f766e, #1066c2);
+    -fx-background-radius: 0 6 6 0;
+}
+
+#salesChart .chart-bar {
+    -fx-bar-fill: linear-gradient(to top, #1066c2, #3b82f6);
+}
+
+.chart-plot-background {
+    -fx-background-color: transparent;
+}
+
+.chart-vertical-grid-lines, .chart-horizontal-grid-lines {
+    -fx-stroke: -t-border-light;
+    -fx-stroke-dash-array: 5;
+}
+
+.axis {
+    -fx-tick-label-fill: -t-text-muted;
+    -fx-tick-label-font-size: 11px;
+    -fx-tick-label-font-weight: 600;
+}
+
+.axis-label {
+    -fx-text-fill: -t-text-secondary;
+    -fx-font-size: 12px;
+    -fx-font-weight: 800;
+}
+
+#topItemsChart .axis:left .tick-label {
+    -fx-font-weight: 800;
+    -fx-text-fill: -t-text-primary;
+}
+
+/* Badge System */
+.badge {
+    -fx-padding: 4 10;
+    -fx-font-size: 10px;
+    -fx-font-weight: 800;
+    -fx-background-radius: 6;
+    -fx-text-transform: uppercase;
+}
+
 .report-badge {
     -fx-padding: 6 12;
     -fx-font-size: 11px;

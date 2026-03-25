@@ -154,7 +154,8 @@ public class VendorDAO {
 
     public boolean syncOutstandingBalance(Connection conn, int vendorId) throws SQLException {
         String query = "SELECT COALESCE(opening_balance, 0) + " +
-                       "COALESCE((SELECT SUM(balance_amount) FROM purchase_invoice WHERE vendor_id = ? AND tenant_id = ?), 0) " +
+                       "COALESCE((SELECT SUM(balance_amount) FROM purchase_invoice WHERE vendor_id = ? AND tenant_id = ?), 0) - " +
+                       "COALESCE((SELECT SUM(net_amount) FROM purchase_return WHERE vendor_id = ? AND (LOWER(claim_status) IN ('settled', 'closed', 'processed')) AND tenant_id = ?), 0) " +
                        "FROM vendor WHERE id = ? AND tenant_id = ?";
         
         BigDecimal total = BigDecimal.ZERO;
@@ -163,6 +164,8 @@ public class VendorDAO {
             ps.setInt(2, TenantContext.getCurrentTenantId());
             ps.setInt(3, vendorId);
             ps.setInt(4, TenantContext.getCurrentTenantId());
+            ps.setInt(5, vendorId);
+            ps.setInt(6, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     total = JdbcUtil.safeGetBigDecimal(rs, 1);

@@ -34,17 +34,20 @@ public final class SaleInvoicePrintLayout {
         }
         root.getChildren().add(PrintDesignSupport.createInfoGrid(rows));
 
-        TableView<SaleItem> table = PrintDesignSupport.createTable(360);
+        TableView<SaleItem> table = PrintDesignSupport.createTable(380);
         table.getColumns().addAll(
                 PrintDesignSupport.textColumn("Medicine / HSN",
-                        item -> PrintDesignSupport.safe(item.getItemName(), "Item") + "\nHSN: " + PrintDesignSupport.safe(item.getHsnCode(), "-"), 250),
+                        item -> PrintDesignSupport.safe(item.getItemName(), "Item") + "\nHSN: " + PrintDesignSupport.safe(item.getHsnCode(), "-"), 230),
                 PrintDesignSupport.textColumn("Batch / Exp",
                         item -> PrintDesignSupport.safe(item.getBatchNo(), "-") + "\nExp: " +
-                                (item.getExpiryDate() != null ? item.getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "-"), 130),
-                PrintDesignSupport.numberColumn("Qty", SaleItem::getQuantity, 60),
+                                (item.getExpiryDate() != null ? item.getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "-"), 120),
+                // Industry-standard Dual Qty: "4 Strips / 40 Pcs" (as per MedPlus/Apollo)
+                PrintDesignSupport.textColumn("Qty (Strips/Pcs)",
+                        item -> PrintDesignSupport.formatDualQty(
+                                item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio()), 110),
                 PrintDesignSupport.amountColumn("MRP", SaleItem::getMrp, 80),
-                PrintDesignSupport.amountColumn("Taxable", SaleItem::getTaxableValue, 95),
-                PrintDesignSupport.amountColumn("Net", SaleItem::getNetAmount, 95));
+                PrintDesignSupport.amountColumn("Taxable", SaleItem::getTaxableValue, 90),
+                PrintDesignSupport.amountColumn("Net", SaleItem::getNetAmount, 90));
         if (invoice.getItems() != null) {
             table.getItems().addAll(invoice.getItems());
         }

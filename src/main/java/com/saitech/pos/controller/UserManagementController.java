@@ -2,7 +2,6 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.UserDAO;
 import com.saitech.pos.model.User;
-import com.saitech.pos.util.SessionManager;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;

@@ -52,10 +52,14 @@ public class DatabaseInitializer {
             // 2. Add other potential missing columns for transactional integrity if needed
             addColumnIfNotExists(stmt, "sales_invoice", "applied_credit_note_no", "VARCHAR(100)");
             addColumnIfNotExists(stmt, "sales_invoice", "applied_credit_amount", "DECIMAL(12,2) DEFAULT 0");
-            addColumnIfNotExists(stmt, "sales_invoice", "reissued_credit_note_no", "VARCHAR(100)");
             addColumnIfNotExists(stmt, "sales_invoice", "reissued_credit_amount", "DECIMAL(12,2) DEFAULT 0");
             
-            logger.info("Schema migration checks completed.");
+            // 3. Add performance indexes for searching and reporting (vital for long-term production scaling)
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_item_tenant_name ON item (tenant_id, name)");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice (tenant_id, invoice_date DESC)");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date DESC)");
+
+            logger.info("Schema migration checks and performance indexing completed.");
         } catch (Exception e) {
             logger.error("Error during schema migrations", e);
             // We don't throw here to avoid blocking app startup for minor migration issues, 

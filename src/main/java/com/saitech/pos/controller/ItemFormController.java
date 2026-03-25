@@ -95,6 +95,28 @@ public class ItemFormController {
     public void initialize() {
         setupComboBoxes();
         setupAutocomplete();
+        setupInputListeners();
+    }
+
+    private void setupInputListeners() {
+        // Requirement: MRP should reflect in Sale Price automatically, but remain editable.
+        mrpField.textProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null && !newVal.trim().isEmpty()) {
+                // Only auto-update if selling price is empty or same as old MRP 
+                // (to avoid overwriting intentional manual overrides)
+                String currentSalePrice = sellingRateField.getText().trim();
+                if (currentSalePrice.isEmpty() || currentSalePrice.equals(oldVal != null ? oldVal.trim() : "")) {
+                    sellingRateField.setText(newVal.trim());
+                }
+            }
+        });
+
+        // Default HSN to 3004 for new entries if empty
+        nameField.focusedProperty().addListener((obs, oldVal, newVal) -> {
+            if (!newVal && hsnCodeField.getText().trim().isEmpty()) {
+                hsnCodeField.setText("3004");
+            }
+        });
     }
 
     private void setupAutocomplete() {
@@ -353,7 +375,19 @@ public class ItemFormController {
             selectCurrentItemValues();
         } else {
             titleLabel.setText("Add New Medicine");
+            hsnCodeField.setText("3004"); // Default for allopathic medicines
         }
+    }
+
+    @FXML
+    private void handleGenerateBarcode() {
+        // Generate a 12-digit random numeric barcode for internal use
+        java.util.Random random = new java.util.Random();
+        StringBuilder sb = new StringBuilder("890"); // India prefix or custom prefix
+        for (int i = 0; i < 9; i++) {
+            sb.append(random.nextInt(10));
+        }
+        barcodeField.setText(sb.toString());
     }
 
     @FXML
@@ -630,6 +664,14 @@ public class ItemFormController {
         if (sellingRateField.getText() == null || sellingRateField.getText().isEmpty())
             errmsg.append("Sale Rate is required.\n");
 
+        // Statutory Requirement: HSN is mandatory for taxable items in GSTR-1
+        Tax selectedTax = taxComboBox.getValue();
+        if (selectedTax != null && selectedTax.getPercentage().compareTo(BigDecimal.ZERO) > 0) {
+            if (hsnCodeField.getText() == null || hsnCodeField.getText().trim().isEmpty()) {
+                errmsg.append("HSN Code is mandatory for taxable medicines (GSTR-1 compliance).\n");
+            }
+        }
+
         errmsg.append(validatePricingRules(
                 mrpField.getText(),
                 sellingRateField.getText(),
@@ -691,6 +733,11 @@ public class ItemFormController {
 
         if (mrp != null && sellingRate != null && sellingRate.compareTo(mrp) > 0) {
             errors.append("Sale Rate cannot exceed MRP.\n");
+        }
+        
+        // Price Safety Guard: Typo protection for extremely low sale rates
+        if (mrp != null && sellingRate != null && sellingRate.compareTo(mrp.multiply(new BigDecimal("0.5"))) < 0) {
+            errors.append("Sale Rate is suspiciously low (<50% of MRP). Please verify for potential typos.\n");
         }
 
         try {

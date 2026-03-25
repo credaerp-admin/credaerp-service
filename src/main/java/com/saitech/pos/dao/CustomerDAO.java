@@ -189,7 +189,8 @@ public class CustomerDAO {
 
     public boolean syncOutstandingBalance(Connection conn, int customerId) throws SQLException {
         String query = "SELECT COALESCE(opening_balance, 0) + " +
-                       "COALESCE((SELECT SUM(balance_amount) FROM sales_invoice WHERE customer_id = ? AND status <> 'Cancelled' AND tenant_id = ?), 0) " +
+                       "COALESCE((SELECT SUM(balance_amount) FROM sales_invoice WHERE customer_id = ? AND status <> 'Cancelled' AND tenant_id = ?), 0) - " +
+                       "COALESCE((SELECT SUM(r.redeemable_amount) FROM sales_return r JOIN sales_invoice i ON r.sales_id = i.id WHERE i.customer_id = ? AND r.credit_status = 'Available' AND r.tenant_id = ?), 0) " +
                        "FROM customer WHERE id = ? AND tenant_id = ?";
         
         BigDecimal total = BigDecimal.ZERO;
@@ -198,6 +199,8 @@ public class CustomerDAO {
             ps.setInt(2, TenantContext.getCurrentTenantId());
             ps.setInt(3, customerId);
             ps.setInt(4, TenantContext.getCurrentTenantId());
+            ps.setInt(5, customerId);
+            ps.setInt(6, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     total = JdbcUtil.safeGetBigDecimal(rs, 1);

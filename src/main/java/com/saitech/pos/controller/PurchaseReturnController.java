@@ -215,7 +215,9 @@ public class PurchaseReturnController {
                 ri.setPurchaseItemId(wrapper.getPurchaseItemId());
                 ri.setBatchNo(wrapper.getBatchNo());
                 ri.setQuantity(wrapper.getReturnQty());
+                ri.setLooseQuantity(0);
                 ri.setFreeQuantity(wrapper.getReturnFreeQty());
+                ri.setUnitRatio(wrapper.getUnitRatio());
                 ri.setRate(wrapper.getRate());
                 ri.setDiscountAmount(wrapper.getDiscountAmount());
                 ri.setTaxableValue(wrapper.getTaxableValue());
@@ -352,6 +354,7 @@ public class PurchaseReturnController {
         private BigDecimal taxableValue;
         private BigDecimal taxAmount;
         private BigDecimal netAmount;
+        private BigDecimal unitRatio;
         
         private final PurchaseItem originalItem;
 
@@ -374,6 +377,7 @@ public class PurchaseReturnController {
             this.taxableValue = BigDecimal.ZERO;
             this.taxAmount = BigDecimal.ZERO;
             this.netAmount = BigDecimal.ZERO;
+            this.unitRatio = item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE;
         }
 
         public void calculateNetAmount() {
@@ -385,6 +389,8 @@ public class PurchaseReturnController {
             this.taxAmount = scale(originalItem.getTaxAmount(), qty, originalQty);
             this.netAmount = this.taxableValue.add(this.taxAmount);
         }
+
+        public BigDecimal getUnitRatio() { return unitRatio; }
 
         private BigDecimal scale(BigDecimal amount, BigDecimal qty, BigDecimal originalQty) {
             if (amount == null) return BigDecimal.ZERO;

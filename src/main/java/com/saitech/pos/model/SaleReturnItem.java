@@ -16,14 +16,21 @@ public class SaleReturnItem {
     private String itemName;
     private String batchNo;
     private int quantity;
+    private int looseQuantity;
     private int freeQuantity;
-    private BigDecimal mrp;
-    private BigDecimal price;            // Base price before tax
-    private BigDecimal discountAmount;
-    private BigDecimal taxableValue;
-    private BigDecimal taxPercent;
-    private BigDecimal taxAmount;
-    private BigDecimal cgstAmount;
-    private BigDecimal sgstAmount;
-    private BigDecimal netAmount;
+    private BigDecimal unitRatio = BigDecimal.ONE;
+    private BigDecimal mrp = BigDecimal.ZERO;
+    private BigDecimal price = BigDecimal.ZERO;            // Base price before tax
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+    private BigDecimal taxableValue = BigDecimal.ZERO;
+    private BigDecimal taxPercent = BigDecimal.ZERO;
+    private BigDecimal taxAmount = BigDecimal.ZERO;
+    private BigDecimal cgstAmount = BigDecimal.ZERO;
+    private BigDecimal sgstAmount = BigDecimal.ZERO;
+    private BigDecimal netAmount = BigDecimal.ZERO;
+
+    public int getTotalPieces() {
+        BigDecimal ratio = unitRatio != null ? unitRatio : BigDecimal.ONE;
+        return (int) ((quantity + freeQuantity) * ratio.doubleValue() + looseQuantity);
+    }
 }

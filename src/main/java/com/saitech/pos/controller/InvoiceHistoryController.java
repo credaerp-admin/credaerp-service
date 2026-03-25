@@ -362,11 +362,24 @@ public class InvoiceHistoryController implements Initializable {
 
         Optional<ButtonType> result = alert.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
+            // Requirement Phase 10: Mandatory cancellation reasons
+            TextInputDialog reasonDialog = new TextInputDialog();
+            reasonDialog.setTitle("Cancellation Reason");
+            reasonDialog.setHeaderText("Reason for cancelling Invoice " + selected.getInvoiceNo());
+            reasonDialog.setContentText("Enter reason:");
+            
+            Optional<String> reasonResult = reasonDialog.showAndWait();
+            if (reasonResult.isEmpty() || reasonResult.get().trim().isEmpty()) {
+                showAlert("Reason Required", "A reason is mandatory for auditing purposes.");
+                return;
+            }
+            String reason = reasonResult.get().trim();
+
             setUIBusy(true);
             javafx.concurrent.Task<Boolean> cancelTask = new javafx.concurrent.Task<>() {
                 @Override
                 protected Boolean call() throws Exception {
-                    return saleDAO.cancelInvoice(selected.getId());
+                    return saleDAO.cancelInvoice(selected.getId(), reason);
                 }
 
                 @Override

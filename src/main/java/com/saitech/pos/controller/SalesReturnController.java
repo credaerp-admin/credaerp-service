@@ -354,6 +354,8 @@ public class SalesReturnController implements Initializable {
         
         returnItem.setMrp(zero(template.getMrp()));
         returnItem.setTaxPercent(zero(template.getTaxPercent()));
+        returnItem.setUnitRatio(template.getUnitRatio() != null ? template.getUnitRatio() : BigDecimal.ONE);
+        returnItem.setLooseQuantity(0); // Basic return UI handles full packs; loose return is a future gap
         
         // Scale all financial components proportionally
         BigDecimal price = scaleLineComponent(template.getItemPrice(), quantity, originalQty);

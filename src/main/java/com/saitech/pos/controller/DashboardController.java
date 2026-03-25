@@ -40,8 +40,11 @@ public class DashboardController implements Initializable {
     private Label inventoryQtyLabel, todaySaleLabel, todayPurchaseLabel, expiryLabel;
     @FXML
     private Label monthSaleLabel, customersLabel, vendorsLabel, profitLabel, valueAtRiskLabel;
+
     @FXML
-    private BarChart<String, Number> salesChart, topItemsChart;
+    private BarChart<String, Number> salesChart;
+    @FXML
+    private BarChart<Number, String> topItemsChart;
     @FXML
     private PieChart paymentPieChart;
 
@@ -63,6 +66,7 @@ public class DashboardController implements Initializable {
     private DashboardDAO dashboardDAO = new DashboardDAO();
     private SaleDAO saleDAO = new SaleDAO();
     private ItemDAO itemDAO = new ItemDAO();
+    private com.saitech.pos.dao.AnalyticsDAO analyticsDAO = new com.saitech.pos.dao.AnalyticsDAO();
     private Timeline refreshTimeline;
     private final AtomicBoolean refreshInProgress = new AtomicBoolean(false);
 
@@ -99,6 +103,10 @@ public class DashboardController implements Initializable {
             expiryBatchCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
             expiryDateCol.setCellValueFactory(new PropertyValueFactory<>("expiryDate"));
             expiryQtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
+
+            // Enforce 4-column structure (prevent phantom 5th column)
+            recentSalesTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+            expiryTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         } catch (Exception e) {
             logger.error("Error setting up dashboard tables", e);
         }
@@ -126,6 +134,10 @@ public class DashboardController implements Initializable {
                 data.riskValue = dashboardDAO.getExpiryValueRisk();
                 data.todaySales = saleDAO.getTodaySales();
                 data.expiringBatches = itemDAO.getExpiringSoonBatches(30);
+                
+                // Background refresh of analytics cache (ADS, Risk, Suggestion)
+                analyticsDAO.refreshAnalyticsCache();
+                
                 return data;
             }
 
@@ -193,12 +205,12 @@ public class DashboardController implements Initializable {
                             v != null ? v.doubleValue() : 0.0)));
         }
 
-        // Top Items Chart
+        // Top Items Chart (Horizontal)
         topItemsChart.getData().clear();
-        XYChart.Series<String, Number> topItemsSeries = new XYChart.Series<>();
+        XYChart.Series<Number, String> topItemsSeries = new XYChart.Series<>();
         topItemsSeries.setName("Quantity Sold");
         if (data.topItems != null) {
-            data.topItems.forEach((name, qty) -> topItemsSeries.getData().add(new XYChart.Data<>(name, qty)));
+            data.topItems.forEach((name, qty) -> topItemsSeries.getData().add(new XYChart.Data<>(qty, name)));
         }
         topItemsChart.getData().add(topItemsSeries);
 

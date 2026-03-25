@@ -16,17 +16,26 @@ public class PurchaseInvoice {
     private int vendorId;
     private String vendorName;
     private LocalDate invoiceDate;
-    private BigDecimal totalAmount;
-    private BigDecimal discountPercent;
-    private BigDecimal discountAmount;
-    private BigDecimal taxAmount;
-    private BigDecimal netAmount;
+    private BigDecimal totalAmount = BigDecimal.ZERO;
+    private BigDecimal discountPercent = BigDecimal.ZERO;
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+    private BigDecimal taxAmount = BigDecimal.ZERO;
+    private BigDecimal netAmount = BigDecimal.ZERO;
+    private BigDecimal roundOff = BigDecimal.ZERO;
     private String paymentMode;
     private String paymentStatus;
-    private BigDecimal paidAmount;
-    private BigDecimal balanceAmount;
+    private BigDecimal paidAmount = BigDecimal.ZERO;
+    private BigDecimal balanceAmount = BigDecimal.ZERO;
     private String notes;
     private int createdBy;
     private String createdAt;
     private List<PurchaseItem> items;
+
+    public BigDecimal getRoundOff() {
+        return roundOff != null ? roundOff : BigDecimal.ZERO;
+    }
+
+    public void setRoundOff(BigDecimal roundOff) {
+        this.roundOff = roundOff;
+    }
 }

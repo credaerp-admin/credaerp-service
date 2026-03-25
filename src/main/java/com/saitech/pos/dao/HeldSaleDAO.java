@@ -75,9 +75,10 @@ public class HeldSaleDAO {
                 }
             }
 
-            String itemSql = "INSERT INTO held_sale_item (held_sale_id, item_id, item_name, generic_name, batch_no, hsn_code, expiry_date, quantity, mrp, " +
+            String itemSql = "INSERT INTO held_sale_item (held_sale_id, item_id, item_name, generic_name, batch_no, hsn_code, expiry_date, quantity, " +
+                    "loose_quantity, unit_ratio, is_loose, free_quantity, mrp, " +
                     "item_price, discount_percent, discount_amount, taxable_value, tax_percent, cgst_amount, sgst_amount, tax_amount, net_amount, purchase_rate, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             try (PreparedStatement psItem = conn.prepareStatement(itemSql)) {
                 for (SaleItem item : heldSale.getItems()) {
@@ -89,18 +90,22 @@ public class HeldSaleDAO {
                     psItem.setString(6, item.getHsnCode());
                     psItem.setDate(7, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
                     psItem.setInt(8, item.getQuantity());
-                    psItem.setBigDecimal(9, zero(item.getMrp()));
-                    psItem.setBigDecimal(10, zero(item.getItemPrice()));
-                    psItem.setBigDecimal(11, zero(item.getDiscountPercent()));
-                    psItem.setBigDecimal(12, zero(item.getDiscountAmount()));
-                    psItem.setBigDecimal(13, zero(item.getTaxableValue()));
-                    psItem.setBigDecimal(14, zero(item.getTaxPercent()));
-                    psItem.setBigDecimal(15, zero(item.getCgstAmount()));
-                    psItem.setBigDecimal(16, zero(item.getSgstAmount()));
-                    psItem.setBigDecimal(17, zero(item.getTaxAmount()));
-                    psItem.setBigDecimal(18, zero(item.getNetAmount()));
-                    psItem.setBigDecimal(19, zero(item.getPurchaseRate()));
-                    psItem.setInt(20, tenantId);
+                    psItem.setInt(9, item.getLooseQuantity());
+                    psItem.setBigDecimal(10, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
+                    psItem.setBoolean(11, item.isLoose());
+                    psItem.setInt(12, item.getFreeQuantity());
+                    psItem.setBigDecimal(13, zero(item.getMrp()));
+                    psItem.setBigDecimal(14, zero(item.getItemPrice()));
+                    psItem.setBigDecimal(15, zero(item.getDiscountPercent()));
+                    psItem.setBigDecimal(16, zero(item.getDiscountAmount()));
+                    psItem.setBigDecimal(17, zero(item.getTaxableValue()));
+                    psItem.setBigDecimal(18, zero(item.getTaxPercent()));
+                    psItem.setBigDecimal(19, zero(item.getCgstAmount()));
+                    psItem.setBigDecimal(20, zero(item.getSgstAmount()));
+                    psItem.setBigDecimal(21, zero(item.getTaxAmount()));
+                    psItem.setBigDecimal(22, zero(item.getNetAmount()));
+                    psItem.setBigDecimal(23, zero(item.getPurchaseRate()));
+                    psItem.setInt(24, tenantId);
                     psItem.addBatch();
                 }
                 psItem.executeBatch();
@@ -198,6 +203,10 @@ public class HeldSaleDAO {
                     item.setHsnCode(JdbcUtil.safeGetString(rs, "hsn_code"));
                     item.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));
                     item.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
+                    item.setLooseQuantity(JdbcUtil.safeGetInt(rs, "loose_quantity"));
+                    item.setUnitRatio(JdbcUtil.safeGetBigDecimal(rs, "unit_ratio"));
+                    item.setLoose(JdbcUtil.safeGetBoolean(rs, "is_loose"));
+                    item.setFreeQuantity(JdbcUtil.safeGetInt(rs, "free_quantity"));
                     item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                     item.setItemPrice(JdbcUtil.safeGetBigDecimal(rs, "item_price"));
                     item.setDiscountPercent(JdbcUtil.safeGetBigDecimal(rs, "discount_percent"));

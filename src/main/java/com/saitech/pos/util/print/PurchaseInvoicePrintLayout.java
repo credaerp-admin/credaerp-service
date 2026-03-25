@@ -27,9 +27,12 @@ public final class PurchaseInvoicePrintLayout {
 
         TableView<PurchaseItem> table = PrintDesignSupport.createTable(300);
         table.getColumns().addAll(
-                PrintDesignSupport.textColumn("Item", PurchaseItem::getItemName, 260),
-                PrintDesignSupport.textColumn("Batch", PurchaseItem::getBatchNo, 110),
-                PrintDesignSupport.numberColumn("Qty", PurchaseItem::getQuantity, 60),
+                PrintDesignSupport.textColumn("Item", PurchaseItem::getItemName, 240),
+                PrintDesignSupport.textColumn("Batch", PurchaseItem::getBatchNo, 100),
+                // Dual Qty: "5 Strips / 50 Pcs" for inward verification
+                PrintDesignSupport.textColumn("Qty Received",
+                        item -> PrintDesignSupport.formatDualQty(
+                                item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio()), 110),
                 PrintDesignSupport.amountColumn("Rate", PurchaseItem::getPurchaseRate, 90),
                 PrintDesignSupport.amountColumn("Net", PurchaseItem::getNetAmount, 95));
         if (invoice.getItems() != null) {

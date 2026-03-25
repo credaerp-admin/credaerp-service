@@ -26,4 +26,6 @@ public class DashboardStats {
     private int expiringSoonItems;
     private BigDecimal grossProfit;
     private BigDecimal expiryValueRisk;
+    private int heldSalesCount;
+    private BigDecimal heldSalesValue;
 }

@@ -20,18 +20,24 @@ public class PurchaseItem {
     private int quantity;
     private int looseQuantity;
     private int freeQuantity;
-    private BigDecimal purchaseRate;
-    private BigDecimal mrp;
-    private BigDecimal discountPercent;
-    private BigDecimal discountAmount;
-    private BigDecimal taxPercent;
-    private BigDecimal cgstAmount;
-    private BigDecimal sgstAmount;
-    private BigDecimal taxAmount;
-    private BigDecimal netAmount;
-    private BigDecimal landedCost;
+    private BigDecimal unitRatio = BigDecimal.ONE;
+    private BigDecimal purchaseRate = BigDecimal.ZERO;
+    private BigDecimal mrp = BigDecimal.ZERO;
+    private BigDecimal discountPercent = BigDecimal.ZERO;
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+    private BigDecimal taxPercent = BigDecimal.ZERO;
+    private BigDecimal cgstAmount = BigDecimal.ZERO;
+    private BigDecimal sgstAmount = BigDecimal.ZERO;
+    private BigDecimal taxAmount = BigDecimal.ZERO;
+    private BigDecimal netAmount = BigDecimal.ZERO;
+    private BigDecimal landedCost = BigDecimal.ZERO;
     private int adjustedQuantity;
     private int availableQuantity;
     private int eligibleFreeQty;
     private int physicalStock;
+
+    public int getTotalPieces() {
+        BigDecimal ratio = unitRatio != null ? unitRatio : BigDecimal.ONE;
+        return (int) ((quantity + freeQuantity) * ratio.doubleValue() + looseQuantity);
+    }
 }

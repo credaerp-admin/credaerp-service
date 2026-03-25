@@ -19,31 +19,32 @@ public class SaleInvoice {
     private String customerName;
     private String customerPhone;
     private LocalDateTime invoiceDate;
-    private BigDecimal totalAmount;        // Total MRP
-    private BigDecimal discountAmount;     // Total discount
-    private BigDecimal taxableAmount;      // Total item price after discount
-    private BigDecimal cgstAmount;         // Total CGST
-    private BigDecimal sgstAmount;         // Total SGST
-    private BigDecimal taxAmount;          // Total tax (CGST + SGST)
-    private BigDecimal netAmount;          // Final amount
+    private BigDecimal totalAmount = BigDecimal.ZERO;        // Total MRP
+    private BigDecimal discountAmount = BigDecimal.ZERO;     // Total discount
+    private BigDecimal taxableAmount = BigDecimal.ZERO;      // Total item price after discount
+    private BigDecimal cgstAmount = BigDecimal.ZERO;         // Total CGST
+    private BigDecimal sgstAmount = BigDecimal.ZERO;         // Total SGST
+    private BigDecimal taxAmount = BigDecimal.ZERO;          // Total tax (CGST + SGST)
+    private BigDecimal netAmount = BigDecimal.ZERO;          // Final amount
+    private BigDecimal roundOff = BigDecimal.ZERO;           // Round off amount
     private String paymentMode;
     private String paymentStatus;
     private String doctorName;
     private String status;
     private String notes;
     private String appliedCreditNoteNo;
-    private BigDecimal appliedCreditAmount;
+    private BigDecimal appliedCreditAmount = BigDecimal.ZERO;
     private String reissuedCreditNoteNo;
-    private BigDecimal reissuedCreditAmount;
+    private BigDecimal reissuedCreditAmount = BigDecimal.ZERO;
     private int loyaltyPointsRedeemed;
-    private BigDecimal loyaltyAmountRedeemed;
+    private BigDecimal loyaltyAmountRedeemed = BigDecimal.ZERO;
     private int createdBy;
     private String createdByUsername;
     private String createdAt;
     private List<SaleItem> items;
     private List<SalePayment> payments = new ArrayList<>();
-    private BigDecimal paidAmount;
-    private BigDecimal balanceAmount;
+    private BigDecimal paidAmount = BigDecimal.ZERO;
+    private BigDecimal balanceAmount = BigDecimal.ZERO;
 
     // Integrated Payment Details
     private String transactionId;
@@ -57,5 +58,13 @@ public class SaleInvoice {
 
     public BigDecimal getCreditPaymentAmount() {
         return SalePaymentUtil.amountForMode(payments, "Credit");
+    }
+
+    public BigDecimal getRoundOff() {
+        return roundOff != null ? roundOff : BigDecimal.ZERO;
+    }
+
+    public void setRoundOff(BigDecimal roundOff) {
+        this.roundOff = roundOff;
     }
 }

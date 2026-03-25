@@ -192,7 +192,8 @@ public class DashboardDAO {
             // Gross Profit (This Month): net_amount - (purchase_rate * quantity) per item
             try {
                 String profitSql =
-                    "SELECT COALESCE(SUM(si_item.net_amount - (COALESCE(si_item.purchase_rate, 0) * si_item.quantity)), 0) AS profit " +
+                    "SELECT COALESCE(SUM(si_item.net_amount - (COALESCE(si_item.purchase_rate, 0) * " +
+                    " (si_item.quantity + COALESCE(si_item.loose_quantity, 0)::numeric / NULLIF(COALESCE(si_item.unit_ratio, 1), 0)))), 0) AS profit " +
                     "FROM sales_invoice si " +
                     "JOIN sales_item si_item ON si.id = si_item.sales_id " +
                     "WHERE si.invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
@@ -210,8 +211,21 @@ public class DashboardDAO {
                     }
                 }
             } catch (SQLException e) {
-                logger.warn("purchase_rate column may not exist. Using fallback profit calculation.", e);
-                stats.setGrossProfit(stats.getMonthSale() != null ? stats.getMonthSale() : BigDecimal.ZERO);
+                logger.warn("Profit calculation failed. Check schema for purchase_rate/loose_quantity.", e);
+                stats.setGrossProfit(BigDecimal.ZERO);
+            }
+
+            // Held Sales Stats
+            String heldSql = "SELECT COUNT(*) as count, COALESCE(SUM(total_amount), 0) as total " +
+                             "FROM held_sale WHERE tenant_id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(heldSql)) {
+                ps.setInt(1, TenantContext.getCurrentTenantId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        stats.setHeldSalesCount(rs.getInt("count"));
+                        stats.setHeldSalesValue(JdbcUtil.safeGetBigDecimal(rs, "total"));
+                    }
+                }
             }
 
         } catch (SQLException e) {

@@ -317,6 +317,12 @@ public class MainController implements Initializable {
     }
 
     @FXML
+    private void showSupport() {
+        SessionManager.touchSession();
+        loadView("support_diagnostics.fxml");
+    }
+
+    @FXML
     private void showVendors() {
         SessionManager.touchSession();
         loadView("vendor.fxml");

@@ -20,6 +20,18 @@ public class BackupManager {
     private static final Logger logger = LoggerFactory.getLogger(BackupManager.class);
 
     /**
+     * Perform a full database backup using pg_dump asynchronously.
+     */
+    public static void performBackupAsync(java.util.function.Consumer<String> onComplete) {
+        new Thread(() -> {
+            String result = performBackup();
+            if (onComplete != null) {
+                javafx.application.Platform.runLater(() -> onComplete.accept(result));
+            }
+        }).start();
+    }
+
+    /**
      * Perform a full database backup using pg_dump.
      *
      * @return the backup file path if successful, null otherwise
@@ -46,7 +58,6 @@ public class BackupManager {
             String dbPassword = Constants.DB_PASSWORD;
 
             // Extract host, port, database from JDBC URL
-            // Format: jdbc:postgresql://localhost:5432/pos_db
             String[] urlParts = dbUrl.replace("jdbc:postgresql://", "").split("[:/]");
             String host = urlParts.length > 0 ? urlParts[0] : "localhost";
             String port = urlParts.length > 1 ? urlParts[1] : "5432";
@@ -57,25 +68,20 @@ public class BackupManager {
                     "-h", host,
                     "-p", port,
                     "-U", dbUser,
-                    "-F", "c", // custom format (compressed)
-                    "-b",      // include blobs
-                    "-v",      // verbose
-                    "-f", backupFile,
+                    "-F", "c", "-b", "-v", "-f", backupFile,
                     database
             );
 
-            // Set PGPASSWORD environment variable for non-interactive authentication
             pb.environment().put("PGPASSWORD", dbPassword);
             pb.redirectErrorStream(true);
 
             Process process = pb.start();
             
-            // Read output
-            StringBuilder output = new StringBuilder();
+            // Log output in real-time to debug log but don't block
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    output.append(line).append("\n");
+                    // Optional: trace log for deep debugging
                 }
             }
 
@@ -85,11 +91,10 @@ public class BackupManager {
                 File backup = new File(backupFile);
                 long fileSize = backup.length();
                 logBackupHistory(backupFile, fileSize, "SUCCESS", "Full backup completed");
-                logger.info("Database backup completed successfully: {} ({}KB)", backupFile, fileSize / 1024);
+                cleanupOldBackups(30); // Keep last 30 days
                 return backupFile;
             } else {
                 logBackupHistory(backupFile, 0, "FAILED", "pg_dump exit code: " + exitCode);
-                logger.error("Database backup failed. Exit code: {}. Output: {}", exitCode, output.toString());
                 return null;
             }
         } catch (Exception e) {
@@ -204,5 +209,30 @@ public class BackupManager {
                 "-v",
                 backupFilePath
         );
+    }
+
+    /**
+     * Delete backup files older than specified days to manage disk space.
+     */
+    public static void cleanupOldBackups(int daysToKeep) {
+        String backupDir = getBackupDirectory();
+        File dir = new File(backupDir);
+        if (!dir.exists() || !dir.isDirectory()) return;
+
+        File[] files = dir.listFiles((d, name) -> name.startsWith("pos_backup_") && name.endsWith(".backup"));
+        if (files == null) return;
+
+        long cutoff = System.currentTimeMillis() - (daysToKeep * 24L * 60L * 60L * 1000L);
+        int deletedCount = 0;
+        for (File file : files) {
+            if (file.lastModified() < cutoff) {
+                if (file.delete()) {
+                    deletedCount++;
+                }
+            }
+        }
+        if (deletedCount > 0) {
+            logger.info("Cleaned up {} old backup files (Retention: {} days)", deletedCount, daysToKeep);
+        }
     }
 }

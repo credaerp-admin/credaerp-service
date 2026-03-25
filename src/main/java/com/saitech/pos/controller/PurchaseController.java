@@ -2,6 +2,7 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.PurchaseDAO;
+import com.saitech.pos.dao.AnalyticsDAO;
 import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.UiUtil;
@@ -99,6 +100,8 @@ public class PurchaseController implements Initializable {
     private TextField cgstPercentField;
     @FXML
     private TextField sgstPercentField;
+    @FXML
+    private TextField looseQtyField;
 
     @FXML
     public TableView<PurchaseItem> purchaseTable;
@@ -110,6 +113,8 @@ public class PurchaseController implements Initializable {
     private TableColumn<PurchaseItem, String> expiryCol;
     @FXML
     private TableColumn<PurchaseItem, Integer> qtyCol;
+    @FXML
+    private TableColumn<PurchaseItem, Integer> looseQtyCol;
     @FXML
     private TableColumn<PurchaseItem, BigDecimal> rateCol;
     @FXML
@@ -132,6 +137,7 @@ public class PurchaseController implements Initializable {
     private ItemDAO itemDAO = new ItemDAO();
     private VendorDAO vendorDAO = new VendorDAO();
     private PurchaseDAO purchaseDAO = new PurchaseDAO();
+    private AnalyticsDAO analyticsDAO = new AnalyticsDAO();
     private com.saitech.pos.dao.TaxDAO taxDAO = new com.saitech.pos.dao.TaxDAO();
     public ObservableList<PurchaseItem> purchaseItems = FXCollections.observableArrayList();
     private Item selectedItem = null;
@@ -378,8 +384,9 @@ public class PurchaseController implements Initializable {
                 new SimpleStringProperty(cellData.getValue().getExpiryDate() != null ?
                         cellData.getValue().getExpiryDate().toString() : ""));
 
-        qtyCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getQuantity()));
-        freeQtyCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getFreeQuantity()));
+        qtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
+        looseQtyCol.setCellValueFactory(new PropertyValueFactory<>("looseQuantity"));
+        freeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
         rateCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getPurchaseRate()));
         mrpCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getMrp()));
         discCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getDiscountPercent()));
@@ -699,6 +706,7 @@ public class PurchaseController implements Initializable {
             pi.setBatchNo(batchField.getText().trim());
             pi.setExpiryDate(expiryDatePicker.getValue());
             pi.setQuantity(quantity);
+            pi.setLooseQuantity(parseOptionalNonNegativeInt(looseQtyField.getText(), "Loose quantity"));
             pi.setFreeQuantity(freeQuantity);
             pi.setMrp(mrp);
             pi.setTaxPercent(cgstPct.add(sgstPct));
@@ -715,8 +723,14 @@ public class PurchaseController implements Initializable {
             }
             pi.setPurchaseRate(effectivePurchaseRate);
 
-            // Calculation: base = qty × effectiveRate
-            BigDecimal baseAmount = pi.getPurchaseRate().multiply(new BigDecimal(pi.getQuantity()));
+            // Calculation: base = (qty + (loose / ratio)) × effectiveRate
+            BigDecimal ratio = selectedItem.getUnitRatio() != null ? selectedItem.getUnitRatio() : BigDecimal.ONE;
+            pi.setUnitRatio(ratio);
+            BigDecimal effectiveQty = new BigDecimal(pi.getQuantity()).add(
+                new BigDecimal(pi.getLooseQuantity()).divide(ratio, 4, RoundingMode.HALF_UP)
+            );
+            BigDecimal baseAmount = pi.getPurchaseRate().multiply(effectiveQty);
+            
             // Discount
             BigDecimal discAmt = baseAmount.multiply(pi.getDiscountPercent()).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
             pi.setDiscountAmount(discAmt);
@@ -734,10 +748,10 @@ public class PurchaseController implements Initializable {
             BigDecimal net = afterDiscount.add(taxAmt);
             pi.setNetAmount(net);
 
-            // Landed Cost = Net Amount / (Qty + Free Qty)
-            int totalQty = quantity + freeQuantity;
-            if (totalQty > 0) {
-                pi.setLandedCost(net.divide(new BigDecimal(totalQty), 4, RoundingMode.HALF_UP));
+            // Landed Cost = Net Amount / total_pieces (base pieces)
+            int totalPieces = (int) ((pi.getQuantity() + pi.getFreeQuantity()) * ratio.doubleValue() + pi.getLooseQuantity());
+            if (totalPieces > 0) {
+                pi.setLandedCost(net.divide(new BigDecimal(totalPieces), 4, RoundingMode.HALF_UP));
             } else {
                 pi.setLandedCost(BigDecimal.ZERO);
             }
@@ -772,10 +786,7 @@ public class PurchaseController implements Initializable {
         itemSearchField.requestFocus();
     }
 
-    private int parseSafeInt(String text) {
-        if (text == null || text.trim().isEmpty()) return 0;
-        try { return Integer.parseInt(text.trim()); } catch (NumberFormatException e) { return 0; }
-    }
+
 
     static int parseRequiredPositiveInt(String text, String fieldName) {
         try {
@@ -893,7 +904,7 @@ public class PurchaseController implements Initializable {
 
     private void updateTotals() {
         BigDecimal subTotal = purchaseItems.stream()
-                .map(pi -> pi.getPurchaseRate().multiply(new BigDecimal(pi.getQuantity())))
+                .map(pi -> pi.getNetAmount().subtract(pi.getTaxAmount()).add(pi.getDiscountAmount()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalDiscount = purchaseItems.stream()
                 .map(pi -> pi.getDiscountAmount() != null ? pi.getDiscountAmount() : BigDecimal.ZERO)
@@ -901,12 +912,13 @@ public class PurchaseController implements Initializable {
         BigDecimal totalTax = purchaseItems.stream()
                 .map(PurchaseItem::getTaxAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal netTotal = subTotal.subtract(totalDiscount).add(totalTax);
+        BigDecimal rawNetTotal = subTotal.subtract(totalDiscount).add(totalTax);
+        BigDecimal netTotal = rawNetTotal.setScale(0, RoundingMode.HALF_UP);
 
         subtotalLabel.setText("Rs. " + subTotal.setScale(2, RoundingMode.HALF_UP).toString());
         taxLabel.setText("Rs. " + totalTax.setScale(2, RoundingMode.HALF_UP).toString());
-        netTotalLabel.setText("Rs. " + netTotal.setScale(2, RoundingMode.HALF_UP).toString());
-        calculateBalance(); // Recalculate balance when totals update
+        netTotalLabel.setText("Rs. " + netTotal.setScale(0, RoundingMode.HALF_UP).toPlainString());
+        calculateBalance(); 
     }
 
     private void togglePartialPaymentFields(String status) {
@@ -974,9 +986,8 @@ public class PurchaseController implements Initializable {
                 invoice.setVendorId(selectedVendor.getId());
                 invoice.setVendorName(selectedVendor.getName());
                 invoice.setItems(new java.util.ArrayList<>(purchaseItems));
-
                 BigDecimal total = purchaseItems.stream()
-                        .map(pi -> pi.getPurchaseRate().multiply(new BigDecimal(pi.getQuantity())))
+                        .map(pi -> pi.getNetAmount().subtract(pi.getTaxAmount()).add(pi.getDiscountAmount()))
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
                 BigDecimal totalDiscount = purchaseItems.stream()
                         .map(pi -> pi.getDiscountAmount() != null ? pi.getDiscountAmount() : BigDecimal.ZERO)
@@ -985,39 +996,46 @@ public class PurchaseController implements Initializable {
                         .map(PurchaseItem::getTaxAmount)
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
 
+                BigDecimal rawNetTotal = total.subtract(totalDiscount).add(totalTax);
+                BigDecimal netTotal = rawNetTotal.setScale(0, RoundingMode.HALF_UP);
+                BigDecimal roundOff = netTotal.subtract(rawNetTotal);
+
                 invoice.setTotalAmount(total);
                 invoice.setTaxAmount(totalTax);
+                invoice.setDiscountAmount(totalDiscount);
+                invoice.setNetAmount(netTotal);
+                invoice.setRoundOff(roundOff);
                 
                 if (total.compareTo(BigDecimal.ZERO) > 0) {
                     invoice.setDiscountPercent(totalDiscount.multiply(new BigDecimal("100")).divide(total, 2, RoundingMode.HALF_UP));
                 } else {
                     invoice.setDiscountPercent(BigDecimal.ZERO);
                 }
-                
-                invoice.setDiscountAmount(totalDiscount);
-                BigDecimal netAmount = total.subtract(totalDiscount).add(totalTax);
-                invoice.setNetAmount(netAmount);
 
-                BigDecimal paidAmount = parseSafeBigDecimal(paidAmountField.getText());
+                BigDecimal paid = parseSafeBigDecimal(paidAmountField.getText());
                 String paymentStatus = invoice.getPaymentStatus();
                 if ("Paid".equals(paymentStatus)) {
-                    paidAmount = netAmount;
+                    paid = netTotal;
                 } else if ("Pending".equals(paymentStatus)) {
-                    paidAmount = BigDecimal.ZERO;
+                    paid = BigDecimal.ZERO;
                 }
 
-                if (paidAmount.compareTo(BigDecimal.ZERO) < 0 || paidAmount.compareTo(netAmount) > 0) {
+                if (paid.compareTo(BigDecimal.ZERO) < 0 || paid.compareTo(netTotal) > 0) {
                     throw new IllegalArgumentException("Paid amount must be between 0 and the net amount.");
                 }
                 if ("Partial".equals(paymentStatus)
-                        && (paidAmount.compareTo(BigDecimal.ZERO) <= 0 || paidAmount.compareTo(netAmount) >= 0)) {
+                        && (paid.compareTo(BigDecimal.ZERO) <= 0 || paid.compareTo(netTotal) >= 0)) {
                     throw new IllegalArgumentException("Partial payment requires a paid amount greater than 0 and less than the net amount.");
                 }
 
-                invoice.setPaidAmount(paidAmount);
-                invoice.setBalanceAmount(netAmount.subtract(paidAmount));
+                invoice.setPaidAmount(paid);
+                invoice.setBalanceAmount(netTotal.subtract(paid));
 
-                return purchaseDAO.savePurchase(invoice);
+                int invoiceId = purchaseDAO.savePurchase(invoice);
+                if (invoiceId > 0) {
+                    analyticsDAO.refreshAnalyticsCache();
+                }
+                return invoiceId;
             }
 
             @Override

@@ -293,6 +293,42 @@ final class PrintDesignSupport {
         return separator;
     }
 
+    /**
+     * Industry-standard Dual Quantity format (as seen on MedPlus, Apollo bills).
+     * Examples:
+     *  - 4 strips of 10 tablets → "4 Strips + 40 Tabs"
+     *  - loose only (7 tablets) → "7 Pcs"
+     *  - ratio=1 (bottle/vial) → "3 Units"
+     *
+     * @param packs      pack/strip quantity (integer)
+     * @param loosePcs   additional loose pieces
+     * @param unitRatio  pcs per pack (e.g. 10 for 10-tablet strip)
+     */
+    static String formatDualQty(int packs, int loosePcs, BigDecimal unitRatio) {
+        int ratio = unitRatio != null && unitRatio.compareTo(BigDecimal.ONE) > 0
+                ? unitRatio.intValue() : 1;
+        int totalPcs = packs * ratio + loosePcs;
+
+        if (ratio <= 1) {
+            // Bottles/vials: no pack/piece split needed
+            int total = packs + loosePcs;
+            return total + " Unit" + (total != 1 ? "s" : "");
+        }
+        if (packs > 0 && loosePcs > 0) {
+            // Mixed: strips + extra loose
+            return packs + " Strip" + (packs != 1 ? "s" : "") +
+                   " + " + loosePcs + " Pc" + (loosePcs != 1 ? "s" : "") +
+                   " / " + totalPcs + " Pcs";
+        }
+        if (packs > 0) {
+            // Full strips only — show dual
+            return packs + " Strip" + (packs != 1 ? "s" : "") +
+                   " / " + totalPcs + " Pcs";
+        }
+        // Loose only
+        return loosePcs + " Pc" + (loosePcs != 1 ? "s" : "");
+    }
+
     static String formatCurrency(BigDecimal value) {
         BigDecimal safeValue = value != null ? value : BigDecimal.ZERO;
         return String.format("Rs. %,.2f", safeValue);

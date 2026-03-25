@@ -34,9 +34,12 @@ public final class PurchaseReturnPrintLayout {
 
         TableView<PurchaseReturnItem> table = PrintDesignSupport.createTable(280);
         table.getColumns().addAll(
-                PrintDesignSupport.textColumn("Item", PurchaseReturnItem::getItemName, 260),
-                PrintDesignSupport.textColumn("Batch", PurchaseReturnItem::getBatchNo, 110),
-                PrintDesignSupport.numberColumn("Qty", PurchaseReturnItem::getQuantity, 60),
+                PrintDesignSupport.textColumn("Item", PurchaseReturnItem::getItemName, 240),
+                PrintDesignSupport.textColumn("Batch", PurchaseReturnItem::getBatchNo, 100),
+                // Dual Qty: matches what was sent back to supplier
+                PrintDesignSupport.textColumn("Qty Returned",
+                        item -> PrintDesignSupport.formatDualQty(
+                                item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio()), 110),
                 PrintDesignSupport.amountColumn("Rate", PurchaseReturnItem::getRate, 90),
                 PrintDesignSupport.amountColumn("Amount", PurchaseReturnItem::getNetAmount, 95));
         if (adjustment.getItems() != null) {
