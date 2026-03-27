@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.sql.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import com.saitech.pos.dao.InventoryLedgerDAO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -96,6 +97,7 @@ public class PurchaseReturnDAO {
 
             String sqlUpdateMaster = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
             psUpdateMaster = conn.prepareStatement(sqlUpdateMaster);
+            PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
 
             for (PurchaseReturnItem item : pReturn.getItems()) {
                 // Item mapping
@@ -130,13 +132,20 @@ public class PurchaseReturnDAO {
                 psUpdateMaster.setInt(3, TenantContext.getCurrentTenantId());
                 psUpdateMaster.setInt(4, totalPiecesToDeduct);
                 psUpdateMaster.addBatch();
+
+                if (pReturn.isUpdateInventory()) {
+                    InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "PURCHASE_RETURN", pReturn.getReturnNo(), -totalPiecesToDeduct);
+                    psLedger.addBatch();
+                }
             }
 
             psItem.executeBatch();
             if (pReturn.isUpdateInventory()) {
                 ensureBatchAdjustmentSucceeded(psBatch.executeBatch(), "purchase return batch stock deduction");
                 ensureBatchAdjustmentSucceeded(psUpdateMaster.executeBatch(), "purchase return item stock deduction");
+                psLedger.executeBatch();
             }
+            psLedger.close();
 
             if (financialImpactApplied) {
                 applyPurchaseAdjustmentToInvoice(conn, pReturn.getPurchaseId(), pReturn.getNetAmount());

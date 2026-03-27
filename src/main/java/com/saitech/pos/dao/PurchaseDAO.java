@@ -6,13 +6,17 @@ import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.dao.InventoryLedgerDAO;
 
 import java.math.BigDecimal;
 import java.sql.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -28,8 +32,7 @@ public class PurchaseDAO {
             int invoiceId = savePurchase(conn, invoice);
             if (invoiceId > 0) {
                 conn.commit();
-                // Trigger analytics refresh in background
-                new AnalyticsDAO().refreshAnalyticsCache();
+                // Analytics refresh is now handled hourly by DashboardController
             } else {
                 conn.rollback();
             }
@@ -115,6 +118,7 @@ public class PurchaseDAO {
             // Update item master stock total
             String sqlUpdateMasterStock = "UPDATE item SET current_stock = current_stock + ?, purchase_rate = ?, mrp = ? WHERE id = ? AND tenant_id = ?";
             psUpdateMaster = conn.prepareStatement(sqlUpdateMasterStock);
+            PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
 
             for (PurchaseItem item : invoice.getItems()) {
                 if (item.getItemId() <= 0
@@ -173,10 +177,15 @@ public class PurchaseDAO {
                 psUpdateMaster.setInt(4, item.getItemId());
                 psUpdateMaster.setInt(5, TenantContext.getCurrentTenantId());
                 psUpdateMaster.addBatch();
+
+                InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "PURCHASE", invoice.getInvoiceNo(), totalStockPieces);
+                psLedger.addBatch();
             }
             psItem.executeBatch();
             psBatch.executeBatch();
             ensureBatchUpdateSucceeded(psUpdateMaster.executeBatch(), "purchase item stock update");
+            psLedger.executeBatch();
+            psLedger.close();
 
             // Update Vendor Outstanding Balance (Full Reconciliation)
             if (invoice.getVendorId() > 0) {
@@ -220,32 +229,107 @@ public class PurchaseDAO {
     }
 
     public List<PurchaseInvoice> getInvoicesByDateRange(LocalDateTime start, LocalDateTime end) {
+        return getPurchaseInvoicesPage("", start, end, 0, Integer.MAX_VALUE);
+    }
+
+    public int getInvoiceCount(String query, LocalDateTime start, LocalDateTime end) {
+        String sql = "SELECT COUNT(*) FROM purchase_invoice p " +
+                     "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
+                     "WHERE (p.invoice_no ILIKE ? OR v.name ILIKE ?) " +
+                     "AND p.invoice_date BETWEEN ? AND ? AND p.tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            String q = "%" + query + "%";
+            ps.setString(1, q);
+            ps.setString(2, q);
+            ps.setTimestamp(3, Timestamp.valueOf(start));
+            ps.setTimestamp(4, Timestamp.valueOf(end));
+            ps.setInt(5, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting purchase invoices", e);
+        }
+        return 0;
+    }
+
+    public Map<String, BigDecimal> getPurchaseInvoiceTotals(String query, LocalDateTime start, LocalDateTime end) {
+        Map<String, BigDecimal> totals = new HashMap<>();
+        String sql = "SELECT " +
+                     "SUM(COALESCE(p.total_amount, 0)) as total_gross, " +
+                     "SUM(COALESCE(p.discount_amount, 0)) as total_discount, " +
+                     "SUM(COALESCE(p.tax_amount, 0)) as total_tax, " +
+                     "SUM(COALESCE(p.net_amount, 0)) as total_net " +
+                     "FROM purchase_invoice p " +
+                     "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
+                     "WHERE (p.invoice_no ILIKE ? OR v.name ILIKE ?) " +
+                     "AND p.invoice_date BETWEEN ? AND ? AND p.tenant_id = ?";
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            String q = "%" + query + "%";
+            ps.setString(1, q);
+            ps.setString(2, q);
+            ps.setTimestamp(3, Timestamp.valueOf(start));
+            ps.setTimestamp(4, Timestamp.valueOf(end));
+            ps.setInt(5, TenantContext.getCurrentTenantId());
+            
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    BigDecimal totalGross = rs.getBigDecimal("total_gross") != null ? rs.getBigDecimal("total_gross") : BigDecimal.ZERO;
+                    BigDecimal totalDiscount = rs.getBigDecimal("total_discount") != null ? rs.getBigDecimal("total_discount") : BigDecimal.ZERO;
+                    totals.put("total_gross", totalGross);
+                    totals.put("total_discount", totalDiscount);
+                    totals.put("total_taxable", totalGross.subtract(totalDiscount));
+                    totals.put("total_tax", rs.getBigDecimal("total_tax") != null ? rs.getBigDecimal("total_tax") : BigDecimal.ZERO);
+                    totals.put("total_net", rs.getBigDecimal("total_net") != null ? rs.getBigDecimal("total_net") : BigDecimal.ZERO);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error calculating purchase totals", e);
+        }
+        return totals;
+    }
+
+    public List<PurchaseInvoice> getPurchaseInvoicesPage(String query, LocalDateTime start, LocalDateTime end, int offset, int limit) {
         List<PurchaseInvoice> invoices = new ArrayList<>();
-        String sql = "SELECT p.*, v.name as vendor_name FROM purchase_invoice p " +
-                "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
-                "WHERE (p.invoice_date BETWEEN ? AND ?) AND p.tenant_id = ? " +
-                "ORDER BY p.invoice_date DESC";
+        String sql = "SELECT p.*, v.name as vendor_name, " +
+                     "  (SELECT COUNT(*) FROM purchase_item pi WHERE pi.purchase_id = p.id AND pi.tenant_id = p.tenant_id) as item_count " +
+                     "FROM purchase_invoice p " +
+                     "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
+                     "WHERE (p.invoice_no ILIKE ? OR v.name ILIKE ?) " +
+                     "AND p.invoice_date BETWEEN ? AND ? AND p.tenant_id = ? " +
+                     "ORDER BY p.invoice_date DESC LIMIT ? OFFSET ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setDate(1, Date.valueOf(start.toLocalDate()));
-            ps.setDate(2, Date.valueOf(end.toLocalDate()));
-            ps.setInt(3, TenantContext.getCurrentTenantId());
+            String q = "%" + query + "%";
+            ps.setString(1, q);
+            ps.setString(2, q);
+            ps.setTimestamp(3, Timestamp.valueOf(start));
+            ps.setTimestamp(4, Timestamp.valueOf(end));
+            ps.setInt(5, TenantContext.getCurrentTenantId());
+            ps.setInt(6, limit);
+            ps.setInt(7, offset);
+
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     PurchaseInvoice invoice = mapResultSetToPurchaseInvoice(rs);
-                    invoice.setItems(getItemsForPurchaseInvoice(conn, invoice.getId()));
+                    // Do NOT fetch items here for the list view to avoid N+1 problem
                     invoices.add(invoice);
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error retrieving purchase invoices by date range", e);
+            logger.error("Error fetching purchase invoices page", e);
         }
         return invoices;
     }
 
     public PurchaseInvoice getInvoiceByNo(String invoiceNo) {
-        String sql = "SELECT p.*, v.name as vendor_name FROM purchase_invoice p " +
+        String sql = "SELECT p.*, v.name as vendor_name, " +
+                "  (SELECT COUNT(*) FROM purchase_item pi WHERE pi.purchase_id = p.id AND pi.tenant_id = p.tenant_id) as item_count " +
+                "FROM purchase_invoice p " +
                 "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
                 "WHERE p.invoice_no = ? AND p.tenant_id = ?";
 
@@ -284,6 +368,7 @@ public class PurchaseDAO {
         invoice.setPaidAmount(JdbcUtil.safeGetBigDecimal(rs, "paid_amount"));
         invoice.setBalanceAmount(JdbcUtil.safeGetBigDecimal(rs, "balance_amount"));
         invoice.setNotes(JdbcUtil.safeGetString(rs, "notes"));
+        invoice.setItemCount(JdbcUtil.safeGetInt(rs, "item_count"));
         return invoice;
     }
 
@@ -461,7 +546,9 @@ public class PurchaseDAO {
 
     public List<PurchaseInvoice> getInvoicesByCriteria(String query, java.time.LocalDate start, java.time.LocalDate end) {
         List<PurchaseInvoice> invoices = new ArrayList<>();
-        StringBuilder sql = new StringBuilder("SELECT p.*, v.name as vendor_name FROM purchase_invoice p " +
+        StringBuilder sql = new StringBuilder("SELECT p.*, v.name as vendor_name, " +
+                "  (SELECT COUNT(*) FROM purchase_item pi WHERE pi.purchase_id = p.id AND pi.tenant_id = p.tenant_id) as item_count " +
+                "FROM purchase_invoice p " +
                 "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
                 "WHERE p.tenant_id = ? ");
         

@@ -2,12 +2,14 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.model.SaleReturn;
+import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.UiUtil;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.application.Platform;
+import javafx.concurrent.Task;
 import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.layout.HBox;
@@ -18,6 +20,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,25 +49,27 @@ public class ReturnHistoryController implements Initializable {
 
     private SaleDAO saleDAO = new SaleDAO();
     private ObservableList<SaleReturn> returnList = FXCollections.observableArrayList();
+    private final AtomicLong returnLoadRequestVersion = new AtomicLong();
+    private int busyDepth;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
-        loadReturns();
+        returnTable.setItems(returnList);
 
         if (rootContainer != null) {
             rootContainer.visibleProperty().addListener((obs, wasVisible, isVisible) -> {
                 if (isVisible) {
                     loadReturns();
-                    applyCurrentFilter();
                 }
             });
             Platform.runLater(() -> {
                 if (rootContainer.isVisible()) {
                     loadReturns();
-                    applyCurrentFilter();
                 }
             });
+        } else {
+            loadReturns();
         }
 
         searchField.textProperty().addListener((obs, oldVal, newVal) -> {
@@ -107,22 +112,72 @@ public class ReturnHistoryController implements Initializable {
             return;
         }
 
-        List<com.saitech.pos.model.SaleReturnItem> items = saleDAO.getReturnItems(selected.getId());
-        
-        StringBuilder sb = new StringBuilder("Items in Return: " + selected.getReturnNo() + "\n\n");
-        for (com.saitech.pos.model.SaleReturnItem item : items) {
-            sb.append(item.getItemName()).append(" (Batch: ").append(item.getBatchNo())
-              .append(") - Qty: ").append(item.getQuantity())
-              .append(", Rate: ").append(item.getMrp()).append("\n");
-        }
-        
-        showAlert("Return Details", sb.toString(), Alert.AlertType.INFORMATION);
+        beginBusy();
+        Task<List<com.saitech.pos.model.SaleReturnItem>> loadTask = new Task<>() {
+            @Override
+            protected List<com.saitech.pos.model.SaleReturnItem> call() {
+                return saleDAO.getReturnItems(selected.getId());
+            }
+
+            @Override
+            protected void succeeded() {
+                endBusy();
+                StringBuilder sb = new StringBuilder("Items in Return: " + selected.getReturnNo() + "\n\n");
+                for (com.saitech.pos.model.SaleReturnItem item : getValue()) {
+                    sb.append(item.getItemName()).append(" (Batch: ").append(item.getBatchNo())
+                            .append(") - Qty: ").append(item.getQuantity())
+                            .append(", Rate: ").append(item.getMrp()).append("\n");
+                }
+                showAlert("Return Details", sb.toString(), Alert.AlertType.INFORMATION);
+            }
+
+            @Override
+            protected void failed() {
+                endBusy();
+                logger.error("Could not load return details for {}", selected.getReturnNo(), getException());
+                showAlert("Error", "Could not load return details.", Alert.AlertType.ERROR);
+            }
+        };
+        AppExecutor.runTask(loadTask);
     }
 
     private void loadReturns() {
-        List<SaleReturn> returns = saleDAO.getAllReturns();
-        returnList.setAll(returns);
-        returnTable.setItems(returnList);
+        long requestVersion = returnLoadRequestVersion.incrementAndGet();
+        beginBusy();
+        returnTable.setPlaceholder(new Label("Loading return history..."));
+
+        Task<List<SaleReturn>> loadTask = new Task<>() {
+            @Override
+            protected List<SaleReturn> call() {
+                return saleDAO.getAllReturns();
+            }
+
+            @Override
+            protected void succeeded() {
+                if (requestVersion != returnLoadRequestVersion.get()) {
+                    endBusy();
+                    return;
+                }
+                returnList.setAll(getValue());
+                applyCurrentFilter();
+                if (returnList.isEmpty()) {
+                    returnTable.setPlaceholder(new Label("No returns found."));
+                }
+                endBusy();
+            }
+
+            @Override
+            protected void failed() {
+                if (requestVersion != returnLoadRequestVersion.get()) {
+                    endBusy();
+                    return;
+                }
+                logger.error("Failed to load return history", getException());
+                returnTable.setPlaceholder(new Label("Error loading return history."));
+                endBusy();
+            }
+        };
+        AppExecutor.runTask(loadTask);
     }
 
     @FXML
@@ -156,54 +211,94 @@ public class ReturnHistoryController implements Initializable {
             showAlert("No Selection", "Please select a return record to print.", Alert.AlertType.WARNING);
             return;
         }
-        
-        // Fetch full return items
-        List<com.saitech.pos.model.SaleReturnItem> items = saleDAO.getReturnItems(selected.getId());
-        selected.setItems(items);
-        
-        // Fetch original invoice for customer name
-        com.saitech.pos.model.SaleInvoice invoice = saleDAO.getInvoiceById(selected.getSalesId());
-        String customerName = (invoice != null && invoice.getCustomerName() != null) ? invoice.getCustomerName() : "Walk-in Patient";
-        
-        try {
-            javafx.stage.Stage previewStage = new javafx.stage.Stage();
-            previewStage.setTitle("Print Preview - Credit Note");
-            previewStage.initModality(javafx.stage.Modality.WINDOW_MODAL);
-            previewStage.initOwner(searchField.getScene().getWindow());
 
-            // Use our beautiful JavaFX node creator
-            VBox previewContent = (VBox) com.saitech.pos.util.PrinterUtil.createCreditNoteContent(selected, customerName);
+        record PrintContext(List<com.saitech.pos.model.SaleReturnItem> items,
+                            com.saitech.pos.model.SaleInvoice invoice) {}
 
-            ScrollPane scrollPane = new ScrollPane(previewContent);
-            scrollPane.setFitToWidth(true);
-            scrollPane.setStyle("-fx-background-color: white;");
-            scrollPane.setPrefViewportWidth(400);
-            scrollPane.setPrefViewportHeight(600);
+        beginBusy();
+        Task<PrintContext> loadTask = new Task<>() {
+            @Override
+            protected PrintContext call() {
+                return new PrintContext(
+                        saleDAO.getReturnItems(selected.getId()),
+                        saleDAO.getInvoiceById(selected.getSalesId()));
+            }
 
-            Button printButton = new Button("🖨️ Print Credit Note");
-            printButton.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
-            printButton.setOnAction(e -> {
-                com.saitech.pos.util.PrinterUtil.printCreditNote(selected, customerName);
-                previewStage.close();
-            });
+            @Override
+            protected void succeeded() {
+                endBusy();
+                PrintContext context = getValue();
+                selected.setItems(context.items());
+                String customerName = (context.invoice() != null && context.invoice().getCustomerName() != null)
+                        ? context.invoice().getCustomerName()
+                        : "Walk-in Patient";
 
-            Button closeButton = new Button("Close");
-            closeButton.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
-            closeButton.setOnAction(e -> previewStage.close());
+                try {
+                    javafx.stage.Stage previewStage = new javafx.stage.Stage();
+                    previewStage.setTitle("Print Preview - Credit Note");
+                    previewStage.initModality(javafx.stage.Modality.WINDOW_MODAL);
+                    previewStage.initOwner(searchField.getScene().getWindow());
 
-            HBox buttonBar = new HBox(15, printButton, closeButton);
-            buttonBar.setAlignment(javafx.geometry.Pos.CENTER);
-            buttonBar.setPadding(new Insets(10));
-            buttonBar.setStyle("-fx-background-color: #f5f5f5;");
+                    VBox previewContent = (VBox) com.saitech.pos.util.PrinterUtil.createCreditNoteContent(selected, customerName);
 
-            VBox root = new VBox(0, scrollPane, buttonBar);
-            javafx.scene.Scene scene = new javafx.scene.Scene(root, 450, 700);
-            UiUtil.applyAppStyles(getClass(), scene);
-            previewStage.setScene(scene);
-            previewStage.showAndWait();
-        } catch (Exception e) {
-            logger.error("Could not load credit note preview for return {}", selected.getReturnNo(), e);
-            showAlert("Error", "Could not load Credit Note preview.", Alert.AlertType.ERROR);
+                    ScrollPane scrollPane = new ScrollPane(previewContent);
+                    scrollPane.setFitToWidth(true);
+                    scrollPane.setStyle("-fx-background-color: white;");
+                    scrollPane.setPrefViewportWidth(400);
+                    scrollPane.setPrefViewportHeight(600);
+
+                    Button printButton = new Button("🖨️ Print Credit Note");
+                    printButton.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
+                    printButton.setOnAction(e -> {
+                        com.saitech.pos.util.PrinterUtil.printCreditNote(selected, customerName);
+                        previewStage.close();
+                    });
+
+                    Button closeButton = new Button("Close");
+                    closeButton.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
+                    closeButton.setOnAction(e -> previewStage.close());
+
+                    HBox buttonBar = new HBox(15, printButton, closeButton);
+                    buttonBar.setAlignment(javafx.geometry.Pos.CENTER);
+                    buttonBar.setPadding(new Insets(10));
+                    buttonBar.setStyle("-fx-background-color: #f5f5f5;");
+
+                    VBox root = new VBox(0, scrollPane, buttonBar);
+                    javafx.scene.Scene scene = new javafx.scene.Scene(root, 450, 700);
+                    UiUtil.applyAppStyles(getClass(), scene);
+                    previewStage.setScene(scene);
+                    previewStage.showAndWait();
+                } catch (Exception e) {
+                    logger.error("Could not load credit note preview for return {}", selected.getReturnNo(), e);
+                    showAlert("Error", "Could not load Credit Note preview.", Alert.AlertType.ERROR);
+                }
+            }
+
+            @Override
+            protected void failed() {
+                endBusy();
+                logger.error("Could not load print data for return {}", selected.getReturnNo(), getException());
+                showAlert("Error", "Could not load Credit Note preview.", Alert.AlertType.ERROR);
+            }
+        };
+        AppExecutor.runTask(loadTask);
+    }
+
+    private void beginBusy() {
+        busyDepth++;
+        if (searchBtn != null) {
+            searchBtn.setDisable(true);
+        }
+        returnTable.setDisable(true);
+    }
+
+    private void endBusy() {
+        busyDepth = Math.max(0, busyDepth - 1);
+        if (busyDepth == 0) {
+            if (searchBtn != null) {
+                searchBtn.setDisable(false);
+            }
+            returnTable.setDisable(false);
         }
     }
 

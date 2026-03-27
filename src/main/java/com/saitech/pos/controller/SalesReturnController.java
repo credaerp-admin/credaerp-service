@@ -22,6 +22,7 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -85,6 +86,7 @@ public class SalesReturnController implements Initializable {
     private SaleInvoice currentInvoice;
     private ObservableList<SaleItem> originalItems = FXCollections.observableArrayList();
     private ObservableList<SaleReturnItem> returnItems = FXCollections.observableArrayList();
+    private final AtomicLong invoiceSearchRequestVersion = new AtomicLong();
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -230,7 +232,9 @@ public class SalesReturnController implements Initializable {
         if (existingSi == null) {
             SaleItem restoredSi = cloneSaleItem(template);
             restoredSi.setQuantity(1);
+            restoredSi.setFreeQuantity(0);
             originalItems.add(restoredSi);
+            existingSi = restoredSi;
             // Sort to keep order if needed, but adding to end is usually fine
         } else {
             existingSi.setQuantity(existingSi.getQuantity() + 1);
@@ -272,12 +276,19 @@ public class SalesReturnController implements Initializable {
         copy.setItemId(si.getItemId());
         copy.setItemName(si.getItemName());
         copy.setBatchNo(si.getBatchNo());
+        copy.setExpiryDate(si.getExpiryDate());
         copy.setQuantity(si.getQuantity());
+        copy.setFreeQuantity(si.getFreeQuantity());
         copy.setMrp(si.getMrp());
+        copy.setItemPrice(si.getItemPrice());
+        copy.setDiscountAmount(si.getDiscountAmount());
+        copy.setTaxableValue(si.getTaxableValue());
         copy.setTaxPercent(si.getTaxPercent());
         copy.setCgstAmount(si.getCgstAmount());
         copy.setSgstAmount(si.getSgstAmount());
+        copy.setTaxAmount(si.getTaxAmount());
         copy.setNetAmount(si.getNetAmount());
+        copy.setUnitRatio(si.getUnitRatio());
         return copy;
     }
 
@@ -417,34 +428,23 @@ public class SalesReturnController implements Initializable {
         invoiceSearchField.setText(query);
 
         setUIBusy(true);
-        javafx.concurrent.Task<SaleInvoice> searchTask = new javafx.concurrent.Task<>() {
-            @Override
-            protected SaleInvoice call() throws Exception {
-                return saleDAO.getInvoiceByNo(query);
-            }
+        final long requestVersion = invoiceSearchRequestVersion.incrementAndGet();
 
+        record InvoiceLookupResult(SaleInvoice invoice, List<SaleItem> availableItems) {}
+
+        javafx.concurrent.Task<InvoiceLookupResult> searchTask = new javafx.concurrent.Task<>() {
             @Override
-            protected void succeeded() {
-                setUIBusy(false);
-                currentInvoice = getValue();
-                if (currentInvoice != null) {
-                    if ("Cancelled".equalsIgnoreCase(currentInvoice.getStatus())) {
-                        currentInvoice = null;
-                        originalItems.clear();
-                        returnItems.clear();
-                        showAlert("Invalid Invoice", "Cancelled invoices cannot be returned.");
-                        return;
-                    }
-                    if ("Returned".equalsIgnoreCase(currentInvoice.getStatus())) {
-                        currentInvoice = null;
-                        originalItems.clear();
-                        returnItems.clear();
-                        showAlert("Invalid Invoice", "This invoice has already been fully returned.");
-                        return;
-                    }
-                    // Filter out already returned quantities to show "Available to Return"
-                    List<SaleItem> availableItems = new ArrayList<>();
-                    for (SaleItem item : currentInvoice.getItems()) {
+            protected InvoiceLookupResult call() throws Exception {
+                SaleInvoice invoice = saleDAO.getInvoiceByNo(query);
+                if (invoice == null) {
+                    return new InvoiceLookupResult(null, List.of());
+                }
+
+                List<SaleItem> availableItems = new ArrayList<>();
+                if (!"Cancelled".equalsIgnoreCase(invoice.getStatus())
+                        && !"Returned".equalsIgnoreCase(invoice.getStatus())
+                        && invoice.getItems() != null) {
+                    for (SaleItem item : invoice.getItems()) {
                         int alreadyReturned = saleDAO.getAlreadyReturnedQuantity(item.getId());
                         if (alreadyReturned < item.getQuantity()) {
                             SaleItem availableItem = cloneSaleItem(item);
@@ -452,18 +452,47 @@ public class SalesReturnController implements Initializable {
                             availableItems.add(availableItem);
                         }
                     }
-                    originalItems.setAll(availableItems);
+                }
+                return new InvoiceLookupResult(invoice, availableItems);
+            }
+
+            @Override
+            protected void succeeded() {
+                if (requestVersion != invoiceSearchRequestVersion.get()) {
+                    return;
+                }
+                setUIBusy(false);
+                InvoiceLookupResult result = getValue();
+                currentInvoice = result.invoice();
+                if (currentInvoice != null) {
+                    if ("Cancelled".equalsIgnoreCase(currentInvoice.getStatus())) {
+                        clearInvoiceContext(false);
+                        showAlert("Invalid Invoice", "Cancelled invoices cannot be returned.");
+                        return;
+                    }
+                    if ("Returned".equalsIgnoreCase(currentInvoice.getStatus())) {
+                        clearInvoiceContext(false);
+                        showAlert("Invalid Invoice", "This invoice has already been fully returned.");
+                        return;
+                    }
+                    originalItems.setAll(result.availableItems());
                     updateOriginalPagination();
                     returnItems.clear();
                     returnItemsTable.setItems(returnItems);
+                    calculateTotal();
                 } else {
+                    clearInvoiceContext(false);
                     showAlert("Invoice not found", "No invoice with number " + query + " found.");
                 }
             }
 
             @Override
             protected void failed() {
+                if (requestVersion != invoiceSearchRequestVersion.get()) {
+                    return;
+                }
                 setUIBusy(false);
+                clearInvoiceContext(false);
                 showAlert("Error", "Failed to search for invoice.");
             }
         };
@@ -472,14 +501,8 @@ public class SalesReturnController implements Initializable {
 
     @FXML
     private void handleClear() {
-        if (invoiceSearchField != null) invoiceSearchField.clear();
-        currentInvoice = null;
-        originalItems.clear();
-        returnItems.clear();
-        updateOriginalPagination();
-        returnItemsTable.setItems(returnItems);
-        calculateTotal();
-        reasonField.clear();
+        invoiceSearchRequestVersion.incrementAndGet();
+        clearInvoiceContext(true);
     }
 
     @FXML
@@ -626,6 +649,8 @@ public class SalesReturnController implements Initializable {
         if (returnProgress != null) returnProgress.setVisible(busy);
         if (processReturnBtn != null) processReturnBtn.setDisable(busy);
         if (searchInvoiceBtn != null) searchInvoiceBtn.setDisable(busy);
+        if (addSelectedReturnItemBtn != null) addSelectedReturnItemBtn.setDisable(busy);
+        if (originalPagination != null) originalPagination.setDisable(busy);
         invoiceSearchField.setDisable(busy);
         originalItemsTable.setDisable(busy);
         returnItemsTable.setDisable(busy);
@@ -663,5 +688,20 @@ public class SalesReturnController implements Initializable {
 
         // Refresh current page view
         createOriginalPage(currentPage);
+    }
+
+    private void clearInvoiceContext(boolean clearSearchField) {
+        if (clearSearchField && invoiceSearchField != null) {
+            invoiceSearchField.clear();
+        }
+        currentInvoice = null;
+        originalItems.clear();
+        returnItems.clear();
+        updateOriginalPagination();
+        returnItemsTable.setItems(returnItems);
+        calculateTotal();
+        if (reasonField != null) {
+            reasonField.clear();
+        }
     }
 }

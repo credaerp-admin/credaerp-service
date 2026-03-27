@@ -12,13 +12,17 @@ import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SalePaymentUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.dao.InventoryLedgerDAO;
 import java.sql.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -138,6 +142,7 @@ public class SaleDAO {
             String sqlBatchUpdate = "UPDATE item_batch SET quantity = quantity - ? " +
                     "WHERE item_id = ? AND batch_no = ? AND tenant_id = ? AND quantity >= ?";
             psBatch = conn.prepareStatement(sqlBatchUpdate);
+            PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
 
             for (SaleItem item : invoice.getItems()) {
                 paramIndex = 1;
@@ -178,9 +183,13 @@ public class SaleDAO {
                 psBatch.setInt(4, TenantContext.getCurrentTenantId());
                 psBatch.setInt(5, totalDeduction);
                 psBatch.addBatch();
+                InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "SALE", invoiceNo, -totalDeduction);
+                psLedger.addBatch();
             }
             psItem.executeBatch();
             int[] batchResults = psBatch.executeBatch();
+            psLedger.executeBatch();
+            psLedger.close();
             ensureBatchAdjustmentSucceeded(batchResults, "sale batch stock deduction");
             saveInvoicePayments(conn, invoiceId, invoice.getPayments());
 
@@ -216,7 +225,6 @@ public class SaleDAO {
             }
 
             conn.commit();
-            new AnalyticsDAO().refreshAnalyticsCache();
             invoice.setId(invoiceId);
             invoice.setInvoiceNo(invoiceNo);
 
@@ -511,15 +519,25 @@ public class SaleDAO {
     }
 
     public List<SaleInvoice> getTodaySales() {
+        return getTodaySales(0);
+    }
+
+    public List<SaleInvoice> getTodaySales(int limit) {
         List<SaleInvoice> invoices = new ArrayList<>();
-        String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone FROM sales_invoice s " +
-                "LEFT JOIN customer c ON s.customer_id = c.id " +
+        StringBuilder sql = new StringBuilder("SELECT s.*, c.name as customer_name, c.phone as customer_phone FROM sales_invoice s " +
+                "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
                 "WHERE s.invoice_date >= CURRENT_DATE AND s.invoice_date < CURRENT_DATE + INTERVAL '1 day' AND s.tenant_id = ? " +
-                "ORDER BY s.invoice_date DESC";
+                "ORDER BY s.invoice_date DESC");
+        if (limit > 0) {
+            sql.append(" LIMIT ?");
+        }
 
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
+            if (limit > 0) {
+                ps.setInt(2, limit);
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     invoices.add(mapResultSetToSaleInvoice(rs));
@@ -533,7 +551,7 @@ public class SaleDAO {
 
     public SaleInvoice getInvoiceById(int id) {
         String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone FROM sales_invoice s " +
-                "LEFT JOIN customer c ON s.customer_id = c.id " +
+                "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
                 "WHERE s.id = ? AND s.tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -556,7 +574,7 @@ public class SaleDAO {
 
     public SaleInvoice getInvoiceByNo(String invoiceNo) {
         String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone FROM sales_invoice s " +
-                "LEFT JOIN customer c ON s.customer_id = c.id " +
+                "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
                 "WHERE s.invoice_no = ? AND s.tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -739,6 +757,11 @@ public class SaleDAO {
                         ps.setInt(3, TenantContext.getCurrentTenantId());
                         ps.executeUpdate();
                     }
+
+                    try (PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
+                        InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "SALE_CANCEL", invoice.getInvoiceNo(), totalPiecesToRestore);
+                        psLedger.executeUpdate();
+                    }
                 }
             }
 
@@ -795,7 +818,7 @@ public class SaleDAO {
     public List<SaleInvoice> getInvoicesByDateRange(LocalDateTime start, LocalDateTime end) {
         List<SaleInvoice> invoices = new ArrayList<>();
         String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone, u.username as created_by_username FROM sales_invoice s " +
-                "LEFT JOIN customer c ON s.customer_id = c.id " +
+                "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
                 "LEFT JOIN app_user u ON s.created_by = u.id AND u.tenant_id = s.tenant_id " +
                 "WHERE (s.invoice_date BETWEEN ? AND ?) AND s.tenant_id = ? " +
                 "ORDER BY s.invoice_date DESC";
@@ -808,6 +831,8 @@ public class SaleDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 SaleInvoice invoice = mapResultSetToSaleInvoice(rs);
+                // By default keep this method loading all (as it might be used in reports)
+                // But InvoiceHistory will use the paginated version below
                 invoice.setItems(getItemsForInvoice(conn, invoice.getId()));
                 invoice.setPayments(getPaymentsForInvoice(conn, invoice.getId()));
                 invoices.add(invoice);
@@ -816,6 +841,176 @@ public class SaleDAO {
             logger.error("Error retrieving invoices by date range: {} to {}", start, end, e);
         }
         return invoices;
+    }
+
+    public List<SaleInvoice> getInvoicesPage(String query, LocalDateTime start, LocalDateTime end, int offset, int limit) {
+        List<SaleInvoice> invoices = new ArrayList<>();
+        StringBuilder sql = new StringBuilder(
+                "SELECT s.*, c.name as customer_name, c.phone as customer_phone, u.username as created_by_username FROM sales_invoice s " +
+                "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
+                "LEFT JOIN app_user u ON s.created_by = u.id AND u.tenant_id = s.tenant_id " +
+                "WHERE s.tenant_id = ? AND s.invoice_date BETWEEN ? AND ? ");
+        
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append("AND (s.invoice_no ILIKE ? OR c.name ILIKE ?) ");
+        }
+        
+        sql.append("ORDER BY s.invoice_date DESC LIMIT ? OFFSET ?");
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            ps.setTimestamp(idx++, Timestamp.valueOf(start));
+            ps.setTimestamp(idx++, Timestamp.valueOf(end));
+            
+            if (query != null && !query.trim().isEmpty()) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+            }
+            
+            ps.setInt(idx++, limit);
+            ps.setInt(idx++, offset);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    invoices.add(mapResultSetToSaleInvoice(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching paginated invoices", e);
+        }
+        return invoices;
+    }
+
+    public int getInvoiceCount(String query, LocalDateTime start, LocalDateTime end) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT COUNT(*) FROM sales_invoice s " +
+                "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
+                "WHERE s.tenant_id = ? AND s.invoice_date BETWEEN ? AND ? ");
+        
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append("AND (s.invoice_no ILIKE ? OR c.name ILIKE ?) ");
+        }
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            ps.setTimestamp(idx++, Timestamp.valueOf(start));
+            ps.setTimestamp(idx++, Timestamp.valueOf(end));
+            
+            if (query != null && !query.trim().isEmpty()) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+            }
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting invoices", e);
+        }
+        return 0;
+    }
+
+    public Map<String, BigDecimal> getInvoiceTotals(String query, LocalDateTime start, LocalDateTime end) {
+        Map<String, BigDecimal> totals = new HashMap<>();
+        totals.put("total_net", BigDecimal.ZERO);
+        totals.put("total_tax", BigDecimal.ZERO);
+        totals.put("total_cash", BigDecimal.ZERO);
+        totals.put("total_card", BigDecimal.ZERO);
+        totals.put("total_upi", BigDecimal.ZERO);
+        totals.put("total_credit", BigDecimal.ZERO);
+
+        StringBuilder sql = new StringBuilder(
+                "SELECT " +
+                "  SUM(s.net_amount) as total_net, " +
+                "  SUM(s.tax_amount) as total_tax, " +
+                "  SUM(CASE WHEN s.payment_mode ILIKE 'Cash' THEN s.net_amount ELSE 0 END) as cash_sim, " +
+                "  SUM(CASE WHEN s.payment_mode ILIKE 'Card' THEN s.net_amount ELSE 0 END) as card_sim, " +
+                "  SUM(CASE WHEN s.payment_mode ILIKE 'UPI' THEN s.net_amount ELSE 0 END) as upi_sim, " +
+                "  SUM(CASE WHEN s.payment_mode ILIKE 'Credit' THEN s.net_amount ELSE 0 END) as credit_sim " +
+                "FROM sales_invoice s " +
+                "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
+                "WHERE s.tenant_id = ? AND s.invoice_date BETWEEN ? AND ? AND (s.status != 'Cancelled' OR s.status IS NULL) ");
+        
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append("AND (s.invoice_no ILIKE ? OR c.name ILIKE ?) ");
+        }
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            ps.setTimestamp(idx++, Timestamp.valueOf(start));
+            ps.setTimestamp(idx++, Timestamp.valueOf(end));
+            
+            if (query != null && !query.trim().isEmpty()) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+            }
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    totals.put("total_net", JdbcUtil.safeGetBigDecimal(rs, "total_net"));
+                    totals.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
+                    // Note: This is a simplified split for Day Book. 
+                    // True split requires joining sales_invoice_payment, but for quick summary 'payment_mode' column is usually sufficient.
+                    totals.put("total_cash", JdbcUtil.safeGetBigDecimal(rs, "cash_sim"));
+                    totals.put("total_card", JdbcUtil.safeGetBigDecimal(rs, "card_sim"));
+                    totals.put("total_upi", JdbcUtil.safeGetBigDecimal(rs, "upi_sim"));
+                    totals.put("total_credit", JdbcUtil.safeGetBigDecimal(rs, "credit_sim"));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error calculating invoice totals", e);
+        }
+        return totals;
+    }
+    public List<Map<String, Object>> getItemWiseSalesSummary(LocalDateTime start, LocalDateTime end) {
+        List<Map<String, Object>> results = new ArrayList<>();
+        String sql = "SELECT " +
+                     "  i.name as item_name, " +
+                     "  SUM((COALESCE(si.quantity, 0) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0)) as total_qty, " +
+                     "  AVG(COALESCE(si.rate, 0)) as avg_rate, " +
+                     "  SUM(si.net_amount) as total_net, " +
+                     "  si.tax_percent, " +
+                     "  SUM(si.tax_amount) as total_tax " +
+                     "FROM sales_item si " +
+                     "JOIN sales_invoice s ON si.sales_id = s.id AND si.tenant_id = s.tenant_id " +
+                     "JOIN item i ON si.item_id = i.id AND si.tenant_id = i.tenant_id " +
+                     "WHERE s.invoice_date BETWEEN ? AND ? AND s.tenant_id = ? AND si.tenant_id = ? AND (s.status != 'Cancelled' OR s.status IS NULL) " +
+                     "GROUP BY i.name, si.tax_percent " +
+                     "ORDER BY total_net DESC";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setTimestamp(1, Timestamp.valueOf(start));
+            ps.setTimestamp(2, Timestamp.valueOf(end));
+            ps.setInt(3, tenantId);
+            ps.setInt(4, tenantId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("item_name", rs.getString("item_name"));
+                    map.put("total_qty", rs.getBigDecimal("total_qty"));
+                    map.put("avg_rate", rs.getBigDecimal("avg_rate"));
+                    map.put("total_net", rs.getBigDecimal("total_net"));
+                    map.put("tax_percent", rs.getBigDecimal("tax_percent"));
+                    map.put("total_tax", rs.getBigDecimal("total_tax"));
+                    results.add(map);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating item-wise sales summary", e);
+        }
+        return results;
     }
 
     public boolean saveReturn(SaleReturn sr, boolean isPartial) {
@@ -885,6 +1080,7 @@ public class SaleDAO {
 
             String sqlItemStock = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ?";
             psItemStock = conn.prepareStatement(sqlItemStock);
+            PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
 
             for (SaleReturnItem item : sr.getItems()) {
                 psItem.setInt(1, returnId);
@@ -919,10 +1115,15 @@ public class SaleDAO {
                 psItemStock.setInt(2, item.getItemId());
                 psItemStock.setInt(3, TenantContext.getCurrentTenantId());
                 psItemStock.addBatch();
+                
+                InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "SALE_RETURN", returnNo, totalPiecesToRestore);
+                psLedger.addBatch();
             }
             psItem.executeBatch();
             ensureBatchAdjustmentSucceeded(psBatch.executeBatch(), "sale return batch stock restoration");
             ensureBatchAdjustmentSucceeded(psItemStock.executeBatch(), "sale return item stock restoration");
+            psLedger.executeBatch();
+            psLedger.close();
 
             // Financial Integrity: returns first reduce receivable, then create redeemable credit for the overpaid portion.
             if (saleContext.customerId() > 0 && adjustedAgainstReceivable.compareTo(BigDecimal.ZERO) > 0) {
@@ -1010,7 +1211,7 @@ public class SaleDAO {
     public List<SaleReturn> getAllReturns() {
         List<SaleReturn> returns = new ArrayList<>();
         String sql = "SELECT sr.*, si.invoice_no as sales_invoice_no FROM sales_return sr " +
-                "JOIN sales_invoice si ON sr.sales_id = si.id " +
+                "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
                 "WHERE sr.tenant_id = ? " +
                 "ORDER BY sr.return_date DESC";
         try (Connection conn = DatabaseUtil.getConnection();

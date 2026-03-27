@@ -11,13 +11,13 @@ import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.control.*;
-import javafx.scene.control.cell.PropertyValueFactory;
 
 import java.math.BigDecimal;
 import java.net.URL;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class PurchaseInvoiceHistoryController implements Initializable {
 
@@ -36,6 +36,7 @@ public class PurchaseInvoiceHistoryController implements Initializable {
     private PurchaseDAO purchaseDAO = new PurchaseDAO();
     private VendorPaymentDAO vendorPaymentDAO = new VendorPaymentDAO();
     private ObservableList<PurchaseInvoice> purchaseInvoices = FXCollections.observableArrayList();
+    private final AtomicLong searchRequestVersion = new AtomicLong();
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -98,6 +99,11 @@ public class PurchaseInvoiceHistoryController implements Initializable {
             return;
         }
 
+        String query = searchField != null ? searchField.getText() : null;
+        LocalDate fromDate = startDate != null ? startDate.getValue() : null;
+        LocalDate toDate = endDate != null ? endDate.getValue() : null;
+        long requestVersion = searchRequestVersion.incrementAndGet();
+
         purchaseTable.setPlaceholder(new Label("Loading procurement invoices..."));
         setSearchBusy(true);
 
@@ -105,14 +111,17 @@ public class PurchaseInvoiceHistoryController implements Initializable {
             @Override
             protected List<PurchaseInvoice> call() {
                 return purchaseDAO.getInvoicesByCriteria(
-                        searchField.getText(),
-                        startDate.getValue(),
-                        endDate.getValue()
+                        query,
+                        fromDate,
+                        toDate
                 );
             }
 
             @Override
             protected void succeeded() {
+                if (requestVersion != searchRequestVersion.get()) {
+                    return;
+                }
                 purchaseInvoices.setAll(getValue());
                 purchaseTable.setPlaceholder(new Label("No procurement invoices found."));
                 setSearchBusy(false);
@@ -120,6 +129,9 @@ public class PurchaseInvoiceHistoryController implements Initializable {
 
             @Override
             protected void failed() {
+                if (requestVersion != searchRequestVersion.get()) {
+                    return;
+                }
                 purchaseTable.setPlaceholder(new Label("Error loading procurement invoices."));
                 setSearchBusy(false);
                 showAlert("Search Failed", "Could not load procurement invoices.");
@@ -276,13 +288,33 @@ public class PurchaseInvoiceHistoryController implements Initializable {
             showAlert("Selection Required", "Please select a purchase invoice to print.");
             return;
         }
-        
-        // Ensure items are loaded
-        if (selected.getItems() == null || selected.getItems().isEmpty()) {
-            selected.setItems(purchaseDAO.getItemsByPurchaseId(selected.getId()));
+
+        if (selected.getItems() != null && !selected.getItems().isEmpty()) {
+            com.saitech.pos.util.PrinterUtil.printPurchaseInvoice(selected);
+            return;
         }
-        
-        com.saitech.pos.util.PrinterUtil.printPurchaseInvoice(selected);
+
+        setSearchBusy(true);
+        javafx.concurrent.Task<List<PurchaseItem>> loadTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<PurchaseItem> call() throws Exception {
+                return purchaseDAO.getItemsByPurchaseId(selected.getId());
+            }
+
+            @Override
+            protected void succeeded() {
+                setSearchBusy(false);
+                selected.setItems(getValue());
+                com.saitech.pos.util.PrinterUtil.printPurchaseInvoice(selected);
+            }
+
+            @Override
+            protected void failed() {
+                setSearchBusy(false);
+                showAlert("Print Failed", "Could not load invoice items for printing.");
+            }
+        };
+        AppExecutor.runTask(loadTask);
     }
 
     private void showAlert(String title, String message) {
@@ -306,6 +338,9 @@ public class PurchaseInvoiceHistoryController implements Initializable {
         }
         if (endDate != null) {
             endDate.setDisable(busy);
+        }
+        if (purchaseTable != null) {
+            purchaseTable.setDisable(busy);
         }
     }
 }

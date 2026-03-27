@@ -84,13 +84,26 @@ public final class BackupSettings {
         return computeNextRunDelay(Clock.systemDefaultZone());
     }
 
+    public static LocalDateTime computeNextRunTime() {
+        return computeNextRunTime(Clock.systemDefaultZone());
+    }
+
     static Duration computeNextRunDelay(Clock clock) {
+        LocalDateTime nextRun = computeNextRunTime(clock);
+        if (nextRun == null) {
+            return null;
+        }
+
+        return Duration.between(LocalDateTime.now(clock), nextRun);
+    }
+
+    static LocalDateTime computeNextRunTime(Clock clock) {
         if (!isAutoBackupEnabled()) {
             return null;
         }
 
-        String schedule = getBackupSchedule();
         LocalDateTime now = LocalDateTime.now(clock);
+        String schedule = getBackupSchedule();
         LocalDateTime nextRun = now.withHour(getBackupHour())
                 .withMinute(getBackupMinute())
                 .withSecond(0)
@@ -100,7 +113,20 @@ public final class BackupSettings {
             nextRun = shiftToNextWindow(nextRun, schedule);
         }
 
-        return Duration.between(now, nextRun);
+        return nextRun;
+    }
+
+    public static boolean isCatchUpBackupDue(LocalDateTime lastSuccessfulBackup) {
+        return isCatchUpBackupDue(lastSuccessfulBackup, Clock.systemDefaultZone());
+    }
+
+    static boolean isCatchUpBackupDue(LocalDateTime lastSuccessfulBackup, Clock clock) {
+        if (!isAutoBackupEnabled() || lastSuccessfulBackup == null) {
+            return false;
+        }
+
+        LocalDateTime now = LocalDateTime.now(clock);
+        return !shiftToNextWindow(lastSuccessfulBackup, getBackupSchedule()).isAfter(now);
     }
 
     private static LocalDateTime shiftToNextWindow(LocalDateTime current, String schedule) {

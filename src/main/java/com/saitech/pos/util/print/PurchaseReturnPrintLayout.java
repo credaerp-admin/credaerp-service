@@ -33,15 +33,13 @@ public final class PurchaseReturnPrintLayout {
         root.getChildren().add(PrintDesignSupport.createInfoGrid(rows));
 
         TableView<PurchaseReturnItem> table = PrintDesignSupport.createTable(280);
-        table.getColumns().addAll(
-                PrintDesignSupport.textColumn("Item", PurchaseReturnItem::getItemName, 240),
-                PrintDesignSupport.textColumn("Batch", PurchaseReturnItem::getBatchNo, 100),
-                // Dual Qty: matches what was sent back to supplier
-                PrintDesignSupport.textColumn("Qty Returned",
-                        item -> PrintDesignSupport.formatDualQty(
-                                item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio()), 110),
-                PrintDesignSupport.amountColumn("Rate", PurchaseReturnItem::getRate, 90),
-                PrintDesignSupport.amountColumn("Amount", PurchaseReturnItem::getNetAmount, 95));
+        table.getColumns().add(PrintDesignSupport.textColumn("Item", PurchaseReturnItem::getItemName, 240));
+        table.getColumns().add(PrintDesignSupport.textColumn("Batch", PurchaseReturnItem::getBatchNo, 100));
+        table.getColumns().add(PrintDesignSupport.textColumn("Qty Returned",
+                item -> PrintDesignSupport.formatDualQty(
+                        item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio()), 110));
+        table.getColumns().add(PrintDesignSupport.amountColumn("Rate", PurchaseReturnItem::getRate, 90));
+        table.getColumns().add(PrintDesignSupport.amountColumn("Amount", PurchaseReturnItem::getNetAmount, 95));
         if (adjustment.getItems() != null) {
             table.getItems().addAll(adjustment.getItems());
         }

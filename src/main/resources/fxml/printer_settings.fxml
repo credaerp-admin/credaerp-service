@@ -93,8 +93,8 @@
                 
                 <VBox spacing="15">
                     <VBox spacing="8">
-                        <Label text="Receipt Header Template" style="-fx-text-fill: #334155; -fx-font-weight: 700; -fx-font-size: 13px;" />
-                        <TextArea fx:id="headerTextArea" prefRowCount="3" wrapText="true" promptText="Your Pharmacy Name &amp; Full Address..." style="-fx-background-color: #f8fafc; -fx-border-color: #cbd5e1; -fx-border-radius: 8;" />
+                        <Label text="Receipt Header Preview (from Company Profile)" style="-fx-text-fill: #334155; -fx-font-weight: 700; -fx-font-size: 13px;" />
+                        <TextArea fx:id="headerTextArea" editable="false" prefRowCount="3" wrapText="true" promptText="Managed from Company Profile settings..." style="-fx-background-color: #f8fafc; -fx-border-color: #cbd5e1; -fx-border-radius: 8;" />
                     </VBox>
                     
                     <VBox spacing="8">

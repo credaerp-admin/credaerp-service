@@ -1,0 +1,224 @@
+package com.saitech.pos.dao;
+
+import com.saitech.pos.model.DayClosure;
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
+import com.saitech.pos.util.TenantContext;
+
+import java.math.BigDecimal;
+import java.sql.*;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class DayClosureDAO {
+    private static final Logger logger = LoggerFactory.getLogger(DayClosureDAO.class);
+
+    public DayClosure generateClosureSummary(LocalDate date) {
+        // 1. Check if there is an active (OPEN) shift for today
+        String activeSql = "SELECT * FROM day_closure WHERE closure_date = ? AND status = 'OPEN' AND tenant_id = ? ORDER BY opened_at DESC LIMIT 1";
+        DayClosure closure = new DayClosure();
+        closure.setClosureDate(date);
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(activeSql)) {
+            ps.setDate(1, Date.valueOf(date));
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    populateClosureFromResultSet(rs, closure);
+                } else {
+                    // No active shift, check if there was a closed one today
+                    String lastClosedSql = "SELECT * FROM day_closure WHERE closure_date = ? AND tenant_id = ? ORDER BY closed_at DESC LIMIT 1";
+                    try (PreparedStatement ps2 = conn.prepareStatement(lastClosedSql)) {
+                        ps2.setDate(1, Date.valueOf(date));
+                        ps2.setInt(2, TenantContext.getCurrentTenantId());
+                        try (ResultSet rs2 = ps2.executeQuery()) {
+                            if (rs2.next()) {
+                                populateClosureFromResultSet(rs2, closure);
+                                if ("CLOSED".equals(closure.getStatus())) {
+                                    // If the last one was closed, we return IT so the UI can show "Closed" 
+                                    // and offer "Start New Shift".
+                                    return closure; 
+                                }
+                            }
+                        }
+                    }
+                    // No records at all for today? Initialize with yesterday's last cash if possible
+                    closure.setOpeningBalance(getLatestClosureActualCash());
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error checking day closure status", e);
+        }
+
+        // If we reach here, we are working on an OPEN shift or a NEW shift
+        // Use opened_at for reconciliation, or today 00:00:00 if new
+        Timestamp startTime = Timestamp.valueOf(closure.getOpenedAt());
+        Timestamp endTime = Timestamp.valueOf(LocalDateTime.now());
+
+        // 2. Fetch expected totals
+        BigDecimal systemCash = BigDecimal.ZERO;
+        BigDecimal systemUpi = BigDecimal.ZERO;
+        BigDecimal systemCard = BigDecimal.ZERO;
+
+        String paymentSql = "SELECT payment_mode, COALESCE(SUM(amount), 0) as total FROM (" +
+                "SELECT sip.payment_mode, sip.amount " +
+                "FROM sales_invoice_payment sip " +
+                "JOIN sales_invoice si ON si.id = sip.sales_invoice_id AND si.tenant_id = sip.tenant_id " +
+                "WHERE si.invoice_date >= ? AND si.invoice_date <= ? " +
+                "AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled') " +
+                "UNION ALL " +
+                "SELECT si.payment_mode, si.net_amount AS amount " +
+                "FROM sales_invoice si " +
+                "WHERE si.invoice_date >= ? AND si.invoice_date <= ? " +
+                "AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled') " +
+                "AND NOT EXISTS (SELECT 1 FROM sales_invoice_payment sip WHERE sip.sales_invoice_id = si.id AND sip.tenant_id = si.tenant_id)" +
+                ") payment_ledger GROUP BY payment_mode";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(paymentSql)) {
+            ps.setTimestamp(1, startTime);
+            ps.setTimestamp(2, endTime);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setTimestamp(4, startTime);
+            ps.setTimestamp(5, endTime);
+            ps.setInt(6, TenantContext.getCurrentTenantId());
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String mode = JdbcUtil.safeGetString(rs, "payment_mode");
+                    BigDecimal total = JdbcUtil.safeGetBigDecimal(rs, "total");
+                    if ("Cash".equalsIgnoreCase(mode)) systemCash = systemCash.add(total);
+                    else if ("UPI".equalsIgnoreCase(mode)) systemUpi = systemUpi.add(total);
+                    else if ("Card".equalsIgnoreCase(mode)) systemCard = systemCard.add(total);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching payments for shift", e);
+        }
+
+        // Refunds
+        String returnSql = "SELECT COALESCE(SUM(net_amount), 0) as total_return " +
+                "FROM sales_return WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(returnSql)) {
+            ps.setTimestamp(1, startTime);
+            ps.setTimestamp(2, endTime);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    systemCash = systemCash.subtract(JdbcUtil.safeGetBigDecimal(rs, "total_return"));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching returns for shift", e);
+        }
+
+        closure.setSystemCash(systemCash);
+        closure.setSystemUpi(systemUpi);
+        closure.setSystemCard(systemCard);
+        closure.setSystemTotalExpected(closure.getOpeningBalance().add(systemCash).add(systemUpi).add(systemCard));
+
+        return closure;
+    }
+
+    private void populateClosureFromResultSet(ResultSet rs, DayClosure closure) throws SQLException {
+        closure.setId(rs.getInt("id"));
+        closure.setStatus(rs.getString("status"));
+        closure.setOpenedAt(JdbcUtil.safeGetLocalDateTime(rs, "opened_at"));
+        closure.setClosedBy(rs.getInt("closed_by"));
+        closure.setClosedAt(JdbcUtil.safeGetLocalDateTime(rs, "closed_at"));
+        closure.setOpeningBalance(JdbcUtil.safeGetBigDecimal(rs, "opening_balance"));
+        closure.setSystemCash(JdbcUtil.safeGetBigDecimal(rs, "system_cash"));
+        closure.setSystemUpi(JdbcUtil.safeGetBigDecimal(rs, "system_upi"));
+        closure.setSystemCard(JdbcUtil.safeGetBigDecimal(rs, "system_card"));
+        closure.setSystemTotalExpected(JdbcUtil.safeGetBigDecimal(rs, "system_total_expected"));
+        closure.setActualCashCounted(JdbcUtil.safeGetBigDecimal(rs, "actual_cash_counted"));
+        closure.setCashShortExcess(JdbcUtil.safeGetBigDecimal(rs, "cash_short_excess"));
+        closure.setNotes(rs.getString("notes"));
+    }
+
+    public BigDecimal getLatestClosureActualCash() {
+        String sql = "SELECT actual_cash_counted FROM day_closure WHERE tenant_id = ? " +
+                     "AND status = 'CLOSED' ORDER BY closure_date DESC, id DESC LIMIT 1";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return JdbcUtil.safeGetBigDecimal(rs, "actual_cash_counted");
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching latest closure cash", e);
+        }
+        return BigDecimal.ZERO;
+    }
+
+    public boolean saveClosure(DayClosure closure, int userId) {
+        boolean isUpdate = closure.getId() > 0;
+        String sql;
+        if (isUpdate) {
+            sql = "UPDATE day_closure SET opening_balance = ?, system_cash = ?, system_upi = ?, system_card = ?, " +
+                  "system_total_expected = ?, actual_cash_counted = ?, cash_short_excess = ?, notes = ?, " +
+                  "closed_by = ?, closed_at = ?, status = ? WHERE id = ? AND tenant_id = ?";
+        } else {
+            sql = "INSERT INTO day_closure (closure_date, closed_by, opening_balance, " +
+                  "system_cash, system_upi, system_card, system_total_expected, actual_cash_counted, " +
+                  "cash_short_excess, notes, tenant_id, status, opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        }
+                
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            
+            if (isUpdate) {
+                ps.setBigDecimal(1, closure.getOpeningBalance());
+                ps.setBigDecimal(2, closure.getSystemCash());
+                ps.setBigDecimal(3, closure.getSystemUpi());
+                ps.setBigDecimal(4, closure.getSystemCard());
+                ps.setBigDecimal(5, closure.getSystemTotalExpected());
+                ps.setBigDecimal(6, closure.getActualCashCounted());
+                ps.setBigDecimal(7, closure.getCashShortExcess());
+                ps.setString(8, closure.getNotes());
+                ps.setInt(9, userId);
+                ps.setTimestamp(10, Timestamp.valueOf(LocalDateTime.now()));
+                ps.setString(11, closure.getStatus());
+                ps.setInt(12, closure.getId());
+                ps.setInt(13, TenantContext.getCurrentTenantId());
+            } else {
+                ps.setDate(1, Date.valueOf(closure.getClosureDate()));
+                ps.setInt(2, userId);
+                ps.setBigDecimal(3, closure.getOpeningBalance());
+                ps.setBigDecimal(4, closure.getSystemCash());
+                ps.setBigDecimal(5, closure.getSystemUpi());
+                ps.setBigDecimal(6, closure.getSystemCard());
+                ps.setBigDecimal(7, closure.getSystemTotalExpected());
+                ps.setBigDecimal(8, closure.getActualCashCounted());
+                ps.setBigDecimal(9, closure.getCashShortExcess());
+                ps.setString(10, closure.getNotes());
+                ps.setInt(11, TenantContext.getCurrentTenantId());
+                ps.setString(12, closure.getStatus());
+                ps.setTimestamp(13, Timestamp.valueOf(closure.getOpenedAt()));
+            }
+            
+            if (ps.executeUpdate() > 0) {
+                if (!isUpdate) {
+                    try (ResultSet rs = ps.getGeneratedKeys()) {
+                        if (rs.next()) {
+                            closure.setId(rs.getInt(1));
+                        }
+                    }
+                }
+                new AuditDAO().log(conn, "day_closure", closure.getId(), isUpdate ? "UPDATE" : "INSERT", 
+                    "Shift " + closure.getStatus() + " for " + closure.getClosureDate());
+                return true;
+            }
+        } catch (SQLException e) {
+            logger.error("Error saving day closure", e);
+        }
+        return false;
+    }
+}

@@ -17,30 +17,8 @@ import java.util.Base64;
  * 2. Run this utility to generate a scam-proof RSA-signed license key.
  */
 public class LicenseGeneratorUtil {
-
-    // RSA PRIVATE KEY (Matching the one in LicenseManager)
-    private static final String RSA_PRIVATE_KEY = 
-        "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDv9C0RAIIQF2cEjJsknrrx76hqY6e" +
-        "+z77rZG5/cwOKI15Hf4S61Klbq043JrRyuXwxtlmqjJXW2QXNlQ6KPw8JAIZPJkwEpcnlWTzcyMdus2" +
-        "dyqX776L3W34gmUrZAovNnNGIdpjYm/vRBhnNrmoVXtkBWkSfPSEtIlwfXvE7O8SeFrkB3gxYoh3WZg" +
-        "PHFoYwPucxheSwcrD7zXf6Udya9xbwdizaHkrRsws54U+8eaXZY/9dyYCwk2TXEHYAfT7CRJzQk2yae" +
-        "ymXlViZSNUB5IPcCzvhEFFtBJpCi5CkB5grr5Z5yyDJSYp2Oi9DRtf+Up2Gk+oEfVFZz9oHulsX7AgM" +
-        "BAAECggEABbRSVfMjJGrKAiutjINRgmrmIBFabYjWyxXKIrGDRgdtOFnpt99SX2GFLH55D7klILFrFE" +
-        "jfTwo9vxNqExNIsjgW+U65w+qFEDS846rKQvF05h7ta+Ouj6sku3R/7K1zB+MQ6g+HfgnVmLEvkUFNJ" +
-        "jao9OXigmT/lSwx/Yj2fqjlM+gMdO8AXFENi6lOXKIY3gw4efZqVNq1vGjP+S97rQ2tz3JGVOI3b7jE" +
-        "Dxv1DXJFcWPUa1FIbl+v019I3giVIyw3HkamaWAZ29DCUP7N2Wwh6j8GyBbjEbFtjIKaK/X0ebeBsSr" +
-        "/bMyLk6XVAER2iDLrMG6nYQoQ3LhaN112AQKBgQD+MVzESHW9VCMqnuOax+gldVX6m+sTWQCT9gZfjk" +
-        "R12VpFD/T7SuKTcytdhnQMJpSOUJ8Cn54uxeJRq6csYigD0ThbDxR2Yd2QyBOncqsvaE+Dy3okHQVFj" +
-        "rrUFFi+bUVdxZLMAh8GszQCZlzsC1eUO+JZFJQA9iQbU/OetPpCewKBgQDxqOX27b6XtZjlUOdG5fzZ" +
-        "7VqIIRhmcK+DsvuK+nTulfvrM7GLO0iPEzDyHZRGo9B89Me5B7cvtQuPyw10tqw/W3rLh9j6gN3Xbav" +
-        "2iJkLcRvUGUWLA58pUbkWnFJzsIpCEke+8LY30HsdQuYpHOK5c3qJKeUNhUuF7DekgPnygQKBgGPDCc" +
-        "57RcJVmCutClT/6itxXpopwVvpjWGEqEGue03pTRVXyuUpIb2O8NEW6MqwBZPJLm8AKDvhLA6zmLvBl" +
-        "kTRQxXx2C0SAbxF2fjY9zh27uYh4MD1ptEC0G5VwfKSviusVA2/M2AUyu+6LvPxC6FA03f0rJWoBMm4" +
-        "7B84lhOrAoGBAMyTZto7OXXEzcKTUra6S+tQ+6ryGW3fRzX+duOYUxUG81SRVmO/tBUq8eyFDdkfJIg" +
-        "j0E/bMEC6yybXhnSfkAGyt6lFP3IRVbvhpAn4aVc+UYikPDMKxdp8zGtPup0lfmWghAwoSpnFa/PBho" +
-        "aXZXgJQlqLlNR1WxHsfs5MQUwBAoGAGYcKCnB12qBvDxav0yQmLJGcr/apyszdvCBU9+pyCEZZgxBGT" +
-        "ude9I9oB2a4vAbvyYhuwmcGku7Ob0ZeD/7nr7wEThJupkcafABeYZext26AFfMtYjDPhjk6bdKmVCfn" +
-        "xLcHHEBcD4Xu7l8tiwvEQ1OzQO0jn/HjZgY8RCeFjBk=";
+    private static final String PRIVATE_KEY_PROPERTY = "pos.license.privateKey";
+    private static final String PRIVATE_KEY_ENV = "AROGYAPOS_LICENSE_PRIVATE_KEY";
 
     public static void main(String[] args) throws Exception {
         // --- CUSTOMIZE THESE FIELDS FOR THE CLIENT ---
@@ -65,7 +43,8 @@ public class LicenseGeneratorUtil {
     }
 
     private static String signRsa(String data) throws Exception {
-        byte[] privateBytes = Base64.getDecoder().decode(RSA_PRIVATE_KEY);
+        String privateKeyValue = resolvePrivateKey();
+        byte[] privateBytes = Base64.getDecoder().decode(privateKeyValue);
         PKCS8EncodedKeySpec keySpec = new PKCS8EncodedKeySpec(privateBytes);
         KeyFactory keyFactory = KeyFactory.getInstance("RSA");
         PrivateKey privateKey = keyFactory.generatePrivate(keySpec);
@@ -74,5 +53,19 @@ public class LicenseGeneratorUtil {
         sig.initSign(privateKey);
         sig.update(data.getBytes(StandardCharsets.UTF_8));
         return Base64.getEncoder().encodeToString(sig.sign());
+    }
+
+    private static String resolvePrivateKey() {
+        String systemValue = System.getProperty(PRIVATE_KEY_PROPERTY);
+        if (systemValue != null && !systemValue.isBlank()) {
+            return systemValue.trim();
+        }
+        String envValue = System.getenv(PRIVATE_KEY_ENV);
+        if (envValue != null && !envValue.isBlank()) {
+            return envValue.trim();
+        }
+        throw new IllegalStateException(
+                "License private key not supplied. Set -D" + PRIVATE_KEY_PROPERTY
+                        + "=<base64-pkcs8-key> or environment variable " + PRIVATE_KEY_ENV + ".");
     }
 }

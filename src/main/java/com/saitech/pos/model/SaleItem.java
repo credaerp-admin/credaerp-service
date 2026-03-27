@@ -35,6 +35,8 @@ public class SaleItem {
     private BigDecimal netAmount = BigDecimal.ZERO;        // Final amount = Item Price + CGST + SGST
     private BigDecimal purchaseRate = BigDecimal.ZERO;      // Your cost price
     private int availableQuantity;       // Sellable quantity in the selected batch at add time
+    private boolean isPrescriptionRequired;  // Regulatory flag
+    private String drugScheduleName;        // H, H1, X, G etc.
 
     /**
      * Helper to get total pieces for stock deduction.
@@ -43,8 +45,12 @@ public class SaleItem {
      * Helper to get total pieces for stock deduction.
      * Uses double precision to handle non-integer unit ratios (e.g., 10.5 pieces/pack).
      */
+    public BigDecimal getUnitRatio() {
+        return unitRatio != null && unitRatio.compareTo(BigDecimal.ZERO) > 0 ? unitRatio : BigDecimal.ONE;
+    }
+
     public int getTotalPieces() {
-        BigDecimal ratio = unitRatio != null ? unitRatio : BigDecimal.ONE;
+        BigDecimal ratio = getUnitRatio();
         return (int) ((quantity + freeQuantity) * ratio.doubleValue() + looseQuantity);
     }
 }

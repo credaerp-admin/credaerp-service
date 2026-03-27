@@ -36,8 +36,12 @@ public class PurchaseItem {
     private int eligibleFreeQty;
     private int physicalStock;
 
+    public BigDecimal getUnitRatio() {
+        return unitRatio != null && unitRatio.compareTo(BigDecimal.ZERO) > 0 ? unitRatio : BigDecimal.ONE;
+    }
+
     public int getTotalPieces() {
-        BigDecimal ratio = unitRatio != null ? unitRatio : BigDecimal.ONE;
+        BigDecimal ratio = getUnitRatio();
         return (int) ((quantity + freeQuantity) * ratio.doubleValue() + looseQuantity);
     }
 }

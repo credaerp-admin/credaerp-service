@@ -26,18 +26,28 @@ public class TrainingModeService {
         int sourceTenantId = liveUser.getTenantId() > 0 ? liveUser.getTenantId() : 1;
         int trainingTenantId = getTrainingTenantId(sourceTenantId);
 
-        try (Connection conn = DatabaseUtil.getConnection()) {
+        Connection conn = null;
+        try {
+            conn = DatabaseUtil.getConnection();
             conn.setAutoCommit(false);
             copyLookupMasters(conn, sourceTenantId, trainingTenantId);
             copyOperationalMasters(conn, sourceTenantId, trainingTenantId);
             copyInventorySnapshot(conn, sourceTenantId, trainingTenantId);
             conn.commit();
+            return buildTrainingUser(liveUser, trainingTenantId);
         } catch (SQLException e) {
+            rollbackQuietly(conn, sourceTenantId);
             logger.error("Unable to prepare training sandbox for tenant {}", sourceTenantId, e);
             throw new IllegalStateException("Unable to prepare training sandbox", e);
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.close();
+                } catch (SQLException e) {
+                    logger.warn("Unable to close training sandbox connection cleanly", e);
+                }
+            }
         }
-
-        return buildTrainingUser(liveUser, trainingTenantId);
     }
 
     public static int getTrainingTenantId(int liveTenantId) {
@@ -316,5 +326,16 @@ public class TrainingModeService {
         trainingUser.setCreatedAt(liveUser.getCreatedAt());
         trainingUser.setTenantId(trainingTenantId);
         return trainingUser;
+    }
+
+    private void rollbackQuietly(Connection conn, int sourceTenantId) {
+        if (conn == null) {
+            return;
+        }
+        try {
+            conn.rollback();
+        } catch (SQLException rollbackError) {
+            logger.warn("Rollback failed while preparing training sandbox for tenant {}", sourceTenantId, rollbackError);
+        }
     }
 }

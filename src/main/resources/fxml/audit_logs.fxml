@@ -52,18 +52,19 @@
     </HBox>
 
     <!-- Main Content -->
-        <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="card">
-            <Label text="Activity Log Stream" styleClass="card-title"/>
-            <TableView fx:id="logsTable" VBox.vgrow="ALWAYS">
-                <columns>
-                    <TableColumn fx:id="timestampCol" text="Date &amp; Time" prefWidth="180"/>
-                    <TableColumn fx:id="userCol" text="User" prefWidth="120"/>
-                    <TableColumn fx:id="actionCol" text="Operation" prefWidth="120"/>
-                    <TableColumn fx:id="detailsCol" text="Description / Record Details" prefWidth="400"/>
-                    <TableColumn fx:id="ipAddressCol" text="Source" prefWidth="150"/>
-                </columns>
-                <columnResizePolicy>
-                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
-                </columnResizePolicy>
-        </VBox>
+    <VBox spacing="15" VBox.vgrow="ALWAYS" styleClass="card">
+        <Label text="Activity Log Stream" styleClass="card-title"/>
+        <TableView fx:id="logsTable" VBox.vgrow="ALWAYS">
+            <columns>
+                <TableColumn fx:id="timestampCol" text="Date &amp; Time" prefWidth="180"/>
+                <TableColumn fx:id="userCol" text="User" prefWidth="120"/>
+                <TableColumn fx:id="actionCol" text="Operation" prefWidth="120"/>
+                <TableColumn fx:id="detailsCol" text="Description / Record Details" prefWidth="400"/>
+                <TableColumn fx:id="sourceCol" text="Module" prefWidth="150"/>
+            </columns>
+            <columnResizePolicy>
+                <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+            </columnResizePolicy>
+        </TableView>
+    </VBox>
 </VBox>

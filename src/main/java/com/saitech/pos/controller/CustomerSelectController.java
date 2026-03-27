@@ -18,10 +18,18 @@ import javafx.stage.Modality;
 import javafx.stage.Stage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
+import javafx.scene.control.Label;
+import javafx.scene.control.Button;
+import javafx.scene.control.ProgressIndicator;
+import com.saitech.pos.util.AppExecutor;
+import javafx.application.Platform;
 
 import java.net.URL;
 import java.util.List;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class CustomerSelectController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(CustomerSelectController.class);
@@ -40,30 +48,57 @@ public class CustomerSelectController implements Initializable {
     private TableColumn<Customer, String> emailCol;
     @FXML
     private TableColumn<Customer, java.math.BigDecimal> creditCol;
+    @FXML
+    private ProgressIndicator loadingIndicator;
+    @FXML
+    private Label paginationLabel;
+    @FXML
+    private Button prevPageBtn;
+    @FXML
+    private Button nextPageBtn;
+
+    private int currentPage = 0;
+    private static final int ITEMS_PER_PAGE = 50; // Smaller page for selection dialog
+    private int totalCustomers = 0;
+    private PauseTransition searchDebounce;
+    private final AtomicLong customerLoadRequestVersion = new AtomicLong();
 
     private CustomerDAO customerDAO = new CustomerDAO();
     private ObservableList<Customer> customerList = FXCollections.observableArrayList();
     private Customer selectedCustomer;
+    private Integer pendingSelectionCustomerId;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
-        loadCustomers();
+        
+        searchDebounce = new PauseTransition(Duration.millis(300));
+        searchDebounce.setOnFinished(e -> {
+            currentPage = 0;
+            loadCustomers();
+        });
 
         searchField.textProperty().addListener((obs, oldVal, newVal) -> {
-            if (newVal.length() >= 2) {
-                searchCustomers(newVal);
-            } else {
-                loadCustomers();
-            }
+            searchDebounce.playFromStart();
         });
 
         customerTable.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             selectedCustomer = newVal;
         });
+        customerTable.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2 && customerTable.getSelectionModel().getSelectedItem() != null) {
+                handleSelect();
+            }
+        });
 
         // Auto-focus search field
-        searchField.requestFocus();
+        Platform.runLater(() -> {
+            if (searchField != null) {
+                searchField.requestFocus();
+            }
+        });
+        
+        loadCustomers();
     }
 
     private void setupTable() {
@@ -96,9 +131,79 @@ public class CustomerSelectController implements Initializable {
     }
 
     private void loadCustomers() {
-        List<Customer> customers = customerDAO.getAllCustomers();
-        customerList.setAll(customers);
-        customerTable.setItems(customerList);
+        loadingIndicator.setVisible(true);
+        customerTable.setOpacity(0.5);
+        customerTable.setPlaceholder(new Label("Loading customers..."));
+        
+        final String query = searchField.getText() != null ? searchField.getText().trim() : "";
+        final int offset = currentPage * ITEMS_PER_PAGE;
+        final long requestVersion = customerLoadRequestVersion.incrementAndGet();
+
+        record CustomerPage(List<Customer> customers, int totalCount) {}
+
+        javafx.concurrent.Task<CustomerPage> loadTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected CustomerPage call() throws Exception {
+                int totalCount = customerDAO.getCustomerCount(query);
+                List<Customer> customers = customerDAO.getCustomersPage(query, offset, ITEMS_PER_PAGE);
+                return new CustomerPage(customers, totalCount);
+            }
+
+            @Override
+            protected void succeeded() {
+                if (requestVersion != customerLoadRequestVersion.get()) {
+                    return;
+                }
+                CustomerPage page = getValue();
+                totalCustomers = page.totalCount();
+                customerList.setAll(page.customers());
+                customerTable.setItems(customerList);
+                if (page.customers().isEmpty()) {
+                    customerTable.setPlaceholder(new Label(query.isEmpty() ? "No customers found." : "No results for '" + query + "'"));
+                }
+                applyPendingSelection();
+                updatePaginationUI();
+                loadingIndicator.setVisible(false);
+                customerTable.setOpacity(1.0);
+            }
+
+            @Override
+            protected void failed() {
+                if (requestVersion != customerLoadRequestVersion.get()) {
+                    return;
+                }
+                logger.error("Failed to load customers for selection", getException());
+                loadingIndicator.setVisible(false);
+                customerTable.setOpacity(1.0);
+                customerTable.setPlaceholder(new Label("Error loading customers."));
+            }
+        };
+        AppExecutor.runTask(loadTask);
+    }
+
+    private void updatePaginationUI() {
+        int start = totalCustomers == 0 ? 0 : currentPage * ITEMS_PER_PAGE + 1;
+        int end = Math.min((currentPage + 1) * ITEMS_PER_PAGE, totalCustomers);
+        paginationLabel.setText(String.format("Showing %d-%d of %d", start, end, totalCustomers));
+        
+        prevPageBtn.setDisable(currentPage == 0);
+        nextPageBtn.setDisable(end >= totalCustomers);
+    }
+
+    @FXML
+    private void handlePreviousPage() {
+        if (currentPage > 0) {
+            currentPage--;
+            loadCustomers();
+        }
+    }
+
+    @FXML
+    private void handleNextPage() {
+        if ((currentPage + 1) * ITEMS_PER_PAGE < totalCustomers) {
+            currentPage++;
+            loadCustomers();
+        }
     }
 
     @FXML
@@ -158,25 +263,35 @@ public class CustomerSelectController implements Initializable {
             dialogStage.showAndWait();
 
             if (controller.isSaveClicked()) {
-                loadCustomers();
                 Customer saved = controller.getSavedCustomer();
                 if (saved != null) {
-                    customerTable.getSelectionModel().select(saved);
-                    selectedCustomer = saved;
+                    pendingSelectionCustomerId = saved.getId();
+                    searchField.setText(saved.getPhone() != null && !saved.getPhone().isBlank() ? saved.getPhone() : saved.getName());
+                    currentPage = 0;
                 }
+                loadCustomers();
             }
         } catch (Exception e) {
             logger.error("Error opening customer form from selection screen", e);
         }
     }
 
-    private void searchCustomers(String query) {
-        List<Customer> customers = customerDAO.searchCustomers(query);
-        customerList.setAll(customers);
-        customerTable.setItems(customerList);
-    }
-
     public Customer getSelectedCustomer() {
         return selectedCustomer;
+    }
+
+    private void applyPendingSelection() {
+        if (pendingSelectionCustomerId == null) {
+            return;
+        }
+        for (Customer customer : customerTable.getItems()) {
+            if (customer.getId() == pendingSelectionCustomerId) {
+                customerTable.getSelectionModel().select(customer);
+                customerTable.scrollTo(customer);
+                selectedCustomer = customer;
+                pendingSelectionCustomerId = null;
+                return;
+            }
+        }
     }
 }

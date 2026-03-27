@@ -22,7 +22,11 @@ import java.net.URL;
 import java.util.List;
 import java.util.Optional;
 import java.util.ResourceBundle;
-import java.util.stream.Collectors;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
+import javafx.geometry.Pos;
+import javafx.scene.layout.HBox;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class CustomerMasterController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(CustomerMasterController.class);
@@ -49,6 +53,30 @@ public class CustomerMasterController implements Initializable {
     private TableColumn<Customer, String> doctorCol;
     @FXML
     private TableColumn<Customer, String> dateCol;
+    @FXML
+    private TableColumn<Customer, Void> actionCol;
+    @FXML
+    private ProgressIndicator loadingIndicator;
+    @FXML
+    private Label paginationLabel;
+    @FXML
+    private Button prevPageBtn;
+    @FXML
+    private Button nextPageBtn;
+    @FXML
+    private Button newCustomerBtn;
+    @FXML
+    private Button receiveCustomerPaymentBtn;
+    @FXML
+    private Button editCustomerBtn;
+    @FXML
+    private Button deleteCustomerBtn;
+
+    private int currentPage = 0;
+    private static final int ITEMS_PER_PAGE = 100;
+    private int totalCustomers = 0;
+    private PauseTransition searchDebounce;
+    private final AtomicLong customerLoadRequestVersion = new AtomicLong();
 
     private CustomerDAO customerDAO = new CustomerDAO();
     private ObservableList<Customer> customerList = FXCollections.observableArrayList();
@@ -56,11 +84,18 @@ public class CustomerMasterController implements Initializable {
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
-        loadCustomers();
+        
+        searchDebounce = new PauseTransition(Duration.millis(300));
+        searchDebounce.setOnFinished(e -> {
+            currentPage = 0;
+            loadCustomers();
+        });
 
         searchField.textProperty().addListener((obs, oldVal, newVal) -> {
-            filterCustomers(newVal);
+            searchDebounce.playFromStart();
         });
+
+        loadCustomers();
     }
 
     private void setupTable() {
@@ -101,54 +136,122 @@ public class CustomerMasterController implements Initializable {
                 handleEditCustomer();
             }
         });
+
+        actionCol.setCellFactory(param -> new TableCell<>() {
+            private final Button editBtn = new Button("Edit");
+            private final Button payBtn = new Button("Pay");
+            private final HBox actions = new HBox(6, editBtn, payBtn);
+            {
+                actions.setAlignment(Pos.CENTER);
+                editBtn.getStyleClass().addAll("action-button", "primary");
+                editBtn.setStyle("-fx-padding: 3 8; -fx-font-size: 11px;");
+                editBtn.setOnAction(event -> {
+                    Customer item = getTableView().getItems().get(getIndex());
+                    customerTable.getSelectionModel().select(item);
+                    handleEditCustomer();
+                });
+
+                payBtn.getStyleClass().addAll("action-button", "success");
+                payBtn.setStyle("-fx-padding: 3 8; -fx-font-size: 11px;");
+                payBtn.setOnAction(event -> {
+                    Customer item = getTableView().getItems().get(getIndex());
+                    customerTable.getSelectionModel().select(item);
+                    handleReceivePayment();
+                });
+            }
+
+            @Override
+            protected void updateItem(Void item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setGraphic(null);
+                    return;
+                }
+                Customer customer = getTableView().getItems().get(getIndex());
+                payBtn.setDisable(customer == null
+                        || customer.getCreditBalance() == null
+                        || customer.getCreditBalance().compareTo(java.math.BigDecimal.ZERO) <= 0);
+                setGraphic(actions);
+            }
+        });
     }
 
     private void loadCustomers() {
+        setListBusy(true);
         customerTable.setPlaceholder(new Label("Loading patients..."));
-        javafx.concurrent.Task<List<Customer>> loadTask = new javafx.concurrent.Task<>() {
+
+        final String query = searchField.getText() != null ? searchField.getText().trim() : "";
+        final int offset = currentPage * ITEMS_PER_PAGE;
+        final long requestVersion = customerLoadRequestVersion.incrementAndGet();
+
+        record CustomerPage(List<Customer> customers, int totalCount) {}
+
+        javafx.concurrent.Task<CustomerPage> loadTask = new javafx.concurrent.Task<>() {
             @Override
-            protected List<Customer> call() throws Exception {
-                return customerDAO.getAllCustomers();
+            protected CustomerPage call() throws Exception {
+                int totalCount = customerDAO.getCustomerCount(query);
+                List<Customer> customers = customerDAO.getCustomersPage(query, offset, ITEMS_PER_PAGE);
+                return new CustomerPage(customers, totalCount);
             }
 
             @Override
             protected void succeeded() {
-                customerList.setAll(getValue());
-                customerTable.setItems(customerList);
-                if (getValue().isEmpty()) {
-                    customerTable.setPlaceholder(new Label("No patients found."));
+                if (requestVersion != customerLoadRequestVersion.get()) {
+                    return;
                 }
+                CustomerPage page = getValue();
+                totalCustomers = page.totalCount();
+                customerList.setAll(page.customers());
+                customerTable.setItems(customerList);
+                if (page.customers().isEmpty()) {
+                    customerTable.setPlaceholder(new Label(query.isEmpty() ? "No patients found." : "No results for '" + query + "'"));
+                }
+                updatePaginationUI();
+                setListBusy(false);
             }
 
             @Override
             protected void failed() {
+                if (requestVersion != customerLoadRequestVersion.get()) {
+                    return;
+                }
                 logger.error("Failed to load customers", getException());
-                javafx.application.Platform.runLater(() -> {
-                    customerTable.setPlaceholder(new Label("Error loading patients."));
-                });
+                setListBusy(false);
+                customerTable.setPlaceholder(new Label("Error loading patients."));
             }
         };
         AppExecutor.runTask(loadTask);
     }
 
-    @FXML
-    public void handleSearch() {
-        loadCustomers();
+    private void updatePaginationUI() {
+        int start = totalCustomers == 0 ? 0 : currentPage * ITEMS_PER_PAGE + 1;
+        int end = Math.min((currentPage + 1) * ITEMS_PER_PAGE, totalCustomers);
+        paginationLabel.setText(String.format("Showing %d-%d of %d items", start, end, totalCustomers));
+        
+        prevPageBtn.setDisable(currentPage == 0);
+        nextPageBtn.setDisable(end >= totalCustomers);
     }
 
-    private void filterCustomers(String query) {
-        if (query == null || query.isEmpty()) {
-            customerTable.setItems(customerList);
-            return;
+    @FXML
+    private void handlePreviousPage() {
+        if (currentPage > 0) {
+            currentPage--;
+            loadCustomers();
         }
+    }
 
-        String lowerQuery = query.toLowerCase();
-        ObservableList<Customer> filteredList = customerList.stream()
-                .filter(c -> c.getName().toLowerCase().contains(lowerQuery) ||
-                        (c.getPhone() != null && c.getPhone().contains(query)) ||
-                        (c.getEmail() != null && c.getEmail().toLowerCase().contains(lowerQuery)))
-                .collect(Collectors.toCollection(FXCollections::observableArrayList));
-        customerTable.setItems(filteredList);
+    @FXML
+    private void handleNextPage() {
+        if ((currentPage + 1) * ITEMS_PER_PAGE < totalCustomers) {
+            currentPage++;
+            loadCustomers();
+        }
+    }
+
+    @FXML
+    public void handleSearch() {
+        currentPage = 0;
+        loadCustomers();
     }
 
     @FXML
@@ -185,12 +288,32 @@ public class CustomerMasterController implements Initializable {
 
         Optional<ButtonType> result = alert.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
-            if (customerDAO.deleteCustomer(selected.getId())) {
-                showAlert("Success", "Customer deleted successfully.");
-            } else {
-                showAlert("Delete Blocked", "Customer could not be deleted. Existing invoices or related records still reference this customer.");
-            }
-            loadCustomers();
+            setListBusy(true);
+            javafx.concurrent.Task<Boolean> deleteTask = new javafx.concurrent.Task<>() {
+                @Override
+                protected Boolean call() {
+                    return customerDAO.deleteCustomer(selected.getId());
+                }
+
+                @Override
+                protected void succeeded() {
+                    setListBusy(false);
+                    if (Boolean.TRUE.equals(getValue())) {
+                        showAlert("Success", "Customer deleted successfully.");
+                    } else {
+                        showAlert("Delete Blocked", "Customer could not be deleted. Existing invoices or related records still reference this customer.");
+                    }
+                    loadCustomers();
+                }
+
+                @Override
+                protected void failed() {
+                    setListBusy(false);
+                    logger.error("Failed to delete customer {}", selected.getId(), getException());
+                    showAlert("Error", "Could not delete patient record.");
+                }
+            };
+            AppExecutor.runTask(deleteTask);
         }
     }
 
@@ -257,5 +380,20 @@ public class CustomerMasterController implements Initializable {
             alert.setContentText(content);
             alert.showAndWait();
         });
+    }
+
+    private void setListBusy(boolean busy) {
+        if (loadingIndicator != null) loadingIndicator.setVisible(busy);
+        if (customerTable != null) {
+            customerTable.setDisable(busy);
+            customerTable.setOpacity(busy ? 0.5 : 1.0);
+        }
+        if (searchField != null) searchField.setDisable(busy);
+        if (prevPageBtn != null) prevPageBtn.setDisable(busy || currentPage == 0);
+        if (nextPageBtn != null) nextPageBtn.setDisable(busy || (currentPage + 1) * ITEMS_PER_PAGE >= totalCustomers);
+        if (newCustomerBtn != null) newCustomerBtn.setDisable(busy);
+        if (receiveCustomerPaymentBtn != null) receiveCustomerPaymentBtn.setDisable(busy);
+        if (editCustomerBtn != null) editCustomerBtn.setDisable(busy);
+        if (deleteCustomerBtn != null) deleteCustomerBtn.setDisable(busy);
     }
 }

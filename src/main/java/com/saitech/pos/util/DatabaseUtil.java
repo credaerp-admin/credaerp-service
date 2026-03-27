@@ -123,7 +123,7 @@ public class DatabaseUtil {
     }
 
     public static String getLastBackupTime() {
-        String sql = "SELECT MAX(created_at) as last_backup FROM backup_history";
+        String sql = "SELECT MAX(created_at) as last_backup FROM backup_history WHERE status = 'SUCCESS'";
         try (Connection conn = getConnection();
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {

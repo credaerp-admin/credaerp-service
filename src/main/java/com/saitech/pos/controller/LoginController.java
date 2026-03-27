@@ -3,18 +3,29 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.AuditDAO;
 import com.saitech.pos.dao.UserDAO;
 import com.saitech.pos.model.User;
+import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.CredentialPolicy;
 import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.SessionManager;
+import com.saitech.pos.util.SupportTenantResolver;
+import com.saitech.pos.util.TenantContext;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
+import javafx.geometry.Insets;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.GridPane;
 import javafx.stage.Stage;
 
 import java.io.IOException;
@@ -24,6 +35,7 @@ import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -51,6 +63,7 @@ public class LoginController implements Initializable {
     private static final Map<String, LocalDateTime> lastAttemptAt = new ConcurrentHashMap<>();
     private static final Duration LOGIN_TRACKING_TTL = Duration.ofHours(24);
     private static final int MAX_TRACKED_LOGINS = 5000;
+    private record AdminRecoveryResult(String username, String message) {}
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -58,10 +71,26 @@ public class LoginController implements Initializable {
     }
 
     private void loadBranding() {
-        CompanySettings cs = settingsDAO.getSettings();
-        if (cs != null && cs.getPharmacyName() != null) {
-            appNameLabel.setText(cs.getPharmacyName());
-        }
+        javafx.concurrent.Task<CompanySettings> brandingTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected CompanySettings call() {
+                return settingsDAO.getSettings();
+            }
+
+            @Override
+            protected void succeeded() {
+                CompanySettings cs = getValue();
+                if (cs != null && cs.getPharmacyName() != null) {
+                    appNameLabel.setText(cs.getPharmacyName());
+                }
+            }
+
+            @Override
+            protected void failed() {
+                logger.warn("Failed to load login branding", getException());
+            }
+        };
+        AppExecutor.runTask(brandingTask);
     }
 
     @FXML

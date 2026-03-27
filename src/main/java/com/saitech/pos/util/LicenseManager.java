@@ -22,10 +22,10 @@ import java.util.Enumeration;
 /**
  * Manages offline license validation for ArogyaPOS.
  * 
- * License Key Format: BASE64(HMAC-SHA256(payload, secret))
+ * License Key Format: BASE64(payload|SIG|rsaSignatureBase64)
  * Payload: pharmacyName|hardwareFingerprint|expiryDate|licenseType|maxUsers
  * 
- * The license key is verified locally using the embedded secret.
+ * The license key is verified locally using the embedded RSA public key.
  * Anti-tampering: compares system clock against last-validated timestamp.
  */
 public class LicenseManager {
@@ -141,7 +141,10 @@ public class LicenseManager {
             // Save to database
             info.setActivationDate(LocalDate.now());
             info.setLastValidatedAt(LocalDateTime.now());
-            licenseDAO.saveLicense(info);
+            if (!licenseDAO.saveLicense(info)) {
+                logger.error("License validation passed but persistence failed.");
+                return null;
+            }
             
             cachedLicense = info;
             logger.info("License activated successfully for '{}'. Expires: {}", 

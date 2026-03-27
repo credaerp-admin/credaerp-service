@@ -85,6 +85,34 @@ class ItemDAOTest {
     }
 
     @Test
+    void testGetExpiringSoonBatches_WithLimit() throws SQLException {
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(false);
+
+        List<ItemBatch> batches = itemDAO.getExpiringSoonBatches(30, 12);
+
+        assertTrue(batches.isEmpty());
+        verify(mockPreparedStatement).setInt(4, 12);
+    }
+
+    @Test
+    void testGetBatchesForAdjustment_WithQueryAndLimit() throws SQLException {
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(false);
+
+        List<com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem> batches =
+                itemDAO.getBatchesForAdjustment("para", 250);
+
+        assertTrue(batches.isEmpty());
+        verify(mockPreparedStatement).setInt(1, 1);
+        verify(mockPreparedStatement).setString(2, "%para%");
+        verify(mockPreparedStatement).setString(3, "%para%");
+        verify(mockPreparedStatement).setInt(4, 250);
+    }
+
+    @Test
     void testSaveItem_Update() throws SQLException {
         Item item = new Item();
         item.setId(1);
@@ -98,5 +126,26 @@ class ItemDAOTest {
 
         assertTrue(success);
         verify(mockPreparedStatement, atLeast(1)).executeUpdate();
+    }
+
+    @Test
+    void testSaveItem_NormalizesMissingRatio() throws SQLException {
+        Item item = new Item();
+        item.setName("Ratio Missing");
+        item.setMrp(new BigDecimal("5.00"));
+        item.setPurchaseRate(BigDecimal.ONE);
+        item.setSellingRate(new BigDecimal("6.00"));
+        item.setRatio(null);
+
+        when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeUpdate()).thenReturn(1);
+        when(mockResultSet.next()).thenReturn(true);
+        when(mockResultSet.getInt(1)).thenReturn(42);
+
+        boolean success = itemDAO.saveItem(item);
+
+        assertTrue(success);
+        assertEquals(BigDecimal.ONE, item.getRatio());
+        verify(mockPreparedStatement).setBigDecimal(17, BigDecimal.ONE);
     }
 }

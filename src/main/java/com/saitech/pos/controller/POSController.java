@@ -59,6 +59,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicLong;
 import com.saitech.pos.service.payment.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -196,6 +197,11 @@ public class POSController implements Initializable {
     // Loyalty Redemption State
     private int appliedLoyaltyPoints = 0;
     private BigDecimal appliedLoyaltyAmountVal = BigDecimal.ZERO;
+    private boolean loyaltyEnabledCache = false;
+    private CompanySettings loyaltySettingsCache = new CompanySettings();
+    private final AtomicLong creditNoteLookupRequestVersion = new AtomicLong();
+
+    private record HeldSaleResumeContext(HeldSale heldSale, Customer customer, SaleReturn creditNote) {}
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -203,20 +209,42 @@ public class POSController implements Initializable {
         billTable.setItems(billItems);
         billTable.setEditable(true);
 
-        // Gate all loyalty UI based on admin setting
-        boolean loyaltyOn = isLoyaltyEnabled();
+        // Gate all loyalty UI based on admin setting (load asynchronously to avoid blocking UI)
         if (customerPointsLabel != null) {
-            customerPointsLabel.setVisible(loyaltyOn);
-            customerPointsLabel.setManaged(loyaltyOn);
+            customerPointsLabel.setVisible(false);
+            customerPointsLabel.setManaged(false);
         }
         if (redeemPointsBtn != null) {
-            redeemPointsBtn.setVisible(loyaltyOn);
-            redeemPointsBtn.setManaged(loyaltyOn);
+            redeemPointsBtn.setVisible(false);
+            redeemPointsBtn.setManaged(false);
         }
         if (loyaltyStatusBox != null) {
             loyaltyStatusBox.setVisible(false);
             loyaltyStatusBox.setManaged(false);
         }
+
+        javafx.concurrent.Task<CompanySettings> loyaltyTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected CompanySettings call() {
+                CompanySettings settings = companySettingsDAO.getSettings();
+                return settings != null ? settings : new CompanySettings();
+            }
+            @Override
+            protected void succeeded() {
+                loyaltySettingsCache = getValue();
+                loyaltyEnabledCache = loyaltySettingsCache.isLoyaltyEnabled();
+                boolean enabled = loyaltyEnabledCache;
+                if (customerPointsLabel != null) {
+                    customerPointsLabel.setVisible(enabled);
+                    customerPointsLabel.setManaged(enabled);
+                }
+                if (redeemPointsBtn != null) {
+                    redeemPointsBtn.setVisible(enabled);
+                    redeemPointsBtn.setManaged(enabled);
+                }
+            }
+        };
+        AppExecutor.runTask(loyaltyTask);
 
         // Enable keyboard shortcuts
         billTable.addEventFilter(KeyEvent.KEY_PRESSED, this::handleTableKeyPress);
@@ -868,7 +896,7 @@ public class POSController implements Initializable {
             saleItem.setExpiryDate(batch != null ? batch.getExpiryDate() : null);
             saleItem.setQuantity(1);
             saleItem.setLooseQuantity(0);
-            saleItem.setUnitRatio(item.getRatio() != null ? item.getRatio() : BigDecimal.ONE);
+            saleItem.setUnitRatio(item.getUnitRatio());
             saleItem.setMrp(batch != null ? batch.getMrp() : item.getMrp());
             saleItem.setPurchaseRate(batch != null ? batch.getPurchaseRate() : item.getPurchaseRate());
             saleItem.setAvailableQuantity(batch != null ? batch.getQuantity() : Integer.MAX_VALUE);
@@ -881,6 +909,8 @@ public class POSController implements Initializable {
             saleItem.setSgstAmount(BigDecimal.ZERO);
             saleItem.setTaxableValue(BigDecimal.ZERO);
             saleItem.setTaxAmount(BigDecimal.ZERO);
+            saleItem.setPrescriptionRequired(item.isPrescriptionRequired());
+            saleItem.setDrugScheduleName(item.getDrugScheduleName());
 
             recalculateItemTaxes(saleItem);
             billItems.add(saleItem);
@@ -1073,7 +1103,7 @@ public class POSController implements Initializable {
         }
 
         // Display Loyalty Points — visible only when loyalty is admin-enabled
-        boolean loyaltyOn = isLoyaltyEnabled();
+        boolean loyaltyOn = loyaltyEnabledCache;
         if (customerPointsLabel != null) {
             customerPointsLabel.setText("Points: " + customer.getLoyaltyPoints());
             customerPointsLabel.setVisible(loyaltyOn);
@@ -1230,34 +1260,53 @@ public class POSController implements Initializable {
             return;
         }
 
-        SaleReturn note = saleDAO.getCreditNoteByNo(noteNo);
-        if (note == null) {
-            showAlert("Invalid or already redeemed Credit Note number.", Alert.AlertType.ERROR);
-            appliedCreditNote = null;
-            appliedCreditAmountVal = BigDecimal.ZERO;
-            creditBox.setVisible(false);
-            creditBox.setManaged(false);
-            updateTotals();
-            return;
-        }
+        final long requestVersion = creditNoteLookupRequestVersion.incrementAndGet();
+        setUIBusy(true);
 
-        appliedCreditNote = note;
+        Task<SaleReturn> loadCreditNoteTask = new Task<>() {
+            @Override
+            protected SaleReturn call() {
+                return saleDAO.getCreditNoteByNo(noteNo);
+            }
 
-        // Calculate initial net total to see how much we can apply
-        BigDecimal currentNet = billItems.stream()
-                .map(SaleItem::getNetAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+            @Override
+            protected void succeeded() {
+                if (requestVersion != creditNoteLookupRequestVersion.get()) {
+                    return;
+                }
+                setUIBusy(false);
+                SaleReturn note = getValue();
+                if (note == null) {
+                    showAlert("Invalid or already redeemed Credit Note number.", Alert.AlertType.ERROR);
+                    clearAppliedCreditNote();
+                    return;
+                }
 
-        if (note.getRedeemableAmount().compareTo(currentNet) >= 0) {
-            appliedCreditAmountVal = currentNet;
-        } else {
-            appliedCreditAmountVal = note.getRedeemableAmount();
-        }
+                appliedCreditNote = note;
+                BigDecimal currentNet = billItems.stream()
+                        .map(SaleItem::getNetAmount)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                appliedCreditAmountVal = note.getRedeemableAmount().min(currentNet);
 
-        creditBox.setVisible(true);
-        creditBox.setManaged(true);
-        showAlert("Credit Note Applied: Rs. " + appliedCreditAmountVal, Alert.AlertType.INFORMATION);
-        updateTotals();
+                if (creditBox != null) {
+                    creditBox.setVisible(true);
+                    creditBox.setManaged(true);
+                }
+                showAlert("Credit Note Applied: Rs. " + appliedCreditAmountVal, Alert.AlertType.INFORMATION);
+                updateTotals();
+            }
+
+            @Override
+            protected void failed() {
+                if (requestVersion != creditNoteLookupRequestVersion.get()) {
+                    return;
+                }
+                setUIBusy(false);
+                logger.error("Error applying credit note {}", noteNo, getException());
+                showAlert("Could not validate the credit note.", Alert.AlertType.ERROR);
+            }
+        };
+        AppExecutor.runTask(loadCreditNoteTask);
     }
 
     @FXML
@@ -1267,14 +1316,14 @@ public class POSController implements Initializable {
             return;
         }
 
-        CompanySettings settings = companySettingsDAO.getSettings();
-        if (settings == null || !settings.isLoyaltyEnabled()) {
+        if (!loyaltyEnabledCache) {
             showAlert("Loyalty program is currently disabled in system settings.", Alert.AlertType.WARNING);
             return;
         }
 
-        if (selectedCustomer.getLoyaltyPoints() < settings.getLoyaltyMinimumRedeemPoints()) {
-            showAlert("Insufficient points. Minimum " + settings.getLoyaltyMinimumRedeemPoints() + " points required to redeem.", Alert.AlertType.WARNING);
+        int minimumRedeemPoints = getLoyaltyMinimumRedeemPoints();
+        if (selectedCustomer.getLoyaltyPoints() < minimumRedeemPoints) {
+            showAlert("Insufficient points. Minimum " + minimumRedeemPoints + " points required to redeem.", Alert.AlertType.WARNING);
             return;
         }
 
@@ -1295,12 +1344,12 @@ public class POSController implements Initializable {
                     showAlert("Cannot redeem more than available points (" + selectedCustomer.getLoyaltyPoints() + ").", Alert.AlertType.WARNING);
                     return;
                 }
-                if (pointsToRedeem < settings.getLoyaltyMinimumRedeemPoints()) {
-                    showAlert("Minimum " + settings.getLoyaltyMinimumRedeemPoints() + " points must be redeemed.", Alert.AlertType.WARNING);
+                if (pointsToRedeem < minimumRedeemPoints) {
+                    showAlert("Minimum " + minimumRedeemPoints + " points must be redeemed.", Alert.AlertType.WARNING);
                     return;
                 }
 
-                BigDecimal valuePerPoint = settings.getLoyaltyValuePerPoint();
+                BigDecimal valuePerPoint = getLoyaltyValuePerPoint();
                 BigDecimal redemptionValue = valuePerPoint.multiply(new BigDecimal(pointsToRedeem));
                 
                 // Cap redemption at bill net amount
@@ -1340,12 +1389,18 @@ public class POSController implements Initializable {
 
     /** Returns true only when the admin has enabled the loyalty program in Settings. */
     private boolean isLoyaltyEnabled() {
-        try {
-            com.saitech.pos.model.CompanySettings s = companySettingsDAO.getSettings();
-            return s != null && s.isLoyaltyEnabled();
-        } catch (Exception e) {
-            return false;
+        return loyaltyEnabledCache;
+    }
+
+    private int getLoyaltyMinimumRedeemPoints() {
+        return loyaltySettingsCache != null ? loyaltySettingsCache.getLoyaltyMinimumRedeemPoints() : 100;
+    }
+
+    private BigDecimal getLoyaltyValuePerPoint() {
+        if (loyaltySettingsCache == null || loyaltySettingsCache.getLoyaltyValuePerPoint() == null) {
+            return BigDecimal.ONE;
         }
+        return loyaltySettingsCache.getLoyaltyValuePerPoint();
     }
 
     @FXML
@@ -1387,17 +1442,12 @@ public class POSController implements Initializable {
     }
 
     private boolean validateControlledSaleCompliance() {
-        java.util.Set<Integer> checkedItemIds = new java.util.HashSet<>();
         for (SaleItem billItem : billItems) {
-            if (!checkedItemIds.add(billItem.getItemId())) {
-                continue;
-            }
-            Item item = itemDAO.getItemById(billItem.getItemId());
-            if (item == null || !item.isPrescriptionRequired()) {
+            if (!billItem.isPrescriptionRequired()) {
                 continue;
             }
 
-            String scheduleName = normalizeScheduleName(item.getDrugScheduleName());
+            String scheduleName = normalizeScheduleName(billItem.getDrugScheduleName());
             if (!"H1".equalsIgnoreCase(scheduleName) && !"X".equalsIgnoreCase(scheduleName)) {
                 continue;
             }
@@ -1450,16 +1500,6 @@ public class POSController implements Initializable {
     }
 
     private Customer resolveSelectedCustomerForCompliance() {
-        if (selectedCustomer == null) {
-            return null;
-        }
-        if ((selectedCustomer.getAddress() == null || selectedCustomer.getAddress().trim().isEmpty())
-                && selectedCustomer.getId() > 0) {
-            Customer refreshed = customerDAO.getCustomerById(selectedCustomer.getId());
-            if (refreshed != null) {
-                selectedCustomer = refreshed;
-            }
-        }
         return selectedCustomer;
     }
 
@@ -1543,13 +1583,23 @@ public class POSController implements Initializable {
     private void executeSaveTask(final List<SalePayment> payments, final PaymentResponse paymentResponse) {
         setUIBusy(true);
 
+        final Customer customerSnapshot = selectedCustomer;
+        final String doctorNameSnapshot = doctorNameField != null ? doctorNameField.getText().trim() : "";
+        final SaleReturn appliedCreditNoteSnapshot = appliedCreditNote;
+        final BigDecimal appliedCreditSnapshot = appliedCreditAmountVal != null ? appliedCreditAmountVal : BigDecimal.ZERO;
+        final int appliedLoyaltyPointsSnapshot = appliedLoyaltyPoints;
+        final BigDecimal appliedLoyaltySnapshot = appliedLoyaltyAmountVal != null ? appliedLoyaltyAmountVal : BigDecimal.ZERO;
+        final String paymentModeSnapshot = paymentMode;
+        final List<SalePayment> paymentSnapshot = cloneSalePayments(payments);
+        final List<SaleItem> billItemSnapshot = cloneSaleItems(billItems);
+
         BigDecimal totalAmount_ = BigDecimal.ZERO;
         BigDecimal totalDiscount_ = BigDecimal.ZERO;
         BigDecimal netAmountBeforeCredit_ = BigDecimal.ZERO;
         BigDecimal totalCgst_ = BigDecimal.ZERO;
         BigDecimal totalSgst_ = BigDecimal.ZERO;
 
-        for (SaleItem item : billItems) {
+        for (SaleItem item : billItemSnapshot) {
             BigDecimal totalPacks = new BigDecimal(item.getQuantity())
                 .add(item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0 
                      ? new BigDecimal(item.getLooseQuantity()).divide(item.getUnitRatio(), 8, RoundingMode.HALF_UP) 
@@ -1568,20 +1618,18 @@ public class POSController implements Initializable {
         final BigDecimal totalSgst = totalSgst_;
         final BigDecimal totalTaxAmount = totalCgst.add(totalSgst);
 
-        final BigDecimal appliedCredit = appliedCreditAmountVal != null ? appliedCreditAmountVal : BigDecimal.ZERO;
-        final BigDecimal appliedLoyalty = appliedLoyaltyAmountVal != null ? appliedLoyaltyAmountVal : BigDecimal.ZERO;
+        final BigDecimal appliedCredit = appliedCreditSnapshot;
+        final BigDecimal appliedLoyalty = appliedLoyaltySnapshot;
 
         Task<SaleInvoice> saveTask = new Task<>() {
             @Override
             protected SaleInvoice call() throws Exception {
                 SaleInvoice invoice = new SaleInvoice();
                 invoice.setInvoiceDate(LocalDateTime.now());
-                invoice.setCustomerId(selectedCustomer != null ? selectedCustomer.getId() : 0);
-
-                invoice.setCustomerName(selectedCustomer != null ? selectedCustomer.getName() : null);
-                invoice.setCustomerPhone(selectedCustomer != null ? selectedCustomer.getPhone() : null);
-                String doctorName = doctorNameField.getText() != null ? doctorNameField.getText().trim() : "";
-                invoice.setDoctorName(doctorName);
+                invoice.setCustomerId(customerSnapshot != null ? customerSnapshot.getId() : 0);
+                invoice.setCustomerName(customerSnapshot != null ? customerSnapshot.getName() : null);
+                invoice.setCustomerPhone(customerSnapshot != null ? customerSnapshot.getPhone() : null);
+                invoice.setDoctorName(doctorNameSnapshot);
 
                 // Set Integrated Payment Details
                 if (paymentResponse != null) {
@@ -1591,15 +1639,15 @@ public class POSController implements Initializable {
                 }
 
                 // Manual Credit Redemption Tracking
-                if (appliedCreditNote != null && appliedCreditAmountVal.compareTo(BigDecimal.ZERO) > 0) {
-                    invoice.setAppliedCreditNoteNo(appliedCreditNote.getReturnNo());
-                    invoice.setAppliedCreditAmount(appliedCreditAmountVal);
+                if (appliedCreditNoteSnapshot != null && appliedCreditSnapshot.compareTo(BigDecimal.ZERO) > 0) {
+                    invoice.setAppliedCreditNoteNo(appliedCreditNoteSnapshot.getReturnNo());
+                    invoice.setAppliedCreditAmount(appliedCreditSnapshot);
                 }
 
                 // Loyalty Redemption Tracking
-                if (appliedLoyaltyPoints > 0 && appliedLoyaltyAmountVal.compareTo(BigDecimal.ZERO) > 0) {
-                    invoice.setLoyaltyPointsRedeemed(appliedLoyaltyPoints);
-                    invoice.setLoyaltyAmountRedeemed(appliedLoyaltyAmountVal);
+                if (appliedLoyaltyPointsSnapshot > 0 && appliedLoyaltySnapshot.compareTo(BigDecimal.ZERO) > 0) {
+                    invoice.setLoyaltyPointsRedeemed(appliedLoyaltyPointsSnapshot);
+                    invoice.setLoyaltyAmountRedeemed(appliedLoyaltySnapshot);
                 }
 
 
@@ -1614,20 +1662,19 @@ public class POSController implements Initializable {
                 BigDecimal roundedNet = rawNet.setScale(0, RoundingMode.HALF_UP);
                 invoice.setNetAmount(roundedNet);
                 invoice.setRoundOff(roundedNet.subtract(rawNet));
-                invoice.setPaymentMode(SalePaymentUtil.summaryMode(payments, paymentMode));
-                invoice.setPaymentStatus(SalePaymentUtil.determinePaymentStatus(payments, invoice.getNetAmount()));
+                invoice.setPaymentMode(SalePaymentUtil.summaryMode(paymentSnapshot, paymentModeSnapshot));
+                invoice.setPaymentStatus(SalePaymentUtil.determinePaymentStatus(paymentSnapshot, invoice.getNetAmount()));
                 invoice.setNotes("Generated from POS Terminal"
                         + (appliedCredit.compareTo(BigDecimal.ZERO) > 0 ? " | Credit Applied: Rs. " + appliedCredit
                                 : ""));
-                invoice.setPayments(payments);
-
-                invoice.setItems(new ArrayList<>(billItems));
+                invoice.setPayments(paymentSnapshot);
+                invoice.setItems(billItemSnapshot);
                 invoice.setCreatedBy(
                         SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0);
 
                 int invoiceId = saleDAO.saveSale(invoice);
                 if (invoiceId > 0) {
-                    analyticsDAO.refreshAnalyticsCache();
+                    // Analytics refresh is now handled hourly by DashboardController
                 }
                 if (invoiceId <= 0) {
                     return null;
@@ -1841,22 +1888,36 @@ public class POSController implements Initializable {
 
     private void resumeHeldBill(int heldSaleId) {
         setUIBusy(true);
-        Task<HeldSale> resumeTask = new Task<>() {
+        Task<HeldSaleResumeContext> resumeTask = new Task<>() {
             @Override
-            protected HeldSale call() {
-                return heldSaleDAO.resumeHeldSale(heldSaleId);
+            protected HeldSaleResumeContext call() {
+                HeldSale heldSale = heldSaleDAO.resumeHeldSale(heldSaleId);
+                if (heldSale == null) {
+                    return null;
+                }
+
+                Customer customer = null;
+                if (heldSale.getCustomerId() > 0) {
+                    customer = customerDAO.getCustomerById(heldSale.getCustomerId());
+                }
+
+                SaleReturn creditNote = null;
+                if (heldSale.getAppliedCreditNoteNo() != null && !heldSale.getAppliedCreditNoteNo().isBlank()) {
+                    creditNote = saleDAO.getCreditNoteByNo(heldSale.getAppliedCreditNoteNo());
+                }
+                return new HeldSaleResumeContext(heldSale, customer, creditNote);
             }
 
             @Override
             protected void succeeded() {
                 setUIBusy(false);
-                HeldSale heldSale = getValue();
-                if (heldSale == null) {
+                HeldSaleResumeContext context = getValue();
+                if (context == null || context.heldSale() == null) {
                     showAlert("The selected held bill is no longer available.", Alert.AlertType.WARNING);
                     return;
                 }
-                applyHeldSale(heldSale);
-                showAlert("Resumed held bill " + heldSale.getHoldNo() + ".", Alert.AlertType.INFORMATION);
+                applyHeldSale(context);
+                showAlert("Resumed held bill " + context.heldSale().getHoldNo() + ".", Alert.AlertType.INFORMATION);
             }
 
             @Override
@@ -1888,7 +1949,15 @@ public class POSController implements Initializable {
         if (splitPaymentBtn != null) {
             splitPaymentBtn.setDisable(busy);
         }
-        searchField.setDisable(busy);
+        if (searchField != null) searchField.setDisable(busy);
+        if (billTable != null) billTable.setDisable(busy);
+        if (doctorNameField != null) doctorNameField.setDisable(busy);
+        if (creditNoteField != null) creditNoteField.setDisable(busy);
+        if (cashBtn != null) cashBtn.setDisable(busy);
+        if (cardBtn != null) cardBtn.setDisable(busy);
+        if (upiBtn != null) upiBtn.setDisable(busy);
+        if (creditBtn != null) creditBtn.setDisable(busy);
+        if (redeemPointsBtn != null) redeemPointsBtn.setDisable(busy);
     }
 
     @FXML
@@ -2079,11 +2148,16 @@ public class POSController implements Initializable {
     }
 
     private void applyHeldSale(HeldSale heldSale) {
+        applyHeldSale(new HeldSaleResumeContext(heldSale, null, null));
+    }
+
+    private void applyHeldSale(HeldSaleResumeContext context) {
+        HeldSale heldSale = context.heldSale();
         resetBillState();
         billItems.setAll(cloneSaleItems(heldSale.getItems()));
 
         if (heldSale.getCustomerId() > 0) {
-            Customer customer = customerDAO.getCustomerById(heldSale.getCustomerId());
+            Customer customer = context.customer();
             if (customer == null) {
                 customer = new Customer();
                 customer.setId(0);
@@ -2098,7 +2172,7 @@ public class POSController implements Initializable {
         }
 
         restoreHeldPayments(heldSale);
-        restoreHeldCredit(heldSale);
+        restoreHeldCredit(heldSale, context.creditNote());
         updateTotals();
 
         if (searchField != null) {
@@ -2107,15 +2181,11 @@ public class POSController implements Initializable {
     }
 
     private void restoreHeldCredit(HeldSale heldSale) {
-        appliedCreditNote = null;
-        appliedCreditAmountVal = BigDecimal.ZERO;
-        if (creditBox != null) {
-            creditBox.setVisible(false);
-            creditBox.setManaged(false);
-        }
-        if (creditNoteField != null) {
-            creditNoteField.clear();
-        }
+        restoreHeldCredit(heldSale, null);
+    }
+
+    private void restoreHeldCredit(HeldSale heldSale, SaleReturn note) {
+        clearAppliedCreditNote();
 
         if (heldSale.getAppliedCreditNoteNo() == null || heldSale.getAppliedCreditNoteNo().isBlank()) {
             return;
@@ -2125,7 +2195,6 @@ public class POSController implements Initializable {
             creditNoteField.setText(heldSale.getAppliedCreditNoteNo());
         }
 
-        SaleReturn note = saleDAO.getCreditNoteByNo(heldSale.getAppliedCreditNoteNo());
         if (note == null) {
             showAlert("Held bill resumed, but credit note " + heldSale.getAppliedCreditNoteNo() + " is no longer redeemable.", Alert.AlertType.WARNING);
             return;
@@ -2181,6 +2250,9 @@ public class POSController implements Initializable {
         clone.setHsnCode(item.getHsnCode());
         clone.setExpiryDate(item.getExpiryDate());
         clone.setQuantity(item.getQuantity());
+        clone.setLooseQuantity(item.getLooseQuantity());
+        clone.setFreeQuantity(item.getFreeQuantity());
+        clone.setUnitRatio(item.getUnitRatio());
         clone.setMrp(item.getMrp());
         clone.setItemPrice(item.getItemPrice());
         clone.setDiscountPercent(item.getDiscountPercent());
@@ -2193,7 +2265,22 @@ public class POSController implements Initializable {
         clone.setNetAmount(item.getNetAmount());
         clone.setPurchaseRate(item.getPurchaseRate());
         clone.setAvailableQuantity(item.getAvailableQuantity());
+        clone.setPrescriptionRequired(item.isPrescriptionRequired());
+        clone.setDrugScheduleName(item.getDrugScheduleName());
         return clone;
+    }
+
+    private void clearAppliedCreditNote() {
+        appliedCreditNote = null;
+        appliedCreditAmountVal = BigDecimal.ZERO;
+        if (creditBox != null) {
+            creditBox.setVisible(false);
+            creditBox.setManaged(false);
+        }
+        if (creditNoteField != null) {
+            creditNoteField.clear();
+        }
+        updateTotals();
     }
 
     private BigDecimal calculateCurrentNetTotal() {

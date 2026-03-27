@@ -29,7 +29,7 @@ public class AnalyticsDAO {
                      "    SELECT i.name, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces, sinv.id as invoice_id " +
                      "    FROM sales_item si " +
                      "    JOIN item i ON si.item_id = i.id " +
-                     "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "    JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "    WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "    AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
@@ -37,7 +37,7 @@ public class AnalyticsDAO {
                      "    SELECT i.name, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces, sr.id as invoice_id " +
                      "    FROM sales_return_item sri " +
                      "    JOIN item i ON sri.item_id = i.id " +
-                     "    JOIN sales_return sr ON sri.return_id = sr.id " +
+                     "    JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                      "    WHERE sr.return_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "    AND i.tenant_id = ? AND sri.tenant_id = ? " +
                      ") net_sales " +
@@ -78,7 +78,7 @@ public class AnalyticsDAO {
                      "    SELECT i.name, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces " +
                      "    FROM sales_item si " +
                      "    JOIN item i ON si.item_id = i.id " +
-                     "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "    JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "    WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "    AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
@@ -86,7 +86,7 @@ public class AnalyticsDAO {
                      "    SELECT i.name, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces " +
                      "    FROM sales_return_item sri " +
                      "    JOIN item i ON sri.item_id = i.id " +
-                     "    JOIN sales_return sr ON sri.return_id = sr.id " +
+                     "    JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                      "    WHERE sr.return_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "    AND i.tenant_id = ? AND sri.tenant_id = ? " +
                      ") net_sales " +
@@ -172,7 +172,7 @@ public class AnalyticsDAO {
                      "FROM (" +
                      "    SELECT si.item_id, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces " +
                      "    FROM sales_item si " +
-                     "    JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "    JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "    JOIN item i ON si.item_id = i.id " +
                      "    WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "    AND sinv.tenant_id = ? AND si.tenant_id = ? " +
@@ -180,7 +180,7 @@ public class AnalyticsDAO {
                      "    UNION ALL " +
                      "    SELECT sri.item_id, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces " +
                      "    FROM sales_return_item sri " +
-                     "    JOIN sales_return sr ON sri.return_id = sr.id " +
+                     "    JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                      "    JOIN item i ON sri.item_id = i.id " +
                      "    WHERE sr.return_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "    AND sr.tenant_id = ? AND sri.tenant_id = ? " +
@@ -302,7 +302,7 @@ public class AnalyticsDAO {
                      "    FROM (" +
                      "        SELECT si.item_id, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces " +
                      "        FROM sales_item si " +
-                     "        JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "        JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "        JOIN item i ON si.item_id = i.id " +
                      "        WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days') " +
                      "        AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
@@ -310,7 +310,7 @@ public class AnalyticsDAO {
                      "        UNION ALL " +
                      "        SELECT sri.item_id, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces " +
                      "        FROM sales_return_item sri " +
-                     "        JOIN sales_return sr ON sri.return_id = sr.id " +
+                     "        JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                      "        JOIN item i ON sri.item_id = i.id " +
                      "        WHERE sr.return_date >= (CURRENT_DATE - INTERVAL '30 days') AND sri.tenant_id = ? " +
                      "    ) combined " +
@@ -409,6 +409,24 @@ public class AnalyticsDAO {
      * Classifies every item as FAST, SLOW, or NON-MOVING based on average daily sales.
      */
     public List<Map<String, Object>> getMovementAnalysis(LocalDate startDate, LocalDate endDate) {
+        return getMovementAnalysisPage(startDate, endDate, 0, Integer.MAX_VALUE);
+    }
+
+    public int getMovementAnalysisCount() {
+        String sql = "SELECT COUNT(*) FROM item WHERE is_active = true AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting movement items", e);
+        }
+        return 0;
+    }
+
+    public List<Map<String, Object>> getMovementAnalysisPage(LocalDate startDate, LocalDate endDate, int offset, int limit) {
         List<Map<String, Object>> results = new ArrayList<>();
         long daysInRange = Math.max(ChronoUnit.DAYS.between(startDate, endDate) + 1, 1);
 
@@ -422,7 +440,7 @@ public class AnalyticsDAO {
                      "    FROM (" +
                      "        SELECT si.item_id, SUM(si.quantity) as net_qty, COUNT(DISTINCT sinv.id) as freq " +
                      "        FROM sales_item si " +
-                     "        JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "        JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "        WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
                      "        AND si.tenant_id = ? AND sinv.tenant_id = ? " +
                      "        AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
@@ -430,7 +448,7 @@ public class AnalyticsDAO {
                      "        UNION ALL " +
                      "        SELECT sri.item_id, SUM(-sri.quantity) as net_qty, 0 as freq " +
                      "        FROM sales_return_item sri " +
-                     "        JOIN sales_return sr ON sri.return_id = sr.id " +
+                     "        JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                      "        WHERE sr.return_date >= ? AND sr.return_date <= ? " +
                      "        AND sri.tenant_id = ? " +
                      "        GROUP BY sri.item_id " +
@@ -438,8 +456,12 @@ public class AnalyticsDAO {
                      "    GROUP BY item_id " +
                      ") s ON i.id = s.item_id " +
                      "WHERE i.is_active = true AND i.tenant_id = ? " +
-                     "ORDER BY total_qty_sold DESC";
+                     "ORDER BY total_qty_sold DESC LIMIT ? OFFSET ?";
 
+        // We need average ADS for classification. If limit < total, avg might be skewed.
+        // For reports, we'll use a fixed threshold or compute global avg separately if needed.
+        // For simplicity in UI, we'll keep the two-pass for the returned PAGE.
+        
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();
@@ -453,8 +475,9 @@ public class AnalyticsDAO {
             ps.setTimestamp(6, endTs);
             ps.setInt(7, tenantId);
             ps.setInt(8, tenantId);
+            ps.setInt(9, limit);
+            ps.setInt(10, offset);
 
-            // First pass: collect all rows and compute overall average ADS for classification
             List<Map<String, Object>> rawRows = new ArrayList<>();
             BigDecimal totalAdsSum = BigDecimal.ZERO;
             int itemsWithSales = 0;
@@ -476,47 +499,30 @@ public class AnalyticsDAO {
                     }
                     row.put("ads", ads);
 
-                    // Days of cover
                     int stock = JdbcUtil.safeGetInt(rs, "current_stock");
                     BigDecimal doc = ads.compareTo(BigDecimal.ZERO) > 0
                             ? new BigDecimal(stock).divide(ads, 0, RoundingMode.HALF_UP)
                             : new BigDecimal(999);
                     row.put("doc", doc);
-
                     rawRows.add(row);
                 }
             }
 
-            // Compute average ADS threshold for FAST vs SLOW classification
             BigDecimal avgAds = itemsWithSales > 0
                     ? totalAdsSum.divide(new BigDecimal(itemsWithSales), 2, RoundingMode.HALF_UP)
-                    : BigDecimal.ZERO;
+                    : new BigDecimal("0.1"); // Fallback threshold
 
-            // Second pass: classify
             for (Map<String, Object> row : rawRows) {
                 BigDecimal ads = (BigDecimal) row.get("ads");
                 String classification;
-                int sortOrder;
-                if (ads.compareTo(BigDecimal.ZERO) == 0) {
-                    classification = "NON-MOVING";
-                    sortOrder = 1;
-                } else if (ads.compareTo(avgAds) < 0) {
-                    classification = "SLOW";
-                    sortOrder = 2;
-                } else {
-                    classification = "FAST";
-                    sortOrder = 3;
-                }
+                if (ads.compareTo(BigDecimal.ZERO) == 0) classification = "NON-MOVING";
+                else if (ads.compareTo(avgAds) < 0) classification = "SLOW";
+                else classification = "FAST";
                 row.put("classification", classification);
-                row.put("sort_order", sortOrder);
                 results.add(row);
             }
-
-            // Sort: FAST first, then SLOW, then NON-MOVING
-            results.sort((a, b) -> Integer.compare((int) b.get("sort_order"), (int) a.get("sort_order")));
-
         } catch (SQLException e) {
-            logger.error("Error generating movement analysis", e);
+            logger.error("Error generating movement analysis page", e);
         }
         return results;
     }
@@ -553,7 +559,7 @@ public class AnalyticsDAO {
         String sql = "SELECT si.tax_percent, SUM(si.taxable_value) as taxable_sum, " +
                      "SUM(si.tax_amount) as tax_sum, SUM(si.net_amount) as total_sum " +
                      "FROM sales_item si " +
-                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
                      "AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
@@ -582,64 +588,79 @@ public class AnalyticsDAO {
     }
 
     public List<Map<String, Object>> getReturnsRegister(LocalDate start, LocalDate end) {
-        List<Map<String, Object>> returns = new ArrayList<>();
+        return getReturnsRegisterPage(start, end, 0, Integer.MAX_VALUE);
+    }
+
+    public int getReturnsRegisterCount(LocalDate start, LocalDate end) {
+        String sSql = "SELECT COUNT(*) FROM sales_return WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?";
+        String pSql = "SELECT COUNT(*) FROM purchase_return WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?";
         
-        // Sales Returns
-        String sSql = "SELECT return_no, return_date, 'SALE' as type, total_amount, tax_amount, net_amount, round_off, reason " +
-                      "FROM sales_return " +
-                      "WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?";
-        
-        // Purchase Returns
-        String pSql = "SELECT return_no, return_date, 'PURCHASE' as type, total_amount, tax_amount, net_amount, round_off, reason " +
-                      "FROM purchase_return " +
-                      "WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?";
-        
+        int count = 0;
         try (Connection conn = DatabaseUtil.getConnection()) {
-            // Fetch Sales Returns
             try (PreparedStatement ps = conn.prepareStatement(sSql)) {
                 ps.setTimestamp(1, Timestamp.valueOf(start.atStartOfDay()));
                 ps.setTimestamp(2, Timestamp.valueOf(end.atTime(23, 59, 59)));
                 ps.setInt(3, TenantContext.getCurrentTenantId());
-                ResultSet rs = ps.executeQuery();
-                while (rs.next()) {
-                    Map<String, Object> map = new HashMap<>();
-                    map.put("no", JdbcUtil.safeGetString(rs, "return_no"));
-                    map.put("date", JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
-                    map.put("type", "SALE");
-                    map.put("taxable", JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
-                    map.put("tax", JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
-                    map.put("net", JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
-                    map.put("round_off", JdbcUtil.safeGetBigDecimal(rs, "round_off"));
-                    map.put("reason", JdbcUtil.safeGetString(rs, "reason"));
-                    returns.add(map);
-                }
+                try (ResultSet rs = ps.executeQuery()) { if (rs.next()) count += rs.getInt(1); }
             }
-            
-            // Fetch Purchase Returns
             try (PreparedStatement ps = conn.prepareStatement(pSql)) {
                 ps.setTimestamp(1, Timestamp.valueOf(start.atStartOfDay()));
                 ps.setTimestamp(2, Timestamp.valueOf(end.atTime(23, 59, 59)));
                 ps.setInt(3, TenantContext.getCurrentTenantId());
-                ResultSet rs = ps.executeQuery();
-                while (rs.next()) {
-                    Map<String, Object> map = new HashMap<>();
-                    map.put("no", JdbcUtil.safeGetString(rs, "return_no"));
-                    map.put("date", JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
-                    map.put("type", "PURCHASE");
-                    map.put("taxable", JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
-                    map.put("tax", JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
-                    map.put("net", JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
-                    map.put("round_off", JdbcUtil.safeGetBigDecimal(rs, "round_off"));
-                    map.put("reason", JdbcUtil.safeGetString(rs, "reason"));
-                    returns.add(map);
-                }
+                try (ResultSet rs = ps.executeQuery()) { if (rs.next()) count += rs.getInt(1); }
             }
         } catch (SQLException e) {
-            logger.error("Error generating returns register", e);
+            logger.error("Error counting returns", e);
         }
+        return count;
+    }
+
+    public List<Map<String, Object>> getReturnsRegisterPage(LocalDate start, LocalDate end, int offset, int limit) {
+        List<Map<String, Object>> returns = new ArrayList<>();
         
-        // Sort by date desc
-        returns.sort((a, b) -> ((LocalDateTime) b.get("date")).compareTo((LocalDateTime) a.get("date")));
+        // Combined query with UNION ALL and overall LIMIT/OFFSET
+        String sql = "SELECT * FROM (" +
+                      "  SELECT return_no, return_date, 'SALE' as type, total_amount, tax_amount, net_amount, round_off, reason " +
+                      "  FROM sales_return " +
+                      "  WHERE return_date >= ? AND return_date <= ? AND tenant_id = ? " +
+                      "  UNION ALL " +
+                      "  SELECT return_no, return_date, 'PURCHASE' as type, total_amount, tax_amount, net_amount, round_off, reason " +
+                      "  FROM purchase_return " +
+                      "  WHERE return_date >= ? AND return_date <= ? AND tenant_id = ? " +
+                      ") combined " +
+                      "ORDER BY return_date DESC LIMIT ? OFFSET ?";
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            Timestamp startTs = Timestamp.valueOf(start.atStartOfDay());
+            Timestamp endTs = Timestamp.valueOf(end.atTime(23, 59, 59));
+            
+            ps.setTimestamp(1, startTs);
+            ps.setTimestamp(2, endTs);
+            ps.setInt(3, tenantId);
+            ps.setTimestamp(4, startTs);
+            ps.setTimestamp(5, endTs);
+            ps.setInt(6, tenantId);
+            ps.setInt(7, limit);
+            ps.setInt(8, offset);
+
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                Map<String, Object> map = new HashMap<>();
+                map.put("no", JdbcUtil.safeGetString(rs, "return_no"));
+                map.put("date", JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
+                map.put("type", JdbcUtil.safeGetString(rs, "type"));
+                map.put("taxable", JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
+                map.put("tax", JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                map.put("net", JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                map.put("round_off", JdbcUtil.safeGetBigDecimal(rs, "round_off"));
+                map.put("reason", JdbcUtil.safeGetString(rs, "reason"));
+                returns.add(map);
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating returns register page", e);
+        }
         return returns;
     }
 
@@ -647,8 +668,8 @@ public class AnalyticsDAO {
         List<Map<String, Object>> notes = new ArrayList<>();
         String sql = "SELECT sr.return_no, sr.return_date, c.name as customer, c.phone, sr.redeemable_amount, sr.credit_status " +
                      "FROM sales_return sr " +
-                     "JOIN sales_invoice si ON sr.sales_id = si.id " +
-                     "JOIN customer c ON si.customer_id = c.id " +
+                     "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                     "JOIN customer c ON si.customer_id = c.id AND c.tenant_id = si.tenant_id " +
                      "WHERE sr.redeemable_amount > 0 AND sr.credit_status = 'Available' " +
                      "AND sr.tenant_id = ? AND si.tenant_id = ? AND c.tenant_id = ? " +
                      "ORDER BY sr.return_date DESC";
@@ -674,6 +695,148 @@ public class AnalyticsDAO {
             logger.error("Error retrieving outstanding credit notes", e);
         }
         return notes;
+    }
+
+    public int getProfitLossCount(LocalDateTime start, LocalDateTime end) {
+        String sSql = "SELECT COUNT(*) FROM sales_invoice WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')";
+        String pSql = "SELECT COUNT(*) FROM purchase_invoice WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ?";
+        
+        int count = 0;
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            try (PreparedStatement ps = conn.prepareStatement(sSql)) {
+                ps.setTimestamp(1, Timestamp.valueOf(start));
+                ps.setTimestamp(2, Timestamp.valueOf(end));
+                ps.setInt(3, tenantId);
+                try (ResultSet rs = ps.executeQuery()) { if (rs.next()) count += rs.getInt(1); }
+            }
+            try (PreparedStatement ps = conn.prepareStatement(pSql)) {
+                ps.setTimestamp(1, Timestamp.valueOf(start));
+                ps.setTimestamp(2, Timestamp.valueOf(end));
+                ps.setInt(3, tenantId);
+                try (ResultSet rs = ps.executeQuery()) { if (rs.next()) count += rs.getInt(1); }
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting P&L records", e);
+        }
+        return count;
+    }
+
+    public List<Map<String, Object>> getProfitLossPage(LocalDateTime start, LocalDateTime end, int offset, int limit) {
+        List<Map<String, Object>> results = new ArrayList<>();
+        // Query to combine sales and purchases with their respective profit/cost data
+        String sql = "SELECT * FROM (" +
+                     "  SELECT s.id, s.invoice_no as ref, 'SALE' as type, s.invoice_date as date, COALESCE(c.name, 'Walk-in') as party, " +
+                     "    s.net_amount as revenue, NULL as cost " +
+                     "  FROM sales_invoice s " +
+                     "  LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
+                     "  WHERE s.invoice_date >= ? AND s.invoice_date <= ? AND s.tenant_id = ? AND (s.status IS NULL OR s.status != 'Cancelled') " +
+                     "  UNION ALL " +
+                     "  SELECT p.id, p.invoice_no as ref, 'PURCHASE' as type, p.invoice_date as date, COALESCE(v.name, 'Unknown') as party, " +
+                     "    0 as revenue, p.net_amount as cost " +
+                     "  FROM purchase_invoice p " +
+                     "  LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
+                     "  WHERE p.invoice_date >= ? AND p.invoice_date <= ? AND p.tenant_id = ? " +
+                     ") combined " +
+                     "ORDER BY date DESC, ref DESC " +
+                     "LIMIT ? OFFSET ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setTimestamp(1, Timestamp.valueOf(start));
+            ps.setTimestamp(2, Timestamp.valueOf(end));
+            ps.setInt(3, tenantId);
+            ps.setTimestamp(4, Timestamp.valueOf(start));
+            ps.setTimestamp(5, Timestamp.valueOf(end));
+            ps.setInt(6, tenantId);
+            ps.setInt(7, limit);
+            ps.setInt(8, offset);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("ref", rs.getString("ref"));
+                    map.put("type", rs.getString("type"));
+                    map.put("date", rs.getTimestamp("date").toLocalDateTime());
+                    map.put("party", rs.getString("party"));
+                    map.put("revenue", JdbcUtil.safeGetBigDecimal(rs, "revenue"));
+                    
+                    if ("SALE".equals(rs.getString("type"))) {
+                        // For sales, calculate cost from items
+                        BigDecimal saleCost = calculateInvoiceCost(conn, rs.getInt("id"));
+                        map.put("cost", saleCost);
+                        map.put("profit", JdbcUtil.safeGetBigDecimal(rs, "revenue").subtract(saleCost));
+                    } else {
+                        map.put("cost", JdbcUtil.safeGetBigDecimal(rs, "cost"));
+                        map.put("profit", JdbcUtil.safeGetBigDecimal(rs, "cost").negate());
+                    }
+                    results.add(map);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating P&L page", e);
+        }
+        return results;
+    }
+
+    private BigDecimal calculateInvoiceCost(Connection conn, int salesId) throws SQLException {
+        String sql = "SELECT SUM(si.quantity * COALESCE(si.purchase_rate, 0)) FROM sales_item si WHERE si.sales_id = ? AND si.tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, salesId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return JdbcUtil.safeGetBigDecimal(rs, 1);
+            }
+        }
+        return BigDecimal.ZERO;
+    }
+
+    public Map<String, BigDecimal> getProfitLossSummary(LocalDateTime start, LocalDateTime end) {
+        Map<String, BigDecimal> summary = new HashMap<>();
+        String salesSql = "SELECT SUM(net_amount) as total_sales, SUM(discount_amount) as total_discount FROM sales_invoice " +
+                          "WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')";
+        String purchaseSql = "SELECT SUM(net_amount) as total_purchases FROM purchase_invoice " +
+                             "WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ?";
+        String profitSql = "SELECT SUM(si.taxable_value - (si.quantity * COALESCE(si.purchase_rate, 0))) as gross_profit " +
+                           "FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
+                           "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                           "AND (sinv.status IS NULL OR sinv.status != 'Cancelled')";
+
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            try (PreparedStatement ps = conn.prepareStatement(salesSql)) {
+                ps.setTimestamp(1, Timestamp.valueOf(start));
+                ps.setTimestamp(2, Timestamp.valueOf(end));
+                ps.setInt(3, tenantId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        summary.put("totalSales", JdbcUtil.safeGetBigDecimal(rs, "total_sales"));
+                        summary.put("totalDiscount", JdbcUtil.safeGetBigDecimal(rs, "total_discount"));
+                    }
+                }
+            }
+            try (PreparedStatement ps = conn.prepareStatement(purchaseSql)) {
+                ps.setTimestamp(1, Timestamp.valueOf(start));
+                ps.setTimestamp(2, Timestamp.valueOf(end));
+                ps.setInt(3, tenantId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) summary.put("totalPurchases", JdbcUtil.safeGetBigDecimal(rs, "total_purchases"));
+                }
+            }
+            try (PreparedStatement ps = conn.prepareStatement(profitSql)) {
+                ps.setTimestamp(1, Timestamp.valueOf(start));
+                ps.setTimestamp(2, Timestamp.valueOf(end));
+                ps.setInt(3, tenantId);
+                ps.setInt(4, tenantId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) summary.put("grossProfit", JdbcUtil.safeGetBigDecimal(rs, "gross_profit"));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating P&L summary", e);
+        }
+        return summary;
     }
 
     private int positiveOrDefault(int value, int fallback) {

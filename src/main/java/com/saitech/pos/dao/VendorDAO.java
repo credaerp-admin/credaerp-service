@@ -35,10 +35,14 @@ public class VendorDAO {
     }
 
     public List<Vendor> searchVendors(String query) {
+        return searchVendors(query, 20);
+    }
+
+    public List<Vendor> searchVendors(String query, int limit) {
         List<Vendor> vendors = new ArrayList<>();
         String sql = "SELECT id, name, contact_person, phone, email, address, gst_no, registration_no, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor " +
                 "WHERE (name ILIKE ? OR contact_person ILIKE ? OR phone ILIKE ? OR email ILIKE ?) AND tenant_id = ? " +
-                "ORDER BY name LIMIT 20";
+                "ORDER BY name LIMIT ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -47,6 +51,7 @@ public class VendorDAO {
             ps.setString(3, "%" + query + "%");
             ps.setString(4, "%" + query + "%");
             ps.setInt(5, TenantContext.getCurrentTenantId());
+            ps.setInt(6, limit);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 vendors.add(mapResultSetToVendor(rs));
@@ -55,6 +60,65 @@ public class VendorDAO {
             logger.error("Database error in VendorDAO", e);
         }
         return vendors;
+    }
+
+    public List<Vendor> getVendorsPage(String query, int offset, int limit) {
+        List<Vendor> vendors = new ArrayList<>();
+        StringBuilder sql = new StringBuilder("SELECT id, name, contact_person, phone, email, address, gst_no, registration_no, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor WHERE tenant_id = ? ");
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append("AND (name ILIKE ? OR contact_person ILIKE ? OR phone ILIKE ? OR email ILIKE ?) ");
+        }
+        sql.append("ORDER BY name LIMIT ? OFFSET ?");
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            if (query != null && !query.trim().isEmpty()) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+            }
+            ps.setInt(idx++, limit);
+            ps.setInt(idx++, offset);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    vendors.add(mapResultSetToVendor(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching paginated vendors", e);
+        }
+        return vendors;
+    }
+
+    public int getVendorCount(String query) {
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM vendor WHERE tenant_id = ? ");
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append("AND (name ILIKE ? OR contact_person ILIKE ? OR phone ILIKE ? OR email ILIKE ?) ");
+        }
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            if (query != null && !query.trim().isEmpty()) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting vendors", e);
+        }
+        return 0;
     }
 
     public Vendor getVendorById(int id) {

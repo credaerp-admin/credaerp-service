@@ -5,6 +5,7 @@ import com.saitech.pos.model.ItemBatch;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
+
 import java.sql.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -175,6 +176,7 @@ public class ItemDAO {
             logger.warn("Validation failed: Item name and MRP cannot be null or empty.");
             return false;
         }
+        normalizeRatioForPersistence(item);
 
         String sql = "INSERT INTO item (name, barcode, generic_name, hsn_code, brand_id, category_id, " +
                 "manufacturer_id, unit_id, tax_id, reorder_level, current_stock, mrp, purchase_rate, selling_rate, " +
@@ -225,6 +227,7 @@ public class ItemDAO {
             logger.warn("Validation failed for update: Item ID must be > 0 and Name/MRP cannot be null or empty.");
             return false;
         }
+        normalizeRatioForPersistence(item);
 
         String sql = "UPDATE item SET name=?, barcode=?, generic_name=?, hsn_code=?, brand_id=?, category_id=?, " +
                 "manufacturer_id=?, unit_id=?, tax_id=?, reorder_level=?, current_stock=?, mrp=?, " +
@@ -287,6 +290,15 @@ public class ItemDAO {
             logger.error("Error updating item: {}", item.getId(), e);
         }
         return false;
+    }
+
+    private void normalizeRatioForPersistence(Item item) {
+        BigDecimal ratio = item.getRatio();
+        if (ratio == null || ratio.compareTo(BigDecimal.ZERO) <= 0) {
+            logger.warn("Item {} (ID: {}) had invalid or missing ratio {}. Persisting safe default 1.",
+                    item.getName(), item.getId(), ratio);
+            item.setRatio(BigDecimal.ONE);
+        }
     }
 
     public boolean deleteItem(int id) {
@@ -415,20 +427,30 @@ public class ItemDAO {
     }
 
     public List<ItemBatch> getExpiringSoonBatches(int days) {
+        return getExpiringSoonBatches(days, 0);
+    }
+
+    public List<ItemBatch> getExpiringSoonBatches(int days, int limit) {
         List<ItemBatch> batches = new ArrayList<>();
         LocalDate expiryThreshold = LocalDate.now().plusDays(days);
 
-        String sql = "SELECT ib.*, i.name as item_name FROM item_batch ib " +
+        StringBuilder sql = new StringBuilder("SELECT ib.*, i.name as item_name FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id " +
                 "WHERE ib.expiry_date <= ? AND ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ? " +
-                "ORDER BY ib.expiry_date";
+                "ORDER BY ib.expiry_date");
+        if (limit > 0) {
+            sql.append(" LIMIT ?");
+        }
 
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
             int tenantId = TenantContext.getCurrentTenantId();
             ps.setDate(1, Date.valueOf(expiryThreshold));
             ps.setInt(2, tenantId);
             ps.setInt(3, tenantId);
+            if (limit > 0) {
+                ps.setInt(4, limit);
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ItemBatch batch = new ItemBatch();
@@ -464,6 +486,7 @@ public class ItemDAO {
                  PreparedStatement psAudit = conn.prepareStatement(sqlAudit)) {
 
                 int tenantId = TenantContext.getCurrentTenantId();
+                PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
 
                 for (ItemBatch batch : expiredBatches) {
                     // 1. Update batch
@@ -487,11 +510,16 @@ public class ItemDAO {
                     psAudit.setInt(6, userId);
                     psAudit.setInt(7, tenantId);
                     psAudit.addBatch();
+
+                    InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, batch.getItemId(), batch.getBatchNo(), "EXPIRY_WRITEOFF", "SYSTEM", -batch.getQuantity());
+                    psLedger.addBatch();
                 }
 
                 ensureUpdatesApplied(psBatch.executeBatch(), "expired batch write-down");
                 ensureUpdatesApplied(psMaster.executeBatch(), "expired master stock write-down");
                 ensureUpdatesApplied(psAudit.executeBatch(), "expired stock audit log");
+                psLedger.executeBatch();
+                psLedger.close();
             }
 
             conn.commit();
@@ -514,17 +542,36 @@ public class ItemDAO {
         }
     }
     public List<com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem> getAllBatchesForAdjustment() {
+        return getBatchesForAdjustment(null, 0);
+    }
+
+    public List<com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem> getBatchesForAdjustment(String query, int limit) {
         List<com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem> items = new ArrayList<>();
-        String sql = "SELECT ib.*, i.name as item_name FROM item_batch ib " +
-                "JOIN item i ON ib.item_id = i.id " +
-                "WHERE ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ? " +
-                "ORDER BY i.name, ib.expiry_date";
+        String trimmedQuery = query != null ? query.trim() : "";
+        StringBuilder sql = new StringBuilder("SELECT ib.*, i.name as item_name FROM item_batch ib " +
+                "JOIN item i ON ib.item_id = i.id AND i.tenant_id = ib.tenant_id " +
+                "WHERE ib.quantity > 0 AND ib.tenant_id = ? ");
+        if (!trimmedQuery.isEmpty()) {
+            sql.append("AND (i.name ILIKE ? OR ib.batch_no ILIKE ?) ");
+        }
+        sql.append("ORDER BY i.name, ib.expiry_date, ib.id ");
+        if (limit > 0) {
+            sql.append("LIMIT ?");
+        }
 
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
             int tenantId = TenantContext.getCurrentTenantId();
-            ps.setInt(1, tenantId);
-            ps.setInt(2, tenantId);
+            int parameterIndex = 1;
+            ps.setInt(parameterIndex++, tenantId);
+            if (!trimmedQuery.isEmpty()) {
+                String likeQuery = "%" + trimmedQuery + "%";
+                ps.setString(parameterIndex++, likeQuery);
+                ps.setString(parameterIndex++, likeQuery);
+            }
+            if (limit > 0) {
+                ps.setInt(parameterIndex, limit);
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem item = new com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem();
@@ -572,7 +619,8 @@ public class ItemDAO {
 
             try (PreparedStatement psBatch = conn.prepareStatement(sqlBatch);
                  PreparedStatement psItem = conn.prepareStatement(sqlItem);
-                 PreparedStatement psLog = conn.prepareStatement(sqlLog)) {
+                 PreparedStatement psLog = conn.prepareStatement(sqlLog);
+                 PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
 
                 int tenantId = TenantContext.getCurrentTenantId();
 
@@ -602,14 +650,18 @@ public class ItemDAO {
                     psLog.setString(6, reason);
                     psLog.setString(7, reference);
                     psLog.setInt(8, userId);
-                    psLog.setDate(9, java.sql.Date.valueOf(LocalDate.now()));
+                    psLog.setTimestamp(9, new java.sql.Timestamp(System.currentTimeMillis()));
                     psLog.setInt(10, tenantId);
                     psLog.addBatch();
+
+                    InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "ADJUSTMENT", reference, item.getDifference());
+                    psLedger.addBatch();
                 }
 
                 ensureUpdatesApplied(psBatch.executeBatch(), "stock adjustment batch update");
                 ensureUpdatesApplied(psItem.executeBatch(), "stock adjustment master update");
                 ensureUpdatesApplied(psLog.executeBatch(), "stock adjustment audit log");
+                psLedger.executeBatch();
 
                 // Requirement: Regulatory Audit Log for Manual Inventory Correction
                 new AuditDAO().log(conn, "item", 0, "STOCK_ADJUST", 
@@ -651,7 +703,10 @@ public class ItemDAO {
                 ITEM_SELECT_FIELDS +
                         ITEM_MASTER_JOINS +
                         "WHERE i.is_active = true AND i.tenant_id = ? " +
-                        "AND (i.barcode = ? OR LOWER(COALESCE(i.barcode, '')) LIKE ? OR LOWER(i.name) LIKE ? OR LOWER(COALESCE(i.generic_name, '')) LIKE ?)");
+                        "AND (i.barcode = ? " +
+                        "OR (i.barcode IS NOT NULL AND LOWER(i.barcode) LIKE ?) " +
+                        "OR LOWER(i.name) LIKE ? " +
+                        "OR (i.generic_name IS NOT NULL AND LOWER(i.generic_name) LIKE ?))");
 
         if (!excludeIds.isEmpty()) {
             sql.append(" AND i.id NOT IN (");
@@ -666,9 +721,9 @@ public class ItemDAO {
 
         sql.append(" ORDER BY CASE ")
                 .append("WHEN i.barcode = ? THEN 0 ")
-                .append("WHEN LOWER(COALESCE(i.barcode, '')) LIKE ? THEN 1 ")
+                .append("WHEN i.barcode IS NOT NULL AND LOWER(i.barcode) LIKE ? THEN 1 ")
                 .append("WHEN LOWER(i.name) LIKE ? THEN 2 ")
-                .append("WHEN LOWER(COALESCE(i.generic_name, '')) LIKE ? THEN 3 ")
+                .append("WHEN i.generic_name IS NOT NULL AND LOWER(i.generic_name) LIKE ? THEN 3 ")
                 .append("ELSE 4 END, i.name LIMIT ?");
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -697,6 +752,34 @@ public class ItemDAO {
             logger.error("Error searching items with query: {}", trimmedQuery, e);
         }
         return items;
+    }
+
+    public void streamInventoryItems(String searchText, String categoryName, String stockStatus, java.util.function.Consumer<Item> consumer) {
+        StringBuilder sql = new StringBuilder(ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
+                "WHERE i.is_active = true AND i.tenant_id = ? ");
+        appendInventoryCriteria(sql, searchText, categoryName, stockStatus);
+        sql.append(" ORDER BY i.name ");
+
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean originalAutoCommit = conn.getAutoCommit();
+            try {
+                // PostgreSQL streaming requirements
+                conn.setAutoCommit(false);
+                try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+                    ps.setFetchSize(1000); 
+                    bindInventoryCriteria(ps, searchText, categoryName, stockStatus);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            consumer.accept(mapResultSetToItem(rs));
+                        }
+                    }
+                }
+            } finally {
+                conn.setAutoCommit(originalAutoCommit);
+            }
+        } catch (SQLException e) {
+            logger.error("Error streaming filtered inventory items", e);
+        }
     }
 
     private List<Item> getInventoryItemsByCriteria(String searchText, String categoryName, String stockStatus, int offset, int limit) {

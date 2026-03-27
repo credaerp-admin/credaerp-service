@@ -26,15 +26,13 @@ public final class SaleCreditNotePrintLayout {
                 new PrintDesignSupport.InfoRow("Redeemable", PrintDesignSupport.formatCurrency(creditNote.getRedeemableAmount())))));
 
         TableView<SaleReturnItem> table = PrintDesignSupport.createTable(290);
-        table.getColumns().addAll(
-                PrintDesignSupport.textColumn("Item", SaleReturnItem::getItemName, 230),
-                PrintDesignSupport.textColumn("Batch", SaleReturnItem::getBatchNo, 100),
-                // Dual Qty: "2 Strips / 20 Pcs"
-                PrintDesignSupport.textColumn("Qty Returned",
-                        item -> PrintDesignSupport.formatDualQty(
-                                item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio()), 110),
-                PrintDesignSupport.amountColumn("Rate", SaleReturnItem::getMrp, 90),
-                PrintDesignSupport.amountColumn("Credit", SaleReturnItem::getNetAmount, 95));
+        table.getColumns().add(PrintDesignSupport.textColumn("Item", SaleReturnItem::getItemName, 230));
+        table.getColumns().add(PrintDesignSupport.textColumn("Batch", SaleReturnItem::getBatchNo, 100));
+        table.getColumns().add(PrintDesignSupport.textColumn("Qty Returned",
+                item -> PrintDesignSupport.formatDualQty(
+                        item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio()), 110));
+        table.getColumns().add(PrintDesignSupport.amountColumn("Rate", SaleReturnItem::getMrp, 90));
+        table.getColumns().add(PrintDesignSupport.amountColumn("Credit", SaleReturnItem::getNetAmount, 95));
         if (creditNote.getItems() != null) {
             table.getItems().addAll(creditNote.getItems());
         }

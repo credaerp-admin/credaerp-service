@@ -241,23 +241,25 @@ public class DebitNoteController {
 
         final BigDecimal finalTotalDebit = totalDebit;
         final BigDecimal finalTotalTax = totalTax;
+        final PurchaseInvoice invoice = currentInvoice;
+        final String noteType = noteTypeCombo.getValue();
+        final String remarks = remarksField.getText() != null ? remarksField.getText().trim() : "";
 
         Task<String> saveTask = new Task<>() {
             @Override
             protected String call() throws Exception {
                 PurchaseReturn debitNote = new PurchaseReturn();
                 debitNote.setReturnNo(null);
-                debitNote.setPurchaseId(currentInvoice.getId());
-                debitNote.setVendorId(currentInvoice.getVendorId());
+                debitNote.setPurchaseId(invoice.getId());
+                debitNote.setVendorId(invoice.getVendorId());
                 debitNote.setReturnDate(LocalDateTime.now());
                 debitNote.setTotalAmount(finalTotalDebit.subtract(finalTotalTax));
                 debitNote.setNetAmount(finalTotalDebit);
                 debitNote.setTaxAmount(finalTotalTax);
                 debitNote.setDocumentType("Debit Note");
-                debitNote.setIssueType(noteTypeCombo.getValue());
+                debitNote.setIssueType(noteType);
                 debitNote.setClaimStatus("Open");
-                String reason = "[" + noteTypeCombo.getValue() + "] " +
-                        (remarksField.getText() != null ? remarksField.getText().trim() : "");
+                String reason = "[" + noteType + "] " + remarks;
                 debitNote.setReason(reason);
                 debitNote.setCreatedBy(SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
                 debitNote.setItems(debitItems);
@@ -295,6 +297,9 @@ public class DebitNoteController {
         if (debitNoteProgress != null) debitNoteProgress.setVisible(busy);
         if (saveDebitNoteBtn != null) saveDebitNoteBtn.setDisable(busy);
         invoiceSearchField.setDisable(busy);
+        if (itemsTable != null) itemsTable.setDisable(busy);
+        if (noteTypeCombo != null) noteTypeCombo.setDisable(busy);
+        if (remarksField != null) remarksField.setDisable(busy);
     }
 
     static boolean hasAuditRemarks(String text) {

@@ -159,4 +159,15 @@ class SaleDAOTest {
         assertEquals(0, result);
         verify(mockConnection, never()).commit();
     }
+
+    @Test
+    void testGetTodaySales_WithLimit() throws SQLException {
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(false);
+
+        assertTrue(saleDAO.getTodaySales(12).isEmpty());
+        verify(mockPreparedStatement).setInt(1, 1);
+        verify(mockPreparedStatement).setInt(2, 12);
+    }
 }

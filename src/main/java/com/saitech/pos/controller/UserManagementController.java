@@ -2,15 +2,22 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.UserDAO;
 import com.saitech.pos.model.User;
+import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.CredentialPolicy;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
+import javafx.geometry.Insets;
 import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.stage.Stage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.net.URL;
 import java.util.List;
@@ -18,6 +25,7 @@ import java.util.Optional;
 import java.util.ResourceBundle;
 
 public class UserManagementController implements Initializable {
+    private static final Logger logger = LoggerFactory.getLogger(UserManagementController.class);
 
     @FXML
     private TableView<User> userTable;
@@ -104,6 +112,10 @@ public class UserManagementController implements Initializable {
                 resetPwdBtn.setStyle("-fx-background-color: #F59E0B; -fx-text-fill: white; -fx-cursor: hand; -fx-padding: 3 8;");
                 resetPwdBtn.setOnAction(event -> {
                     User user = getTableView().getItems().get(getIndex());
+                    if (user.isAdmin()) {
+                        showAlert("Security Restriction", "Admin passwords cannot be reset from the UI for security reasons. Use the system recovery tool.");
+                        return;
+                    }
                     resetPassword(user);
                 });
             }
@@ -124,8 +136,32 @@ public class UserManagementController implements Initializable {
     }
 
     private void loadUsers() {
-        List<User> users = userDAO.getAllUsers();
-        userList.setAll(users);
+        userTable.setDisable(true);
+        userTable.setPlaceholder(new Label("Loading users..."));
+
+        Task<List<User>> loadTask = new Task<>() {
+            @Override
+            protected List<User> call() {
+                return userDAO.getAllUsers();
+            }
+
+            @Override
+            protected void succeeded() {
+                userList.setAll(getValue());
+                if (getValue().isEmpty()) {
+                    userTable.setPlaceholder(new Label("No users found."));
+                }
+                userTable.setDisable(false);
+            }
+
+            @Override
+            protected void failed() {
+                logger.error("Failed to load users", getException());
+                userTable.setPlaceholder(new Label("Error loading users."));
+                userTable.setDisable(false);
+            }
+        };
+        AppExecutor.runTask(loadTask);
     }
 
     private void clearForm() {
@@ -149,19 +185,71 @@ public class UserManagementController implements Initializable {
     }
 
     private void resetPassword(User user) {
-        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
-        confirm.setTitle("Reset Password");
-        confirm.setHeaderText("Reset password for: " + user.getUsername());
-        confirm.setContentText("Password will be reset to default 'password123'. Continue?");
+        Dialog<String> dialog = new Dialog<>();
+        dialog.setTitle("Reset Password");
+        dialog.setHeaderText("Set a new password for: " + user.getUsername());
 
-        Optional<ButtonType> result = confirm.showAndWait();
-        if (result.isPresent() && result.get() == ButtonType.OK) {
-            if (userDAO.resetPassword(user.getId(), "password123")) {
+        ButtonType resetButtonType = new ButtonType("Reset Password", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(resetButtonType, ButtonType.CANCEL);
+
+        PasswordField newPasswordField = new PasswordField();
+        newPasswordField.setPromptText("New password");
+        PasswordField confirmPasswordField = new PasswordField();
+        confirmPasswordField.setPromptText("Confirm new password");
+        Label policyLabel = new Label("Password must be 10+ chars with uppercase, lowercase, and number.");
+        policyLabel.setWrapText(true);
+        policyLabel.setStyle("-fx-text-fill: #64748b;");
+
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(10);
+        grid.setPadding(new Insets(20, 20, 10, 20));
+        grid.add(new Label("New Password"), 0, 0);
+        grid.add(newPasswordField, 1, 0);
+        grid.add(new Label("Confirm Password"), 0, 1);
+        grid.add(confirmPasswordField, 1, 1);
+        grid.add(policyLabel, 0, 2, 2, 1);
+        dialog.getDialogPane().setContent(grid);
+
+        dialog.setResultConverter(button -> button == resetButtonType ? newPasswordField.getText() : null);
+
+        Optional<String> result = dialog.showAndWait();
+        if (result.isEmpty()) {
+            return;
+        }
+
+        String newPassword = result.get() != null ? result.get().trim() : "";
+        String confirmPassword = confirmPasswordField.getText() != null ? confirmPasswordField.getText().trim() : "";
+        if (!newPassword.equals(confirmPassword)) {
+            showAlert("Validation Error", "Password confirmation does not match.");
+            return;
+        }
+
+        CredentialPolicy.ValidationResult passwordValidation =
+                CredentialPolicy.validatePassword(newPassword, user.getUsername(), user.getFullName());
+        if (!passwordValidation.isValid()) {
+            showAlert("Validation Error", passwordValidation.getMessage());
+            return;
+        }
+
+        Task<Boolean> resetTask = new Task<>() {
+            @Override
+            protected Boolean call() {
+                return userDAO.resetPassword(user.getId(), newPassword);
+            }
+        };
+        resetTask.setOnSucceeded(e -> {
+            if (Boolean.TRUE.equals(resetTask.getValue())) {
                 showAlert("Success", "Password reset successfully for " + user.getUsername());
             } else {
                 showAlert("Error", "Failed to reset password.");
             }
-        }
+        });
+        resetTask.setOnFailed(e -> {
+            logger.error("Failed to reset password for {}", user.getUsername(), resetTask.getException());
+            showAlert("Error", "Failed to reset password.");
+        });
+        AppExecutor.runTask(resetTask);
     }
 
     @FXML
@@ -174,9 +262,25 @@ public class UserManagementController implements Initializable {
             showAlert("Validation Error", "Full name is required.");
             return;
         }
+        CredentialPolicy.ValidationResult usernameValidation =
+                CredentialPolicy.validateUsername(usernameField.getText().trim());
+        if (!usernameValidation.isValid()) {
+            showAlert("Validation Error", usernameValidation.getMessage());
+            return;
+        }
         if (selectedUser == null && passwordField.getText().trim().isEmpty()) {
             showAlert("Validation Error", "Password is required for new users.");
             return;
+        }
+        if (selectedUser == null || !passwordField.getText().trim().isEmpty()) {
+            CredentialPolicy.ValidationResult passwordValidation = CredentialPolicy.validatePassword(
+                    passwordField.getText().trim(),
+                    usernameField.getText().trim(),
+                    fullNameField.getText().trim());
+            if (!passwordValidation.isValid()) {
+                showAlert("Validation Error", passwordValidation.getMessage());
+                return;
+            }
         }
 
         if (selectedUser == null) {

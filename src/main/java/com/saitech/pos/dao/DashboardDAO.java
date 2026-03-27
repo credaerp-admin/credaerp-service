@@ -240,7 +240,7 @@ public class DashboardDAO {
         String sql = "SELECT i.name, SUM(si.quantity) as total_qty " +
                      "FROM sales_item si " +
                      "JOIN item i ON si.item_id = i.id " +
-                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days') " +
                      "AND sinv.tenant_id = ? AND si.tenant_id = ? AND i.tenant_id = ? " +
                      "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +

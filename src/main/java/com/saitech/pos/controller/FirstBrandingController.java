@@ -4,6 +4,8 @@ import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.UserDAO;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.User;
+import com.saitech.pos.util.CredentialPolicy;
+import com.saitech.pos.util.FileSecurityUtil;
 import javafx.fxml.FXML;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
@@ -59,6 +61,17 @@ public class FirstBrandingController {
                 statusLabel.setText("Please fill in all administrator details.");
                 return;
             }
+            CredentialPolicy.ValidationResult usernameValidation = CredentialPolicy.validateUsername(username);
+            if (!usernameValidation.isValid()) {
+                statusLabel.setText(usernameValidation.getMessage());
+                return;
+            }
+            CredentialPolicy.ValidationResult passwordValidation =
+                    CredentialPolicy.validatePassword(password, username, fullName);
+            if (!passwordValidation.isValid()) {
+                statusLabel.setText(passwordValidation.getMessage());
+                return;
+            }
 
             // Ensure roles exist
             userDAO.initializeRoles();
@@ -103,7 +116,7 @@ public class FirstBrandingController {
 
     private boolean markBrandingConfigured() {
         File configDir = new File(System.getProperty("user.home") + "/ArogyaPOS");
-        if (!configDir.exists() && !configDir.mkdirs()) {
+        if (!FileSecurityUtil.ensureOwnerOnlyDirectory(configDir)) {
             logger.error("Could not create config directory at {}", configDir.getAbsolutePath());
             return false;
         }
@@ -124,6 +137,10 @@ public class FirstBrandingController {
 
         try (FileOutputStream fos = new FileOutputStream(configFile)) {
             props.store(fos, "ArogyaPOS Configuration");
+            if (!FileSecurityUtil.ensureOwnerOnlyFile(configFile)) {
+                logger.error("Could not secure config file at {}", configFile.getAbsolutePath());
+                return false;
+            }
             return true;
         } catch (IOException e) {
             logger.error("Could not persist branding configuration to {}", configFile.getAbsolutePath(), e);

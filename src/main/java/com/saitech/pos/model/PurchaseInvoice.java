@@ -29,6 +29,7 @@ public class PurchaseInvoice {
     private String notes;
     private int createdBy;
     private String createdAt;
+    private int itemCount;
     private List<PurchaseItem> items;
 
     public BigDecimal getRoundOff() {

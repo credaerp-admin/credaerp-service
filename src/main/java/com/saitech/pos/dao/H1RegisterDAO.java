@@ -25,6 +25,26 @@ public class H1RegisterDAO {
      * Uses the immutable H1 register instead of reconstructing from invoices.
      */
     public List<Map<String, Object>> getH1Records(LocalDateTime startDate, LocalDateTime endDate) {
+        return getH1RecordsPage(startDate, endDate, 0, Integer.MAX_VALUE);
+    }
+
+    public int getH1RecordsCount(LocalDateTime startDate, LocalDateTime endDate) {
+        String sql = "SELECT COUNT(*) FROM h1_dispensing_register WHERE dispensed_at BETWEEN ? AND ? AND record_status = 'Active' AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.valueOf(startDate));
+            ps.setTimestamp(2, Timestamp.valueOf(endDate));
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting H1 records", e);
+        }
+        return 0;
+    }
+
+    public List<Map<String, Object>> getH1RecordsPage(LocalDateTime startDate, LocalDateTime endDate, int offset, int limit) {
         List<Map<String, Object>> records = new ArrayList<>();
         
         String sql = "SELECT " +
@@ -45,13 +65,15 @@ public class H1RegisterDAO {
                 "WHERE h1.dispensed_at BETWEEN ? AND ? " +
                 "  AND h1.record_status = 'Active' " +
                 "  AND h1.tenant_id = ? " +
-                "ORDER BY h1.dispensed_at DESC";
+                "ORDER BY h1.dispensed_at DESC LIMIT ? OFFSET ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
             PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setTimestamp(1, Timestamp.valueOf(startDate));
             ps.setTimestamp(2, Timestamp.valueOf(endDate));
             ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setInt(4, limit);
+            ps.setInt(5, offset);
 
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
@@ -79,6 +101,26 @@ public class H1RegisterDAO {
      * Get Narcotics (Schedule X) dispensing records for a date range.
      */
     public List<Map<String, Object>> getNarcoticsRecords(LocalDateTime startDate, LocalDateTime endDate) {
+        return getNarcoticsRecordsPage(startDate, endDate, 0, Integer.MAX_VALUE);
+    }
+
+    public int getNarcoticsRecordsCount(LocalDateTime startDate, LocalDateTime endDate) {
+        String sql = "SELECT COUNT(*) FROM narcotics_register WHERE dispensed_at BETWEEN ? AND ? AND record_status = 'Active' AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.valueOf(startDate));
+            ps.setTimestamp(2, Timestamp.valueOf(endDate));
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting narcotics records", e);
+        }
+        return 0;
+    }
+
+    public List<Map<String, Object>> getNarcoticsRecordsPage(LocalDateTime startDate, LocalDateTime endDate, int offset, int limit) {
         List<Map<String, Object>> records = new ArrayList<>();
 
         String sql = "SELECT " +
@@ -97,13 +139,15 @@ public class H1RegisterDAO {
                 "LEFT JOIN app_user u ON nr.dispensed_by = u.id AND u.tenant_id = nr.tenant_id " +
                 "LEFT JOIN sales_invoice si ON nr.sale_invoice_id = si.id AND si.tenant_id = nr.tenant_id " +
                 "WHERE nr.dispensed_at BETWEEN ? AND ? AND nr.tenant_id = ? AND nr.record_status = 'Active' " +
-                "ORDER BY nr.dispensed_at DESC";
+                "ORDER BY nr.dispensed_at DESC LIMIT ? OFFSET ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setTimestamp(1, Timestamp.valueOf(startDate));
             ps.setTimestamp(2, Timestamp.valueOf(endDate));
             ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setInt(4, limit);
+            ps.setInt(5, offset);
 
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {

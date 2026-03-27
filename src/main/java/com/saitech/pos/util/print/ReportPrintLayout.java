@@ -177,7 +177,10 @@ public final class ReportPrintLayout {
     }
 
     private static double tableHeightFor(int rowCount) {
-        return Math.max(220, Math.min(620, 62 + (rowCount * 34.0)));
+        // Each row is 34px, header is ~62px. 
+        // 20 rows * 34 = 680 + 62 = 742px. 
+        // Capping at 850px ensures everything fits on A4 without a scrollbar inside the table.
+        return Math.max(220, Math.min(850, 62 + (rowCount * 34.0)));
     }
 
     private static double widthForColumn(int columnIndex, List<String> headers, List<List<String>> rows) {

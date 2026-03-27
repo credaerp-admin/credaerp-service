@@ -244,21 +244,23 @@ public class PurchaseReturnController {
         final BigDecimal finalSumItemsNet = totalReturn;
         final BigDecimal finalTotalTax = totalTax;
         final boolean finalIsFull = isFullReturn;
+        final PurchaseInvoice invoice = currentInvoice;
+        final String auditReason = reasonField.getText().trim();
 
         Task<Integer> saveTask = new Task<>() {
             @Override
             protected Integer call() throws Exception {
                 PurchaseReturn pReturn = new PurchaseReturn();
                 pReturn.setReturnNo("RTN-" + System.currentTimeMillis());
-                pReturn.setPurchaseId(currentInvoice.getId());
-                pReturn.setVendorId(currentInvoice.getVendorId());
+                pReturn.setPurchaseId(invoice.getId());
+                pReturn.setVendorId(invoice.getVendorId());
                 pReturn.setReturnDate(LocalDateTime.now());
                 pReturn.setTaxAmount(finalTotalTax);
                 
                 if (finalIsFull) {
                     // Full Return: Total must exactly match original invoice net
-                    pReturn.setNetAmount(currentInvoice.getNetAmount());
-                    pReturn.setRoundOff(currentInvoice.getNetAmount().subtract(finalSumItemsNet));
+                    pReturn.setNetAmount(invoice.getNetAmount());
+                    pReturn.setRoundOff(invoice.getNetAmount().subtract(finalSumItemsNet));
                 } else {
                     // Partial Return: Use calculated sum, round-off is zero for now
                     pReturn.setNetAmount(finalSumItemsNet);
@@ -268,7 +270,7 @@ public class PurchaseReturnController {
                 pReturn.setDocumentType("Purchase Return");
                 pReturn.setIssueType("Physical Return");
                 pReturn.setClaimStatus("Processed");
-                pReturn.setReason(reasonField.getText());
+                pReturn.setReason(auditReason);
                 pReturn.setCreatedBy(SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
                 pReturn.setItems(returnItems);
 
@@ -302,6 +304,8 @@ public class PurchaseReturnController {
         if (returnProgress != null) returnProgress.setVisible(busy);
         if (saveReturnBtn != null) saveReturnBtn.setDisable(busy);
         invoiceSearchField.setDisable(busy);
+        if (itemsTable != null) itemsTable.setDisable(busy);
+        if (reasonField != null) reasonField.setDisable(busy);
     }
 
     static boolean hasAuditReason(String text) {

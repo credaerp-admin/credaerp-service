@@ -34,8 +34,12 @@ public class CustomerDAO {
     }
 
     public List<Customer> searchCustomers(String query) {
+        return searchCustomers(query, 50);
+    }
+
+    public List<Customer> searchCustomers(String query, int limit) {
         List<Customer> customers = new ArrayList<>();
-        String sql = "SELECT * FROM customer WHERE (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) AND tenant_id = ? ORDER BY name LIMIT 50";
+        String sql = "SELECT * FROM customer WHERE (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) AND tenant_id = ? ORDER BY name LIMIT ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -43,6 +47,7 @@ public class CustomerDAO {
             ps.setString(2, "%" + query + "%");
             ps.setString(3, "%" + query + "%");
             ps.setInt(4, TenantContext.getCurrentTenantId());
+            ps.setInt(5, limit);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 customers.add(mapResultSetToCustomer(rs));
@@ -51,6 +56,63 @@ public class CustomerDAO {
             logger.error("Database error in CustomerDAO", e);
         }
         return customers;
+    }
+
+    public List<Customer> getCustomersPage(String query, int offset, int limit) {
+        List<Customer> customers = new ArrayList<>();
+        StringBuilder sql = new StringBuilder("SELECT * FROM customer WHERE tenant_id = ? ");
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append("AND (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) ");
+        }
+        sql.append("ORDER BY name LIMIT ? OFFSET ?");
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            if (query != null && !query.trim().isEmpty()) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+            }
+            ps.setInt(idx++, limit);
+            ps.setInt(idx++, offset);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    customers.add(mapResultSetToCustomer(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching paginated customers", e);
+        }
+        return customers;
+    }
+
+    public int getCustomerCount(String query) {
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM customer WHERE tenant_id = ? ");
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append("AND (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) ");
+        }
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            if (query != null && !query.trim().isEmpty()) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting customers", e);
+        }
+        return 0;
     }
 
     public Customer getCustomerById(int id) {

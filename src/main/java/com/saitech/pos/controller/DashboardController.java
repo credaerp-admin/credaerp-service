@@ -3,6 +3,8 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.DashboardDAO;
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.util.BackupManager;
+import com.saitech.pos.util.BackupSettings;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.model.DashboardStats;
 import com.saitech.pos.model.SaleInvoice;
@@ -29,10 +31,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class DashboardController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(DashboardController.class);
+    private static final int RECENT_SALES_PREVIEW_LIMIT = 12;
+    private static final int EXPIRY_PREVIEW_LIMIT = 12;
+    private static final int ANALYTICS_REFRESH_COOLDOWN_MINUTES = 60;
+    private static final java.time.Duration BACKUP_WARNING_THRESHOLD = java.time.Duration.ofHours(24);
 
     @FXML
     private ScrollPane dashboardRoot;
@@ -69,6 +76,8 @@ public class DashboardController implements Initializable {
     private com.saitech.pos.dao.AnalyticsDAO analyticsDAO = new com.saitech.pos.dao.AnalyticsDAO();
     private Timeline refreshTimeline;
     private final AtomicBoolean refreshInProgress = new AtomicBoolean(false);
+    private static final AtomicBoolean analyticsRefreshInProgress = new AtomicBoolean(false);
+    private static volatile LocalDateTime lastAnalyticsRefresh = null;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -125,6 +134,8 @@ public class DashboardController implements Initializable {
             todayPurchaseLabel.setText("...");
         }
 
+        requestAnalyticsRefreshIfDue();
+
         javafx.concurrent.Task<DashboardData> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected DashboardData call() throws Exception {
@@ -132,12 +143,8 @@ public class DashboardController implements Initializable {
                 data.stats = dashboardDAO.getDashboardStats();
                 data.topItems = dashboardDAO.getTopSellingItems(8);
                 data.riskValue = dashboardDAO.getExpiryValueRisk();
-                data.todaySales = saleDAO.getTodaySales();
-                data.expiringBatches = itemDAO.getExpiringSoonBatches(30);
-                
-                // Background refresh of analytics cache (ADS, Risk, Suggestion)
-                analyticsDAO.refreshAnalyticsCache();
-                
+                data.todaySales = saleDAO.getTodaySales(RECENT_SALES_PREVIEW_LIMIT);
+                data.expiringBatches = itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT);
                 return data;
             }
 
@@ -167,6 +174,32 @@ public class DashboardController implements Initializable {
         };
 
         AppExecutor.runTask(loadTask);
+    }
+
+    private void requestAnalyticsRefreshIfDue() {
+        LocalDateTime lastRefresh = lastAnalyticsRefresh;
+        if (lastRefresh != null
+                && java.time.Duration.between(lastRefresh, LocalDateTime.now()).toMinutes() < ANALYTICS_REFRESH_COOLDOWN_MINUTES) {
+            logger.debug("Skipping analytics refresh (cooldown active). Last refresh: {}", lastRefresh);
+            return;
+        }
+        if (!analyticsRefreshInProgress.compareAndSet(false, true)) {
+            logger.debug("Analytics cache refresh already in progress.");
+            return;
+        }
+
+        AppExecutor.execute(() -> {
+            try {
+                logger.info("Refreshing dashboard analytics cache in the background.");
+                if (analyticsDAO.refreshAnalyticsCache()) {
+                    lastAnalyticsRefresh = LocalDateTime.now();
+                }
+            } catch (Exception e) {
+                logger.error("Failed to refresh analytics cache", e);
+            } finally {
+                analyticsRefreshInProgress.set(false);
+            }
+        });
     }
 
     private void updateUI(DashboardData data) {
@@ -225,8 +258,7 @@ public class DashboardController implements Initializable {
             expiryTable.setItems(FXCollections.observableArrayList(data.expiringBatches));
         }
 
-        // Check License Expiry
-        checkLicenseExpiry();
+        refreshFooterAlerts();
     }
 
     // Helper class for bundled data
@@ -324,28 +356,74 @@ public class DashboardController implements Initializable {
         }
     }
 
-    private void checkLicenseExpiry() {
-        javafx.concurrent.Task<com.saitech.pos.model.LicenseInfo> licenseTask = new javafx.concurrent.Task<>() {
+    private void refreshFooterAlerts() {
+        javafx.concurrent.Task<FooterAlertState> footerTask = new javafx.concurrent.Task<>() {
             @Override
-            protected com.saitech.pos.model.LicenseInfo call() throws Exception {
-                return com.saitech.pos.util.LicenseManager.getLicenseInfo();
+            protected FooterAlertState call() {
+                return new FooterAlertState(
+                        com.saitech.pos.util.LicenseManager.getLicenseInfo(),
+                        BackupManager.getLastSuccessfulBackupTime(),
+                        BackupSettings.isAutoBackupEnabled(),
+                        BackupSettings.computeNextRunTime());
             }
 
             @Override
             protected void succeeded() {
-                com.saitech.pos.model.LicenseInfo license = getValue();
-                if (license != null && license.isExpiringSoon()) {
+                FooterAlertState state = getValue();
+                String alertMessage = buildFooterAlertMessage(state);
+                if (alertMessage != null && !alertMessage.isBlank()) {
                     footerAlertBar.setVisible(true);
                     footerAlertBar.setManaged(true);
-                    footerAlertLabel.setText("Your license is expiring soon! Expiry Date: " + 
-                        license.getExpiryDate() + " (" + license.getDaysRemaining() + " days remaining). Please renew soon.");
+                    footerAlertLabel.setText(alertMessage);
                 } else {
                     footerAlertBar.setVisible(false);
                     footerAlertBar.setManaged(false);
                 }
             }
+
+            @Override
+            protected void failed() {
+                logger.warn("Unable to refresh dashboard footer alerts", getException());
+            }
         };
-        AppExecutor.runTask(licenseTask);
+        AppExecutor.runTask(footerTask);
+    }
+
+    private String buildFooterAlertMessage(FooterAlertState state) {
+        List<String> alerts = new ArrayList<>();
+
+        if (state.license != null && state.license.isExpiringSoon()) {
+            alerts.add("License expires on " + state.license.getExpiryDate()
+                    + " (" + state.license.getDaysRemaining() + " days remaining).");
+        }
+
+        if (!state.autoBackupEnabled) {
+            alerts.add("Automatic database backup is disabled. Enable daily backup in Settings > Database.");
+        } else if (state.lastSuccessfulBackup == null) {
+            String nextRunText = state.nextScheduledBackup != null
+                    ? state.nextScheduledBackup.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"))
+                    : "not scheduled";
+            alerts.add("No successful database backup has been recorded yet. Next automatic backup: " + nextRunText + ".");
+        } else {
+            java.time.Duration sinceLastBackup = java.time.Duration.between(state.lastSuccessfulBackup, LocalDateTime.now());
+            if (sinceLastBackup.compareTo(BACKUP_WARNING_THRESHOLD) > 0) {
+                alerts.add("Last successful database backup was "
+                        + state.lastSuccessfulBackup.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"))
+                        + " (" + formatDuration(sinceLastBackup) + " ago).");
+            }
+        }
+
+        return alerts.isEmpty() ? null : String.join("  ", alerts);
+    }
+
+    private String formatDuration(java.time.Duration duration) {
+        long totalHours = Math.max(0L, duration.toHours());
+        long days = totalHours / 24;
+        long hours = totalHours % 24;
+        if (days > 0) {
+            return days + "d " + hours + "h";
+        }
+        return totalHours + "h";
     }
 
     private void showAlert(String title, String content) {
@@ -356,5 +434,12 @@ public class DashboardController implements Initializable {
             alert.setContentText(content);
             alert.showAndWait();
         });
+    }
+
+    private record FooterAlertState(
+            com.saitech.pos.model.LicenseInfo license,
+            LocalDateTime lastSuccessfulBackup,
+            boolean autoBackupEnabled,
+            LocalDateTime nextScheduledBackup) {
     }
 }

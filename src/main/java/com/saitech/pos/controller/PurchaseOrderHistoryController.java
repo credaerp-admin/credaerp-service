@@ -30,6 +30,8 @@ import java.util.stream.Collectors;
 public class PurchaseOrderHistoryController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(PurchaseOrderHistoryController.class);
 
+    private record PurchaseOrderContext(List<Shortage> poItems, Vendor vendor) {}
+
     @FXML private TableView<Shortage> orderTable;
     @FXML private TableColumn<Shortage, String> orderRefCol;
     @FXML private TableColumn<Shortage, String> itemNameCol;
@@ -151,43 +153,63 @@ public class PurchaseOrderHistoryController implements Initializable {
             return;
         }
 
-        try {
-            // Fetch all items in this PO
-            List<Shortage> poItems = shortageDAO.getShortagesByOrderRef(orderRef);
-            if (poItems.isEmpty()) {
-                showAlert("No items found for PO " + orderRef, Alert.AlertType.WARNING);
-                return;
+        setBusy(true);
+        javafx.concurrent.Task<PurchaseOrderContext> loadTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected PurchaseOrderContext call() {
+                List<Shortage> poItems = shortageDAO.getShortagesByOrderRef(orderRef);
+                Vendor vendor = null;
+                if (selected.getVendorId() > 0) {
+                    vendor = new VendorDAO().getVendorById(selected.getVendorId());
+                }
+                return new PurchaseOrderContext(poItems, vendor);
             }
 
-            // Resolve vendor
-            Vendor vendor;
-            if (selected.getVendorId() > 0) {
-                VendorDAO vendorDAO = new VendorDAO();
-                vendor = vendorDAO.getVendorById(selected.getVendorId());
-            } else {
-                vendor = null;
+            @Override
+            protected void succeeded() {
+                setBusy(false);
+                PurchaseOrderContext context = getValue();
+                if (context.poItems().isEmpty()) {
+                    showAlert("No items found for PO " + orderRef, Alert.AlertType.WARNING);
+                    return;
+                }
+
+                try {
+                    FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase.fxml"));
+                    Parent page = loader.load();
+                    PurchaseController purchaseController = loader.getController();
+
+                    Stage stage = new Stage();
+                    stage.setTitle("Procurement Entry — Receiving Against " + orderRef);
+                    stage.initModality(Modality.WINDOW_MODAL);
+                    stage.initOwner(orderTable.getScene().getWindow());
+                    Scene scene = UiUtil.createStyledScene(getClass(), page);
+                    stage.setScene(scene);
+                    stage.setMaximized(true);
+                    stage.setOnShown(e -> purchaseController.prefillFromPurchaseOrder(orderRef, context.vendor(), context.poItems()));
+                    stage.show();
+                } catch (Exception e) {
+                    logger.error("Error opening Procurement Entry for PO: {}", orderRef, e);
+                    showAlert("Could not open Procurement Entry: " + e.getMessage(), Alert.AlertType.ERROR);
+                }
             }
 
-            // Open Procurement Entry
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase.fxml"));
-            Parent page = loader.load();
-            PurchaseController purchaseController = loader.getController();
+            @Override
+            protected void failed() {
+                setBusy(false);
+                logger.error("Failed to prepare Procurement Entry for PO: {}", orderRef, getException());
+                showAlert("Could not open Procurement Entry: " + getException().getMessage(), Alert.AlertType.ERROR);
+            }
+        };
+        AppExecutor.runTask(loadTask);
+    }
 
-            Stage stage = new Stage();
-            stage.setTitle("Procurement Entry — Receiving Against " + orderRef);
-            stage.initModality(Modality.WINDOW_MODAL);
-            stage.initOwner(orderTable.getScene().getWindow());
-            Scene scene = UiUtil.createStyledScene(getClass(), page);
-            stage.setScene(scene);
-            stage.setMaximized(true);
-
-            // Pre-fill the form after the scene is shown
-            stage.setOnShown(e -> purchaseController.prefillFromPurchaseOrder(orderRef, vendor, poItems));
-            stage.show();
-
-        } catch (Exception e) {
-            logger.error("Error opening Procurement Entry for PO: {}", orderRef, e);
-            showAlert("Could not open Procurement Entry: " + e.getMessage(), Alert.AlertType.ERROR);
+    private void setBusy(boolean busy) {
+        if (searchField != null) {
+            searchField.setDisable(busy);
+        }
+        if (orderTable != null) {
+            orderTable.setDisable(busy);
         }
     }
 

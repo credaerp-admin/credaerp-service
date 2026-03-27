@@ -2,7 +2,6 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.PurchaseDAO;
-import com.saitech.pos.dao.AnalyticsDAO;
 import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.UiUtil;
@@ -137,12 +136,15 @@ public class PurchaseController implements Initializable {
     private ItemDAO itemDAO = new ItemDAO();
     private VendorDAO vendorDAO = new VendorDAO();
     private PurchaseDAO purchaseDAO = new PurchaseDAO();
-    private AnalyticsDAO analyticsDAO = new AnalyticsDAO();
     private com.saitech.pos.dao.TaxDAO taxDAO = new com.saitech.pos.dao.TaxDAO();
     public ObservableList<PurchaseItem> purchaseItems = FXCollections.observableArrayList();
     private Item selectedItem = null;
     private com.saitech.pos.model.Tax defaultTax = null;
     private boolean isItemSelectionActive = false;
+    private boolean defaultTaxLoadInProgress = false;
+    private Integer pendingDefaultTaxItemId = null;
+    private Integer pendingVendorSelectionId = null;
+    private boolean itemSearchInternalUpdate = false;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -174,17 +176,8 @@ public class PurchaseController implements Initializable {
         cgstPercentField.textProperty().addListener((obs, oldVal, newVal) -> autoCalculatePurchaseRate());
         sgstPercentField.textProperty().addListener((obs, oldVal, newVal) -> autoCalculatePurchaseRate());
 
-        // Pre-load default tax (synchronous to guarantee availability before first item selection)
-        try {
-            defaultTax = taxDAO.getDefaultTax();
-            if (defaultTax != null) {
-                logger.info("Default tax loaded: {} ({}%)", defaultTax.getName(), defaultTax.getPercentage());
-            } else {
-                logger.warn("No default tax configured in Tax master.");
-            }
-        } catch (Exception e) {
-            logger.error("Error loading default tax", e);
-        }
+        // Pre-load default tax in the background so screen open is not blocked on a DB call.
+        loadDefaultTaxAsync();
 
         // Initialize with a new purchase
         newPurchase();
@@ -416,6 +409,7 @@ public class PurchaseController implements Initializable {
     }
 
     private void loadVendors() {
+        vendorComboBox.setPromptText("Loading vendors...");
         Task<java.util.List<Vendor>> loadTask = new Task<>() {
             @Override
             protected java.util.List<Vendor> call() throws Exception {
@@ -425,6 +419,47 @@ public class PurchaseController implements Initializable {
             @Override
             protected void succeeded() {
                 vendorComboBox.setItems(FXCollections.observableArrayList(getValue()));
+                vendorComboBox.setPromptText("Select Vendor");
+                applyPendingVendorSelection();
+            }
+
+            @Override
+            protected void failed() {
+                vendorComboBox.setPromptText("Select Vendor");
+                logger.error("Failed to load vendors", getException());
+            }
+        };
+        AppExecutor.runTask(loadTask);
+    }
+
+    private void loadDefaultTaxAsync() {
+        if (defaultTax != null || defaultTaxLoadInProgress) {
+            return;
+        }
+
+        defaultTaxLoadInProgress = true;
+        Task<com.saitech.pos.model.Tax> loadTask = new Task<>() {
+            @Override
+            protected com.saitech.pos.model.Tax call() throws Exception {
+                return taxDAO.getDefaultTax();
+            }
+
+            @Override
+            protected void succeeded() {
+                defaultTaxLoadInProgress = false;
+                defaultTax = getValue();
+                if (defaultTax != null) {
+                    logger.info("Default tax loaded: {} ({}%)", defaultTax.getName(), defaultTax.getPercentage());
+                    applyPendingDefaultTaxIfNeeded();
+                } else {
+                    logger.warn("No default tax configured in Tax master.");
+                }
+            }
+
+            @Override
+            protected void failed() {
+                defaultTaxLoadInProgress = false;
+                logger.error("Error loading default tax", getException());
             }
         };
         AppExecutor.runTask(loadTask);
@@ -459,6 +494,15 @@ public class PurchaseController implements Initializable {
 
     private void setupAutoCompletion() {
         invoiceDatePicker.setValue(LocalDate.now());
+        itemSearchField.textProperty().addListener((obs, oldText, newText) -> {
+            if (itemSearchInternalUpdate || selectedItem == null) {
+                return;
+            }
+            String currentText = newText == null ? "" : newText.trim();
+            if (!currentText.equalsIgnoreCase(buildSelectedItemDisplay(selectedItem))) {
+                selectedItem = null;
+            }
+        });
 
         // Basic auto-complete logic using robust Item wrapper
         org.controlsfx.control.textfield.AutoCompletionBinding<ItemSuggestion> binding = TextFields
@@ -569,13 +613,17 @@ public class PurchaseController implements Initializable {
         if (item == null) return;
         this.selectedItem = item;
         this.isItemSelectionActive = true;
+        pendingDefaultTaxItemId = null;
         
         try {
             logger.info("Item selected: {} (ID: {}, MRP: {}, Tax%: {})", item.getName(), item.getId(), item.getMrp(), item.getTaxPercentage());
             
-            // Guard against null barcode
-            String barcode = item.getBarcode() != null ? item.getBarcode() : "";
-            itemSearchField.setText(item.getName() + (barcode.isEmpty() ? "" : " (" + barcode + ")"));
+            itemSearchInternalUpdate = true;
+            try {
+                itemSearchField.setText(buildSelectedItemDisplay(item));
+            } finally {
+                itemSearchInternalUpdate = false;
+            }
             
             // Populate MRP from item master
             mrpField.setText(item.getMrp() != null ? item.getMrp().toPlainString() : "0.00");
@@ -584,30 +632,56 @@ public class PurchaseController implements Initializable {
             // Resolve tax percentage: item's own tax → default tax → zero
             BigDecimal totalTaxPct = item.getTaxPercentage();
             if (totalTaxPct == null || totalTaxPct.compareTo(BigDecimal.ZERO) == 0) {
-                // Ensure defaultTax is loaded
-                if (defaultTax == null) {
-                    defaultTax = taxDAO.getDefaultTax();
-                }
                 if (defaultTax != null && defaultTax.getPercentage() != null) {
                     totalTaxPct = defaultTax.getPercentage();
                     logger.info("Using default tax: {} ({}%)", defaultTax.getName(), totalTaxPct);
                 } else {
-                    logger.warn("No default tax found. CGST/SGST will be set to 0.");
+                    pendingDefaultTaxItemId = item.getId();
+                    loadDefaultTaxAsync();
+                    logger.warn("Default tax is not ready yet. CGST/SGST will stay at 0 until the background lookup finishes.");
                 }
             }
             
             if (totalTaxPct == null) totalTaxPct = BigDecimal.ZERO;
-            
-            // Split total GST into CGST and SGST (e.g. 5% total → 2.5% each)
-            BigDecimal halfTaxValue = totalTaxPct.divide(new BigDecimal("2"), 4, RoundingMode.HALF_UP).stripTrailingZeros();
-            String halfTax = halfTaxValue.toPlainString();
-            
-            cgstPercentField.setText(halfTax);
-            sgstPercentField.setText(halfTax);
-            logger.info("Auto-populated: MRP={}, CGST={}%, SGST={}%", mrpField.getText(), halfTax, halfTax);
+            applyTaxPercentageFields(totalTaxPct);
             batchField.requestFocus();
         } finally {
             this.isItemSelectionActive = false;
+        }
+    }
+
+    private void applyPendingDefaultTaxIfNeeded() {
+        if (selectedItem == null || pendingDefaultTaxItemId == null || defaultTax == null || defaultTax.getPercentage() == null) {
+            return;
+        }
+        if (selectedItem.getId() != pendingDefaultTaxItemId) {
+            return;
+        }
+        if (!isZeroOrBlank(cgstPercentField.getText()) || !isZeroOrBlank(sgstPercentField.getText())) {
+            return;
+        }
+        applyTaxPercentageFields(defaultTax.getPercentage());
+        pendingDefaultTaxItemId = null;
+    }
+
+    private void applyTaxPercentageFields(BigDecimal totalTaxPct) {
+        BigDecimal normalizedTax = totalTaxPct != null ? totalTaxPct : BigDecimal.ZERO;
+        BigDecimal halfTaxValue = normalizedTax.divide(new BigDecimal("2"), 4, RoundingMode.HALF_UP).stripTrailingZeros();
+        String halfTax = halfTaxValue.toPlainString();
+
+        cgstPercentField.setText(halfTax);
+        sgstPercentField.setText(halfTax);
+        logger.info("Auto-populated: MRP={}, CGST={}%, SGST={}%", mrpField.getText(), halfTax, halfTax);
+    }
+
+    private boolean isZeroOrBlank(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            return true;
+        }
+        try {
+            return new BigDecimal(text.trim()).compareTo(BigDecimal.ZERO) == 0;
+        } catch (NumberFormatException ex) {
+            return false;
         }
     }
 
@@ -624,26 +698,6 @@ public class PurchaseController implements Initializable {
     @FXML
     public void addPurchaseItem() {
         try {
-            // Logic resilience: If selectedItem is null but search field has text, 
-            // attempt a quick synchronous lookup (handles rapid enter key without dropdown selection)
-            if (selectedItem == null && !itemSearchField.getText().trim().isEmpty()) {
-                String input = itemSearchField.getText().trim();
-                // If it contains barcode in brackets, extract it
-                if (input.contains("(") && input.endsWith(")")) {
-                    String barcode = input.substring(input.lastIndexOf("(") + 1, input.lastIndexOf(")"));
-                    Item item = itemDAO.findByBarcode(barcode);
-                    if (item != null) {
-                        onItemSelected(item);
-                    }
-                } else {
-                    java.util.List<Item> searchResults = itemDAO.searchItems(input);
-                    if (!searchResults.isEmpty()) {
-                        onItemSelected(searchResults.get(0));
-                    }
-                }
-            }
-
-            // Re-check after potential fallback resolution
             if (selectedItem == null) {
                 showAlert("Validation Error", "Please select an item first. Type and select from the dropdown.");
                 return;
@@ -724,7 +778,7 @@ public class PurchaseController implements Initializable {
             pi.setPurchaseRate(effectivePurchaseRate);
 
             // Calculation: base = (qty + (loose / ratio)) × effectiveRate
-            BigDecimal ratio = selectedItem.getUnitRatio() != null ? selectedItem.getUnitRatio() : BigDecimal.ONE;
+            BigDecimal ratio = normalizeUnitRatio(selectedItem);
             pi.setUnitRatio(ratio);
             BigDecimal effectiveQty = new BigDecimal(pi.getQuantity()).add(
                 new BigDecimal(pi.getLooseQuantity()).divide(ratio, 4, RoundingMode.HALF_UP)
@@ -771,7 +825,12 @@ public class PurchaseController implements Initializable {
     }
 
     private void clearItemForm() {
-        itemSearchField.clear();
+        itemSearchInternalUpdate = true;
+        try {
+            itemSearchField.clear();
+        } finally {
+            itemSearchInternalUpdate = false;
+        }
         batchField.clear();
         expiryDatePicker.setValue(null);
         qtyField.clear();
@@ -784,6 +843,19 @@ public class PurchaseController implements Initializable {
         sgstPercentField.clear();
         selectedItem = null;
         itemSearchField.requestFocus();
+    }
+
+    private BigDecimal normalizeUnitRatio(Item item) {
+        BigDecimal ratio = item != null ? item.getUnitRatio() : BigDecimal.ONE;
+        if (ratio.compareTo(BigDecimal.ZERO) <= 0) {
+            if (item != null) {
+                logger.warn("Invalid unit ratio {} for item {} (ID: {}). Falling back to 1.", ratio, item.getName(), item.getId());
+            } else {
+                logger.warn("Invalid unit ratio encountered without an item context. Falling back to 1.");
+            }
+            return BigDecimal.ONE;
+        }
+        return ratio;
     }
 
 
@@ -971,28 +1043,34 @@ public class PurchaseController implements Initializable {
             return;
         }
 
+        final Vendor selectedVendor = vendorComboBox.getValue();
+        final String invoiceNo = invoiceNoField.getText();
+        final LocalDate invoiceDate = invoiceDatePicker.getValue();
+        final String paymentMode = paymentModeComboBox.getValue() != null ? paymentModeComboBox.getValue() : "Cash";
+        final String paymentStatus = paymentStatusComboBox.getValue() != null ? paymentStatusComboBox.getValue() : "Paid";
+        final java.util.List<PurchaseItem> invoiceItems = new java.util.ArrayList<>(purchaseItems);
+        final BigDecimal enteredPaidAmount = parseSafeBigDecimal(paidAmountField.getText());
+
         setUIBusy(true);
 
         Task<Integer> saveTask = new Task<>() {
             @Override
             protected Integer call() throws Exception {
                 com.saitech.pos.model.PurchaseInvoice invoice = new com.saitech.pos.model.PurchaseInvoice();
-                invoice.setInvoiceNo(invoiceNoField.getText());
-                invoice.setInvoiceDate(invoiceDatePicker.getValue());
-                invoice.setPaymentMode(paymentModeComboBox.getValue() != null ? paymentModeComboBox.getValue() : "Cash");
-                invoice.setPaymentStatus(paymentStatusComboBox.getValue() != null ? paymentStatusComboBox.getValue() : "Paid");
-                
-                Vendor selectedVendor = vendorComboBox.getValue();
+                invoice.setInvoiceNo(invoiceNo);
+                invoice.setInvoiceDate(invoiceDate);
+                invoice.setPaymentMode(paymentMode);
+                invoice.setPaymentStatus(paymentStatus);
                 invoice.setVendorId(selectedVendor.getId());
                 invoice.setVendorName(selectedVendor.getName());
-                invoice.setItems(new java.util.ArrayList<>(purchaseItems));
-                BigDecimal total = purchaseItems.stream()
+                invoice.setItems(invoiceItems);
+                BigDecimal total = invoiceItems.stream()
                         .map(pi -> pi.getNetAmount().subtract(pi.getTaxAmount()).add(pi.getDiscountAmount()))
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
-                BigDecimal totalDiscount = purchaseItems.stream()
+                BigDecimal totalDiscount = invoiceItems.stream()
                         .map(pi -> pi.getDiscountAmount() != null ? pi.getDiscountAmount() : BigDecimal.ZERO)
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
-                BigDecimal totalTax = purchaseItems.stream()
+                BigDecimal totalTax = invoiceItems.stream()
                         .map(PurchaseItem::getTaxAmount)
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
 
@@ -1012,7 +1090,7 @@ public class PurchaseController implements Initializable {
                     invoice.setDiscountPercent(BigDecimal.ZERO);
                 }
 
-                BigDecimal paid = parseSafeBigDecimal(paidAmountField.getText());
+                BigDecimal paid = enteredPaidAmount;
                 String paymentStatus = invoice.getPaymentStatus();
                 if ("Paid".equals(paymentStatus)) {
                     paid = netTotal;
@@ -1033,7 +1111,7 @@ public class PurchaseController implements Initializable {
 
                 int invoiceId = purchaseDAO.savePurchase(invoice);
                 if (invoiceId > 0) {
-                    analyticsDAO.refreshAnalyticsCache();
+                    // Analytics refresh is now handled hourly by DashboardController
                 }
                 return invoiceId;
             }
@@ -1075,12 +1153,8 @@ public class PurchaseController implements Initializable {
 
         // Select vendor in ComboBox
         if (vendor != null) {
-            for (Vendor v : vendorComboBox.getItems()) {
-                if (v.getId() == vendor.getId()) {
-                    vendorComboBox.getSelectionModel().select(v);
-                    break;
-                }
-            }
+            pendingVendorSelectionId = vendor.getId();
+            applyPendingVendorSelection();
         }
 
         // Show PO reference banner
@@ -1120,6 +1194,7 @@ public class PurchaseController implements Initializable {
         purchaseItems.clear();
         updateTotals();
         invoiceNoField.setText("");
+        pendingVendorSelectionId = null;
         vendorComboBox.getSelectionModel().clearSelection();
         if (paymentModeComboBox != null) paymentModeComboBox.getSelectionModel().selectFirst();
         if (paymentStatusComboBox != null) paymentStatusComboBox.getSelectionModel().selectFirst();
@@ -1136,5 +1211,26 @@ public class PurchaseController implements Initializable {
         alert.setHeaderText(null);
         alert.setContentText(message);
         alert.showAndWait();
+    }
+
+    private String buildSelectedItemDisplay(Item item) {
+        if (item == null) {
+            return "";
+        }
+        String barcode = item.getBarcode() != null ? item.getBarcode().trim() : "";
+        return item.getName() + (barcode.isEmpty() ? "" : " (" + barcode + ")");
+    }
+
+    private void applyPendingVendorSelection() {
+        if (pendingVendorSelectionId == null) {
+            return;
+        }
+        for (Vendor vendor : vendorComboBox.getItems()) {
+            if (vendor.getId() == pendingVendorSelectionId) {
+                vendorComboBox.getSelectionModel().select(vendor);
+                pendingVendorSelectionId = null;
+                return;
+            }
+        }
     }
 }

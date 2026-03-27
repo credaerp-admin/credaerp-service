@@ -6,34 +6,41 @@ import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.model.Customer;
 import com.saitech.pos.model.CustomerPayment;
 import com.saitech.pos.model.SaleInvoice;
+import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.PrinterUtil;
 import com.saitech.pos.util.UiUtil;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
-import javafx.scene.control.DatePicker;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 import javafx.util.StringConverter;
-import org.controlsfx.control.textfield.TextFields;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.net.URL;
+import java.util.ArrayList;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Locale;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class CustomerPaymentController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(CustomerPaymentController.class);
+    private static final int CUSTOMER_LOOKUP_LIMIT = 30;
+    private static final int MIN_CUSTOMER_SEARCH_LENGTH = 2;
 
     @FXML private ComboBox<Customer> customerComboBox;
     @FXML private Label balanceLabel;
@@ -42,13 +49,19 @@ public class CustomerPaymentController implements Initializable {
     @FXML private TextField amountField;
     @FXML private ComboBox<String> modeComboBox;
     @FXML private TextArea notesField;
+    @FXML private Button customerPaymentSaveBtn;
+    @FXML private Button customerPaymentCancelBtn;
 
     private final CustomerDAO customerDAO = new CustomerDAO();
     private final CustomerPaymentDAO customerPaymentDAO = new CustomerPaymentDAO();
     private final SaleDAO saleDAO = new SaleDAO();
+    private final AtomicLong customerSearchRequestVersion = new AtomicLong();
+    private final AtomicLong pendingInvoiceRequestVersion = new AtomicLong();
+    private final PauseTransition customerSearchDebounce = new PauseTransition(Duration.millis(250));
     private Customer initialCustomer;
     private SaleInvoice initialInvoice;
     private boolean initialized;
+    private boolean customerEditorInternalUpdate;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -60,10 +73,11 @@ public class CustomerPaymentController implements Initializable {
         invoiceComboBox.setDisable(true);
 
         customerComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            pendingInvoiceRequestVersion.incrementAndGet();
             if (newVal != null) {
                 balanceLabel.setText("Outstanding: Rs. " + String.format("%.2f", defaultZero(newVal.getCreditBalance())));
-                invoiceComboBox.setDisable(false);
-                loadPendingInvoices(newVal.getId());
+                syncCustomerEditorText(newVal.getName());
+                loadPendingInvoicesAsync(newVal.getId());
             } else {
                 balanceLabel.setText("Outstanding: Rs. 0.00");
                 invoiceComboBox.setItems(FXCollections.observableArrayList());
@@ -75,10 +89,13 @@ public class CustomerPaymentController implements Initializable {
         invoiceComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
                 amountField.setText(defaultZero(newVal.getBalanceAmount()).toPlainString());
+            } else {
+                amountField.clear();
             }
         });
 
         initialized = true;
+        loadCustomerOptions("");
         Platform.runLater(this::applyInitialSelectionIfReady);
     }
 
@@ -132,49 +149,79 @@ public class CustomerPaymentController implements Initializable {
                 return;
             }
 
+            final Customer selectedCustomer = selected;
+            final SaleInvoice selectedInvoice = linkedInvoice;
+            final BigDecimal paymentAmount = amount;
             CustomerPayment payment = new CustomerPayment();
-            payment.setCustomerId(selected.getId());
-            payment.setCustomerName(selected.getName());
+            payment.setCustomerId(selectedCustomer.getId());
+            payment.setCustomerName(selectedCustomer.getName());
             payment.setPaymentDate(paymentDate.getValue());
-            payment.setAmount(amount);
+            payment.setAmount(paymentAmount);
             payment.setPaymentMode(modeComboBox.getValue());
             payment.setNotes(notesField.getText());
-            if (linkedInvoice != null) {
-                payment.setSalesInvoiceId(linkedInvoice.getId());
-                payment.setSalesInvoiceNo(linkedInvoice.getInvoiceNo());
+            if (selectedInvoice != null) {
+                payment.setSalesInvoiceId(selectedInvoice.getId());
+                payment.setSalesInvoiceNo(selectedInvoice.getInvoiceNo());
             }
 
             logger.info("Attempting customer payment save. customerId={}, invoiceId={}, amount={}, mode={}",
-                    selected.getId(),
-                    linkedInvoice != null ? linkedInvoice.getId() : null,
-                    amount,
+                    selectedCustomer.getId(),
+                    selectedInvoice != null ? selectedInvoice.getId() : null,
+                    paymentAmount,
                     modeComboBox.getValue());
 
-            if (customerPaymentDAO.savePayment(payment)) {
-                Customer refreshedCustomer = customerDAO.getCustomerById(selected.getId());
-                SaleInvoice refreshedInvoice = linkedInvoice != null ? saleDAO.getInvoiceById(linkedInvoice.getId()) : null;
-                String message = "Receipt " + payment.getReceiptNo() + ": payment of Rs. " + amount + " recorded for " + selected.getName();
-                if (linkedInvoice != null) {
-                    message += " against Invoice " + linkedInvoice.getInvoiceNo();
-                } else {
-                    message += " and allocated to pending invoices.";
+            record PaymentSaveResult(boolean saved, Customer refreshedCustomer, SaleInvoice refreshedInvoice) {}
+
+            setSaveBusy(true);
+            Task<PaymentSaveResult> saveTask = new Task<>() {
+                @Override
+                protected PaymentSaveResult call() {
+                    boolean saved = customerPaymentDAO.savePayment(payment);
+                    if (!saved) {
+                        return new PaymentSaveResult(false, null, null);
+                    }
+                    Customer refreshedCustomer = customerDAO.getCustomerById(selectedCustomer.getId());
+                    SaleInvoice refreshedInvoice = selectedInvoice != null ? saleDAO.getInvoiceById(selectedInvoice.getId()) : null;
+                    return new PaymentSaveResult(true, refreshedCustomer, refreshedInvoice);
                 }
-                logger.info("Customer payment saved successfully. receiptNo={}, customerId={}, invoiceId={}",
-                        payment.getReceiptNo(),
-                        selected.getId(),
-                        linkedInvoice != null ? linkedInvoice.getId() : null);
-                showAlert(Alert.AlertType.INFORMATION, "Success", message);
-                PrinterUtil.printCustomerPaymentReceipt(payment,
-                        refreshedCustomer != null ? refreshedCustomer : selected,
-                        refreshedInvoice != null ? refreshedInvoice : linkedInvoice);
-                handleCancel();
-            } else {
-                logger.warn("Customer payment save returned false. customerId={}, invoiceId={}, amount={}",
-                        selected.getId(),
-                        linkedInvoice != null ? linkedInvoice.getId() : null,
-                        amount);
-                showAlert(Alert.AlertType.ERROR, "Error", "Failed to save customer payment.");
-            }
+
+                @Override
+                protected void succeeded() {
+                    setSaveBusy(false);
+                    PaymentSaveResult result = getValue();
+                    if (result.saved()) {
+                        String message = "Receipt " + payment.getReceiptNo() + ": payment of Rs. " + paymentAmount + " recorded for " + selectedCustomer.getName();
+                        if (selectedInvoice != null) {
+                            message += " against Invoice " + selectedInvoice.getInvoiceNo();
+                        } else {
+                            message += " and allocated to pending invoices.";
+                        }
+                        logger.info("Customer payment saved successfully. receiptNo={}, customerId={}, invoiceId={}",
+                                payment.getReceiptNo(),
+                                selectedCustomer.getId(),
+                                selectedInvoice != null ? selectedInvoice.getId() : null);
+                        showAlert(Alert.AlertType.INFORMATION, "Success", message);
+                        PrinterUtil.printCustomerPaymentReceipt(payment,
+                                result.refreshedCustomer() != null ? result.refreshedCustomer() : selectedCustomer,
+                                result.refreshedInvoice() != null ? result.refreshedInvoice() : selectedInvoice);
+                        handleCancel();
+                    } else {
+                        logger.warn("Customer payment save returned false. customerId={}, invoiceId={}, amount={}",
+                                selectedCustomer.getId(),
+                                selectedInvoice != null ? selectedInvoice.getId() : null,
+                                paymentAmount);
+                        showAlert(Alert.AlertType.ERROR, "Error", "Failed to save customer payment.");
+                    }
+                }
+
+                @Override
+                protected void failed() {
+                    setSaveBusy(false);
+                    logger.error("Failed to save customer payment for customer {}", selectedCustomer.getId(), getException());
+                    showAlert(Alert.AlertType.ERROR, "Error", "Failed to save customer payment: " + getException().getMessage());
+                }
+            };
+            AppExecutor.runTask(saveTask);
         } catch (NumberFormatException e) {
             showAlert(Alert.AlertType.ERROR, "Error", "Please enter a valid numeric amount.");
         }
@@ -186,8 +233,9 @@ public class CustomerPaymentController implements Initializable {
     }
 
     private void setupCustomerComboBox() {
-        // Enable editable to allow typing
         customerComboBox.setEditable(true);
+        customerComboBox.getEditor().setPromptText("Type customer name or phone");
+        customerSearchDebounce.setOnFinished(event -> loadCustomerOptions(customerComboBox.getEditor().getText()));
 
         customerComboBox.setConverter(new StringConverter<>() {
             @Override
@@ -215,42 +263,44 @@ public class CustomerPaymentController implements Initializable {
             }
         });
 
-        List<Customer> customers = customerDAO.getAllCustomers();
-        customerComboBox.setItems(FXCollections.observableArrayList(customers));
-
-        // Add a listener to filter items as the user types (simple autocomplete)
         customerComboBox.getEditor().textProperty().addListener((obs, oldText, newText) -> {
-            if (!customerComboBox.isShowing() && customerComboBox.getEditor().isFocused()) {
+            if (customerEditorInternalUpdate) {
+                return;
+            }
+            Customer selected = customerComboBox.getValue();
+            String trimmed = newText == null ? "" : newText.trim();
+            if (selected != null && selected.getName() != null && selected.getName().equalsIgnoreCase(trimmed)) {
+                return;
+            }
+            if (selected != null) {
+                customerComboBox.getSelectionModel().clearSelection();
+            }
+            if (trimmed.isEmpty() || trimmed.length() >= MIN_CUSTOMER_SEARCH_LENGTH) {
+                customerSearchDebounce.playFromStart();
+            }
+            if (!customerComboBox.isShowing() && customerComboBox.getEditor().isFocused() && !customerComboBox.isDisabled()) {
                 customerComboBox.show();
             }
         });
 
-        // Handle focus lost to ensure valid selection
         customerComboBox.getEditor().focusedProperty().addListener((obs, wasFocused, isFocused) -> {
             if (!isFocused) {
                 String text = customerComboBox.getEditor().getText();
                 Customer current = customerComboBox.getValue();
-
-                // If text is empty, clear selection
                 if (text == null || text.trim().isEmpty()) {
                     customerComboBox.setValue(null);
                     return;
                 }
-
-                // If current selection matches text, do nothing
                 if (current != null && current.getName().equalsIgnoreCase(text)) {
                     return;
                 }
 
-                // Try to find a match
                 Customer match = findCustomerMatch(customerComboBox.getItems(), text);
-
                 if (match != null) {
-                    customerComboBox.setValue(match);
+                    selectCustomer(match);
                 } else {
-                    // Invalid entry, clear it to force valid selection
                     customerComboBox.setValue(null);
-                    customerComboBox.getEditor().setText("");
+                    syncCustomerEditorText("");
                 }
             }
         });
@@ -271,42 +321,175 @@ public class CustomerPaymentController implements Initializable {
         });
     }
 
-    private void loadPendingInvoices(int customerId) {
-        List<SaleInvoice> pendingInvoices = customerPaymentDAO.getPendingInvoicesByCustomer(customerId);
-        invoiceComboBox.setItems(FXCollections.observableArrayList(pendingInvoices));
-        if (initialInvoice != null) {
-            pendingInvoices.stream()
-                    .filter(invoice -> invoice.getId() == initialInvoice.getId())
-                    .findFirst()
-                    .ifPresent(invoice -> invoiceComboBox.getSelectionModel().select(invoice));
-            if (invoiceComboBox.getValue() != null) {
-                initialInvoice = null;
-                return;
+    private void loadCustomerOptions(String rawQuery) {
+        String query = rawQuery == null ? "" : rawQuery.trim();
+        if (!query.isEmpty() && query.length() < MIN_CUSTOMER_SEARCH_LENGTH) {
+            return;
+        }
+
+        long requestVersion = customerSearchRequestVersion.incrementAndGet();
+        customerComboBox.setDisable(true);
+
+        Task<List<Customer>> searchTask = new Task<>() {
+            @Override
+            protected List<Customer> call() {
+                if (query.isEmpty()) {
+                    return customerDAO.getCustomersPage(null, 0, CUSTOMER_LOOKUP_LIMIT);
+                }
+                return customerDAO.searchCustomers(query, CUSTOMER_LOOKUP_LIMIT);
             }
-        }
-        if (pendingInvoices.size() == 1) {
-            invoiceComboBox.getSelectionModel().selectFirst();
-        } else {
-            invoiceComboBox.getSelectionModel().clearSelection();
-        }
+
+            @Override
+            protected void succeeded() {
+                if (requestVersion != customerSearchRequestVersion.get()) {
+                    return;
+                }
+                customerComboBox.setDisable(false);
+                List<Customer> options = new ArrayList<>(getValue());
+                mergeCustomerOption(options, customerComboBox.getValue());
+                mergeCustomerOption(options, initialCustomer);
+                customerComboBox.setItems(FXCollections.observableArrayList(options));
+                applyInitialSelectionIfReady();
+                if (customerComboBox.getEditor().isFocused() && !customerComboBox.getItems().isEmpty() && !customerComboBox.isShowing()) {
+                    customerComboBox.show();
+                }
+            }
+
+            @Override
+            protected void failed() {
+                if (requestVersion != customerSearchRequestVersion.get()) {
+                    return;
+                }
+                customerComboBox.setDisable(false);
+                logger.error("Failed to load customer options for payment dialog", getException());
+            }
+        };
+        AppExecutor.runTask(searchTask);
+    }
+
+    private void loadPendingInvoicesAsync(int customerId) {
+        long requestVersion = pendingInvoiceRequestVersion.incrementAndGet();
+        invoiceComboBox.setDisable(true);
+        invoiceComboBox.setItems(FXCollections.observableArrayList());
+        amountField.clear();
+
+        Task<List<SaleInvoice>> loadTask = new Task<>() {
+            @Override
+            protected List<SaleInvoice> call() {
+                return customerPaymentDAO.getPendingInvoicesByCustomer(customerId);
+            }
+
+            @Override
+            protected void succeeded() {
+                if (requestVersion != pendingInvoiceRequestVersion.get()) {
+                    return;
+                }
+                Customer selectedCustomer = customerComboBox.getValue();
+                if (selectedCustomer == null || selectedCustomer.getId() != customerId) {
+                    return;
+                }
+
+                List<SaleInvoice> pendingInvoices = getValue();
+                invoiceComboBox.setItems(FXCollections.observableArrayList(pendingInvoices));
+                if (initialInvoice != null) {
+                    pendingInvoices.stream()
+                            .filter(invoice -> invoice.getId() == initialInvoice.getId())
+                            .findFirst()
+                            .ifPresent(invoice -> invoiceComboBox.getSelectionModel().select(invoice));
+                    if (invoiceComboBox.getValue() != null) {
+                        initialInvoice = null;
+                    }
+                }
+                if (invoiceComboBox.getValue() == null) {
+                    if (pendingInvoices.size() == 1) {
+                        invoiceComboBox.getSelectionModel().selectFirst();
+                    } else {
+                        invoiceComboBox.getSelectionModel().clearSelection();
+                    }
+                }
+                invoiceComboBox.setDisable(pendingInvoices.isEmpty());
+            }
+
+            @Override
+            protected void failed() {
+                if (requestVersion != pendingInvoiceRequestVersion.get()) {
+                    return;
+                }
+                invoiceComboBox.setDisable(true);
+                logger.error("Failed to load pending invoices for customer {}", customerId, getException());
+            }
+        };
+        AppExecutor.runTask(loadTask);
     }
 
     private void applyInitialSelectionIfReady() {
-        if (!initialized || customerComboBox == null) {
+        if (!initialized || customerComboBox == null || initialCustomer == null) {
             return;
         }
-        if (initialCustomer != null) {
-            customerComboBox.getItems().stream()
-                    .filter(customer -> customer.getId() == initialCustomer.getId())
-                    .findFirst()
-                    .ifPresent(customer -> customerComboBox.getSelectionModel().select(customer));
+
+        Customer customerToSelect = initialCustomer;
+        initialCustomer = null;
+        Customer match = upsertCustomerOption(customerToSelect);
+        selectCustomer(match);
+    }
+
+    private Customer upsertCustomerOption(Customer customer) {
+        if (customer == null) {
+            return null;
+        }
+
+        Customer existing = customerComboBox.getItems().stream()
+                .filter(option -> option.getId() == customer.getId())
+                .findFirst()
+                .orElse(null);
+        if (existing != null) {
+            return existing;
+        }
+
+        customerComboBox.getItems().add(0, customer);
+        return customer;
+    }
+
+    private void selectCustomer(Customer customer) {
+        if (customer == null) {
+            return;
+        }
+        customerComboBox.getSelectionModel().select(customer);
+        syncCustomerEditorText(customer.getName());
+    }
+
+    private void syncCustomerEditorText(String text) {
+        customerEditorInternalUpdate = true;
+        try {
+            customerComboBox.getEditor().setText(text != null ? text : "");
+        } finally {
+            customerEditorInternalUpdate = false;
         }
     }
 
-
+    private void mergeCustomerOption(List<Customer> customers, Customer candidate) {
+        if (candidate == null) {
+            return;
+        }
+        boolean exists = customers.stream().anyMatch(customer -> customer.getId() == candidate.getId());
+        if (!exists) {
+            customers.add(0, candidate);
+        }
+    }
 
     private BigDecimal defaultZero(BigDecimal value) {
         return value != null ? value : BigDecimal.ZERO;
+    }
+
+    private void setSaveBusy(boolean busy) {
+        if (customerComboBox != null) customerComboBox.setDisable(busy);
+        if (invoiceComboBox != null) invoiceComboBox.setDisable(busy);
+        if (paymentDate != null) paymentDate.setDisable(busy);
+        if (amountField != null) amountField.setDisable(busy);
+        if (modeComboBox != null) modeComboBox.setDisable(busy);
+        if (notesField != null) notesField.setDisable(busy);
+        if (customerPaymentSaveBtn != null) customerPaymentSaveBtn.setDisable(busy);
+        if (customerPaymentCancelBtn != null) customerPaymentCancelBtn.setDisable(busy);
     }
 
     private void showAlert(Alert.AlertType type, String title, String message) {
@@ -326,12 +509,10 @@ public class CustomerPaymentController implements Initializable {
         if (text == null || text.trim().isEmpty()) return null;
         String query = text.trim().toLowerCase();
 
-        // Exact match check
         for (Customer c : customers) {
             if (c.getName().equalsIgnoreCase(query)) return c;
         }
 
-        // Prefix match check
         for (Customer c : customers) {
             if (c.getName().toLowerCase().startsWith(query)) return c;
         }

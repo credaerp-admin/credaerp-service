@@ -55,9 +55,9 @@
                 </HBox>
             </HBox>
             
-            <TableView fx:id="purchaseTable" VBox.vgrow="ALWAYS">
-                <placeholder><Label text="No purchase invoices found matching your search" style="-fx-text-fill: -t-text-muted;"/></placeholder>
-                <columns>
+	            <TableView fx:id="purchaseTable" VBox.vgrow="ALWAYS">
+	                <placeholder><Label text="No purchase invoices found matching your search" style="-fx-text-fill: -t-text-muted;"/></placeholder>
+	                <columns>
                     <TableColumn fx:id="invoiceNoCol" text="Invoice No" prefWidth="150"/>
                     <TableColumn fx:id="dateCol" text="Date" prefWidth="120"/>
                     <TableColumn fx:id="vendorCol" text="Vendor Name" prefWidth="200"/>
@@ -66,8 +66,9 @@
                     <TableColumn fx:id="balanceCol" text="Balance" prefWidth="100"/>
                     <TableColumn fx:id="statusCol" text="Status" prefWidth="100"/>
                 </columns>
-                <columnResizePolicy>
-                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
-                </columnResizePolicy>
-        </VBox>
+	                <columnResizePolicy>
+	                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+	                </columnResizePolicy>
+	            </TableView>
+	        </VBox>
 </VBox>

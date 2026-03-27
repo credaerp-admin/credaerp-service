@@ -96,6 +96,9 @@ public class ItemFormController {
         setupComboBoxes();
         setupAutocomplete();
         setupInputListeners();
+        if (ratioField != null && (ratioField.getText() == null || ratioField.getText().trim().isEmpty())) {
+            ratioField.setText("1");
+        }
     }
 
     private void setupInputListeners() {
@@ -558,7 +561,7 @@ public class ItemFormController {
             currentItem.setLooseSale(looseSaleCheckBox.isSelected());
             currentItem.setNetContent(netContentField.getText().trim());
             currentItem.setNote(noteField.getText().trim());
-            try { currentItem.setRatio(new BigDecimal(ratioField.getText().trim())); } catch (Exception e) { currentItem.setRatio(null); }
+            currentItem.setRatio(parseRequiredPositiveRatio(ratioField.getText().trim()));
             try { currentItem.setMarkupPercentage(new BigDecimal(markupField.getText().trim())); } catch (Exception e) { currentItem.setMarkupPercentage(null); }
 
             Schedule schedule = scheduleComboBox.getValue();
@@ -574,48 +577,49 @@ public class ItemFormController {
                 currentItem.setCategoryName(category.getName());
             }
 
+            final Item itemToSave = currentItem;
+            final String manufacturerName = manufacturerField.getText().trim().toUpperCase();
+            final String brandName = brandField.getText().trim().toUpperCase();
+            final Tax selectedTax = taxComboBox.getValue();
+            if (selectedTax != null) {
+                itemToSave.setTaxId(selectedTax.getId());
+                itemToSave.setTaxName(selectedTax.getName());
+                itemToSave.setTaxPercentage(selectedTax.getPercentage());
+            }
+
             // Background task for database operations
             javafx.concurrent.Task<Boolean> saveTask = new javafx.concurrent.Task<>() {
                 @Override
                 protected Boolean call() throws Exception {
-                    String mfrName = manufacturerField.getText().trim().toUpperCase();
-                    if (!mfrName.isEmpty()) {
-                        Manufacturer mfr = manufacturerDAO.findByName(mfrName);
+                    if (!manufacturerName.isEmpty()) {
+                        Manufacturer mfr = manufacturerDAO.findByName(manufacturerName);
                         if (mfr == null) {
                             mfr = new Manufacturer();
-                            mfr.setName(mfrName);
+                            mfr.setName(manufacturerName);
                             manufacturerDAO.save(mfr);
-                            mfr = manufacturerDAO.findByName(mfrName);
+                            mfr = manufacturerDAO.findByName(manufacturerName);
                         }
                         if (mfr != null) {
-                            currentItem.setManufacturerId(mfr.getId());
-                            currentItem.setManufacturerName(mfr.getName());
+                            itemToSave.setManufacturerId(mfr.getId());
+                            itemToSave.setManufacturerName(mfr.getName());
                         }
                     }
 
-                    String brdName = brandField.getText().trim().toUpperCase();
-                    if (!brdName.isEmpty()) {
-                        Brand brand = brandDAO.findByName(brdName);
+                    if (!brandName.isEmpty()) {
+                        Brand brand = brandDAO.findByName(brandName);
                         if (brand == null) {
                             brand = new Brand();
-                            brand.setName(brdName);
+                            brand.setName(brandName);
                             brandDAO.save(brand);
-                            brand = brandDAO.findByName(brdName);
+                            brand = brandDAO.findByName(brandName);
                         }
                         if (brand != null) {
-                            currentItem.setBrandId(brand.getId());
-                            currentItem.setBrandName(brand.getName());
+                            itemToSave.setBrandId(brand.getId());
+                            itemToSave.setBrandName(brand.getName());
                         }
                     }
 
-                    Tax tax = taxComboBox.getValue();
-                    if (tax != null) {
-                        currentItem.setTaxId(tax.getId());
-                        currentItem.setTaxName(tax.getName());
-                        currentItem.setTaxPercentage(tax.getPercentage());
-                    }
-
-                    return itemDAO.saveItem(currentItem);
+                    return itemDAO.saveItem(itemToSave);
                 }
             };
 
@@ -708,6 +712,18 @@ public class ItemFormController {
         ((Stage) nameField.getScene().getWindow()).close();
     }
 
+    private BigDecimal parseRequiredPositiveRatio(String ratioText) {
+        try {
+            BigDecimal ratio = new BigDecimal(ratioText);
+            if (ratio.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException("Ratio must be greater than zero.");
+            }
+            return ratio;
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Ratio must be a valid number.");
+        }
+    }
+
     static String validatePricingRules(String mrpText, String sellingRateText, String reorderLevelText, String ratioText, String markupText) {
         StringBuilder errors = new StringBuilder();
         BigDecimal mrp = null;
@@ -749,10 +765,12 @@ public class ItemFormController {
             errors.append("Reorder Level must be a valid whole number.\n");
         }
 
-        if (ratioText != null && !ratioText.trim().isEmpty()) {
+        if (ratioText == null || ratioText.trim().isEmpty()) {
+            errors.append("Ratio is required.\n");
+        } else {
             try {
                 if (new BigDecimal(ratioText.trim()).compareTo(BigDecimal.ZERO) <= 0) {
-                    errors.append("Ratio must be greater than zero when provided.\n");
+                    errors.append("Ratio must be greater than zero.\n");
                 }
             } catch (Exception e) {
                 errors.append("Ratio must be a valid number.\n");

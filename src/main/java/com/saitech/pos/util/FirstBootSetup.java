@@ -2,6 +2,7 @@ package com.saitech.pos.util;
 
 import com.saitech.pos.dao.UserDAO;
 import com.saitech.pos.model.User;
+import com.saitech.pos.util.CredentialPolicy.ValidationResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -19,9 +20,14 @@ public class FirstBootSetup {
         if (!firstBootFile.exists()) {
             return; // Normal execution, setup already happened
         }
-        
+
         logger.info("First boot properties file detected. Processing dynamic admin setup...");
-        
+        if (!FileSecurityUtil.ensureOwnerOnlyFile(firstBootFile)) {
+            logger.error("Refusing to process insecure first boot file at {}", firstBootFile.getAbsolutePath());
+            FileSecurityUtil.bestEffortSecureDelete(firstBootFile);
+            return;
+        }
+
         try (FileInputStream fis = new FileInputStream(firstBootFile)) {
             Properties props = new Properties();
             props.load(fis);
@@ -50,7 +56,16 @@ public class FirstBootSetup {
             // (\r, \n) that shell scripts might have accidentally appended.
             String cleanUser = username.replaceAll("\\s+", "");
             String cleanPass = password.replaceAll("\\s+", "");
-            
+            ValidationResult usernameValidation = CredentialPolicy.validateUsername(cleanUser);
+            ValidationResult passwordValidation =
+                    CredentialPolicy.validatePassword(cleanPass, cleanUser, "System Administrator");
+            if (!usernameValidation.isValid() || !passwordValidation.isValid()) {
+                logger.error("first_boot.properties contains invalid administrator credentials. usernameError={}, passwordError={}",
+                        usernameValidation.getMessage(), passwordValidation.getMessage());
+                FileSecurityUtil.bestEffortSecureDelete(firstBootFile);
+                return;
+            }
+
             // Create the first admin
             User admin = new User();
             admin.setUsername(cleanUser);
@@ -65,6 +80,7 @@ public class FirstBootSetup {
                 deleteSecurely(firstBootFile);
             } else {
                 logger.error("Failed to provision dynamic admin user.");
+                FileSecurityUtil.bestEffortSecureDelete(firstBootFile);
             }
             
         } catch (IOException e) {
@@ -74,12 +90,11 @@ public class FirstBootSetup {
     
     private static void deleteSecurely(File file) {
         if (file.exists()) {
-            boolean deleted = file.delete();
+            boolean deleted = FileSecurityUtil.bestEffortSecureDelete(file);
             if (deleted) {
                 logger.info("first_boot.properties securely deleted.");
             } else {
                 logger.error("Failed to delete first_boot.properties. Please delete it manually to ensure security!");
-                file.deleteOnExit();
             }
         }
     }

@@ -7,6 +7,7 @@ import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.DashboardStats;
 import com.saitech.pos.model.LicenseInfo;
 import com.saitech.pos.util.AlertUtil;
+import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.LicenseManager;
 import com.saitech.pos.model.User;
 import com.saitech.pos.util.AppExecutor;
@@ -134,37 +135,49 @@ public class MainController implements Initializable {
         });
 
         if (versionLabel != null) {
-            versionLabel.setText("Version 2.1.0-PRO");
+            versionLabel.setText("Version " + Constants.APP_VERSION);
         }
         
         AppExecutor.runTask(loadTask);
     }
 
     /**
-     * Check license status and update the UI label
+     * Check license status and update the UI label asynchronously
      */
     private void checkLicenseStatus() {
         if (licenseStatusLabel == null) return;
         
-        LicenseInfo license = LicenseManager.getLicenseInfo();
-        if (license == null) {
-            licenseStatusLabel.setText("⚠️ NO LICENSE");
-            licenseStatusLabel.setStyle("-fx-text-fill: -t-danger;");
-            return;
-        }
+        javafx.concurrent.Task<LicenseInfo> licenseTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected LicenseInfo call() throws Exception {
+                // This call triggers DB access on first load
+                return LicenseManager.getLicenseInfo();
+            }
+        };
 
-        long days = license.getDaysRemaining();
-        if (days <= 0) {
-            licenseStatusLabel.setText("❌ LICENSE EXPIRED");
-            licenseStatusLabel.setStyle("-fx-text-fill: -t-danger;");
-        } else if (days <= 30) {
-            licenseStatusLabel.setText("⌛ RENEW SOON: " + days + " DAYS");
-            licenseStatusLabel.setStyle("-fx-text-fill: -t-warning;");
-        } else {
-            // Only show detailed status if it's "safe" but keep it professional
-            licenseStatusLabel.setText("✅ Licensed to: " + license.getPharmacyName());
-            licenseStatusLabel.setStyle("-fx-text-fill: -color-primary;");
-        }
+        licenseTask.setOnSucceeded(e -> {
+            LicenseInfo license = licenseTask.getValue();
+            if (license == null) {
+                licenseStatusLabel.setText("⚠️ NO LICENSE");
+                licenseStatusLabel.setStyle("-fx-text-fill: -t-danger;");
+                return;
+            }
+
+            long days = license.getDaysRemaining();
+            if (days <= 0) {
+                licenseStatusLabel.setText("❌ LICENSE EXPIRED");
+                licenseStatusLabel.setStyle("-fx-text-fill: -t-danger;");
+            } else if (days <= 30) {
+                licenseStatusLabel.setText("⌛ RENEW SOON: " + days + " DAYS");
+                licenseStatusLabel.setStyle("-fx-text-fill: -t-warning;");
+            } else {
+                // Only show detailed status if it's "safe" but keep it professional
+                licenseStatusLabel.setText("✅ Licensed to: " + license.getPharmacyName());
+                licenseStatusLabel.setStyle("-fx-text-fill: -color-primary;");
+            }
+        });
+
+        AppExecutor.runTask(licenseTask);
     }
 
     /**
@@ -214,6 +227,11 @@ public class MainController implements Initializable {
                     btn.setDisable(!canInventory);
                     btn.setOpacity(canInventory ? 1.0 : 0.6);
                     logger.debug("Button 'Inventory' access: {}", canInventory);
+                } else if (text.contains("Day Closure") || text.contains("EOD")) {
+                    boolean canManage = SessionManager.isManager();
+                    btn.setDisable(!canManage);
+                    btn.setOpacity(canManage ? 1.0 : 0.6);
+                    logger.debug("Button 'Day Closure' access: {}", canManage);
                 } else {
                     // POS, Dashboard, Customers, Vendors — fully accessible
                     btn.setDisable(false);
@@ -323,6 +341,12 @@ public class MainController implements Initializable {
     }
 
     @FXML
+    private void showDayClosure() {
+        SessionManager.touchSession();
+        loadView("day_closure.fxml");
+    }
+
+    @FXML
     private void showVendors() {
         SessionManager.touchSession();
         loadView("vendor.fxml");
@@ -384,17 +408,40 @@ public class MainController implements Initializable {
                 return;
             }
 
-            try {
-                User liveUser = SessionManager.getLiveUser() != null ? SessionManager.getLiveUser() : SessionManager.getCurrentUser();
-                SessionManager.enableTrainingMode(trainingModeService.prepareTrainingUser(liveUser));
-                CompanySettingsDAO.invalidateCache();
-                LicenseManager.invalidateCache();
-                reloadMainScene();
-            } catch (Exception e) {
-                logger.error("Unable to enable training mode", e);
+            User liveUser = SessionManager.getLiveUser() != null
+                    ? SessionManager.getLiveUser()
+                    : SessionManager.getCurrentUser();
+            setTrainingModeBusy(true, "Environment: Preparing training sandbox...");
+
+            javafx.concurrent.Task<User> enableTrainingTask = new javafx.concurrent.Task<>() {
+                @Override
+                protected User call() {
+                    return trainingModeService.prepareTrainingUser(liveUser);
+                }
+            };
+
+            enableTrainingTask.setOnSucceeded(event -> {
+                try {
+                    SessionManager.enableTrainingMode(enableTrainingTask.getValue());
+                    CompanySettingsDAO.invalidateCache();
+                    LicenseManager.invalidateCache();
+                    reloadMainScene();
+                } catch (Exception ex) {
+                    logger.error("Unable to enable training mode", ex);
+                    AlertUtil.showError("Training Mode", "Unable to start training mode. Please try again.");
+                    setTrainingToggleSelected(false);
+                    setTrainingModeBusy(false, null);
+                }
+            });
+
+            enableTrainingTask.setOnFailed(event -> {
+                logger.error("Unable to enable training mode", enableTrainingTask.getException());
                 AlertUtil.showError("Training Mode", "Unable to start training mode. Please try again.");
                 setTrainingToggleSelected(false);
-            }
+                setTrainingModeBusy(false, null);
+            });
+
+            AppExecutor.runTask(enableTrainingTask);
             return;
         }
 
@@ -408,6 +455,7 @@ public class MainController implements Initializable {
         }
 
         try {
+            setTrainingModeBusy(true, "Environment: Returning to production...");
             SessionManager.disableTrainingMode();
             CompanySettingsDAO.invalidateCache();
             LicenseManager.invalidateCache();
@@ -416,6 +464,7 @@ public class MainController implements Initializable {
             logger.error("Unable to exit training mode", e);
             AlertUtil.showError("Training Mode", "Unable to return to live mode. Please log in again if this continues.");
             setTrainingToggleSelected(true);
+            setTrainingModeBusy(false, null);
         }
     }
 
@@ -440,6 +489,17 @@ public class MainController implements Initializable {
         updatingTrainingToggle = true;
         trainingModeToggle.setSelected(selected);
         updatingTrainingToggle = false;
+    }
+
+    private void setTrainingModeBusy(boolean busy, String environmentText) {
+        if (trainingModeToggle != null) {
+            trainingModeToggle.setDisable(busy);
+        }
+        if (environmentLabel != null) {
+            environmentLabel.setText(environmentText != null
+                    ? environmentText
+                    : (SessionManager.isTrainingMode() ? "Environment: Training Sandbox" : "Environment: Production"));
+        }
     }
 
     private void reloadMainScene() {

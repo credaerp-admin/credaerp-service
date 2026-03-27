@@ -19,11 +19,35 @@ public class AuditDAO {
     private static final Logger logger = LoggerFactory.getLogger(AuditDAO.class);
 
     public void log(String tableName, int recordId, String action, String description) {
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            log(conn, tableName, recordId, action, description);
-        } catch (SQLException e) {
-            logger.error("Audit log connection error: {}", e.getMessage());
-        }
+        final int tenantId = TenantContext.getCurrentTenantId();
+        final com.saitech.pos.model.User user = SessionManager.getCurrentUser();
+        
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try (Connection conn = DatabaseUtil.getConnection()) {
+                String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id) " +
+                             "VALUES (?, ?, ?, ?, ?, ?, ?)";
+
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.setString(1, tableName);
+                    ps.setInt(2, recordId);
+                    ps.setString(3, action);
+                    ps.setString(4, description);
+
+                    if (user != null) {
+                        ps.setInt(5, user.getId());
+                        ps.setString(6, user.getUsername());
+                    } else {
+                        ps.setNull(5, Types.INTEGER);
+                        ps.setString(6, "SYSTEM");
+                    }
+
+                    ps.setInt(7, tenantId);
+                    ps.executeUpdate();
+                }
+            } catch (SQLException e) {
+                logger.error("Async audit log error for table {}: {}", tableName, e.getMessage());
+            }
+        });
     }
 
     public void log(Connection conn, String tableName, int recordId, String action, String description) {
@@ -160,6 +184,25 @@ public class AuditDAO {
             logger.error("Error retrieving audit logs", e);
         }
         return results;
+    }
+
+    public List<String> getAuditUsers() {
+        String sql = "SELECT DISTINCT username FROM audit_log " +
+                "WHERE tenant_id = ? AND username IS NOT NULL AND TRIM(username) <> '' " +
+                "ORDER BY username";
+        List<String> users = new ArrayList<>();
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    users.add(JdbcUtil.safeGetString(rs, "username"));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving audit users", e);
+        }
+        return users;
     }
 
     /**

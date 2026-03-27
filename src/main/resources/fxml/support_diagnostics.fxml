@@ -40,8 +40,11 @@
                     <Label text="Database Status:" GridPane.rowIndex="2" GridPane.columnIndex="0" styleClass="text-muted, bold-label" />
                     <Label fx:id="dbStatusLabel" text="Checking..." GridPane.rowIndex="2" GridPane.columnIndex="1" style="-fx-font-weight: bold; -fx-text-fill: orange;"/>
                     
-                    <Label text="Java Version:" GridPane.rowIndex="3" GridPane.columnIndex="0" styleClass="text-muted, bold-label" />
-                    <Label fx:id="javaVersionLabel" text="..." GridPane.rowIndex="3" GridPane.columnIndex="1" style="-fx-font-weight: bold;"/>
+                    <Label text="Backup Health:" GridPane.rowIndex="3" GridPane.columnIndex="0" styleClass="text-muted, bold-label" />
+                    <Label fx:id="backupHealthLabel" text="Checking..." GridPane.rowIndex="3" GridPane.columnIndex="1" style="-fx-font-weight: bold; -fx-text-fill: orange;"/>
+
+                    <Label text="Java Version:" GridPane.rowIndex="4" GridPane.columnIndex="0" styleClass="text-muted, bold-label" />
+                    <Label fx:id="javaVersionLabel" text="..." GridPane.rowIndex="4" GridPane.columnIndex="1" style="-fx-font-weight: bold;"/>
                 </GridPane>
             </VBox>
             
@@ -71,8 +74,8 @@
             <Label text="Diagnostic Actions" style="-fx-font-size: 18px; -fx-font-weight: 700; -fx-text-fill: -t-primary;"/>
             
             <HBox alignment="CENTER_LEFT" spacing="15">
-                <Button fx:id="exportLogsBtn" text="Export Logs to Desktop" onAction="#handleExportLogs" style="-fx-background-color: #3b82f6; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand; -fx-background-radius: 6;" />
-                <Label text="Creates a ZIP file of all application logs to send to technical support." styleClass="text-muted" />
+                <Button fx:id="exportLogsBtn" text="Export Support Bundle" onAction="#handleExportLogs" style="-fx-background-color: #3b82f6; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand; -fx-background-radius: 6;" />
+                <Label text="Creates a ZIP with diagnostics, logs, and config details for technical support." styleClass="text-muted" />
             </HBox>
             
             <Separator />

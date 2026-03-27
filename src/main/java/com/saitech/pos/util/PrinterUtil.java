@@ -50,7 +50,11 @@ public class PrinterUtil {
     /**
      * Prints a test page to verify printer settings
      */
-    public static boolean printTestPage(String testContent) {
+    public static void printTestPage(String testContent, java.util.function.Consumer<Boolean> onComplete) {
+        printTestPage(testContent, null, onComplete);
+    }
+
+    public static void printTestPage(String testContent, CompanySettings settingsOverride, java.util.function.Consumer<Boolean> onComplete) {
         StringBuilder sb = new StringBuilder();
         sb.append("\n\n");
         sb.append("========================================\n");
@@ -62,30 +66,35 @@ public class PrinterUtil {
         sb.append("      Printer Test Completed\n");
         sb.append("========================================\n\n");
 
-        return printContent(sb.toString());
+        printContent(sb.toString(), settingsOverride, onComplete);
     }
 
     /**
      * Prints a simple text message
      */
-    public static boolean printMessage(String message) {
-        return printContent(message);
+    public static void printMessage(String message, java.util.function.Consumer<Boolean> onComplete) {
+        printContent(message, null, onComplete);
     }
 
     /**
      * Internal method to handle actual printing
      */
-    private static boolean printContent(String content) {
-        CompanySettings cs = getCompanySettings();
+    private static void printContent(String content, CompanySettings settingsOverride, java.util.function.Consumer<Boolean> onComplete) {
+        CompanySettings cs = settingsOverride != null ? settingsOverride : getCompanySettings();
         if (cs == null) {
             logger.error("Company settings are unavailable. Cannot print content.");
-            return false;
+            if (onComplete != null) javafx.application.Platform.runLater(() -> onComplete.accept(false));
+            return;
         }
         Printer printer = findPrinterByName(cs.getDefaultPrinterName());
         
         if (printer == null) {
-            logger.error("No printer found on the system.");
-            return false;
+            logger.warn("No printer found on the system. Falling back to PDF export.");
+            javafx.scene.text.Text printNode = new javafx.scene.text.Text(content);
+            int fontSize = cs.getPrintFontSize() > 0 ? cs.getPrintFontSize() : 10;
+            printNode.setFont(javafx.scene.text.Font.font("Monospaced", fontSize));
+            exportToPdfFallback(List.of(printNode), "Text_Print", onComplete);
+            return;
         }
 
         PrinterJob job = PrinterJob.createPrinterJob(printer);
@@ -102,28 +111,30 @@ public class PrinterUtil {
                 int fontSize = cs.getPrintFontSize() > 0 ? cs.getPrintFontSize() : 10;
                 printNode.setFont(Font.font("Monospaced", fontSize));
 
-                // Configure page layout based on paper size
-                javafx.print.PageLayout layout = job.getJobSettings().getPageLayout();
-                if (cs.getPaperSize() != null && cs.getPaperSize().contains("Thermal")) {
-                    // Custom handling for thermal could go here if needed, 
-                    // though usually default layout for thermal driver works.
-                }
-
-                boolean success = job.printPage(printNode);
-                if (success) {
-                    job.endJob();
-                    logger.info("Print job completed successfully (Silent: " + cs.isSilentPrint() + ")");
-                    return true;
-                } else {
-                    logger.error("Failed to print job.");
-                }
+                AppExecutor.execute(() -> {
+                    boolean success = job.printPage(printNode);
+                    if (success) {
+                        job.endJob();
+                        logger.info("Print job completed successfully (Silent: " + cs.isSilentPrint() + ")");
+                    } else {
+                        logger.error("Failed to print job.");
+                    }
+                    if (onComplete != null) {
+                        final boolean finalSuccess = success;
+                        javafx.application.Platform.runLater(() -> onComplete.accept(finalSuccess));
+                    }
+                });
             } else {
                 logger.debug("Print job cancelled by user or dialog.");
+                if (onComplete != null) javafx.application.Platform.runLater(() -> onComplete.accept(false));
             }
         } else {
-            logger.error("Unable to create printer job for printer {}", printer.getName());
+            logger.warn("Unable to create printer job. Falling back to PDF export.");
+            javafx.scene.text.Text printNode = new javafx.scene.text.Text(content);
+            int fontSize = cs.getPrintFontSize() > 0 ? cs.getPrintFontSize() : 10;
+            printNode.setFont(javafx.scene.text.Font.font("Monospaced", fontSize));
+            exportToPdfFallback(List.of(printNode), "Text_Print", onComplete);
         }
-        return false;
     }
 
     /**
@@ -136,7 +147,7 @@ public class PrinterUtil {
 
     public static void printCreditNote(com.saitech.pos.model.SaleReturn sr, String customerName) {
         Node printNode = createCreditNoteContent(sr, customerName);
-        printVisualNode(printNode, "Credit Note");
+        printVisualNode(printNode, "Credit Note", null);
     }
 
     @SuppressWarnings("unchecked")
@@ -146,7 +157,7 @@ public class PrinterUtil {
 
     public static void printPurchaseInvoice(PurchaseInvoice invoice) {
         Node printNode = createPurchaseInvoiceContent(invoice);
-        printVisualNode(printNode, "Purchase Invoice");
+        printVisualNode(printNode, "Purchase Invoice", null);
     }
 
 
@@ -158,7 +169,7 @@ public class PrinterUtil {
     public static void printPurchaseReturn(PurchaseReturn returnNote) {
         Node printNode = createPurchaseReturnContent(returnNote);
         String jobName = returnNote != null && returnNote.isDebitNote() ? "Debit Note" : "Purchase Return";
-        printVisualNode(printNode, jobName);
+        printVisualNode(printNode, jobName, null);
     }
 
     @SuppressWarnings("unchecked")
@@ -168,7 +179,7 @@ public class PrinterUtil {
 
     public static void printCustomerPaymentReceipt(CustomerPayment payment, Customer customer, SaleInvoice invoice) {
         Node printNode = createCustomerPaymentReceiptContent(payment, customer, invoice);
-        printVisualNode(printNode, "Customer Payment Receipt");
+        printVisualNode(printNode, "Customer Payment Receipt", null);
     }
 
     @SuppressWarnings("unchecked")
@@ -184,30 +195,36 @@ public class PrinterUtil {
         return ReportPrintLayout.buildPreview(createReportPages(document));
     }
 
-    public static boolean printReport(ReportPrintDocument document) {
+    public static void printReport(ReportPrintDocument document, java.util.function.Consumer<Boolean> onComplete) {
         if (document == null) {
-            return false;
+            if (onComplete != null) javafx.application.Platform.runLater(() -> onComplete.accept(false));
+            return;
         }
         String jobName = document.title() != null && !document.title().isBlank()
                 ? document.title() + " Report"
                 : "Operational Report";
-        return printVisualNodes(createReportPages(document), jobName);
+        printVisualNodes(createReportPages(document), jobName, onComplete);
     }
 
     /**
      * Internal helper to print a visual node respecting silent mode settings
      */
-    private static boolean printVisualNode(Node node, String jobName) {
-        return printVisualNodes(List.of(node), jobName);
+    private static void printVisualNode(Node node, String jobName) {
+        printVisualNodes(List.of(node), jobName, null);
     }
 
-    private static boolean printVisualNodes(List<? extends Node> nodes, String jobName) {
+    private static void printVisualNode(Node node, String jobName, java.util.function.Consumer<Boolean> onComplete) {
+        printVisualNodes(List.of(node), jobName, onComplete);
+    }
+
+    private static void printVisualNodes(List<? extends Node> nodes, String jobName, java.util.function.Consumer<Boolean> onComplete) {
         CompanySettings cs = getCompanySettings();
         Printer printer = findPrinterByName(cs.getDefaultPrinterName());
         
         if (printer == null) {
-            logger.error("No printer found on the system for " + jobName);
-            return false;
+            logger.warn("No printer found on the system for " + jobName + ". Falling back to PDF export.");
+            exportToPdfFallback(nodes, jobName, onComplete);
+            return;
         }
 
         PrinterJob job = PrinterJob.createPrinterJob(printer);
@@ -218,25 +235,117 @@ public class PrinterUtil {
             }
 
             if (proceed) {
-                boolean success = true;
-                for (Node node : nodes) {
-                    success = job.printPage(node);
-                    if (!success) {
-                        break;
+                AppExecutor.execute(() -> {
+                    boolean success = true;
+                    for (Node node : nodes) {
+                        success = job.printPage(node);
+                        if (!success) {
+                            break;
+                        }
                     }
-                }
-                if (success) {
-                    job.endJob();
-                    logger.info(jobName + " print job completed successfully.");
-                    return true;
-                } else {
-                    logger.error("Failed to print " + jobName);
-                }
+                    if (success) {
+                        job.endJob();
+                        logger.info(jobName + " print job completed successfully.");
+                    } else {
+                        logger.error("Failed to print " + jobName);
+                    }
+                    if (onComplete != null) {
+                        final boolean finalSuccess = success;
+                        javafx.application.Platform.runLater(() -> onComplete.accept(finalSuccess));
+                    }
+                });
             } else {
                 logger.debug(jobName + " print job cancelled.");
+                if (onComplete != null) javafx.application.Platform.runLater(() -> onComplete.accept(false));
             }
+        } else {
+            logger.warn("Unable to create printer job. Falling back to PDF export.");
+            exportToPdfFallback(nodes, jobName, onComplete);
         }
-        return false;
+    }
+
+    /**
+     * Fallback method to generate a PDF when no physical printer is available.
+     * Takes a snapshot of the visual JavaFX Nodes and places them in a PDF.
+     */
+    private static void exportToPdfFallback(List<? extends Node> nodes, String jobName, java.util.function.Consumer<Boolean> onComplete) {
+        javafx.application.Platform.runLater(() -> {
+            try {
+                // 1. Snapshot all nodes to Images on the FX Thread
+                List<javafx.scene.image.Image> images = new java.util.ArrayList<>();
+                for (Node node : nodes) {
+                    // Temporarily ensure node is laid out if it isn't in a scene
+                    if (node.getScene() == null) {
+                        new javafx.scene.Scene(new javafx.scene.layout.StackPane(node));
+                        node.applyCss();
+                        if (node instanceof javafx.scene.Parent) {
+                            ((javafx.scene.Parent) node).layout();
+                        }
+                    }
+                    javafx.scene.image.WritableImage snapshot = node.snapshot(new javafx.scene.SnapshotParameters(), null);
+                    images.add(snapshot);
+                }
+
+                // 2. Prompt user for save location
+                javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
+                fileChooser.setTitle("Save " + jobName + " as PDF");
+                fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("PDF Files", "*.pdf"));
+                String defaultFileName = jobName.replaceAll("[^a-zA-Z0-9.-]", "_") + "_" + System.currentTimeMillis() + ".pdf";
+                fileChooser.setInitialFileName(defaultFileName);
+
+                java.io.File file = fileChooser.showSaveDialog(null);
+                if (file == null) {
+                    if (onComplete != null) onComplete.accept(false);
+                    return;
+                }
+
+                // 3. Generate PDF in background thread
+                AppExecutor.execute(() -> {
+                    boolean success = false;
+                    try (org.apache.pdfbox.pdmodel.PDDocument document = new org.apache.pdfbox.pdmodel.PDDocument()) {
+                        for (javafx.scene.image.Image fxImage : images) {
+                            java.awt.image.BufferedImage bImage = javafx.embed.swing.SwingFXUtils.fromFXImage(fxImage, null);
+                            if (bImage == null) continue;
+
+                            org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject pdImage = 
+                                org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(document, bImage);
+                            
+                            org.apache.pdfbox.pdmodel.PDPage page = new org.apache.pdfbox.pdmodel.PDPage(
+                                new org.apache.pdfbox.pdmodel.common.PDRectangle(pdImage.getWidth(), pdImage.getHeight()));
+                            document.addPage(page);
+                            
+                            try (org.apache.pdfbox.pdmodel.PDPageContentStream contentStream = 
+                                 new org.apache.pdfbox.pdmodel.PDPageContentStream(document, page)) {
+                                contentStream.drawImage(pdImage, 0, 0, pdImage.getWidth(), pdImage.getHeight());
+                            }
+                        }
+
+                        document.save(file);
+                        success = true;
+                        logger.info("Successfully exported " + jobName + " to PDF: " + file.getAbsolutePath());
+                        
+                        javafx.application.Platform.runLater(() -> {
+                            AlertUtil.showInfo("Saved as PDF", "No printer found.\nDocument was safely saved as PDF to:\n" + file.getName());
+                        });
+
+                    } catch (Exception e) {
+                        logger.error("Error creating fallback PDF", e);
+                        javafx.application.Platform.runLater(() -> {
+                            AlertUtil.showError("PDF Export Failed", "Could not save the document as a PDF.");
+                        });
+                    } finally {
+                        if (onComplete != null) {
+                            final boolean finalSuccess = success;
+                            javafx.application.Platform.runLater(() -> onComplete.accept(finalSuccess));
+                        }
+                    }
+                });
+
+            } catch (Exception e) {
+                logger.error("Error creating snapshots for PDF fallback", e);
+                if (onComplete != null) onComplete.accept(false);
+            }
+        });
     }
 
 }

@@ -63,7 +63,8 @@ public class ExpiryDAO {
 
             try (PreparedStatement psBatch = conn.prepareStatement(sqlBatch);
                  PreparedStatement psItem = conn.prepareStatement(sqlItem);
-                 PreparedStatement psReturn = conn.prepareStatement(sqlReturn)) {
+                 PreparedStatement psReturn = conn.prepareStatement(sqlReturn);
+                 PreparedStatement psLedger = conn.prepareStatement(com.saitech.pos.dao.InventoryLedgerDAO.SQL_INSERT)) {
 
                 int tenantId = TenantContext.getCurrentTenantId();
 
@@ -96,11 +97,15 @@ public class ExpiryDAO {
                     psReturn.setDate(10, java.sql.Date.valueOf(LocalDate.now()));
                     psReturn.setInt(11, tenantId);
                     psReturn.addBatch();
+
+                    com.saitech.pos.dao.InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "EXPIRY_RETURN", creditNoteNo, -item.getQuantity());
+                    psLedger.addBatch();
                 }
 
                 ensureBatchUpdatesApplied(psBatch.executeBatch(), "expiry batch write-down");
                 ensureBatchUpdatesApplied(psItem.executeBatch(), "expiry item stock write-down");
                 ensureBatchUpdatesApplied(psReturn.executeBatch(), "expiry return recording");
+                psLedger.executeBatch();
             }
 
             conn.commit();
