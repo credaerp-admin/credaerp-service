@@ -1,15 +1,15 @@
 package com.saitech.pos.controller;
 
-import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.Parent;
 import javafx.scene.control.Label;
-import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.Tab;
+import javafx.geometry.Pos;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,7 +46,7 @@ public class POSMainController implements Initializable {
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         initializeTabPlaceholders();
-        Platform.runLater(() -> ensureTabLoaded(billingTab));
+        ensureTabLoaded(billingTab);
 
         posTabPane.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> {
             ensureTabLoaded(newTab);
@@ -69,11 +69,10 @@ public class POSMainController implements Initializable {
     }
 
     private void initializeTabPlaceholders() {
-        setLoadingPlaceholder(billingTab, "Loading billing workspace...");
-        setLoadingPlaceholder(modifyInvoiceTab, "Open to load invoice history");
-        setLoadingPlaceholder(returnTab, "Open to load return billing");
-        setLoadingPlaceholder(modifyReturnTab, "Open to load return history");
-        setLoadingPlaceholder(customerTab, "Open to load customer master");
+        setTabPlaceholder(modifyInvoiceTab, "Open to load invoice history");
+        setTabPlaceholder(returnTab, "Open to load return billing");
+        setTabPlaceholder(modifyReturnTab, "Open to load return history");
+        setTabPlaceholder(customerTab, "Open to load customer master");
     }
 
     private void ensureTabLoaded(Tab tab) {
@@ -97,17 +96,15 @@ public class POSMainController implements Initializable {
         }
     }
 
-    private void setLoadingPlaceholder(Tab tab, String text) {
+    private void setTabPlaceholder(Tab tab, String text) {
         if (tab == null || tab.getContent() != null) {
             return;
         }
         Label label = new Label(text);
         label.setStyle("-fx-text-fill: #64748b; -fx-font-size: 14px;");
-        ProgressIndicator progress = new ProgressIndicator();
-        progress.setPrefSize(36, 36);
-        progress.setMaxSize(36, 36);
-        progress.setVisible(tab == billingTab);
-        StackPane wrapper = new StackPane(new javafx.scene.layout.VBox(12, progress, label));
+        VBox body = new VBox(label);
+        body.setAlignment(Pos.CENTER);
+        StackPane wrapper = new StackPane(body);
         wrapper.setStyle("-fx-background-color: -t-bg;");
         tab.setContent(wrapper);
     }

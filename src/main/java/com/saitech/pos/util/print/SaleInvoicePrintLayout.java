@@ -4,81 +4,157 @@ import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleItem;
 import javafx.scene.Node;
-import javafx.scene.control.TableView;
-import javafx.scene.layout.VBox;
 
 import java.math.BigDecimal;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
 public final class SaleInvoicePrintLayout {
+    private static final DateTimeFormatter EXPIRY_FORMAT = DateTimeFormatter.ofPattern("MM/yy");
+
     private SaleInvoicePrintLayout() {
     }
 
     public static Node build(SaleInvoice invoice, CompanySettings settings) {
-        VBox root = PrintDesignSupport.createDocumentRoot();
-        root.getChildren().add(PrintDesignSupport.createHeader(settings, "Tax Invoice / Cash Memo", PrintDesignSupport.accentSuccess()));
+        return TransactionPrintLayout.buildPreview(document(invoice, settings), settings);
+    }
 
-        List<PrintDesignSupport.InfoRow> rows = new ArrayList<>();
-        rows.add(new PrintDesignSupport.InfoRow("Invoice No", invoice.getInvoiceNo()));
-        rows.add(new PrintDesignSupport.InfoRow("Issued On", PrintDesignSupport.formatDate(invoice.getInvoiceDate())));
-        rows.add(new PrintDesignSupport.InfoRow("Customer", PrintDesignSupport.safe(invoice.getCustomerName(), "Walk-in Customer")));
-        rows.add(new PrintDesignSupport.InfoRow("Doctor", PrintDesignSupport.safe(invoice.getDoctorName(), "Self / OTC")));
-        rows.add(new PrintDesignSupport.InfoRow("Payment", invoice.getPaymentSummary()));
-        rows.add(new PrintDesignSupport.InfoRow("Status", PrintDesignSupport.safe(invoice.getPaymentStatus(), "Paid")));
-        rows.add(new PrintDesignSupport.InfoRow("Paid Amount", PrintDesignSupport.formatCurrency(invoice.getPaidAmount())));
-        rows.add(new PrintDesignSupport.InfoRow("Balance Due", PrintDesignSupport.formatCurrency(invoice.getBalanceAmount())));
+    public static List<Node> buildPages(SaleInvoice invoice, CompanySettings settings) {
+        return TransactionPrintLayout.buildPages(document(invoice, settings), settings);
+    }
+
+    public static TransactionPrintDocument document(SaleInvoice invoice, CompanySettings settings) {
+        List<TransactionPrintDocument.InfoField> info = new ArrayList<>();
+        info.add(field("Invoice No", invoice.getInvoiceNo()));
+        info.add(field("Issued On", PrintDesignSupport.formatDate(invoice.getInvoiceDate())));
+        info.add(field("Customer", PrintDesignSupport.safe(invoice.getCustomerName(), "Walk-in Customer")));
+        info.add(field("Mobile", PrintDesignSupport.safe(invoice.getCustomerPhone(), "-")));
+        info.add(field("Doctor", PrintDesignSupport.safe(invoice.getDoctorName(), "Self / OTC")));
+        info.add(field("Payment", invoice.getPaymentSummary()));
+        info.add(field("Status", PrintDesignSupport.safe(invoice.getPaymentStatus(), "Paid")));
+        info.add(field("Paid Amount", PrintDesignSupport.formatCurrency(invoice.getPaidAmount())));
+        info.add(field("Balance Due", PrintDesignSupport.formatCurrency(invoice.getBalanceAmount())));
+        info.add(field("Billed By", PrintDesignSupport.userDisplay(invoice.getCreatedByUsername())));
         if (invoice.getTransactionId() != null && !invoice.getTransactionId().isBlank()) {
-            rows.add(new PrintDesignSupport.InfoRow("Txn Ref", invoice.getTransactionId()));
-            rows.add(new PrintDesignSupport.InfoRow("Terminal", PrintDesignSupport.safe(invoice.getTerminalId(), "-")));
+            info.add(field("Txn Ref", invoice.getTransactionId()));
+            info.add(field("Terminal", PrintDesignSupport.safe(invoice.getTerminalId(), "-")));
         }
-        root.getChildren().add(PrintDesignSupport.createInfoGrid(rows));
 
-        TableView<SaleItem> table = PrintDesignSupport.createTable(380);
-        table.getColumns().add(PrintDesignSupport.textColumn("Medicine / HSN",
-                item -> PrintDesignSupport.safe(item.getItemName(), "Item") + "\nHSN: " + PrintDesignSupport.safe(item.getHsnCode(), "-"), 230));
-        table.getColumns().add(PrintDesignSupport.textColumn("Batch / Exp",
-                item -> PrintDesignSupport.safe(item.getBatchNo(), "-") + "\nExp: " +
-                        (item.getExpiryDate() != null ? item.getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "-"), 120));
-        table.getColumns().add(PrintDesignSupport.textColumn("Qty (Strips/Pcs)",
-                item -> PrintDesignSupport.formatDualQty(
-                        item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio()), 110));
-        table.getColumns().add(PrintDesignSupport.amountColumn("MRP", SaleItem::getMrp, 80));
-        table.getColumns().add(PrintDesignSupport.amountColumn("Taxable", SaleItem::getTaxableValue, 90));
-        table.getColumns().add(PrintDesignSupport.amountColumn("Net", SaleItem::getNetAmount, 90));
+        List<TransactionPrintDocument.Column> columns = List.of(
+                new TransactionPrintDocument.Column("Medicine / Details", 260, false),
+                new TransactionPrintDocument.Column("Batch / Exp", 110, false),
+                new TransactionPrintDocument.Column("Qty / Free", 96, false),
+                new TransactionPrintDocument.Column("MRP", 66, true),
+                new TransactionPrintDocument.Column("Rate / GST", 92, false),
+                new TransactionPrintDocument.Column("Discount", 74, true),
+                new TransactionPrintDocument.Column("Net", 78, true));
+
+        List<List<String>> rows = new ArrayList<>();
         if (invoice.getItems() != null) {
-            table.getItems().addAll(invoice.getItems());
+            for (SaleItem item : invoice.getItems()) {
+                rows.add(List.of(
+                        medicineDetails(item),
+                        batchExpiry(item),
+                        quantityDetails(item),
+                        PrintDesignSupport.formatCurrency(item.getMrp()),
+                        "Rate: " + PrintDesignSupport.formatCurrency(item.getItemPrice()) +
+                                "\nGST: " + percent(item.getTaxPercent()),
+                        discountDetails(item.getDiscountAmount(), item.getDiscountPercent()),
+                        PrintDesignSupport.formatCurrency(item.getNetAmount())));
+            }
         }
-        root.getChildren().add(PrintDesignSupport.createItemsSection("Line Items", table));
 
-        List<PrintDesignSupport.TotalLine> totals = List.of(
-                new PrintDesignSupport.TotalLine("Gross Amount", invoice.getTotalAmount()),
-                new PrintDesignSupport.TotalLine("Discount", invoice.getDiscountAmount()),
-                new PrintDesignSupport.TotalLine("Taxable Value", invoice.getTaxableAmount()),
-                new PrintDesignSupport.TotalLine("GST", invoice.getTaxAmount()));
-        VBox totalsCard = PrintDesignSupport.createTotalsCard(totals, "Net Payable", invoice.getNetAmount(), PrintDesignSupport.accentSuccess());
+        List<TransactionPrintDocument.TotalLine> totals = new ArrayList<>();
+        totals.add(total("Gross Amount", invoice.getTotalAmount()));
+        totals.add(total("Discount", invoice.getDiscountAmount()));
+        totals.add(total("Taxable Value", invoice.getTaxableAmount()));
+        totals.add(total("GST", invoice.getTaxAmount()));
+        if (invoice.getRoundOff().compareTo(BigDecimal.ZERO) != 0) {
+            totals.add(total("Round Off", invoice.getRoundOff()));
+        }
+
+        List<String> notes = new ArrayList<>();
         if (invoice.getAppliedCreditAmount() != null && invoice.getAppliedCreditAmount().compareTo(BigDecimal.ZERO) > 0) {
-            totalsCard.getChildren().add(2, new javafx.scene.control.Label("Credit Note Applied: " +
-                    PrintDesignSupport.formatCurrency(invoice.getAppliedCreditAmount())));
+            notes.add("Credit note applied: " + PrintDesignSupport.safe(invoice.getAppliedCreditNoteNo(), "-")
+                    + " (" + PrintDesignSupport.formatCurrency(invoice.getAppliedCreditAmount()) + ")");
         }
-        if (invoice.getReissuedCreditAmount() != null && invoice.getReissuedCreditAmount().compareTo(BigDecimal.ZERO) > 0
-                && invoice.getReissuedCreditNoteNo() != null && !invoice.getReissuedCreditNoteNo().isBlank()) {
-            totalsCard.getChildren().add(new javafx.scene.control.Label("Carry-forward Credit Issued: " +
-                    invoice.getReissuedCreditNoteNo() + " (" +
-                    PrintDesignSupport.formatCurrency(invoice.getReissuedCreditAmount()) + ")"));
+        if (invoice.getReissuedCreditAmount() != null && invoice.getReissuedCreditAmount().compareTo(BigDecimal.ZERO) > 0) {
+            notes.add("Carry-forward credit issued: " + PrintDesignSupport.safe(invoice.getReissuedCreditNoteNo(), "-")
+                    + " (" + PrintDesignSupport.formatCurrency(invoice.getReissuedCreditAmount()) + ")");
         }
-        root.getChildren().add(totalsCard);
+        if (invoice.getNotes() != null && !invoice.getNotes().isBlank()) {
+            notes.add("Invoice note: " + invoice.getNotes().trim());
+        }
+        if (settings != null && settings.getEffectiveFooter() != null && !settings.getEffectiveFooter().isBlank()) {
+            notes.add(settings.getEffectiveFooter());
+        }
 
-        VBox compliance = PrintDesignSupport.createWarningPanel(
+        return new TransactionPrintDocument(
+                "Tax Invoice / Cash Memo",
+                PrintDesignSupport.accentSuccess(),
+                info,
+                "Line Items",
+                columns,
+                rows,
+                totals,
+                "Net Payable",
+                invoice.getNetAmount(),
                 "Regulatory Note",
-                "Schedule H medicines require valid prescription handling. Medicines once sold are subject to store return policy.",
-                PrintDesignSupport.accentSuccess());
-        VBox footer = PrintDesignSupport.createFooterPanel(
+                "Schedule H medicines require valid prescription handling. Medicines once sold are subject to the store return policy recorded in the system.",
                 "Billing Notes",
-                List.of(
-                        "Billed by: " + PrintDesignSupport.userDisplay(invoice.getCreatedByUsername()),
-                        settings != null ? settings.getEffectiveFooter() : null));
-        root.getChildren().add(PrintDesignSupport.createFooterColumns(compliance, footer));
-        return root;
+                notes);
+    }
+
+    private static TransactionPrintDocument.InfoField field(String label, String value) {
+        return new TransactionPrintDocument.InfoField(label, value);
+    }
+
+    private static TransactionPrintDocument.TotalLine total(String label, BigDecimal amount) {
+        return new TransactionPrintDocument.TotalLine(label, amount);
+    }
+
+    private static String medicineDetails(SaleItem item) {
+        List<String> lines = new ArrayList<>();
+        lines.add(PrintDesignSupport.safe(item.getItemName(), "Item"));
+        if (item.getGenericName() != null && !item.getGenericName().isBlank()) {
+            lines.add("Generic: " + item.getGenericName());
+        }
+        if (item.getHsnCode() != null && !item.getHsnCode().isBlank()) {
+            lines.add("HSN: " + item.getHsnCode());
+        }
+        if (item.getDrugScheduleName() != null && !item.getDrugScheduleName().isBlank()) {
+            lines.add("Schedule: " + item.getDrugScheduleName());
+        }
+        return String.join("\n", lines);
+    }
+
+    private static String batchExpiry(SaleItem item) {
+        String expiry = item.getExpiryDate() != null ? item.getExpiryDate().format(EXPIRY_FORMAT) : "-";
+        return "Batch: " + PrintDesignSupport.safe(item.getBatchNo(), "-") + "\nExp: " + expiry;
+    }
+
+    private static String quantityDetails(SaleItem item) {
+        String sold = PrintDesignSupport.formatDualQty(item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio());
+        if (item.getFreeQuantity() > 0) {
+            return "Sold: " + sold + "\nFree: " + item.getFreeQuantity();
+        }
+        return sold;
+    }
+
+    private static String discountDetails(BigDecimal amount, BigDecimal percent) {
+        if ((amount == null || amount.compareTo(BigDecimal.ZERO) <= 0)
+                && (percent == null || percent.compareTo(BigDecimal.ZERO) <= 0)) {
+            return "-";
+        }
+        if (percent != null && percent.compareTo(BigDecimal.ZERO) > 0) {
+            return PrintDesignSupport.formatCurrency(amount) + "\n" + percent.stripTrailingZeros().toPlainString() + "%";
+        }
+        return PrintDesignSupport.formatCurrency(amount);
+    }
+
+    private static String percent(BigDecimal value) {
+        BigDecimal safe = value != null ? value : BigDecimal.ZERO;
+        return safe.stripTrailingZeros().toPlainString() + "%";
     }
 }

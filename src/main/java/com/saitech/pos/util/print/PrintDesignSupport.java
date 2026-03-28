@@ -40,10 +40,14 @@ final class PrintDesignSupport {
     }
 
     static VBox createDocumentRoot() {
+        return createDocumentRoot(760);
+    }
+
+    static VBox createDocumentRoot(double prefWidth) {
         VBox root = new VBox(18);
         root.setStyle("-fx-background-color: white; -fx-font-family: 'Georgia';");
         root.setPadding(new Insets(28));
-        root.setPrefWidth(760);
+        root.setPrefWidth(prefWidth);
         return root;
     }
 
@@ -142,12 +146,12 @@ final class PrintDesignSupport {
         return grid;
     }
 
-    static VBox createItemsSection(String caption, TableView<?> table) {
+    static VBox createItemsSection(String caption, Node content) {
         VBox section = new VBox(8);
         Label title = new Label(caption);
         title.setFont(Font.font("Georgia", FontWeight.BOLD, 13));
         title.setTextFill(Color.web(COLOR_TEXT));
-        section.getChildren().addAll(title, table);
+        section.getChildren().addAll(title, content);
         return section;
     }
 

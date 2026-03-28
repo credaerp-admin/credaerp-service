@@ -10,6 +10,8 @@ import com.saitech.pos.util.print.ReportPrintLayout;
 import com.saitech.pos.util.print.ReportPdfExporter;
 import com.saitech.pos.util.print.SaleCreditNotePrintLayout;
 import com.saitech.pos.util.print.SaleInvoicePrintLayout;
+import com.saitech.pos.util.print.TransactionPdfExporter;
+import com.saitech.pos.util.print.TransactionPrintDocument;
 import javafx.print.Printer;
 import javafx.print.PrinterJob;
 import javafx.scene.Node;
@@ -45,8 +47,13 @@ public class PrinterUtil {
     }
 
     public static void printInvoice(SaleInvoice invoice) {
-        Node printNode = createInvoiceContent(invoice);
-        printVisualNode(printNode, "Sales Invoice");
+        CompanySettings settings = getCompanySettings();
+        if (settings == null) {
+            settings = new CompanySettings();
+        }
+        TransactionPrintDocument document = SaleInvoicePrintLayout.document(invoice, settings);
+        List<Node> pages = SaleInvoicePrintLayout.buildPages(invoice, settings);
+        printStructuredDocument(pages, document, settings, "Sales Invoice", null);
     }
 
     /**
@@ -148,8 +155,13 @@ public class PrinterUtil {
     }
 
     public static void printCreditNote(com.saitech.pos.model.SaleReturn sr, String customerName) {
-        Node printNode = createCreditNoteContent(sr, customerName);
-        printVisualNode(printNode, "Credit Note", null);
+        CompanySettings settings = getCompanySettings();
+        if (settings == null) {
+            settings = new CompanySettings();
+        }
+        TransactionPrintDocument document = SaleCreditNotePrintLayout.document(sr, customerName, settings);
+        List<Node> pages = SaleCreditNotePrintLayout.buildPages(sr, customerName, settings);
+        printStructuredDocument(pages, document, settings, "Credit Note", null);
     }
 
     @SuppressWarnings("unchecked")
@@ -158,8 +170,13 @@ public class PrinterUtil {
     }
 
     public static void printPurchaseInvoice(PurchaseInvoice invoice) {
-        Node printNode = createPurchaseInvoiceContent(invoice);
-        printVisualNode(printNode, "Purchase Invoice", null);
+        CompanySettings settings = getCompanySettings();
+        if (settings == null) {
+            settings = new CompanySettings();
+        }
+        TransactionPrintDocument document = PurchaseInvoicePrintLayout.document(invoice, settings);
+        List<Node> pages = PurchaseInvoicePrintLayout.buildPages(invoice, settings);
+        printStructuredDocument(pages, document, settings, "Purchase Invoice", null);
     }
 
 
@@ -169,9 +186,14 @@ public class PrinterUtil {
     }
 
     public static void printPurchaseReturn(PurchaseReturn returnNote) {
-        Node printNode = createPurchaseReturnContent(returnNote);
+        CompanySettings settings = getCompanySettings();
+        if (settings == null) {
+            settings = new CompanySettings();
+        }
+        TransactionPrintDocument document = PurchaseReturnPrintLayout.document(returnNote, settings);
+        List<Node> pages = PurchaseReturnPrintLayout.buildPages(returnNote, settings);
         String jobName = returnNote != null && returnNote.isDebitNote() ? "Debit Note" : "Purchase Return";
-        printVisualNode(printNode, jobName, null);
+        printStructuredDocument(pages, document, settings, jobName, null);
     }
 
     @SuppressWarnings("unchecked")
@@ -180,8 +202,13 @@ public class PrinterUtil {
     }
 
     public static void printCustomerPaymentReceipt(CustomerPayment payment, Customer customer, SaleInvoice invoice) {
-        Node printNode = createCustomerPaymentReceiptContent(payment, customer, invoice);
-        printVisualNode(printNode, "Customer Payment Receipt", null);
+        CompanySettings settings = getCompanySettings();
+        if (settings == null) {
+            settings = new CompanySettings();
+        }
+        TransactionPrintDocument document = CustomerPaymentPrintLayout.document(payment, customer, invoice, settings);
+        List<Node> pages = CustomerPaymentPrintLayout.buildPages(payment, customer, invoice, settings);
+        printStructuredDocument(pages, document, settings, "Customer Payment Receipt", null);
     }
 
     @SuppressWarnings("unchecked")
@@ -265,6 +292,57 @@ public class PrinterUtil {
         printVisualNodes(List.of(node), jobName, onComplete);
     }
 
+    private static void printStructuredDocument(List<? extends Node> pages,
+                                                TransactionPrintDocument document,
+                                                CompanySettings settings,
+                                                String jobName,
+                                                java.util.function.Consumer<Boolean> onComplete) {
+        Printer printer = findPrinterByName(settings.getDefaultPrinterName());
+        if (printer == null) {
+            logger.warn("No printer found on the system for {}. Falling back to structured PDF export.", jobName);
+            exportTransactionToPdfFallback(document, settings, jobName, onComplete);
+            return;
+        }
+
+        PrinterJob job = PrinterJob.createPrinterJob(printer);
+        if (job == null) {
+            logger.warn("Unable to create printer job for {}. Falling back to structured PDF export.", jobName);
+            exportTransactionToPdfFallback(document, settings, jobName, onComplete);
+            return;
+        }
+
+        boolean proceed = true;
+        if (!settings.isSilentPrint()) {
+            proceed = job.showPrintDialog(null);
+        }
+
+        if (!proceed) {
+            logger.debug("{} print job cancelled.", jobName);
+            if (onComplete != null) javafx.application.Platform.runLater(() -> onComplete.accept(false));
+            return;
+        }
+
+        AppExecutor.execute(() -> {
+            boolean success = true;
+            for (Node node : pages) {
+                success = job.printPage(node);
+                if (!success) {
+                    break;
+                }
+            }
+            if (success) {
+                job.endJob();
+                logger.info("{} print job completed successfully.", jobName);
+            } else {
+                logger.error("Failed to print {}", jobName);
+            }
+            if (onComplete != null) {
+                final boolean finalSuccess = success;
+                javafx.application.Platform.runLater(() -> onComplete.accept(finalSuccess));
+            }
+        });
+    }
+
     private static void printVisualNodes(List<? extends Node> nodes, String jobName, java.util.function.Consumer<Boolean> onComplete) {
         CompanySettings cs = getCompanySettings();
         Printer printer = findPrinterByName(cs.getDefaultPrinterName());
@@ -335,6 +413,39 @@ public class PrinterUtil {
                     logger.error("Error creating report PDF fallback", e);
                     javafx.application.Platform.runLater(() ->
                             AlertUtil.showError("PDF Export Failed", "Could not save the report as a PDF."));
+                } finally {
+                    if (onComplete != null) {
+                        final boolean finalSuccess = success;
+                        javafx.application.Platform.runLater(() -> onComplete.accept(finalSuccess));
+                    }
+                }
+            });
+        });
+    }
+
+    private static void exportTransactionToPdfFallback(TransactionPrintDocument document,
+                                                       CompanySettings settings,
+                                                       String jobName,
+                                                       java.util.function.Consumer<Boolean> onComplete) {
+        javafx.application.Platform.runLater(() -> {
+            File file = choosePdfFile(jobName);
+            if (file == null) {
+                if (onComplete != null) onComplete.accept(false);
+                return;
+            }
+
+            AppExecutor.execute(() -> {
+                boolean success = false;
+                try {
+                    TransactionPdfExporter.export(document, settings, file);
+                    success = true;
+                    logger.info("Successfully exported {} to searchable PDF: {}", jobName, file.getAbsolutePath());
+                    javafx.application.Platform.runLater(() ->
+                            AlertUtil.showInfo("Saved as PDF", "No printer found.\nDocument was saved as PDF to:\n" + file.getName()));
+                } catch (Exception e) {
+                    logger.error("Error creating structured PDF fallback for {}", jobName, e);
+                    javafx.application.Platform.runLater(() ->
+                            AlertUtil.showError("PDF Export Failed", "Could not save the document as a PDF."));
                 } finally {
                     if (onComplete != null) {
                         final boolean finalSuccess = success;

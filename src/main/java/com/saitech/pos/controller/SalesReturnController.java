@@ -626,8 +626,8 @@ public class SalesReturnController implements Initializable {
             ScrollPane scrollPane = new ScrollPane(previewContent);
             scrollPane.setFitToWidth(true);
             scrollPane.setStyle("-fx-background-color: white;");
-            scrollPane.setPrefViewportWidth(400);
-            scrollPane.setPrefViewportHeight(600);
+            scrollPane.setPrefViewportWidth(820);
+            scrollPane.setPrefViewportHeight(900);
 
             Button printButton = new Button("🖨️ Print Credit Note");
             printButton.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
@@ -646,7 +646,7 @@ public class SalesReturnController implements Initializable {
             buttonBar.setStyle("-fx-background-color: #f5f5f5;");
 
             VBox root = new VBox(0, scrollPane, buttonBar);
-            javafx.scene.Scene scene = new javafx.scene.Scene(root, 450, 700);
+            javafx.scene.Scene scene = new javafx.scene.Scene(root, 900, 980);
             UiUtil.applyAppStyles(getClass(), scene);
             previewStage.setScene(scene);
             previewStage.showAndWait();
