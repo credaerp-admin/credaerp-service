@@ -35,7 +35,7 @@ if exist "ArogyaPOS.jar" (
     copy /Y "ArogyaPOS.jar" "ArogyaPOS_backup.jar" >nul
     if errorlevel 1 (
         color 0C
-        echo [ERROR] Failed to backup current version. Ensure the game is completely closed.
+        echo [ERROR] Failed to backup current version. Ensure the app is completely closed.
         pause
         exit /b
     )
@@ -58,8 +58,12 @@ if errorlevel 1 (
 echo [4/4] Update successful! Restarting ArogyaPOS...
 timeout /t 2 /nobreak >nul
 
-:: Launch the updated JAR
-start javaw -jar ArogyaPOS.jar
+:: Launch the updated app via the standard launcher
+if exist "start.bat" (
+    start "" "start.bat"
+) else (
+    start javaw -jar ArogyaPOS.jar
+)
 
 color 0A
 echo.

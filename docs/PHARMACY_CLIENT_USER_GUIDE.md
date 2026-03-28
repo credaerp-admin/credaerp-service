@@ -2,6 +2,43 @@
 
 Operational handbook for pharmacy owners, pharmacists, cashiers, store managers, and back-office staff.
 
+## 0. Installation, Launch, and Update
+
+### First installation
+
+Your installer may be run by your vendor or by your store staff.
+
+Windows:
+
+- double-click `install_client.bat`
+- use the `ArogyaPOS` desktop shortcut after installation
+
+macOS:
+
+- double-click `install_client.command`
+- use the `ArogyaPOS.command` desktop launcher after installation
+
+The app is installed into your home ArogyaPOS folder and your live database is not deleted by the installer.
+
+### Daily launch
+
+Use the desktop launcher created by the installer:
+
+- `ArogyaPOS` on Windows
+- `ArogyaPOS.command` on macOS
+
+### Software update
+
+When you receive a new update file:
+
+1. close ArogyaPOS
+2. copy the file into your ArogyaPOS install folder as `ArogyaPOS_update.jar`
+3. run:
+   - `Update ArogyaPOS` on Windows
+   - `Update ArogyaPOS.command` on macOS
+
+The updater replaces the application file only. It does not erase live billing data.
+
 ## 1. What ArogyaPOS Solves In Daily Work
 
 | Common Pharmacy Headache | What To Use In ArogyaPOS |
@@ -71,6 +108,12 @@ Before live billing, confirm:
 - Use `Training Mode` for new staff.
 - Training Mode should be used for practice billing, practice returns, and printer familiarization.
 - Training Mode does not affect live stock, accounts, or live sales.
+
+### HSN entry
+
+- HSN is currently maintained manually in item master.
+- If your vendor invoice already contains the correct 6-digit or 8-digit HSN, enter that number directly.
+- If you do not have the exact number, leave it blank and complete it later from the vendor bill or GST HSN reference.
 
 ## 4. Daily Opening Routine
 

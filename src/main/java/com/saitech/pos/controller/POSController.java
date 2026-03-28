@@ -543,7 +543,7 @@ public class POSController implements Initializable {
                 if (empty || item == null) {
                     setText(null);
                 } else {
-                    setText(String.format("Rs. %,.2f", item));
+                    setText(String.format("%,.2f", item));
                 }
             }
         });
@@ -561,7 +561,7 @@ public class POSController implements Initializable {
                 if (empty || item == null) {
                     setText(null);
                 } else {
-                    setText(String.format("Rs. %,.2f", item));
+                    setText(String.format("%,.2f", item));
                 }
             }
         });
@@ -599,7 +599,7 @@ public class POSController implements Initializable {
                 if (empty || item == null) {
                     setText(null);
                 } else {
-                    setText(String.format("Rs. %,.2f", item));
+                    setText(String.format("%,.2f", item));
                 }
             }
         });
@@ -613,7 +613,7 @@ public class POSController implements Initializable {
                 if (empty || item == null) {
                     setText(null);
                 } else {
-                    setText(String.format("Rs. %,.2f", item));
+                    setText(String.format("%,.2f", item));
                 }
             }
         });
@@ -627,7 +627,7 @@ public class POSController implements Initializable {
                 if (empty || item == null) {
                     setText(null);
                 } else {
-                    setText(String.format("Rs. %,.2f", item));
+                    setText(String.format("%,.2f", item));
                 }
             }
         });
@@ -645,7 +645,7 @@ public class POSController implements Initializable {
                 if (empty || item == null) {
                     setText(null);
                 } else {
-                    setText(String.format("Rs. %,.2f", item));
+                    setText(String.format("%,.2f", item));
                 }
             }
         });

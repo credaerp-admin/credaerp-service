@@ -14,6 +14,19 @@ CREATE INDEX IF NOT EXISTS idx_item_batch_positive_tenant_item_expiry ON item_ba
 CREATE INDEX IF NOT EXISTS idx_sales_item_tenant_sales ON sales_item (tenant_id, sales_id);
 CREATE INDEX IF NOT EXISTS idx_sales_item_tenant_item ON sales_item (tenant_id, item_id);
 CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item (tenant_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_item_intelligence_cold_order
+    ON item (
+        tenant_id,
+        (CASE
+            WHEN COALESCE(current_stock, 0) <= 0 THEN 0
+            WHEN COALESCE(current_stock, 0) <= COALESCE(reorder_level, 0)
+                AND COALESCE(reorder_level, 0) > 0 THEN 2
+            ELSE 4
+        END),
+        name
+    )
+    INCLUDE (id, current_stock, reorder_level)
+    WHERE is_active = true;
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_pending_customer ON sales_invoice (tenant_id, customer_id, invoice_date)
     WHERE balance_amount > 0 AND status <> 'Cancelled';
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_pending_vendor ON purchase_invoice (tenant_id, vendor_id, invoice_date)
@@ -21,6 +34,8 @@ CREATE INDEX IF NOT EXISTS idx_purchase_invoice_pending_vendor ON purchase_invoi
 CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_purchase ON purchase_return (tenant_id, purchase_id);
 CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_date ON purchase_return (tenant_id, return_date DESC);
 CREATE INDEX IF NOT EXISTS idx_purchase_return_return_no_trgm ON purchase_return USING gin (lower(return_no) gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_shortage_procurement_tenant_status_ordered
+    ON shortage (tenant_id, status, COALESCE(ordered_at, created_at) DESC, id DESC);
 
 -- Advanced Search Optimization (Items)
 CREATE EXTENSION IF NOT EXISTS pg_trgm;

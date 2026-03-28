@@ -29,6 +29,9 @@
             <Label text="" style="-fx-font-size: 11px;"/>
             <HBox spacing="10" alignment="CENTER">
                 <Button text="🔍 Refresh" onAction="#handleSearch" styleClass="action-button, search-button" prefHeight="40"/>
+                <Label fx:id="paginationLabel" text="Showing 0-0 of 0 orders" style="-fx-text-fill: #64748b; -fx-font-weight: 600;"/>
+                <Button fx:id="prevPageBtn" text="⬅ Previous" onAction="#handlePreviousPage" styleClass="action-button, secondary" prefHeight="40" disable="true"/>
+                <Button fx:id="nextPageBtn" text="Next ➡" onAction="#handleNextPage" styleClass="action-button, secondary" prefHeight="40" disable="true"/>
                 <Button fx:id="closeBtn" text="Close" onAction="#handleClose" styleClass="action-button, secondary" prefHeight="40"/>
             </HBox>
         </VBox>

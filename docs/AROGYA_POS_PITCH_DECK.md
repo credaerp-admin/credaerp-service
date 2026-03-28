@@ -62,6 +62,7 @@ ArogyaPOS is built around removing those exact operational leaks.
 - in-app admin recovery
 - in-app installed license export
 - zero-loss updater workflow
+- one-click client install and update bundle
 
 ## What Makes It Easier For A Pharmacy Owner
 
@@ -111,6 +112,7 @@ When presenting ArogyaPOS, emphasize these non-billing strengths:
 - PDF fallback when printer is unavailable
 - support diagnostics export
 - zero-loss update path
+- one-click install path for new client systems
 - self-service recovery on the same machine
 
 ## Best Audience Fit

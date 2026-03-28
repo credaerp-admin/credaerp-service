@@ -10,687 +10,434 @@ import org.apache.pdfbox.pdmodel.font.PDFont;
 import java.awt.Color;
 import java.io.File;
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Generates industry-standard, fully-vectorised A4 PDFs for all transaction types.
+ * No rasterisation / no snapshots — every character is drawn as searchable vector text.
+ */
 public final class TransactionPdfExporter {
-    private static final float TITLE_FONT_SIZE = 16f;
-    private static final float BODY_FONT_SIZE = 9.2f;
-    private static final float SMALL_FONT_SIZE = 8f;
-    private static final float HEADER_FONT_SIZE = 8.8f;
-    private static final float LINE_GAP = 3f;
-    private static final float MARGIN = 34f;
-    private static final float CELL_PADDING_X = 4.5f;
-    private static final float CELL_PADDING_Y = 4.5f;
-    private static final float INFO_GAP = 10f;
-    private static final float FOOTER_SPACE = 40f;
-    private static final float SIGNATURE_BLOCK_HEIGHT = 70f;
-    private static final Color TABLE_HEADER_FILL = new Color(235, 242, 247);
-    private static final Color TABLE_ROW_ALT_FILL = new Color(249, 251, 253);
-    private static final Color BOX_FILL = new Color(245, 248, 250);
-    private static final Color NOTICE_FILL = new Color(255, 248, 244);
-    private static final Color BORDER_COLOR = new Color(210, 219, 227);
-    private static final Color TEXT_COLOR = new Color(28, 50, 66);
-    private static final Color MUTED_COLOR = new Color(95, 113, 128);
 
-    private TransactionPdfExporter() {
-    }
+    private static final float SHOP_SIZE  = 17f, TITLE_SIZE  = 12f, BODY_SIZE = 8.8f;
+    private static final float SMALL_SIZE = 7.8f, HDR_SIZE   = 8.2f, LBL_SIZE = 7.5f;
+    private static final float EMPH_SIZE  = 13f;
+    private static final float MARGIN     = 38f, LINE_GAP = 3.2f;
+    private static final float CPX        = 5f,  CPY = 5f, INFO_GAP = 8f;
+    private static final float FOOT_SPACE = 36f, SIG_H = 72f;
 
-    public static void export(TransactionPrintDocument document, CompanySettings settings, File file) throws IOException {
-        if (document == null || file == null) {
-            throw new IllegalArgumentException("Document and output file are required.");
-        }
+    private static final Color HDR_FILL  = new Color(235,243,248), ROW_ALT   = new Color(250,252,254);
+    private static final Color BOX_FILL  = new Color(246,249,251), NOTICE_BG = new Color(255,249,245);
+    private static final Color BORDER    = new Color(208,218,226), RULE      = new Color(190,205,216);
+    private static final Color INK       = new Color(22,42,60),    MUTED     = new Color(88,108,124);
 
+    private TransactionPdfExporter() {}
+
+    // ─── Public API ────────────────────────────────────────────────────────
+
+    public static void export(TransactionPrintDocument doc, CompanySettings settings, File file)
+            throws IOException {
+        if (doc == null || file == null) throw new IllegalArgumentException("Null args");
         try (PDDocument pdf = new PDDocument()) {
-            Fonts fonts = Fonts.load(pdf);
-            List<Float> widths = normalizeWidths(document.columns(), PDRectangle.A4.getWidth() - (MARGIN * 2));
+            Fonts f = Fonts.load(pdf);
+            float avail = PDRectangle.A4.getWidth() - MARGIN * 2;
+            List<Float> cw = normWidths(doc.columns(), avail);
+            int pn = 1;
+            PageCtx pg = newPage(pdf, settings, doc, f, cw, pn, true);
 
-            int pageNumber = 1;
-            PageContext page = createPage(pdf, settings, document, fonts, widths, pageNumber, true);
-
-            if (document.hasTable()) {
-                for (int rowIndex = 0; rowIndex < document.rows().size(); rowIndex++) {
-                    List<String> row = document.rows().get(rowIndex);
-                    RowLayout rowLayout = buildRowLayout(row, widths, fonts.regular(), BODY_FONT_SIZE);
-                    if (page.cursorY() - rowLayout.height() < MARGIN + FOOTER_SPACE + 120f) {
-                        page.close();
-                        pageNumber++;
-                        page = createPage(pdf, settings, document, fonts, widths, pageNumber, false);
+            if (doc.hasTable()) {
+                for (int ri = 0; ri < doc.rows().size(); ri++) {
+                    RowLayout rl = rowLayout(doc.rows().get(ri), cw, f.body, BODY_SIZE);
+                    if (pg.y() - rl.h() < MARGIN + FOOT_SPACE + 130f) {
+                        pg.close(); pg = newPage(pdf, settings, doc, f, cw, ++pn, false);
                     }
-                    drawRow(page.content(), page.cursorY(), widths, rowLayout, document.columns(), fonts, false, rowIndex);
-                    page.setCursorY(page.cursorY() - rowLayout.height());
+                    drawDataRow(pg.cs(), pg.y(), cw, rl, doc.columns(), f, ri);
+                    pg.down(rl.h());
                 }
             }
-
-            float footerBlockHeight = estimateFooterBlockHeight(document, fonts);
-            if (page.cursorY() - footerBlockHeight < MARGIN + FOOTER_SPACE) {
-                page.close();
-                pageNumber++;
-                page = createPage(pdf, settings, document, fonts, widths, pageNumber, false);
+            float fh = footerH(doc, f);
+            if (pg.y() - fh < MARGIN + FOOT_SPACE) {
+                pg.close(); pg = newPage(pdf, settings, doc, f, cw, ++pn, false);
             }
-
-            float y = page.cursorY();
-            y = drawTotalsSection(page.content(), document, fonts, y);
-            y = drawNoticeSection(page.content(), document, fonts, y);
-            y = drawNotesSection(page.content(), document, fonts, y);
-            drawSignatureSection(page.content(), settings, fonts, y);
-
-            page.close();
+            float y = pg.y();
+            y = drawTotals(pg.cs(), doc, f, y);
+            y = drawNotice(pg.cs(), doc, f, y);
+            y = drawNotes(pg.cs(), doc, f, y);
+            drawSig(pg.cs(), settings, f, y);
+            pg.close();
             pdf.save(file);
         }
     }
 
-    private static PageContext createPage(PDDocument pdf,
-                                          CompanySettings settings,
-                                          TransactionPrintDocument document,
-                                          Fonts fonts,
-                                          List<Float> widths,
-                                          int pageNumber,
-                                          boolean firstPage) throws IOException {
-        PDPage page = new PDPage(PDRectangle.A4);
-        pdf.addPage(page);
-        PDPageContentStream content = new PDPageContentStream(pdf, page);
-        float y = page.getMediaBox().getHeight() - MARGIN;
+    // ─── Page ────────────────────────────────────────────────────────────
 
-        y = drawHeader(content, settings, document, fonts, y, pageNumber, firstPage);
-        if (!document.infoFields().isEmpty()) {
-            y -= 8f;
-            y = drawInfoGrid(content, document.infoFields(), fonts, y, firstPage);
-        }
-
-        if (document.hasTable()) {
+    private static PageCtx newPage(PDDocument pdf, CompanySettings s, TransactionPrintDocument doc,
+                                   Fonts f, List<Float> cw, int pn, boolean first) throws IOException {
+        PDPage pg = new PDPage(PDRectangle.A4);
+        pdf.addPage(pg);
+        PDPageContentStream cs = new PDPageContentStream(pdf, pg);
+        float y = pg.getMediaBox().getHeight() - MARGIN;
+        y = drawHeader(cs, s, doc, f, y, pn, first);
+        if (!doc.infoFields().isEmpty()) { y -= 7f; y = drawInfoGrid(cs, doc.infoFields(), f, y, first); }
+        if (doc.hasTable()) {
             y -= 10f;
-            y = drawText(content, fonts.strong(), 11f, TEXT_COLOR, MARGIN, y, document.tableTitle());
-            y -= 8f;
-            y = drawRow(content, y, widths, buildHeaderLayout(document.columns(), widths, fonts),
-                    document.columns(), fonts, true, -1);
+            y = txt(cs, f.bold, 10f, INK, MARGIN, y, doc.tableTitle());
+            y -= 4f;
+            List<String> hdrVals = doc.columns().stream().map(TransactionPrintDocument.Column::title).toList();
+            RowLayout hl = rowLayout(hdrVals, cw, f.bold, HDR_SIZE);
+            y = drawHdrRow(cs, y, cw, hl, f);
         }
-
-        drawFooter(content, fonts, pageNumber);
-        return new PageContext(content, y - 2f);
+        drawPageFtr(cs, f, pn);
+        return new PageCtx(cs, y - 1f);
     }
 
-    private static float drawHeader(PDPageContentStream content,
-                                    CompanySettings settings,
-                                    TransactionPrintDocument document,
-                                    Fonts fonts,
-                                    float y,
-                                    int pageNumber,
-                                    boolean firstPage) throws IOException {
-        Color accent = parseAccent(document.accentColor());
-        content.setNonStrokingColor(accent);
-        content.addRect(MARGIN, y + 6f, PDRectangle.A4.getWidth() - (MARGIN * 2), 5f);
-        content.fill();
+    // ─── Header ──────────────────────────────────────────────────────────
 
-        String pharmacyName = safe(settings != null ? settings.getPharmacyName() : null, "ArogyaPOS");
-        y = drawText(content, fonts.strong(), TITLE_FONT_SIZE, TEXT_COLOR, MARGIN, y, pharmacyName);
-
-        String address = safe(settings != null ? settings.getFullAddress() : null, "");
-        if (!address.isBlank()) {
-            y = drawWrappedText(content, fonts.regular(), BODY_FONT_SIZE, MUTED_COLOR, MARGIN, y - 3f,
-                    PDRectangle.A4.getWidth() - (MARGIN * 2), address);
-        }
-
-        String contactLine = joinNonBlank(
-                settings != null ? settings.getPhone() : null,
-                settings != null ? settings.getEmail() : null,
-                settings != null ? settings.getWebsite() : null);
-        if (!contactLine.isBlank()) {
-            y = drawWrappedText(content, fonts.regular(), SMALL_FONT_SIZE, MUTED_COLOR, MARGIN, y - 2f,
-                    PDRectangle.A4.getWidth() - (MARGIN * 2), contactLine);
-        }
-
-        String complianceLine = joinNonBlank(
-                settings != null ? settings.getRegulatoryLine() : null,
-                settings != null ? settings.getEffectiveFssai() : null);
-        if (!complianceLine.isBlank()) {
-            y = drawWrappedText(content, fonts.regular(), SMALL_FONT_SIZE, MUTED_COLOR, MARGIN, y - 2f,
-                    PDRectangle.A4.getWidth() - (MARGIN * 2), complianceLine);
-        }
-
-        y -= 10f;
-        y = drawText(content, fonts.strong(), 13f, TEXT_COLOR, MARGIN, y, document.title());
-        drawRightAlignedText(content, fonts.regular(), BODY_FONT_SIZE, MUTED_COLOR,
-                PDRectangle.A4.getWidth() - MARGIN, y, "Page " + pageNumber);
-
-        if (!firstPage) {
-            y -= 6f;
-            y = drawWrappedText(content, fonts.regular(), BODY_FONT_SIZE, MUTED_COLOR, MARGIN, y,
-                    PDRectangle.A4.getWidth() - (MARGIN * 2),
-                    "Continuation page. Line items and totals continue from the previous page.");
-        }
+    private static float drawHeader(PDPageContentStream cs, CompanySettings s,
+                                    TransactionPrintDocument doc, Fonts f,
+                                    float y, int pn, boolean first) throws IOException {
+        Color accent = accentColor(doc.accentColor());
+        float w = PDRectangle.A4.getWidth() - MARGIN * 2;
+        cs.setNonStrokingColor(accent); cs.addRect(MARGIN, y + 4f, w, 7f); cs.fill();
+        y -= 2f;
+        y = txt(cs, f.bold, SHOP_SIZE, INK, MARGIN, y, safe(s, CompanySettings::getPharmacyName, "ArogyaPOS"));
+        String addr = safe(s, CompanySettings::getFullAddress, "");
+        if (!addr.isBlank()) y = wrap(cs, f.body, SMALL_SIZE, MUTED, MARGIN, y - 1f, w, addr);
+        String contact = join(s != null ? s.getPhone() : null, s != null ? s.getEmail() : null,
+                s != null ? s.getWebsite() : null);
+        if (!contact.isBlank()) y = wrap(cs, f.body, SMALL_SIZE, MUTED, MARGIN, y - 1f, w, contact);
+        String compliance = join(s != null ? s.getRegulatoryLine() : null, s != null ? s.getEffectiveFssai() : null);
+        if (!compliance.isBlank()) y = wrap(cs, f.body, SMALL_SIZE, MUTED, MARGIN, y - 1f, w, compliance);
+        y -= 5f; hLine(cs, MARGIN, y, w, RULE); y -= 8f;
+        y = txt(cs, f.bold, TITLE_SIZE, INK, MARGIN, y, doc.title().toUpperCase());
+        rtxt(cs, f.body, SMALL_SIZE, MUTED, PDRectangle.A4.getWidth() - MARGIN, y + lh(TITLE_SIZE), "Page " + pn);
+        if (!first) { y -= 3f; y = wrap(cs, f.body, SMALL_SIZE, MUTED, MARGIN, y, w, "Continued from previous page."); }
         return y;
     }
 
-    private static float drawInfoGrid(PDPageContentStream content,
+    // ─── Info Grid ───────────────────────────────────────────────────────
+
+    private static float drawInfoGrid(PDPageContentStream cs,
                                       List<TransactionPrintDocument.InfoField> fields,
-                                      Fonts fonts,
-                                      float topY,
-                                      boolean firstPage) throws IOException {
-        List<TransactionPrintDocument.InfoField> visibleFields = fields;
-        if (!firstPage && fields.size() > 4) {
-            visibleFields = new ArrayList<>(fields.subList(0, 4));
-            visibleFields.add(new TransactionPrintDocument.InfoField("Status", "Continuation page"));
+                                      Fonts f, float topY, boolean first) throws IOException {
+        List<TransactionPrintDocument.InfoField> vis = fields;
+        if (!first && fields.size() > 4) {
+            vis = new ArrayList<>(fields.subList(0, 4));
+            vis.add(new TransactionPrintDocument.InfoField("Status", "Continuation page"));
         }
-
-        float columnWidth = (PDRectangle.A4.getWidth() - (MARGIN * 2) - INFO_GAP) / 2f;
+        float tableW = PDRectangle.A4.getWidth() - MARGIN * 2;
+        float colW = (tableW - INFO_GAP) / 2f;
         float y = topY;
-
-        for (int i = 0; i < visibleFields.size(); i += 2) {
-            TransactionPrintDocument.InfoField left = visibleFields.get(i);
-            TransactionPrintDocument.InfoField right = i + 1 < visibleFields.size() ? visibleFields.get(i + 1) : null;
-
-            BoxLayout leftBox = layoutInfoBox(left, columnWidth, fonts);
-            BoxLayout rightBox = right != null ? layoutInfoBox(right, columnWidth, fonts) : null;
-            float rowHeight = Math.max(leftBox.height(), rightBox != null ? rightBox.height() : leftBox.height());
-
-            drawInfoBox(content, leftBox, fonts, MARGIN, y, columnWidth, rowHeight);
-            if (rightBox != null) {
-                drawInfoBox(content, rightBox, fonts, MARGIN + columnWidth + INFO_GAP, y, columnWidth, rowHeight);
-            }
-            y -= rowHeight + 8f;
+        for (int i = 0; i < vis.size(); i += 2) {
+            var L = vis.get(i); var R = i + 1 < vis.size() ? vis.get(i + 1) : null;
+            BoxLayout lb = bxl(L, colW, f), rb = R != null ? bxl(R, colW, f) : null;
+            float rh = Math.max(lb.h(), rb != null ? rb.h() : lb.h());
+            drawBox(cs, lb, f, MARGIN, y, colW, rh);
+            if (rb != null) drawBox(cs, rb, f, MARGIN + colW + INFO_GAP, y, colW, rh);
+            y -= rh + 6f;
         }
         return y;
     }
 
-    private static BoxLayout layoutInfoBox(TransactionPrintDocument.InfoField field,
-                                           float width,
-                                           Fonts fonts) throws IOException {
-        List<String> valueLines = wrapText(field.value(), fonts.regular(), BODY_FONT_SIZE, width - 16f);
-        float height = 10f + lineHeight(HEADER_FONT_SIZE) + 4f + (valueLines.size() * lineHeight(BODY_FONT_SIZE)) + 8f;
-        return new BoxLayout(field.label(), valueLines, height);
+    private static BoxLayout bxl(TransactionPrintDocument.InfoField field, float cw, Fonts f) throws IOException {
+        List<String> lines = wrapText(field.value(), f.body, BODY_SIZE, cw - 16f);
+        float h = 8f + lh(LBL_SIZE) + 3f + lines.size() * lh(BODY_SIZE) + 7f;
+        return new BoxLayout(field.label(), lines, h);
     }
 
-    private static void drawInfoBox(PDPageContentStream content,
-                                    BoxLayout box,
-                                    Fonts fonts,
-                                    float x,
-                                    float topY,
-                                    float width,
-                                    float height) throws IOException {
-        content.setNonStrokingColor(BOX_FILL);
-        content.addRect(x, topY - height, width, height);
-        content.fill();
-        content.setStrokingColor(BORDER_COLOR);
-        content.addRect(x, topY - height, width, height);
-        content.stroke();
-
-        float textY = topY - 12f;
-        textY = drawText(content, fonts.strong(), HEADER_FONT_SIZE, MUTED_COLOR, x + 8f, textY, box.label());
-        textY -= 3f;
-        for (String line : box.lines()) {
-            textY = drawText(content, fonts.regular(), BODY_FONT_SIZE, TEXT_COLOR, x + 8f, textY, line);
-        }
+    private static void drawBox(PDPageContentStream cs, BoxLayout box, Fonts f,
+                                float x, float topY, float w, float h) throws IOException {
+        fillStroke(cs, x, topY - h, w, h, BOX_FILL, BORDER);
+        float ty = topY - 9f;
+        ty = txt(cs, f.bold, LBL_SIZE, MUTED, x + 8f, ty, box.label().toUpperCase());
+        ty -= 2f;
+        for (String line : box.lines()) ty = txt(cs, f.body, BODY_SIZE, INK, x + 8f, ty, line);
     }
 
-    private static RowLayout buildHeaderLayout(List<TransactionPrintDocument.Column> columns,
-                                               List<Float> widths,
-                                               Fonts fonts) throws IOException {
-        List<String> headers = columns.stream().map(TransactionPrintDocument.Column::title).toList();
-        return buildRowLayout(headers, widths, fonts.strong(), HEADER_FONT_SIZE);
-    }
+    // ─── Table Rows ──────────────────────────────────────────────────────
 
-    private static RowLayout buildRowLayout(List<String> row,
-                                            List<Float> widths,
-                                            PDFont font,
-                                            float fontSize) throws IOException {
-        List<List<String>> allLines = new ArrayList<>();
-        float maxHeight = 0f;
-        for (int i = 0; i < widths.size(); i++) {
-            String value = i < row.size() ? row.get(i) : "";
-            List<String> lines = wrapText(value, font, fontSize, widths.get(i) - (CELL_PADDING_X * 2));
-            allLines.add(lines);
-            maxHeight = Math.max(maxHeight, cellHeight(lines.size(), fontSize));
-        }
-        return new RowLayout(allLines, maxHeight);
-    }
-
-    private static float drawRow(PDPageContentStream content,
-                                 float topY,
-                                 List<Float> widths,
-                                 RowLayout rowLayout,
-                                 List<TransactionPrintDocument.Column> columns,
-                                 Fonts fonts,
-                                 boolean header,
-                                 int rowIndex) throws IOException {
+    private static float drawHdrRow(PDPageContentStream cs, float topY, List<Float> ws,
+                                    RowLayout rl, Fonts f) throws IOException {
+        cs.setNonStrokingColor(HDR_FILL); cs.addRect(MARGIN, topY - rl.h(), sum(ws), rl.h()); cs.fill();
         float x = MARGIN;
-        if (header) {
-            content.setNonStrokingColor(TABLE_HEADER_FILL);
-            content.addRect(MARGIN, topY - rowLayout.height(), sum(widths), rowLayout.height());
-            content.fill();
-        } else if (rowIndex % 2 == 1) {
-            content.setNonStrokingColor(TABLE_ROW_ALT_FILL);
-            content.addRect(MARGIN, topY - rowLayout.height(), sum(widths), rowLayout.height());
-            content.fill();
+        for (int i = 0; i < ws.size(); i++) {
+            float w = ws.get(i);
+            cellBorder(cs, x, topY, w, rl.h());
+            cellTxt(cs, x, topY, w, rl.h(), rl.lines().get(i), f.bold, HDR_SIZE, MUTED, false);
+            x += w;
         }
-        for (int i = 0; i < widths.size(); i++) {
-            float width = widths.get(i);
-            drawCellBorder(content, x, topY, width, rowLayout.height());
-            drawCellText(content, x, topY, width, rowLayout.height(), rowLayout.lines().get(i),
-                    header ? fonts.strong() : fonts.regular(),
-                    header ? HEADER_FONT_SIZE : BODY_FONT_SIZE,
-                    header ? MUTED_COLOR : TEXT_COLOR,
-                    !header && i < columns.size() && columns.get(i).numeric());
-            x += width;
-        }
-        return topY - rowLayout.height();
+        return topY - rl.h();
     }
 
-    private static float drawTotalsSection(PDPageContentStream content,
-                                           TransactionPrintDocument document,
-                                           Fonts fonts,
-                                           float topY) throws IOException {
-        float x = MARGIN + 250f;
-        float width = PDRectangle.A4.getWidth() - x - MARGIN;
-        List<TransactionPrintDocument.TotalLine> totals = document.totals();
-        float boxHeight = 18f + (totals.size() * 16f) + 32f;
-        if (!totals.isEmpty()) {
-            boxHeight += 14f;
+    private static void drawDataRow(PDPageContentStream cs, float topY, List<Float> ws,
+                                    RowLayout rl, List<TransactionPrintDocument.Column> cols,
+                                    Fonts f, int ri) throws IOException {
+        if (ri % 2 == 1) { cs.setNonStrokingColor(ROW_ALT); cs.addRect(MARGIN, topY - rl.h(), sum(ws), rl.h()); cs.fill(); }
+        float x = MARGIN;
+        for (int i = 0; i < ws.size(); i++) {
+            float w = ws.get(i);
+            cellBorder(cs, x, topY, w, rl.h());
+            boolean num = i < cols.size() && cols.get(i).numeric();
+            cellTxt(cs, x, topY, w, rl.h(), rl.lines().get(i), f.body, BODY_SIZE, INK, num);
+            x += w;
         }
-
-        content.setNonStrokingColor(BOX_FILL);
-        content.addRect(x, topY - boxHeight, width, boxHeight);
-        content.fill();
-        content.setStrokingColor(BORDER_COLOR);
-        content.addRect(x, topY - boxHeight, width, boxHeight);
-        content.stroke();
-
-        float y = topY - 14f;
-        for (TransactionPrintDocument.TotalLine total : totals) {
-            y = drawText(content, fonts.regular(), BODY_FONT_SIZE, MUTED_COLOR, x + 12f, y, total.label());
-            drawRightAlignedText(content, fonts.strong(), BODY_FONT_SIZE, TEXT_COLOR, x + width - 12f, y,
-                    PrintDesignSupport.formatCurrency(total.amount()));
-            y -= 12f;
-        }
-        if (!totals.isEmpty()) {
-            content.moveTo(x + 12f, y);
-            content.lineTo(x + width - 12f, y);
-            content.stroke();
-            y -= 10f;
-        }
-
-        y = drawText(content, fonts.strong(), SMALL_FONT_SIZE, MUTED_COLOR, x + 12f, y,
-                document.emphasisLabel().toUpperCase());
-        drawRightAlignedText(content, fonts.strong(), 14f, TEXT_COLOR, x + width - 12f, y,
-                PrintDesignSupport.formatCurrency(document.emphasisValue()));
-        return topY - boxHeight - 14f;
     }
 
-    private static float drawNoticeSection(PDPageContentStream content,
-                                           TransactionPrintDocument document,
-                                           Fonts fonts,
-                                           float topY) throws IOException {
-        if (!document.hasNotice()) {
-            return topY;
+    // ─── Totals ──────────────────────────────────────────────────────────
+
+    private static float drawTotals(PDPageContentStream cs, TransactionPrintDocument doc,
+                                    Fonts f, float topY) throws IOException {
+        float tableW = PDRectangle.A4.getWidth() - MARGIN * 2;
+        float bw = Math.min(tableW, 240f), bx = PDRectangle.A4.getWidth() - MARGIN - bw;
+        float rh = lh(BODY_SIZE) + 4f;
+        float bh = 12f + doc.totals().size() * rh + 2f + lh(SMALL_SIZE) + lh(EMPH_SIZE) + 14f;
+        fillStroke(cs, bx, topY - bh, bw, bh, BOX_FILL, BORDER);
+        float y = topY - 12f;
+        for (var tl : doc.totals()) {
+            txt(cs, f.body, BODY_SIZE, MUTED, bx + 10f, y, tl.label());
+            rtxt(cs, f.body, BODY_SIZE, INK, bx + bw - 10f, y, PrintDesignSupport.formatCurrency(tl.amount()));
+            y -= rh;
         }
-
-        float width = PDRectangle.A4.getWidth() - (MARGIN * 2);
-        List<String> bodyLines = wrapText(document.noticeBody(), fonts.regular(), BODY_FONT_SIZE, width - 18f);
-        float height = 14f + lineHeight(HEADER_FONT_SIZE) + 6f + (bodyLines.size() * lineHeight(BODY_FONT_SIZE)) + 12f;
-
-        content.setNonStrokingColor(NOTICE_FILL);
-        content.addRect(MARGIN, topY - height, width, height);
-        content.fill();
-        content.setStrokingColor(BORDER_COLOR);
-        content.addRect(MARGIN, topY - height, width, height);
-        content.stroke();
-
-        float y = topY - 14f;
-        y = drawText(content, fonts.strong(), HEADER_FONT_SIZE, TEXT_COLOR, MARGIN + 10f, y, document.noticeTitle());
-        y -= 4f;
-        for (String line : bodyLines) {
-            y = drawText(content, fonts.regular(), BODY_FONT_SIZE, TEXT_COLOR, MARGIN + 10f, y, line);
-        }
-        return topY - height - 12f;
+        if (!doc.totals().isEmpty()) { hLine(cs, bx + 10f, y + rh / 2, bw - 20f, RULE); y -= 4f; }
+        txt(cs, f.bold, SMALL_SIZE, MUTED, bx + 10f, y, doc.emphasisLabel().toUpperCase());
+        y -= lh(SMALL_SIZE) + 1f;
+        rtxt(cs, f.bold, EMPH_SIZE, INK, bx + bw - 10f, y, PrintDesignSupport.formatCurrency(doc.emphasisValue()));
+        return topY - bh - 12f;
     }
 
-    private static float drawNotesSection(PDPageContentStream content,
-                                          TransactionPrintDocument document,
-                                          Fonts fonts,
-                                          float topY) throws IOException {
-        if (!document.hasNotes()) {
-            return topY;
-        }
+    // ─── Notice / Notes ──────────────────────────────────────────────────
 
-        float width = PDRectangle.A4.getWidth() - (MARGIN * 2);
+    private static float drawNotice(PDPageContentStream cs, TransactionPrintDocument doc,
+                                    Fonts f, float topY) throws IOException {
+        if (!doc.hasNotice()) return topY;
+        float w = PDRectangle.A4.getWidth() - MARGIN * 2;
+        List<String> bl = wrapText(doc.noticeBody(), f.body, SMALL_SIZE, w - 18f);
+        float h = 12f + lh(HDR_SIZE) + 4f + bl.size() * lh(SMALL_SIZE) + 10f;
+        fillStroke(cs, MARGIN, topY - h, w, h, NOTICE_BG, BORDER);
+        float y = topY - 11f;
+        y = txt(cs, f.bold, HDR_SIZE, INK, MARGIN + 10f, y, doc.noticeTitle());
+        y -= 3f;
+        for (String l : bl) y = txt(cs, f.body, SMALL_SIZE, INK, MARGIN + 10f, y, l);
+        return topY - h - 10f;
+    }
+
+    private static float drawNotes(PDPageContentStream cs, TransactionPrintDocument doc,
+                                   Fonts f, float topY) throws IOException {
+        if (!doc.hasNotes()) return topY;
+        float w = PDRectangle.A4.getWidth() - MARGIN * 2;
         List<String> lines = new ArrayList<>();
-        for (String note : document.noteLines()) {
-            lines.addAll(wrapText(note, fonts.regular(), BODY_FONT_SIZE, width - 18f));
-        }
-        float height = 14f + lineHeight(HEADER_FONT_SIZE) + 6f + (lines.size() * lineHeight(BODY_FONT_SIZE)) + 12f;
-
-        content.setNonStrokingColor(BOX_FILL);
-        content.addRect(MARGIN, topY - height, width, height);
-        content.fill();
-        content.setStrokingColor(BORDER_COLOR);
-        content.addRect(MARGIN, topY - height, width, height);
-        content.stroke();
-
-        float y = topY - 14f;
-        y = drawText(content, fonts.strong(), HEADER_FONT_SIZE, TEXT_COLOR, MARGIN + 10f, y, document.notesTitle());
-        y -= 4f;
-        for (String line : lines) {
-            y = drawText(content, fonts.regular(), BODY_FONT_SIZE, MUTED_COLOR, MARGIN + 10f, y, line);
-        }
-        return topY - height - 12f;
+        for (String n : doc.noteLines()) lines.addAll(wrapText(n, f.body, SMALL_SIZE, w - 18f));
+        float h = 12f + lh(HDR_SIZE) + 4f + lines.size() * lh(SMALL_SIZE) + 10f;
+        fillStroke(cs, MARGIN, topY - h, w, h, BOX_FILL, BORDER);
+        float y = topY - 11f;
+        y = txt(cs, f.bold, HDR_SIZE, INK, MARGIN + 10f, y, doc.notesTitle());
+        y -= 3f;
+        for (String l : lines) y = txt(cs, f.body, SMALL_SIZE, MUTED, MARGIN + 10f, y, l);
+        return topY - h - 10f;
     }
 
-    private static void drawSignatureSection(PDPageContentStream content,
-                                             CompanySettings settings,
-                                             Fonts fonts,
-                                             float topY) throws IOException {
-        float width = 210f;
-        float x = PDRectangle.A4.getWidth() - MARGIN - width;
-        float boxTop = Math.max(topY, MARGIN + FOOTER_SPACE + SIGNATURE_BLOCK_HEIGHT);
+    // ─── Signature ───────────────────────────────────────────────────────
 
-        content.setNonStrokingColor(BOX_FILL);
-        content.addRect(x, boxTop - SIGNATURE_BLOCK_HEIGHT, width, SIGNATURE_BLOCK_HEIGHT);
-        content.fill();
-        content.setStrokingColor(BORDER_COLOR);
-        content.addRect(x, boxTop - SIGNATURE_BLOCK_HEIGHT, width, SIGNATURE_BLOCK_HEIGHT);
-        content.stroke();
-
-        float y = boxTop - 14f;
-        y = drawText(content, fonts.strong(), HEADER_FONT_SIZE, TEXT_COLOR, x + 12f, y, "Document Control");
-        y = drawText(content, fonts.regular(), BODY_FONT_SIZE, MUTED_COLOR, x + 12f, y - 2f,
-                safe(settings != null ? settings.getPharmacyName() : null, "Authorised Signatory"));
-        float lineY = boxTop - SIGNATURE_BLOCK_HEIGHT + 20f;
-        content.moveTo(x + 12f, lineY);
-        content.lineTo(x + width - 12f, lineY);
-        content.stroke();
-        drawText(content, fonts.regular(), SMALL_FONT_SIZE, MUTED_COLOR, x + 12f, lineY - 6f, "Authorised Signatory");
+    private static void drawSig(PDPageContentStream cs, CompanySettings s, Fonts f, float topY)
+            throws IOException {
+        float w = 200f, x = PDRectangle.A4.getWidth() - MARGIN - w;
+        float bt = Math.max(topY, MARGIN + FOOT_SPACE + SIG_H);
+        fillStroke(cs, x, bt - SIG_H, w, SIG_H, BOX_FILL, BORDER);
+        float y = bt - 12f;
+        y = txt(cs, f.bold, HDR_SIZE, INK, x + 10f, y, "AUTHORISED SIGNATORY");
+        txt(cs, f.body, SMALL_SIZE, MUTED, x + 10f, y - 2f, safe(s, CompanySettings::getPharmacyName, "Pharmacist / Owner"));
+        float ly = bt - SIG_H + 18f;
+        hLine(cs, x + 10f, ly, w - 20f, RULE);
+        txt(cs, f.body, SMALL_SIZE, MUTED, x + 10f, ly - 7f, "Signature");
     }
 
-    private static float estimateFooterBlockHeight(TransactionPrintDocument document,
-                                                   Fonts fonts) throws IOException {
-        float totalHeight = 90f + SIGNATURE_BLOCK_HEIGHT;
-        if (document.hasNotice()) {
-            List<String> noticeLines = wrapText(document.noticeBody(), fonts.regular(), BODY_FONT_SIZE,
-                    PDRectangle.A4.getWidth() - (MARGIN * 2) - 18f);
-            totalHeight += 22f + (noticeLines.size() * lineHeight(BODY_FONT_SIZE));
-        }
-        if (document.hasNotes()) {
-            int count = 0;
-            for (String line : document.noteLines()) {
-                count += wrapText(line, fonts.regular(), BODY_FONT_SIZE,
-                        PDRectangle.A4.getWidth() - (MARGIN * 2) - 18f).size();
-            }
-            totalHeight += 22f + (count * lineHeight(BODY_FONT_SIZE));
-        }
-        return totalHeight;
+    // ─── Page Footer ─────────────────────────────────────────────────────
+
+    private static void drawPageFtr(PDPageContentStream cs, Fonts f, int pn) throws IOException {
+        float fy = MARGIN - 4f;
+        hLine(cs, MARGIN, fy + 12f, PDRectangle.A4.getWidth() - MARGIN * 2, RULE);
+        txt(cs, f.body, SMALL_SIZE, MUTED, MARGIN, fy + 5f,
+                "Computer generated — not valid without authorised signature  |  Page " + pn);
+        rtxt(cs, f.body, SMALL_SIZE, MUTED, PDRectangle.A4.getWidth() - MARGIN, fy + 5f,
+                "Printed: " + PrintDesignSupport.formatDate(LocalDateTime.now()));
     }
 
-    private static void drawFooter(PDPageContentStream content,
-                                   Fonts fonts,
-                                   int pageNumber) throws IOException {
-        float footerY = MARGIN - 6f;
-        content.setStrokingColor(BORDER_COLOR);
-        content.moveTo(MARGIN, footerY + 14f);
-        content.lineTo(PDRectangle.A4.getWidth() - MARGIN, footerY + 14f);
-        content.stroke();
+    // ─── Cell Primitives ─────────────────────────────────────────────────
 
-        drawText(content, fonts.regular(), SMALL_FONT_SIZE, MUTED_COLOR, MARGIN, footerY + 6f,
-                "Computer generated document | Page " + pageNumber);
-        drawRightAlignedText(content, fonts.regular(), SMALL_FONT_SIZE, MUTED_COLOR,
-                PDRectangle.A4.getWidth() - MARGIN, footerY + 6f,
-                "Generated " + PrintDesignSupport.formatDate(LocalDateTime.now()));
-    }
+    private static void cellBorder(PDPageContentStream cs, float x, float ty, float w, float h)
+            throws IOException { cs.setStrokingColor(BORDER); cs.addRect(x, ty - h, w, h); cs.stroke(); }
 
-    private static void drawCellBorder(PDPageContentStream content,
-                                       float x,
-                                       float topY,
-                                       float width,
-                                       float height) throws IOException {
-        content.setStrokingColor(BORDER_COLOR);
-        content.addRect(x, topY - height, width, height);
-        content.stroke();
-    }
-
-    private static void drawCellText(PDPageContentStream content,
-                                     float x,
-                                     float topY,
-                                     float width,
-                                     float height,
-                                     List<String> lines,
-                                     PDFont font,
-                                     float fontSize,
-                                     Color color,
-                                     boolean rightAligned) throws IOException {
-        float textY = topY - CELL_PADDING_Y - fontSize;
-        for (String line : lines) {
-            if (textY < topY - height + CELL_PADDING_Y) {
-                break;
-            }
-            float textX = x + CELL_PADDING_X;
-            if (rightAligned) {
-                textX = x + width - CELL_PADDING_X - textWidth(font, fontSize, line);
-            }
-            drawText(content, font, fontSize, color, textX, textY, line);
-            textY -= lineHeight(fontSize);
+    private static void cellTxt(PDPageContentStream cs, float x, float ty, float w, float h,
+                                 List<String> lines, PDFont font, float sz, Color color, boolean right)
+            throws IOException {
+        float y = ty - CPY - sz;
+        for (String l : lines) {
+            if (y < ty - h + CPY) break;
+            float tx = right ? x + w - CPX - tw(font, sz, l) : x + CPX;
+            txt(cs, font, sz, color, tx, y, l);
+            y -= lh(sz);
         }
     }
 
-    private static float drawText(PDPageContentStream content,
-                                  PDFont font,
-                                  float fontSize,
-                                  Color color,
-                                  float x,
-                                  float y,
-                                  String text) throws IOException {
-        content.beginText();
-        content.setNonStrokingColor(color);
-        content.setFont(font, fontSize);
-        content.newLineAtOffset(x, y);
-        content.showText(sanitize(safe(text, "-")));
-        content.endText();
-        return y - lineHeight(fontSize);
+    // ─── Draw Primitives ─────────────────────────────────────────────────
+
+    private static float txt(PDPageContentStream cs, PDFont font, float sz, Color c,
+                             float x, float y, String raw) throws IOException {
+        String s = san(nul(raw, "-"));
+        cs.beginText(); cs.setNonStrokingColor(c); cs.setFont(font, sz);
+        cs.newLineAtOffset(x, y); cs.showText(s); cs.endText();
+        return y - lh(sz);
     }
 
-    private static float drawWrappedText(PDPageContentStream content,
-                                         PDFont font,
-                                         float fontSize,
-                                         Color color,
-                                         float x,
-                                         float y,
-                                         float maxWidth,
-                                         String text) throws IOException {
-        float currentY = y;
-        for (String line : wrapText(text, font, fontSize, maxWidth)) {
-            currentY = drawText(content, font, fontSize, color, x, currentY, line);
-        }
-        return currentY;
+    private static float wrap(PDPageContentStream cs, PDFont font, float sz, Color c,
+                              float x, float y, float mw, String raw) throws IOException {
+        for (String l : wrapText(raw, font, sz, mw)) y = txt(cs, font, sz, c, x, y, l);
+        return y;
     }
 
-    private static void drawRightAlignedText(PDPageContentStream content,
-                                             PDFont font,
-                                             float fontSize,
-                                             Color color,
-                                             float rightX,
-                                             float y,
-                                             String text) throws IOException {
-        String safeText = sanitize(safe(text, "-"));
-        float textWidth = textWidth(font, fontSize, safeText);
-        drawText(content, font, fontSize, color, rightX - textWidth, y, safeText);
+    private static void rtxt(PDPageContentStream cs, PDFont font, float sz, Color c,
+                              float rx, float y, String raw) throws IOException {
+        String s = san(nul(raw, "-"));
+        txt(cs, font, sz, c, rx - tw(font, sz, s), y, s);
     }
 
-    private static List<String> wrapText(String text,
-                                         PDFont font,
-                                         float fontSize,
-                                         float maxWidth) throws IOException {
-        String safeText = sanitize(safe(text, "-")).replace('\r', ' ');
-        List<String> lines = new ArrayList<>();
-        for (String paragraph : safeText.split("\n")) {
-            wrapParagraph(paragraph, font, fontSize, maxWidth, lines);
-        }
-        if (lines.isEmpty()) {
-            lines.add("-");
-        }
-        return lines;
+    private static void hLine(PDPageContentStream cs, float x, float y, float w, Color c)
+            throws IOException { cs.setStrokingColor(c); cs.moveTo(x, y); cs.lineTo(x + w, y); cs.stroke(); }
+
+    private static void fillStroke(PDPageContentStream cs, float x, float y, float w, float h,
+                                   Color fill, Color stroke) throws IOException {
+        cs.setNonStrokingColor(fill); cs.addRect(x, y, w, h); cs.fill();
+        cs.setStrokingColor(stroke); cs.addRect(x, y, w, h); cs.stroke();
     }
 
-    private static void wrapParagraph(String paragraph,
-                                      PDFont font,
-                                      float fontSize,
-                                      float maxWidth,
-                                      List<String> lines) throws IOException {
-        String trimmed = paragraph == null ? "" : paragraph.trim();
-        if (trimmed.isEmpty()) {
-            lines.add("");
-            return;
-        }
+    // ─── Text Measurement & Wrapping ─────────────────────────────────────
 
-        StringBuilder current = new StringBuilder();
-        for (String word : trimmed.split("\\s+")) {
-            if (current.length() == 0) {
-                appendWord(font, fontSize, maxWidth, lines, current, word);
-                continue;
-            }
-
-            String candidate = current + " " + word;
-            if (textWidth(font, fontSize, candidate) <= maxWidth) {
-                current.append(' ').append(word);
-            } else {
-                lines.add(current.toString());
-                current.setLength(0);
-                appendWord(font, fontSize, maxWidth, lines, current, word);
-            }
-        }
-
-        if (current.length() > 0) {
-            lines.add(current.toString());
-        }
+    private static float tw(PDFont font, float sz, String t) throws IOException {
+        try { return font.getStringWidth(san(nul(t, ""))) / 1000f * sz; }
+        catch (Exception e) { return t.length() * sz * 0.5f; }
     }
 
-    private static void appendWord(PDFont font,
-                                   float fontSize,
-                                   float maxWidth,
-                                   List<String> lines,
-                                   StringBuilder current,
-                                   String word) throws IOException {
-        if (textWidth(font, fontSize, word) <= maxWidth) {
-            current.append(word);
-            return;
-        }
+    private static float lh(float sz) { return sz + LINE_GAP; }
 
-        StringBuilder fragment = new StringBuilder();
+    private static float cellH(int n, float sz) { return n * lh(sz) + CPY * 2; }
+
+    private static List<String> wrapText(String raw, PDFont font, float sz, float maxW)
+            throws IOException {
+        String s = san(nul(raw, "-")).replace('\r', ' ');
+        List<String> out = new ArrayList<>();
+        for (String p : s.split("\n")) wrapPara(p, font, sz, maxW, out);
+        if (out.isEmpty()) out.add("-");
+        return out;
+    }
+
+    private static void wrapPara(String para, PDFont font, float sz, float mw, List<String> out)
+            throws IOException {
+        String s = para == null ? "" : para.trim();
+        if (s.isEmpty()) { out.add(""); return; }
+        StringBuilder cur = new StringBuilder();
+        for (String word : s.split("\\s+")) {
+            if (cur.length() == 0) { appendW(font, sz, mw, out, cur, word); continue; }
+            String cand = cur + " " + word;
+            if (tw(font, sz, cand) <= mw) cur.append(' ').append(word);
+            else { out.add(cur.toString()); cur.setLength(0); appendW(font, sz, mw, out, cur, word); }
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+    }
+
+    private static void appendW(PDFont font, float sz, float mw, List<String> out,
+                                 StringBuilder cur, String word) throws IOException {
+        if (tw(font, sz, word) <= mw) { cur.append(word); return; }
+        StringBuilder frag = new StringBuilder();
         for (char ch : word.toCharArray()) {
-            String candidate = fragment.toString() + ch;
-            if (textWidth(font, fontSize, candidate) > maxWidth && fragment.length() > 0) {
-                lines.add(fragment.toString());
-                fragment.setLength(0);
+            if (tw(font, sz, frag + String.valueOf(ch)) > mw && frag.length() > 0) {
+                out.add(frag.toString()); frag.setLength(0);
             }
-            fragment.append(ch);
+            frag.append(ch);
         }
-        current.append(fragment);
+        cur.append(frag);
     }
 
-    private static float textWidth(PDFont font, float fontSize, String text) throws IOException {
-        return font.getStringWidth(sanitize(safe(text, ""))) / 1000f * fontSize;
+    // ─── Row / Width Helpers ─────────────────────────────────────────────
+
+    private static RowLayout rowLayout(List<String> row, List<Float> ws, PDFont font, float sz)
+            throws IOException {
+        List<List<String>> all = new ArrayList<>();
+        float maxH = 0;
+        for (int i = 0; i < ws.size(); i++) {
+            List<String> lines = wrapText(i < row.size() ? row.get(i) : "", font, sz, ws.get(i) - CPX * 2);
+            all.add(lines);
+            maxH = Math.max(maxH, cellH(lines.size(), sz));
+        }
+        return new RowLayout(all, maxH);
     }
 
-    private static float lineHeight(float fontSize) {
-        return fontSize + LINE_GAP;
+    private static List<Float> normWidths(List<TransactionPrintDocument.Column> cols, float avail) {
+        List<Float> ws = new ArrayList<>();
+        if (cols == null || cols.isEmpty()) return ws;
+        float total = 0; for (var c : cols) total += (float) c.widthWeight();
+        for (var c : cols) ws.add((float) (c.widthWeight() / total) * avail);
+        return ws;
     }
 
-    private static float cellHeight(int lineCount, float fontSize) {
-        return (lineCount * lineHeight(fontSize)) + (CELL_PADDING_Y * 2);
+    private static float sum(List<Float> ws) { float t = 0; for (float w : ws) t += w; return t; }
+
+    private static float footerH(TransactionPrintDocument doc, Fonts f) throws IOException {
+        float h = 100f + SIG_H, mw = PDRectangle.A4.getWidth() - MARGIN * 2 - 18f;
+        if (doc.hasNotice()) h += 22f + wrapText(doc.noticeBody(), f.body, SMALL_SIZE, mw).size() * lh(SMALL_SIZE);
+        if (doc.hasNotes()) {
+            int cnt = 0;
+            for (String n : doc.noteLines()) cnt += wrapText(n, f.body, SMALL_SIZE, mw).size();
+            h += 22f + cnt * lh(SMALL_SIZE);
+        }
+        return h;
     }
 
-    private static List<Float> normalizeWidths(List<TransactionPrintDocument.Column> columns, float availableWidth) {
-        List<Float> widths = new ArrayList<>();
-        if (columns == null || columns.isEmpty()) {
-            return widths;
-        }
+    // ─── Util ─────────────────────────────────────────────────────────────
 
-        float totalWeight = 0f;
-        for (TransactionPrintDocument.Column column : columns) {
-            totalWeight += (float) column.widthWeight();
-        }
-        for (TransactionPrintDocument.Column column : columns) {
-            widths.add((float) ((column.widthWeight() / totalWeight) * availableWidth));
-        }
-        return widths;
+    private static String join(String... vals) {
+        List<String> p = new ArrayList<>();
+        for (String v : vals) if (v != null && !v.isBlank()) p.add(v.trim());
+        return String.join("  |  ", p);
     }
 
-    private static float sum(List<Float> widths) {
-        float total = 0f;
-        for (Float width : widths) {
-            total += width;
-        }
-        return total;
+    @FunctionalInterface private interface Getter { String get(CompanySettings s); }
+
+    private static String safe(CompanySettings s, Getter fn, String fb) {
+        if (s == null) return fb; String v = fn.get(s); return (v == null || v.isBlank()) ? fb : v.trim();
     }
 
-    private static String joinNonBlank(String... values) {
-        List<String> present = new ArrayList<>();
-        for (String value : values) {
-            if (value != null && !value.isBlank()) {
-                present.add(value.trim());
-            }
-        }
-        return String.join(" | ", present);
+    private static String nul(String v, String fb) { return (v == null || v.isBlank()) ? fb : v.trim(); }
+
+    private static String san(String v) {
+        if (v == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (char c : v.toCharArray())
+            if (!Character.isISOControl(c) || c == '\t' || c == '\n') sb.append(c == '\t' ? ' ' : c);
+        return sb.toString();
     }
 
-    private static String safe(String value, String fallback) {
-        return value == null || value.isBlank() ? fallback : value.trim();
+    private static Color accentColor(String hex) {
+        try { return hex != null ? Color.decode(hex) : INK; } catch (NumberFormatException e) { return INK; }
     }
 
-    private static String sanitize(String value) {
-        StringBuilder builder = new StringBuilder();
-        String text = value == null ? "" : value;
-        for (char c : text.toCharArray()) {
-            if (!Character.isISOControl(c) || c == '\t' || c == '\n') {
-                builder.append(c == '\t' ? ' ' : c);
-            }
-        }
-        return builder.toString();
-    }
+    // ─── Inner Types ─────────────────────────────────────────────────────
 
-    private static Color parseAccent(String value) {
-        try {
-            return value != null ? Color.decode(value) : TEXT_COLOR;
-        } catch (NumberFormatException e) {
-            return TEXT_COLOR;
-        }
-    }
+    private record RowLayout(List<List<String>> lines, float h) {}
+    private record BoxLayout(String label, List<String> lines, float h) {}
 
-    private record RowLayout(List<List<String>> lines, float height) {
-    }
-
-    private static final class PageContext {
-        private final PDPageContentStream content;
-        private float cursorY;
-
-        private PageContext(PDPageContentStream content, float cursorY) {
-            this.content = content;
-            this.cursorY = cursorY;
-        }
-
-        private PDPageContentStream content() {
-            return content;
-        }
-
-        private float cursorY() {
-            return cursorY;
-        }
-
-        private void setCursorY(float cursorY) {
-            this.cursorY = cursorY;
-        }
-
-        private void close() throws IOException {
-            content.close();
+    private record Fonts(PDFont body, PDFont bold) {
+        static Fonts load(PDDocument pdf) throws IOException {
+            return new Fonts(PdfFontSupport.loadRegular(pdf), PdfFontSupport.loadBold(pdf));
         }
     }
 
-    private record BoxLayout(String label, List<String> lines, float height) {
-    }
-
-    private record Fonts(PDFont regular, PDFont strong) {
-        private static Fonts load(PDDocument pdf) throws IOException {
-            PDFont regular = PdfFontSupport.loadRegular(pdf);
-            return new Fonts(regular, regular);
-        }
+    private static final class PageCtx {
+        private final PDPageContentStream cs; private float y;
+        PageCtx(PDPageContentStream cs, float y) { this.cs = cs; this.y = y; }
+        PDPageContentStream cs() { return cs; }
+        float y() { return y; }
+        void down(float d) { y -= d; }
+        void close() throws IOException { cs.close(); }
     }
 }

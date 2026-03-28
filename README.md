@@ -95,9 +95,21 @@ These are benchmark numbers from this codebase on a local test machine, not a gu
 ## Documentation Map
 
 - [Pharmacy Client User Guide](docs/PHARMACY_CLIENT_USER_GUIDE.md)
+- [Deployment Engineer Guide](docs/DEPLOYMENT_ENGINEER_GUIDE.md)
 - [Sales / Product Positioning Notes](docs/AROGYA_POS_PITCH_DECK.md)
 - [Backup Guide](deploy/README_BACKUP_GUIDE.txt)
 - [Updater Guide](deploy/README_UPDATER.txt)
+
+## Deployment And Update Flow
+
+The compact deployment path for this repo is now:
+
+1. Build a release bundle with `deploy/build_release_bundle.sh` or `deploy/build_release_bundle.bat`
+2. Send the generated zip to the site
+3. Client or engineer runs `install_client.command` on macOS or `install_client.bat` on Windows
+4. Future patches are applied with `Update ArogyaPOS` using `ArogyaPOS_update.jar`
+
+This was chosen instead of a heavier CI/CD pipeline because the product is currently deployed as a local single-counter desktop application, where a self-contained release bundle is the simplest and most reliable model.
 
 ## Recommended Go-Live Practices
 

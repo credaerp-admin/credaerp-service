@@ -9,7 +9,11 @@ echo ""
 # Ensure we're in the script's directory
 cd "$(dirname "$0")"
 
-CP="target/classes:target/dependency/*:lib/*"
+if [ -f "ArogyaPOS.jar" ]; then
+    CP="ArogyaPOS.jar"
+else
+    CP="target/classes:target/dependency/*:lib/*"
+fi
 java -cp $CP com.saitech.pos.util.tools.LicenseRecoveryTool
 
 echo ""

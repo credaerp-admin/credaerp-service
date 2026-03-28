@@ -876,6 +876,19 @@ CREATE INDEX IF NOT EXISTS idx_item_generic_trgm ON item USING gin (lower(generi
 CREATE INDEX IF NOT EXISTS idx_item_barcode_trgm ON item USING gin (lower(barcode) gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_name_prefix ON item(tenant_id, lower(name) text_pattern_ops) WHERE is_active = true;
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_generic_prefix ON item(tenant_id, lower(generic_name) text_pattern_ops) WHERE is_active = true AND generic_name IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_item_intelligence_cold_order
+    ON item(
+        tenant_id,
+        (CASE
+            WHEN COALESCE(current_stock, 0) <= 0 THEN 0
+            WHEN COALESCE(current_stock, 0) <= COALESCE(reorder_level, 0)
+                AND COALESCE(reorder_level, 0) > 0 THEN 2
+            ELSE 4
+        END),
+        name
+    )
+    INCLUDE (id, current_stock, reorder_level)
+    WHERE is_active = true;
 CREATE INDEX IF NOT EXISTS idx_brand_name_trgm ON brand USING gin (lower(name) gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS idx_manufacturer_name_trgm ON manufacturer USING gin (lower(name) gin_trgm_ops);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_drug_schedule_tenant_name ON drug_schedule(tenant_id, name);
@@ -907,6 +920,8 @@ CREATE INDEX IF NOT EXISTS idx_customer_payment_tenant_customer_date ON customer
 CREATE INDEX IF NOT EXISTS idx_customer_payment_tenant_invoice ON customer_payment(tenant_id, sales_invoice_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_payment_tenant_receipt_no ON customer_payment(tenant_id, receipt_no) WHERE receipt_no IS NOT NULL AND receipt_no <> '';
 CREATE INDEX IF NOT EXISTS idx_shortage_tenant_status_created ON shortage(tenant_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_shortage_procurement_tenant_status_ordered
+    ON shortage(tenant_id, status, COALESCE(ordered_at, created_at) DESC, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_return_tenant_return_no ON purchase_return(tenant_id, return_no);
 CREATE INDEX IF NOT EXISTS idx_item_batch_tenant_expiry ON item_batch(tenant_id, expiry_date);
 CREATE INDEX IF NOT EXISTS idx_customer_tenant ON customer(tenant_id);
@@ -1019,6 +1034,8 @@ BEGIN
         ALTER TABLE shortage ADD COLUMN fulfilled_purchase_invoice_id INTEGER REFERENCES purchase_invoice(id);
     END IF;
     CREATE INDEX IF NOT EXISTS idx_shortage_tenant_order_ref ON shortage(tenant_id, order_ref);
+    CREATE INDEX IF NOT EXISTS idx_shortage_procurement_tenant_status_ordered
+        ON shortage(tenant_id, status, COALESCE(ordered_at, created_at) DESC, id DESC);
 
     -- Vendor Payment missing columns
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vendor_payment' AND column_name='purchase_invoice_id') THEN
@@ -1305,6 +1322,19 @@ BEGIN
     CREATE INDEX IF NOT EXISTS idx_sales_item_tenant_sales ON sales_item (tenant_id, sales_id);
     CREATE INDEX IF NOT EXISTS idx_sales_item_tenant_item ON sales_item (tenant_id, item_id);
     CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item (tenant_id, is_active);
+    CREATE INDEX IF NOT EXISTS idx_item_intelligence_cold_order
+        ON item (
+            tenant_id,
+            (CASE
+                WHEN COALESCE(current_stock, 0) <= 0 THEN 0
+                WHEN COALESCE(current_stock, 0) <= COALESCE(reorder_level, 0)
+                    AND COALESCE(reorder_level, 0) > 0 THEN 2
+                ELSE 4
+            END),
+            name
+        )
+        INCLUDE (id, current_stock, reorder_level)
+        WHERE is_active = true;
     -- Advanced Search Optimization (Trigram indexing for wildcard search)
     IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm') THEN
         CREATE EXTENSION IF NOT EXISTS pg_trgm;

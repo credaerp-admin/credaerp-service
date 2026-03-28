@@ -37,14 +37,7 @@ public class ItemDAO {
         if (trimmedQuery.isEmpty()) {
             return Collections.emptyList();
         }
-
-        String normalizedQuery = trimmedQuery.toLowerCase(Locale.ROOT);
-        List<Integer> rankedIds = new ArrayList<>();
-        collectSearchIds(trimmedQuery, normalizedQuery, true, rankedIds);
-        if (rankedIds.size() < SEARCH_RESULT_LIMIT && normalizedQuery.length() >= 3) {
-            collectSearchIds(trimmedQuery, normalizedQuery, false, rankedIds);
-        }
-        return loadItemsByIds(rankedIds);
+        return loadItemsByIds(getInventorySearchPageIds(trimmedQuery, null, null, 0, SEARCH_RESULT_LIMIT));
     }
 
     public Item findByBarcode(String barcode) {
@@ -695,89 +688,6 @@ public class ItemDAO {
                 throw new SQLException("Unable to complete " + operation + " because one or more stock records were not updated.");
             }
         }
-    }
-
-    private void collectSearchIds(String trimmedQuery, String normalizedQuery, boolean prefixOnly, List<Integer> rankedIds) {
-        int remaining = SEARCH_RESULT_LIMIT - rankedIds.size();
-        if (remaining <= 0) {
-            return;
-        }
-
-        String matchPattern = prefixOnly ? normalizedQuery + "%" : "%" + normalizedQuery + "%";
-        rankedIds.addAll(searchItemIds("base.barcode = ?", trimmedQuery, "base.name", remaining, rankedIds));
-
-        remaining = SEARCH_RESULT_LIMIT - rankedIds.size();
-        if (remaining <= 0) {
-            return;
-        }
-        rankedIds.addAll(searchItemIds(
-                "base.barcode IS NOT NULL AND LOWER(base.barcode) LIKE ?",
-                matchPattern,
-                "LOWER(base.barcode), base.name",
-                remaining,
-                rankedIds));
-
-        remaining = SEARCH_RESULT_LIMIT - rankedIds.size();
-        if (remaining <= 0) {
-            return;
-        }
-        rankedIds.addAll(searchItemIds("LOWER(base.name) LIKE ?", matchPattern, "base.name", remaining, rankedIds));
-
-        remaining = SEARCH_RESULT_LIMIT - rankedIds.size();
-        if (remaining <= 0) {
-            return;
-        }
-        rankedIds.addAll(searchItemIds(
-                "base.generic_name IS NOT NULL AND LOWER(base.generic_name) LIKE ?",
-                matchPattern,
-                "base.name",
-                remaining,
-                rankedIds));
-    }
-
-    private List<Integer> searchItemIds(String conditionSql, String parameterValue, String orderBy, int limit,
-            List<Integer> excludeIds) {
-        if (limit <= 0) {
-            return Collections.emptyList();
-        }
-
-        List<Integer> itemIds = new ArrayList<>();
-        StringBuilder sql = new StringBuilder(
-                "SELECT base.id FROM item base " +
-                        "WHERE base.is_active = true AND base.tenant_id = ? AND " + conditionSql);
-
-        if (!excludeIds.isEmpty()) {
-            sql.append(" AND base.id NOT IN (");
-            for (int i = 0; i < excludeIds.size(); i++) {
-                if (i > 0) {
-                    sql.append(", ");
-                }
-                sql.append("?");
-            }
-            sql.append(")");
-        }
-
-        sql.append(" ORDER BY ").append(orderBy).append(" LIMIT ?");
-
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
-            int index = 1;
-            ps.setInt(index++, TenantContext.getCurrentTenantId());
-            ps.setString(index++, parameterValue);
-            for (Integer excludeId : excludeIds) {
-                ps.setInt(index++, excludeId);
-            }
-            ps.setInt(index, limit);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    itemIds.add(rs.getInt(1));
-                }
-            }
-        } catch (SQLException e) {
-            logger.error("Error searching item ids with condition: {}", conditionSql, e);
-        }
-        return itemIds;
     }
 
     private List<Item> loadItemsByIds(List<Integer> itemIds) {

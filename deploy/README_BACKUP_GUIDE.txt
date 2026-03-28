@@ -39,6 +39,11 @@ Check these fields:
 2. WHAT MUST BE DONE ON EVERY CLIENT MACHINE
 --------------------------------------------
 
+The standard install location created by the installer is:
+
+- Windows: `%USERPROFILE%\ArogyaPOS`
+- macOS: `~/ArogyaPOS`
+
 Step 1: Enable automatic backup
 - Open Database Settings
 - Turn Auto Backup on

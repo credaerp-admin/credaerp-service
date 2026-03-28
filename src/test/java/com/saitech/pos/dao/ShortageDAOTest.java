@@ -80,4 +80,41 @@ class ShortageDAOTest {
 
         verify(mockPreparedStatement).executeUpdate();
     }
+
+    @Test
+    void testGetProcurementHistoryPage() throws SQLException {
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(true, false);
+        when(mockResultSet.getInt("id")).thenReturn(2);
+        when(mockResultSet.getString("item_name")).thenReturn("Paracetamol");
+        when(mockResultSet.getTimestamp("created_at")).thenReturn(new Timestamp(System.currentTimeMillis()));
+
+        List<Shortage> results = shortageDAO.getProcurementHistoryPage("para", 100, 50);
+
+        assertEquals(1, results.size());
+        assertEquals("Paracetamol", results.get(0).getItemName());
+        verify(mockPreparedStatement).setInt(1, 1);
+        verify(mockPreparedStatement).setString(2, "%para%");
+        verify(mockPreparedStatement).setString(3, "%para%");
+        verify(mockPreparedStatement).setString(4, "%para%");
+        verify(mockPreparedStatement).setInt(5, 50);
+        verify(mockPreparedStatement).setInt(6, 100);
+    }
+
+    @Test
+    void testGetProcurementHistoryCount() throws SQLException {
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(true);
+        when(mockResultSet.getInt(1)).thenReturn(42);
+
+        int count = shortageDAO.getProcurementHistoryCount("po-");
+
+        assertEquals(42, count);
+        verify(mockPreparedStatement).setInt(1, 1);
+        verify(mockPreparedStatement).setString(2, "%po-%");
+        verify(mockPreparedStatement).setString(3, "%po-%");
+        verify(mockPreparedStatement).setString(4, "%po-%");
+    }
 }

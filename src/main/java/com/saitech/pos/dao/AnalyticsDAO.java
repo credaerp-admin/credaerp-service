@@ -261,8 +261,100 @@ public class AnalyticsDAO {
     }
 
     public InventoryIntelligencePage getInventoryIntelligencePage(String query, int offset, int limit) {
-        List<Map<String, Object>> data = new ArrayList<>();
         String trimmedQuery = query != null ? query.trim() : "";
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean cacheAvailable = hasInventoryAnalyticsCache(conn);
+            List<Map<String, Object>> data = cacheAvailable
+                    ? getInventoryIntelligencePage(conn, trimmedQuery, offset, limit)
+                    : getInventoryIntelligenceColdPage(conn, trimmedQuery, offset, limit);
+            int totalCount = cacheAvailable
+                    ? getInventoryIntelligenceCount(conn, trimmedQuery)
+                    : getInventoryIntelligenceColdCount(conn, trimmedQuery);
+            return new InventoryIntelligencePage(data, totalCount);
+        } catch (SQLException e) {
+            logger.error("Error retrieving inventory intelligence page", e);
+            return new InventoryIntelligencePage(new ArrayList<>(), 0);
+        }
+    }
+
+    public int getInventoryIntelligenceCount(String query) {
+        String trimmedQuery = query != null ? query.trim() : "";
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            if (hasInventoryAnalyticsCache(conn)) {
+                return getInventoryIntelligenceCount(conn, trimmedQuery);
+            }
+            return getInventoryIntelligenceColdCount(conn, trimmedQuery);
+        } catch (SQLException e) {
+            logger.error("Error counting inventory intelligence rows", e);
+            return 0;
+        }
+    }
+
+    private int getInventoryIntelligenceCount(Connection conn, String trimmedQuery) {
+        InventoryIntelligenceSearchMode searchMode = resolveInventoryIntelligenceSearchMode(trimmedQuery);
+        if (searchMode == InventoryIntelligenceSearchMode.NONE) {
+            return countActiveItems(conn);
+        }
+        if (searchMode == InventoryIntelligenceSearchMode.NAME) {
+            return countActiveItemsByName(conn, trimmedQuery);
+        }
+        String riskExpr = inventoryIntelligenceRiskExpression("base");
+        StringBuilder sql = new StringBuilder(inventoryIntelligenceBaseCte(searchMode));
+        sql.append("SELECT COUNT(*) FROM base WHERE 1=1 ");
+        if (searchMode == InventoryIntelligenceSearchMode.RISK) {
+            sql.append("AND ").append(riskExpr).append(" ILIKE ?");
+        }
+
+        try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int index = bindInventoryIntelligenceBase(ps, trimmedQuery, searchMode);
+            bindInventoryIntelligenceOuterSearch(ps, index, trimmedQuery, searchMode);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting inventory intelligence rows", e);
+        }
+        return 0;
+    }
+
+    public InventoryIntelligenceSummary getInventoryIntelligenceSummary() {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            if (hasInventoryAnalyticsCache(conn)) {
+                return getInventoryIntelligenceSummary(conn);
+            }
+            return getInventoryIntelligenceColdSummary(conn);
+        } catch (SQLException e) {
+            logger.error("Error retrieving inventory intelligence summary", e);
+            return new InventoryIntelligenceSummary(0, 0);
+        }
+    }
+
+    private InventoryIntelligenceSummary getInventoryIntelligenceSummary(Connection conn) {
+        String riskExpr = inventoryIntelligenceRiskExpression("base");
+        String suggestionExpr = inventoryIntelligenceSuggestionExpression("base");
+        StringBuilder sql = new StringBuilder(inventoryIntelligenceBaseCte(InventoryIntelligenceSearchMode.NONE));
+        sql.append("SELECT ");
+        sql.append("COUNT(*) FILTER (WHERE ").append(riskExpr).append(" IN ('Out of Stock', 'CRITICAL', 'High')) AS risk_count, ");
+        sql.append("COUNT(*) FILTER (WHERE ").append(suggestionExpr).append(" > 0) AS reorder_count ");
+        sql.append("FROM base");
+
+        try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return new InventoryIntelligenceSummary(rs.getInt("risk_count"), rs.getInt("reorder_count"));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving inventory intelligence summary", e);
+        }
+        return new InventoryIntelligenceSummary(0, 0);
+    }
+
+    private List<Map<String, Object>> getInventoryIntelligencePage(Connection conn, String trimmedQuery, int offset, int limit) {
+        List<Map<String, Object>> data = new ArrayList<>();
         InventoryIntelligenceSearchMode searchMode = resolveInventoryIntelligenceSearchMode(trimmedQuery);
         String riskExpr = inventoryIntelligenceRiskExpression("base");
         String suggestionExpr = inventoryIntelligenceSuggestionExpression("base");
@@ -280,8 +372,7 @@ public class AnalyticsDAO {
         sql.append(" WHEN 'Medium' THEN 3 WHEN 'No Movement' THEN 4 ELSE 5 END, base.name ");
         sql.append("LIMIT ? OFFSET ?");
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+        try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
             int index = bindInventoryIntelligenceBase(ps, trimmedQuery, searchMode);
             index = bindInventoryIntelligenceOuterSearch(ps, index, trimmedQuery, searchMode);
             ps.setInt(index++, positiveOrDefault(limit, 100));
@@ -295,46 +386,82 @@ public class AnalyticsDAO {
         } catch (SQLException e) {
             logger.error("Error retrieving inventory intelligence page", e);
         }
-
-        return new InventoryIntelligencePage(data, getInventoryIntelligenceCount(trimmedQuery));
+        return data;
     }
 
-    public int getInventoryIntelligenceCount(String query) {
-        String trimmedQuery = query != null ? query.trim() : "";
+    private List<Map<String, Object>> getInventoryIntelligenceColdPage(Connection conn, String trimmedQuery, int offset, int limit) {
+        List<Map<String, Object>> data = new ArrayList<>();
         InventoryIntelligenceSearchMode searchMode = resolveInventoryIntelligenceSearchMode(trimmedQuery);
-        String riskExpr = inventoryIntelligenceRiskExpression("base");
-        StringBuilder sql = new StringBuilder(inventoryIntelligenceBaseCte(searchMode));
-        sql.append("SELECT COUNT(*) FROM base WHERE 1=1 ");
-        if (searchMode == InventoryIntelligenceSearchMode.RISK) {
-            sql.append("AND ").append(riskExpr).append(" ILIKE ?");
+        String riskExpr = inventoryIntelligenceColdRiskExpression("i");
+        String riskSortExpr = inventoryIntelligenceColdRiskSortExpression("i");
+
+        StringBuilder sql = new StringBuilder(
+                "SELECT i.id, i.name, COALESCE(i.current_stock, 0)::numeric AS stock, " +
+                        "COALESCE(i.reorder_level, 0)::numeric AS reorder_level, " +
+                        "0::numeric AS ads, 999::numeric AS doc, " +
+                        riskExpr + " AS risk, " +
+                        inventoryIntelligenceColdSuggestionExpression("i") + " AS suggestion " +
+                        "FROM item i WHERE i.is_active = true AND i.tenant_id = ? ");
+        if (searchMode == InventoryIntelligenceSearchMode.NAME) {
+            sql.append("AND LOWER(i.name) LIKE ? ");
+        } else if (searchMode == InventoryIntelligenceSearchMode.RISK) {
+            sql.append("AND ").append(riskExpr).append(" ILIKE ? ");
+        }
+        sql.append("ORDER BY ").append(riskSortExpr).append(", i.name LIMIT ? OFFSET ?");
+
+        try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int index = 1;
+            ps.setInt(index++, TenantContext.getCurrentTenantId());
+            if (searchMode == InventoryIntelligenceSearchMode.NAME) {
+                ps.setString(index++, "%" + trimmedQuery.toLowerCase() + "%");
+            } else if (searchMode == InventoryIntelligenceSearchMode.RISK) {
+                ps.setString(index++, "%" + trimmedQuery + "%");
+            }
+            ps.setInt(index++, positiveOrDefault(limit, 100));
+            ps.setInt(index, Math.max(offset, 0));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    data.add(mapInventoryIntelligenceRow(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving cold-cache inventory intelligence page", e);
+        }
+        return data;
+    }
+
+    private int getInventoryIntelligenceColdCount(Connection conn, String trimmedQuery) {
+        InventoryIntelligenceSearchMode searchMode = resolveInventoryIntelligenceSearchMode(trimmedQuery);
+        if (searchMode == InventoryIntelligenceSearchMode.NONE) {
+            return countActiveItems(conn);
+        }
+        if (searchMode == InventoryIntelligenceSearchMode.NAME) {
+            return countActiveItemsByName(conn, trimmedQuery);
         }
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
-            int index = bindInventoryIntelligenceBase(ps, trimmedQuery, searchMode);
-            bindInventoryIntelligenceOuterSearch(ps, index, trimmedQuery, searchMode);
+        String sql = "SELECT COUNT(*) FROM item i WHERE i.is_active = true AND i.tenant_id = ? AND " +
+                inventoryIntelligenceColdRiskExpression("i") + " ILIKE ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setString(2, "%" + trimmedQuery + "%");
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     return rs.getInt(1);
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error counting inventory intelligence rows", e);
+            logger.error("Error counting cold-cache inventory intelligence rows", e);
         }
         return 0;
     }
 
-    public InventoryIntelligenceSummary getInventoryIntelligenceSummary() {
-        String riskExpr = inventoryIntelligenceRiskExpression("base");
-        String suggestionExpr = inventoryIntelligenceSuggestionExpression("base");
-        StringBuilder sql = new StringBuilder(inventoryIntelligenceBaseCte(InventoryIntelligenceSearchMode.NONE));
-        sql.append("SELECT ");
-        sql.append("COUNT(*) FILTER (WHERE ").append(riskExpr).append(" IN ('Out of Stock', 'CRITICAL', 'High')) AS risk_count, ");
-        sql.append("COUNT(*) FILTER (WHERE ").append(suggestionExpr).append(" > 0) AS reorder_count ");
-        sql.append("FROM base");
-
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+    private InventoryIntelligenceSummary getInventoryIntelligenceColdSummary(Connection conn) {
+        String sql = "SELECT " +
+                "COUNT(*) FILTER (WHERE COALESCE(i.current_stock, 0) <= 0 " +
+                "    OR (COALESCE(i.current_stock, 0) <= COALESCE(i.reorder_level, 0) AND COALESCE(i.reorder_level, 0) > 0)) AS risk_count, " +
+                "COUNT(*) FILTER (WHERE COALESCE(i.reorder_level, 0) > COALESCE(i.current_stock, 0)) AS reorder_count " +
+                "FROM item i WHERE i.is_active = true AND i.tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
@@ -342,9 +469,50 @@ public class AnalyticsDAO {
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error retrieving inventory intelligence summary", e);
+            logger.error("Error retrieving cold-cache inventory intelligence summary", e);
         }
         return new InventoryIntelligenceSummary(0, 0);
+    }
+
+    private boolean hasInventoryAnalyticsCache(Connection conn) throws SQLException {
+        String sql = "SELECT 1 FROM item_analytics WHERE tenant_id = ? LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    private int countActiveItems(Connection conn) {
+        String sql = "SELECT COUNT(*) FROM item WHERE is_active = true AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting active items", e);
+        }
+        return 0;
+    }
+
+    private int countActiveItemsByName(Connection conn, String trimmedQuery) {
+        String sql = "SELECT COUNT(*) FROM item WHERE is_active = true AND tenant_id = ? AND LOWER(name) LIKE ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setString(2, "%" + trimmedQuery.toLowerCase() + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting active items by name", e);
+        }
+        return 0;
     }
 
     private Map<String, Object> mapInventoryIntelligenceRow(ResultSet rs) throws SQLException {
@@ -391,6 +559,26 @@ public class AnalyticsDAO {
     private String inventoryIntelligenceSuggestionExpression(String alias) {
         return "GREATEST(GREATEST(CASE WHEN " + alias + ".ads > 0 THEN CEIL(" + alias + ".ads * 21) ELSE 0 END, " +
                 alias + ".reorder_level) - " + alias + ".stock, 0)";
+    }
+
+    private String inventoryIntelligenceColdRiskExpression(String alias) {
+        return "CASE " +
+                "WHEN COALESCE(" + alias + ".current_stock, 0) <= 0 THEN 'Out of Stock' " +
+                "WHEN COALESCE(" + alias + ".current_stock, 0) <= COALESCE(" + alias + ".reorder_level, 0) " +
+                "     AND COALESCE(" + alias + ".reorder_level, 0) > 0 THEN 'High' " +
+                "ELSE 'No Movement' END";
+    }
+
+    private String inventoryIntelligenceColdRiskSortExpression(String alias) {
+        return "CASE " +
+                "WHEN COALESCE(" + alias + ".current_stock, 0) <= 0 THEN 0 " +
+                "WHEN COALESCE(" + alias + ".current_stock, 0) <= COALESCE(" + alias + ".reorder_level, 0) " +
+                "     AND COALESCE(" + alias + ".reorder_level, 0) > 0 THEN 2 " +
+                "ELSE 4 END";
+    }
+
+    private String inventoryIntelligenceColdSuggestionExpression(String alias) {
+        return "GREATEST(COALESCE(" + alias + ".reorder_level, 0)::numeric - COALESCE(" + alias + ".current_stock, 0)::numeric, 0)";
     }
 
     private int bindInventoryIntelligenceBase(PreparedStatement ps, String trimmedQuery, InventoryIntelligenceSearchMode searchMode) throws SQLException {

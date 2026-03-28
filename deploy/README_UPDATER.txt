@@ -1,14 +1,20 @@
-=========================================
- ArogyaPOS ZERO-LOSS OFFLINE UPDATER
-=========================================
+=============================================
+ AROGYAPOS ZERO-LOSS INSTALL / UPDATE GUIDE
+=============================================
 
 PURPOSE
 -------
-This guide explains how to send a software update to a client without touching their live database.
+This guide explains the compact installation and software update flow without touching the client's live database.
 
 
-1. WHAT THIS UPDATER IS FOR
----------------------------
+1. WHAT THIS FLOW IS FOR
+------------------------
+
+Use the installer when:
+
+- a new client machine is being prepared
+- the app should be placed in the standard client folder
+- desktop launchers should be created automatically
 
 Use the updater when:
 
@@ -16,7 +22,7 @@ Use the updater when:
 - a feature release is ready
 - the client needs a patched application JAR
 
-The updater is designed to replace application code safely.
+The install/update flow is designed to replace application code safely.
 
 It does NOT:
 
@@ -25,7 +31,45 @@ It does NOT:
 - clear transaction history
 
 
-2. BEFORE SENDING AN UPDATE
+2. STANDARD FILE LOCATIONS
+--------------------------
+
+Installed application folder:
+
+- Windows: `%USERPROFILE%\ArogyaPOS`
+- macOS: `~/ArogyaPOS`
+
+Desktop launchers created by the installer:
+
+- `ArogyaPOS`
+- `Update ArogyaPOS`
+
+
+3. NEW CLIENT INSTALLATION
+--------------------------
+
+Windows:
+
+1. Extract the release zip
+2. Double-click `install_client.bat`
+3. Start the app from the created desktop shortcut
+
+macOS:
+
+1. Extract the release zip
+2. Double-click `install_client.command`
+3. Start the app from the created desktop launcher
+
+What the installer does:
+
+- copies the application files into the client's ArogyaPOS folder
+- preserves existing `config.properties` if already present
+- creates a config file from template if missing
+- creates desktop launchers
+- does not touch the PostgreSQL database
+
+
+4. BEFORE SENDING AN UPDATE
 ---------------------------
 
 Always do these checks first:
@@ -33,29 +77,34 @@ Always do these checks first:
 1. Confirm the client has a recent successful backup
 2. Confirm the patch JAR is the correct build
 3. Rename the delivered file exactly as required by your update process
-4. Confirm the client knows where the update script is located
+4. Confirm the client knows where the installed ArogyaPOS folder is located
 
 Recommended pre-update instruction to client:
 
 - close ArogyaPOS fully
 - verify backup health in Database Settings if possible
-- keep only one update JAR in the update folder
+- keep only one update JAR in the ArogyaPOS folder
 
 
-3. STANDARD CLIENT UPDATE FLOW
+5. STANDARD CLIENT UPDATE FLOW
 ------------------------------
 
 1. Send the new JAR to the client
 2. Client downloads the file
-3. Client places the new file in the same folder as the updater script
+3. Client places the new file in the installed ArogyaPOS folder and names it:
+
+   ArogyaPOS_update.jar
+
 4. Client double-clicks:
 
-   update_arogya.bat
+   Update ArogyaPOS
 
-   or the equivalent shell script on non-Windows setups
+   or:
+
+   update_arogya.bat / update_arogya.sh
 
 
-4. WHAT THE UPDATER DOES SAFELY
+6. WHAT THE UPDATER DOES SAFELY
 -------------------------------
 
 The updater is expected to:
@@ -63,7 +112,7 @@ The updater is expected to:
 - stop the running ArogyaPOS application
 - keep a rollback copy of the old JAR
 - replace the old application JAR with the new one
-- restart the application
+- restart the application through the normal launcher
 
 Database safety rule:
 
@@ -72,7 +121,7 @@ Database safety rule:
 - schema changes, if any, are handled by the application startup logic
 
 
-5. WHY THIS IS IMPORTANT
+7. WHY THIS IS IMPORTANT
 ------------------------
 
 Without a safe updater, patching a client usually risks:
@@ -82,10 +131,10 @@ Without a safe updater, patching a client usually risks:
 - losing the currently working application JAR
 - operator downtime during business hours
 
-With the updater flow, the code changes but the client data remains in place.
+With the install/update flow, the code changes but the client data remains in place.
 
 
-6. ROLLBACK PLAN
+8. ROLLBACK PLAN
 ----------------
 
 If the new build causes issues:
@@ -96,19 +145,19 @@ If the new build causes issues:
 4. keep the latest database backup safe before retrying another patch
 
 
-7. WHAT THE CLIENT SHOULD BE TOLD
+9. WHAT THE CLIENT SHOULD BE TOLD
 ---------------------------------
 
 Tell the client clearly:
 
 - the update changes the software, not their live data
-- they should not rename the updater script
+- they should not rename the update JAR to anything except `ArogyaPOS_update.jar`
 - they should not move the database manually
 - they should not run the update during active billing unless instructed
 
 
-8. BEST PRACTICE FOR PRODUCTION PATCHES
----------------------------------------
+10. BEST PRACTICE FOR PRODUCTION PATCHES
+----------------------------------------
 
 For every production patch:
 
@@ -118,12 +167,13 @@ For every production patch:
 - verify printer, POS open, inventory open, purchase open, and reports open
 
 
-9. SUMMARY
-----------
+11. SUMMARY
+-----------
 
-The updater exists so you can ship fixes and enhancements without risking the pharmacy's live business data.
+The installer and updater exist so you can deploy or patch the application without risking the pharmacy's live business data.
 
-One simple rule:
+Two simple rules:
 
-- patch the JAR
+- install once with the one-click installer
+- patch later with the one-click updater
 - never touch the live database manually unless you are doing a deliberate backup or restore operation

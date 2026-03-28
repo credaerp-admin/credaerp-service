@@ -3,6 +3,7 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.util.AppExecutor;
+import javafx.animation.PauseTransition;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -12,6 +13,7 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.util.Duration;
 import java.net.URL;
 import java.util.List;
 import java.util.ResourceBundle;
@@ -30,18 +32,17 @@ public class ItemSearchController implements Initializable {
     private ItemDAO itemDAO = new ItemDAO();
     private ObservableList<Item> itemList = FXCollections.observableArrayList();
     private Item selectedItem;
+    private final PauseTransition searchDebounce = new PauseTransition(Duration.millis(250));
+    private long loadRequestId = 0;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
-        loadItems();
+        searchDebounce.setOnFinished(event -> refreshSearchResults());
+        loadItemsAsync();
 
         searchField.textProperty().addListener((obs, oldVal, newVal) -> {
-            if (newVal.length() >= 2) {
-                searchItems(newVal);
-            } else {
-                loadItems();
-            }
+            searchDebounce.playFromStart();
         });
 
         itemTable.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
@@ -58,8 +59,19 @@ public class ItemSearchController implements Initializable {
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
     }
 
-    private void loadItems() {
+    private void refreshSearchResults() {
+        String query = searchField != null && searchField.getText() != null ? searchField.getText().trim() : "";
+        if (query.length() >= 2) {
+            searchItemsAsync(query);
+        } else {
+            loadItemsAsync();
+        }
+    }
+
+    private void loadItemsAsync() {
+        final long requestId = ++loadRequestId;
         itemTable.setPlaceholder(new Label("Loading items..."));
+        itemTable.setDisable(true);
         javafx.concurrent.Task<List<Item>> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected List<Item> call() throws Exception {
@@ -68,9 +80,13 @@ public class ItemSearchController implements Initializable {
         };
 
         loadTask.setOnSucceeded(e -> {
+            if (requestId != loadRequestId) {
+                return;
+            }
             List<Item> items = loadTask.getValue();
             itemList.setAll(items);
             itemTable.setItems(itemList);
+            itemTable.setDisable(false);
             if (items.isEmpty()) {
                 itemTable.setPlaceholder(new Label("No items found."));
             } else {
@@ -78,10 +94,21 @@ public class ItemSearchController implements Initializable {
             }
         });
 
+        loadTask.setOnFailed(e -> {
+            if (requestId != loadRequestId) {
+                return;
+            }
+            itemTable.setDisable(false);
+            itemTable.setPlaceholder(new Label("Could not load items."));
+        });
+
         AppExecutor.runTask(loadTask);
     }
 
-    private void searchItems(String query) {
+    private void searchItemsAsync(String query) {
+        final long requestId = ++loadRequestId;
+        itemTable.setPlaceholder(new Label("Searching items..."));
+        itemTable.setDisable(true);
         javafx.concurrent.Task<List<Item>> searchTask = new javafx.concurrent.Task<>() {
             @Override
             protected List<Item> call() throws Exception {
@@ -90,9 +117,24 @@ public class ItemSearchController implements Initializable {
         };
 
         searchTask.setOnSucceeded(e -> {
+            if (requestId != loadRequestId) {
+                return;
+            }
             List<Item> items = searchTask.getValue();
             itemList.setAll(items);
             itemTable.setItems(itemList);
+            itemTable.setDisable(false);
+            if (items.isEmpty()) {
+                itemTable.setPlaceholder(new Label("No matching items found."));
+            }
+        });
+
+        searchTask.setOnFailed(e -> {
+            if (requestId != loadRequestId) {
+                return;
+            }
+            itemTable.setDisable(false);
+            itemTable.setPlaceholder(new Label("Could not search items."));
         });
 
         AppExecutor.runTask(searchTask);
