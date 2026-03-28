@@ -16,7 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class TransactionPrintLayout {
-    private static final double PAGE_WIDTH = 760;
+    private static final double PAGE_WIDTH = 794;
     private static final double CONTENT_WIDTH = PAGE_WIDTH - 56;
     private static final double FIRST_PAGE_ROW_BUDGET = 470;
     private static final double CONTINUATION_ROW_BUDGET = 620;
@@ -24,6 +24,7 @@ public final class TransactionPrintLayout {
     private static final String COLOR_MUTED = "#607284";
     private static final String COLOR_BORDER = "#D9E3EA";
     private static final String COLOR_SOFT = "#F5F8FA";
+    private static final String COLOR_ROW_ALT = "#FBFDFE";
 
     private TransactionPrintLayout() {
     }
@@ -116,17 +117,24 @@ public final class TransactionPrintLayout {
                         document.accentColor()));
             }
 
-            Node left = document.hasNotice()
-                    ? PrintDesignSupport.createWarningPanel(
-                    document.noticeTitle(),
-                    document.noticeBody(),
-                    document.accentColor())
-                    : null;
-            Node right = document.hasNotes()
-                    ? PrintDesignSupport.createFooterPanel(document.notesTitle(), document.noteLines())
-                    : null;
-            if (left != null || right != null) {
-                root.getChildren().add(PrintDesignSupport.createFooterColumns(left, right));
+            VBox left = new VBox(16);
+            if (document.hasNotice()) {
+                left.getChildren().add(PrintDesignSupport.createWarningPanel(
+                        document.noticeTitle(),
+                        document.noticeBody(),
+                        document.accentColor()));
+            }
+            if (document.hasNotes()) {
+                left.getChildren().add(PrintDesignSupport.createFooterPanel(document.notesTitle(), document.noteLines()));
+            }
+            Node right = PrintDesignSupport.createSignaturePanel(
+                    "Document Control",
+                    "Authorised Signatory",
+                    settings != null ? settings.getPharmacyName() : "Authorised Signatory");
+            if (!left.getChildren().isEmpty() || right != null) {
+                root.getChildren().add(PrintDesignSupport.createFooterColumns(
+                        left.getChildren().isEmpty() ? null : left,
+                        right));
             }
         } else {
             root.getChildren().add(PrintDesignSupport.createFooterPanel(
@@ -146,15 +154,15 @@ public final class TransactionPrintLayout {
                 "-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-border-radius: 14;" +
                 "-fx-background-radius: 14;");
-        table.getChildren().add(createTableRow(columns, widths, columns.stream().map(TransactionPrintDocument.Column::title).toList(), true));
+        table.getChildren().add(createTableRow(columns, widths, columns.stream().map(TransactionPrintDocument.Column::title).toList(), true, -1));
 
         if (rows.isEmpty()) {
             table.getChildren().add(createEmptyRow(widths));
             return table;
         }
 
-        for (List<String> row : rows) {
-            table.getChildren().add(createTableRow(columns, widths, row, false));
+        for (int i = 0; i < rows.size(); i++) {
+            table.getChildren().add(createTableRow(columns, widths, rows.get(i), false, i));
         }
         return table;
     }
@@ -177,12 +185,14 @@ public final class TransactionPrintLayout {
     private static Node createTableRow(List<TransactionPrintDocument.Column> columns,
                                        List<Double> widths,
                                        List<String> values,
-                                       boolean header) {
+                                       boolean header,
+                                       int rowIndex) {
         HBox row = new HBox();
         row.setAlignment(Pos.TOP_LEFT);
         row.setStyle(header
                 ? "-fx-background-color: " + COLOR_SOFT + ";"
-                : "-fx-border-color: " + COLOR_BORDER + ";" +
+                : "-fx-background-color: " + ((rowIndex % 2) == 0 ? "white" : COLOR_ROW_ALT) + ";" +
+                "-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-border-width: 1 0 0 0;");
 
         for (int i = 0; i < columns.size(); i++) {
@@ -192,15 +202,15 @@ public final class TransactionPrintLayout {
 
             Label label = new Label(text == null || text.isBlank() ? "-" : text);
             label.setWrapText(true);
-            label.setFont(Font.font("Georgia", header ? FontWeight.BOLD : FontWeight.NORMAL, header ? 10.5 : 11));
+            label.setFont(Font.font("Arial", header ? FontWeight.BOLD : FontWeight.NORMAL, header ? 10.5 : 11));
             label.setTextFill(Color.web(header ? COLOR_TEXT : COLOR_TEXT));
-            label.setPadding(new Insets(header ? 8 : 10, 10, header ? 8 : 10, 10));
+            label.setPadding(new Insets(header ? 9 : 11, 10, header ? 9 : 11, 10));
             label.setMaxWidth(width - 2);
             label.setMinWidth(width - 2);
             label.setPrefWidth(width - 2);
 
             StackPane cell = new StackPane(label);
-            cell.setAlignment(column.numeric() && !header ? Pos.TOP_RIGHT : Pos.TOP_LEFT);
+            cell.setAlignment(column.numeric() && !header ? Pos.TOP_RIGHT : header ? Pos.CENTER_LEFT : Pos.TOP_LEFT);
             cell.setPrefWidth(width);
             cell.setMinWidth(width);
             cell.setMaxWidth(width);

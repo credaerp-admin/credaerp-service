@@ -36,19 +36,22 @@ public final class SaleInvoicePrintLayout {
         info.add(field("Paid Amount", PrintDesignSupport.formatCurrency(invoice.getPaidAmount())));
         info.add(field("Balance Due", PrintDesignSupport.formatCurrency(invoice.getBalanceAmount())));
         info.add(field("Billed By", PrintDesignSupport.userDisplay(invoice.getCreatedByUsername())));
+        if (invoice.getLoyaltyAmountRedeemed() != null && invoice.getLoyaltyAmountRedeemed().compareTo(BigDecimal.ZERO) > 0) {
+            info.add(field("Loyalty Redeemed", PrintDesignSupport.formatCurrency(invoice.getLoyaltyAmountRedeemed())));
+        }
         if (invoice.getTransactionId() != null && !invoice.getTransactionId().isBlank()) {
             info.add(field("Txn Ref", invoice.getTransactionId()));
             info.add(field("Terminal", PrintDesignSupport.safe(invoice.getTerminalId(), "-")));
         }
 
         List<TransactionPrintDocument.Column> columns = List.of(
-                new TransactionPrintDocument.Column("Medicine / Details", 260, false),
-                new TransactionPrintDocument.Column("Batch / Exp", 110, false),
-                new TransactionPrintDocument.Column("Qty / Free", 96, false),
-                new TransactionPrintDocument.Column("MRP", 66, true),
-                new TransactionPrintDocument.Column("Rate / GST", 92, false),
-                new TransactionPrintDocument.Column("Discount", 74, true),
-                new TransactionPrintDocument.Column("Net", 78, true));
+                new TransactionPrintDocument.Column("Medicine / Details", 300, false),
+                new TransactionPrintDocument.Column("Batch / Exp", 104, false),
+                new TransactionPrintDocument.Column("Qty / Free", 112, false),
+                new TransactionPrintDocument.Column("MRP / Rate", 92, false),
+                new TransactionPrintDocument.Column("GST / Disc", 92, false),
+                new TransactionPrintDocument.Column("Taxable", 84, true),
+                new TransactionPrintDocument.Column("Net", 82, true));
 
         List<List<String>> rows = new ArrayList<>();
         if (invoice.getItems() != null) {
@@ -57,10 +60,9 @@ public final class SaleInvoicePrintLayout {
                         medicineDetails(item),
                         batchExpiry(item),
                         quantityDetails(item),
-                        PrintDesignSupport.formatCurrency(item.getMrp()),
-                        "Rate: " + PrintDesignSupport.formatCurrency(item.getItemPrice()) +
-                                "\nGST: " + percent(item.getTaxPercent()),
-                        discountDetails(item.getDiscountAmount(), item.getDiscountPercent()),
+                        pricingDetails(item),
+                        taxDiscountDetails(item),
+                        PrintDesignSupport.formatCurrency(item.getTaxableValue()),
                         PrintDesignSupport.formatCurrency(item.getNetAmount())));
             }
         }
@@ -69,6 +71,12 @@ public final class SaleInvoicePrintLayout {
         totals.add(total("Gross Amount", invoice.getTotalAmount()));
         totals.add(total("Discount", invoice.getDiscountAmount()));
         totals.add(total("Taxable Value", invoice.getTaxableAmount()));
+        if (invoice.getCgstAmount() != null && invoice.getCgstAmount().compareTo(BigDecimal.ZERO) > 0) {
+            totals.add(total("CGST", invoice.getCgstAmount()));
+        }
+        if (invoice.getSgstAmount() != null && invoice.getSgstAmount().compareTo(BigDecimal.ZERO) > 0) {
+            totals.add(total("SGST", invoice.getSgstAmount()));
+        }
         totals.add(total("GST", invoice.getTaxAmount()));
         if (invoice.getRoundOff().compareTo(BigDecimal.ZERO) != 0) {
             totals.add(total("Round Off", invoice.getRoundOff()));
@@ -85,6 +93,9 @@ public final class SaleInvoicePrintLayout {
         }
         if (invoice.getNotes() != null && !invoice.getNotes().isBlank()) {
             notes.add("Invoice note: " + invoice.getNotes().trim());
+        }
+        if (settings != null && settings.getTermsConditions() != null && !settings.getTermsConditions().isBlank()) {
+            notes.add("Terms: " + settings.getTermsConditions().trim());
         }
         if (settings != null && settings.getEffectiveFooter() != null && !settings.getEffectiveFooter().isBlank()) {
             notes.add(settings.getEffectiveFooter());
@@ -126,6 +137,9 @@ public final class SaleInvoicePrintLayout {
         if (item.getDrugScheduleName() != null && !item.getDrugScheduleName().isBlank()) {
             lines.add("Schedule: " + item.getDrugScheduleName());
         }
+        if (item.isPrescriptionRequired()) {
+            lines.add("Rx: Prescription Required");
+        }
         return String.join("\n", lines);
     }
 
@@ -136,21 +150,31 @@ public final class SaleInvoicePrintLayout {
 
     private static String quantityDetails(SaleItem item) {
         String sold = PrintDesignSupport.formatDualQty(item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio());
+        int totalPieces = item.getTotalPieces();
         if (item.getFreeQuantity() > 0) {
-            return "Sold: " + sold + "\nFree: " + item.getFreeQuantity();
+            return "Sold: " + sold + "\nFree: " + item.getFreeQuantity() + "\nTotal: " + totalPieces + " pcs";
         }
-        return sold;
+        return sold + "\nTotal: " + totalPieces + " pcs";
     }
 
-    private static String discountDetails(BigDecimal amount, BigDecimal percent) {
-        if ((amount == null || amount.compareTo(BigDecimal.ZERO) <= 0)
-                && (percent == null || percent.compareTo(BigDecimal.ZERO) <= 0)) {
-            return "-";
+    private static String pricingDetails(SaleItem item) {
+        return "MRP: " + PrintDesignSupport.formatCurrency(item.getMrp()) +
+                "\nRate: " + PrintDesignSupport.formatCurrency(item.getItemPrice());
+    }
+
+    private static String taxDiscountDetails(SaleItem item) {
+        List<String> lines = new ArrayList<>();
+        lines.add("GST: " + percent(item.getTaxPercent()));
+        if (item.getDiscountAmount() != null && item.getDiscountAmount().compareTo(BigDecimal.ZERO) > 0) {
+            String discount = "Disc: " + PrintDesignSupport.formatCurrency(item.getDiscountAmount());
+            if (item.getDiscountPercent() != null && item.getDiscountPercent().compareTo(BigDecimal.ZERO) > 0) {
+                discount += " (" + item.getDiscountPercent().stripTrailingZeros().toPlainString() + "%)";
+            }
+            lines.add(discount);
+        } else {
+            lines.add("Disc: -");
         }
-        if (percent != null && percent.compareTo(BigDecimal.ZERO) > 0) {
-            return PrintDesignSupport.formatCurrency(amount) + "\n" + percent.stripTrailingZeros().toPlainString() + "%";
-        }
-        return PrintDesignSupport.formatCurrency(amount);
+        return String.join("\n", lines);
     }
 
     private static String percent(BigDecimal value) {

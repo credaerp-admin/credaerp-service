@@ -7,12 +7,13 @@
 <VBox xmlns="http://javafx.com/javafx"
       xmlns:fx="http://javafx.com/fxml"
       fx:controller="com.saitech.pos.controller.BulkImportController"
-      spacing="20" prefWidth="500">
+      spacing="20" prefWidth="620">
     <padding>
         <Insets top="25" right="25" bottom="25" left="25"/>
     </padding>
 
-    <Label text="Bulk Import Medicine Master" style="-fx-font-size: 20px; -fx-font-weight: bold;"/>
+    <Label text="Medicine &amp; HSN Master Tools" style="-fx-font-size: 20px; -fx-font-weight: bold;"/>
+    <Label fx:id="coverageLabel" text="HSN Coverage | Loading..." wrapText="true" style="-fx-text-fill: #334155; -fx-font-weight: bold;"/>
 
     <HBox spacing="10" alignment="CENTER_LEFT">
         <Button fx:id="selectFileBtn" text="Select CSV File" onAction="#handleSelectFile" styleClass="btn-primary"/>
@@ -37,6 +38,22 @@
             <Label text="Manufacturer:" GridPane.columnIndex="0" GridPane.rowIndex="4"/>
             <ComboBox fx:id="manufacturerColCombo" promptText="Select Column" GridPane.columnIndex="1" GridPane.rowIndex="4" prefWidth="200"/>
         </GridPane>
+    </VBox>
+
+    <Separator/>
+
+    <VBox spacing="10">
+        <Label text="GST HSN Directory Import" style="-fx-font-weight: bold;"/>
+        <Label text="Use the official GST HSN directory downloaded from GST portal and save it as CSV before importing here." wrapText="true" style="-fx-text-fill: #64748b;"/>
+        <HBox spacing="10" alignment="CENTER_LEFT">
+            <Button text="Select HSN CSV" onAction="#handleSelectHsnFile" styleClass="btn-primary"/>
+            <Label fx:id="hsnFileNameLabel" text="No HSN file selected" style="-fx-text-fill: #666;"/>
+        </HBox>
+        <HBox spacing="10" alignment="CENTER_LEFT">
+            <Button fx:id="importHsnButton" text="Import GST HSN Directory" onAction="#handleImportHsnDirectory" disable="true" styleClass="btn-success"/>
+            <Button fx:id="autoMapHsnButton" text="Auto-Map Missing HSN" onAction="#handleAutoMapHsn"/>
+            <Button fx:id="exportUnresolvedButton" text="Export Pending Review CSV" onAction="#handleExportUnresolvedHsn"/>
+        </HBox>
     </VBox>
 
     <VBox spacing="10" fx:id="progressContainer" visible="false">

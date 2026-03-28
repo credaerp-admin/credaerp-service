@@ -176,6 +176,7 @@ public class ItemDAO {
             return false;
         }
         normalizeRatioForPersistence(item);
+        normalizeHsnForPersistence(item);
 
         String sql = "INSERT INTO item (name, barcode, generic_name, hsn_code, brand_id, category_id, " +
                 "manufacturer_id, unit_id, tax_id, reorder_level, current_stock, mrp, purchase_rate, selling_rate, " +
@@ -227,6 +228,7 @@ public class ItemDAO {
             return false;
         }
         normalizeRatioForPersistence(item);
+        normalizeHsnForPersistence(item);
 
         String sql = "UPDATE item SET name=?, barcode=?, generic_name=?, hsn_code=?, brand_id=?, category_id=?, " +
                 "manufacturer_id=?, unit_id=?, tax_id=?, reorder_level=?, current_stock=?, mrp=?, " +
@@ -298,6 +300,11 @@ public class ItemDAO {
                     item.getName(), item.getId(), ratio);
             item.setRatio(BigDecimal.ONE);
         }
+    }
+
+    private void normalizeHsnForPersistence(Item item) {
+        String normalized = HsnMasterDAO.normalizeHsnCode(item.getHsnCode());
+        item.setHsnCode(normalized.isEmpty() ? null : normalized);
     }
 
     public boolean deleteItem(int id) {

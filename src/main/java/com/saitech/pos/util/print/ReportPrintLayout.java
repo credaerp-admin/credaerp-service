@@ -1,19 +1,32 @@
 package com.saitech.pos.util.print;
 
 import com.saitech.pos.model.CompanySettings;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
-import javafx.scene.control.TableView;
+import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+import javafx.scene.text.Font;
+import javafx.scene.text.FontWeight;
 
 import java.util.ArrayList;
 import java.util.List;
 
 public final class ReportPrintLayout {
-    private static final int FIRST_PAGE_ROWS = 16;
-    private static final int CONTINUATION_PAGE_ROWS = 20;
+    private static final double PAGE_WIDTH = 820;
+    private static final double CONTENT_WIDTH = PAGE_WIDTH - 56;
+    private static final double FIRST_PAGE_ROW_BUDGET = 470;
+    private static final double CONTINUATION_ROW_BUDGET = 650;
+    private static final String COLOR_TEXT = "#163247";
+    private static final String COLOR_MUTED = "#607284";
+    private static final String COLOR_BORDER = "#D9E3EA";
+    private static final String COLOR_SOFT = "#F5F8FA";
+    private static final String COLOR_ROW_ALT = "#FBFDFE";
+    private static final String FONT_FAMILY = "Arial";
 
     private ReportPrintLayout() {
     }
@@ -24,29 +37,23 @@ public final class ReportPrintLayout {
             return pages;
         }
 
-        List<List<String>> rows = document.rows();
-        int totalRows = rows.size();
-        if (totalRows == 0) {
-            pages.add(buildPage(document, settings, List.of(), 1, 1, 0, 0));
-            return pages;
+        List<Double> widths = computeColumnWidths(document.headers(), document.rows(), CONTENT_WIDTH);
+        List<PageSlice> slices = paginate(document.rows(), widths);
+        if (slices.isEmpty()) {
+            slices.add(new PageSlice(List.of(), 0, 0));
         }
 
-        int fromIndex = 0;
-        int pageNumber = 1;
-        int totalPages = estimatePageCount(totalRows);
-        while (fromIndex < totalRows) {
-            int rowsPerPage = pageNumber == 1 ? FIRST_PAGE_ROWS : CONTINUATION_PAGE_ROWS;
-            int toIndex = Math.min(fromIndex + rowsPerPage, totalRows);
+        for (int i = 0; i < slices.size(); i++) {
+            PageSlice slice = slices.get(i);
             pages.add(buildPage(
                     document,
                     settings,
-                    rows.subList(fromIndex, toIndex),
-                    pageNumber,
-                    totalPages,
-                    fromIndex + 1,
-                    toIndex));
-            fromIndex = toIndex;
-            pageNumber++;
+                    widths,
+                    slice.rows(),
+                    i + 1,
+                    slices.size(),
+                    slice.startRow(),
+                    slice.endRow()));
         }
         return pages;
     }
@@ -68,12 +75,13 @@ public final class ReportPrintLayout {
 
     private static Node buildPage(ReportPrintDocument document,
                                   CompanySettings settings,
+                                  List<Double> widths,
                                   List<List<String>> pageRows,
                                   int pageNumber,
                                   int totalPages,
                                   int startRow,
                                   int endRow) {
-        VBox root = PrintDesignSupport.createDocumentRoot();
+        VBox root = PrintDesignSupport.createDocumentRoot(PAGE_WIDTH);
         root.getChildren().add(PrintDesignSupport.createHeader(
                 settings,
                 PrintDesignSupport.safe(document.title(), "Operational Report"),
@@ -102,41 +110,299 @@ public final class ReportPrintLayout {
         contextRow.getChildren().add(compliancePanel);
         root.getChildren().add(contextRow);
 
-        TableView<List<String>> table = PrintDesignSupport.createTable(tableHeightFor(pageRows.size()));
-        List<String> headers = document.headers();
-        for (int i = 0; i < headers.size(); i++) {
-            final int columnIndex = i;
-            table.getColumns().add(PrintDesignSupport.textColumn(
-                    PrintDesignSupport.safe(headers.get(i), "Column " + (i + 1)),
-                    row -> columnIndex < row.size() ? row.get(columnIndex) : "",
-                    widthForColumn(i, headers, document.rows())));
-        }
-        table.getItems().addAll(pageRows);
+        String caption = startRow > 0
+                ? String.format("Rows %d-%d of %d", startRow, endRow, document.rows().size())
+                : "Report Rows";
         root.getChildren().add(PrintDesignSupport.createItemsSection(
-                startRow > 0
-                        ? String.format("Rows %d-%d of %d", startRow, endRow, document.rows().size())
-                        : "Report Rows",
-                table));
+                caption,
+                createWrappedTable(document.headers(), pageRows, widths)));
 
-        VBox leftFooter = PrintDesignSupport.createFooterPanel(
-                "Distribution Notes",
-                buildFooterLines(document));
-        VBox rightFooter = PrintDesignSupport.createFooterPanel(
-                "Audit Trail",
-                List.of(
-                        "Generated on: " + PrintDesignSupport.formatDate(document.generatedAt()),
-                        "Prepared by: " + PrintDesignSupport.userDisplay(document.generatedBy()),
-                        "Document type: Computer generated report"));
-        root.getChildren().add(PrintDesignSupport.createFooterColumns(leftFooter, rightFooter));
+        VBox leftFooter = new VBox(14,
+                PrintDesignSupport.createFooterPanel("Distribution Notes", buildFooterLines(document)),
+                PrintDesignSupport.createFooterPanel(
+                        "Audit Trail",
+                        List.of(
+                                "Generated on: " + PrintDesignSupport.formatDate(document.generatedAt()),
+                                "Prepared by: " + PrintDesignSupport.userDisplay(document.generatedBy()),
+                                "Document type: Computer generated report")));
+        VBox.setVgrow(leftFooter, Priority.ALWAYS);
+        root.getChildren().add(PrintDesignSupport.createFooterColumns(
+                leftFooter,
+                PrintDesignSupport.createSignaturePanel(
+                        "Validation",
+                        "Reviewed By",
+                        settings != null ? settings.getPharmacyName() : "Reviewed By")));
         return root;
     }
 
-    private static int estimatePageCount(int totalRows) {
-        if (totalRows <= FIRST_PAGE_ROWS) {
+    private static VBox createWrappedTable(List<String> headers,
+                                           List<List<String>> rows,
+                                           List<Double> widths) {
+        VBox table = new VBox();
+        table.setStyle("-fx-background-color: white;" +
+                "-fx-border-color: " + COLOR_BORDER + ";" +
+                "-fx-border-radius: 14;" +
+                "-fx-background-radius: 14;");
+        table.getChildren().add(createTableRow(headers, headers, widths, true, -1));
+
+        if (rows.isEmpty()) {
+            table.getChildren().add(createEmptyRow(widths));
+            return table;
+        }
+
+        for (int i = 0; i < rows.size(); i++) {
+            table.getChildren().add(createTableRow(headers, rows.get(i), widths, false, i));
+        }
+        return table;
+    }
+
+    private static Node createEmptyRow(List<Double> widths) {
+        HBox row = new HBox();
+        row.setStyle("-fx-border-color: " + COLOR_BORDER + ";" +
+                "-fx-border-width: 1 0 0 0;");
+        Label label = new Label("No rows available for the selected report period.");
+        label.setFont(Font.font(FONT_FAMILY, 11));
+        label.setTextFill(Color.web(COLOR_MUTED));
+        label.setWrapText(true);
+        label.setPadding(new Insets(14, 14, 14, 14));
+        label.setPrefWidth(sum(widths));
+        label.setMinWidth(sum(widths));
+        row.getChildren().add(label);
+        return row;
+    }
+
+    private static Node createTableRow(List<String> headers,
+                                       List<String> values,
+                                       List<Double> widths,
+                                       boolean header,
+                                       int rowIndex) {
+        HBox row = new HBox();
+        row.setAlignment(Pos.TOP_LEFT);
+        row.setStyle(header
+                ? "-fx-background-color: " + COLOR_SOFT + ";"
+                : "-fx-background-color: " + ((rowIndex % 2) == 0 ? "white" : COLOR_ROW_ALT) + ";" +
+                "-fx-border-color: " + COLOR_BORDER + ";" +
+                "-fx-border-width: 1 0 0 0;");
+
+        for (int i = 0; i < widths.size(); i++) {
+            double width = widths.get(i);
+            String text = i < values.size() ? values.get(i) : "";
+            Label label = new Label(text == null || text.isBlank() ? "-" : text);
+            label.setWrapText(true);
+            label.setFont(Font.font(FONT_FAMILY, header ? FontWeight.BOLD : FontWeight.NORMAL, header ? 10.5 : 11));
+            label.setTextFill(Color.web(COLOR_TEXT));
+            label.setPadding(new Insets(header ? 9 : 11, 10, header ? 9 : 11, 10));
+            label.setMaxWidth(width - 2);
+            label.setMinWidth(width - 2);
+            label.setPrefWidth(width - 2);
+
+            StackPane cell = new StackPane(label);
+            cell.setAlignment(isNumericColumn(headers, i) && !header ? Pos.TOP_RIGHT : Pos.TOP_LEFT);
+            cell.setPrefWidth(width);
+            cell.setMinWidth(width);
+            cell.setMaxWidth(width);
+            String borderStyle = i < widths.size() - 1
+                    ? "-fx-border-color: transparent " + COLOR_BORDER + " transparent transparent;"
+                    : "";
+            cell.setStyle(borderStyle);
+            row.getChildren().add(cell);
+        }
+        return row;
+    }
+
+    private static List<PageSlice> paginate(List<List<String>> rows, List<Double> widths) {
+        if (rows == null || rows.isEmpty()) {
+            return new ArrayList<>();
+        }
+
+        List<PageSlice> pages = new ArrayList<>();
+        List<List<String>> currentRows = new ArrayList<>();
+        double currentBudget = FIRST_PAGE_ROW_BUDGET;
+        double usedHeight = 0d;
+        int startRow = 1;
+
+        for (List<String> row : rows) {
+            double rowHeight = estimateRowHeight(row, widths);
+            if (!currentRows.isEmpty() && usedHeight + rowHeight > currentBudget) {
+                pages.add(new PageSlice(List.copyOf(currentRows), startRow, startRow + currentRows.size() - 1));
+                startRow += currentRows.size();
+                currentRows = new ArrayList<>();
+                usedHeight = 0d;
+                currentBudget = CONTINUATION_ROW_BUDGET;
+            }
+            currentRows.add(row);
+            usedHeight += rowHeight;
+        }
+
+        if (!currentRows.isEmpty()) {
+            pages.add(new PageSlice(List.copyOf(currentRows), startRow, startRow + currentRows.size() - 1));
+        }
+        return pages;
+    }
+
+    private static double estimateRowHeight(List<String> row, List<Double> widths) {
+        int maxLines = 1;
+        for (int i = 0; i < widths.size(); i++) {
+            String text = i < row.size() ? row.get(i) : "";
+            maxLines = Math.max(maxLines, estimateWrappedLines(text, widths.get(i) - 20));
+        }
+        return Math.max(40d, 14d + (maxLines * 15d));
+    }
+
+    private static int estimateWrappedLines(String text, double usableWidth) {
+        if (text == null || text.isBlank()) {
             return 1;
         }
-        int remaining = totalRows - FIRST_PAGE_ROWS;
-        return 1 + (int) Math.ceil((double) remaining / CONTINUATION_PAGE_ROWS);
+        int capacity = Math.max(8, (int) Math.floor(usableWidth / 6.3d));
+        int lines = 0;
+        for (String paragraph : text.split("\n")) {
+            if (paragraph.isBlank()) {
+                lines++;
+                continue;
+            }
+            int currentLength = 0;
+            for (String word : paragraph.trim().split("\\s+")) {
+                if (currentLength == 0) {
+                    currentLength = word.length();
+                    lines++;
+                    continue;
+                }
+                if (currentLength + 1 + word.length() <= capacity) {
+                    currentLength += 1 + word.length();
+                } else {
+                    currentLength = word.length();
+                    lines++;
+                }
+            }
+        }
+        return Math.max(1, lines);
+    }
+
+    private static List<Double> computeColumnWidths(List<String> headers,
+                                                    List<List<String>> rows,
+                                                    double availableWidth) {
+        List<Double> widths = new ArrayList<>();
+        if (headers == null || headers.isEmpty()) {
+            return widths;
+        }
+
+        int sampleSize = Math.min(rows.size(), 80);
+        for (int i = 0; i < headers.size(); i++) {
+            String header = headers.get(i);
+            int maxChars = header != null ? header.length() : 10;
+            for (int rowIndex = 0; rowIndex < sampleSize; rowIndex++) {
+                List<String> row = rows.get(rowIndex);
+                if (i < row.size() && row.get(i) != null) {
+                    maxChars = Math.max(maxChars, Math.min(42, row.get(i).length()));
+                }
+            }
+
+            double width;
+            if (isDetailHeader(header)) {
+                width = clamp((maxChars * 6.4d) + 26d, 150d, 260d);
+            } else if (isNumericHeader(header)) {
+                width = clamp((maxChars * 5.2d) + 20d, 84d, 120d);
+            } else {
+                width = clamp((maxChars * 5.8d) + 24d, 105d, 180d);
+            }
+            widths.add(width);
+        }
+
+        normalizeWidths(widths, headers, availableWidth);
+        return widths;
+    }
+
+    private static void normalizeWidths(List<Double> widths,
+                                        List<String> headers,
+                                        double availableWidth) {
+        double total = sum(widths);
+        if (Math.abs(total - availableWidth) < 0.5d || widths.isEmpty()) {
+            return;
+        }
+
+        if (total < availableWidth) {
+            double extra = (availableWidth - total) / widths.size();
+            for (int i = 0; i < widths.size(); i++) {
+                widths.set(i, widths.get(i) + extra);
+            }
+            return;
+        }
+
+        while (total > availableWidth + 0.5d) {
+            double shrinkable = 0d;
+            for (int i = 0; i < widths.size(); i++) {
+                shrinkable += Math.max(0d, widths.get(i) - minWidth(headers.get(i)));
+            }
+            if (shrinkable <= 0d) {
+                break;
+            }
+
+            double overshoot = total - availableWidth;
+            for (int i = 0; i < widths.size(); i++) {
+                double current = widths.get(i);
+                double currentShrinkable = Math.max(0d, current - minWidth(headers.get(i)));
+                if (currentShrinkable <= 0d) {
+                    continue;
+                }
+                double reduction = overshoot * (currentShrinkable / shrinkable);
+                widths.set(i, Math.max(minWidth(headers.get(i)), current - reduction));
+            }
+            total = sum(widths);
+        }
+    }
+
+    private static boolean isNumericColumn(List<String> headers, int index) {
+        return index < headers.size() && isNumericHeader(headers.get(index));
+    }
+
+    private static boolean isNumericHeader(String header) {
+        if (header == null) {
+            return false;
+        }
+        String normalized = header.trim().toLowerCase();
+        return normalized.contains("qty")
+                || normalized.contains("amount")
+                || normalized.contains("value")
+                || normalized.contains("tax")
+                || normalized.contains("gst")
+                || normalized.contains("rate")
+                || normalized.contains("mrp")
+                || normalized.contains("discount")
+                || normalized.contains("balance")
+                || normalized.contains("stock")
+                || normalized.contains("count")
+                || normalized.contains("net")
+                || normalized.contains("total");
+    }
+
+    private static boolean isDetailHeader(String header) {
+        if (header == null) {
+            return false;
+        }
+        String normalized = header.trim().toLowerCase();
+        return normalized.contains("item")
+                || normalized.contains("medicine")
+                || normalized.contains("name")
+                || normalized.contains("vendor")
+                || normalized.contains("customer")
+                || normalized.contains("doctor")
+                || normalized.contains("description")
+                || normalized.contains("generic")
+                || normalized.contains("invoice");
+    }
+
+    private static double minWidth(String header) {
+        if (isDetailHeader(header)) {
+            return 135d;
+        }
+        if (isNumericHeader(header)) {
+            return 78d;
+        }
+        return 96d;
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     private static List<String> buildSummaryLines(ReportPrintDocument document, int startRow, int endRow, int pageNumber) {
@@ -176,29 +442,14 @@ public final class ReportPrintLayout {
         return lines;
     }
 
-    private static double tableHeightFor(int rowCount) {
-        // Each row is 34px, header is ~62px. 
-        // 20 rows * 34 = 680 + 62 = 742px. 
-        // Capping at 850px ensures everything fits on A4 without a scrollbar inside the table.
-        return Math.max(220, Math.min(850, 62 + (rowCount * 34.0)));
+    private static double sum(List<Double> widths) {
+        double total = 0d;
+        for (Double width : widths) {
+            total += width;
+        }
+        return total;
     }
 
-    private static double widthForColumn(int columnIndex, List<String> headers, List<List<String>> rows) {
-        int maxChars = headers.get(columnIndex) != null ? headers.get(columnIndex).length() : 12;
-        int sampleSize = Math.min(rows.size(), 60);
-        for (int i = 0; i < sampleSize; i++) {
-            List<String> row = rows.get(i);
-            if (columnIndex < row.size() && row.get(columnIndex) != null) {
-                maxChars = Math.max(maxChars, row.get(columnIndex).length());
-            }
-        }
-
-        double width = Math.max(90, Math.min(220, maxChars * 7.2));
-        if (headers.size() >= 8) {
-            width = Math.min(width, 150);
-        } else if (headers.size() <= 4) {
-            width = Math.max(width, 130);
-        }
-        return width;
+    private record PageSlice(List<List<String>> rows, int startRow, int endRow) {
     }
 }

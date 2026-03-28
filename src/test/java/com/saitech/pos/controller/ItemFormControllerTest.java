@@ -4,6 +4,7 @@ import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.CategoryDAO;
 import com.saitech.pos.dao.ManufacturerDAO;
 import com.saitech.pos.dao.BrandDAO;
+import com.saitech.pos.dao.HsnMasterDAO;
 import com.saitech.pos.dao.MedicineMasterDAO;
 import com.saitech.pos.dao.TaxDAO;
 import com.saitech.pos.model.Item;
@@ -38,6 +39,8 @@ public class ItemFormControllerTest extends BaseControllerTest {
     private TaxDAO taxDAO;
     @Mock
     private MedicineMasterDAO medicineMasterDAO;
+    @Mock
+    private HsnMasterDAO hsnMasterDAO;
 
     @InjectMocks
     private ItemFormController itemFormController;
@@ -57,6 +60,7 @@ public class ItemFormControllerTest extends BaseControllerTest {
         injectMock("brandDAO", brandDAO);
         injectMock("taxDAO", taxDAO);
         injectMock("medicineMasterDAO", medicineMasterDAO);
+        injectMock("hsnMasterDAO", hsnMasterDAO);
     }
 
     private void injectMock(String fieldName, Object mock) throws Exception {
@@ -97,6 +101,12 @@ public class ItemFormControllerTest extends BaseControllerTest {
         assertEquals("15.5", markupField.getText());
         assertEquals("Keep in cool place", noteField.getText());
         assertEquals("10ml", netContentField.getText());
+    }
+
+    @Test
+    public void testBuildManualHsnStatusMessageForFourDigitCode() {
+        String message = ItemFormController.buildManualHsnStatusMessage("3004");
+        assertTrue(message.contains("Prefer exact 6/8-digit HSN"));
     }
 
 }

@@ -36,12 +36,12 @@ public final class PurchaseInvoicePrintLayout {
         info.add(field("Item Count", String.valueOf(invoice.getItemCount())));
 
         List<TransactionPrintDocument.Column> columns = List.of(
-                new TransactionPrintDocument.Column("Medicine / Details", 255, false),
-                new TransactionPrintDocument.Column("Batch / Exp", 110, false),
-                new TransactionPrintDocument.Column("Qty / Free", 94, false),
+                new TransactionPrintDocument.Column("Medicine / Details", 292, false),
+                new TransactionPrintDocument.Column("Batch / Exp", 104, false),
+                new TransactionPrintDocument.Column("Qty / Free", 110, false),
                 new TransactionPrintDocument.Column("Purchase / MRP", 96, false),
-                new TransactionPrintDocument.Column("Discount / GST", 92, false),
-                new TransactionPrintDocument.Column("Tax", 72, true),
+                new TransactionPrintDocument.Column("GST / Disc", 92, false),
+                new TransactionPrintDocument.Column("Taxable", 84, true),
                 new TransactionPrintDocument.Column("Net", 82, true));
 
         List<List<String>> rows = new ArrayList<>();
@@ -54,14 +54,15 @@ public final class PurchaseInvoicePrintLayout {
                         "P.Rate: " + PrintDesignSupport.formatCurrency(item.getPurchaseRate()) +
                                 "\nMRP: " + PrintDesignSupport.formatCurrency(item.getMrp()),
                         discountGstDetails(item),
-                        PrintDesignSupport.formatCurrency(item.getTaxAmount()),
+                        PrintDesignSupport.formatCurrency(item.getNetAmount().subtract(item.getTaxAmount())),
                         PrintDesignSupport.formatCurrency(item.getNetAmount())));
             }
         }
 
         List<TransactionPrintDocument.TotalLine> totals = new ArrayList<>();
-        totals.add(total("Invoice Value", invoice.getTotalAmount()));
+        totals.add(total("Gross Amount", invoice.getTotalAmount()));
         totals.add(total("Discount", invoice.getDiscountAmount()));
+        totals.add(total("Taxable Value", invoice.getNetAmount().subtract(invoice.getTaxAmount()).subtract(invoice.getRoundOff())));
         totals.add(total("GST", invoice.getTaxAmount()));
         if (invoice.getRoundOff().compareTo(BigDecimal.ZERO) != 0) {
             totals.add(total("Round Off", invoice.getRoundOff()));
@@ -70,6 +71,9 @@ public final class PurchaseInvoicePrintLayout {
         List<String> notes = new ArrayList<>();
         if (invoice.getNotes() != null && !invoice.getNotes().isBlank()) {
             notes.add("Invoice note: " + invoice.getNotes().trim());
+        }
+        if (settings != null && settings.getTermsConditions() != null && !settings.getTermsConditions().isBlank()) {
+            notes.add("Terms: " + settings.getTermsConditions().trim());
         }
         if (settings != null && settings.getEffectiveFooter() != null && !settings.getEffectiveFooter().isBlank()) {
             notes.add(settings.getEffectiveFooter());
@@ -115,10 +119,11 @@ public final class PurchaseInvoicePrintLayout {
 
     private static String quantityDetails(PurchaseItem item) {
         String received = PrintDesignSupport.formatDualQty(item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio());
+        int totalPieces = item.getTotalPieces();
         if (item.getFreeQuantity() > 0) {
-            return "Received: " + received + "\nFree: " + item.getFreeQuantity();
+            return "Received: " + received + "\nFree: " + item.getFreeQuantity() + "\nTotal: " + totalPieces + " pcs";
         }
-        return received;
+        return received + "\nTotal: " + totalPieces + " pcs";
     }
 
     private static String discountGstDetails(PurchaseItem item) {

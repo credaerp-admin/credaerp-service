@@ -16,6 +16,7 @@ import java.util.Map;
 
 public class TaxReportDAO {
     private static final Logger logger = LoggerFactory.getLogger(TaxReportDAO.class);
+    private final HsnMasterDAO hsnMasterDAO = new HsnMasterDAO();
 
     public List<Map<String, Object>> getGSTSummaryReport(LocalDate start, LocalDate end) {
         List<Map<String, Object>> reports = new ArrayList<>();
@@ -156,14 +157,15 @@ public class TaxReportDAO {
     }
 
     public int getHSNSummaryCount(LocalDate start, LocalDate end) {
+        String hsnExpr = "COALESCE(NULLIF(regexp_replace(COALESCE(si.hsn_code, ''), '[^0-9]', '', 'g'), ''), 'UNSPECIFIED')";
         String sql = "SELECT COUNT(*) FROM (" +
-                     "  SELECT COALESCE(si.hsn_code, 'OTHERS') " +
+                     "  SELECT " + hsnExpr + " " +
                      "  FROM sales_item si " +
                      "  JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "  WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
                      "    AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
-                     "  GROUP BY COALESCE(si.hsn_code, 'OTHERS')" +
+                     "  GROUP BY " + hsnExpr +
                      ") AS hsn_count";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -190,8 +192,9 @@ public class TaxReportDAO {
 
     public List<Map<String, Object>> getHSNSummaryPage(LocalDate start, LocalDate end, int offset, int limit) {
         List<Map<String, Object>> reports = new ArrayList<>();
-        String sql = "SELECT COALESCE(si.hsn_code, 'OTHERS') as hsn_code, " +
-                     "  MIN(i.name) as description, " +
+        String hsnExpr = "COALESCE(NULLIF(regexp_replace(COALESCE(si.hsn_code, ''), '[^0-9]', '', 'g'), ''), 'UNSPECIFIED')";
+        String sql = "SELECT " + hsnExpr + " as hsn_code, " +
+                     "  COUNT(DISTINCT si.item_id) as item_count, " +
                      "  SUM((COALESCE(si.quantity, 0) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0)) as total_qty, " +
                      "  SUM(si.taxable_value) as total_taxable, " +
                      "  SUM(si.cgst_amount) as total_cgst, " +
@@ -200,11 +203,10 @@ public class TaxReportDAO {
                      "  SUM(si.net_amount) as total_value " +
                      "FROM sales_item si " +
                      "JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
-                     "JOIN item i ON si.item_id = i.id AND si.tenant_id = i.tenant_id " +
                      "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
                      "  AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "  AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
-                     "GROUP BY COALESCE(si.hsn_code, 'OTHERS') " +
+                     "GROUP BY " + hsnExpr + " " +
                      "ORDER BY hsn_code ASC " +
                      "LIMIT ? OFFSET ?";
 
@@ -219,8 +221,12 @@ public class TaxReportDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> map = new HashMap<>();
-                map.put("hsn", JdbcUtil.safeGetString(rs, "hsn_code"));
-                map.put("description", JdbcUtil.safeGetString(rs, "description"));
+                String rawHsn = JdbcUtil.safeGetString(rs, "hsn_code");
+                String normalizedHsn = HsnMasterDAO.normalizeHsnCode(rawHsn);
+                String reportHsn = normalizedHsn.isBlank() ? "UNSPECIFIED" : normalizedHsn;
+                map.put("hsn", reportHsn);
+                map.put("description", resolveHsnDescription(reportHsn, rs.getInt("item_count")));
+                map.put("item_count", rs.getInt("item_count"));
                 map.put("quantity", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
                 map.put("taxable_value", JdbcUtil.safeGetBigDecimal(rs, "total_taxable"));
                 map.put("cgst", JdbcUtil.safeGetBigDecimal(rs, "total_cgst"));
@@ -233,6 +239,21 @@ public class TaxReportDAO {
             logger.error("Error generating HSN summary page", e);
         }
         return reports;
+    }
+
+    private String resolveHsnDescription(String reportHsn, int itemCount) {
+        if (reportHsn == null || reportHsn.isBlank() || "UNSPECIFIED".equalsIgnoreCase(reportHsn)) {
+            return "HSN not maintained in item master";
+        }
+
+        HsnMasterDAO.HsnCode match = hsnMasterDAO.findByCode(reportHsn);
+        if (match != null && match.getDescription() != null && !match.getDescription().isBlank()) {
+            return match.getDescription().trim();
+        }
+
+        return itemCount > 1
+                ? "Multiple items mapped under HSN " + reportHsn + " - verify exact classification"
+                : "Goods mapped under HSN " + reportHsn + " - verify exact classification";
     }
 
     private Map<String, Object> mapGstResultSet(ResultSet rs, String type) throws SQLException {

@@ -67,6 +67,7 @@ public class MedicineMasterDAO {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_cat_btree ON medicine_master (category_name);");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_mfr_btree ON medicine_master (manufacturer_name);");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_gen_btree ON medicine_master (generic_name);");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_hsn_btree ON medicine_master (hsn_code);");
             } catch (SQLException e) {
                 logger.warn(
                         "PostgreSQL pg_trgm extension or index creation failed. Search may be slower on very large datasets.");

@@ -31,13 +31,13 @@ public final class SaleCreditNotePrintLayout {
         info.add(field("Redeemable", PrintDesignSupport.formatCurrency(creditNote.getRedeemableAmount())));
 
         List<TransactionPrintDocument.Column> columns = List.of(
-                new TransactionPrintDocument.Column("Returned Item / Details", 258, false),
-                new TransactionPrintDocument.Column("Batch", 108, false),
-                new TransactionPrintDocument.Column("Qty / Free", 96, false),
-                new TransactionPrintDocument.Column("MRP", 66, true),
-                new TransactionPrintDocument.Column("Rate / GST", 92, false),
-                new TransactionPrintDocument.Column("Discount", 74, true),
-                new TransactionPrintDocument.Column("Credit", 78, true));
+                new TransactionPrintDocument.Column("Returned Item / Details", 292, false),
+                new TransactionPrintDocument.Column("Batch", 104, false),
+                new TransactionPrintDocument.Column("Qty / Free", 110, false),
+                new TransactionPrintDocument.Column("MRP / Rate", 92, false),
+                new TransactionPrintDocument.Column("GST / Disc", 92, false),
+                new TransactionPrintDocument.Column("Taxable", 84, true),
+                new TransactionPrintDocument.Column("Credit", 82, true));
 
         List<List<String>> rows = new ArrayList<>();
         if (creditNote.getItems() != null) {
@@ -46,16 +46,23 @@ public final class SaleCreditNotePrintLayout {
                         PrintDesignSupport.safe(item.getItemName(), "Item"),
                         PrintDesignSupport.safe(item.getBatchNo(), "-"),
                         quantityDetails(item),
-                        PrintDesignSupport.formatCurrency(item.getMrp()),
-                        "Rate: " + PrintDesignSupport.formatCurrency(item.getPrice()) +
-                                "\nGST: " + percent(item.getTaxPercent()),
-                        PrintDesignSupport.formatCurrency(item.getDiscountAmount()),
+                        "MRP: " + PrintDesignSupport.formatCurrency(item.getMrp()) +
+                                "\nRate: " + PrintDesignSupport.formatCurrency(item.getPrice()),
+                        "GST: " + percent(item.getTaxPercent()) +
+                                "\nDisc: " + PrintDesignSupport.formatCurrency(item.getDiscountAmount()),
+                        PrintDesignSupport.formatCurrency(item.getTaxableValue()),
                         PrintDesignSupport.formatCurrency(item.getNetAmount())));
             }
         }
 
         List<TransactionPrintDocument.TotalLine> totals = new ArrayList<>();
         totals.add(total("Taxable Value", creditNote.getTotalAmount()));
+        if (creditNote.getCgstAmount() != null && creditNote.getCgstAmount().compareTo(BigDecimal.ZERO) > 0) {
+            totals.add(total("CGST", creditNote.getCgstAmount()));
+        }
+        if (creditNote.getSgstAmount() != null && creditNote.getSgstAmount().compareTo(BigDecimal.ZERO) > 0) {
+            totals.add(total("SGST", creditNote.getSgstAmount()));
+        }
         totals.add(total("GST", creditNote.getTaxAmount()));
         if (creditNote.getRoundOff() != null && creditNote.getRoundOff().compareTo(BigDecimal.ZERO) != 0) {
             totals.add(total("Round Off", creditNote.getRoundOff()));
@@ -64,6 +71,9 @@ public final class SaleCreditNotePrintLayout {
         List<String> notes = new ArrayList<>();
         if (creditNote.getReason() != null && !creditNote.getReason().isBlank()) {
             notes.add("Return reason: " + creditNote.getReason().trim());
+        }
+        if (settings != null && settings.getTermsConditions() != null && !settings.getTermsConditions().isBlank()) {
+            notes.add("Terms: " + settings.getTermsConditions().trim());
         }
         if (settings != null && settings.getEffectiveFooter() != null && !settings.getEffectiveFooter().isBlank()) {
             notes.add(settings.getEffectiveFooter());
@@ -95,10 +105,11 @@ public final class SaleCreditNotePrintLayout {
 
     private static String quantityDetails(SaleReturnItem item) {
         String returned = PrintDesignSupport.formatDualQty(item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio());
+        int totalPieces = item.getTotalPieces();
         if (item.getFreeQuantity() > 0) {
-            return "Returned: " + returned + "\nFree: " + item.getFreeQuantity();
+            return "Returned: " + returned + "\nFree: " + item.getFreeQuantity() + "\nTotal: " + totalPieces + " pcs";
         }
-        return returned;
+        return returned + "\nTotal: " + totalPieces + " pcs";
     }
 
     private static String percent(BigDecimal value) {

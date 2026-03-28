@@ -1,5 +1,7 @@
 package com.saitech.pos.util;
 
+import com.saitech.pos.dao.HsnMasterDAO;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -51,14 +53,14 @@ public class CSVImporter {
                     }
                 }
 
-                String hsn = columnMapping.getOrDefault("hsn_code", "3004");
+                String hsn = HsnMasterDAO.normalizeHsnCode(getValue(parts, columnMapping.get("hsn_code")));
                 String schedule = columnMapping.getOrDefault("drug_schedule", "H");
 
                 if (brand == null || brand.isEmpty()) continue;
 
                 ps.setString(1, truncate(brand.toUpperCase(), 255));
                 ps.setString(2, generic.length() > 0 ? generic.toString().toUpperCase() : null);
-                ps.setString(3, hsn);
+                ps.setString(3, hsn.isEmpty() ? null : hsn);
                 ps.setString(4, category != null ? truncate(category.toUpperCase(), 100) : null);
                 ps.setString(5, manufacturer != null ? truncate(manufacturer.toUpperCase(), 255) : null);
                 ps.setString(6, schedule);

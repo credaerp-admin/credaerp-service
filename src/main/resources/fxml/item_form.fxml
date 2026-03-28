@@ -36,6 +36,7 @@
                     <VBox spacing="5" GridPane.columnIndex="1">
                         <Label text="HSN Code" styleClass="details-label"/>
                         <TextField fx:id="hsnCodeField" promptText="GST HSN Code" styleClass="premium-text-field"/>
+                        <Label fx:id="hsnStatusLabel" text="Maintain the exact 6/8-digit HSN from the vendor bill or GST search." wrapText="true" style="-fx-font-size: 11px; -fx-text-fill: #475569;"/>
                     </VBox>
                     
                     <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnSpan="2">

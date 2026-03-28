@@ -837,6 +837,11 @@ public class POSController implements Initializable {
     }
 
     private void addItemToBill(Item item, ItemBatch batch) {
+        // Customer Acquisition Hardening: Trigger selection if no customer is selected for the first item
+        if (selectedCustomer == null && billItems.isEmpty()) {
+            selectCustomer();
+        }
+
         // Industry Standard: Check if a shift is started
         if (!dayClosureDAO.hasActiveShift()) {
             Alert alert = new Alert(Alert.AlertType.WARNING);
@@ -1440,6 +1445,24 @@ public class POSController implements Initializable {
 
         if (!validateControlledSaleCompliance()) {
             return;
+        }
+
+        // Customer Acquisition Hardening: Confirm Walk-in if no customer selected
+        if (selectedCustomer == null) {
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+            confirm.setTitle("Customer Details Required");
+            confirm.setHeaderText("No Patient / Customer Selected");
+            confirm.setContentText("Capturing patient details helps in future tracing and maintaining health records. \n\nDo you want to proceed as a Walk-in customer?");
+            
+            ButtonType proceedBtn = new ButtonType("Proceed as Walk-in", ButtonBar.ButtonData.OK_DONE);
+            ButtonType selectBtn = new ButtonType("Select Patient", ButtonBar.ButtonData.CANCEL_CLOSE);
+            confirm.getButtonTypes().setAll(proceedBtn, selectBtn);
+            
+            Optional<ButtonType> result = confirm.showAndWait();
+            if (result.isPresent() && result.get() == selectBtn) {
+                selectCustomer();
+                return;
+            }
         }
 
         BigDecimal netAmount = calculateCurrentNetTotal();

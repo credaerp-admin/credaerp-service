@@ -38,12 +38,12 @@ public final class PurchaseReturnPrintLayout {
         info.add(field("Ledger Impact", adjustment.getLedgerImpactStatus()));
 
         List<TransactionPrintDocument.Column> columns = List.of(
-                new TransactionPrintDocument.Column("Item", 270, false),
-                new TransactionPrintDocument.Column("Batch", 108, false),
-                new TransactionPrintDocument.Column("Qty / Free", 96, false),
-                new TransactionPrintDocument.Column("Rate", 78, true),
-                new TransactionPrintDocument.Column("Discount", 74, true),
-                new TransactionPrintDocument.Column("Tax", 74, true),
+                new TransactionPrintDocument.Column("Item / Details", 294, false),
+                new TransactionPrintDocument.Column("Batch", 104, false),
+                new TransactionPrintDocument.Column("Qty / Free", 110, false),
+                new TransactionPrintDocument.Column("Rate / Disc", 92, false),
+                new TransactionPrintDocument.Column("Tax", 82, true),
+                new TransactionPrintDocument.Column("Taxable", 84, true),
                 new TransactionPrintDocument.Column("Net", 82, true));
 
         List<List<String>> rows = new ArrayList<>();
@@ -53,9 +53,10 @@ public final class PurchaseReturnPrintLayout {
                         PrintDesignSupport.safe(item.getItemName(), "Item"),
                         PrintDesignSupport.safe(item.getBatchNo(), "-"),
                         quantityDetails(item),
-                        PrintDesignSupport.formatCurrency(item.getRate()),
-                        PrintDesignSupport.formatCurrency(item.getDiscountAmount()),
+                        "Rate: " + PrintDesignSupport.formatCurrency(item.getRate()) +
+                                "\nDisc: " + PrintDesignSupport.formatCurrency(item.getDiscountAmount()),
                         PrintDesignSupport.formatCurrency(item.getTaxAmount()),
+                        PrintDesignSupport.formatCurrency(item.getTaxableValue()),
                         PrintDesignSupport.formatCurrency(item.getNetAmount())));
             }
         }
@@ -72,6 +73,9 @@ public final class PurchaseReturnPrintLayout {
             notes.add("Reason: " + adjustment.getReason().trim());
         }
         notes.add("Inventory impact: " + (adjustment.isUpdateInventory() ? "Yes" : "No"));
+        if (settings != null && settings.getTermsConditions() != null && !settings.getTermsConditions().isBlank()) {
+            notes.add("Terms: " + settings.getTermsConditions().trim());
+        }
         if (settings != null && settings.getEffectiveFooter() != null && !settings.getEffectiveFooter().isBlank()) {
             notes.add(settings.getEffectiveFooter());
         }
@@ -104,9 +108,10 @@ public final class PurchaseReturnPrintLayout {
 
     private static String quantityDetails(PurchaseReturnItem item) {
         String returned = PrintDesignSupport.formatDualQty(item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio());
+        int totalPieces = item.getTotalPieces();
         if (item.getFreeQuantity() > 0) {
-            return "Returned: " + returned + "\nFree: " + item.getFreeQuantity();
+            return "Returned: " + returned + "\nFree: " + item.getFreeQuantity() + "\nTotal: " + totalPieces + " pcs";
         }
-        return returned;
+        return returned + "\nTotal: " + totalPieces + " pcs";
     }
 }

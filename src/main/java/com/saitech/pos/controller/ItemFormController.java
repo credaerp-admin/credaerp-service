@@ -46,6 +46,8 @@ public class ItemFormController {
     @FXML
     private TextField hsnCodeField;
     @FXML
+    private Label hsnStatusLabel;
+    @FXML
     private TextField barcodeField;
     @FXML
     private TextField genericNameField;
@@ -99,6 +101,7 @@ public class ItemFormController {
         if (ratioField != null && (ratioField.getText() == null || ratioField.getText().trim().isEmpty())) {
             ratioField.setText("1");
         }
+        updateHsnStatusLabel("Maintain the exact 6/8-digit HSN from the vendor bill or GST search.", false);
     }
 
     private void setupInputListeners() {
@@ -114,12 +117,13 @@ public class ItemFormController {
             }
         });
 
-        // Default HSN to 3004 for new entries if empty
-        nameField.focusedProperty().addListener((obs, oldVal, newVal) -> {
-            if (!newVal && hsnCodeField.getText().trim().isEmpty()) {
-                hsnCodeField.setText("3004");
-            }
-        });
+        if (hsnCodeField != null) {
+            hsnCodeField.setPromptText("Search 4/6/8-digit HSN or description");
+            hsnCodeField.setTooltip(new Tooltip("Use the medicine HSN from supplier invoice, pack print, or GST Search HSN."));
+            hsnCodeField.textProperty().addListener((obs, oldVal, newVal) ->
+                    updateHsnStatusLabel(buildManualHsnStatusMessage(HsnMasterDAO.normalizeHsnCode(newVal)),
+                            shouldWarnForManualHsn(HsnMasterDAO.normalizeHsnCode(newVal))));
+        }
     }
 
     private void setupAutocomplete() {
@@ -203,7 +207,9 @@ public class ItemFormController {
         hsnBinding.setOnAutoCompleted(event -> {
             HsnCode selected = event.getCompletion();
             if (selected != null) {
-                hsnCodeField.setText(selected.getHsn());
+                hsnCodeField.setText(HsnMasterDAO.normalizeHsnCode(selected.getHsn()));
+                updateHsnStatusLabel(buildManualHsnStatusMessage(selected.getHsn()),
+                        shouldWarnForManualHsn(selected.getHsn()));
             }
         });
     }
@@ -212,7 +218,6 @@ public class ItemFormController {
         if (mm == null) return;
         
         // Auto-fill fields (overwrites existing values to allow correction of mistakes)
-        hsnCodeField.setText(mm.getHsnCode());
         if (mm.getBrandName() != null && !mm.getBrandName().isEmpty()) {
             nameField.setText(mm.getBrandName());
         }
@@ -378,7 +383,7 @@ public class ItemFormController {
             selectCurrentItemValues();
         } else {
             titleLabel.setText("Add New Medicine");
-            hsnCodeField.setText("3004"); // Default for allopathic medicines
+            hsnCodeField.clear();
         }
     }
 
@@ -550,7 +555,7 @@ public class ItemFormController {
 
             // Populate currentItem from fields
             currentItem.setName(nameField.getText().toUpperCase());
-            currentItem.setHsnCode(hsnCodeField.getText());
+            currentItem.setHsnCode(normalizeHsnFieldValue());
             currentItem.setBarcode(barcodeField.getText());
             currentItem.setGenericName(genericNameField.getText());
             currentItem.setMrp(new BigDecimal(mrpField.getText()));
@@ -668,12 +673,9 @@ public class ItemFormController {
         if (sellingRateField.getText() == null || sellingRateField.getText().isEmpty())
             errmsg.append("Sale Rate is required.\n");
 
-        // Statutory Requirement: HSN is mandatory for taxable items in GSTR-1
-        Tax selectedTax = taxComboBox.getValue();
-        if (selectedTax != null && selectedTax.getPercentage().compareTo(BigDecimal.ZERO) > 0) {
-            if (hsnCodeField.getText() == null || hsnCodeField.getText().trim().isEmpty()) {
-                errmsg.append("HSN Code is mandatory for taxable medicines (GSTR-1 compliance).\n");
-            }
+        String normalizedHsn = normalizeHsnFieldValue();
+        if (!normalizedHsn.isEmpty() && !HsnMasterDAO.isReportableHsnCode(normalizedHsn)) {
+            errmsg.append("HSN Code must be a numeric 4, 6, or 8 digit code.\n");
         }
 
         errmsg.append(validatePricingRules(
@@ -688,6 +690,36 @@ public class ItemFormController {
             return true;
         showAlert("Validation Error", errmsg.toString());
         return false;
+    }
+
+    private String normalizeHsnFieldValue() {
+        return HsnMasterDAO.normalizeHsnCode(hsnCodeField != null ? hsnCodeField.getText() : null);
+    }
+
+    static String buildManualHsnStatusMessage(String effectiveHsn) {
+        String normalized = HsnMasterDAO.normalizeHsnCode(effectiveHsn);
+        if (normalized.length() >= 6) {
+            return "Manual HSN entered. Verify it against the vendor bill before saving.";
+        }
+        if (normalized.length() == 4) {
+            return "Only a 4-digit HSN chapter is entered. Prefer exact 6/8-digit HSN from the vendor bill.";
+        }
+        return "Maintain the exact 6/8-digit HSN from the vendor bill or GST search.";
+    }
+
+    static boolean shouldWarnForManualHsn(String effectiveHsn) {
+        String normalized = HsnMasterDAO.normalizeHsnCode(effectiveHsn);
+        return normalized.isBlank() || normalized.length() == 4;
+    }
+
+    private void updateHsnStatusLabel(String message, boolean warning) {
+        if (hsnStatusLabel == null) {
+            return;
+        }
+        hsnStatusLabel.setText(message);
+        hsnStatusLabel.setStyle(warning
+                ? "-fx-font-size: 11px; -fx-text-fill: #b45309; -fx-font-weight: 600;"
+                : "-fx-font-size: 11px; -fx-text-fill: #475569;");
     }
 
     private void setUIBusy(boolean busy) {

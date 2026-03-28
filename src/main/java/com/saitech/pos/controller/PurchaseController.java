@@ -1,5 +1,6 @@
 package com.saitech.pos.controller;
 
+import com.saitech.pos.dao.DayClosureDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.PurchaseDAO;
 import com.saitech.pos.dao.VendorDAO;
@@ -136,6 +137,7 @@ public class PurchaseController implements Initializable {
     private ItemDAO itemDAO = new ItemDAO();
     private VendorDAO vendorDAO = new VendorDAO();
     private PurchaseDAO purchaseDAO = new PurchaseDAO();
+    private DayClosureDAO dayClosureDAO = new DayClosureDAO();
     private com.saitech.pos.dao.TaxDAO taxDAO = new com.saitech.pos.dao.TaxDAO();
     public ObservableList<PurchaseItem> purchaseItems = FXCollections.observableArrayList();
     private Item selectedItem = null;
@@ -231,6 +233,10 @@ public class PurchaseController implements Initializable {
 
     @FXML
     private void handlePurchaseReturn() {
+        if (!dayClosureDAO.hasActiveShift()) {
+            showAlert("Shift Required", "A shift must be open to perform any procurement adjustments or returns.");
+            return;
+        }
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase_return.fxml"));
             Parent page = loader.load();
@@ -249,6 +255,10 @@ public class PurchaseController implements Initializable {
 
     @FXML
     private void handleDebitNote() {
+        if (!dayClosureDAO.hasActiveShift()) {
+            showAlert("Shift Required", "A shift must be open to generate debit notes.");
+            return;
+        }
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/debit_note.fxml"));
             Parent page = loader.load();
@@ -303,6 +313,10 @@ public class PurchaseController implements Initializable {
 
     @FXML
     private void handleVendorPayment() {
+        if (!dayClosureDAO.hasActiveShift()) {
+            showAlert("Shift Required", "A shift must be open to record vendor payments.");
+            return;
+        }
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/vendor_payment.fxml"));
             Parent page = loader.load();
@@ -703,6 +717,10 @@ public class PurchaseController implements Initializable {
 
     @FXML
     public void addPurchaseItem() {
+        if (!dayClosureDAO.hasActiveShift()) {
+            showAlert("Shift Required", "A shift must be open to add items to procurement entry.");
+            return;
+        }
         try {
             if (selectedItem == null) {
                 showAlert("Validation Error", "Please select an item first. Type and select from the dropdown.");
@@ -1039,6 +1057,10 @@ public class PurchaseController implements Initializable {
 
     @FXML
     public void savePurchase() {
+        if (!dayClosureDAO.hasActiveShift()) {
+            showAlert("Shift Required", "A shift must be open to save procurement invoices and update stock.");
+            return;
+        }
         if (purchaseItems.isEmpty()) {
             showAlert("Validation Error", "No items in purchase invoice.");
             return;

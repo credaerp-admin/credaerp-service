@@ -6,31 +6,29 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
-import org.apache.pdfbox.pdmodel.font.PDType1Font;
 
 import java.awt.Color;
 import java.io.File;
 import java.io.IOException;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
 public final class ReportPdfExporter {
-    private static final PDFont FONT = PDType1Font.HELVETICA;
-    private static final PDFont FONT_BOLD = PDType1Font.HELVETICA_BOLD;
     private static final float TITLE_FONT_SIZE = 16f;
     private static final float BODY_FONT_SIZE = 9f;
     private static final float SMALL_FONT_SIZE = 8f;
-    private static final float HEADER_FONT_SIZE = 8.5f;
+    private static final float HEADER_FONT_SIZE = 8.6f;
     private static final float LINE_GAP = 3f;
     private static final float MARGIN = 34f;
-    private static final float CELL_PADDING_X = 4f;
+    private static final float CELL_PADDING_X = 4.5f;
     private static final float CELL_PADDING_Y = 4f;
-    private static final float MIN_COLUMN_WIDTH = 58f;
-    private static final float MAX_COLUMN_WIDTH = 180f;
+    private static final float SECTION_PADDING = 10f;
     private static final Color TABLE_HEADER_FILL = new Color(235, 242, 247);
+    private static final Color TABLE_ROW_ALT_FILL = new Color(249, 251, 253);
+    private static final Color BOX_FILL = new Color(245, 248, 250);
+    private static final Color ACCENT = new Color(31, 95, 139);
     private static final Color BORDER_COLOR = new Color(210, 219, 227);
     private static final Color TEXT_COLOR = new Color(28, 50, 66);
     private static final Color MUTED_COLOR = new Color(95, 113, 128);
@@ -44,20 +42,25 @@ public final class ReportPdfExporter {
         }
 
         try (PDDocument pdf = new PDDocument()) {
+            Fonts fonts = Fonts.load(pdf);
             PageSpec spec = resolvePageSpec(document);
             List<Float> columnWidths = computeColumnWidths(document.headers(), document.rows(), spec.tableWidth());
+            List<Boolean> numericColumns = detectNumericColumns(document.headers());
 
-            PageContext page = createPage(pdf, spec, document, settings, 1, true, columnWidths);
             int pageNumber = 1;
+            PageContext page = createPage(pdf, spec, document, settings, fonts, columnWidths, pageNumber, true);
+            int rowIndex = 0;
 
             for (List<String> row : document.rows()) {
-                RowLayout rowLayout = buildRowLayout(row, columnWidths);
+                RowLayout rowLayout = buildRowLayout(row, columnWidths, fonts.regular(), BODY_FONT_SIZE);
                 if (page.cursorY() - rowLayout.height() < spec.footerTop()) {
                     page.close();
                     pageNumber++;
-                    page = createPage(pdf, spec, document, settings, pageNumber, false, columnWidths);
+                    page = createPage(pdf, spec, document, settings, fonts, columnWidths, pageNumber, false);
                 }
-                drawRow(page, spec, rowLayout, columnWidths);
+                drawRow(page.content(), page.cursorY(), spec, rowLayout, columnWidths, numericColumns, fonts, rowIndex);
+                page.setCursorY(page.cursorY() - rowLayout.height());
+                rowIndex++;
             }
 
             page.close();
@@ -69,20 +72,19 @@ public final class ReportPdfExporter {
                                           PageSpec spec,
                                           ReportPrintDocument document,
                                           CompanySettings settings,
+                                          Fonts fonts,
+                                          List<Float> columnWidths,
                                           int pageNumber,
-                                          boolean firstPage,
-                                          List<Float> columnWidths) throws IOException {
+                                          boolean firstPage) throws IOException {
         PDPage page = new PDPage(spec.pageSize());
         pdf.addPage(page);
         PDPageContentStream content = new PDPageContentStream(pdf, page);
 
         float y = spec.pageSize().getHeight() - MARGIN;
-
-        y = drawHeader(content, settings, document, spec, y, pageNumber, firstPage);
+        y = drawHeader(content, settings, document, spec, fonts, y, pageNumber, firstPage);
         y -= 10f;
-        y = drawTableHeader(content, spec, document.headers(), columnWidths, y);
-
-        drawFooter(content, spec, document, pageNumber);
+        y = drawTableHeader(content, spec, document.headers(), columnWidths, fonts, y);
+        drawFooter(content, spec, document, fonts, pageNumber);
         return new PageContext(content, y);
     }
 
@@ -90,15 +92,20 @@ public final class ReportPdfExporter {
                                     CompanySettings settings,
                                     ReportPrintDocument document,
                                     PageSpec spec,
+                                    Fonts fonts,
                                     float y,
                                     int pageNumber,
                                     boolean firstPage) throws IOException {
+        content.setNonStrokingColor(ACCENT);
+        content.addRect(MARGIN, y + 6f, spec.tableWidth(), 5f);
+        content.fill();
+
         String pharmacyName = safe(settings != null ? settings.getPharmacyName() : null, "ArogyaPOS");
-        y = drawText(content, FONT_BOLD, TITLE_FONT_SIZE, TEXT_COLOR, MARGIN, y, pharmacyName);
+        y = drawText(content, fonts.strong(), TITLE_FONT_SIZE, TEXT_COLOR, MARGIN, y, pharmacyName);
 
         String address = safe(settings != null ? settings.getFullAddress() : null, "");
         if (!address.isBlank()) {
-            y = drawWrappedText(content, FONT, BODY_FONT_SIZE, MUTED_COLOR, MARGIN, y - 4f, spec.tableWidth(), address);
+            y = drawWrappedText(content, fonts.regular(), BODY_FONT_SIZE, MUTED_COLOR, MARGIN, y - 2f, spec.tableWidth(), address);
         }
 
         String contactLine = joinNonBlank(
@@ -106,187 +113,290 @@ public final class ReportPdfExporter {
                 settings != null ? settings.getEmail() : null,
                 settings != null ? settings.getWebsite() : null);
         if (!contactLine.isBlank()) {
-            y = drawWrappedText(content, FONT, SMALL_FONT_SIZE, MUTED_COLOR, MARGIN, y - 2f, spec.tableWidth(), contactLine);
+            y = drawWrappedText(content, fonts.regular(), SMALL_FONT_SIZE, MUTED_COLOR, MARGIN, y - 1f, spec.tableWidth(), contactLine);
         }
 
         String complianceLine = joinNonBlank(
                 settings != null ? settings.getRegulatoryLine() : null,
                 settings != null ? settings.getEffectiveFssai() : null);
         if (!complianceLine.isBlank()) {
-            y = drawWrappedText(content, FONT, SMALL_FONT_SIZE, MUTED_COLOR, MARGIN, y - 2f, spec.tableWidth(), complianceLine);
+            y = drawWrappedText(content, fonts.regular(), SMALL_FONT_SIZE, MUTED_COLOR, MARGIN, y - 1f, spec.tableWidth(), complianceLine);
+        }
+
+        y -= 9f;
+        y = drawText(content, fonts.strong(), 13f, TEXT_COLOR, MARGIN, y,
+                safe(document.title(), "Operational Report"));
+        drawRightAlignedText(content, fonts.regular(), BODY_FONT_SIZE, MUTED_COLOR,
+                spec.pageSize().getWidth() - MARGIN, y, "Page " + pageNumber);
+
+        List<String> metaLines = new ArrayList<>();
+        metaLines.add("Workspace: " + safe(document.workspace(), "Operations workspace"));
+        metaLines.add("Compliance: " + safe(document.complianceMode(), "Operational review"));
+        metaLines.add("Period: " + safe(document.periodLabel(), "-"));
+        metaLines.add("Generated On: " + formatDate(document.generatedAt()));
+        metaLines.add("Prepared By: " + userDisplay(document.generatedBy()));
+        if (document.activeFilter() != null && !document.activeFilter().isBlank()) {
+            metaLines.add("Active Filter: " + document.activeFilter().trim());
+        }
+
+        if (!firstPage) {
+            metaLines = List.of(
+                    "Continuation page for " + safe(document.title(), "Operational Report"),
+                    "Period: " + safe(document.periodLabel(), "-"),
+                    "Prepared By: " + userDisplay(document.generatedBy()));
         }
 
         y -= 8f;
-        String title = safe(document.title(), "Operational Report");
-        y = drawText(content, FONT_BOLD, 13f, TEXT_COLOR, MARGIN, y, title);
-        drawRightAlignedText(content, FONT_BOLD, BODY_FONT_SIZE, MUTED_COLOR,
-                spec.pageSize().getWidth() - MARGIN, y, "Page " + pageNumber);
+        y = drawInfoBox(content, fonts, spec, y, metaLines, document.summary(), firstPage ? document.complianceNote() : null);
+        return y - 8f;
+    }
 
-        if (firstPage) {
-            List<String> introLines = new ArrayList<>();
-            introLines.add("Workspace: " + safe(document.workspace(), "Operations workspace"));
-            introLines.add("Compliance: " + safe(document.complianceMode(), "Operational review"));
-            introLines.add("Period: " + safe(document.periodLabel(), "-"));
-            introLines.add("Generated On: " + formatDate(document.generatedAt()));
-            introLines.add("Prepared By: " + userDisplay(document.generatedBy()));
-            if (document.activeFilter() != null && !document.activeFilter().isBlank()) {
-                introLines.add("Active Filter: " + document.activeFilter().trim());
-            }
-
-            y -= 6f;
-            for (String line : introLines) {
-                y = drawWrappedText(content, FONT, BODY_FONT_SIZE, TEXT_COLOR, MARGIN, y, spec.tableWidth(), line);
-            }
-
-            if (document.description() != null && !document.description().isBlank()) {
-                y -= 4f;
-                y = drawWrappedText(content, FONT, BODY_FONT_SIZE, MUTED_COLOR, MARGIN, y, spec.tableWidth(), document.description());
-            }
-            if (document.summary() != null && !document.summary().isBlank()) {
-                y -= 4f;
-                y = drawWrappedText(content, FONT_BOLD, BODY_FONT_SIZE, TEXT_COLOR, MARGIN, y, spec.tableWidth(), document.summary());
-            }
-            if (document.complianceNote() != null && !document.complianceNote().isBlank()) {
-                y -= 4f;
-                y = drawWrappedText(content, FONT, SMALL_FONT_SIZE, MUTED_COLOR, MARGIN, y, spec.tableWidth(), document.complianceNote());
-            }
-        } else {
-            String period = safe(document.periodLabel(), "-");
-            y -= 6f;
-            y = drawWrappedText(content, FONT, BODY_FONT_SIZE, MUTED_COLOR, MARGIN, y, spec.tableWidth(),
-                    "Continuation page for " + title + " | Period: " + period);
+    private static float drawInfoBox(PDPageContentStream content,
+                                     Fonts fonts,
+                                     PageSpec spec,
+                                     float topY,
+                                     List<String> lines,
+                                     String emphasis,
+                                     String note) throws IOException {
+        List<String> allLines = new ArrayList<>();
+        for (String line : lines) {
+            allLines.addAll(wrapText(line, fonts.regular(), BODY_FONT_SIZE, spec.tableWidth() - (SECTION_PADDING * 2)));
+        }
+        if (emphasis != null && !emphasis.isBlank()) {
+            allLines.addAll(wrapText(emphasis, fonts.strong(), BODY_FONT_SIZE, spec.tableWidth() - (SECTION_PADDING * 2)));
+        }
+        if (note != null && !note.isBlank()) {
+            allLines.addAll(wrapText(note, fonts.regular(), SMALL_FONT_SIZE, spec.tableWidth() - (SECTION_PADDING * 2)));
         }
 
-        return y - 10f;
+        float height = (allLines.size() * (BODY_FONT_SIZE + LINE_GAP)) + 18f;
+        content.setNonStrokingColor(BOX_FILL);
+        content.addRect(MARGIN, topY - height, spec.tableWidth(), height);
+        content.fill();
+        content.setStrokingColor(BORDER_COLOR);
+        content.addRect(MARGIN, topY - height, spec.tableWidth(), height);
+        content.stroke();
+
+        float y = topY - 12f;
+        int lineIndex = 0;
+        for (String line : lines) {
+            for (String wrapped : wrapText(line, fonts.regular(), BODY_FONT_SIZE, spec.tableWidth() - (SECTION_PADDING * 2))) {
+                y = drawText(content, fonts.regular(), BODY_FONT_SIZE, lineIndex == 0 ? TEXT_COLOR : MUTED_COLOR,
+                        MARGIN + SECTION_PADDING, y, wrapped);
+            }
+            lineIndex++;
+        }
+        if (emphasis != null && !emphasis.isBlank()) {
+            for (String wrapped : wrapText(emphasis, fonts.strong(), BODY_FONT_SIZE, spec.tableWidth() - (SECTION_PADDING * 2))) {
+                y = drawText(content, fonts.strong(), BODY_FONT_SIZE, TEXT_COLOR, MARGIN + SECTION_PADDING, y, wrapped);
+            }
+        }
+        if (note != null && !note.isBlank()) {
+            for (String wrapped : wrapText(note, fonts.regular(), SMALL_FONT_SIZE, spec.tableWidth() - (SECTION_PADDING * 2))) {
+                y = drawText(content, fonts.regular(), SMALL_FONT_SIZE, MUTED_COLOR, MARGIN + SECTION_PADDING, y, wrapped);
+            }
+        }
+        return topY - height;
     }
 
     private static float drawTableHeader(PDPageContentStream content,
                                          PageSpec spec,
                                          List<String> headers,
                                          List<Float> columnWidths,
+                                         Fonts fonts,
                                          float y) throws IOException {
-        RowLayout headerLayout = buildRowLayout(headers, columnWidths);
-        float headerTop = y;
+        RowLayout headerLayout = buildRowLayout(headers, columnWidths, fonts.strong(), HEADER_FONT_SIZE);
+        float topY = y;
         float x = MARGIN;
 
         content.setNonStrokingColor(TABLE_HEADER_FILL);
-        content.addRect(MARGIN, headerTop - headerLayout.height(), spec.tableWidth(), headerLayout.height());
+        content.addRect(MARGIN, topY - headerLayout.height(), spec.tableWidth(), headerLayout.height());
         content.fill();
 
         for (int i = 0; i < columnWidths.size(); i++) {
             float width = columnWidths.get(i);
-            drawCellBorder(content, x, headerTop, width, headerLayout.height());
-            List<String> lines = headerLayout.lines().get(i);
-            drawCellText(content, x, headerTop, width, headerLayout.height(), lines, FONT_BOLD, HEADER_FONT_SIZE, TEXT_COLOR);
+            drawCellBorder(content, x, topY, width, headerLayout.height());
+            drawCellText(content, x, topY, width, headerLayout.height(), headerLayout.lines().get(i),
+                    fonts.strong(), HEADER_FONT_SIZE, TEXT_COLOR, false);
             x += width;
         }
-        return headerTop - headerLayout.height();
+        return topY - headerLayout.height();
     }
 
-    private static void drawRow(PageContext page,
+    private static void drawRow(PDPageContentStream content,
+                                float rowTop,
                                 PageSpec spec,
                                 RowLayout rowLayout,
-                                List<Float> columnWidths) throws IOException {
-        float rowTop = page.cursorY();
+                                List<Float> columnWidths,
+                                List<Boolean> numericColumns,
+                                Fonts fonts,
+                                int rowIndex) throws IOException {
         float x = MARGIN;
+        if (rowIndex % 2 == 1) {
+            content.setNonStrokingColor(TABLE_ROW_ALT_FILL);
+            content.addRect(MARGIN, rowTop - rowLayout.height(), spec.tableWidth(), rowLayout.height());
+            content.fill();
+        }
         for (int i = 0; i < columnWidths.size(); i++) {
             float width = columnWidths.get(i);
-            drawCellBorder(page.content(), x, rowTop, width, rowLayout.height());
-            drawCellText(page.content(), x, rowTop, width, rowLayout.height(),
-                    rowLayout.lines().get(i), FONT, BODY_FONT_SIZE, TEXT_COLOR);
+            drawCellBorder(content, x, rowTop, width, rowLayout.height());
+            drawCellText(content, x, rowTop, width, rowLayout.height(),
+                    rowLayout.lines().get(i), fonts.regular(), BODY_FONT_SIZE, TEXT_COLOR, numericColumns.get(i));
             x += width;
         }
-        page.setCursorY(rowTop - rowLayout.height());
     }
 
     private static void drawFooter(PDPageContentStream content,
                                    PageSpec spec,
                                    ReportPrintDocument document,
+                                   Fonts fonts,
                                    int pageNumber) throws IOException {
         float footerY = MARGIN - 6f;
-        String footerLeft = "Computer generated report | Page " + pageNumber;
-        String footerRight = "Generated " + formatDate(document.generatedAt() != null ? document.generatedAt() : LocalDateTime.now());
-
         content.setStrokingColor(BORDER_COLOR);
         content.moveTo(MARGIN, footerY + 14f);
         content.lineTo(spec.pageSize().getWidth() - MARGIN, footerY + 14f);
         content.stroke();
 
-        drawText(content, FONT, SMALL_FONT_SIZE, MUTED_COLOR, MARGIN, footerY + 6f, footerLeft);
-        drawRightAlignedText(content, FONT, SMALL_FONT_SIZE, MUTED_COLOR,
-                spec.pageSize().getWidth() - MARGIN, footerY + 6f, footerRight);
+        drawText(content, fonts.regular(), SMALL_FONT_SIZE, MUTED_COLOR, MARGIN, footerY + 6f,
+                "Computer generated report | Page " + pageNumber);
+        drawRightAlignedText(content, fonts.regular(), SMALL_FONT_SIZE, MUTED_COLOR,
+                spec.pageSize().getWidth() - MARGIN, footerY + 6f,
+                "Generated " + formatDate(document.generatedAt() != null ? document.generatedAt() : LocalDateTime.now()));
     }
 
-    private static RowLayout buildRowLayout(List<String> row, List<Float> columnWidths) throws IOException {
+    private static RowLayout buildRowLayout(List<String> row,
+                                            List<Float> columnWidths,
+                                            PDFont font,
+                                            float fontSize) throws IOException {
         List<List<String>> allLines = new ArrayList<>();
         float maxHeight = 0f;
-
         for (int i = 0; i < columnWidths.size(); i++) {
             String value = i < row.size() ? row.get(i) : "";
-            List<String> lines = wrapText(value, FONT, BODY_FONT_SIZE, columnWidths.get(i) - (CELL_PADDING_X * 2));
+            List<String> lines = wrapText(value, font, fontSize, columnWidths.get(i) - (CELL_PADDING_X * 2));
             allLines.add(lines);
-            maxHeight = Math.max(maxHeight, cellHeight(lines.size(), BODY_FONT_SIZE));
+            maxHeight = Math.max(maxHeight, cellHeight(lines.size(), fontSize));
         }
-
         return new RowLayout(allLines, maxHeight);
     }
 
-    private static List<Float> computeColumnWidths(List<String> headers, List<List<String>> rows, float availableWidth) {
-        int columnCount = Math.max(1, headers.size());
+    private static List<Float> computeColumnWidths(List<String> headers,
+                                                   List<List<String>> rows,
+                                                   float availableWidth) {
         List<Float> widths = new ArrayList<>();
-        int sampleRows = Math.min(rows.size(), 80);
+        if (headers == null || headers.isEmpty()) {
+            return widths;
+        }
 
-        for (int i = 0; i < columnCount; i++) {
-            int maxChars = safe(headers.size() > i ? headers.get(i) : "", "Column").length();
+        int sampleRows = Math.min(rows.size(), 80);
+        for (int i = 0; i < headers.size(); i++) {
+            String header = headers.get(i);
+            int maxChars = header != null ? header.length() : 10;
             for (int rowIndex = 0; rowIndex < sampleRows; rowIndex++) {
                 List<String> row = rows.get(rowIndex);
                 if (i < row.size() && row.get(i) != null) {
-                    maxChars = Math.max(maxChars, row.get(i).length());
+                    maxChars = Math.max(maxChars, Math.min(42, row.get(i).length()));
                 }
             }
-            float estimated = Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, (maxChars * 4.8f) + (CELL_PADDING_X * 2)));
-            widths.add(estimated);
-        }
 
-        normalizeWidths(widths, availableWidth);
+            float width;
+            if (isDetailHeader(header)) {
+                width = clamp((maxChars * 6.3f) + 26f, 145f, 250f);
+            } else if (isNumericHeader(header)) {
+                width = clamp((maxChars * 5.2f) + 20f, 82f, 118f);
+            } else {
+                width = clamp((maxChars * 5.8f) + 22f, 102f, 175f);
+            }
+            widths.add(width);
+        }
+        normalizeWidths(widths, headers, availableWidth);
         return widths;
     }
 
-    private static void normalizeWidths(List<Float> widths, float availableWidth) {
-        float totalWidth = sum(widths);
-        if (totalWidth < availableWidth) {
-            float extraPerColumn = (availableWidth - totalWidth) / widths.size();
+    private static void normalizeWidths(List<Float> widths,
+                                        List<String> headers,
+                                        float availableWidth) {
+        float total = sum(widths);
+        if (total < availableWidth) {
+            float extra = (availableWidth - total) / widths.size();
             for (int i = 0; i < widths.size(); i++) {
-                widths.set(i, widths.get(i) + extraPerColumn);
+                widths.set(i, widths.get(i) + extra);
             }
             return;
         }
 
-        while (totalWidth > availableWidth + 0.5f) {
+        while (total > availableWidth + 0.5f) {
             float shrinkable = 0f;
-            for (float width : widths) {
-                shrinkable += Math.max(0f, width - MIN_COLUMN_WIDTH);
+            for (int i = 0; i < widths.size(); i++) {
+                shrinkable += Math.max(0f, widths.get(i) - minWidth(headers.get(i)));
             }
             if (shrinkable <= 0f) {
                 break;
             }
 
-            float overshoot = totalWidth - availableWidth;
+            float overshoot = total - availableWidth;
             for (int i = 0; i < widths.size(); i++) {
                 float current = widths.get(i);
-                float currentShrinkable = Math.max(0f, current - MIN_COLUMN_WIDTH);
+                float currentShrinkable = Math.max(0f, current - minWidth(headers.get(i)));
                 if (currentShrinkable <= 0f) {
                     continue;
                 }
                 float reduction = overshoot * (currentShrinkable / shrinkable);
-                widths.set(i, Math.max(MIN_COLUMN_WIDTH, current - reduction));
+                widths.set(i, Math.max(minWidth(headers.get(i)), current - reduction));
             }
-            totalWidth = sum(widths);
+            total = sum(widths);
         }
     }
 
+    private static List<Boolean> detectNumericColumns(List<String> headers) {
+        List<Boolean> result = new ArrayList<>();
+        for (String header : headers) {
+            result.add(isNumericHeader(header));
+        }
+        return result;
+    }
+
+    private static boolean isNumericHeader(String header) {
+        String normalized = header == null ? "" : header.trim().toLowerCase();
+        return normalized.contains("qty")
+                || normalized.contains("amount")
+                || normalized.contains("value")
+                || normalized.contains("tax")
+                || normalized.contains("gst")
+                || normalized.contains("rate")
+                || normalized.contains("mrp")
+                || normalized.contains("discount")
+                || normalized.contains("balance")
+                || normalized.contains("stock")
+                || normalized.contains("count")
+                || normalized.contains("net")
+                || normalized.contains("total");
+    }
+
+    private static boolean isDetailHeader(String header) {
+        String normalized = header == null ? "" : header.trim().toLowerCase();
+        return normalized.contains("item")
+                || normalized.contains("medicine")
+                || normalized.contains("name")
+                || normalized.contains("vendor")
+                || normalized.contains("customer")
+                || normalized.contains("doctor")
+                || normalized.contains("description")
+                || normalized.contains("generic")
+                || normalized.contains("invoice");
+    }
+
+    private static float minWidth(String header) {
+        if (isDetailHeader(header)) {
+            return 132f;
+        }
+        if (isNumericHeader(header)) {
+            return 78f;
+        }
+        return 94f;
+    }
+
     private static List<String> wrapText(String text, PDFont font, float fontSize, float maxWidth) throws IOException {
-        String safeText = safe(text, "-").replace('\r', ' ');
+        String safeText = sanitize(text == null || text.isBlank() ? "-" : text).replace('\r', ' ');
         List<String> lines = new ArrayList<>();
         for (String paragraph : safeText.split("\n")) {
             wrapParagraph(paragraph, font, fontSize, maxWidth, lines);
@@ -363,19 +473,27 @@ public final class ReportPdfExporter {
                                      List<String> lines,
                                      PDFont font,
                                      float fontSize,
-                                     Color color) throws IOException {
-        float lineHeight = fontSize + LINE_GAP;
+                                     Color color,
+                                     boolean rightAligned) throws IOException {
         float textY = topY - CELL_PADDING_Y - fontSize;
         for (String line : lines) {
             if (textY < topY - height + CELL_PADDING_Y) {
                 break;
             }
-            drawText(content, font, fontSize, color, x + CELL_PADDING_X, textY, line);
-            textY -= lineHeight;
+            float textX = x + CELL_PADDING_X;
+            if (rightAligned) {
+                textX = x + width - CELL_PADDING_X - textWidth(font, fontSize, line);
+            }
+            drawText(content, font, fontSize, color, textX, textY, line);
+            textY -= (fontSize + LINE_GAP);
         }
     }
 
-    private static void drawCellBorder(PDPageContentStream content, float x, float topY, float width, float height) throws IOException {
+    private static void drawCellBorder(PDPageContentStream content,
+                                       float x,
+                                       float topY,
+                                       float width,
+                                       float height) throws IOException {
         content.setStrokingColor(BORDER_COLOR);
         content.addRect(x, topY - height, width, height);
         content.stroke();
@@ -389,9 +507,8 @@ public final class ReportPdfExporter {
                                          float y,
                                          float maxWidth,
                                          String text) throws IOException {
-        List<String> lines = wrapText(text, font, fontSize, maxWidth);
         float currentY = y;
-        for (String line : lines) {
+        for (String line : wrapText(text, font, fontSize, maxWidth)) {
             currentY = drawText(content, font, fontSize, color, x, currentY, line);
         }
         return currentY;
@@ -421,8 +538,7 @@ public final class ReportPdfExporter {
                                              float y,
                                              String text) throws IOException {
         String safeText = sanitize(text);
-        float width = textWidth(font, fontSize, safeText);
-        drawText(content, font, fontSize, color, rightX - width, y, safeText);
+        drawText(content, font, fontSize, color, rightX - textWidth(font, fontSize, safeText), y, safeText);
     }
 
     private static float textWidth(PDFont font, float fontSize, String text) throws IOException {
@@ -439,6 +555,10 @@ public final class ReportPdfExporter {
             total += value;
         }
         return total;
+    }
+
+    private static float clamp(float value, float min, float max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     private static String safe(String value, String fallback) {
@@ -459,11 +579,6 @@ public final class ReportPdfExporter {
         return value != null ? value.format(DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a")) : "-";
     }
 
-    @SuppressWarnings("unused")
-    private static String formatDate(LocalDate value) {
-        return value != null ? value.format(DateTimeFormatter.ofPattern("dd MMM yyyy")) : "-";
-    }
-
     private static String userDisplay(String username) {
         return safe(username, "System");
     }
@@ -472,25 +587,19 @@ public final class ReportPdfExporter {
         StringBuilder builder = new StringBuilder();
         String text = value == null ? "" : value;
         for (char c : text.toCharArray()) {
-            if (c >= 32 && c <= 126) {
-                builder.append(c);
-            } else if (c == '\t') {
-                builder.append(' ');
-            } else {
-                builder.append('?');
+            if (!Character.isISOControl(c) || c == '\t' || c == '\n') {
+                builder.append(c == '\t' ? ' ' : c);
             }
         }
         return builder.toString();
     }
 
     private static PageSpec resolvePageSpec(ReportPrintDocument document) {
-        boolean landscape = document.headers().size() >= 6;
+        boolean landscape = document.headers().size() >= 7;
         PDRectangle pageSize = landscape
                 ? new PDRectangle(PDRectangle.A4.getHeight(), PDRectangle.A4.getWidth())
                 : PDRectangle.A4;
-        float tableWidth = pageSize.getWidth() - (MARGIN * 2);
-        float footerTop = MARGIN + 24f;
-        return new PageSpec(pageSize, tableWidth, footerTop);
+        return new PageSpec(pageSize, pageSize.getWidth() - (MARGIN * 2), MARGIN + 28f);
     }
 
     private record PageSpec(PDRectangle pageSize, float tableWidth, float footerTop) {
@@ -523,5 +632,12 @@ public final class ReportPdfExporter {
     }
 
     private record RowLayout(List<List<String>> lines, float height) {
+    }
+
+    private record Fonts(PDFont regular, PDFont strong) {
+        private static Fonts load(PDDocument pdf) throws IOException {
+            PDFont regular = PdfFontSupport.loadRegular(pdf);
+            return new Fonts(regular, regular);
+        }
     }
 }

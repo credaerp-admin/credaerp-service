@@ -788,8 +788,7 @@ public class ReportsController implements Initializable {
         for (Map<String, Object> rec : records) {
             ObservableList<String> row = FXCollections.observableArrayList();
             row.add(getStringValue(rec, "hsn", "-"));
-            String desc = getStringValue(rec, "description", "-");
-            row.add(desc != null && desc.length() > 30 ? desc.substring(0, 30) + "..." : (desc != null ? desc : "-"));
+            row.add(getStringValue(rec, "description", "-"));
             row.add(formatQuantity(rec.get("quantity")));
             row.add(formatAmount(rec.get("taxable_value")));
             row.add(formatAmount(rec.get("cgst")));
@@ -1102,7 +1101,7 @@ public class ReportsController implements Initializable {
 
     private void setupHsnColumns() {
         addColumn("HSN Code", 0, 100);
-        addColumn("Description", 1, 200);
+        addColumn("Description", 1, 320);
         addColumn("Qty Sold", 2, 70);
         addColumn("Taxable Val", 3, 100);
         addColumn("CGST", 4, 90);

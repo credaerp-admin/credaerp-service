@@ -1,5 +1,6 @@
 package com.saitech.pos.controller;
 
+import com.saitech.pos.dao.DayClosureDAO;
 import com.saitech.pos.dao.PurchaseDAO;
 import com.saitech.pos.dao.PurchaseReturnDAO;
 import com.saitech.pos.util.AppExecutor;
@@ -65,6 +66,7 @@ public class PurchaseReturnController {
 
     private PurchaseDAO purchaseDAO = new PurchaseDAO();
     private PurchaseReturnDAO returnDAO = new PurchaseReturnDAO();
+    private DayClosureDAO dayClosureDAO = new DayClosureDAO();
     private PurchaseInvoice currentInvoice;
     private ObservableList<PurchaseItemWrapper> tableItems = FXCollections.observableArrayList();
 
@@ -195,6 +197,10 @@ public class PurchaseReturnController {
 
     @FXML
     private void handleSaveReturn() {
+        if (!dayClosureDAO.hasActiveShift()) {
+            showAlert("Shift Required", "A shift must be open to save procurement returns and update stock.");
+            return;
+        }
         if (currentInvoice == null) {
             showAlert("Error", "Please select a purchase invoice first.");
             return;

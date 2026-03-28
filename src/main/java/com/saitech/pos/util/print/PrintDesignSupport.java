@@ -28,10 +28,12 @@ import java.util.List;
 import java.util.function.Function;
 
 final class PrintDesignSupport {
+    private static final String FONT_FAMILY = "Arial";
     private static final String COLOR_TEXT = "#163247";
     private static final String COLOR_MUTED = "#607284";
     private static final String COLOR_BORDER = "#D9E3EA";
     private static final String COLOR_SOFT = "#F5F8FA";
+    private static final String COLOR_PAGE = "#FFFFFF";
     private static final String COLOR_SUCCESS = "#1F7A5A";
     private static final String COLOR_DANGER = "#B7483A";
     private static final String COLOR_INFO = "#1F5F8B";
@@ -45,7 +47,11 @@ final class PrintDesignSupport {
 
     static VBox createDocumentRoot(double prefWidth) {
         VBox root = new VBox(18);
-        root.setStyle("-fx-background-color: white; -fx-font-family: 'Georgia';");
+        root.setStyle("-fx-background-color: " + COLOR_PAGE + ";" +
+                "-fx-border-color: " + COLOR_BORDER + ";" +
+                "-fx-border-radius: 18;" +
+                "-fx-background-radius: 18;" +
+                "-fx-font-family: '" + FONT_FAMILY + "';");
         root.setPadding(new Insets(28));
         root.setPrefWidth(prefWidth);
         return root;
@@ -55,21 +61,21 @@ final class PrintDesignSupport {
         VBox header = new VBox(8);
 
         Label pharmacyName = new Label(safe(settings != null ? settings.getPharmacyName() : null, "ArogyaPOS"));
-        pharmacyName.setFont(Font.font("Georgia", FontWeight.BOLD, 24));
+        pharmacyName.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 23));
         pharmacyName.setTextFill(Color.web(COLOR_TEXT));
 
         Label address = new Label(safe(settings != null ? settings.getFullAddress() : null, ""));
-        address.setFont(Font.font("Georgia", 11));
+        address.setFont(Font.font(FONT_FAMILY, 11));
         address.setTextFill(Color.web(COLOR_MUTED));
         address.setWrapText(true);
 
         Label contact = new Label(buildContactLine(settings));
-        contact.setFont(Font.font("Georgia", 11));
+        contact.setFont(Font.font(FONT_FAMILY, 11));
         contact.setTextFill(Color.web(COLOR_MUTED));
         contact.setWrapText(true);
 
         Label compliance = new Label(buildComplianceLine(settings));
-        compliance.setFont(Font.font("Georgia", 10));
+        compliance.setFont(Font.font(FONT_FAMILY, 10));
         compliance.setTextFill(Color.web(COLOR_MUTED));
         compliance.setWrapText(true);
 
@@ -127,7 +133,7 @@ final class PrintDesignSupport {
                 "-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-border-radius: 14;" +
                 "-fx-background-radius: 14;" +
-                "-fx-padding: 16;");
+                "-fx-padding: 18 16;");
 
         int rowIndex = 0;
         for (int i = 0; i < rows.size(); i += 2) {
@@ -149,7 +155,7 @@ final class PrintDesignSupport {
     static VBox createItemsSection(String caption, Node content) {
         VBox section = new VBox(8);
         Label title = new Label(caption);
-        title.setFont(Font.font("Georgia", FontWeight.BOLD, 13));
+        title.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 13));
         title.setTextFill(Color.web(COLOR_TEXT));
         section.getChildren().addAll(title, content);
         return section;
@@ -219,21 +225,21 @@ final class PrintDesignSupport {
             row.setAlignment(Pos.CENTER_RIGHT);
             Label label = new Label(line.label());
             label.setTextFill(Color.web(COLOR_MUTED));
-            label.setFont(Font.font("Georgia", 12));
+            label.setFont(Font.font(FONT_FAMILY, 12));
             Label value = new Label(formatCurrency(line.amount()));
             value.setTextFill(Color.web(COLOR_TEXT));
-            value.setFont(Font.font("Georgia", FontWeight.SEMI_BOLD, 12));
+            value.setFont(Font.font(FONT_FAMILY, FontWeight.SEMI_BOLD, 12));
             row.getChildren().addAll(label, value);
             box.getChildren().add(row);
         }
         box.getChildren().add(createDivider());
         Label emphasisCaption = new Label(emphasisLabel.toUpperCase());
         emphasisCaption.setTextFill(Color.web(COLOR_MUTED));
-        emphasisCaption.setFont(Font.font("Georgia", FontWeight.BOLD, 11));
+        emphasisCaption.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 11));
 
         Label emphasisAmount = new Label(formatCurrency(emphasisValue));
         emphasisAmount.setTextFill(Color.web(accentColor));
-        emphasisAmount.setFont(Font.font("Georgia", FontWeight.BOLD, 20));
+        emphasisAmount.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 20));
         box.getChildren().addAll(emphasisCaption, emphasisAmount);
         return box;
     }
@@ -246,7 +252,7 @@ final class PrintDesignSupport {
                 "-fx-background-radius: 14;" +
                 "-fx-padding: 14 16;");
         Label heading = new Label(title);
-        heading.setFont(Font.font("Georgia", FontWeight.BOLD, 12));
+        heading.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 12));
         heading.setTextFill(Color.web(COLOR_TEXT));
         box.getChildren().add(heading);
         for (String line : lines) {
@@ -255,7 +261,7 @@ final class PrintDesignSupport {
             }
             Label label = new Label(line);
             label.setWrapText(true);
-            label.setFont(Font.font("Georgia", 11));
+            label.setFont(Font.font(FONT_FAMILY, 11));
             label.setTextFill(Color.web(COLOR_MUTED));
             box.getChildren().add(label);
         }
@@ -270,13 +276,41 @@ final class PrintDesignSupport {
                 "-fx-background-radius: 14;" +
                 "-fx-padding: 14 16;");
         Label heading = new Label(title);
-        heading.setFont(Font.font("Georgia", FontWeight.BOLD, 12));
+        heading.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 12));
         heading.setTextFill(Color.web(accentColor));
         Label detail = new Label(body);
         detail.setWrapText(true);
-        detail.setFont(Font.font("Georgia", 11));
+        detail.setFont(Font.font(FONT_FAMILY, 11));
         detail.setTextFill(Color.web(COLOR_TEXT));
         box.getChildren().addAll(heading, detail);
+        return box;
+    }
+
+    static VBox createSignaturePanel(String title, String signerLabel, String signerValue) {
+        VBox box = new VBox(8);
+        box.setPrefWidth(220);
+        box.setStyle("-fx-background-color: white;" +
+                "-fx-border-color: " + COLOR_BORDER + ";" +
+                "-fx-border-radius: 14;" +
+                "-fx-background-radius: 14;" +
+                "-fx-padding: 14 16;");
+
+        Label heading = new Label(title);
+        heading.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 12));
+        heading.setTextFill(Color.web(COLOR_TEXT));
+
+        Label signer = new Label(safe(signerValue, signerLabel));
+        signer.setFont(Font.font(FONT_FAMILY, FontWeight.SEMI_BOLD, 12));
+        signer.setTextFill(Color.web(COLOR_TEXT));
+
+        Separator divider = createDivider();
+        divider.setPadding(new Insets(18, 0, 0, 0));
+
+        Label line = new Label(signerLabel);
+        line.setFont(Font.font(FONT_FAMILY, 10.5));
+        line.setTextFill(Color.web(COLOR_MUTED));
+
+        box.getChildren().addAll(heading, signer, divider, line);
         return box;
     }
 
@@ -358,7 +392,7 @@ final class PrintDesignSupport {
     private static Label label(String text) {
         Label label = new Label(text);
         label.setWrapText(true);
-        label.setFont(Font.font("Georgia", FontWeight.BOLD, 11));
+        label.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 11));
         label.setTextFill(Color.web(COLOR_MUTED));
         return label;
     }
@@ -366,7 +400,7 @@ final class PrintDesignSupport {
     private static Label value(String text) {
         Label label = new Label(safe(text, "-"));
         label.setWrapText(true);
-        label.setFont(Font.font("Georgia", FontWeight.SEMI_BOLD, 11));
+        label.setFont(Font.font(FONT_FAMILY, FontWeight.SEMI_BOLD, 11));
         label.setTextFill(Color.web(COLOR_TEXT));
         return label;
     }
@@ -376,7 +410,7 @@ final class PrintDesignSupport {
             private final Label label = new Label();
             {
                 label.setWrapText(true);
-                label.setFont(Font.font("Georgia", 11));
+                label.setFont(Font.font(FONT_FAMILY, 11));
                 label.setTextFill(Color.web(COLOR_TEXT));
                 label.setMaxWidth(Double.MAX_VALUE);
             }

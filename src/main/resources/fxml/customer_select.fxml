@@ -35,6 +35,8 @@
         <Button fx:id="nextPageBtn" text="➡" onAction="#handleNextPage" styleClass="action-button" disable="true" />
         
         <Region HBox.hgrow="ALWAYS" />
+        <Button fx:id="walkInBtn" text="Skip to Walk-in" onAction="#handleWalkIn" style="-fx-background-color: transparent; -fx-text-fill: -color-primary; -fx-cursor: hand; -fx-font-weight: bold;" />
+        <Separator orientation="VERTICAL" />
         <Button fx:id="cancelBtn" text="Cancel" onAction="#handleCancel" style="-fx-background-color: transparent; -fx-text-fill: -color-text-muted; -fx-cursor: hand;" />
         <Button fx:id="customerSelectContinueBtn" text="Select &amp; Continue" onAction="#handleSelect" styleClass="action-button, success" prefWidth="180" />
     </HBox>

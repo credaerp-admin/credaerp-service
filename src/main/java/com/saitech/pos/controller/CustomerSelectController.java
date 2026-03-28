@@ -230,6 +230,12 @@ public class CustomerSelectController implements Initializable {
     }
 
     @FXML
+    private void handleWalkIn() {
+        selectedCustomer = null; // Explicitly no selection
+        closeStage();
+    }
+
+    @FXML
     private void handleCancel() {
         selectedCustomer = null;
         closeStage();

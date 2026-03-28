@@ -5,11 +5,13 @@ import com.saitech.pos.model.*;
 import com.saitech.pos.util.print.PurchaseInvoicePrintLayout;
 import com.saitech.pos.util.print.PurchaseReturnPrintLayout;
 import com.saitech.pos.util.print.CustomerPaymentPrintLayout;
+import com.saitech.pos.util.ExportStatusPopup;
 import com.saitech.pos.util.print.ReportPrintDocument;
 import com.saitech.pos.util.print.ReportPrintLayout;
 import com.saitech.pos.util.print.ReportPdfExporter;
 import com.saitech.pos.util.print.SaleCreditNotePrintLayout;
 import com.saitech.pos.util.print.SaleInvoicePrintLayout;
+import com.saitech.pos.util.print.PdfExportRuntime;
 import com.saitech.pos.util.print.TransactionPdfExporter;
 import com.saitech.pos.util.print.TransactionPrintDocument;
 import javafx.print.Printer;
@@ -401,18 +403,21 @@ public class PrinterUtil {
                 return;
             }
 
-            AppExecutor.execute(() -> {
+            ExportStatusPopup.Handle status = ExportStatusPopup.showProgress(
+                    "Preparing PDF",
+                    "Saving " + jobName + " as a PDF. You can continue using the application.");
+            PdfExportRuntime.executeExport(jobName, () -> {
                 boolean success = false;
                 try {
                     ReportPdfExporter.export(document, settings, file);
                     success = true;
                     logger.info("Successfully exported {} to searchable PDF: {}", jobName, file.getAbsolutePath());
                     javafx.application.Platform.runLater(() ->
-                            AlertUtil.showInfo("Saved as PDF", "No printer found.\nReport was saved as PDF to:\n" + file.getName()));
+                            status.success("PDF Saved", jobName + " was saved to " + file.getName()));
                 } catch (Exception e) {
                     logger.error("Error creating report PDF fallback", e);
                     javafx.application.Platform.runLater(() ->
-                            AlertUtil.showError("PDF Export Failed", "Could not save the report as a PDF."));
+                            status.error("PDF Export Failed", "Could not save " + jobName + " as PDF."));
                 } finally {
                     if (onComplete != null) {
                         final boolean finalSuccess = success;
@@ -434,18 +439,21 @@ public class PrinterUtil {
                 return;
             }
 
-            AppExecutor.execute(() -> {
+            ExportStatusPopup.Handle status = ExportStatusPopup.showProgress(
+                    "Preparing PDF",
+                    "Saving " + jobName + " as a PDF. You can continue using the application.");
+            PdfExportRuntime.executeExport(jobName, () -> {
                 boolean success = false;
                 try {
                     TransactionPdfExporter.export(document, settings, file);
                     success = true;
                     logger.info("Successfully exported {} to searchable PDF: {}", jobName, file.getAbsolutePath());
                     javafx.application.Platform.runLater(() ->
-                            AlertUtil.showInfo("Saved as PDF", "No printer found.\nDocument was saved as PDF to:\n" + file.getName()));
+                            status.success("PDF Saved", jobName + " was saved to " + file.getName()));
                 } catch (Exception e) {
                     logger.error("Error creating structured PDF fallback for {}", jobName, e);
                     javafx.application.Platform.runLater(() ->
-                            AlertUtil.showError("PDF Export Failed", "Could not save the document as a PDF."));
+                            status.error("PDF Export Failed", "Could not save " + jobName + " as PDF."));
                 } finally {
                     if (onComplete != null) {
                         final boolean finalSuccess = success;
@@ -490,8 +498,11 @@ public class PrinterUtil {
                     return;
                 }
 
+                ExportStatusPopup.Handle status = ExportStatusPopup.showProgress(
+                        "Preparing PDF",
+                        "Saving " + jobName + " as a PDF. You can continue using the application.");
                 // 3. Generate PDF in background thread
-                AppExecutor.execute(() -> {
+                PdfExportRuntime.executeExport(jobName, () -> {
                     boolean success = false;
                     try (org.apache.pdfbox.pdmodel.PDDocument document = new org.apache.pdfbox.pdmodel.PDDocument()) {
                         for (javafx.scene.image.Image fxImage : images) {
@@ -522,15 +533,15 @@ public class PrinterUtil {
                         document.save(file);
                         success = true;
                         logger.info("Successfully exported " + jobName + " to PDF: " + file.getAbsolutePath());
-                        
+
                         javafx.application.Platform.runLater(() -> {
-                            AlertUtil.showInfo("Saved as PDF", "No printer found.\nDocument was safely saved as PDF to:\n" + file.getName());
+                            status.success("PDF Saved", jobName + " was saved to " + file.getName());
                         });
 
                     } catch (Exception e) {
                         logger.error("Error creating fallback PDF", e);
                         javafx.application.Platform.runLater(() -> {
-                            AlertUtil.showError("PDF Export Failed", "Could not save the document as a PDF.");
+                            status.error("PDF Export Failed", "Could not save " + jobName + " as PDF.");
                         });
                     } finally {
                         if (onComplete != null) {
