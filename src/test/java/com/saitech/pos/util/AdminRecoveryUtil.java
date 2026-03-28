@@ -9,10 +9,8 @@ import java.io.Console;
 import java.util.Scanner;
 
 /**
- * STANDALONE EMERGENCY ADMIN RECOVERY TOOL
- * 
- * This tool resets the 'admin' user password or creates it if it doesn't exist.
- * It is intended for use by support staff when a client forgets their credentials.
+ * Vendor-side emergency admin recovery utility.
+ * This stays out of the client runtime jar.
  */
 public class AdminRecoveryUtil {
     private static final Logger logger = LoggerFactory.getLogger(AdminRecoveryUtil.class);
@@ -25,15 +23,14 @@ public class AdminRecoveryUtil {
 
             System.out.println("This tool will reset the 'admin' user password.");
             System.out.print("Type RECOVER to continue: ");
-            
+
             String confirm = scanner.nextLine();
-            
+
             if (!"RECOVER".equalsIgnoreCase(confirm.trim())) {
                 System.out.println("Aborted.");
                 return;
             }
 
-            // We need to initialize the DB connection first
             DatabaseInitializer.initialize();
 
             SupportTenantResolver.TenantOption selectedTenant = SupportTenantResolver.chooseTenant(
@@ -74,7 +71,7 @@ public class AdminRecoveryUtil {
                 admin.setFullName("System Administrator");
                 admin.setRole("ADMIN");
                 admin.setActive(true);
-                
+
                 if (userDAO.saveUser(admin)) {
                     System.out.println("SUCCESS: Admin user created with your new password.");
                 } else {

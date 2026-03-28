@@ -1,91 +1,87 @@
 # ArogyaPOS Pharmacy Client User Guide
 
-Operational handbook for pharmacy owners, pharmacists, cashiers, store managers, and back-office staff.
+Operational handbook for pharmacy owners, pharmacists, cashiers, purchase staff, and managers.
 
-## 0. Installation, Launch, and Update
+## 1. Quick Start
 
-### First installation
+### Daily Use In One View
 
-Your installer may be run by your vendor or by your store staff.
+| If You Want To... | Use This Part Of ArogyaPOS |
+| --- | --- |
+| bill a customer quickly | POS Terminal |
+| pause and continue a bill later | Hold Bill / Resume Bill |
+| record a customer payment later | Customer Payment |
+| add purchase stock correctly | Purchase Entry |
+| handle vendor return or debit note | Purchase Return / Debit Note |
+| fix physical stock mismatch | Stock Adjustment |
+| review expiry risk | Dashboard, Expiry Register, Expiry Issue |
+| check reorder need | Shortage Queue, Inventory Intelligence |
+| print GST and compliance reports | Reports and Compliance |
+| verify backup status | Database Settings, Dashboard, Support & Diagnostics |
 
-Windows:
-
-- double-click `install_client.bat`
-- use the `ArogyaPOS` desktop shortcut after installation
-
-macOS:
-
-- double-click `install_client.command`
-- use the `ArogyaPOS.command` desktop launcher after installation
-
-The app is installed into your home ArogyaPOS folder and your live database is not deleted by the installer.
-
-### Daily launch
+### Daily Launch
 
 Use the desktop launcher created by the installer:
 
-- `ArogyaPOS` on Windows
-- `ArogyaPOS.command` on macOS
+- Windows: `ArogyaPOS`
+- macOS: `ArogyaPOS.command`
 
-### Software update
+### Daily Closing
 
-When you receive a new update file:
+Before leaving the store:
 
-1. close ArogyaPOS
-2. copy the file into your ArogyaPOS install folder as `ArogyaPOS_update.jar`
-3. run:
-   - `Update ArogyaPOS` on Windows
-   - `Update ArogyaPOS.command` on macOS
+1. review major warnings on the dashboard
+2. confirm pending dues or vendor issues if relevant
+3. confirm backup status is healthy
+4. if a manual backup was required that day, confirm it completed
 
-The updater replaces the application file only. It does not erase live billing data.
+## 2. What Problems The System Solves
 
-## 1. What ArogyaPOS Solves In Daily Work
-
-| Common Pharmacy Headache | What To Use In ArogyaPOS |
+| Common Pharmacy Headache | What ArogyaPOS Does |
 | --- | --- |
-| Customer queue gets stuck because one bill is interrupted | `Hold Bill` and `Resume Bill` in POS |
-| Cash drawer does not match at closing | Split payment tracking, customer payment entry, day book |
-| Medicines are on shelf but not in system stock | Purchase Entry, Sales Return, Stock Adjustment |
-| Staff forgets what to reorder | Reorder level, shortage queue, purchase order flow |
-| Expiring stock gets missed | Dashboard expiry alerts, expiry register, expiry issue |
-| Vendor balance is unclear | Purchase Entry, Vendor Payment, Purchase Return, Debit Note |
-| Inspector asks for drug and tax records | H1, Narcotics, GSTR-1, HSN Summary, Audit Logs |
-| Password or license problem blocks billing | In-app admin recovery and license export on the same machine |
-| Fear of system crash or machine failure | Automatic backup, backup warning, support diagnostics, off-site sync |
+| customer queue breaks when one bill is interrupted | hold/resume billing |
+| shelf stock and software stock do not match | purchase-linked stock, sales return flow, stock adjustment |
+| staff forgets what to reorder | reorder level, shortage queue, intelligence |
+| expiring stock is noticed too late | expiry alerts, expiry register, expiry issue |
+| vendor balance is unclear | purchase, vendor payment, debit note, purchase return |
+| GST or drug register is stressful at review time | reports, compliance, audit logs |
+| printer failure stops documentation | print plus PDF fallback |
+| password or license issue blocks work | in-app recovery on the same machine |
 
-## 2. Who Should Use Which Part
+## 3. Who Should Use Which Module
 
-- Owner / Admin: settings, users, reports, backup, compliance, recovery
-- Cashier: POS billing, customer returns, customer payments
-- Pharmacist: batch verification, prescription-linked billing, expiry handling
-- Purchase staff: purchase entry, shortage processing, vendor payments, vendor returns
-- Auditor / manager: reports, audit logs, H1, narcotics, GST, stock valuation
+- Owner or Admin: settings, users, reports, compliance, backup, diagnostics
+- Cashier: POS billing, customer return, customer payment
+- Pharmacist: batch verification, loose quantity handling, expiry attention
+- Purchase Staff: purchase entry, shortage conversion, vendor payment, vendor return
+- Manager or Auditor: day book, sales and purchase registers, audit logs, stock and profitability review
 
-## 3. First-Time Setup Before Go-Live
+## 4. First-Time Setup Before Go-Live
 
-### Company and tax
+### Company Profile
 
 1. Open `Settings > Company Profile`.
-2. Fill pharmacy name, address, GST number, drug license details, phone, and invoice header details.
-3. Verify the same details on test print and PDF export.
+2. Fill pharmacy name, address, GSTIN, drug license, phone, and invoice header details.
+3. Verify the same values on print or PDF output.
 
-### Printer
+### Printer Settings
 
 1. Open `Settings > Printer Settings`.
-2. Refresh printers and choose the correct printer.
-3. Test print.
-4. If no printer is available, ArogyaPOS falls back to PDF output.
+2. Refresh available printers.
+3. Select the correct printer and paper size.
+4. Run test print.
+5. If there is no printer, verify PDF fallback works properly.
 
 ### Users
 
 1. Open `Settings > User Management`.
 2. Create separate accounts for owner, cashier, and pharmacist.
-3. Do not share the admin password.
-4. Use strong passwords for all staff accounts.
+3. Keep the admin password private.
+4. Use strong passwords for all live users.
 
 ### Masters
 
-Before live billing, confirm:
+Before live billing, verify:
 
 - tax slabs
 - categories
@@ -93,380 +89,218 @@ Before live billing, confirm:
 - manufacturers
 - units
 - schedules
-- doctors if needed
-- vendor and customer masters
+- doctors if required
+- vendors
+- customers
 
 ### Backup
 
 1. Open `Settings > Database Settings`.
-2. Enable automatic backup and set the preferred daily time.
-3. Confirm `Last Backup` and `Next Backup` are visible.
-4. Sync the backup folder to Google Drive or another off-site location.
+2. Enable automatic backup and choose the daily time.
+3. Confirm both `Last Backup` and `Next Backup` are visible.
+4. Keep the backup folder synced to Google Drive or another off-site location if possible.
 
-### Training
+### HSN
 
-- Use `Training Mode` for new staff.
-- Training Mode should be used for practice billing, practice returns, and printer familiarization.
-- Training Mode does not affect live stock, accounts, or live sales.
+- HSN entry is manual in item master.
+- If the vendor bill already contains the correct `6-digit` or `8-digit` HSN, enter that exact number.
+- If the exact HSN is not yet known, keep it blank and maintain it later from the supplier bill or GST reference.
 
-### HSN entry
+## 5. Recommended Opening Routine
 
-- HSN is currently maintained manually in item master.
-- If your vendor invoice already contains the correct 6-digit or 8-digit HSN, enter that number directly.
-- If you do not have the exact number, leave it blank and complete it later from the vendor bill or GST HSN reference.
+Start the day with this checklist:
 
-## 4. Daily Opening Routine
+1. log in and review dashboard warnings
+2. confirm printer is available or PDF fallback works
+3. check shortage queue and expiry attention items
+4. verify backup is not overdue
+5. confirm the counter machine is not low on disk space
 
-Recommended start-of-day checklist:
+## 6. POS Billing
 
-1. Log in and check dashboard warnings.
-2. Confirm printer is available or PDF fallback works.
-3. Check shortage queue.
-4. Check expiring items and high-risk items.
-5. Check backup warning status. If the app says backup is overdue, resolve it before the day becomes busy.
-
-## 5. POS Terminal: Sales and Billing
-
-### Normal billing
+### Normal Billing
 
 1. Open `POS Terminal`.
-2. Scan barcode or search by medicine name.
-3. Verify batch, expiry, quantity, MRP, and tax.
-4. Add customer details only if required.
-5. Save and print.
+2. Scan barcode or search medicine by name.
+3. Verify batch, expiry, quantity, rate, and tax.
+4. Add customer only if required.
+5. Save and print or export.
 
-### Hold and resume bill
+### Hold and Resume Bill
 
-Use this when a customer pauses billing.
+Use this when a customer pauses or delays payment:
 
-1. Add items normally.
-2. Click `Hold Bill`.
-3. Continue with other customers.
-4. Use `Resume Bill` when the customer returns.
+1. add items normally
+2. click `Hold Bill`
+3. continue serving other customers
+4. use `Resume Bill` when the customer returns
 
-### Split payment
+### Split Payment
 
-Use when the customer pays using more than one mode.
+Use when payment comes from more than one mode:
 
-1. Finalize bill items.
-2. Choose split payment.
-3. Enter amount by payment mode such as cash, UPI, or card.
-4. Save only after the full amount is allocated.
+1. finalize items
+2. choose split payment
+3. enter amount under cash, UPI, card, or other supported modes
+4. save only when the full bill amount is allocated
 
-### Customer dues and payments
+### Customer Dues
 
-Use when you allow credit sales or maintain family/nursing-home accounts.
+1. select the customer while billing
+2. collect full or partial amount
+3. save the due correctly
+4. later record recovery from `Customer Payment`
 
-1. Select customer while billing.
-2. If full amount is not collected, save with due amount.
-3. Later, go to customer payment and record collection properly.
+## 7. Customer Return
 
-### Loyalty
-
-- Points are awarded based on configured settings.
-- Redemption should happen from the POS flow, not by manual discount adjustment.
-
-## 6. Customer Return Workflow
-
-Always process customer returns from the return module, not by stock adjustment.
+Always use the return module, not stock adjustment, for a real customer return.
 
 1. Open `POS > Sales Return`.
-2. Search original invoice.
-3. Select the exact return item and quantity.
+2. Search the original invoice.
+3. Select the correct item and return quantity.
 4. Enter the reason.
 5. Save the return.
 
-What happens automatically:
+This keeps stock, return history, customer accounts, and credit note logic aligned.
 
-- stock comes back correctly
-- return history is updated
-- credit note or refund impact is recorded
-- customer financials stay correct
+## 8. Inventory Operations
 
-## 7. Inventory Management
+### Item Master
 
-### Item master
-
-Use item master to define:
+Use item master to maintain:
 
 - barcode
 - medicine name
 - generic name
-- tax slab
+- tax
 - reorder level
-- ratio / pack size
+- ratio or pack size
 - schedule and prescription requirement
+- optional manual HSN
 
-Do not use item master to add live stock quantity from a purchase. Live stock should come through purchase entry or stock entry.
+Do not use item master to add live stock from a purchase. Use purchase entry or stock entry for that.
 
-### Stock entry
+### Stock Entry
 
 Use for:
 
 - opening stock
-- migration corrections
-- stock received outside standard purchase flow when approved operationally
+- controlled correction during migration
+- approved stock addition outside normal purchase flow
 
-### Stock adjustment
+### Stock Adjustment
 
-Use only for physical count mismatch, breakage correction, or controlled operational correction.
+Use only for:
 
-Always enter a clear reason because this is an auditable action.
+- physical count mismatch
+- breakage
+- controlled operational correction
 
-### Expiry handling
+Always enter a clear reason.
+
+### Expiry Handling
 
 Use:
 
-- dashboard expiry alerts for attention
-- expiry register to review expiring/expired batches
-- expiry issue to remove unusable stock from live sale availability
+- dashboard alerts for early attention
+- expiry register for review
+- expiry issue for removing unsellable stock from active availability
 
-### Shortage handling
+### Shortage and Reorder
 
-Shortage queue helps when stock falls below reorder level.
+Use shortage queue to:
 
-Use it to:
-
-- review low stock
+- identify low stock
 - assign vendor
-- convert demand into purchase orders
+- convert requirement into purchase action
 
-### Inventory intelligence
+### Inventory Intelligence
 
-This screen highlights:
+Use this for:
 
-- stock-out risk
-- days of cover
-- reorder suggestions
+- stock-out risk review
+- days-of-cover review
+- reorder suggestion prioritization
 
-It is paged and searchable, so large catalogs can still be handled without loading all rows at once.
+## 9. Procurement and Vendor Work
 
-## 8. Procurement and Vendor Operations
+### Purchase Entry
 
-### Purchase entry
+Use purchase entry for real inward stock from supplier bills.
 
-Use this when stock is physically received.
+Best practice:
 
-1. Open purchase entry.
-2. Select vendor.
-3. Enter vendor invoice number and date.
-4. Add item, batch, expiry, purchase rate, quantity, free quantity, MRP, and tax.
-5. Save.
+1. select vendor
+2. enter invoice details exactly
+3. verify item, batch, expiry, quantity, free quantity, and tax
+4. save only after line values match the vendor bill
 
-What this updates:
+### Receive Against Purchase Order
 
-- item stock
-- batch stock
-- procurement history
-- vendor payable position
+Use this if shortage or planning was already converted into a PO. It keeps operational history cleaner.
 
-### Receive against purchase order
+### Vendor Payment
 
-Use this when you first create a PO and later convert it into actual received stock.
+Use vendor payment to record settlement instead of keeping it informal outside the system.
 
-### Vendor payments
+### Purchase Return and Debit Note
 
-Use vendor payment instead of manual balance correction.
+Use these when stock goes back to vendor or vendor liability changes because of damaged, expired, or disputed items.
 
-Record:
+## 10. Reports and Compliance
 
-- payment amount
-- payment mode
-- remarks or reference
-
-### Purchase return and debit note
-
-Use purchase return when stock goes back to vendor.
-
-Use debit note when:
-
-- vendor short-supplied
-- damaged goods are returned
-- commercial claim is raised
-
-These flows protect both inventory and vendor ledger correctness.
-
-## 9. Reports and Compliance
-
-### Daily and business control reports
+### Daily or Frequent Review
 
 - Day Book
 - Sales Register
-- Purchase Register
-- Returns Register
-- Stock Valuation
-- Profit / Loss
-- Item Performance
+- Procurement Register
+- Shortage and expiry views
+- Customer and vendor balance views
 
-### Tax and statutory reports
+### Compliance and Inspection
 
 - GSTR-1
 - HSN Summary
-- Audit Logs
-
-### Pharmaceutical compliance
-
 - H1 Register
 - Narcotics Register
+- Audit Logs
 
-### Best practice
+Use these from the dedicated Reports and Compliance screens rather than manual spreadsheet work.
 
-Run these routinely:
+## 11. Backup, Recovery, and Safety
 
-- every day: day book, sales, shortage, expiry
-- every week: vendor outstanding, customer outstanding, audit logs
-- every month: stock valuation, profit/loss, GST-facing reports
+### Backup Rules
 
-## 10. Settings, Backup, Recovery, and Support
+- automatic backup should remain enabled
+- overdue backup warning should never be ignored
+- off-site sync is strongly recommended
 
-### Automatic backup
+### Password Recovery
 
-ArogyaPOS supports:
+If login is blocked and site policy allows it, use `Recover Admin Access` from the login screen.
 
-- scheduled daily automatic backup
-- startup catch-up backup if the machine missed the scheduled time
-- backup health warning if the last successful backup is too old
+### License Recovery
 
-Open `Settings > Database Settings` to verify:
+If the same machine needs license recovery, use `Copy Installed Key` or `Export Installed Key` from the license screen.
 
-- auto backup is enabled
-- last backup time
-- next backup time
+## 12. What Staff Should Never Do
 
-### Printer and PDF fallback
+- do not delete app files from the install folder
+- do not manually edit PostgreSQL files
+- do not use stock adjustment instead of real sales return or purchase return
+- do not run updates during peak billing hours unless instructed
+- do not share the admin password casually
+- do not ignore repeated backup warnings
 
-- If printer exists, the system prints normally.
-- If printer is unavailable, reports fall back to PDF.
-- Report PDF export is structured and text-based, not a blurred screenshot.
+## 13. When To Call The Engineer Or Vendor
 
-### Support diagnostics
+Ask for help if:
 
-Use `Support & Diagnostics` when you need a support bundle.
+- the app does not open
+- printer is missing from the operating system itself
+- backup keeps failing
+- reports appear structurally wrong
+- the machine was replaced and license must be moved
+- there is any doubt before a major update
 
-It can help you verify:
-
-- database status
-- backup health
-- environment details
-- logs and diagnostics bundle export
-
-### Admin recovery
-
-If staff forgets the admin password on the same machine:
-
-1. On the login screen, use `Recover Admin Access`.
-2. Follow the in-app steps.
-3. Set a new strong password.
-
-Fallback scripts still exist for advanced support use:
-
-- `reset-admin.sh`
-- `reset-admin.bat`
-
-### License recovery
-
-If the license needs to be re-applied on the same machine:
-
-1. Open the license screen.
-2. Use `Copy Installed Key` or `Export Installed Key`.
-3. Re-apply the same key if needed.
-
-Fallback scripts still exist:
-
-- `recover-license.sh`
-- `recover-license.bat`
-
-## 11. Day-End Routine
-
-Recommended closing checklist:
-
-1. Verify day book against cash drawer and digital collections.
-2. Review customer returns and vendor returns entered during the day.
-3. Check shortage queue.
-4. Check backup health.
-5. Make sure the system closes normally.
-
-## 12. Weekly and Monthly Routine
-
-### Weekly
-
-- review expired and near-expiry batches
-- settle vendor payment entries
-- review customer dues
-- review audit logs for unusual activity
-
-### Monthly
-
-- stock valuation
-- GST reports
-- profit/loss review
-- H1 / narcotics review if applicable
-- verify backup restore readiness
-
-## 13. Troubleshooting Quick Answers
-
-### Printer not working
-
-1. Refresh printer settings.
-2. Test print again.
-3. If still unavailable, use PDF fallback temporarily.
-
-### Stock is wrong
-
-Check in this order:
-
-1. Was purchase entry done?
-2. Was customer return processed from return module?
-3. Was expiry issue posted?
-4. If physical mismatch remains, use stock adjustment with reason.
-
-### Vendor balance looks wrong
-
-Check:
-
-1. purchase entries
-2. vendor payments
-3. purchase returns
-4. debit notes
-
-Do not correct vendor balance by direct DB edits.
-
-### Customer due looks wrong
-
-Check:
-
-1. original sale payment mode
-2. recorded customer payment
-3. credit note usage
-
-### Backup warning is visible
-
-1. Open database settings.
-2. Check last successful backup.
-3. Run a manual backup if necessary.
-4. Confirm backup folder exists and is writable.
-5. Confirm cloud sync is still working if configured.
-
-## 14. Operating Principles
-
-To keep the system clean:
-
-- use the correct module for each business action
-- avoid manual stock fixes unless truly required
-- avoid shared logins
-- review backups regularly
-- use Training Mode for practice
-- use support export instead of guessing when something is unclear
-
-## 15. Summary
-
-ArogyaPOS works best when each pharmacy action is recorded in its proper workflow:
-
-- sell from POS
-- return from return module
-- receive stock from purchase entry
-- correct stock from stock adjustment
-- pay vendors from vendor payment
-- recover data from backup tools
-
-If you follow that discipline, the software reduces the most common pharmacy headaches: queue delays, stock mismatch, vendor confusion, compliance stress, and support downtime.
+For issue handling, also use the [Client Troubleshooting and Resolution Guide](CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md).

@@ -27,6 +27,13 @@ mkdir "%DIST_DIR%\docs"
 mkdir "%DIST_DIR%\assets"
 
 copy /Y "%APP_JAR_SRC%" "%DIST_DIR%\ArogyaPOS.jar" >nul
+powershell -NoProfile -Command ^
+  "Add-Type -AssemblyName System.IO.Compression.FileSystem; " ^
+  "$jar='%DIST_DIR%\ArogyaPOS.jar'; " ^
+  "$entries=@('com/saitech/pos/util/LicenseGeneratorUtil.class','com/saitech/pos/util/AdminRecoveryUtil.class','com/saitech/pos/util/LicenseRecoveryUtil.class','com/saitech/pos/util/SupportTenantResolver.class','com/saitech/pos/util/SupportTenantResolver$TenantOption.class','com/saitech/pos/util/tools/AdminResetTool.class','com/saitech/pos/util/tools/LicenseRecoveryTool.class'); " ^
+  "$zip=[System.IO.Compression.ZipFile]::Open($jar,'Update'); " ^
+  "foreach($entryName in $entries){ $entry=$zip.GetEntry($entryName); if($entry){ $entry.Delete() } }; " ^
+  "$zip.Dispose()"
 copy /Y "%ROOT_DIR%\start.bat" "%DIST_DIR%\start.bat" >nul
 copy /Y "%ROOT_DIR%\start.sh" "%DIST_DIR%\start.sh" >nul
 copy /Y "%ROOT_DIR%\deploy\install_client.bat" "%DIST_DIR%\install_client.bat" >nul
@@ -35,17 +42,15 @@ copy /Y "%ROOT_DIR%\deploy\install_client.command" "%DIST_DIR%\install_client.co
 copy /Y "%ROOT_DIR%\deploy\update_arogya.bat" "%DIST_DIR%\update_arogya.bat" >nul
 copy /Y "%ROOT_DIR%\deploy\update_arogya.sh" "%DIST_DIR%\update_arogya.sh" >nul
 copy /Y "%ROOT_DIR%\deploy\update_arogya.command" "%DIST_DIR%\update_arogya.command" >nul
-copy /Y "%ROOT_DIR%\reset-admin.bat" "%DIST_DIR%\reset-admin.bat" >nul
-copy /Y "%ROOT_DIR%\reset-admin.sh" "%DIST_DIR%\reset-admin.sh" >nul
-copy /Y "%ROOT_DIR%\recover-license.bat" "%DIST_DIR%\recover-license.bat" >nul
-copy /Y "%ROOT_DIR%\recover-license.sh" "%DIST_DIR%\recover-license.sh" >nul
 copy /Y "%ROOT_DIR%\deploy\config.template.properties" "%DIST_DIR%\config.template.properties" >nul
 copy /Y "%ROOT_DIR%\README.md" "%DIST_DIR%\README.md" >nul
+copy /Y "%ROOT_DIR%\docs\README.md" "%DIST_DIR%\docs\README.md" >nul
 copy /Y "%ROOT_DIR%\docs\PHARMACY_CLIENT_USER_GUIDE.md" "%DIST_DIR%\docs\PHARMACY_CLIENT_USER_GUIDE.md" >nul
 copy /Y "%ROOT_DIR%\docs\AROGYA_POS_PITCH_DECK.md" "%DIST_DIR%\docs\AROGYA_POS_PITCH_DECK.md" >nul
 copy /Y "%ROOT_DIR%\docs\DEPLOYMENT_ENGINEER_GUIDE.md" "%DIST_DIR%\docs\DEPLOYMENT_ENGINEER_GUIDE.md" >nul
-copy /Y "%ROOT_DIR%\deploy\README_UPDATER.txt" "%DIST_DIR%\docs\README_UPDATER.txt" >nul
-copy /Y "%ROOT_DIR%\deploy\README_BACKUP_GUIDE.txt" "%DIST_DIR%\docs\README_BACKUP_GUIDE.txt" >nul
+copy /Y "%ROOT_DIR%\docs\CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md" "%DIST_DIR%\docs\CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md" >nul
+copy /Y "%ROOT_DIR%\deploy\README_UPDATER.md" "%DIST_DIR%\docs\README_UPDATER.md" >nul
+copy /Y "%ROOT_DIR%\deploy\README_BACKUP_GUIDE.md" "%DIST_DIR%\docs\README_BACKUP_GUIDE.md" >nul
 copy /Y "%ROOT_DIR%\assets\arogyapos_icon.png" "%DIST_DIR%\assets\arogyapos_icon.png" >nul
 
 powershell -NoProfile -Command "Compress-Archive -Path '%DIST_DIR%\*' -DestinationPath '%ZIP_PATH%' -Force"

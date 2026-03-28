@@ -11,6 +11,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
 
+/**
+ * Vendor-side tenant selection helper for support utilities.
+ * This stays out of the client runtime jar.
+ */
 public final class SupportTenantResolver {
     private static final Logger logger = LoggerFactory.getLogger(SupportTenantResolver.class);
 

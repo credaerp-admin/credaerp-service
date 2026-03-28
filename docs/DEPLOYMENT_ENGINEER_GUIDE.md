@@ -1,206 +1,195 @@
 # ArogyaPOS Deployment Engineer Guide
 
-Guide for the engineer or vendor operator who prepares the release bundle, installs the app on a new client machine, updates an existing client, and performs the go-live checks.
+Field guide for the engineer or vendor operator who packages the release, installs it on a new client machine, updates an existing client, and signs off go-live readiness.
 
-## 1. Deployment Model
+## 1. Deployment At A Glance
 
-ArogyaPOS is designed for:
+| Topic | Standard |
+| --- | --- |
+| Deployment style | single-counter local desktop deployment |
+| Database | local PostgreSQL |
+| Client runtime | desktop launcher plus local JAR |
+| Update model | one-click updater that replaces application JAR only |
+| Data safety principle | application code and PostgreSQL data remain separate |
 
-- single-counter local deployment
-- local PostgreSQL database
-- desktop launcher based startup
-- zero-loss application update by replacing the application JAR
+## 2. What The Engineer Is Responsible For
 
-The application code and the PostgreSQL data are separate. Your job during deployment is to:
+- prepare a clean release bundle
+- install the app into the standard client folder
+- preserve live config and live database during updates
+- verify printer, backup, and core operational flows
+- hand over the machine with clear operator guidance
 
-- place the application files correctly
-- verify the machine prerequisites
-- preserve the database and config during update
-- confirm the core billing and print flows after install
+## 3. Release Bundle Contents
 
-## 2. What Ships In The Release Bundle
-
-The release bundle now includes:
+The standard release bundle should contain:
 
 - `ArogyaPOS.jar`
 - `install_client.bat` and `install_client.command`
 - `update_arogya.bat` and `update_arogya.sh`
 - `start.bat` and `start.sh`
-- `reset-admin.*` and `recover-license.*`
-- client and deployment documentation
 - `config.template.properties`
+- core documentation in Markdown
 
-## 3. Easiest Release Packaging Flow
+Vendor-only recovery or license-generation tooling must not be included in the client bundle.
 
-For engineering use, the compact path is:
-
-Windows:
-
-1. Build or place the final JAR as `ArogyaPOS.jar` in repo root, or generate `target/pos-1.0-SNAPSHOT.jar`.
-2. Run `deploy\\build_release_bundle.bat`.
-3. Send the generated zip from `dist\\`.
-
-macOS:
-
-1. Build or place the final JAR as `ArogyaPOS.jar` in repo root, or generate `target/pos-1.0-SNAPSHOT.jar`.
-2. Run `./deploy/build_release_bundle.sh`.
-3. Send the generated zip from `dist/`.
-
-This is the recommended replacement for manually collecting files.
-
-## 4. Machine Prerequisites
-
-Before install on the client machine, confirm:
-
-- Java 17 runtime is installed
-- PostgreSQL is installed and reachable
-- database credentials are correct
-- `pg_dump`, `pg_restore`, and `psql` are available on PATH
-- printer driver is installed if the site uses a physical printer
-- the client has local write access to their home directory
-
-## 5. New Client Installation
+## 4. Recommended Packaging Flow
 
 ### Windows
 
-1. Extract the release zip.
-2. Double-click `install_client.bat`.
-3. The installer copies the app into `%USERPROFILE%\\ArogyaPOS`.
-4. The installer creates desktop shortcuts:
-   - `ArogyaPOS`
-   - `Update ArogyaPOS`
-5. Launch ArogyaPOS from the desktop icon.
+1. build or place the final JAR as `ArogyaPOS.jar`, or generate `target/pos-1.0-SNAPSHOT.jar`
+2. run `deploy\\build_release_bundle.bat`
+3. send the generated zip from `dist\\`
 
 ### macOS
 
-1. Extract the release zip.
-2. Double-click `install_client.command`.
-3. The installer copies the app into `~/ArogyaPOS`.
-4. The installer creates desktop launchers:
-   - `ArogyaPOS.command`
-   - `Update ArogyaPOS.command`
-5. Launch ArogyaPOS from the desktop launcher.
+1. build or place the final JAR as `ArogyaPOS.jar`, or generate `target/pos-1.0-SNAPSHOT.jar`
+2. run `./deploy/build_release_bundle.sh`
+3. send the generated zip from `dist/`
 
-### Important installer behavior
+This is the preferred flow. Do not manually assemble release folders from workspace files.
 
-- Existing `config.properties` is preserved.
-- Existing PostgreSQL data is not touched.
-- If external config is missing, the installer creates it from `config.template.properties`.
+## 5. Machine Prerequisites
 
-## 6. Existing Client Update
+Before install, confirm:
 
-### Standard flow
+- Java 17 runtime is present
+- PostgreSQL is installed and reachable
+- `pg_dump`, `pg_restore`, and `psql` are available
+- correct database credentials are ready
+- the user has write access to their home directory
+- printer driver is installed if the site uses physical printing
 
-1. Confirm recent successful backup.
-2. Ask the client to close ArogyaPOS.
-3. Copy the new JAR into the installed app folder as:
-   - `ArogyaPOS_update.jar`
-4. Run:
-   - `Update ArogyaPOS` desktop shortcut on Windows
+## 6. Standard Install Paths
+
+| Platform | Installed Folder |
+| --- | --- |
+| Windows | `%USERPROFILE%\\ArogyaPOS` |
+| macOS | `~/ArogyaPOS` |
+
+The installer also creates desktop launchers for app start and update.
+
+## 7. New Client Installation
+
+### Windows
+
+1. extract the release zip
+2. run `install_client.bat`
+3. verify desktop shortcuts are created
+4. launch the app from the desktop icon
+
+### macOS
+
+1. extract the release zip
+2. run `install_client.command`
+3. verify desktop launchers are created
+4. launch the app from the desktop launcher
+
+### Installer Behavior To Expect
+
+- preserves existing `config.properties`
+- creates `config.properties` from template if missing
+- copies documentation into the installed `docs` folder
+- does not touch existing PostgreSQL data
+
+## 8. Existing Client Update
+
+### Standard Update Flow
+
+1. confirm a recent successful backup
+2. ask the client to close ArogyaPOS
+3. place the new file in the install folder as `ArogyaPOS_update.jar`
+4. run:
+   - `Update ArogyaPOS` on Windows
    - `Update ArogyaPOS.command` on macOS
 
-### Installed app folder
+### What The Updater Does
 
-Windows:
-
-- `%USERPROFILE%\\ArogyaPOS`
-
-macOS:
-
-- `~/ArogyaPOS`
-
-### What the updater does
-
-- closes the app
-- backs up the current JAR as `ArogyaPOS_backup.jar`
-- replaces the app JAR
-- restarts the app
+- closes the running app
+- keeps a rollback copy as `ArogyaPOS_backup.jar`
+- replaces the main app JAR
+- restarts the application
 
 It does not:
 
-- delete the PostgreSQL database
-- delete user data
-- reset configuration
+- delete the database
+- delete billing data
+- reset user configuration
 
-## 7. Production Database Step
+## 9. Mandatory Database Step For Older Sites
 
-Before go-live or before upgrading an older client database, run:
+Before go-live or while upgrading an older production database, run:
 
 - [performance_indexes.sql](/Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/resources/performance_indexes.sql)
 
-This is especially important for:
+This is particularly important for:
 
 - inventory search
 - sales and procurement registers
 - return history
-- inventory intelligence cold-cache performance
+- inventory intelligence cold-cache behavior
 
-## 8. Post-Install / Post-Update Smoke Checklist
+## 10. Post-Install Smoke Checklist
 
 Minimum sign-off:
 
 1. login works
 2. dashboard opens
-3. POS terminal opens
+3. POS opens
 4. item search works
 5. purchase screen opens
 6. reports screen opens
 7. one invoice save works
-8. one report export works
+8. one report export or print works
 9. printer test or PDF fallback works
-10. Database Settings shows backup status
+10. Database Settings shows healthy backup information
 
-## 9. First Go-Live Configuration Checklist
+## 11. First Go-Live Configuration Checklist
 
-Confirm these before handing over:
+Before handover, confirm:
 
-- company profile details
-- GSTIN and license details
-- invoice prefixes
+- company profile
+- GSTIN and drug license details
+- invoice prefix settings
 - printer selection and paper size
-- backup path and auto backup schedule
-- admin account and role users
+- backup path and daily auto-backup schedule
+- admin account and live user accounts
 - tax masters
-- at least one test customer and one test vendor if training/demo is needed
+- at least one usable vendor and customer if training or demo is needed
 
-## 10. Recovery Tools
+## 12. Recovery Model
 
-In-app first:
+### Client-Facing Recovery
 
 - `Recover Admin Access` on login screen
-- `Copy Installed Key` / `Export Installed Key` on license screen
+- `Copy Installed Key` and `Export Installed Key` on license screen
 
-Fallback scripts in install folder:
+### Vendor-Only Recovery
 
-- `reset-admin.bat` / `reset-admin.sh`
-- `recover-license.bat` / `recover-license.sh`
+CLI recovery or license-generation tooling stays in the engineering workspace only. It should not be copied to client systems.
 
-## 11. What Not To Do
+## 13. What Not To Do
 
-Do not:
+- do not manually replace PostgreSQL data files
+- do not delete the install folder during routine update
+- do not overwrite live `config.properties` casually
+- do not update during active billing unless scheduled
+- do not ship support-only scripts or classes to the client
 
-- manually replace PostgreSQL data files
-- delete `%USERPROFILE%\\ArogyaPOS` or `~/ArogyaPOS` during routine update
-- run updates during active billing
-- overwrite `config.properties` on a live client without reason
-- skip backup verification before major update
-
-## 12. Recommended Support Handover
+## 14. Handover To The Client
 
 Before leaving the site, ensure the client knows:
 
-- which desktop icon starts the app
+- which icon starts the app
 - which icon applies updates
-- where backup status is shown
-- how to export the installed license
-- how to recover admin access from the login screen
+- where to check backup status
+- how to use PDF fallback if the printer is unavailable
+- how to recover admin access or export the installed license on the same machine
 
-## 13. Summary
+## 15. Related Documents
 
-The intended compact deployment flow is:
-
-1. build release bundle
-2. send zip
-3. run one-click installer
-4. run smoke check
-5. use one-click updater for future patches
+- [Documentation Hub](README.md)
+- [Pharmacy Client User Guide](PHARMACY_CLIENT_USER_GUIDE.md)
+- [Client Troubleshooting and Resolution Guide](CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md)
+- [Backup and Recovery Guide](../deploy/README_BACKUP_GUIDE.md)
+- [Install and Update Guide](../deploy/README_UPDATER.md)

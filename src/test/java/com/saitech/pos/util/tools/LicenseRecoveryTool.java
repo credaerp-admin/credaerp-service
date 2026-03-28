@@ -2,12 +2,12 @@ package com.saitech.pos.util.tools;
 
 import com.saitech.pos.model.LicenseInfo;
 import com.saitech.pos.util.LicenseManager;
+
 import java.util.Scanner;
 
 /**
- * Standalone tool to recover or re-inject a license key directly into the database.
- * This tool should be used for out-of-band recovery when the UI is inaccessible 
- * or for automated system restores.
+ * Vendor-side standalone license recovery tool.
+ * This stays out of the client runtime jar.
  */
 public class LicenseRecoveryTool {
 
@@ -27,7 +27,6 @@ public class LicenseRecoveryTool {
             return;
         }
 
-        // Normalize the key (remove whitespace/newlines)
         licenseKey = licenseKey.replaceAll("\\s+", "");
 
         try {

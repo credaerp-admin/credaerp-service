@@ -8,7 +8,6 @@ import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.CredentialPolicy;
 import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.SessionManager;
-import com.saitech.pos.util.SupportTenantResolver;
 import com.saitech.pos.util.TenantContext;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -63,7 +62,6 @@ public class LoginController implements Initializable {
     private static final Map<String, LocalDateTime> lastAttemptAt = new ConcurrentHashMap<>();
     private static final Duration LOGIN_TRACKING_TTL = Duration.ofHours(24);
     private static final int MAX_TRACKED_LOGINS = 5000;
-    private record AdminRecoveryResult(String username, String message) {}
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {

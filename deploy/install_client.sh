@@ -55,11 +55,6 @@ install -m 0755 "$BUNDLE_DIR/start.sh" "$INSTALL_DIR/start.sh"
 install -m 0644 "$BUNDLE_DIR/start.bat" "$INSTALL_DIR/start.bat"
 install -m 0755 "$DEPLOY_DIR/update_arogya.sh" "$INSTALL_DIR/update_arogya.sh"
 install -m 0644 "$DEPLOY_DIR/update_arogya.bat" "$INSTALL_DIR/update_arogya.bat"
-install -m 0755 "$BUNDLE_DIR/reset-admin.sh" "$INSTALL_DIR/reset-admin.sh"
-install -m 0644 "$BUNDLE_DIR/reset-admin.bat" "$INSTALL_DIR/reset-admin.bat"
-install -m 0755 "$BUNDLE_DIR/recover-license.sh" "$INSTALL_DIR/recover-license.sh"
-install -m 0644 "$BUNDLE_DIR/recover-license.bat" "$INSTALL_DIR/recover-license.bat"
-
 if [[ -f "$DEPLOY_DIR/config.template.properties" && ! -f "$INSTALL_DIR/config.properties" ]]; then
     install -m 0644 "$DEPLOY_DIR/config.template.properties" "$INSTALL_DIR/config.properties"
 fi
@@ -69,12 +64,25 @@ if [[ -d "$DOC_SOURCE_DIR" ]]; then
     if [[ -f "$DOC_SOURCE_DIR/DEPLOYMENT_ENGINEER_GUIDE.md" ]]; then
         install -m 0644 "$DOC_SOURCE_DIR/DEPLOYMENT_ENGINEER_GUIDE.md" "$INSTALL_DIR/docs/DEPLOYMENT_ENGINEER_GUIDE.md"
     fi
+    if [[ -f "$DOC_SOURCE_DIR/AROGYA_POS_PITCH_DECK.md" ]]; then
+        install -m 0644 "$DOC_SOURCE_DIR/AROGYA_POS_PITCH_DECK.md" "$INSTALL_DIR/docs/AROGYA_POS_PITCH_DECK.md"
+    fi
 fi
-if [[ -f "$DEPLOY_DIR/README_UPDATER.txt" ]]; then
-    install -m 0644 "$DEPLOY_DIR/README_UPDATER.txt" "$INSTALL_DIR/docs/README_UPDATER.txt"
+if [[ -f "$DOC_SOURCE_DIR/CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md" ]]; then
+    install -m 0644 "$DOC_SOURCE_DIR/CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md" "$INSTALL_DIR/docs/CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md"
 fi
-if [[ -f "$DEPLOY_DIR/README_BACKUP_GUIDE.txt" ]]; then
-    install -m 0644 "$DEPLOY_DIR/README_BACKUP_GUIDE.txt" "$INSTALL_DIR/docs/README_BACKUP_GUIDE.txt"
+if [[ -f "$DOC_SOURCE_DIR/README.md" ]]; then
+    install -m 0644 "$DOC_SOURCE_DIR/README.md" "$INSTALL_DIR/docs/README.md"
+fi
+if [[ -f "$DOC_SOURCE_DIR/README_UPDATER.md" ]]; then
+    install -m 0644 "$DOC_SOURCE_DIR/README_UPDATER.md" "$INSTALL_DIR/docs/README_UPDATER.md"
+elif [[ -f "$DEPLOY_DIR/README_UPDATER.md" ]]; then
+    install -m 0644 "$DEPLOY_DIR/README_UPDATER.md" "$INSTALL_DIR/docs/README_UPDATER.md"
+fi
+if [[ -f "$DOC_SOURCE_DIR/README_BACKUP_GUIDE.md" ]]; then
+    install -m 0644 "$DOC_SOURCE_DIR/README_BACKUP_GUIDE.md" "$INSTALL_DIR/docs/README_BACKUP_GUIDE.md"
+elif [[ -f "$DEPLOY_DIR/README_BACKUP_GUIDE.md" ]]; then
+    install -m 0644 "$DEPLOY_DIR/README_BACKUP_GUIDE.md" "$INSTALL_DIR/docs/README_BACKUP_GUIDE.md"
 fi
 if [[ -f "$ASSET_SOURCE_DIR/arogyapos_icon.png" ]]; then
     mkdir -p "$INSTALL_DIR/assets"

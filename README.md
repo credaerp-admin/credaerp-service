@@ -1,138 +1,118 @@
 # ArogyaPOS
 
-Retail pharmacy billing, inventory, procurement, compliance, and support software for single-counter local deployment.
+Local pharmacy operations software for single-counter deployment with billing, inventory, procurement, compliance, backup, and recovery in one system.
 
-## What This Product Reduces For A Pharmacy
+## Why Pharmacies Use It
 
-ArogyaPOS is built to remove the daily problems that usually slow down a medical store:
+ArogyaPOS is designed to reduce the small daily failures that consume time at a medical store:
 
-- Counter delays from slow medicine search or re-entering interrupted bills
-- Stock mismatches caused by manual return handling, wrong batch selection, or missed purchase entry
-- End-of-day cash mismatch caused by split payments, customer dues, or unrecorded refunds
-- Vendor follow-up confusion caused by shortage lists, pending purchase balances, and debit-note handling
-- Compliance stress around H1, narcotics, GST summaries, and audit trails
-- Panic during support situations because of missing backups, unclear diagnostics, or license/password recovery issues
+- interrupted billing and rescanning at the counter
+- stock mismatches between shelf and software
+- missed expiry and reorder follow-up
+- unclear vendor and customer balances
+- manual return handling that breaks stock and accounts
+- GST and drug-compliance stress during review or inspection
+- panic during printer, backup, password, or license issues
 
-## Core Facilities
+## Product Snapshot
 
-| Area | What ArogyaPOS Does | Day-to-Day Benefit |
+| Area | What It Covers | Practical Outcome |
 | --- | --- | --- |
-| POS Terminal | Barcode/name search, nearest-expiry batch selection, hold/resume bill, split tender, loyalty, credit notes | Faster billing with fewer manual mistakes |
-| Customer Operations | Customer master, due tracking, payment receipts, loyalty redemption | Cleaner receivables and repeat customers |
-| Inventory | Item master, stock entry, stock adjustment, expiry issue/register, shortage queue, inventory intelligence | Better stock visibility and lower dead stock |
-| Procurement | Purchase entry, receive against PO, vendor payments, purchase return, debit note | Vendor transactions stay tied to inventory and accounts |
-| Reports | Sales, purchase, returns, movement, profitability, day book, stock valuation | Faster daily review and owner visibility |
-| Compliance | GSTR-1, HSN summary, H1 register, narcotics register, audit logs | Better inspection readiness |
-| Settings & Safety | Printer setup, company profile, automatic backup, support diagnostics, recovery tools | Lower downtime and easier support |
+| POS Terminal | barcode/name search, hold/resume, split payment, loyalty, credit note | faster billing with fewer corrections |
+| Customer Operations | customer master, dues, payment receipts, loyalty redemption | better receivable control |
+| Inventory | item master, stock entry, stock adjustment, expiry issue/register, shortage queue, intelligence | tighter stock discipline |
+| Procurement | purchase entry, receive against PO, vendor payment, purchase return, debit note | vendor transactions stay tied to stock and accounts |
+| Reports | day book, sales, purchase, returns, profitability, stock and movement reports | quicker owner review |
+| Compliance | GSTR-1, HSN summary, H1, narcotics, audit logs | stronger inspection readiness |
+| Settings and Safety | printer setup, company profile, automatic backup, diagnostics, recovery | lower downtime and simpler support |
 
-## High-Value Workflows
+## Deployment Model
 
-### 1. Faster Billing At The Counter
+ArogyaPOS is intentionally optimized for:
 
-- Instant medicine lookup by barcode or name
-- Hold and resume billing for interrupted customers
-- Cash + UPI + Card split payment tracking
-- Credit-note based return settlement
-- Strip and loose-piece handling without approximation
+- single-counter local deployment
+- local PostgreSQL database
+- desktop-launcher startup
+- one-click install and one-click update
+- safe app-code replacement without touching live data
 
-### 2. Better Inventory Control
+This keeps billing fast and reduces dependency on internet connectivity during day-to-day use.
 
-- Reorder levels and shortage queue
-- Batch-wise stock with expiry awareness
-- Expiry write-off and expiry register
-- Manual stock reconciliation with audit trail
-- Predictive inventory intelligence for reorder planning
+## Heavy-Data Validation
 
-### 3. Cleaner Procurement And Vendor Follow-Up
+The codebase has been benchmarked on a local tenant with more than 1 million core rows across items, batches, invoices, lines, and returns.
 
-- Receive purchases directly into live stock
-- Convert shortage items into purchase orders
-- Purchase return and debit-note workflows
-- Vendor payment tracking against balances
-- Procurement history and register views
+Latest validated p95 examples:
 
-### 4. Stronger Compliance And Reporting
+- item search: `32ms`
+- inventory search page: `282ms`
+- inventory intelligence search: `116ms`
+- procurement history search: `89ms`
+- save purchase: `87ms`
+- save sale: `157ms`
+- save customer return: `101ms`
+- save vendor return: `164ms`
 
-- GST-facing reports including GSTR-1 and HSN summary
-- Schedule H1 and narcotics registers
-- Sales, purchase, return, and audit registers
-- Profit/loss and movement analysis
-
-### 5. Lower Operational Risk
-
-- Daily automatic backup with startup catch-up if the machine missed the scheduled window
-- Backup health visibility on dashboard, support diagnostics, and database settings
-- In-app admin recovery and installed-license export on the same machine
-- Support bundle export for faster diagnosis
-- Zero-loss updater that replaces the JAR without touching the PostgreSQL database
-
-## Performance And Scale
-
-ArogyaPOS is optimized for local single-counter deployment on PostgreSQL.
-
-In this repository, the heavy-load benchmark was validated on a local benchmark tenant with more than 1 million core rows across:
-
-- items
-- item batches
-- sales invoices and sales items
-- purchase invoices and purchase items
-- sales returns and purchase returns
-
-Latest measured p95 on that benchmark tenant:
-
-- Item search: `32ms`
-- Inventory search page: `282ms`
-- Inventory intelligence search: `116ms`
-- Procurement history search: `89ms`
-- Sales history search: `380ms`
-- Save purchase: `87ms`
-- Save sale: `157ms`
-- Save customer return: `101ms`
-- Save vendor return: `164ms`
-
-These are benchmark numbers from this codebase on a local test machine, not a guarantee for every client machine. They are included here to document the current validated scale envelope.
+These are benchmark results from this codebase on a local test setup, not a blanket promise for every machine. They document the current validated scale envelope.
 
 ## Documentation Map
 
+### Start Here
+
+- [Documentation Hub](docs/README.md)
 - [Pharmacy Client User Guide](docs/PHARMACY_CLIENT_USER_GUIDE.md)
+- [Client Troubleshooting and Resolution Guide](docs/CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md)
+
+### Deployment and Operations
+
 - [Deployment Engineer Guide](docs/DEPLOYMENT_ENGINEER_GUIDE.md)
-- [Sales / Product Positioning Notes](docs/AROGYA_POS_PITCH_DECK.md)
-- [Backup Guide](deploy/README_BACKUP_GUIDE.txt)
-- [Updater Guide](deploy/README_UPDATER.txt)
+- [Backup and Recovery Guide](deploy/README_BACKUP_GUIDE.md)
+- [Install and Update Guide](deploy/README_UPDATER.md)
 
-## Deployment And Update Flow
+### Product and Positioning
 
-The compact deployment path for this repo is now:
+- [Sales and Product Positioning Notes](docs/AROGYA_POS_PITCH_DECK.md)
 
-1. Build a release bundle with `deploy/build_release_bundle.sh` or `deploy/build_release_bundle.bat`
-2. Send the generated zip to the site
-3. Client or engineer runs `install_client.command` on macOS or `install_client.bat` on Windows
-4. Future patches are applied with `Update ArogyaPOS` using `ArogyaPOS_update.jar`
+## One-Click Install and Update Flow
 
-This was chosen instead of a heavier CI/CD pipeline because the product is currently deployed as a local single-counter desktop application, where a self-contained release bundle is the simplest and most reliable model.
+### New Client Install
 
-## Recommended Go-Live Practices
+1. Build a release bundle with `deploy/build_release_bundle.sh` or `deploy/build_release_bundle.bat`.
+2. Send the generated zip from `dist/`.
+3. Client or deployment engineer runs:
+   - `install_client.bat` on Windows
+   - `install_client.command` on macOS
+4. Launch from the desktop shortcut created by the installer.
 
-- Complete company profile, tax, printer, and user setup before first billing day
-- Enable and verify automatic backup in Database Settings
-- Sync the backup folder to Google Drive or another off-site location
-- Train new staff in Training Mode before giving live access
-- Review day book, shortage queue, and expiry alerts every day
-- Run the provided performance index script on old production databases before upgrading
+### Future Updates
 
-## Support And Recovery
+1. Close ArogyaPOS.
+2. Copy the new application file into the install folder as `ArogyaPOS_update.jar`.
+3. Run:
+   - `Update ArogyaPOS` on Windows
+   - `Update ArogyaPOS.command` on macOS
 
-Primary recovery paths available inside the application:
+The updater replaces application code only. It does not erase live PostgreSQL data.
 
-- `Recover Admin Access` on the login screen
-- `Copy Installed Key` / `Export Installed Key` on the license screen
-- `Support & Diagnostics` export for logs and environment summary
+## Recommended Go-Live Checklist
 
-Fallback support scripts still ship with the application:
+- complete company profile, GST, and printer setup
+- create users and verify roles
+- enable automatic backup and confirm `Last Backup` and `Next Backup`
+- run [performance_indexes.sql](/Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/resources/performance_indexes.sql) on older production databases
+- verify one real invoice print or PDF fallback
+- verify POS, procurement, reports, backup, and login flows on the actual counter machine
 
-- `reset-admin.sh` / `reset-admin.bat`
-- `recover-license.sh` / `recover-license.bat`
+## Support and Recovery Model
 
-## Summary
+Client-visible recovery inside the app:
 
-ArogyaPOS is not just a billing screen. It is a local pharmacy operations system that keeps sales, inventory, procurement, compliance, backup, and support recovery connected, so routine store work requires fewer manual corrections and less owner intervention.
+- `Recover Admin Access` on login screen
+- `Copy Installed Key` and `Export Installed Key` on license screen
+- `Support & Diagnostics` export
+
+Vendor-only recovery or license-generation tooling is intentionally not shipped in the client bundle or client runtime JAR.
+
+## Repository Note
+
+Release the client only from the generated `dist/` bundle. Do not send raw workspace files or support-only tooling to client systems.

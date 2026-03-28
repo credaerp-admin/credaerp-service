@@ -11,9 +11,11 @@ echo ""
 cd "$(dirname "$0")"
 
 if [ -f "ArogyaPOS.jar" ]; then
-    CP="ArogyaPOS.jar"
+    echo "This script is intentionally not supported from the installed client bundle."
+    echo "Run it only from the engineering workspace where test classes are present."
+    exit 1
 else
-    CP="target/classes:target/dependency/*:lib/*"
+    CP="target/test-classes:target/classes:target/dependency/*:lib/*"
 fi
 java -cp $CP com.saitech.pos.util.tools.AdminResetTool
 

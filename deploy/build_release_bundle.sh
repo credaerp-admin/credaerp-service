@@ -5,6 +5,15 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 DIST_DIR="$ROOT_DIR/dist/ArogyaPOS-Release-$TIMESTAMP"
 ZIP_PATH="$ROOT_DIR/dist/ArogyaPOS-Release-$TIMESTAMP.zip"
+SANITIZE_ENTRIES=(
+    "com/saitech/pos/util/LicenseGeneratorUtil.class"
+    "com/saitech/pos/util/AdminRecoveryUtil.class"
+    "com/saitech/pos/util/LicenseRecoveryUtil.class"
+    "com/saitech/pos/util/SupportTenantResolver.class"
+    "com/saitech/pos/util/SupportTenantResolver\$TenantOption.class"
+    "com/saitech/pos/util/tools/AdminResetTool.class"
+    "com/saitech/pos/util/tools/LicenseRecoveryTool.class"
+)
 
 resolve_app_jar() {
     local candidates=(
@@ -33,6 +42,7 @@ fi
 mkdir -p "$DIST_DIR/docs" "$DIST_DIR/assets" "$ROOT_DIR/dist"
 
 install -m 0644 "$APP_JAR_SRC" "$DIST_DIR/ArogyaPOS.jar"
+zip -qd "$DIST_DIR/ArogyaPOS.jar" "${SANITIZE_ENTRIES[@]}" >/dev/null 2>&1 || true
 install -m 0755 "$ROOT_DIR/start.sh" "$DIST_DIR/start.sh"
 install -m 0644 "$ROOT_DIR/start.bat" "$DIST_DIR/start.bat"
 install -m 0755 "$ROOT_DIR/deploy/install_client.sh" "$DIST_DIR/install_client.sh"
@@ -41,17 +51,15 @@ install -m 0644 "$ROOT_DIR/deploy/install_client.bat" "$DIST_DIR/install_client.
 install -m 0755 "$ROOT_DIR/deploy/update_arogya.sh" "$DIST_DIR/update_arogya.sh"
 install -m 0755 "$ROOT_DIR/deploy/update_arogya.command" "$DIST_DIR/update_arogya.command"
 install -m 0644 "$ROOT_DIR/deploy/update_arogya.bat" "$DIST_DIR/update_arogya.bat"
-install -m 0755 "$ROOT_DIR/reset-admin.sh" "$DIST_DIR/reset-admin.sh"
-install -m 0644 "$ROOT_DIR/reset-admin.bat" "$DIST_DIR/reset-admin.bat"
-install -m 0755 "$ROOT_DIR/recover-license.sh" "$DIST_DIR/recover-license.sh"
-install -m 0644 "$ROOT_DIR/recover-license.bat" "$DIST_DIR/recover-license.bat"
 install -m 0644 "$ROOT_DIR/deploy/config.template.properties" "$DIST_DIR/config.template.properties"
 install -m 0644 "$ROOT_DIR/README.md" "$DIST_DIR/README.md"
+install -m 0644 "$ROOT_DIR/docs/README.md" "$DIST_DIR/docs/README.md"
 install -m 0644 "$ROOT_DIR/docs/PHARMACY_CLIENT_USER_GUIDE.md" "$DIST_DIR/docs/PHARMACY_CLIENT_USER_GUIDE.md"
 install -m 0644 "$ROOT_DIR/docs/AROGYA_POS_PITCH_DECK.md" "$DIST_DIR/docs/AROGYA_POS_PITCH_DECK.md"
 install -m 0644 "$ROOT_DIR/docs/DEPLOYMENT_ENGINEER_GUIDE.md" "$DIST_DIR/docs/DEPLOYMENT_ENGINEER_GUIDE.md"
-install -m 0644 "$ROOT_DIR/deploy/README_UPDATER.txt" "$DIST_DIR/docs/README_UPDATER.txt"
-install -m 0644 "$ROOT_DIR/deploy/README_BACKUP_GUIDE.txt" "$DIST_DIR/docs/README_BACKUP_GUIDE.txt"
+install -m 0644 "$ROOT_DIR/docs/CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md" "$DIST_DIR/docs/CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md"
+install -m 0644 "$ROOT_DIR/deploy/README_UPDATER.md" "$DIST_DIR/docs/README_UPDATER.md"
+install -m 0644 "$ROOT_DIR/deploy/README_BACKUP_GUIDE.md" "$DIST_DIR/docs/README_BACKUP_GUIDE.md"
 install -m 0644 "$ROOT_DIR/assets/arogyapos_icon.png" "$DIST_DIR/assets/arogyapos_icon.png"
 
 (

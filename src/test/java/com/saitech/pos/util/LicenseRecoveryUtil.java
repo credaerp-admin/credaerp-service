@@ -11,8 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Scanner;
 
 /**
- * Local support utility to export the currently installed license key and metadata
- * from a client machine without changing license tenure.
+ * Vendor-side installed license export utility.
+ * This stays out of the client runtime jar.
  */
 public class LicenseRecoveryUtil {
     private static final Logger logger = LoggerFactory.getLogger(LicenseRecoveryUtil.class);

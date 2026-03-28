@@ -1,18 +1,19 @@
 package com.saitech.pos.util.tools;
 
 import com.saitech.pos.util.DatabaseUtil;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.util.Base64;
-import java.util.Scanner;
+
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import java.security.SecureRandom;
 import java.security.spec.KeySpec;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.util.Base64;
+import java.util.Scanner;
 
 /**
- * Standalone tool to reset the 'admin' user password directly in the database.
- * This tool should be run via the provided .bat or .sh scripts for security.
+ * Vendor-side standalone admin reset tool.
+ * This stays out of the client runtime jar.
  */
 public class AdminResetTool {
 
@@ -78,7 +79,6 @@ public class AdminResetTool {
             ps.setString(1, passwordHash);
             int affected = ps.executeUpdate();
             if (affected == 0) {
-                // If 'admin' user doesn't exist, try to find any admin role user
                 sql = "UPDATE app_user SET password_hash = ? WHERE role_id = (SELECT id FROM role WHERE name = 'ADMIN') LIMIT 1";
                 try (PreparedStatement ps2 = conn.prepareStatement(sql)) {
                     ps2.setString(1, passwordHash);
