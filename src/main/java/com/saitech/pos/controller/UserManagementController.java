@@ -58,6 +58,7 @@ public class UserManagementController implements Initializable {
     private Button cancelButton;
 
     private UserDAO userDAO = new UserDAO();
+    private com.saitech.pos.dao.AuditDAO auditDAO = new com.saitech.pos.dao.AuditDAO();
     private ObservableList<User> userList = FXCollections.observableArrayList();
     private User selectedUser;
 
@@ -241,6 +242,7 @@ public class UserManagementController implements Initializable {
         resetTask.setOnSucceeded(e -> {
             if (Boolean.TRUE.equals(resetTask.getValue())) {
                 showAlert("Success", "Password reset successfully for " + user.getUsername());
+                auditDAO.log("app_user", user.getId(), "PASSWORD_RESET", "Password reset for user: " + user.getUsername());
             } else {
                 showAlert("Error", "Failed to reset password.");
             }
@@ -296,22 +298,35 @@ public class UserManagementController implements Initializable {
                 showAlert("Success", "User created successfully.");
                 loadUsers();
                 clearForm();
-            } else {
-                showAlert("Error", "Failed to create user. Username may already exist.");
             }
         } else {
             // Update existing user
+            String oldRole = selectedUser.getRole();
+            String newRole = roleCombo.getValue();
+            boolean activeChanged = selectedUser.isActive() != activeCheckBox.isSelected();
+
             selectedUser.setUsername(usernameField.getText().trim());
             if (!passwordField.getText().trim().isEmpty()) {
                 selectedUser.setPassword(passwordField.getText().trim());
             }
             selectedUser.setFullName(fullNameField.getText().trim());
-            selectedUser.setRole(roleCombo.getValue());
+            selectedUser.setRole(newRole);
             selectedUser.setActive(activeCheckBox.isSelected());
 
             String rawPassword = passwordField.getText().trim();
             if (userDAO.updateUser(selectedUser, rawPassword.isEmpty() ? null : rawPassword)) {
                 showAlert("Success", "User updated successfully.");
+                
+                // Audit role change
+                if (!oldRole.equals(newRole)) {
+                    auditDAO.log("app_user", selectedUser.getId(), "ROLE_CHANGE", 
+                        String.format("Role changed from %s to %s for user %s", oldRole, newRole, selectedUser.getUsername()));
+                }
+                if (activeChanged) {
+                    auditDAO.log("app_user", selectedUser.getId(), "STATUS_CHANGE", 
+                        String.format("Status changed to %s for user %s", selectedUser.isActive() ? "ACTIVE" : "INACTIVE", selectedUser.getUsername()));
+                }
+                
                 loadUsers();
                 clearForm();
             } else {

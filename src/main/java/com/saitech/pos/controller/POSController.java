@@ -177,6 +177,7 @@ public class POSController implements Initializable {
     private com.saitech.pos.dao.CompanySettingsDAO companySettingsDAO = new com.saitech.pos.dao.CompanySettingsDAO();
     private HeldSaleDAO heldSaleDAO = new HeldSaleDAO();
     private DrugScheduleDAO scheduleDAO = new DrugScheduleDAO();
+    private com.saitech.pos.dao.DayClosureDAO dayClosureDAO = new com.saitech.pos.dao.DayClosureDAO();
     private com.saitech.pos.dao.ShortageDAO shortageDAO = new com.saitech.pos.dao.ShortageDAO();
     private String paymentMode = "Cash";
     private List<SalePayment> configuredPayments = new ArrayList<>();
@@ -477,6 +478,10 @@ public class POSController implements Initializable {
                 recalculateItemTaxes(item);
                 billTable.refresh();
                 updateTotals();
+
+                // High-Speed UX: Move to Discount column after Qty is confirmed
+                int rowIndex = event.getTablePosition().getRow();
+                Platform.runLater(() -> billTable.edit(rowIndex, discountCol));
             }
         });
 
@@ -580,6 +585,9 @@ public class POSController implements Initializable {
             recalculateItemTaxes(item);
             billTable.refresh();
             updateTotals();
+
+            // High-Speed UX: Return to Search field after Discount is confirmed
+            Platform.runLater(() -> searchField.requestFocus());
         });
 
         // Taxable Value Column
@@ -829,6 +837,16 @@ public class POSController implements Initializable {
     }
 
     private void addItemToBill(Item item, ItemBatch batch) {
+        // Industry Standard: Check if a shift is started
+        if (!dayClosureDAO.hasActiveShift()) {
+            Alert alert = new Alert(Alert.AlertType.WARNING);
+            alert.setTitle("Shift Required");
+            alert.setHeaderText("Till is Closed / No Active Shift");
+            alert.setContentText("You MUST start a new shift (Open the Till) before performing any transactions. \n\nGo to: Maintenance -> Day Closure / Shift Mgmt");
+            alert.showAndWait();
+            return;
+        }
+
         // Regulatory Drug Schedule Enforcement
         if (item.isPrescriptionRequired()) {
             String schedule = item.getDrugScheduleName();
@@ -1405,6 +1423,16 @@ public class POSController implements Initializable {
 
     @FXML
     private void saveBill() {
+        // Industry Standard: Check if a shift is started (Secondary Safety Check)
+        if (!dayClosureDAO.hasActiveShift()) {
+            Alert alert = new Alert(Alert.AlertType.WARNING);
+            alert.setTitle("Shift Required");
+            alert.setHeaderText("Till is Closed / No Active Shift");
+            alert.setContentText("You MUST start a new shift (Open the Till) before performing any transactions. \n\nGo to: Maintenance -> Day Closure / Shift Mgmt");
+            alert.showAndWait();
+            return;
+        }
+
         if (billItems.isEmpty()) {
             showAlert("No items in bill", Alert.AlertType.WARNING);
             return;

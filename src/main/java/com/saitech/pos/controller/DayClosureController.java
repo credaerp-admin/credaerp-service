@@ -40,6 +40,7 @@ public class DayClosureController implements Initializable {
     @FXML private Button btnSaveClosure;
 
     private DayClosureDAO dao = new DayClosureDAO();
+    private com.saitech.pos.dao.AuditDAO auditDAO = new com.saitech.pos.dao.AuditDAO();
     private DayClosure currentClosure;
 
     @Override
@@ -287,8 +288,18 @@ public class DayClosureController implements Initializable {
             if (success) {
                 if ("CLOSED".equals(currentClosure.getStatus())) {
                     AlertUtil.showInfo("Shift Management", "Shift closed successfully. All totals are recorded securely.");
+                    // Audit shift closure
+                    String auditDesc = String.format("Shift Closed | Expected: %.2f | Actual: %.2f | Diff: %.2f | Notes: %s",
+                        currentClosure.getSystemTotalExpected(),
+                        currentClosure.getActualCashCounted(),
+                        currentClosure.getCashShortExcess(),
+                        currentClosure.getNotes());
+                    auditDAO.log("day_closure", currentClosure.getId(), "SHIFT_CLOSE", auditDesc);
                 } else {
                     AlertUtil.showInfo("Shift Management", "Shift started successfully. You can now track sales for this period.");
+                    // Audit shift open
+                    auditDAO.log("day_closure", currentClosure.getId(), "SHIFT_OPEN", 
+                        "Shift started with opening balance: " + currentClosure.getOpeningBalance());
                 }
                 loadCurrentClosure();
             } else {

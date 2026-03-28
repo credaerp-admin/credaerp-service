@@ -4,6 +4,7 @@ import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.model.SaleReturn;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.UiUtil;
+import javafx.animation.PauseTransition;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -21,12 +22,13 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.ResourceBundle;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import javafx.util.Duration;
 
 public class ReturnHistoryController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(ReturnHistoryController.class);
+    private static final int ITEMS_PER_PAGE = 50;
 
     @FXML
     private VBox rootContainer;
@@ -34,6 +36,12 @@ public class ReturnHistoryController implements Initializable {
     private TextField searchField;
     @FXML
     private Button searchBtn;
+    @FXML
+    private Label paginationLabel;
+    @FXML
+    private Button prevPageBtn;
+    @FXML
+    private Button nextPageBtn;
     @FXML
     private TableView<SaleReturn> returnTable;
     @FXML
@@ -50,12 +58,20 @@ public class ReturnHistoryController implements Initializable {
     private SaleDAO saleDAO = new SaleDAO();
     private ObservableList<SaleReturn> returnList = FXCollections.observableArrayList();
     private final AtomicLong returnLoadRequestVersion = new AtomicLong();
+    private PauseTransition searchDebounce;
+    private int currentPage;
+    private int totalReturns;
     private int busyDepth;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
         returnTable.setItems(returnList);
+        searchDebounce = new PauseTransition(Duration.millis(300));
+        searchDebounce.setOnFinished(event -> {
+            currentPage = 0;
+            loadReturns();
+        });
 
         if (rootContainer != null) {
             rootContainer.visibleProperty().addListener((obs, wasVisible, isVisible) -> {
@@ -72,9 +88,7 @@ public class ReturnHistoryController implements Initializable {
             loadReturns();
         }
 
-        searchField.textProperty().addListener((obs, oldVal, newVal) -> {
-            filterReturns(newVal);
-        });
+        searchField.textProperty().addListener((obs, oldVal, newVal) -> searchDebounce.playFromStart());
     }
 
     private void setupTable() {
@@ -143,13 +157,19 @@ public class ReturnHistoryController implements Initializable {
 
     private void loadReturns() {
         long requestVersion = returnLoadRequestVersion.incrementAndGet();
+        final String query = searchField != null ? searchField.getText() : null;
+        final int offset = currentPage * ITEMS_PER_PAGE;
         beginBusy();
         returnTable.setPlaceholder(new Label("Loading return history..."));
 
-        Task<List<SaleReturn>> loadTask = new Task<>() {
+        record ReturnPage(List<SaleReturn> rows, int totalCount) {}
+
+        Task<ReturnPage> loadTask = new Task<>() {
             @Override
-            protected List<SaleReturn> call() {
-                return saleDAO.getAllReturns();
+            protected ReturnPage call() {
+                return new ReturnPage(
+                        saleDAO.getReturnsPage(query, offset, ITEMS_PER_PAGE),
+                        saleDAO.getReturnCount(query));
             }
 
             @Override
@@ -158,8 +178,10 @@ public class ReturnHistoryController implements Initializable {
                     endBusy();
                     return;
                 }
-                returnList.setAll(getValue());
-                applyCurrentFilter();
+                ReturnPage page = getValue();
+                totalReturns = page.totalCount();
+                returnList.setAll(page.rows());
+                updatePaginationUI();
                 if (returnList.isEmpty()) {
                     returnTable.setPlaceholder(new Label("No returns found."));
                 }
@@ -182,26 +204,40 @@ public class ReturnHistoryController implements Initializable {
 
     @FXML
     public void handleSearch() {
+        currentPage = 0;
         loadReturns();
-        applyCurrentFilter();
     }
 
-    private void applyCurrentFilter() {
-        filterReturns(searchField != null ? searchField.getText() : "");
-    }
-
-    private void filterReturns(String query) {
-        if (query == null || query.isEmpty()) {
-            returnTable.setItems(returnList);
-            return;
+    @FXML
+    private void handlePreviousPage() {
+        if (currentPage > 0) {
+            currentPage--;
+            loadReturns();
         }
+    }
 
-        String lowerQuery = query.toLowerCase();
-        ObservableList<SaleReturn> filteredList = returnList.stream()
-                .filter(r -> (r.getReturnNo() != null && r.getReturnNo().toLowerCase().contains(lowerQuery)) ||
-                        (r.getSalesInvoiceNo() != null && r.getSalesInvoiceNo().toLowerCase().contains(lowerQuery)))
-                .collect(Collectors.toCollection(FXCollections::observableArrayList));
-        returnTable.setItems(filteredList);
+    @FXML
+    private void handleNextPage() {
+        if ((currentPage + 1) * ITEMS_PER_PAGE < totalReturns) {
+            currentPage++;
+            loadReturns();
+        }
+    }
+
+    private void updatePaginationUI() {
+        int start = totalReturns == 0 ? 0 : (currentPage * ITEMS_PER_PAGE) + 1;
+        int end = Math.min((currentPage + 1) * ITEMS_PER_PAGE, totalReturns);
+        if (paginationLabel != null) {
+            paginationLabel.setText(totalReturns == 0
+                    ? "Showing 0-0 of 0 returns"
+                    : String.format("Showing %d-%d of %d returns", start, end, totalReturns));
+        }
+        if (prevPageBtn != null) {
+            prevPageBtn.setDisable(currentPage == 0);
+        }
+        if (nextPageBtn != null) {
+            nextPageBtn.setDisable(end >= totalReturns);
+        }
     }
 
     @FXML
@@ -289,6 +325,12 @@ public class ReturnHistoryController implements Initializable {
         if (searchBtn != null) {
             searchBtn.setDisable(true);
         }
+        if (prevPageBtn != null) {
+            prevPageBtn.setDisable(true);
+        }
+        if (nextPageBtn != null) {
+            nextPageBtn.setDisable(true);
+        }
         returnTable.setDisable(true);
     }
 
@@ -298,6 +340,7 @@ public class ReturnHistoryController implements Initializable {
             if (searchBtn != null) {
                 searchBtn.setDisable(false);
             }
+            updatePaginationUI();
             returnTable.setDisable(false);
         }
     }

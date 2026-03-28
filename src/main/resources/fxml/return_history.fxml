@@ -37,6 +37,9 @@
             <Label text="Return Transactions" styleClass="card-title" HBox.hgrow="ALWAYS"/>
             <Region HBox.hgrow="ALWAYS"/>
             <HBox spacing="10">
+                <Label fx:id="paginationLabel" text="Showing 0-0 of 0 returns" styleClass="details-label"/>
+                <Button fx:id="prevPageBtn" text="Previous" onAction="#handlePreviousPage" styleClass="secondary-button"/>
+                <Button fx:id="nextPageBtn" text="Next" onAction="#handleNextPage" styleClass="secondary-button"/>
                 <Button text="🖨️ Print Credit Note" onAction="#handlePrint" styleClass="secondary-button"/>
             </HBox>
         </HBox>

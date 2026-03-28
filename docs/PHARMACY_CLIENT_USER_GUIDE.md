@@ -1,304 +1,429 @@
-# 🏥 ArogyaPOS: Complete Pharmacy User Guide & Troubleshooting Manual
+# ArogyaPOS Pharmacy Client User Guide
 
-<div align="center">
-  <p><b>Your comprehensive operational guide to Smarter Billing, Automated Purchasing, and Total Compliance.</b></p>
-  <i>Designed for Pharmacy Owners, Pharmacists, Cashiers, and Store Managers.</i>
-</div>
+Operational handbook for pharmacy owners, pharmacists, cashiers, store managers, and back-office staff.
 
----
+## 1. What ArogyaPOS Solves In Daily Work
 
-> [!TIP]
-> **New to ArogyaPOS?** We highly recommend reading the **[First-Time Setup](#first-time-setup-before-go-live)** section before you begin billing. If you are training new staff, ensure they use **Training Mode** to practice without affecting live financial data!
+| Common Pharmacy Headache | What To Use In ArogyaPOS |
+| --- | --- |
+| Customer queue gets stuck because one bill is interrupted | `Hold Bill` and `Resume Bill` in POS |
+| Cash drawer does not match at closing | Split payment tracking, customer payment entry, day book |
+| Medicines are on shelf but not in system stock | Purchase Entry, Sales Return, Stock Adjustment |
+| Staff forgets what to reorder | Reorder level, shortage queue, purchase order flow |
+| Expiring stock gets missed | Dashboard expiry alerts, expiry register, expiry issue |
+| Vendor balance is unclear | Purchase Entry, Vendor Payment, Purchase Return, Debit Note |
+| Inspector asks for drug and tax records | H1, Narcotics, GSTR-1, HSN Summary, Audit Logs |
+| Password or license problem blocks billing | In-app admin recovery and license export on the same machine |
+| Fear of system crash or machine failure | Automatic backup, backup warning, support diagnostics, off-site sync |
 
----
+## 2. Who Should Use Which Part
 
-## 📑 Table of Contents
-1. [First-Time Setup (Before Go-Live)](#1-first-time-setup-before-go-live)
-2. [Daily Opening Routine](#2-daily-opening-routine)
-3. [POS Terminal: Sales & Billing](#3-pos-terminal-sales--billing)
-4. [Inventory & Stock Management](#4-inventory--stock-management)
-5. [Purchase & Vendor Operations](#5-purchase--vendor-operations)
-6. [Reports & Compliance](#6-reports--compliance)
-7. [🛠️ Master Troubleshooting & FAQ](#7-️-master-troubleshooting--faq)
+- Owner / Admin: settings, users, reports, backup, compliance, recovery
+- Cashier: POS billing, customer returns, customer payments
+- Pharmacist: batch verification, prescription-linked billing, expiry handling
+- Purchase staff: purchase entry, shortage processing, vendor payments, vendor returns
+- Auditor / manager: reports, audit logs, H1, narcotics, GST, stock valuation
 
----
+## 3. First-Time Setup Before Go-Live
 
-## 1. First-Time Setup (Before Go-Live)
+### Company and tax
 
-Ensure these steps are completed by the **Pharmacy Owner or Admin** before the first customer walk-in.
+1. Open `Settings > Company Profile`.
+2. Fill pharmacy name, address, GST number, drug license details, phone, and invoice header details.
+3. Verify the same details on test print and PDF export.
 
-<details>
-<summary><b>🏢 1. Company Profile & Tax Setup</b></summary>
-<br>
+### Printer
 
-1. Go to **Settings > Pharmacy Profile**.
-2. Fill in your exact Pharmacy Name, Address, GST Details, and Drug License Numbers. This information will print on every invoice.
-3. Go to **Inventory > Setup > Tax Setup**. Create the GST slabs you use (e.g., 0%, 5%, 12%). Avoid creating duplicates.
-</details>
+1. Open `Settings > Printer Settings`.
+2. Refresh printers and choose the correct printer.
+3. Test print.
+4. If no printer is available, ArogyaPOS falls back to PDF output.
 
-<details>
-<summary><b>🖨️ 2. Printer Configuration</b></summary>
-<br>
+### Users
 
-1. Go to **Settings > Printer Settings**.
-2. Select your installed Thermal or A4 printer from the dropdown. 
-3. Choose the correct **Paper Format**.
-4. Click **Test Print**. 
-> [!IMPORTANT]  
-> If the test print is misaligned, ensure your Windows Printer Margins are set to "None" or "Minimal" in the Control Panel before adjusting ArogyaPOS settings.
-</details>
+1. Open `Settings > User Management`.
+2. Create separate accounts for owner, cashier, and pharmacist.
+3. Do not share the admin password.
+4. Use strong passwords for all staff accounts.
 
-<details>
-<summary><b>👥 3. User Management & Training Mode</b></summary>
-<br>
+### Masters
 
-1. Go to **Settings > User Management** to create individual accounts for your Cashiers and Pharmacists.
-2. **Never share the Admin password.**
-3. **Training Mode:** Found at the top right of the main screen. Turn this ON to let new cashiers practice making bills and returns. *None of the data in Training Mode affects your real sales or stock.*
-</details>
+Before live billing, confirm:
 
----
+- tax slabs
+- categories
+- brands
+- manufacturers
+- units
+- schedules
+- doctors if needed
+- vendor and customer masters
 
-## 2. Daily Opening Routine
+### Backup
 
-Run through this 5-minute checklist every single morning.
+1. Open `Settings > Database Settings`.
+2. Enable automatic backup and set the preferred daily time.
+3. Confirm `Last Backup` and `Next Backup` are visible.
+4. Sync the backup folder to Google Drive or another off-site location.
 
-- [ ] **Login & Dashboard Check:** Ensure the date/time is correct.
-- [ ] **Printer Check:** Ensure the printer is turned on and paper is loaded.
-- [ ] **Expiry Monitor:** Check the Dashboard for items turning red (expiring within 30-90 days). Move these to the front of the shelf or initiate a vendor return.
-- [ ] **Shortage Queue Check:** See what items fell below safety stock yesterday so you know what to order today.
+### Training
 
----
+- Use `Training Mode` for new staff.
+- Training Mode should be used for practice billing, practice returns, and printer familiarization.
+- Training Mode does not affect live stock, accounts, or live sales.
 
-## 3. POS Terminal: Sales & Billing
+## 4. Daily Opening Routine
 
-The fastest module in the system. Use keyboard shortcuts wherever possible.
+Recommended start-of-day checklist:
 
-<details>
-<summary><b>💵 Normal Walk-In / Cash Sale</b></summary>
-<br>
+1. Log in and check dashboard warnings.
+2. Confirm printer is available or PDF fallback works.
+3. Check shortage queue.
+4. Check expiring items and high-risk items.
+5. Check backup warning status. If the app says backup is overdue, resolve it before the day becomes busy.
 
-1. Open **POS Terminal**.
-2. Scan the barcode, or type the medicine name.
-3. Verify the **Batch** and **Expiry** on screen match the physical strip in your hand.
-4. Keep payment mode as `Cash`. Press **Save / Print**.
-</details>
+## 5. POS Terminal: Sales and Billing
 
-<details>
-<summary><b>💳 Split-Tender Payments (Cash + UPI + Card)</b></summary>
-<br>
+### Normal billing
 
-If a customer pays Rs. 500 in Cash and Rs. 750 via UPI:
+1. Open `POS Terminal`.
+2. Scan barcode or search by medicine name.
+3. Verify batch, expiry, quantity, MRP, and tax.
+4. Add customer details only if required.
+5. Save and print.
+
+### Hold and resume bill
+
+Use this when a customer pauses billing.
+
 1. Add items normally.
-2. Click **Split Payment** at the bottom.
-3. Enter `500` in the Cash row, and `750` in the UPI row. 
-4. The system will perfectly track both ledgers. Press **Save**.
-</details>
+2. Click `Hold Bill`.
+3. Continue with other customers.
+4. Use `Resume Bill` when the customer returns.
 
-<details>
-<summary><b>⏸️ Hold & Resume Bill (Queue Management)</b></summary>
-<br>
+### Split payment
 
-If a customer forgets their wallet and you have a queue behind them:
-1. Click **Hold Bill**.
-2. Serve the next 5 patients normally.
-3. When the first customer returns, click **Resume Bill**, select their cart, and finish the transaction without rescanning anything.
-</details>
+Use when the customer pays using more than one mode.
 
-<details>
-<summary><b>🔄 Processing a Customer Return</b></summary>
-<br>
+1. Finalize bill items.
+2. Choose split payment.
+3. Enter amount by payment mode such as cash, UPI, or card.
+4. Save only after the full amount is allocated.
 
-1. Open **POS > Return Invoice**.
-2. Search for the original Invoice Number.
-3. Select the exact items and quantity being returned. Ensure you enter a valid Return Reason.
-4. The system will automatically restore the stock and issue a **Credit Note**. The customer can use this Credit Note number on their next visit.
-> [!WARNING]  
-> Never use "Stock Adjustment" to process a customer return. Always use the Return Invoice flow so your financial accounts balance properly.
-</details>
+### Customer dues and payments
 
----
+Use when you allow credit sales or maintain family/nursing-home accounts.
 
-## 4. Inventory & Stock Management
+1. Select customer while billing.
+2. If full amount is not collected, save with due amount.
+3. Later, go to customer payment and record collection properly.
 
-<details>
-<summary><b>📦 Adding New Medicines</b></summary>
-<br>
+### Loyalty
 
-1. Go to **Inventory > Inventory List > Add Medicine**.
-2. Enter the Item Name, HSN code, Tax Slab, and **Reorder Level** (Safety Stock). 
-3. *Note: You do not add quantity here. Quantity is added via Purchase Entry.*
-</details>
+- Points are awarded based on configured settings.
+- Redemption should happen from the POS flow, not by manual discount adjustment.
 
-<details>
-<summary><b>🚨 Handling Shortages & Expiries</b></summary>
-<br>
+## 6. Customer Return Workflow
 
-- **Shortages:** ArogyaPOS automatically detects when stock falls below your defined Reorder Level. You can view these in **Inventory > Shortage**.
-- **Expiries:** Use the **Expiry Register** to view batches expiring soon. You should run the **Expiry Issue** workflow to physically write-off destroyed stock so it can never be billed accidentally.
-</details>
+Always process customer returns from the return module, not by stock adjustment.
 
----
+1. Open `POS > Sales Return`.
+2. Search original invoice.
+3. Select the exact return item and quantity.
+4. Enter the reason.
+5. Save the return.
 
-## 5. Purchase & Vendor Operations
+What happens automatically:
 
-<details>
-<summary><b>📥 Receiving Vendor Purchases (Purchase Entry)</b></summary>
-<br>
+- stock comes back correctly
+- return history is updated
+- credit note or refund impact is recorded
+- customer financials stay correct
 
-1. Go to **Purchase > Purchase Entry**.
-2. Select the Vendor and enter their physical Invoice Number.
-3. Scan/Search items. Enter the received **Batch, Expiry, Quantity, Purchase Rate, and MRP**.
-4. Set the payment status. If you are taking it on credit, select `Pending`.
-5. Click **Save**. *Your inventory is now instantly updated.*
-</details>
+## 7. Inventory Management
 
-<details>
-<summary><b>🚀 Dynamic PO Generation from Shortages</b></summary>
-<br>
+### Item master
 
-Instead of writing stock orders on paper:
-1. Go to **Inventory > Shortage**.
-2. In the table, use the **Assign Vendor** dropdown on each row to pick which supplier you want to buy from. (e.g., assign 3 items to Vendor A, 2 items to Vendor B).
-3. Click **Process/Order**.
-4. ArogyaPOS will instantly generate and split these into separate Purchase Orders automatically!
-</details>
+Use item master to define:
 
-<details>
-<summary><b>💸 Settling Vendor Payments</b></summary>
-<br>
+- barcode
+- medicine name
+- generic name
+- tax slab
+- reorder level
+- ratio / pack size
+- schedule and prescription requirement
 
-1. Go to **Purchase > Vendors > Vendor Payment**.
-2. Select the Vendor. You will see their total outstanding balance.
-3. Enter the amount you are paying them today (via Cash, NEFT, Cheque, etc.).
-4. This keeps your Supplier Ledgers 100% accurate.
-</details>
+Do not use item master to add live stock quantity from a purchase. Live stock should come through purchase entry or stock entry.
 
----
+### Stock entry
 
-## 6. Reports & Compliance
+Use for:
 
-> [!NOTE]  
-> All Registers (Sales, Purchase, Returns, Audit Logs) now feature a unified **Top-Bar Filter** for maximum table visibility. 
+- opening stock
+- migration corrections
+- stock received outside standard purchase flow when approved operationally
 
-- **Day Book:** Run this at the end of every shift. Compare the Cash/UPI totals here against your physical cash drawer.
-- **Schedule H1 / Narcotics Register:** Automatically generated based on your billing. Hand this directly to the Drug Inspector during audits.
-- **Stock Valuation:** Run this at month-end to see the exact financial worth of your sitting inventory.
+### Stock adjustment
 
----
+Use only for physical count mismatch, breakage correction, or controlled operational correction.
 
-## 7. 🛠️ Master Troubleshooting & FAQ
+Always enter a clear reason because this is an auditable action.
 
-Before calling support, please check this list. 90% of issues can be resolved instantly here.
+### Expiry handling
 
-### 🖨️ Printer & Hardware Issues
+Use:
 
-<details>
-<summary><b>Q: My printer is cutting off the edges of the bill, or text is overlapping.</b></summary>
-<br>
+- dashboard expiry alerts for attention
+- expiry register to review expiring/expired batches
+- expiry issue to remove unusable stock from live sale availability
 
-**Solution:** This is a Windows/OS configuration issue, not a software bug.
-1. Open your computer's **Control Panel > Devices and Printers**.
-2. Right-click your Thermal Printer -> **Printing Preferences**.
-3. Ensure the paper size is set exactly to your roll size (e.g., 80mm or 3-inch).
-4. Set all Margins to `0` or `None`.
-5. Restart ArogyaPOS and try again.
-</details>
+### Shortage handling
 
-<details>
-<summary><b>Q: The application says "Printer Not Found" or nothing happens when I click Print.</b></summary>
-<br>
+Shortage queue helps when stock falls below reorder level.
 
-**Solution:** 
-1. Check the USB cable and ensure the printer is turned ON.
-2. Go to **Settings > Printer Settings** inside ArogyaPOS. Click `Refresh Printers` and re-select your printer from the dropdown. 
-3. Run a test print to confirm connection.
-</details>
+Use it to:
 
-### 💻 Billing & Data Entry Issues
+- review low stock
+- assign vendor
+- convert demand into purchase orders
 
-<details>
-<summary><b>Q: I am trying to bill an item, but the system says "Out of Stock" even though I see it on the shelf.</b></summary>
-<br>
+### Inventory intelligence
 
-**Solution:** Your physical stock and system stock have lost sync.
-1. Did you process a Purchase Entry for the invoice it arrived on? If not, do that first.
-2. If it was a return, did you use the `Sales Return` screen, or just put it on the shelf? 
-3. **Quick Fix:** Go to **Inventory > Stock Adjustment**, select the exact batch, and add the missing quantity. Write "Physical count mismatch recovery" in the reason field.
-</details>
+This screen highlights:
 
-<details>
-<summary><b>Q: A customer returned a medicine, but my cash drawer is short at the end of the day.</b></summary>
-<br>
+- stock-out risk
+- days of cover
+- reorder suggestions
 
-**Solution:** You likely gave the customer Cash back, but forgot to record it in the system.
-1. When doing a `Sales Return`, if you hand the customer physical cash, you must ensure the system records it as a Cash refund.
-2. If you issue them a `Credit Note` instead, your cash drawer remains untouched, and they can use the note number on their next visit. Check your Returns Register to see how the return was posted.
-</details>
+It is paged and searchable, so large catalogs can still be handled without loading all rows at once.
 
-<details>
-<summary><b>Q: How do I change an MRP if the manufacturer changes it on a new batch?</b></summary>
-<br>
+## 8. Procurement and Vendor Operations
 
-**Solution:** 
-You do **not** need to change the main Item Master. 
-When you do the **Purchase Entry** for the new stock, simply type the new MRP for that specific Batch. ArogyaPOS tracks MRPs cleanly by Batch. If a customer brings an old batch it will scan at the old MRP, and the new batch will scan at the new MRP automatically.
-</details>
+### Purchase entry
 
-### 🏦 Accounting & Balances
+Use this when stock is physically received.
 
-<details>
-<summary><b>Q: My Vendor's outstanding balance seems terribly wrong.</b></summary>
-<br>
+1. Open purchase entry.
+2. Select vendor.
+3. Enter vendor invoice number and date.
+4. Add item, batch, expiry, purchase rate, quantity, free quantity, MRP, and tax.
+5. Save.
 
-**Solution:** You likely paid the vendor physical cash or NEFT but forgot to record it in the app.
-1. Go to **Purchase > Vendors > Vendor Payment**. Look at the history.
-2. Enter the missing payments correctly.
-3. *Never* use Stock Adjustments or manual database edits to fix vendor balances. Always use the Payment screen or issue a `Debit Note` if the vendor short-supplied you.
-</details>
+What this updates:
 
-<details>
-<summary><b>Q: Customer is complaining their "Outstanding Dues" on the bill is incorrect, but they paid me last week!</b></summary>
-<br>
+- item stock
+- batch stock
+- procurement history
+- vendor payable position
 
-**Solution:** You took their money but didn't log the receipt in the system.
-1. Go to **POS > Customer Master**.
-2. Search the customer and click **Receive Payment**.
-3. Enter the amount they paid last week and date it correctly. Their outstanding balance will immediately fix itself, and you can print them a fresh receipt.
-</details>
+### Receive against purchase order
 
----
+Use this when you first create a PO and later convert it into actual received stock.
 
-## 8. 🛡️ Disaster Recovery & Technical Support
+### Vendor payments
 
-ArogyaPOS is built to never lose your data, but hardware failures happen. Follow these steps to ensure you are 100% protected.
+Use vendor payment instead of manual balance correction.
 
-<details>
-<summary><b>☁️ Zero-Cost Cloud Backups (Crucial Setup)</b></summary>
-<br>
+Record:
 
-ArogyaPOS automatically creates a compressed backup of your entire pharmacy database every single day in the `ArogyaPOS/backups/` folder.
-**To protect yourself from computer crashes or theft:**
-1. Install **Google Drive for Desktop**.
-2. Sign in with your pharmacy Gmail account.
-3. Add the `ArogyaPOS/backups/` folder to sync automatically.
-If your computer breaks, simply download your last backup from Google Drive onto a new computer!
-</details>
+- payment amount
+- payment mode
+- remarks or reference
 
-<details>
-<summary><b>🛠️ Using the Support & Diagnostics Hub</b></summary>
-<br>
+### Purchase return and debit note
 
-If you experience an unfixable bug and need to call Technical Support, do this first:
-1. Click the **Support & Diagnostics** button on the left menu (under Settings).
-2. Look at the **Database Status**. If it says "Connection Failed", PostgreSQL is turned off on your Windows services.
-3. Click the blue **Export Logs to Desktop** button.
-4. Email the newly created `.zip` file on your Desktop to technical support. This file tells our engineers exactly what went wrong.
-</details>
+Use purchase return when stock goes back to vendor.
 
----
+Use debit note when:
 
-<div align="center">
-  <b>ArogyaPOS Advanced Support</b><br>
-  <i>Always take a database backup manually from Settings before calling support for severe data recovery scenarios.</i>
-</div>
+- vendor short-supplied
+- damaged goods are returned
+- commercial claim is raised
+
+These flows protect both inventory and vendor ledger correctness.
+
+## 9. Reports and Compliance
+
+### Daily and business control reports
+
+- Day Book
+- Sales Register
+- Purchase Register
+- Returns Register
+- Stock Valuation
+- Profit / Loss
+- Item Performance
+
+### Tax and statutory reports
+
+- GSTR-1
+- HSN Summary
+- Audit Logs
+
+### Pharmaceutical compliance
+
+- H1 Register
+- Narcotics Register
+
+### Best practice
+
+Run these routinely:
+
+- every day: day book, sales, shortage, expiry
+- every week: vendor outstanding, customer outstanding, audit logs
+- every month: stock valuation, profit/loss, GST-facing reports
+
+## 10. Settings, Backup, Recovery, and Support
+
+### Automatic backup
+
+ArogyaPOS supports:
+
+- scheduled daily automatic backup
+- startup catch-up backup if the machine missed the scheduled time
+- backup health warning if the last successful backup is too old
+
+Open `Settings > Database Settings` to verify:
+
+- auto backup is enabled
+- last backup time
+- next backup time
+
+### Printer and PDF fallback
+
+- If printer exists, the system prints normally.
+- If printer is unavailable, reports fall back to PDF.
+- Report PDF export is structured and text-based, not a blurred screenshot.
+
+### Support diagnostics
+
+Use `Support & Diagnostics` when you need a support bundle.
+
+It can help you verify:
+
+- database status
+- backup health
+- environment details
+- logs and diagnostics bundle export
+
+### Admin recovery
+
+If staff forgets the admin password on the same machine:
+
+1. On the login screen, use `Recover Admin Access`.
+2. Follow the in-app steps.
+3. Set a new strong password.
+
+Fallback scripts still exist for advanced support use:
+
+- `reset-admin.sh`
+- `reset-admin.bat`
+
+### License recovery
+
+If the license needs to be re-applied on the same machine:
+
+1. Open the license screen.
+2. Use `Copy Installed Key` or `Export Installed Key`.
+3. Re-apply the same key if needed.
+
+Fallback scripts still exist:
+
+- `recover-license.sh`
+- `recover-license.bat`
+
+## 11. Day-End Routine
+
+Recommended closing checklist:
+
+1. Verify day book against cash drawer and digital collections.
+2. Review customer returns and vendor returns entered during the day.
+3. Check shortage queue.
+4. Check backup health.
+5. Make sure the system closes normally.
+
+## 12. Weekly and Monthly Routine
+
+### Weekly
+
+- review expired and near-expiry batches
+- settle vendor payment entries
+- review customer dues
+- review audit logs for unusual activity
+
+### Monthly
+
+- stock valuation
+- GST reports
+- profit/loss review
+- H1 / narcotics review if applicable
+- verify backup restore readiness
+
+## 13. Troubleshooting Quick Answers
+
+### Printer not working
+
+1. Refresh printer settings.
+2. Test print again.
+3. If still unavailable, use PDF fallback temporarily.
+
+### Stock is wrong
+
+Check in this order:
+
+1. Was purchase entry done?
+2. Was customer return processed from return module?
+3. Was expiry issue posted?
+4. If physical mismatch remains, use stock adjustment with reason.
+
+### Vendor balance looks wrong
+
+Check:
+
+1. purchase entries
+2. vendor payments
+3. purchase returns
+4. debit notes
+
+Do not correct vendor balance by direct DB edits.
+
+### Customer due looks wrong
+
+Check:
+
+1. original sale payment mode
+2. recorded customer payment
+3. credit note usage
+
+### Backup warning is visible
+
+1. Open database settings.
+2. Check last successful backup.
+3. Run a manual backup if necessary.
+4. Confirm backup folder exists and is writable.
+5. Confirm cloud sync is still working if configured.
+
+## 14. Operating Principles
+
+To keep the system clean:
+
+- use the correct module for each business action
+- avoid manual stock fixes unless truly required
+- avoid shared logins
+- review backups regularly
+- use Training Mode for practice
+- use support export instead of guessing when something is unclear
+
+## 15. Summary
+
+ArogyaPOS works best when each pharmacy action is recorded in its proper workflow:
+
+- sell from POS
+- return from return module
+- receive stock from purchase entry
+- correct stock from stock adjustment
+- pay vendors from vendor payment
+- recover data from backup tools
+
+If you follow that discipline, the software reduces the most common pharmacy headaches: queue delays, stock mismatch, vendor confusion, compliance stress, and support downtime.

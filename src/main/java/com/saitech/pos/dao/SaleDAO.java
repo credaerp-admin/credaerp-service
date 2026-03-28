@@ -1244,6 +1244,73 @@ public class SaleDAO {
         return returns;
     }
 
+    public List<SaleReturn> getReturnsPage(String query, int offset, int limit) {
+        List<SaleReturn> returns = new ArrayList<>();
+        StringBuilder sql = new StringBuilder(
+                "SELECT sr.*, si.invoice_no as sales_invoice_no FROM sales_return sr " +
+                        "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                        "WHERE sr.tenant_id = ? ");
+
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append("AND (sr.return_no ILIKE ? OR si.invoice_no ILIKE ?) ");
+        }
+
+        sql.append("ORDER BY sr.return_date DESC, sr.id DESC LIMIT ? OFFSET ?");
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            if (query != null && !query.trim().isEmpty()) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+            }
+            ps.setInt(idx++, limit);
+            ps.setInt(idx, Math.max(offset, 0));
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    returns.add(mapResultSetToSaleReturn(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving paginated sale returns", e);
+        }
+        return returns;
+    }
+
+    public int getReturnCount(String query) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT COUNT(*) FROM sales_return sr " +
+                        "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                        "WHERE sr.tenant_id = ? ");
+
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append("AND (sr.return_no ILIKE ? OR si.invoice_no ILIKE ?) ");
+        }
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            if (query != null && !query.trim().isEmpty()) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx, q);
+            }
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting sale returns", e);
+        }
+        return 0;
+    }
+
     public SaleReturn getCreditNoteByNo(String returnNo) {
         String sql = "SELECT sr.*, si.invoice_no AS sales_invoice_no FROM sales_return sr " +
                 "LEFT JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
@@ -1273,6 +1340,26 @@ public class SaleDAO {
             logger.error("Error retrieving credit note by number: {}", returnNo, e);
         }
         return null;
+    }
+
+    private SaleReturn mapResultSetToSaleReturn(ResultSet rs) throws SQLException {
+        SaleReturn r = new SaleReturn();
+        r.setId(rs.getInt("id"));
+        r.setReturnNo(rs.getString("return_no"));
+        r.setSalesId(rs.getInt("sales_id"));
+        r.setSalesInvoiceNo(rs.getString("sales_invoice_no"));
+        r.setReturnDate(JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
+        r.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
+        r.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+        r.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
+        r.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
+        r.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+        r.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
+        r.setRedeemableAmount(JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount"));
+        r.setCreditStatus(rs.getString("credit_status"));
+        r.setReason(rs.getString("reason"));
+        r.setCreatedBy(rs.getInt("created_by"));
+        return r;
     }
     public int getAlreadyReturnedQuantity(int salesItemId) {
         String sql = "SELECT SUM(quantity) FROM sales_return_item WHERE sales_item_id = ? AND tenant_id = ?";

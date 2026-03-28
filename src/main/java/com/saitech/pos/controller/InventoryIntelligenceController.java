@@ -2,29 +2,33 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.AnalyticsDAO;
 import com.saitech.pos.util.AppExecutor;
+import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.control.*;
+import javafx.util.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.net.URL;
-import java.util.List;
 import java.util.Map;
 import java.util.ResourceBundle;
-import java.util.stream.Collectors;
 
 public class InventoryIntelligenceController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(InventoryIntelligenceController.class);
+    private static final int ROWS_PER_PAGE = 100;
 
     @FXML private Label riskCountLabel;
     @FXML private Label reorderCountLabel;
     @FXML private TextField searchField;
     @FXML private Button runAdsBtn;
+    @FXML private Label paginationLabel;
+    @FXML private Button prevPageBtn;
+    @FXML private Button nextPageBtn;
     @FXML private TableView<Map<String, Object>> intelligenceTable;
     @FXML private TableColumn<Map<String, Object>, String> nameColumn;
     @FXML private TableColumn<Map<String, Object>, BigDecimal> stockColumn;
@@ -33,14 +37,17 @@ public class InventoryIntelligenceController implements Initializable {
     @FXML private TableColumn<Map<String, Object>, String> riskColumn;
     @FXML private TableColumn<Map<String, Object>, BigDecimal> suggestionColumn;
 
-    private AnalyticsDAO analyticsDAO = new AnalyticsDAO();
-    private List<Map<String, Object>> masterData;
+    private final AnalyticsDAO analyticsDAO = new AnalyticsDAO();
+    private final PauseTransition searchDebounce = new PauseTransition(Duration.millis(300));
+    private int currentPage = 0;
+    private int totalRows = 0;
+    private long loadSequence = 0;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
-        refreshData();
         setupSearch();
+        refreshData();
     }
 
     private void setupTable() {
@@ -117,78 +124,17 @@ public class InventoryIntelligenceController implements Initializable {
 
     @FXML
     private void refreshData() {
+        currentPage = 0;
         intelligenceTable.setPlaceholder(new Label("Analyzing inventory intelligence..."));
-        setUiBusy(true);
-        
-        javafx.concurrent.Task<List<Map<String, Object>>> loadTask = new javafx.concurrent.Task<>() {
-            @Override
-            protected List<Map<String, Object>> call() throws Exception {
-                return analyticsDAO.getInventoryIntelligence();
-            }
-
-            @Override
-            protected void succeeded() {
-                masterData = getValue();
-                applySearchFilter(searchField.getText());
-
-                long riskCount = masterData.stream()
-                        .filter(m -> "Out of Stock".equals(m.get("risk")) || "CRITICAL".equals(m.get("risk")) || "High".equals(m.get("risk")))
-                        .count();
-                long reorderCount = masterData.stream()
-                        .filter(m -> ((BigDecimal) m.get("suggestion")).compareTo(BigDecimal.ZERO) > 0)
-                        .count();
-
-                riskCountLabel.setText(String.valueOf(riskCount));
-                reorderCountLabel.setText(String.valueOf(reorderCount));
-                
-                if (masterData.isEmpty()) {
-                    intelligenceTable.setPlaceholder(new Label("No inventory data found."));
-                }
-                setUiBusy(false);
-            }
-
-            @Override
-            protected void failed() {
-                logger.error("Error refreshing inventory intelligence", getException());
-                intelligenceTable.setPlaceholder(new Label("Error loading analysis data."));
-                setUiBusy(false);
-            }
-        };
-
-        AppExecutor.runTask(loadTask);
-    }
-
-    private void updateDisplay(List<Map<String, Object>> data) {
-        intelligenceTable.setItems(FXCollections.observableArrayList(data));
+        loadPage(true);
     }
 
     private void setupSearch() {
-        searchField.textProperty().addListener((observable, oldValue, newValue) -> {
-            applySearchFilter(newValue);
+        searchDebounce.setOnFinished(event -> {
+            currentPage = 0;
+            loadPage(false);
         });
-    }
-
-    private void applySearchFilter(String rawSearch) {
-        if (masterData == null) {
-            intelligenceTable.setItems(FXCollections.observableArrayList());
-            return;
-        }
-
-        String search = rawSearch == null ? "" : rawSearch.trim().toLowerCase();
-        if (search.isEmpty()) {
-            updateDisplay(masterData);
-            intelligenceTable.setPlaceholder(new Label("No inventory data found."));
-            return;
-        }
-
-        List<Map<String, Object>> filtered = masterData.stream()
-                .filter(m -> ((String) m.get("name")).toLowerCase().contains(search)
-                        || String.valueOf(m.get("risk")).toLowerCase().contains(search))
-                .collect(Collectors.toList());
-        updateDisplay(filtered);
-        if (filtered.isEmpty()) {
-            intelligenceTable.setPlaceholder(new Label("No medicines match the current filter."));
-        }
+        searchField.textProperty().addListener((observable, oldValue, newValue) -> searchDebounce.playFromStart());
     }
 
     private void setUiBusy(boolean busy) {
@@ -201,10 +147,104 @@ public class InventoryIntelligenceController implements Initializable {
         if (intelligenceTable != null) {
             intelligenceTable.setDisable(busy);
         }
+        if (prevPageBtn != null) {
+            prevPageBtn.setDisable(busy || currentPage == 0);
+        }
+        if (nextPageBtn != null) {
+            nextPageBtn.setDisable(busy || ((currentPage + 1) * ROWS_PER_PAGE >= totalRows));
+        }
+    }
+
+    private void loadPage(boolean refreshSummary) {
+        setUiBusy(true);
+        final long requestId = ++loadSequence;
+        final String query = getSearchText();
+        final int offset = currentPage * ROWS_PER_PAGE;
+
+        javafx.concurrent.Task<LoadResult> loadTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected LoadResult call() {
+                AnalyticsDAO.InventoryIntelligencePage page = analyticsDAO.getInventoryIntelligencePage(query, offset, ROWS_PER_PAGE);
+                AnalyticsDAO.InventoryIntelligenceSummary summary = refreshSummary
+                        ? analyticsDAO.getInventoryIntelligenceSummary()
+                        : null;
+                return new LoadResult(page, summary);
+            }
+        };
+
+        loadTask.setOnSucceeded(event -> {
+            if (requestId != loadSequence) {
+                return;
+            }
+
+            LoadResult result = loadTask.getValue();
+            intelligenceTable.setItems(FXCollections.observableArrayList(result.page().items()));
+            totalRows = result.page().totalCount();
+            updatePagination();
+
+            if (result.summary() != null) {
+                riskCountLabel.setText(String.valueOf(result.summary().riskCount()));
+                reorderCountLabel.setText(String.valueOf(result.summary().reorderCount()));
+            }
+
+            if (result.page().items().isEmpty()) {
+                intelligenceTable.setPlaceholder(new Label(query.isBlank()
+                        ? "No inventory data found."
+                        : "No medicines match the current filter."));
+            }
+            setUiBusy(false);
+        });
+
+        loadTask.setOnFailed(event -> {
+            if (requestId != loadSequence) {
+                return;
+            }
+            logger.error("Error refreshing inventory intelligence", loadTask.getException());
+            intelligenceTable.setPlaceholder(new Label("Error loading analysis data."));
+            setUiBusy(false);
+        });
+
+        AppExecutor.runTask(loadTask);
+    }
+
+    private void updatePagination() {
+        if (paginationLabel != null) {
+            if (totalRows == 0) {
+                paginationLabel.setText("Showing 0-0 of 0 items");
+            } else {
+                int start = currentPage * ROWS_PER_PAGE + 1;
+                int end = Math.min((currentPage + 1) * ROWS_PER_PAGE, totalRows);
+                paginationLabel.setText(String.format("Showing %d-%d of %d items", start, end, totalRows));
+            }
+        }
+    }
+
+    private String getSearchText() {
+        return searchField != null && searchField.getText() != null ? searchField.getText().trim() : "";
+    }
+
+    @FXML
+    private void handlePreviousPage() {
+        if (currentPage > 0) {
+            currentPage--;
+            loadPage(false);
+        }
+    }
+
+    @FXML
+    private void handleNextPage() {
+        if ((currentPage + 1) * ROWS_PER_PAGE < totalRows) {
+            currentPage++;
+            loadPage(false);
+        }
     }
 
     private String formatNumber(BigDecimal value) {
         BigDecimal normalized = value.stripTrailingZeros();
         return normalized.scale() < 0 ? normalized.setScale(0).toPlainString() : normalized.toPlainString();
+    }
+
+    private record LoadResult(AnalyticsDAO.InventoryIntelligencePage page,
+                              AnalyticsDAO.InventoryIntelligenceSummary summary) {
     }
 }

@@ -2,6 +2,8 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.TaxDAO;
 import com.saitech.pos.model.Tax;
+import com.saitech.pos.util.AppExecutor;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.Alert;
 import javafx.scene.control.TextField;
@@ -69,12 +71,27 @@ public class TaxFormController {
         tax.setDescription(descriptionArea.getText().trim());
         tax.setDefault(defaultCheckBox.isSelected());
 
-        if (taxDAO.save(tax)) {
-            saveClicked = true;
-            closeStage();
-        } else {
+        setBusy(true);
+        Task<Boolean> saveTask = new Task<>() {
+            @Override
+            protected Boolean call() {
+                return taxDAO.save(tax);
+            }
+        };
+        saveTask.setOnSucceeded(e -> {
+            setBusy(false);
+            if (Boolean.TRUE.equals(saveTask.getValue())) {
+                saveClicked = true;
+                closeStage();
+            } else {
+                showAlert("Error", "Could not save tax.");
+            }
+        });
+        saveTask.setOnFailed(e -> {
+            setBusy(false);
             showAlert("Error", "Could not save tax.");
-        }
+        });
+        AppExecutor.runTask(saveTask);
     }
 
     @FXML
@@ -84,6 +101,12 @@ public class TaxFormController {
 
     private void closeStage() {
         ((Stage) nameField.getScene().getWindow()).close();
+    }
+
+    private void setBusy(boolean busy) {
+        if (nameField.getScene() != null && nameField.getScene().getRoot() != null) {
+            nameField.getScene().getRoot().setDisable(busy);
+        }
     }
 
     private void showAlert(String title, String content) {

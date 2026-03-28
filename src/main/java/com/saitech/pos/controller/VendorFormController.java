@@ -2,6 +2,8 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.model.Vendor;
+import com.saitech.pos.util.AppExecutor;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.stage.Stage;
@@ -94,12 +96,27 @@ public class VendorFormController {
             currentVendor.setCreditLimit(parseNonNegativeAmount(creditLimitField.getText(), "Credit limit"));
             currentVendor.setAddress(addressArea.getText().trim());
 
-            if (vendorDAO.saveVendor(currentVendor)) {
-                saveClicked = true;
-                closeStage();
-            } else {
-                showAlert("Error", "Could not save vendor record. Please check logs.");
-            }
+            setFormBusy(true);
+            Task<Boolean> saveTask = new Task<>() {
+                @Override
+                protected Boolean call() {
+                    return vendorDAO.saveVendor(currentVendor);
+                }
+            };
+            saveTask.setOnSucceeded(e -> {
+                setFormBusy(false);
+                if (Boolean.TRUE.equals(saveTask.getValue())) {
+                    saveClicked = true;
+                    closeStage();
+                } else {
+                    showAlert("Error", "Could not save vendor record. Please check logs.");
+                }
+            });
+            saveTask.setOnFailed(e -> {
+                setFormBusy(false);
+                showAlert("Error", "Could not save vendor record: " + saveTask.getException().getMessage());
+            });
+            AppExecutor.runTask(saveTask);
         }
     }
 
@@ -163,6 +180,19 @@ public class VendorFormController {
 
     private void closeStage() {
         ((Stage) nameField.getScene().getWindow()).close();
+    }
+
+    private void setFormBusy(boolean busy) {
+        if (nameField != null) nameField.setDisable(busy);
+        if (contactPersonField != null) contactPersonField.setDisable(busy);
+        if (phoneField != null) phoneField.setDisable(busy);
+        if (emailField != null) emailField.setDisable(busy);
+        if (gstNoField != null) gstNoField.setDisable(busy);
+        if (registrationNoField != null) registrationNoField.setDisable(busy);
+        if (openingBalanceField != null) openingBalanceField.setDisable(busy);
+        if (creditLimitField != null) creditLimitField.setDisable(busy);
+        if (outstandingBalanceField != null) outstandingBalanceField.setDisable(busy);
+        if (addressArea != null) addressArea.setDisable(busy);
     }
 
     static boolean shouldAllowOpeningBalanceEdit(Vendor vendor) {

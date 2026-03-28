@@ -7,6 +7,7 @@ import com.saitech.pos.util.print.PurchaseReturnPrintLayout;
 import com.saitech.pos.util.print.CustomerPaymentPrintLayout;
 import com.saitech.pos.util.print.ReportPrintDocument;
 import com.saitech.pos.util.print.ReportPrintLayout;
+import com.saitech.pos.util.print.ReportPdfExporter;
 import com.saitech.pos.util.print.SaleCreditNotePrintLayout;
 import com.saitech.pos.util.print.SaleInvoicePrintLayout;
 import javafx.print.Printer;
@@ -15,6 +16,7 @@ import javafx.scene.Node;
 import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 
+import java.io.File;
 import java.util.List;
 
 import org.slf4j.Logger;
@@ -203,7 +205,53 @@ public class PrinterUtil {
         String jobName = document.title() != null && !document.title().isBlank()
                 ? document.title() + " Report"
                 : "Operational Report";
-        printVisualNodes(createReportPages(document), jobName, onComplete);
+        CompanySettings cs = getCompanySettings();
+        Printer printer = findPrinterByName(cs.getDefaultPrinterName());
+
+        if (printer == null) {
+            logger.warn("No printer found on the system for {}. Falling back to structured PDF export.", jobName);
+            exportReportToPdfFallback(document, cs, jobName, onComplete);
+            return;
+        }
+
+        PrinterJob job = PrinterJob.createPrinterJob(printer);
+        if (job == null) {
+            logger.warn("Unable to create printer job for {}. Falling back to structured PDF export.", jobName);
+            exportReportToPdfFallback(document, cs, jobName, onComplete);
+            return;
+        }
+
+        boolean proceed = true;
+        if (!cs.isSilentPrint()) {
+            proceed = job.showPrintDialog(null);
+        }
+
+        if (!proceed) {
+            logger.debug("{} print job cancelled.", jobName);
+            if (onComplete != null) javafx.application.Platform.runLater(() -> onComplete.accept(false));
+            return;
+        }
+
+        List<Node> pages = createReportPages(document);
+        AppExecutor.execute(() -> {
+            boolean success = true;
+            for (Node node : pages) {
+                success = job.printPage(node);
+                if (!success) {
+                    break;
+                }
+            }
+            if (success) {
+                job.endJob();
+                logger.info("{} print job completed successfully.", jobName);
+            } else {
+                logger.error("Failed to print {}", jobName);
+            }
+            if (onComplete != null) {
+                final boolean finalSuccess = success;
+                javafx.application.Platform.runLater(() -> onComplete.accept(finalSuccess));
+            }
+        });
     }
 
     /**
@@ -264,9 +312,42 @@ public class PrinterUtil {
         }
     }
 
+    private static void exportReportToPdfFallback(ReportPrintDocument document,
+                                                  CompanySettings settings,
+                                                  String jobName,
+                                                  java.util.function.Consumer<Boolean> onComplete) {
+        javafx.application.Platform.runLater(() -> {
+            File file = choosePdfFile(jobName);
+            if (file == null) {
+                if (onComplete != null) onComplete.accept(false);
+                return;
+            }
+
+            AppExecutor.execute(() -> {
+                boolean success = false;
+                try {
+                    ReportPdfExporter.export(document, settings, file);
+                    success = true;
+                    logger.info("Successfully exported {} to searchable PDF: {}", jobName, file.getAbsolutePath());
+                    javafx.application.Platform.runLater(() ->
+                            AlertUtil.showInfo("Saved as PDF", "No printer found.\nReport was saved as PDF to:\n" + file.getName()));
+                } catch (Exception e) {
+                    logger.error("Error creating report PDF fallback", e);
+                    javafx.application.Platform.runLater(() ->
+                            AlertUtil.showError("PDF Export Failed", "Could not save the report as a PDF."));
+                } finally {
+                    if (onComplete != null) {
+                        final boolean finalSuccess = success;
+                        javafx.application.Platform.runLater(() -> onComplete.accept(finalSuccess));
+                    }
+                }
+            });
+        });
+    }
+
     /**
      * Fallback method to generate a PDF when no physical printer is available.
-     * Takes a snapshot of the visual JavaFX Nodes and places them in a PDF.
+     * Visual nodes are exported as high-resolution images fitted into A4 pages.
      */
     private static void exportToPdfFallback(List<? extends Node> nodes, String jobName, java.util.function.Consumer<Boolean> onComplete) {
         javafx.application.Platform.runLater(() -> {
@@ -276,24 +357,23 @@ public class PrinterUtil {
                 for (Node node : nodes) {
                     // Temporarily ensure node is laid out if it isn't in a scene
                     if (node.getScene() == null) {
-                        new javafx.scene.Scene(new javafx.scene.layout.StackPane(node));
+                        javafx.scene.layout.StackPane wrapper = new javafx.scene.layout.StackPane(node);
+                        wrapper.setStyle("-fx-background-color: white;");
+                        new javafx.scene.Scene(wrapper, 820, javafx.scene.layout.Region.USE_COMPUTED_SIZE);
                         node.applyCss();
                         if (node instanceof javafx.scene.Parent) {
                             ((javafx.scene.Parent) node).layout();
                         }
                     }
-                    javafx.scene.image.WritableImage snapshot = node.snapshot(new javafx.scene.SnapshotParameters(), null);
+                    javafx.scene.SnapshotParameters params = new javafx.scene.SnapshotParameters();
+                    params.setFill(javafx.scene.paint.Color.WHITE);
+                    params.setTransform(new javafx.scene.transform.Scale(2.5, 2.5));
+                    javafx.scene.image.WritableImage snapshot = node.snapshot(params, null);
                     images.add(snapshot);
                 }
 
                 // 2. Prompt user for save location
-                javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
-                fileChooser.setTitle("Save " + jobName + " as PDF");
-                fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("PDF Files", "*.pdf"));
-                String defaultFileName = jobName.replaceAll("[^a-zA-Z0-9.-]", "_") + "_" + System.currentTimeMillis() + ".pdf";
-                fileChooser.setInitialFileName(defaultFileName);
-
-                java.io.File file = fileChooser.showSaveDialog(null);
+                File file = choosePdfFile(jobName);
                 if (file == null) {
                     if (onComplete != null) onComplete.accept(false);
                     return;
@@ -309,14 +389,22 @@ public class PrinterUtil {
 
                             org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject pdImage = 
                                 org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(document, bImage);
-                            
-                            org.apache.pdfbox.pdmodel.PDPage page = new org.apache.pdfbox.pdmodel.PDPage(
-                                new org.apache.pdfbox.pdmodel.common.PDRectangle(pdImage.getWidth(), pdImage.getHeight()));
+
+                            org.apache.pdfbox.pdmodel.common.PDRectangle pageRect = org.apache.pdfbox.pdmodel.common.PDRectangle.A4;
+                            org.apache.pdfbox.pdmodel.PDPage page = new org.apache.pdfbox.pdmodel.PDPage(pageRect);
                             document.addPage(page);
-                            
+
                             try (org.apache.pdfbox.pdmodel.PDPageContentStream contentStream = 
                                  new org.apache.pdfbox.pdmodel.PDPageContentStream(document, page)) {
-                                contentStream.drawImage(pdImage, 0, 0, pdImage.getWidth(), pdImage.getHeight());
+                                float margin = 24f;
+                                float maxWidth = pageRect.getWidth() - (margin * 2);
+                                float maxHeight = pageRect.getHeight() - (margin * 2);
+                                float scale = Math.min(maxWidth / pdImage.getWidth(), maxHeight / pdImage.getHeight());
+                                float drawWidth = pdImage.getWidth() * scale;
+                                float drawHeight = pdImage.getHeight() * scale;
+                                float drawX = (pageRect.getWidth() - drawWidth) / 2f;
+                                float drawY = pageRect.getHeight() - margin - drawHeight;
+                                contentStream.drawImage(pdImage, drawX, drawY, drawWidth, drawHeight);
                             }
                         }
 
@@ -346,6 +434,15 @@ public class PrinterUtil {
                 if (onComplete != null) onComplete.accept(false);
             }
         });
+    }
+
+    private static File choosePdfFile(String jobName) {
+        javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
+        fileChooser.setTitle("Save " + jobName + " as PDF");
+        fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("PDF Files", "*.pdf"));
+        String defaultFileName = jobName.replaceAll("[^a-zA-Z0-9.-]", "_") + "_" + System.currentTimeMillis() + ".pdf";
+        fileChooser.setInitialFileName(defaultFileName);
+        return fileChooser.showSaveDialog(null);
     }
 
 }

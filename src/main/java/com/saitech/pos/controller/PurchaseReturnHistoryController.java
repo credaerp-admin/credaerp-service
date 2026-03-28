@@ -13,6 +13,7 @@ import javafx.scene.control.cell.PropertyValueFactory;
 
 import java.math.BigDecimal;
 import java.net.URL;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -42,6 +43,8 @@ public class PurchaseReturnHistoryController implements Initializable {
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
+        startDate.setValue(LocalDate.now().minusDays(30));
+        endDate.setValue(LocalDate.now());
         handleSearch();
     }
 
@@ -133,8 +136,8 @@ public class PurchaseReturnHistoryController implements Initializable {
     @FXML
     private void handleReset() {
         searchField.clear();
-        startDate.setValue(null);
-        endDate.setValue(null);
+        startDate.setValue(LocalDate.now().minusDays(30));
+        endDate.setValue(LocalDate.now());
         handleSearch();
     }
 

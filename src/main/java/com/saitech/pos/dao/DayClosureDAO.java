@@ -16,6 +16,20 @@ import org.slf4j.LoggerFactory;
 public class DayClosureDAO {
     private static final Logger logger = LoggerFactory.getLogger(DayClosureDAO.class);
 
+    public boolean hasActiveShift() {
+        String sql = "SELECT 1 FROM day_closure WHERE closure_date = CURRENT_DATE AND status = 'OPEN' AND tenant_id = ? LIMIT 1";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            logger.error("Error checking active shift", e);
+        }
+        return false;
+    }
+
     public DayClosure generateClosureSummary(LocalDate date) {
         // 1. Check if there is an active (OPEN) shift for today
         String activeSql = "SELECT * FROM day_closure WHERE closure_date = ? AND status = 'OPEN' AND tenant_id = ? ORDER BY opened_at DESC LIMIT 1";

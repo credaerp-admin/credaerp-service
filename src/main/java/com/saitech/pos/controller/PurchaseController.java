@@ -179,6 +179,10 @@ public class PurchaseController implements Initializable {
         // Pre-load default tax in the background so screen open is not blocked on a DB call.
         loadDefaultTaxAsync();
 
+        // High-Speed UX: Enter key navigation
+        qtyField.setOnAction(e -> discountPercentField.requestFocus());
+        discountPercentField.setOnAction(e -> addPurchaseItem());
+
         // Initialize with a new purchase
         newPurchase();
     }
@@ -644,7 +648,9 @@ public class PurchaseController implements Initializable {
             
             if (totalTaxPct == null) totalTaxPct = BigDecimal.ZERO;
             applyTaxPercentageFields(totalTaxPct);
-            batchField.requestFocus();
+            
+            // High-Speed UX: Focus Quantity first (as per user request)
+            qtyField.requestFocus();
         } finally {
             this.isItemSelectionActive = false;
         }

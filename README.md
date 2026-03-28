@@ -1,79 +1,126 @@
-<div align="center">
-  <img src="https://img.shields.io/badge/ArogyaPOS-Retail_Pharmacy_Software-0EA5E9?style=for-the-badge&logo=medrt" alt="ArogyaPOS"/>
-  <h1>🌟 ArogyaPOS: The Next-Generation Pharmacy OS</h1>
-  <p><b>Smarter Billing. Automated Purchasing. Total Compliance.</b></p>
-</div>
+# ArogyaPOS
 
----
+Retail pharmacy billing, inventory, procurement, compliance, and support software for single-counter local deployment.
 
-## 🚀 Why Choose ArogyaPOS? (Our True Competitive Edge)
-Most POS systems in the market were built a decade ago and force you to adapt to *their* clunky workflows. **ArogyaPOS is fundamentally different.** It was built by observing real pharmacy counter bottlenecks and solving them with modern, automated workflows that our competitors simply do not offer.
+## What This Product Reduces For A Pharmacy
 
-### 💎 What You Get With Us (That Others Don't Have)
+ArogyaPOS is built to remove the daily problems that usually slow down a medical store:
 
-| Feature | 🌟 ArogyaPOS | 📉 Legacy POS Systems |
-|---------|-------------|---------------------|
-| **🎁 Built-In Customer Loyalty Engine** | Automatically awards points based on spend. Customers can redeem points linearly on future visits. | Requires expensive third-party plugins or manual tracking. |
-| **💵 True Split-Tender Payments** | Bill paid via `400 Cash` + `200 UPI`? We track *every* slice individually in the ledgers perfectly. | Only tracks a single generic "Amount Paid". |
-| **🩺 Dual-Quantity Invoicing (Strips & Pcs)** | Industry standard printing (e.g., `4 Strips / 40 Pcs`) automatically calculated for all transactions. | Confuses users with decimal approximations (e.g., 4.4 strips). |
-| **🛠️ Client Support & Diagnostics Hub** | Built-in UI for pharmacy owners to instantly test database health and 1-click export logs to their Desktop. | Requires IT support calls and manual folder diving to find logs. |
-| **🌐 Enterprise PostgreSQL Architecture** | Fast, responsive, robust offline database with GIN Tri-gram indexing for instant 10,000+ medicine search. | Rely exclusively on slow cloud queries, or use fragile local SQLite DBs. |
-| **🔄 Zero-Loss Automated Deployments** | Included `update_arogya.bat` script safely hot-swaps code patches without ever touching the local database. | Requires a technician to manually uninstall/reinstall the software on-site. |
-| **📈 Integrated Returns & Debit Notes** | Returns immediately hit inventory and generate valid, mathematically precise Credit Notes. | Returns are treated as "Negative Stock" that ruin financial audits. |
-| **💊 H1 & Narcotics Regulation Ready** | Strict traceability from Procurement Batch to Doctor Prescription explicitly built into the data model. | You have to manually maintain paper registers for drug inspectors. |
+- Counter delays from slow medicine search or re-entering interrupted bills
+- Stock mismatches caused by manual return handling, wrong batch selection, or missed purchase entry
+- End-of-day cash mismatch caused by split payments, customer dues, or unrecorded refunds
+- Vendor follow-up confusion caused by shortage lists, pending purchase balances, and debit-note handling
+- Compliance stress around H1, narcotics, GST summaries, and audit trails
+- Panic during support situations because of missing backups, unclear diagnostics, or license/password recovery issues
 
----
+## Core Facilities
 
-## 🏥 What All Services Are We Providing?
+| Area | What ArogyaPOS Does | Day-to-Day Benefit |
+| --- | --- | --- |
+| POS Terminal | Barcode/name search, nearest-expiry batch selection, hold/resume bill, split tender, loyalty, credit notes | Faster billing with fewer manual mistakes |
+| Customer Operations | Customer master, due tracking, payment receipts, loyalty redemption | Cleaner receivables and repeat customers |
+| Inventory | Item master, stock entry, stock adjustment, expiry issue/register, shortage queue, inventory intelligence | Better stock visibility and lower dead stock |
+| Procurement | Purchase entry, receive against PO, vendor payments, purchase return, debit note | Vendor transactions stay tied to inventory and accounts |
+| Reports | Sales, purchase, returns, movement, profitability, day book, stock valuation | Faster daily review and owner visibility |
+| Compliance | GSTR-1, HSN summary, H1 register, narcotics register, audit logs | Better inspection readiness |
+| Settings & Safety | Printer setup, company profile, automatic backup, support diagnostics, recovery tools | Lower downtime and easier support |
 
-<details open>
-<summary><b>1. Advanced Clinical Billing & POS Terminal</b></summary>
-<br>
-A lightning-fast, keyboard-shortcut driven Point of Sale terminal designed for high footfall.
+## High-Value Workflows
 
-- **Intelligent Search:** Instant barcode or name matching.
-- **Batch Precision:** Auto-selects the nearest expiring batch line to ensure zero wastage.
-- **Prescription Linkage:** Attach doctor metadata to specific sales seamlessly.
-- **Customer Rewards:** Built-in programmatic loyalty point generation to guarantee repeat footfall.
-</details>
+### 1. Faster Billing At The Counter
 
-<details open>
-<summary><b>2. Procurement & Vendor Ecosystem</b></summary>
-<br>
-A complete end-to-end B2B supply chain module.
+- Instant medicine lookup by barcode or name
+- Hold and resume billing for interrupted customers
+- Cash + UPI + Card split payment tracking
+- Credit-note based return settlement
+- Strip and loose-piece handling without approximation
 
-- **Shortage Auto-Detection:** Items falling below safety stock instantly populate the shortage queue.
-- **PO Generation:** Convert shortages directly into vendor-specific Purchase Orders with 1 click.
-- **PO Fulfillment:** Receive against the PO, and instantly convert it into a fully tracked Procurement Invoice with automatic shortage-clearing.
-</details>
+### 2. Better Inventory Control
 
-<details open>
-<summary><b>3. Pharmaceutical Compliance Core</b></summary>
-<br>
-Rest easy knowing you're ready for any regulatory audit.
+- Reorder levels and shortage queue
+- Batch-wise stock with expiry awareness
+- Expiry write-off and expiry register
+- Manual stock reconciliation with audit trail
+- Predictive inventory intelligence for reorder planning
 
-- **Schedule H/H1 Tracking:** Completely automated and verifiable tracking of restricted compounds.
-- **Expiry Monitoring Dashboard:** Proactively warns you 3 months before a batch expires so you can initiate vendor returns via Debit Notes.
-</details>
+### 3. Cleaner Procurement And Vendor Follow-Up
 
-<details open>
-<summary><b>4. Robust Accounts & Ledger Operations</b></summary>
-<br>
-We track every rupee perfectly natively.
+- Receive purchases directly into live stock
+- Convert shortage items into purchase orders
+- Purchase return and debit-note workflows
+- Vendor payment tracking against balances
+- Procurement history and register views
 
-- **Vendor Payments:** Log payments against specific invoices or allocate across an entire vendor's unsettled balance.
-- **Customer Ledgers:** Issue credit, manage family accounts, or nursing home dues with beautifully formatted customer receipts.
-- **Registers & Analytics:** Print daily Sales Registers, Tax-wise summaries, and Purchase Returns instantly from centralized layout screens.
-</details>
+### 4. Stronger Compliance And Reporting
 
----
+- GST-facing reports including GSTR-1 and HSN summary
+- Schedule H1 and narcotics registers
+- Sales, purchase, return, and audit registers
+- Profit/loss and movement analysis
 
-## 📖 For Staff and Store Operators
-Please refer to the comprehensive [Pharmacy Client User Guide](docs/PHARMACY_CLIENT_USER_GUIDE.md) for step-by-step instructions on daily routines, inventory checks, reports generation, and closing practices.
+### 5. Lower Operational Risk
 
----
+- Daily automatic backup with startup catch-up if the machine missed the scheduled window
+- Backup health visibility on dashboard, support diagnostics, and database settings
+- In-app admin recovery and installed-license export on the same machine
+- Support bundle export for faster diagnosis
+- Zero-loss updater that replaces the JAR without touching the PostgreSQL database
 
-## 💡 The ArogyaPOS Vision
-In the world of Pharmacy Management, speed and accuracy are everything. Every feature inside ArogyaPOS has been obsessively refined, resulting in a software that feels less like a database, and more like a *super-powered operating system* for your retail counter.
+## Performance And Scale
 
-**Stop fighting with legacy technology. Upgrade your pharmacy today!**
+ArogyaPOS is optimized for local single-counter deployment on PostgreSQL.
+
+In this repository, the heavy-load benchmark was validated on a local benchmark tenant with more than 1 million core rows across:
+
+- items
+- item batches
+- sales invoices and sales items
+- purchase invoices and purchase items
+- sales returns and purchase returns
+
+Latest measured p95 on that benchmark tenant:
+
+- Item search: `32ms`
+- Inventory search page: `282ms`
+- Inventory intelligence search: `116ms`
+- Procurement history search: `89ms`
+- Sales history search: `380ms`
+- Save purchase: `87ms`
+- Save sale: `157ms`
+- Save customer return: `101ms`
+- Save vendor return: `164ms`
+
+These are benchmark numbers from this codebase on a local test machine, not a guarantee for every client machine. They are included here to document the current validated scale envelope.
+
+## Documentation Map
+
+- [Pharmacy Client User Guide](docs/PHARMACY_CLIENT_USER_GUIDE.md)
+- [Sales / Product Positioning Notes](docs/AROGYA_POS_PITCH_DECK.md)
+- [Backup Guide](deploy/README_BACKUP_GUIDE.txt)
+- [Updater Guide](deploy/README_UPDATER.txt)
+
+## Recommended Go-Live Practices
+
+- Complete company profile, tax, printer, and user setup before first billing day
+- Enable and verify automatic backup in Database Settings
+- Sync the backup folder to Google Drive or another off-site location
+- Train new staff in Training Mode before giving live access
+- Review day book, shortage queue, and expiry alerts every day
+- Run the provided performance index script on old production databases before upgrading
+
+## Support And Recovery
+
+Primary recovery paths available inside the application:
+
+- `Recover Admin Access` on the login screen
+- `Copy Installed Key` / `Export Installed Key` on the license screen
+- `Support & Diagnostics` export for logs and environment summary
+
+Fallback support scripts still ship with the application:
+
+- `reset-admin.sh` / `reset-admin.bat`
+- `recover-license.sh` / `recover-license.bat`
+
+## Summary
+
+ArogyaPOS is not just a billing screen. It is a local pharmacy operations system that keeps sales, inventory, procurement, compliance, backup, and support recovery connected, so routine store work requires fewer manual corrections and less owner intervention.

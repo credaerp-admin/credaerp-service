@@ -181,8 +181,8 @@ public class PurchaseReturnDAO {
                 "LEFT JOIN purchase_invoice p ON r.purchase_id = p.id AND p.tenant_id = r.tenant_id " +
                 "WHERE r.tenant_id = ? ");
 
-        if (start != null) sql.append(" AND CAST(r.return_date AS DATE) >= ? ");
-        if (end != null) sql.append(" AND CAST(r.return_date AS DATE) <= ? ");
+        if (start != null) sql.append(" AND r.return_date >= ? ");
+        if (end != null) sql.append(" AND r.return_date < ? ");
         if (query != null && !query.isEmpty()) {
             sql.append(" AND (r.return_no ILIKE ? OR v.name ILIKE ? OR COALESCE(p.invoice_no, '') ILIKE ? " +
                     "OR COALESCE(r.document_type, '') ILIKE ? OR COALESCE(r.claim_status, '') ILIKE ? OR COALESCE(r.issue_type, '') ILIKE ?) ");
@@ -193,8 +193,8 @@ public class PurchaseReturnDAO {
              PreparedStatement ps = conn.prepareStatement(sql.toString())) {
             int paramIdx = 1;
             ps.setInt(paramIdx++, TenantContext.getCurrentTenantId());
-            if (start != null) ps.setDate(paramIdx++, Date.valueOf(start));
-            if (end != null) ps.setDate(paramIdx++, Date.valueOf(end));
+            if (start != null) ps.setTimestamp(paramIdx++, Timestamp.valueOf(start.atStartOfDay()));
+            if (end != null) ps.setTimestamp(paramIdx++, Timestamp.valueOf(end.plusDays(1).atStartOfDay()));
             if (query != null && !query.isEmpty()) {
                 String q = "%" + query + "%";
                 ps.setString(paramIdx++, q);

@@ -2,6 +2,8 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.DoctorDAO;
 import com.saitech.pos.model.Doctor;
+import com.saitech.pos.util.AppExecutor;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.Alert;
 import javafx.scene.control.TextField;
@@ -65,12 +67,27 @@ public class DoctorFormController {
         doctor.setAddress(addressArea.getText().trim());
         doctor.setClinicName(clinicNameField.getText().trim());
 
-        if (doctorDAO.save(doctor)) {
-            saveClicked = true;
-            closeStage();
-        } else {
+        setBusy(true);
+        Task<Boolean> saveTask = new Task<>() {
+            @Override
+            protected Boolean call() {
+                return doctorDAO.save(doctor);
+            }
+        };
+        saveTask.setOnSucceeded(e -> {
+            setBusy(false);
+            if (Boolean.TRUE.equals(saveTask.getValue())) {
+                saveClicked = true;
+                closeStage();
+            } else {
+                showAlert("Error", "Could not save doctor.");
+            }
+        });
+        saveTask.setOnFailed(e -> {
+            setBusy(false);
             showAlert("Error", "Could not save doctor.");
-        }
+        });
+        AppExecutor.runTask(saveTask);
     }
 
     @FXML
@@ -80,6 +97,12 @@ public class DoctorFormController {
 
     private void closeStage() {
         ((Stage) nameField.getScene().getWindow()).close();
+    }
+
+    private void setBusy(boolean busy) {
+        if (nameField.getScene() != null && nameField.getScene().getRoot() != null) {
+            nameField.getScene().getRoot().setDisable(busy);
+        }
     }
 
     private void showAlert(String title, String content) {

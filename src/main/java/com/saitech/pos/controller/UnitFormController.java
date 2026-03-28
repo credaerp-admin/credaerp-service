@@ -2,6 +2,8 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.UnitDAO;
 import com.saitech.pos.model.Unit;
+import com.saitech.pos.util.AppExecutor;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.Alert;
 import javafx.scene.control.CheckBox;
@@ -63,12 +65,27 @@ public class UnitFormController {
         unit.setLooseUnit(isLooseUnitCheck.isSelected());
         unit.setPackingUnit(isPackingUnitCheck.isSelected());
 
-        if (unitDAO.save(unit)) {
-            saveClicked = true;
-            closeStage();
-        } else {
+        setBusy(true);
+        Task<Boolean> saveTask = new Task<>() {
+            @Override
+            protected Boolean call() {
+                return unitDAO.save(unit);
+            }
+        };
+        saveTask.setOnSucceeded(e -> {
+            setBusy(false);
+            if (Boolean.TRUE.equals(saveTask.getValue())) {
+                saveClicked = true;
+                closeStage();
+            } else {
+                showAlert("Error", "Could not save unit.");
+            }
+        });
+        saveTask.setOnFailed(e -> {
+            setBusy(false);
             showAlert("Error", "Could not save unit.");
-        }
+        });
+        AppExecutor.runTask(saveTask);
     }
 
     @FXML
@@ -78,6 +95,12 @@ public class UnitFormController {
 
     private void closeStage() {
         ((Stage) nameField.getScene().getWindow()).close();
+    }
+
+    private void setBusy(boolean busy) {
+        if (nameField.getScene() != null && nameField.getScene().getRoot() != null) {
+            nameField.getScene().getRoot().setDisable(busy);
+        }
     }
 
     private void showAlert(String title, String content) {

@@ -873,8 +873,11 @@ CREATE INDEX IF NOT EXISTS idx_item_active_tenant_barcode ON item(tenant_id, bar
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_barcode_prefix ON item(tenant_id, lower(barcode) text_pattern_ops) WHERE is_active = true AND barcode IS NOT NULL AND barcode <> '';
 CREATE INDEX IF NOT EXISTS idx_item_name_trgm ON item USING gin (lower(name) gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS idx_item_generic_trgm ON item USING gin (lower(generic_name) gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_item_barcode_trgm ON item USING gin (lower(barcode) gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_name_prefix ON item(tenant_id, lower(name) text_pattern_ops) WHERE is_active = true;
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_generic_prefix ON item(tenant_id, lower(generic_name) text_pattern_ops) WHERE is_active = true AND generic_name IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_brand_name_trgm ON brand USING gin (lower(name) gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_manufacturer_name_trgm ON manufacturer USING gin (lower(name) gin_trgm_ops);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_drug_schedule_tenant_name ON drug_schedule(tenant_id, name);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_unit_tenant_code ON unit(tenant_id, unit_code) WHERE unit_code IS NOT NULL AND unit_code <> '';
 CREATE UNIQUE INDEX IF NOT EXISTS uq_brand_tenant_name ON brand(tenant_id, name);
@@ -1243,6 +1246,8 @@ BEGIN
         ALTER TABLE purchase_invoice ADD COLUMN balance_amount DECIMAL(12,2) DEFAULT 0;
     END IF;
     CREATE INDEX IF NOT EXISTS idx_purchase_invoice_pending_vendor ON purchase_invoice(tenant_id, vendor_id, invoice_date) WHERE balance_amount > 0;
+    CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_purchase ON purchase_return(tenant_id, purchase_id);
+    CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_date ON purchase_return(tenant_id, return_date DESC);
 
     -- Purchase item tax and discount breakdown
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='discount_percent') THEN
@@ -1289,6 +1294,11 @@ BEGIN
     CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice (tenant_id, invoice_date);
     CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date);
     CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_date ON sales_return (tenant_id, return_date);
+    CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_sales ON sales_return (tenant_id, sales_id);
+    CREATE INDEX IF NOT EXISTS idx_sales_invoice_invoice_no_trgm ON sales_invoice USING gin (lower(invoice_no) gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_purchase_invoice_invoice_no_trgm ON purchase_invoice USING gin (lower(invoice_no) gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_sales_return_return_no_trgm ON sales_return USING gin (lower(return_no) gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_purchase_return_return_no_trgm ON purchase_return USING gin (lower(return_no) gin_trgm_ops);
     CREATE INDEX IF NOT EXISTS idx_item_batch_tenant_expiry ON item_batch (tenant_id, expiry_date);
     CREATE INDEX IF NOT EXISTS idx_item_batch_positive_tenant_item_expiry ON item_batch (tenant_id, item_id, expiry_date)
         WHERE quantity > 0;
@@ -1301,8 +1311,11 @@ BEGIN
     END IF;
     CREATE INDEX IF NOT EXISTS idx_item_name_trgm ON item USING gin (name gin_trgm_ops);
     CREATE INDEX IF NOT EXISTS idx_item_generic_trgm ON item USING gin (generic_name gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_item_barcode_trgm ON item USING gin (barcode gin_trgm_ops);
     CREATE INDEX IF NOT EXISTS idx_item_batch_batch_no_trgm ON item_batch USING gin (batch_no gin_trgm_ops);
     CREATE INDEX IF NOT EXISTS idx_item_barcode_tenant ON item (barcode, tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_brand_name_trgm ON brand USING gin (name gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_manufacturer_name_trgm ON manufacturer USING gin (name gin_trgm_ops);
 
     -- Customer Search Optimization
     CREATE INDEX IF NOT EXISTS idx_customer_name_trgm ON customer USING gin (name gin_trgm_ops);

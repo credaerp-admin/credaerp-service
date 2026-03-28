@@ -28,6 +28,7 @@ class SalesReturnLogicTest {
     private Connection mockConnection;
     private PreparedStatement mockPreparedStatement;
     private ResultSet mockResultSet;
+    private ResultSet mockGeneratedKeys;
 
     @BeforeEach
     void setUp() throws SQLException {
@@ -38,6 +39,7 @@ class SalesReturnLogicTest {
         mockConnection = mock(Connection.class);
         mockPreparedStatement = mock(PreparedStatement.class);
         mockResultSet = mock(ResultSet.class);
+        mockGeneratedKeys = mock(ResultSet.class);
 
         mockedDatabaseUtil.when(DatabaseUtil::getConnection).thenReturn(mockConnection);
         
@@ -49,7 +51,11 @@ class SalesReturnLogicTest {
         when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
         when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
         when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
-        when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
+        when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockGeneratedKeys);
+        when(mockPreparedStatement.executeUpdate()).thenReturn(1);
+        when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1});
+        when(mockGeneratedKeys.next()).thenReturn(true);
+        when(mockGeneratedKeys.getInt(1)).thenReturn(501);
 
         saleDAO = new SaleDAO();
     }
@@ -66,6 +72,7 @@ class SalesReturnLogicTest {
         // Setup SaleReturn
         SaleReturn sr = new SaleReturn();
         sr.setSalesId(101);
+        sr.setReturnNo("RET-TEST-001");
         sr.setNetAmount(new BigDecimal("200.00"));
         sr.setTotalAmount(new BigDecimal("180.00"));
         sr.setTaxAmount(new BigDecimal("20.00"));
@@ -75,19 +82,19 @@ class SalesReturnLogicTest {
         item.setItemId(1);
         item.setBatchNo("B123");
         item.setQuantity(2);
+        item.setPrice(new BigDecimal("100.00"));
+        item.setMrp(new BigDecimal("100.00"));
         item.setNetAmount(new BigDecimal("200.00"));
         sr.setItems(Collections.singletonList(item));
 
-        // Mock Credit Sale Check
-        ResultSet mockRsCredit = mock(ResultSet.class);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet, mockRsCredit);
-        // First query is for invoice counter in generateSequentialInvoiceNo (called inside saveReturn if returnNo is null)
-        when(mockResultSet.next()).thenReturn(false); // No existing counter, will insert
-        
-        // Mock the check for Credit sale (sqlCheckCredit)
-        when(mockRsCredit.next()).thenReturn(true);
-        when(mockRsCredit.getInt("customer_id")).thenReturn(50);
-        when(mockRsCredit.getString("payment_mode")).thenReturn("Credit");
+        ResultSet mockSaleContext = mock(ResultSet.class);
+        ResultSet mockSettings = mock(ResultSet.class);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockSaleContext, mockSettings);
+        when(mockSaleContext.next()).thenReturn(true);
+        when(mockSaleContext.getInt("customer_id")).thenReturn(50);
+        when(mockSaleContext.getString("payment_mode")).thenReturn("Credit");
+        when(mockSaleContext.getBigDecimal("balance_amount")).thenReturn(new BigDecimal("250.00"));
+        when(mockSettings.next()).thenReturn(false);
 
         // Execute
         boolean result = saleDAO.saveReturn(sr, false);
@@ -95,8 +102,7 @@ class SalesReturnLogicTest {
         // Verify
         assertTrue(result);
         verify(mockConnection, atLeastOnce()).setAutoCommit(false);
-        // 1 commit in generateSequentialInvoiceNo, 1 commit in saveReturn
-        verify(mockConnection, times(2)).commit();
+        verify(mockConnection).commit();
         
         // Verify customer balance deduction
         verify(mockPreparedStatement, atLeastOnce()).setBigDecimal(eq(1), eq(new BigDecimal("200.00")));
@@ -111,18 +117,24 @@ class SalesReturnLogicTest {
     void testSaveReturn_PartialReturn_StatusUpdate() throws SQLException {
         SaleReturn sr = new SaleReturn();
         sr.setSalesId(101);
+        sr.setReturnNo("RET-TEST-002");
         sr.setNetAmount(new BigDecimal("50.00"));
         sr.setReturnDate(LocalDateTime.now());
-        sr.setItems(Collections.singletonList(new SaleReturnItem()));
+        SaleReturnItem item = new SaleReturnItem();
+        item.setItemId(1);
+        item.setBatchNo("B123");
+        item.setQuantity(1);
+        item.setPrice(new BigDecimal("50.00"));
+        item.setMrp(new BigDecimal("50.00"));
+        item.setNetAmount(new BigDecimal("50.00"));
+        sr.setItems(Collections.singletonList(item));
 
-        // Mock sequence and credit check
-        ResultSet mockRsCredit = mock(ResultSet.class);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet, mockRsCredit);
-        when(mockResultSet.next()).thenReturn(true);
-        when(mockResultSet.getInt("last_number")).thenReturn(10);
-        
-        when(mockRsCredit.next()).thenReturn(true);
-        when(mockRsCredit.getString("payment_mode")).thenReturn("Cash");
+        ResultSet mockSaleContext = mock(ResultSet.class);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockSaleContext);
+        when(mockSaleContext.next()).thenReturn(true);
+        when(mockSaleContext.getInt("customer_id")).thenReturn(0);
+        when(mockSaleContext.getString("payment_mode")).thenReturn("Cash");
+        when(mockSaleContext.getBigDecimal("balance_amount")).thenReturn(BigDecimal.ZERO);
 
         // Execute partial return
         boolean result = saleDAO.saveReturn(sr, true);

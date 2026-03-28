@@ -41,6 +41,8 @@ public class PurchaseInvoiceHistoryController implements Initializable {
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
+        startDate.setValue(LocalDate.now().minusDays(30));
+        endDate.setValue(LocalDate.now());
         handleSearch();
     }
 
@@ -143,8 +145,8 @@ public class PurchaseInvoiceHistoryController implements Initializable {
     @FXML
     private void handleReset() {
         searchField.clear();
-        startDate.setValue(null);
-        endDate.setValue(null);
+        startDate.setValue(LocalDate.now().minusDays(30));
+        endDate.setValue(LocalDate.now());
         handleSearch();
     }
 

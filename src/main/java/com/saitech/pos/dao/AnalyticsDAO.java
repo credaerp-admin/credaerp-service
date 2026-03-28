@@ -20,6 +20,12 @@ import java.util.Map;
 public class AnalyticsDAO {
     private static final Logger logger = LoggerFactory.getLogger(AnalyticsDAO.class);
 
+    public record InventoryIntelligencePage(List<Map<String, Object>> items, int totalCount) {
+    }
+
+    public record InventoryIntelligenceSummary(int riskCount, int reorderCount) {
+    }
+
     public List<Map<String, Object>> getFastMovingItems(int days, int limit) {
         List<Map<String, Object>> items = new ArrayList<>();
         int effectiveDays = positiveOrDefault(days, 30);
@@ -230,15 +236,21 @@ public class AnalyticsDAO {
             
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    BigDecimal stock = JdbcUtil.safeGetBigDecimal(rs, "current_stock");
+                    BigDecimal ads = JdbcUtil.safeGetBigDecimal(rs, "ads");
+                    BigDecimal reorderLevel = JdbcUtil.safeGetBigDecimal(rs, "reorder_level");
+                    BigDecimal doc = ads.compareTo(BigDecimal.ZERO) > 0
+                            ? stock.divide(ads, 1, RoundingMode.HALF_UP)
+                            : new BigDecimal("999");
                     Map<String, Object> map = new HashMap<>();
                     map.put("id", JdbcUtil.safeGetInt(rs, "id"));
                     map.put("name", JdbcUtil.safeGetString(rs, "name"));
-                    map.put("stock", JdbcUtil.safeGetBigDecimal(rs, "current_stock"));
-                    map.put("ads", JdbcUtil.safeGetBigDecimal(rs, "ads"));
-                    map.put("reorder_level", JdbcUtil.safeGetBigDecimal(rs, "reorder_level"));
-                    map.put("doc", JdbcUtil.safeGetBigDecimal(rs, "doc"));
-                    map.put("risk", JdbcUtil.safeGetString(rs, "risk"));
-                    map.put("suggestion", JdbcUtil.safeGetBigDecimal(rs, "suggestion"));
+                    map.put("stock", stock);
+                    map.put("ads", ads);
+                    map.put("reorder_level", reorderLevel);
+                    map.put("doc", doc);
+                    map.put("risk", classifyInventoryRisk(stock, ads, reorderLevel, doc));
+                    map.put("suggestion", calculateSuggestedReorder(stock, ads, reorderLevel));
                     data.add(map);
                 }
             }
@@ -246,6 +258,177 @@ public class AnalyticsDAO {
             logger.error("Error retrieving cached inventory intelligence", e);
         }
         return data;
+    }
+
+    public InventoryIntelligencePage getInventoryIntelligencePage(String query, int offset, int limit) {
+        List<Map<String, Object>> data = new ArrayList<>();
+        String trimmedQuery = query != null ? query.trim() : "";
+        InventoryIntelligenceSearchMode searchMode = resolveInventoryIntelligenceSearchMode(trimmedQuery);
+        String riskExpr = inventoryIntelligenceRiskExpression("base");
+        String suggestionExpr = inventoryIntelligenceSuggestionExpression("base");
+
+        StringBuilder sql = new StringBuilder(inventoryIntelligenceBaseCte(searchMode));
+        sql.append("SELECT base.id, base.name, base.stock, base.reorder_level, base.ads, base.doc, ");
+        sql.append(riskExpr).append(" AS risk, ");
+        sql.append(suggestionExpr).append(" AS suggestion ");
+        sql.append("FROM base WHERE 1=1 ");
+        if (searchMode == InventoryIntelligenceSearchMode.RISK) {
+            sql.append("AND ").append(riskExpr).append(" ILIKE ? ");
+        }
+        sql.append("ORDER BY CASE ").append(riskExpr);
+        sql.append(" WHEN 'Out of Stock' THEN 0 WHEN 'CRITICAL' THEN 1 WHEN 'High' THEN 2 ");
+        sql.append(" WHEN 'Medium' THEN 3 WHEN 'No Movement' THEN 4 ELSE 5 END, base.name ");
+        sql.append("LIMIT ? OFFSET ?");
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int index = bindInventoryIntelligenceBase(ps, trimmedQuery, searchMode);
+            index = bindInventoryIntelligenceOuterSearch(ps, index, trimmedQuery, searchMode);
+            ps.setInt(index++, positiveOrDefault(limit, 100));
+            ps.setInt(index, Math.max(offset, 0));
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    data.add(mapInventoryIntelligenceRow(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving inventory intelligence page", e);
+        }
+
+        return new InventoryIntelligencePage(data, getInventoryIntelligenceCount(trimmedQuery));
+    }
+
+    public int getInventoryIntelligenceCount(String query) {
+        String trimmedQuery = query != null ? query.trim() : "";
+        InventoryIntelligenceSearchMode searchMode = resolveInventoryIntelligenceSearchMode(trimmedQuery);
+        String riskExpr = inventoryIntelligenceRiskExpression("base");
+        StringBuilder sql = new StringBuilder(inventoryIntelligenceBaseCte(searchMode));
+        sql.append("SELECT COUNT(*) FROM base WHERE 1=1 ");
+        if (searchMode == InventoryIntelligenceSearchMode.RISK) {
+            sql.append("AND ").append(riskExpr).append(" ILIKE ?");
+        }
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int index = bindInventoryIntelligenceBase(ps, trimmedQuery, searchMode);
+            bindInventoryIntelligenceOuterSearch(ps, index, trimmedQuery, searchMode);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting inventory intelligence rows", e);
+        }
+        return 0;
+    }
+
+    public InventoryIntelligenceSummary getInventoryIntelligenceSummary() {
+        String riskExpr = inventoryIntelligenceRiskExpression("base");
+        String suggestionExpr = inventoryIntelligenceSuggestionExpression("base");
+        StringBuilder sql = new StringBuilder(inventoryIntelligenceBaseCte(InventoryIntelligenceSearchMode.NONE));
+        sql.append("SELECT ");
+        sql.append("COUNT(*) FILTER (WHERE ").append(riskExpr).append(" IN ('Out of Stock', 'CRITICAL', 'High')) AS risk_count, ");
+        sql.append("COUNT(*) FILTER (WHERE ").append(suggestionExpr).append(" > 0) AS reorder_count ");
+        sql.append("FROM base");
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return new InventoryIntelligenceSummary(rs.getInt("risk_count"), rs.getInt("reorder_count"));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving inventory intelligence summary", e);
+        }
+        return new InventoryIntelligenceSummary(0, 0);
+    }
+
+    private Map<String, Object> mapInventoryIntelligenceRow(ResultSet rs) throws SQLException {
+        Map<String, Object> map = new HashMap<>();
+        map.put("id", JdbcUtil.safeGetInt(rs, "id"));
+        map.put("name", JdbcUtil.safeGetString(rs, "name"));
+        map.put("stock", JdbcUtil.safeGetBigDecimal(rs, "stock"));
+        map.put("ads", JdbcUtil.safeGetBigDecimal(rs, "ads"));
+        map.put("reorder_level", JdbcUtil.safeGetBigDecimal(rs, "reorder_level"));
+        map.put("doc", JdbcUtil.safeGetBigDecimal(rs, "doc"));
+        map.put("risk", JdbcUtil.safeGetString(rs, "risk"));
+        map.put("suggestion", JdbcUtil.safeGetBigDecimal(rs, "suggestion"));
+        return map;
+    }
+
+    private String inventoryIntelligenceBaseCte(InventoryIntelligenceSearchMode searchMode) {
+        StringBuilder sql = new StringBuilder("WITH base AS (");
+        sql.append(" SELECT i.id, i.name, COALESCE(i.current_stock, 0)::numeric AS stock, ");
+        sql.append("        COALESCE(i.reorder_level, 0)::numeric AS reorder_level, ");
+        sql.append("        COALESCE(ia.average_daily_sales, 0)::numeric AS ads, ");
+        sql.append("        CASE WHEN COALESCE(ia.average_daily_sales, 0) > 0 ");
+        sql.append("             THEN ROUND((COALESCE(i.current_stock, 0)::numeric / ia.average_daily_sales), 1) ");
+        sql.append("             ELSE 999::numeric END AS doc ");
+        sql.append(" FROM item i ");
+        sql.append(" LEFT JOIN item_analytics ia ON i.id = ia.item_id AND ia.tenant_id = i.tenant_id ");
+        sql.append(" WHERE i.is_active = true AND i.tenant_id = ? ");
+        if (searchMode == InventoryIntelligenceSearchMode.NAME) {
+            sql.append(" AND LOWER(i.name) LIKE ? ");
+        }
+        sql.append(")");
+        return sql.toString();
+    }
+
+    private String inventoryIntelligenceRiskExpression(String alias) {
+        return "CASE " +
+                "WHEN " + alias + ".stock <= 0 THEN 'Out of Stock' " +
+                "WHEN " + alias + ".ads <= 0 THEN CASE WHEN " + alias + ".stock <= " + alias + ".reorder_level AND " + alias + ".reorder_level > 0 THEN 'High' ELSE 'No Movement' END " +
+                "WHEN " + alias + ".doc < 3 THEN 'CRITICAL' " +
+                "WHEN " + alias + ".stock <= " + alias + ".reorder_level OR " + alias + ".doc < 7 THEN 'High' " +
+                "WHEN " + alias + ".doc < 15 THEN 'Medium' " +
+                "ELSE 'Low' END";
+    }
+
+    private String inventoryIntelligenceSuggestionExpression(String alias) {
+        return "GREATEST(GREATEST(CASE WHEN " + alias + ".ads > 0 THEN CEIL(" + alias + ".ads * 21) ELSE 0 END, " +
+                alias + ".reorder_level) - " + alias + ".stock, 0)";
+    }
+
+    private int bindInventoryIntelligenceBase(PreparedStatement ps, String trimmedQuery, InventoryIntelligenceSearchMode searchMode) throws SQLException {
+        int index = 1;
+        ps.setInt(index++, TenantContext.getCurrentTenantId());
+        if (searchMode == InventoryIntelligenceSearchMode.NAME) {
+            String q = "%" + trimmedQuery.toLowerCase() + "%";
+            ps.setString(index++, q);
+        }
+        return index;
+    }
+
+    private int bindInventoryIntelligenceOuterSearch(PreparedStatement ps, int index, String trimmedQuery,
+            InventoryIntelligenceSearchMode searchMode) throws SQLException {
+        if (searchMode == InventoryIntelligenceSearchMode.RISK) {
+            ps.setString(index++, "%" + trimmedQuery + "%");
+        }
+        return index;
+    }
+
+    private InventoryIntelligenceSearchMode resolveInventoryIntelligenceSearchMode(String trimmedQuery) {
+        if (trimmedQuery == null || trimmedQuery.isBlank()) {
+            return InventoryIntelligenceSearchMode.NONE;
+        }
+
+        String normalized = trimmedQuery.toLowerCase();
+        if ("out of stock".contains(normalized) || "critical".contains(normalized) || "high".contains(normalized)
+                || "medium".contains(normalized) || "low".contains(normalized) || "movement".contains(normalized)
+                || "stock".contains(normalized)) {
+            return InventoryIntelligenceSearchMode.RISK;
+        }
+        return InventoryIntelligenceSearchMode.NAME;
+    }
+
+    private enum InventoryIntelligenceSearchMode {
+        NONE,
+        NAME,
+        RISK
     }
 
     /**

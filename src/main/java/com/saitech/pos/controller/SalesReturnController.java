@@ -83,6 +83,7 @@ public class SalesReturnController implements Initializable {
     private static final int ROWS_PER_PAGE = 10;
 
     private SaleDAO saleDAO = new SaleDAO();
+    private com.saitech.pos.dao.DayClosureDAO dayClosureDAO = new com.saitech.pos.dao.DayClosureDAO();
     private SaleInvoice currentInvoice;
     private ObservableList<SaleItem> originalItems = FXCollections.observableArrayList();
     private ObservableList<SaleReturnItem> returnItems = FXCollections.observableArrayList();
@@ -517,6 +518,16 @@ public class SalesReturnController implements Initializable {
 
     @FXML
     private void handleSaveReturn() {
+        // Industry Standard: Check if a shift is started
+        if (!dayClosureDAO.hasActiveShift()) {
+            Alert alert = new Alert(Alert.AlertType.WARNING);
+            alert.setTitle("Shift Required");
+            alert.setHeaderText("Till is Closed / No Active Shift");
+            alert.setContentText("You MUST start a new shift (Open the Till) before performing any transactions. \n\nGo to: Maintenance -> Day Closure / Shift Mgmt");
+            alert.showAndWait();
+            return;
+        }
+
         if (currentInvoice == null) {
             showAlert("No invoice selected", "Please search and select a valid invoice first.");
             return;

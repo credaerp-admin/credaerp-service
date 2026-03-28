@@ -39,13 +39,12 @@ public class ItemDAO {
         }
 
         String normalizedQuery = trimmedQuery.toLowerCase(Locale.ROOT);
-        List<Item> items = searchItemsByPattern(trimmedQuery, normalizedQuery, true, SEARCH_RESULT_LIMIT, Collections.emptyList());
-        if (items.size() < SEARCH_RESULT_LIMIT && normalizedQuery.length() >= 3) {
-            List<Integer> excludeIds = items.stream().map(Item::getId).toList();
-            items.addAll(searchItemsByPattern(trimmedQuery, normalizedQuery, false,
-                    SEARCH_RESULT_LIMIT - items.size(), excludeIds));
+        List<Integer> rankedIds = new ArrayList<>();
+        collectSearchIds(trimmedQuery, normalizedQuery, true, rankedIds);
+        if (rankedIds.size() < SEARCH_RESULT_LIMIT && normalizedQuery.length() >= 3) {
+            collectSearchIds(trimmedQuery, normalizedQuery, false, rankedIds);
         }
-        return items;
+        return loadItemsByIds(rankedIds);
     }
 
     public Item findByBarcode(String barcode) {
@@ -691,25 +690,57 @@ public class ItemDAO {
         }
     }
 
-    private List<Item> searchItemsByPattern(String trimmedQuery, String normalizedQuery, boolean prefixOnly, int limit,
+    private void collectSearchIds(String trimmedQuery, String normalizedQuery, boolean prefixOnly, List<Integer> rankedIds) {
+        int remaining = SEARCH_RESULT_LIMIT - rankedIds.size();
+        if (remaining <= 0) {
+            return;
+        }
+
+        String matchPattern = prefixOnly ? normalizedQuery + "%" : "%" + normalizedQuery + "%";
+        rankedIds.addAll(searchItemIds("base.barcode = ?", trimmedQuery, "base.name", remaining, rankedIds));
+
+        remaining = SEARCH_RESULT_LIMIT - rankedIds.size();
+        if (remaining <= 0) {
+            return;
+        }
+        rankedIds.addAll(searchItemIds(
+                "base.barcode IS NOT NULL AND LOWER(base.barcode) LIKE ?",
+                matchPattern,
+                "LOWER(base.barcode), base.name",
+                remaining,
+                rankedIds));
+
+        remaining = SEARCH_RESULT_LIMIT - rankedIds.size();
+        if (remaining <= 0) {
+            return;
+        }
+        rankedIds.addAll(searchItemIds("LOWER(base.name) LIKE ?", matchPattern, "base.name", remaining, rankedIds));
+
+        remaining = SEARCH_RESULT_LIMIT - rankedIds.size();
+        if (remaining <= 0) {
+            return;
+        }
+        rankedIds.addAll(searchItemIds(
+                "base.generic_name IS NOT NULL AND LOWER(base.generic_name) LIKE ?",
+                matchPattern,
+                "base.name",
+                remaining,
+                rankedIds));
+    }
+
+    private List<Integer> searchItemIds(String conditionSql, String parameterValue, String orderBy, int limit,
             List<Integer> excludeIds) {
         if (limit <= 0) {
             return Collections.emptyList();
         }
 
-        List<Item> items = new ArrayList<>();
-        String matchPattern = (prefixOnly ? normalizedQuery + "%" : "%" + normalizedQuery + "%");
+        List<Integer> itemIds = new ArrayList<>();
         StringBuilder sql = new StringBuilder(
-                ITEM_SELECT_FIELDS +
-                        ITEM_MASTER_JOINS +
-                        "WHERE i.is_active = true AND i.tenant_id = ? " +
-                        "AND (i.barcode = ? " +
-                        "OR (i.barcode IS NOT NULL AND LOWER(i.barcode) LIKE ?) " +
-                        "OR LOWER(i.name) LIKE ? " +
-                        "OR (i.generic_name IS NOT NULL AND LOWER(i.generic_name) LIKE ?))");
+                "SELECT base.id FROM item base " +
+                        "WHERE base.is_active = true AND base.tenant_id = ? AND " + conditionSql);
 
         if (!excludeIds.isEmpty()) {
-            sql.append(" AND i.id NOT IN (");
+            sql.append(" AND base.id NOT IN (");
             for (int i = 0; i < excludeIds.size(); i++) {
                 if (i > 0) {
                     sql.append(", ");
@@ -719,29 +750,55 @@ public class ItemDAO {
             sql.append(")");
         }
 
-        sql.append(" ORDER BY CASE ")
-                .append("WHEN i.barcode = ? THEN 0 ")
-                .append("WHEN i.barcode IS NOT NULL AND LOWER(i.barcode) LIKE ? THEN 1 ")
-                .append("WHEN LOWER(i.name) LIKE ? THEN 2 ")
-                .append("WHEN i.generic_name IS NOT NULL AND LOWER(i.generic_name) LIKE ? THEN 3 ")
-                .append("ELSE 4 END, i.name LIMIT ?");
+        sql.append(" ORDER BY ").append(orderBy).append(" LIMIT ?");
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql.toString())) {
             int index = 1;
             ps.setInt(index++, TenantContext.getCurrentTenantId());
-            ps.setString(index++, trimmedQuery);
-            ps.setString(index++, matchPattern);
-            ps.setString(index++, matchPattern);
-            ps.setString(index++, matchPattern);
+            ps.setString(index++, parameterValue);
             for (Integer excludeId : excludeIds) {
                 ps.setInt(index++, excludeId);
             }
-            ps.setString(index++, trimmedQuery);
-            ps.setString(index++, matchPattern);
-            ps.setString(index++, matchPattern);
-            ps.setString(index++, matchPattern);
             ps.setInt(index, limit);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    itemIds.add(rs.getInt(1));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error searching item ids with condition: {}", conditionSql, e);
+        }
+        return itemIds;
+    }
+
+    private List<Item> loadItemsByIds(List<Integer> itemIds) {
+        if (itemIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<Item> items = new ArrayList<>();
+        StringBuilder rankedValues = new StringBuilder("VALUES ");
+        for (int i = 0; i < itemIds.size(); i++) {
+            if (i > 0) {
+                rankedValues.append(", ");
+            }
+            rankedValues.append("(?, ?)");
+        }
+
+        String sql = ITEM_SELECT_FIELDS +
+                ITEM_MASTER_JOINS +
+                "JOIN (" + rankedValues + ") AS ranked(id, ord) ON ranked.id = i.id " +
+                "ORDER BY ranked.ord";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int index = 1;
+            for (int i = 0; i < itemIds.size(); i++) {
+                ps.setInt(index++, itemIds.get(i));
+                ps.setInt(index++, i);
+            }
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -749,7 +806,7 @@ public class ItemDAO {
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error searching items with query: {}", trimmedQuery, e);
+            logger.error("Error loading ranked item search results", e);
         }
         return items;
     }
@@ -783,41 +840,50 @@ public class ItemDAO {
     }
 
     private List<Item> getInventoryItemsByCriteria(String searchText, String categoryName, String stockStatus, int offset, int limit) {
-        List<Item> items = new ArrayList<>();
-        StringBuilder sql = new StringBuilder(ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
+        if (searchText != null && !searchText.trim().isEmpty()) {
+            return loadItemsByIds(getInventorySearchPageIds(searchText, categoryName, stockStatus, offset, limit));
+        }
+
+        List<Integer> itemIds = new ArrayList<>();
+        StringBuilder sql = new StringBuilder("SELECT i.id FROM item i " +
                 "WHERE i.is_active = true AND i.tenant_id = ? ");
-        appendInventoryCriteria(sql, searchText, categoryName, stockStatus);
-        sql.append(" ORDER BY i.name ");
+        appendInventoryPageCriteria(sql, searchText, categoryName, stockStatus);
+        appendInventoryPageOrdering(sql, searchText);
         if (limit > 0 && limit < Integer.MAX_VALUE) {
             sql.append(" LIMIT ? OFFSET ? ");
         }
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql.toString())) {
-            int index = bindInventoryCriteria(ps, searchText, categoryName, stockStatus);
+            int index = bindInventoryPageCriteria(ps, searchText, categoryName, stockStatus);
+            index = bindInventoryPageOrdering(ps, index, searchText);
             if (limit > 0 && limit < Integer.MAX_VALUE) {
                 ps.setInt(index++, limit);
                 ps.setInt(index, Math.max(offset, 0));
             }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    items.add(mapResultSetToItem(rs));
+                    itemIds.add(rs.getInt(1));
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error retrieving filtered inventory items", e);
+            logger.error("Error retrieving filtered inventory item ids", e);
         }
-        return items;
+        return loadItemsByIds(itemIds);
     }
 
     private int getInventoryItemCount(String searchText, String categoryName, String stockStatus) {
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) " + ITEM_MASTER_JOINS +
+        if (searchText != null && !searchText.trim().isEmpty()) {
+            return getInventorySearchCount(searchText, categoryName, stockStatus);
+        }
+
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM item i " +
                 "WHERE i.is_active = true AND i.tenant_id = ? ");
-        appendInventoryCriteria(sql, searchText, categoryName, stockStatus);
+        appendInventoryPageCriteria(sql, searchText, categoryName, stockStatus);
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql.toString())) {
-            bindInventoryCriteria(ps, searchText, categoryName, stockStatus);
+            bindInventoryPageCriteria(ps, searchText, categoryName, stockStatus);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     return rs.getInt(1);
@@ -827,6 +893,207 @@ public class ItemDAO {
             logger.error("Error counting filtered inventory items", e);
         }
         return 0;
+    }
+
+    private List<Integer> getInventorySearchPageIds(String searchText, String categoryName, String stockStatus, int offset, int limit) {
+        List<InventorySearchClause> clauses = buildInventorySearchClauses(searchText);
+        if (clauses.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<Integer> itemIds = new ArrayList<>();
+        StringBuilder sql = new StringBuilder(buildInventorySearchCteSql(clauses, categoryName, stockStatus));
+        sql.append(" SELECT i.id ");
+        sql.append("FROM (SELECT id, MIN(rank) AS rank FROM matched GROUP BY id) ranked ");
+        sql.append("JOIN item i ON i.id = ranked.id ");
+        sql.append("ORDER BY ranked.rank, i.name, i.id ");
+        if (limit > 0 && limit < Integer.MAX_VALUE) {
+            sql.append("LIMIT ? OFFSET ? ");
+        }
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int index = bindInventorySearchClauses(ps, clauses, categoryName, stockStatus);
+            if (limit > 0 && limit < Integer.MAX_VALUE) {
+                ps.setInt(index++, limit);
+                ps.setInt(index, Math.max(offset, 0));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    itemIds.add(rs.getInt(1));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving optimized inventory search page", e);
+        }
+        return itemIds;
+    }
+
+    private int getInventorySearchCount(String searchText, String categoryName, String stockStatus) {
+        List<InventorySearchClause> clauses = buildInventorySearchClauses(searchText);
+        if (clauses.isEmpty()) {
+            return 0;
+        }
+
+        StringBuilder sql = new StringBuilder(buildInventorySearchCteSql(clauses, categoryName, stockStatus));
+        sql.append(" SELECT COUNT(*) FROM (SELECT DISTINCT id FROM matched) matched_ids");
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            bindInventorySearchClauses(ps, clauses, categoryName, stockStatus);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting optimized inventory search results", e);
+        }
+        return 0;
+    }
+
+    private List<InventorySearchClause> buildInventorySearchClauses(String searchText) {
+        String trimmed = searchText == null ? "" : searchText.trim();
+        if (trimmed.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        String normalized = trimmed.toLowerCase(Locale.ROOT);
+        String prefix = normalized + "%";
+        String contains = "%" + normalized + "%";
+        List<InventorySearchClause> clauses = new ArrayList<>();
+        clauses.add(new InventorySearchClause(0, "i.barcode IS NOT NULL AND LOWER(i.barcode) = ?", normalized));
+        clauses.add(new InventorySearchClause(1, "i.barcode IS NOT NULL AND LOWER(i.barcode) LIKE ?", prefix));
+        clauses.add(new InventorySearchClause(2, "LOWER(i.name) LIKE ?", prefix));
+        clauses.add(new InventorySearchClause(3, "i.generic_name IS NOT NULL AND LOWER(i.generic_name) LIKE ?", prefix));
+        clauses.add(new InventorySearchClause(4,
+                "EXISTS (SELECT 1 FROM brand b WHERE b.id = i.brand_id AND b.tenant_id = i.tenant_id AND LOWER(b.name) LIKE ?)",
+                prefix));
+        clauses.add(new InventorySearchClause(5,
+                "EXISTS (SELECT 1 FROM manufacturer m WHERE m.id = i.manufacturer_id AND m.tenant_id = i.tenant_id AND LOWER(m.name) LIKE ?)",
+                prefix));
+        clauses.add(new InventorySearchClause(6, "i.barcode IS NOT NULL AND LOWER(i.barcode) LIKE ?", contains));
+        clauses.add(new InventorySearchClause(7, "LOWER(i.name) LIKE ?", contains));
+        clauses.add(new InventorySearchClause(8, "i.generic_name IS NOT NULL AND LOWER(i.generic_name) LIKE ?", contains));
+        clauses.add(new InventorySearchClause(9,
+                "EXISTS (SELECT 1 FROM brand b WHERE b.id = i.brand_id AND b.tenant_id = i.tenant_id AND LOWER(b.name) LIKE ?)",
+                contains));
+        clauses.add(new InventorySearchClause(10,
+                "EXISTS (SELECT 1 FROM manufacturer m WHERE m.id = i.manufacturer_id AND m.tenant_id = i.tenant_id AND LOWER(m.name) LIKE ?)",
+                contains));
+        return clauses;
+    }
+
+    private String buildInventorySearchCteSql(List<InventorySearchClause> clauses, String categoryName, String stockStatus) {
+        StringBuilder sql = new StringBuilder("WITH matched AS (");
+        for (int i = 0; i < clauses.size(); i++) {
+            InventorySearchClause clause = clauses.get(i);
+            if (i > 0) {
+                sql.append(" UNION ALL ");
+            }
+            sql.append("SELECT i.id, ").append(clause.rank()).append(" AS rank ");
+            sql.append("FROM item i WHERE i.is_active = true AND i.tenant_id = ? ");
+            appendInventorySearchSharedFilters(sql, categoryName, stockStatus);
+            sql.append(" AND ").append(clause.conditionSql()).append(" ");
+        }
+        sql.append(")");
+        return sql.toString();
+    }
+
+    private void appendInventorySearchSharedFilters(StringBuilder sql, String categoryName, String stockStatus) {
+        if (categoryName != null && !categoryName.isBlank() && !"All Categories".equalsIgnoreCase(categoryName)) {
+            sql.append(" AND EXISTS (SELECT 1 FROM category c WHERE c.id = i.category_id AND c.tenant_id = i.tenant_id AND LOWER(c.name) = ?) ");
+        }
+        if (stockStatus != null && !stockStatus.isBlank() && !"All Status".equalsIgnoreCase(stockStatus)) {
+            switch (stockStatus) {
+                case "In Stock" -> sql.append(" AND i.current_stock > i.reorder_level ");
+                case "Low Stock" -> sql.append(" AND i.current_stock > 0 AND i.current_stock <= i.reorder_level ");
+                case "Out of Stock" -> sql.append(" AND i.current_stock <= 0 ");
+                default -> {
+                }
+            }
+        }
+    }
+
+    private int bindInventorySearchClauses(PreparedStatement ps, List<InventorySearchClause> clauses, String categoryName, String stockStatus) throws SQLException {
+        int index = 1;
+        int tenantId = TenantContext.getCurrentTenantId();
+        boolean hasCategoryFilter = categoryName != null && !categoryName.isBlank() && !"All Categories".equalsIgnoreCase(categoryName);
+        String normalizedCategory = hasCategoryFilter ? categoryName.trim().toLowerCase(Locale.ROOT) : null;
+
+        for (InventorySearchClause clause : clauses) {
+            ps.setInt(index++, tenantId);
+            if (hasCategoryFilter) {
+                ps.setString(index++, normalizedCategory);
+            }
+            ps.setString(index++, clause.parameterValue());
+        }
+        return index;
+    }
+
+    private void appendInventoryPageCriteria(StringBuilder sql, String searchText, String categoryName, String stockStatus) {
+        if (searchText != null && !searchText.trim().isEmpty()) {
+            sql.append(" AND (i.name ILIKE ? OR i.generic_name ILIKE ? OR i.barcode ILIKE ? ");
+            sql.append("OR EXISTS (SELECT 1 FROM brand b WHERE b.id = i.brand_id AND b.tenant_id = i.tenant_id AND b.name ILIKE ?) ");
+            sql.append("OR EXISTS (SELECT 1 FROM manufacturer m WHERE m.id = i.manufacturer_id AND m.tenant_id = i.tenant_id AND m.name ILIKE ?)) ");
+        }
+        if (categoryName != null && !categoryName.isBlank() && !"All Categories".equalsIgnoreCase(categoryName)) {
+            sql.append(" AND EXISTS (SELECT 1 FROM category c WHERE c.id = i.category_id AND c.tenant_id = i.tenant_id AND LOWER(c.name) = ?) ");
+        }
+        if (stockStatus != null && !stockStatus.isBlank() && !"All Status".equalsIgnoreCase(stockStatus)) {
+            switch (stockStatus) {
+                case "In Stock" -> sql.append(" AND i.current_stock > i.reorder_level ");
+                case "Low Stock" -> sql.append(" AND i.current_stock > 0 AND i.current_stock <= i.reorder_level ");
+                case "Out of Stock" -> sql.append(" AND i.current_stock <= 0 ");
+                default -> {
+                }
+            }
+        }
+    }
+
+    private int bindInventoryPageCriteria(PreparedStatement ps, String searchText, String categoryName, String stockStatus) throws SQLException {
+        int index = 1;
+        ps.setInt(index++, TenantContext.getCurrentTenantId());
+
+        if (searchText != null && !searchText.trim().isEmpty()) {
+            String q = "%" + searchText.trim() + "%";
+            ps.setString(index++, q);
+            ps.setString(index++, q);
+            ps.setString(index++, q);
+            ps.setString(index++, q);
+            ps.setString(index++, q);
+        }
+        if (categoryName != null && !categoryName.isBlank() && !"All Categories".equalsIgnoreCase(categoryName)) {
+            ps.setString(index++, categoryName.trim().toLowerCase(Locale.ROOT));
+        }
+        return index;
+    }
+
+    private void appendInventoryPageOrdering(StringBuilder sql, String searchText) {
+        if (searchText != null && !searchText.trim().isEmpty()) {
+            sql.append(" ORDER BY CASE ");
+            sql.append("WHEN i.barcode ILIKE ? THEN 0 ");
+            sql.append("WHEN i.barcode ILIKE ? THEN 1 ");
+            sql.append("WHEN i.name ILIKE ? THEN 2 ");
+            sql.append("WHEN i.generic_name ILIKE ? THEN 3 ");
+            sql.append("ELSE 4 END, i.name, i.id ");
+            return;
+        }
+        sql.append(" ORDER BY i.name, i.id ");
+    }
+
+    private int bindInventoryPageOrdering(PreparedStatement ps, int index, String searchText) throws SQLException {
+        if (searchText == null || searchText.trim().isEmpty()) {
+            return index;
+        }
+
+        String trimmed = searchText.trim();
+        String prefix = trimmed + "%";
+        ps.setString(index++, trimmed);
+        ps.setString(index++, prefix);
+        ps.setString(index++, prefix);
+        ps.setString(index++, prefix);
+        return index;
     }
 
     private void appendInventoryCriteria(StringBuilder sql, String searchText, String categoryName, String stockStatus) {
@@ -865,5 +1132,8 @@ public class ItemDAO {
             ps.setString(index++, categoryName.trim().toLowerCase(Locale.ROOT));
         }
         return index;
+    }
+
+    private record InventorySearchClause(int rank, String conditionSql, String parameterValue) {
     }
 }
