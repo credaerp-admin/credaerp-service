@@ -48,4 +48,27 @@ class PurchaseReturnControllerTest {
         assertEquals(new BigDecimal("12.66"), wrapper.getTaxAmount());
         assertEquals(1, wrapper.getAvailableQty());
     }
+
+    @Test
+    void testPurchaseItemWrapperWithFreeReturn() {
+        PurchaseItem item = new PurchaseItem();
+        item.setQuantity(10);
+        item.setAvailableQuantity(10);
+        item.setFreeQuantity(1);
+        item.setEligibleFreeQty(1);
+        item.setPurchaseRate(new BigDecimal("100.00"));
+        item.setTaxPercent(new BigDecimal("0.00"));
+
+        PurchaseReturnController.PurchaseItemWrapper wrapper = new PurchaseReturnController.PurchaseItemWrapper(item);
+        wrapper.setReturnQty(5);
+        wrapper.setReturnFreeQty(1);
+        wrapper.calculateNetAmount();
+
+        // 100 * 5 = 500 (Base)
+        // Free quantity doesn't affect netAmount calculation
+        assertEquals(new BigDecimal("500.00"), wrapper.getNetAmount());
+        assertEquals(5, wrapper.getReturnQty());
+        assertEquals(1, wrapper.getReturnFreeQty());
+        assertEquals(1, wrapper.getEligibleFreeQty());
+    }
 }

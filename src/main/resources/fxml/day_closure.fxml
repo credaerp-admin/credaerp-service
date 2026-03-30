@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<ScrollPane fitToWidth="true" styleClass="root" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.DayClosureController">
+    <VBox spacing="20" style="-fx-padding: 30 40 40 40; -fx-background-color: -t-bg;">
+        
+        <HBox alignment="CENTER_LEFT" spacing="15">
+            <Label text="End of Day (Shift Management)" style="-fx-font-size: 24px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;"/>
+            <Region HBox.hgrow="ALWAYS" />
+            <Label fx:id="statusLabel" text="Pending" styleClass="badge, badge-warning" style="-fx-font-size: 14px;"/>
+        </HBox>
+        
+        <Label text="Reconcile daily cash and system totals securely before shift handover." style="-fx-text-fill: -t-text-muted; -fx-font-size: 14px; -fx-padding: -10 0 10 0;"/>
+        
+        <HBox spacing="30">
+            <!-- Left Panel: System Totals (Readonly) -->
+            <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="card" prefWidth="400">
+                <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
+                
+                <Label text="System Totals (Expected)" style="-fx-font-size: 18px; -fx-font-weight: 700; -fx-text-fill: -t-text-primary;"/>
+                <Separator/>
+                
+                <GridPane vgap="15" hgap="20">
+                    <Label text="Closure Date:" GridPane.columnIndex="0" GridPane.rowIndex="0" style="-fx-font-weight: 600;"/>
+                    <DatePicker fx:id="closureDatePicker" disable="true" GridPane.columnIndex="1" GridPane.rowIndex="0" prefWidth="200" styleClass="input-field"/>
+                    
+                    <!-- Actually we should just show labels instead of inputs for readonly -->
+                    <Label text="Opening Cash (Float):" GridPane.columnIndex="0" GridPane.rowIndex="1" style="-fx-font-weight: 600;"/>
+                    <HBox spacing="10" alignment="CENTER_LEFT" GridPane.columnIndex="1" GridPane.rowIndex="1">
+                        <TextField fx:id="openingBalanceField" prefWidth="120" styleClass="input-field"/>
+                        <Button fx:id="btnFetchLastCash" text="📋 Last" onAction="#handleFetchLastCash" styleClass="btn, btn-outline" style="-fx-font-size: 11px; -fx-padding: 4 8;"/>
+                    </HBox>
+                    
+                    <Label text="System Cash (Sales):" GridPane.columnIndex="0" GridPane.rowIndex="2" style="-fx-font-weight: 600;"/>
+                    <Label fx:id="systemCashLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="2" style="-fx-font-weight: 800; -fx-font-size: 16px; -fx-text-fill: -t-primary;"/>
+                    
+                    <Label text="System UPI:" GridPane.columnIndex="0" GridPane.rowIndex="3" style="-fx-font-weight: 600;"/>
+                    <Label fx:id="systemUpiLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="3" style="-fx-font-size: 14px;"/>
+                    
+                    <Label text="System Card:" GridPane.columnIndex="0" GridPane.rowIndex="4" style="-fx-font-weight: 600;"/>
+                    <Label fx:id="systemCardLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="4" style="-fx-font-size: 14px;"/>
+                    
+                    <Label text="EXPECTED TOTAL:" GridPane.columnIndex="0" GridPane.rowIndex="5" style="-fx-font-weight: 800;"/>
+                    <Label fx:id="systemTotalLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="5" style="-fx-font-weight: 800; -fx-font-size: 18px; -fx-text-fill: -t-success;"/>
+                </GridPane>
+            </VBox>
+            
+            <!-- Right Panel: Actual Counts (Input) -->
+            <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="card" prefWidth="400">
+                <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
+                
+                <Label text="Physical Reconciliation" style="-fx-font-size: 18px; -fx-font-weight: 700; -fx-text-fill: -t-text-primary;"/>
+                <Separator/>
+                
+                <VBox spacing="8">
+                    <Label text="Actual Cash Counted in Drawer (Rs):" style="-fx-font-weight: 600;"/>
+                    <TextField fx:id="actualCashField" promptText="Enter exact cash amount..." styleClass="input-field" style="-fx-font-size: 16px; -fx-padding: 10;"/>
+                </VBox>
+                
+                <GridPane vgap="15" hgap="20" style="-fx-padding: 10 0 0 0;">
+                    <Label text="Cash Short/Excess:" GridPane.columnIndex="0" GridPane.rowIndex="0" style="-fx-font-weight: 600;"/>
+                    <Label fx:id="cashDiffLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="0" style="-fx-font-weight: 800; -fx-font-size: 16px;"/>
+                </GridPane>
+                
+                <VBox spacing="8" style="-fx-padding: 10 0 0 0;">
+                    <Label text="Closure Notes / Discrepancy Reason:" style="-fx-font-weight: 600;"/>
+                    <TextArea fx:id="notesArea" prefRowCount="3" promptText="Explain any shortage or excess..." styleClass="input-field"/>
+                </VBox>
+                
+                <HBox alignment="CENTER_RIGHT" spacing="15" style="-fx-padding: 15 0 0 0;">
+                    <Button fx:id="btnRefresh" text="🔄 Refresh Totals" onAction="#handleRefresh" styleClass="btn, btn-outline"/>
+                    <Button fx:id="btnSaveClosure" text="🔒 Submit Day Closure" onAction="#handleSaveClosure" styleClass="btn, btn-primary" style="-fx-font-weight: 800;"/>
+                </HBox>
+            </VBox>
+        </HBox>
+        
+        <!-- Info Banner -->
+        <HBox alignment="CENTER_LEFT" spacing="15" style="-fx-background-color: -t-info-light; -fx-padding: 15; -fx-background-radius: 8;">
+            <Label text="ℹ️" style="-fx-font-size: 20px;"/>
+            <VBox spacing="2">
+                <Label text="Important Rules for Till Management" style="-fx-font-weight: 700; -fx-text-fill: -t-info;"/>
+                <Label text="Closing a day is a strict audit event. Once submitted, the closure cannot be edited or rolled back. Cash totals include refunds and partial invoice payments." style="-fx-text-fill: -t-text-muted; -fx-font-size: 12px;"/>
+            </VBox>
+        </HBox>
+        
+    </VBox>
+</ScrollPane>

@@ -22,10 +22,10 @@ import java.util.Enumeration;
 /**
  * Manages offline license validation for ArogyaPOS.
  * 
- * License Key Format: BASE64(HMAC-SHA256(payload, secret))
+ * License Key Format: BASE64(payload|SIG|rsaSignatureBase64)
  * Payload: pharmacyName|hardwareFingerprint|expiryDate|licenseType|maxUsers
  * 
- * The license key is verified locally using the embedded secret.
+ * The license key is verified locally using the embedded RSA public key.
  * Anti-tampering: compares system clock against last-validated timestamp.
  */
 public class LicenseManager {
@@ -61,18 +61,30 @@ public class LicenseManager {
             String hostname = InetAddress.getLocalHost().getHostName();
             sb.append(hostname).append("|");
             
-            // Get first non-loopback MAC address
+            // Sort physical network interfaces for deterministic MAC selection
+            java.util.List<NetworkInterface> validInterfaces = new java.util.ArrayList<>();
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces.hasMoreElements()) {
                 NetworkInterface ni = interfaces.nextElement();
-                if (ni.isLoopback() || ni.isVirtual() || !ni.isUp()) continue;
+                // We exclude loopback, virtual, and point-to-point (vpn, tunnels)
+                if (ni.isLoopback() || ni.isVirtual() || ni.isPointToPoint()) continue;
+                
                 byte[] mac = ni.getHardwareAddress();
-                if (mac != null && mac.length > 0) {
-                    for (byte b : mac) {
-                        sb.append(String.format("%02X", b));
-                    }
-                    break;
+                if (mac != null && mac.length == 6) { 
+                    validInterfaces.add(ni);
                 }
+            }
+            
+            // Sort deterministically to avoid fingerprint changing based on interface enum order
+            validInterfaces.sort(java.util.Comparator.comparing(NetworkInterface::getName));
+            
+            if (!validInterfaces.isEmpty()) {
+                byte[] mac = validInterfaces.get(0).getHardwareAddress();
+                for (byte b : mac) {
+                    sb.append(String.format("%02X", b));
+                }
+            } else {
+                sb.append("NO_MAC");
             }
             
             // Hash the combined string
@@ -129,7 +141,10 @@ public class LicenseManager {
             // Save to database
             info.setActivationDate(LocalDate.now());
             info.setLastValidatedAt(LocalDateTime.now());
-            licenseDAO.saveLicense(info);
+            if (!licenseDAO.saveLicense(info)) {
+                logger.error("License validation passed but persistence failed.");
+                return null;
+            }
             
             cachedLicense = info;
             logger.info("License activated successfully for '{}'. Expires: {}", 

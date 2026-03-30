@@ -1,5 +1,6 @@
 package com.saitech.pos.controller;
 
+import com.saitech.pos.dao.DayClosureDAO;
 import com.saitech.pos.dao.PurchaseDAO;
 import com.saitech.pos.dao.PurchaseReturnDAO;
 import com.saitech.pos.util.AppExecutor;
@@ -42,7 +43,11 @@ public class PurchaseReturnController {
     @FXML
     private TableColumn<PurchaseItemWrapper, Integer> purchasedQtyCol;
     @FXML
+    private TableColumn<PurchaseItemWrapper, Integer> stockCol;
+    @FXML
     private TableColumn<PurchaseItemWrapper, Integer> returnQtyCol;
+    @FXML
+    private TableColumn<PurchaseItemWrapper, Integer> returnFreeQtyCol;
     @FXML
     private TableColumn<PurchaseItemWrapper, BigDecimal> rateCol;
     @FXML
@@ -61,6 +66,7 @@ public class PurchaseReturnController {
 
     private PurchaseDAO purchaseDAO = new PurchaseDAO();
     private PurchaseReturnDAO returnDAO = new PurchaseReturnDAO();
+    private DayClosureDAO dayClosureDAO = new DayClosureDAO();
     private PurchaseInvoice currentInvoice;
     private ObservableList<PurchaseItemWrapper> tableItems = FXCollections.observableArrayList();
 
@@ -73,6 +79,7 @@ public class PurchaseReturnController {
         itemNameCol.setCellValueFactory(new PropertyValueFactory<>("itemName"));
         batchNoCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
         purchasedQtyCol.setCellValueFactory(new PropertyValueFactory<>("availableQty"));
+        stockCol.setCellValueFactory(new PropertyValueFactory<>("physicalStock"));
         rateCol.setCellValueFactory(new PropertyValueFactory<>("rate"));
         
         returnQtyCol.setCellValueFactory(new PropertyValueFactory<>("returnQty"));
@@ -81,14 +88,40 @@ public class PurchaseReturnController {
             PurchaseItemWrapper item = event.getRowValue();
             int qty = event.getNewValue() != null ? event.getNewValue() : 0;
             if (qty < 0) qty = 0;
-            if (qty > item.getAvailableQty()) {
-                qty = item.getAvailableQty();
-                showAlert("Limit Exceeded", "Return quantity cannot exceed remaining eligible quantity (" + item.getAvailableQty() + ")");
+            int maxEligible = item.getAvailableQty();
+            int currentStock = item.getPhysicalStock() - item.getReturnFreeQty(); // Stock available for billed return
+            int maxAllowed = Math.min(maxEligible, currentStock);
+
+            if (qty > maxAllowed) {
+                qty = maxAllowed;
+                if (maxEligible < currentStock) {
+                    showAlert("Limit Exceeded", "Return quantity cannot exceed remaining eligible quantity (" + maxEligible + ")");
+                } else {
+                    showAlert("Stock Shortage", "Return quantity cannot exceed current physical stock (" + currentStock + ")");
+                }
             }
             item.setReturnQty(qty);
             item.calculateNetAmount();
             itemsTable.refresh();
             updateTotal();
+        });
+
+        returnFreeQtyCol.setCellValueFactory(new PropertyValueFactory<>("returnFreeQty"));
+        returnFreeQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
+        returnFreeQtyCol.setOnEditCommit(event -> {
+            PurchaseItemWrapper item = event.getRowValue();
+            int freeQty = event.getNewValue() != null ? event.getNewValue() : 0;
+            if (freeQty < 0) freeQty = 0;
+            int maxEligibleFree = item.getEligibleFreeQty();
+            int currentStock = item.getPhysicalStock() - item.getReturnQty(); // Stock available for free return
+            int maxAllowed = Math.min(maxEligibleFree, currentStock);
+
+            if (freeQty > maxAllowed) {
+                freeQty = maxAllowed;
+                showAlert("Limit Exceeded", "Free return cannot exceed eligible free quantity (" + maxEligibleFree + ") or physical stock (" + currentStock + ")");
+            }
+            item.setReturnFreeQty(freeQty);
+            itemsTable.refresh();
         });
 
         netAmountCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
@@ -164,6 +197,10 @@ public class PurchaseReturnController {
 
     @FXML
     private void handleSaveReturn() {
+        if (!dayClosureDAO.hasActiveShift()) {
+            showAlert("Shift Required", "A shift must be open to save procurement returns and update stock.");
+            return;
+        }
         if (currentInvoice == null) {
             showAlert("Error", "Please select a purchase invoice first.");
             return;
@@ -178,15 +215,20 @@ public class PurchaseReturnController {
         BigDecimal totalTax = BigDecimal.ZERO;
 
         for (PurchaseItemWrapper wrapper : tableItems) {
-            if (wrapper.getReturnQty() > 0) {
+            if (wrapper.getReturnQty() > 0 || wrapper.getReturnFreeQty() > 0) {
                 PurchaseReturnItem ri = new PurchaseReturnItem();
                 ri.setItemId(wrapper.getItemId());
                 ri.setPurchaseItemId(wrapper.getPurchaseItemId());
                 ri.setBatchNo(wrapper.getBatchNo());
                 ri.setQuantity(wrapper.getReturnQty());
+                ri.setLooseQuantity(0);
+                ri.setFreeQuantity(wrapper.getReturnFreeQty());
+                ri.setUnitRatio(wrapper.getUnitRatio());
                 ri.setRate(wrapper.getRate());
-                ri.setNetAmount(wrapper.getNetAmount());
+                ri.setDiscountAmount(wrapper.getDiscountAmount());
+                ri.setTaxableValue(wrapper.getTaxableValue());
                 ri.setTaxAmount(wrapper.getTaxAmount());
+                ri.setNetAmount(wrapper.getNetAmount());
                 returnItems.add(ri);
                 totalReturn = totalReturn.add(wrapper.getNetAmount());
                 totalTax = totalTax.add(wrapper.getTaxAmount());
@@ -198,26 +240,43 @@ public class PurchaseReturnController {
             return;
         }
 
+        // Check if it's a full return
+        int totalOriginalQty = currentInvoice.getItems().stream().mapToInt(i -> i.getQuantity() + i.getFreeQuantity()).sum();
+        int totalReturnQty = returnItems.stream().mapToInt(i -> i.getQuantity() + i.getFreeQuantity()).sum();
+        boolean isFullReturn = totalReturnQty == totalOriginalQty;
+
         setUIBusy(true);
 
-        final BigDecimal finalTotalReturn = totalReturn;
+        final BigDecimal finalSumItemsNet = totalReturn;
         final BigDecimal finalTotalTax = totalTax;
+        final boolean finalIsFull = isFullReturn;
+        final PurchaseInvoice invoice = currentInvoice;
+        final String auditReason = reasonField.getText().trim();
 
         Task<Integer> saveTask = new Task<>() {
             @Override
             protected Integer call() throws Exception {
                 PurchaseReturn pReturn = new PurchaseReturn();
                 pReturn.setReturnNo("RTN-" + System.currentTimeMillis());
-                pReturn.setPurchaseId(currentInvoice.getId());
-                pReturn.setVendorId(currentInvoice.getVendorId());
+                pReturn.setPurchaseId(invoice.getId());
+                pReturn.setVendorId(invoice.getVendorId());
                 pReturn.setReturnDate(LocalDateTime.now());
-                pReturn.setTotalAmount(finalTotalReturn.subtract(finalTotalTax));
-                pReturn.setNetAmount(finalTotalReturn);
                 pReturn.setTaxAmount(finalTotalTax);
+                
+                if (finalIsFull) {
+                    // Full Return: Total must exactly match original invoice net
+                    pReturn.setNetAmount(invoice.getNetAmount());
+                    pReturn.setRoundOff(invoice.getNetAmount().subtract(finalSumItemsNet));
+                } else {
+                    // Partial Return: Use calculated sum, round-off is zero for now
+                    pReturn.setNetAmount(finalSumItemsNet);
+                    pReturn.setRoundOff(BigDecimal.ZERO);
+                }
+                pReturn.setTotalAmount(pReturn.getNetAmount().subtract(pReturn.getTaxAmount()).subtract(pReturn.getRoundOff()));
                 pReturn.setDocumentType("Purchase Return");
                 pReturn.setIssueType("Physical Return");
                 pReturn.setClaimStatus("Processed");
-                pReturn.setReason(reasonField.getText());
+                pReturn.setReason(auditReason);
                 pReturn.setCreatedBy(SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
                 pReturn.setItems(returnItems);
 
@@ -251,6 +310,8 @@ public class PurchaseReturnController {
         if (returnProgress != null) returnProgress.setVisible(busy);
         if (saveReturnBtn != null) saveReturnBtn.setDisable(busy);
         invoiceSearchField.setDisable(busy);
+        if (itemsTable != null) itemsTable.setDisable(busy);
+        if (reasonField != null) reasonField.setDisable(busy);
     }
 
     static boolean hasAuditReason(String text) {
@@ -292,31 +353,80 @@ public class PurchaseReturnController {
         private String batchNo;
         private int purchasedQty;
         private int availableQty;
+        private int freeQuantity;
+        private int eligibleFreeQty;
+        private int physicalStock;
         private int returnQty;
+        private int returnFreeQty;
         private BigDecimal rate;
         private BigDecimal taxPercent;
+        private BigDecimal discountAmount;
+        private BigDecimal taxableValue;
         private BigDecimal taxAmount;
         private BigDecimal netAmount;
+        private BigDecimal unitRatio;
+        
+        private final PurchaseItem originalItem;
 
         public PurchaseItemWrapper(PurchaseItem item) {
+            this.originalItem = item;
             this.purchaseItemId = item.getId();
             this.itemId = item.getItemId();
             this.itemName = item.getItemName();
             this.batchNo = item.getBatchNo();
             this.purchasedQty = item.getQuantity();
-            this.availableQty = item.getAvailableQuantity() > 0 ? item.getAvailableQuantity() : item.getQuantity();
+            this.availableQty = item.getAvailableQuantity();
+            this.freeQuantity = item.getFreeQuantity();
+            this.eligibleFreeQty = item.getEligibleFreeQty();
+            this.physicalStock = item.getPhysicalStock();
             this.returnQty = 0;
+            this.returnFreeQty = 0;
             this.rate = item.getPurchaseRate();
             this.taxPercent = item.getTaxPercent() != null ? item.getTaxPercent() : BigDecimal.ZERO;
+            this.discountAmount = BigDecimal.ZERO;
+            this.taxableValue = BigDecimal.ZERO;
             this.taxAmount = BigDecimal.ZERO;
             this.netAmount = BigDecimal.ZERO;
+            this.unitRatio = item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE;
         }
 
         public void calculateNetAmount() {
-            BigDecimal qty = new BigDecimal(returnQty);
-            BigDecimal baseAmount = rate.multiply(qty);
-            this.taxAmount = baseAmount.multiply(taxPercent).divide(new BigDecimal(100), 2, java.math.RoundingMode.HALF_UP);
-            this.netAmount = baseAmount.add(this.taxAmount);
+            BigDecimal qty = new BigDecimal(Math.max(returnQty, 0));
+            if (qty.compareTo(BigDecimal.ZERO) <= 0) {
+                this.taxableValue = BigDecimal.ZERO;
+                this.taxAmount = BigDecimal.ZERO;
+                this.discountAmount = BigDecimal.ZERO;
+                this.netAmount = BigDecimal.ZERO;
+                return;
+            }
+
+            BigDecimal originalQty = BigDecimal.valueOf(Math.max(originalItem.getQuantity(), 1));
+            
+            // Prioritize proportional scaling if original totals are available
+            if (originalItem.getNetAmount() != null && originalItem.getNetAmount().compareTo(BigDecimal.ZERO) > 0) {
+                this.discountAmount = scale(originalItem.getDiscountAmount(), qty, originalQty);
+                this.taxAmount = scale(originalItem.getTaxAmount(), qty, originalQty);
+                this.netAmount = scale(originalItem.getNetAmount(), qty, originalQty);
+                this.taxableValue = this.netAmount.subtract(this.taxAmount);
+            } else {
+                // Fallback to rate-based calculation (ensures tests pass when netAmount isn't set)
+                BigDecimal currentRate = (rate != null) ? rate : BigDecimal.ZERO;
+                BigDecimal baseAmount = currentRate.multiply(qty).setScale(2, java.math.RoundingMode.HALF_UP);
+                this.discountAmount = scale(originalItem.getDiscountAmount(), qty, originalQty);
+                this.taxableValue = baseAmount.subtract(this.discountAmount);
+                
+                BigDecimal currentTaxRate = (taxPercent != null) ? taxPercent : BigDecimal.ZERO;
+                this.taxAmount = taxableValue.multiply(currentTaxRate)
+                        .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+                this.netAmount = taxableValue.add(this.taxAmount).setScale(2, java.math.RoundingMode.HALF_UP);
+            }
+        }
+
+        public BigDecimal getUnitRatio() { return unitRatio; }
+
+        private BigDecimal scale(BigDecimal amount, BigDecimal qty, BigDecimal originalQty) {
+            if (amount == null) return BigDecimal.ZERO;
+            return amount.multiply(qty).divide(originalQty, 2, java.math.RoundingMode.HALF_UP);
         }
 
         // Getters and Setters for PropertyValueFactory
@@ -326,10 +436,17 @@ public class PurchaseReturnController {
         public String getBatchNo() { return batchNo; }
         public int getPurchasedQty() { return purchasedQty; }
         public int getAvailableQty() { return availableQty; }
+        public int getFreeQuantity() { return freeQuantity; }
+        public int getEligibleFreeQty() { return eligibleFreeQty; }
+        public int getPhysicalStock() { return physicalStock; }
         public int getReturnQty() { return returnQty; }
         public void setReturnQty(int returnQty) { this.returnQty = returnQty; }
+        public int getReturnFreeQty() { return returnFreeQty; }
+        public void setReturnFreeQty(int returnFreeQty) { this.returnFreeQty = returnFreeQty; }
         public BigDecimal getRate() { return rate; }
         public BigDecimal getTaxPercent() { return taxPercent; }
+        public BigDecimal getDiscountAmount() { return discountAmount; }
+        public BigDecimal getTaxableValue() { return taxableValue; }
         public BigDecimal getTaxAmount() { return taxAmount; }
         public BigDecimal getNetAmount() { return netAmount; }
     }

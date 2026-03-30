@@ -1,23 +1,29 @@
 package com.saitech.pos.controller;
 
+import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.TenantContext;
 import com.saitech.pos.util.DatabaseInitializer;
 
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.scene.layout.Pane;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.testfx.api.FxToolkit;
 import org.testfx.framework.junit5.ApplicationExtension;
+import org.testfx.framework.junit5.ApplicationTest;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.IOException;
+import java.net.URL;
 import java.util.Map;
 import java.util.concurrent.TimeoutException;
 
 @ExtendWith(ApplicationExtension.class)
 @ExtendWith(MockitoExtension.class)
-public abstract class BaseControllerTest {
+public abstract class BaseControllerTest extends ApplicationTest {
 
     static {
         // Run tests headlessly using Monocle
@@ -30,6 +36,10 @@ public abstract class BaseControllerTest {
     @BeforeAll
     public static void setupSpec() throws Exception {
         FxToolkit.registerPrimaryStage();
+        FxToolkit.setupStage(stage -> {
+            stage.setWidth(1920);
+            stage.setHeight(1080);
+        });
         // Ensure database is initialized with current schema
         DatabaseInitializer.initialize();
         // Setup a mock tenant for tests
@@ -40,21 +50,64 @@ public abstract class BaseControllerTest {
     protected Map<String, Object> namespace;
 
     protected <T> T loadFXML(String fxmlPath, Object controller) throws IOException {
-        FXMLLoader loader = new FXMLLoader(getClass().getResource(fxmlPath));
+        URL resource = getClass().getResource(fxmlPath);
+        FXMLLoader loader = new FXMLLoader(resource);
         if (controller != null) {
-            loader.setController(controller);
+            if (fxmlDeclaresController(resource)) {
+                loader.setControllerFactory(type -> {
+                    if (type.isInstance(controller)) {
+                        return controller;
+                    }
+                    try {
+                        return type.getDeclaredConstructor().newInstance();
+                    } catch (Exception e) {
+                        throw new RuntimeException("Failed to create controller: " + type.getName(), e);
+                    }
+                });
+            } else {
+                loader.setController(controller);
+            }
         }
         currentRoot = loader.load();
         namespace = loader.getNamespace();
         try {
             FxToolkit.setupSceneRoot(() -> currentRoot);
+            FxToolkit.setupStage(stage -> {
+                if (stage.getScene() != null) {
+                    String css = getClass().getResource("/css/style.css").toExternalForm();
+                    if (!stage.getScene().getStylesheets().contains(css)) {
+                        stage.getScene().getStylesheets().add(css);
+                    }
+                }
+            });
         } catch (TimeoutException e) {
             throw new IOException("Timeout setting up scene root", e);
         }
         return loader.getController();
     }
 
-    protected <T> T lookup(String id) {
+    private boolean fxmlDeclaresController(URL resource) throws IOException {
+        try (var stream = resource.openStream()) {
+            String content = new String(stream.readAllBytes());
+            return content.contains("fx:controller=");
+        }
+    }
+
+    @AfterEach
+    public void cleanupFxState() throws Exception {
+        AppExecutor.shutdown();
+        try {
+            FxToolkit.setupStage(stage -> stage.setScene(new Scene(new Pane())));
+            FxToolkit.hideStage();
+            FxToolkit.cleanupStages();
+        } finally {
+            currentRoot = null;
+            namespace = null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    protected <T> T find(String id) {
         if (id.startsWith("#")) {
             id = id.substring(1);
         }

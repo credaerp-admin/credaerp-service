@@ -16,7 +16,21 @@ public class PurchaseReturnItem {
     private String itemName;
     private String batchNo;
     private int quantity;
-    private BigDecimal rate;
-    private BigDecimal taxAmount;
-    private BigDecimal netAmount;
+    private int looseQuantity;
+    private int freeQuantity;
+    private BigDecimal unitRatio = BigDecimal.ONE;
+    private BigDecimal rate = BigDecimal.ZERO;
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+    private BigDecimal taxableValue = BigDecimal.ZERO;
+    private BigDecimal taxAmount = BigDecimal.ZERO;
+    private BigDecimal netAmount = BigDecimal.ZERO;
+
+    public BigDecimal getUnitRatio() {
+        return unitRatio != null && unitRatio.compareTo(BigDecimal.ZERO) > 0 ? unitRatio : BigDecimal.ONE;
+    }
+
+    public int getTotalPieces() {
+        BigDecimal ratio = getUnitRatio();
+        return (int) ((quantity + freeQuantity) * ratio.doubleValue() + looseQuantity);
+    }
 }

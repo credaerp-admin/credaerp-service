@@ -2,6 +2,7 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.*;
 import com.saitech.pos.model.*;
+import com.saitech.pos.util.AppExecutor;
 import javafx.collections.ObservableList;
 import javafx.scene.control.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +21,7 @@ import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.when;
 
 public class ReportsControllerTest extends BaseControllerTest {
@@ -29,7 +31,6 @@ public class ReportsControllerTest extends BaseControllerTest {
     @Mock private ItemDAO itemDAO;
     @Mock private AnalyticsDAO analyticsDAO;
     @Mock private TaxReportDAO taxReportDAO;
-    @Mock private DashboardDAO dashboardDAO;
     @Mock private CompanySettingsDAO companySettingsDAO;
 
     @InjectMocks
@@ -49,38 +50,57 @@ public class ReportsControllerTest extends BaseControllerTest {
 
     @BeforeEach
     public void setup() throws Exception {
-        reportsController = loadFXML("/fxml/reports.fxml", null);
+        AppExecutor.setTestExecutor(Runnable::run);
 
-        startDatePicker = lookup("startDatePicker");
-        endDatePicker = lookup("endDatePicker");
-        reportsTable = lookup("reportsTable");
-        reportTitleLabel = lookup("reportTitleLabel");
-        reportSummaryLabel = lookup("reportSummaryLabel");
-        btnGst = lookup("btnGst");
-        btnSales = lookup("btnSales");
-        btnDayBook = lookup("btnDayBook");
-        btnItemWise = lookup("btnItemWise");
-        btnStockValue = lookup("btnStockValue");
-        btnGstr2 = lookup("btnGstr2");
-
-        // Inject mocks via reflection
+        // Create controller and inject mocks BEFORE loading FXML
+        reportsController = new ReportsController();
         injectMock("saleDAO", saleDAO);
         injectMock("purchaseDAO", purchaseDAO);
         injectMock("itemDAO", itemDAO);
         injectMock("analyticsDAO", analyticsDAO);
         injectMock("taxReportDAO", taxReportDAO);
-        injectMock("dashboardDAO", dashboardDAO);
         injectMock("companySettingsDAO", companySettingsDAO);
+
+        // Load FXML with the pre-configured controller
+        loadFXML("/fxml/reports.fxml", reportsController);
+
+        startDatePicker = find("startDatePicker");
+        endDatePicker = find("endDatePicker");
+        reportsTable = find("reportsTable");
+        reportTitleLabel = find("reportTitleLabel");
+        reportSummaryLabel = find("toolbarReportSummaryLabel");
+        btnGst = find("btnGst");
+        btnSales = find("btnSales");
+        btnDayBook = find("btnDayBook");
+        btnItemWise = find("btnItemWise");
+        btnStockValue = find("btnStockValue");
+        btnGstr2 = find("btnGstr2");
     }
 
     private void generateAndAwait() {
-        reportsController.generateReport();
+        interact(reportsController::generateReport);
         try {
             WaitForAsyncUtils.waitFor(5, TimeUnit.SECONDS, () ->
                     reportSummaryLabel.getText() != null && !reportSummaryLabel.getText().contains("Generating report"));
         } catch (TimeoutException e) {
             fail("Timed out waiting for report generation to finish", e);
         }
+        WaitForAsyncUtils.waitForFxEvents();
+    }
+
+    private void selectReport(ToggleButton button) {
+        interact(() -> {
+            button.setSelected(true);
+            reportsController.switchReportView();
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+    }
+
+    private void setDateRange(LocalDate startDate, LocalDate endDate) {
+        interact(() -> {
+            startDatePicker.setValue(startDate);
+            endDatePicker.setValue(endDate);
+        });
         WaitForAsyncUtils.waitForFxEvents();
     }
 
@@ -99,13 +119,20 @@ public class ReportsControllerTest extends BaseControllerTest {
         inv.setPaymentMode("Cash");
         inv.setTaxAmount(new BigDecimal("50.00"));
 
-        when(saleDAO.getInvoicesByDateRange(any(), any())).thenReturn(Arrays.asList(inv));
+        Map<String, BigDecimal> totals = new HashMap<>();
+        totals.put("total_cash", new BigDecimal("500.00"));
+        totals.put("total_card", BigDecimal.ZERO);
+        totals.put("total_upi", BigDecimal.ZERO);
+        totals.put("total_credit", BigDecimal.ZERO);
+        totals.put("total_net", new BigDecimal("500.00"));
 
-        startDatePicker.setValue(LocalDate.now());
-        endDatePicker.setValue(LocalDate.now());
-        
-        // Ensure DayBook is selected (it's default, but let's be explicit)
-        reportsController.switchReportView(); 
+        when(saleDAO.getInvoiceCount(any(), any(), any())).thenReturn(1);
+        when(saleDAO.getInvoiceTotals(any(), any(), any())).thenReturn(totals);
+        when(saleDAO.getInvoicesPage(any(), any(), any(), anyInt(), anyInt())).thenReturn(Arrays.asList(inv));
+
+        setDateRange(LocalDate.now(), LocalDate.now());
+
+        selectReport(btnDayBook);
         generateAndAwait();
 
         assertEquals(1, reportsTable.getItems().size());
@@ -123,10 +150,18 @@ public class ReportsControllerTest extends BaseControllerTest {
         inv.setItems(new ArrayList<>()); // Required for items.size()
         inv.setPaymentMode("UPI");
 
-        when(saleDAO.getInvoicesByDateRange(any(), any())).thenReturn(Arrays.asList(inv));
+        Map<String, BigDecimal> totals = new HashMap<>();
+        totals.put("total_cash", BigDecimal.ZERO);
+        totals.put("total_card", BigDecimal.ZERO);
+        totals.put("total_upi", new BigDecimal("1000.00"));
+        totals.put("total_credit", BigDecimal.ZERO);
+        totals.put("total_net", new BigDecimal("1000.00"));
 
-        btnSales.setSelected(true);
-        reportsController.switchReportView();
+        when(saleDAO.getInvoiceCount(any(), any(), any())).thenReturn(1);
+        when(saleDAO.getInvoiceTotals(any(), any(), any())).thenReturn(totals);
+        when(saleDAO.getInvoicesPage(any(), any(), any(), anyInt(), anyInt())).thenReturn(Arrays.asList(inv));
+
+        selectReport(btnSales);
         generateAndAwait();
 
         assertEquals(1, reportsTable.getItems().size());
@@ -147,32 +182,30 @@ public class ReportsControllerTest extends BaseControllerTest {
         record.put("sgst", new BigDecimal("9.00"));
         record.put("total_tax", new BigDecimal("18.00"));
 
-        when(taxReportDAO.getGSTR1Report(any(), any())).thenReturn(List.of(record));
+        when(taxReportDAO.getGSTR1ReportCount(any(), any())).thenReturn(1);
+        when(taxReportDAO.getGSTR1ReportPage(any(), any(), anyInt(), anyInt())).thenReturn(List.of(record));
 
-        btnGst.setSelected(true);
-        reportsController.switchReportView();
+        selectReport(btnGst);
         generateAndAwait();
 
         assertEquals(1, reportsTable.getItems().size());
         assertEquals("GST-001", reportsTable.getItems().get(0).get(0));
-        assertTrue(reportSummaryLabel.getText().contains("Total Tax: Rs. 18.00"));
+        assertTrue(reportSummaryLabel.getText().contains("GSTR-1 Report | Records: 1"));
     }
 
     @Test
     public void testItemWiseSalesReportGeneration() {
-        SaleInvoice inv = new SaleInvoice();
-        SaleItem item = new SaleItem();
-        item.setItemName("Paracetamol");
-        item.setQuantity(20);
-        item.setNetAmount(new BigDecimal("200.00"));
-        item.setTaxAmount(new BigDecimal("24.00"));
-        item.setTaxPercent(new BigDecimal("12"));
-        inv.setItems(Collections.singletonList(item));
+        Map<String, Object> item = new HashMap<>();
+        item.put("item_name", "Paracetamol");
+        item.put("total_qty", new BigDecimal("20"));
+        item.put("avg_rate", new BigDecimal("10.00"));
+        item.put("total_net", new BigDecimal("200.00"));
+        item.put("tax_percent", new BigDecimal("12"));
+        item.put("total_tax", new BigDecimal("24.00"));
 
-        when(saleDAO.getInvoicesByDateRange(any(), any())).thenReturn(List.of(inv));
+        when(saleDAO.getItemWiseSalesSummary(any(), any())).thenReturn(List.of(item));
 
-        btnItemWise.setSelected(true);
-        reportsController.switchReportView();
+        selectReport(btnItemWise);
         generateAndAwait();
 
         assertTrue(reportSummaryLabel.getText().contains("Total Qty: 20"));
@@ -189,8 +222,7 @@ public class ReportsControllerTest extends BaseControllerTest {
 
         when(itemDAO.getItemsForStockValuation()).thenReturn(List.of(item));
 
-        btnStockValue.setSelected(true);
-        reportsController.switchReportView();
+        selectReport(btnStockValue);
         generateAndAwait();
 
         // 100 * 2.50 = 250 (Cost), 100 * 5.00 = 500 (MRP)
@@ -204,13 +236,13 @@ public class ReportsControllerTest extends BaseControllerTest {
         inv.setInvoiceNo("PIT-999");
         inv.setVendorName("Sun Pharma");
         inv.setInvoiceDate(LocalDate.now());
+        inv.setTotalAmount(new BigDecimal("1120.00")); // Ensure totalAmount is set
         inv.setNetAmount(new BigDecimal("1120.00"));
         inv.setTaxAmount(new BigDecimal("120.00"));
 
         when(purchaseDAO.getInvoicesByDateRange(any(), any())).thenReturn(List.of(inv));
 
-        btnGstr2.setSelected(true);
-        reportsController.switchReportView();
+        selectReport(btnGstr2);
         generateAndAwait();
 
         // Taxable: 1120 - 120 = 1000

@@ -17,9 +17,11 @@ import org.slf4j.LoggerFactory;
 import java.io.File;
 import java.net.URL;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class DatabaseSettingsController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(DatabaseSettingsController.class);
+    private final AtomicLong dbInfoRequestVersion = new AtomicLong();
 
     @FXML
     private TextField backupPathField;
@@ -38,6 +40,8 @@ public class DatabaseSettingsController implements Initializable {
     @FXML
     private Label dbSizeLabel;
     @FXML
+    private Label nextBackupLabel;
+    @FXML
     private ProgressIndicator backupProgress;
 
 
@@ -46,7 +50,11 @@ public class DatabaseSettingsController implements Initializable {
     @FXML
     private Button restoreButton;
     @FXML
-    private Button saveButton;
+    private Button saveBtn;
+    @FXML
+    private Button browseBackupBtn;
+    @FXML
+    private Button closeBtn;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -56,6 +64,8 @@ public class DatabaseSettingsController implements Initializable {
         backupProgress.setVisible(false);
         autoBackupCheck.selectedProperty().addListener((obs, oldVal, newVal) -> updateScheduleControls());
         backupScheduleCombo.valueProperty().addListener((obs, oldVal, newVal) -> updateScheduleControls());
+        backupTimeHourSpinner.valueProperty().addListener((obs, oldVal, newVal) -> updateNextBackupPreview());
+        backupTimeMinuteSpinner.valueProperty().addListener((obs, oldVal, newVal) -> updateNextBackupPreview());
     }
 
     private void setupBackupSchedule() {
@@ -88,20 +98,59 @@ public class DatabaseSettingsController implements Initializable {
         backupScheduleCombo.setDisable(!autoBackupCheck.isSelected());
         backupTimeHourSpinner.setDisable(!scheduleEnabled);
         backupTimeMinuteSpinner.setDisable(!scheduleEnabled);
+        updateNextBackupPreview();
     }
 
     private void updateDatabaseInfo() {
-        try {
-            long size = DatabaseUtil.getDatabaseSize(); 
-            dbSizeLabel.setText(formatFileSize(size));
+        long requestVersion = dbInfoRequestVersion.incrementAndGet();
+        dbSizeLabel.setText("Loading...");
+        lastBackupLabel.setText("Loading...");
 
-            String lastBackup = DatabaseUtil.getLastBackupTime(); 
-            lastBackupLabel.setText(lastBackup != null ? lastBackup : "Never");
-        } catch (Exception e) {
-            logger.error("Error updating database info in DatabaseSettingsController", e);
-            dbSizeLabel.setText("Unknown");
-            lastBackupLabel.setText("Never");
+        record DatabaseInfo(long size, String lastBackup) {}
+
+        javafx.concurrent.Task<DatabaseInfo> infoTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected DatabaseInfo call() {
+                return new DatabaseInfo(
+                        DatabaseUtil.getDatabaseSize(),
+                        formatBackupTimestamp(BackupManager.getLastSuccessfulBackupTime()));
+            }
+
+            @Override
+            protected void succeeded() {
+                if (requestVersion != dbInfoRequestVersion.get()) {
+                    return;
+                }
+                DatabaseInfo info = getValue();
+                dbSizeLabel.setText(formatFileSize(info.size()));
+                lastBackupLabel.setText(info.lastBackup() != null ? info.lastBackup() : "Never");
+            }
+
+            @Override
+            protected void failed() {
+                if (requestVersion != dbInfoRequestVersion.get()) {
+                    return;
+                }
+                logger.error("Error updating database info in DatabaseSettingsController", getException());
+                dbSizeLabel.setText("Unknown");
+                lastBackupLabel.setText("Never");
+            }
+        };
+        AppExecutor.runTask(infoTask);
+    }
+
+    private void updateNextBackupPreview() {
+        if (nextBackupLabel == null) {
+            return;
         }
+        if (!autoBackupCheck.isSelected() || "Never".equals(backupScheduleCombo.getValue())) {
+            nextBackupLabel.setText("Disabled");
+            return;
+        }
+
+        java.time.LocalDateTime nextRun = computeNextBackupPreviewTime();
+        nextBackupLabel.setText(nextRun.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"))
+                + " (" + backupScheduleCombo.getValue() + ")");
     }
 
     private String formatFileSize(long bytes) {
@@ -109,6 +158,31 @@ public class DatabaseSettingsController implements Initializable {
         int exp = (int) (Math.log(bytes) / Math.log(1024));
         String pre = "KMGTPE".charAt(exp-1) + "";
         return String.format("%.1f %sB", bytes / Math.pow(1024, exp), pre);
+    }
+
+    private String formatBackupTimestamp(java.time.LocalDateTime timestamp) {
+        if (timestamp == null) {
+            return "Never";
+        }
+        return timestamp.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"));
+    }
+
+    private java.time.LocalDateTime computeNextBackupPreviewTime() {
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        java.time.LocalDateTime nextRun = now.withHour(backupTimeHourSpinner.getValue())
+                .withMinute(backupTimeMinuteSpinner.getValue())
+                .withSecond(0)
+                .withNano(0);
+
+        if (!nextRun.isAfter(now)) {
+            nextRun = switch (backupScheduleCombo.getValue()) {
+                case "Weekly" -> nextRun.plusWeeks(1);
+                case "Monthly" -> nextRun.plusMonths(1);
+                default -> nextRun.plusDays(1);
+            };
+        }
+
+        return nextRun;
     }
 
     @FXML
@@ -129,29 +203,28 @@ public class DatabaseSettingsController implements Initializable {
             return;
         }
 
+        File backupDir = new File(backupPath);
+        if (!backupDir.exists() && !backupDir.mkdirs()) {
+            showAlert("Validation Error", "Could not create the selected backup directory.");
+            return;
+        }
+
         BackupSettings.setBackupDirectory(backupPath);
-        backupProgress.setVisible(true);
-        backupNowButton.setDisable(true);
-        restoreButton.setDisable(true);
+        setOperationBusy(true);
 
         javafx.concurrent.Task<String> backupTask = new javafx.concurrent.Task<>() {
             @Override
             protected String call() {
-                File backupDir = new File(backupPath);
-                if (!backupDir.exists()) {
-                    backupDir.mkdirs();
-                }
                 return BackupManager.performBackup();
             }
 
             @Override
             protected void succeeded() {
-                backupProgress.setVisible(false);
-                backupNowButton.setDisable(false);
-                restoreButton.setDisable(false);
+                setOperationBusy(false);
                 String backupFile = getValue();
                 if (backupFile != null) {
                     updateDatabaseInfo();
+                    updateNextBackupPreview();
                     showAlert("Success", "Backup created successfully.\n" + backupFile);
                 } else {
                     showAlert("Error", "Backup failed. Please check PostgreSQL tools and database configuration.");
@@ -161,9 +234,7 @@ public class DatabaseSettingsController implements Initializable {
             @Override
             protected void failed() {
                 logger.error("Error during manual backup process", getException());
-                backupProgress.setVisible(false);
-                backupNowButton.setDisable(false);
-                restoreButton.setDisable(false);
+                setOperationBusy(false);
                 showAlert("Error", "Backup failed: " + getException().getMessage());
             }
         };
@@ -193,9 +264,7 @@ public class DatabaseSettingsController implements Initializable {
     }
 
     private void performRestore(File backupFile) {
-        backupProgress.setVisible(true);
-        restoreButton.setDisable(true);
-        backupNowButton.setDisable(true);
+        setOperationBusy(true);
 
         javafx.concurrent.Task<Boolean> restoreTask = new javafx.concurrent.Task<>() {
             @Override
@@ -205,9 +274,7 @@ public class DatabaseSettingsController implements Initializable {
 
             @Override
             protected void succeeded() {
-                backupProgress.setVisible(false);
-                restoreButton.setDisable(false);
-                backupNowButton.setDisable(false);
+                setOperationBusy(false);
                 if (Boolean.TRUE.equals(getValue())) {
                     updateDatabaseInfo();
                     showAlert("Success", "Database restored successfully.");
@@ -219,9 +286,7 @@ public class DatabaseSettingsController implements Initializable {
             @Override
             protected void failed() {
                 logger.error("Error during database restore process", getException());
-                backupProgress.setVisible(false);
-                restoreButton.setDisable(false);
-                backupNowButton.setDisable(false);
+                setOperationBusy(false);
                 showAlert("Error", "Restore failed: " + getException().getMessage());
             }
         };
@@ -251,6 +316,7 @@ public class DatabaseSettingsController implements Initializable {
         BackupSettings.setBackupOnExitEnabled(backupOnExitCheck.isSelected());
 
         App.refreshBackupSchedulerConfig();
+        updateNextBackupPreview();
         showAlert("Success", "Backup settings saved successfully.");
     }
 
@@ -267,5 +333,20 @@ public class DatabaseSettingsController implements Initializable {
             alert.setContentText(content);
             alert.showAndWait();
         });
+    }
+
+    private void setOperationBusy(boolean busy) {
+        if (backupProgress != null) backupProgress.setVisible(busy);
+        if (backupPathField != null) backupPathField.setDisable(busy);
+        if (backupScheduleCombo != null) backupScheduleCombo.setDisable(busy || !autoBackupCheck.isSelected());
+        if (backupTimeHourSpinner != null) backupTimeHourSpinner.setDisable(busy || !autoBackupCheck.isSelected() || "Never".equals(backupScheduleCombo.getValue()));
+        if (backupTimeMinuteSpinner != null) backupTimeMinuteSpinner.setDisable(busy || !autoBackupCheck.isSelected() || "Never".equals(backupScheduleCombo.getValue()));
+        if (autoBackupCheck != null) autoBackupCheck.setDisable(busy);
+        if (backupOnExitCheck != null) backupOnExitCheck.setDisable(busy);
+        if (backupNowButton != null) backupNowButton.setDisable(busy);
+        if (restoreButton != null) restoreButton.setDisable(busy);
+        if (saveBtn != null) saveBtn.setDisable(busy);
+        if (browseBackupBtn != null) browseBackupBtn.setDisable(busy);
+        if (closeBtn != null) closeBtn.setDisable(busy);
     }
 }

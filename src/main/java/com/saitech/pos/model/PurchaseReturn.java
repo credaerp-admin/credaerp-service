@@ -18,9 +18,10 @@ public class PurchaseReturn {
     private int vendorId;
     private String vendorName;
     private LocalDateTime returnDate;
-    private BigDecimal totalAmount;
-    private BigDecimal taxAmount;
-    private BigDecimal netAmount;
+    private BigDecimal totalAmount = BigDecimal.ZERO;
+    private BigDecimal taxAmount = BigDecimal.ZERO;
+    private BigDecimal netAmount = BigDecimal.ZERO;
+    private BigDecimal roundOff = BigDecimal.ZERO;
     private String documentType;
     private String issueType;
     private String claimStatus;

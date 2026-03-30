@@ -5,6 +5,7 @@ import com.saitech.pos.util.TenantContext;
 import javafx.application.Platform;
 import javafx.embed.swing.JFXPanel;
 import javafx.fxml.FXMLLoader;
+import javafx.scene.Parent;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -55,7 +56,11 @@ public class FxmlSmokeLoadTest {
             try {
                 TenantContext.setCurrentTenantId(BaseE2ETest.E2E_TENANT_ID);
                 FXMLLoader loader = new FXMLLoader(getClass().getResource(resourcePath));
-                loader.load();
+                Parent root = loader.load();
+                // Inject CSS to resolve variable lookups if needed (though fragments don't have scenes usually)
+                if (root.getScene() != null) {
+                    root.getScene().getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+                }
             } catch (Throwable throwable) {
                 error[0] = throwable;
             } finally {

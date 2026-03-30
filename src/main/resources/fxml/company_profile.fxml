@@ -144,7 +144,7 @@
     <Separator />
 
     <HBox spacing="10" alignment="CENTER_RIGHT">
-        <Button text="Save Settings" onAction="#handleSave" style="-fx-background-color: #27ae60; -fx-text-fill: white; -fx-padding: 8 20; -fx-font-weight: bold;" />
+        <Button fx:id="saveBtn" text="Save Settings" onAction="#handleSave" style="-fx-background-color: #27ae60; -fx-text-fill: white; -fx-padding: 8 20; -fx-font-weight: bold;" />
         <Button fx:id="closeBtn" text="Close" onAction="#handleClose" style="-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-padding: 8 20;" />
     </HBox>
 </VBox>

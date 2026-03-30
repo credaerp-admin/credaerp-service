@@ -6,10 +6,9 @@ import com.saitech.pos.model.Shortage;
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.UiUtil;
+import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.beans.property.SimpleStringProperty;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
@@ -18,6 +17,7 @@ import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,10 +25,16 @@ import java.net.URL;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.ResourceBundle;
-import java.util.stream.Collectors;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 public class PurchaseOrderHistoryController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(PurchaseOrderHistoryController.class);
+    private static final int ITEMS_PER_PAGE = 100;
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
+
+    private record PurchaseOrderContext(List<Shortage> poItems, Vendor vendor) {}
+    private record ProcurementPage(List<Shortage> rows, int totalCount) {}
 
     @FXML private TableView<Shortage> orderTable;
     @FXML private TableColumn<Shortage, String> orderRefCol;
@@ -38,14 +44,21 @@ public class PurchaseOrderHistoryController implements Initializable {
     @FXML private TableColumn<Shortage, String> dateCol;
     @FXML private TableColumn<Shortage, String> statusCol;
     @FXML private TextField searchField;
+    @FXML private Label paginationLabel;
+    @FXML private Button prevPageBtn;
+    @FXML private Button nextPageBtn;
 
     private ShortageDAO shortageDAO = new ShortageDAO();
-    private ObservableList<Shortage> allOrders = FXCollections.observableArrayList();
+    private PauseTransition searchDebounce;
+    private int currentPage = 0;
+    private int totalOrders = 0;
+    private long loadRequestId = 0;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
-        loadOrders();
+        setupSearch();
+        loadOrdersAsync(0);
     }
 
     private void setupTable() {
@@ -68,6 +81,17 @@ public class PurchaseOrderHistoryController implements Initializable {
                 handleViewDetails();
             }
         });
+    }
+
+    private void setupSearch() {
+        searchDebounce = new PauseTransition(Duration.millis(300));
+        searchDebounce.setOnFinished(event -> {
+            currentPage = 0;
+            loadOrdersAsync(0);
+        });
+        if (searchField != null) {
+            searchField.textProperty().addListener((obs, oldVal, newVal) -> searchDebounce.playFromStart());
+        }
     }
 
     @FXML
@@ -95,40 +119,87 @@ public class PurchaseOrderHistoryController implements Initializable {
         alert.showAndWait();
     }
 
-    private void loadOrders() {
-        javafx.concurrent.Task<List<Shortage>> loadTask = new javafx.concurrent.Task<>() {
+    private void loadOrdersAsync(int pageIndex) {
+        final long requestId = ++loadRequestId;
+        final String query = searchField != null ? searchField.getText() : null;
+        final int offset = Math.max(0, pageIndex) * ITEMS_PER_PAGE;
+
+        orderTable.setPlaceholder(new Label("Loading procurement orders..."));
+        setBusy(true);
+
+        javafx.concurrent.Task<ProcurementPage> loadTask = new javafx.concurrent.Task<>() {
             @Override
-            protected List<Shortage> call() throws Exception {
-                return shortageDAO.getProcurementHistory();
+            protected ProcurementPage call() {
+                CompletableFuture<List<Shortage>> rowsFuture = CompletableFuture.supplyAsync(
+                        () -> shortageDAO.getProcurementHistoryPage(query, offset, ITEMS_PER_PAGE),
+                        BACKGROUND_EXECUTOR);
+                CompletableFuture<Integer> countFuture = CompletableFuture.supplyAsync(
+                        () -> shortageDAO.getProcurementHistoryCount(query),
+                        BACKGROUND_EXECUTOR);
+                return new ProcurementPage(rowsFuture.join(), countFuture.join());
             }
 
             @Override
             protected void succeeded() {
-                allOrders.setAll(getValue());
-                orderTable.setItems(allOrders);
+                if (requestId != loadRequestId) {
+                    return;
+                }
+                ProcurementPage page = getValue();
+                currentPage = pageIndex;
+                totalOrders = page.totalCount();
+                orderTable.getItems().setAll(page.rows());
+                if (page.rows().isEmpty()) {
+                    orderTable.setPlaceholder(new Label("No procurement orders found."));
+                }
+                updatePaginationUI();
+                setBusy(false);
             }
 
             @Override
             protected void failed() {
+                if (requestId != loadRequestId) {
+                    return;
+                }
                 logger.error("Failed to load ordered shortages", getException());
+                orderTable.setPlaceholder(new Label("Could not load procurement orders."));
+                updatePaginationUI();
+                setBusy(false);
             }
         };
         AppExecutor.runTask(loadTask);
     }
 
+    private void updatePaginationUI() {
+        int start = totalOrders == 0 ? 0 : currentPage * ITEMS_PER_PAGE + 1;
+        int end = totalOrders == 0 ? 0 : Math.min((currentPage + 1) * ITEMS_PER_PAGE, totalOrders);
+        if (paginationLabel != null) {
+            paginationLabel.setText(String.format("Showing %d-%d of %d orders", start, end, totalOrders));
+        }
+        if (prevPageBtn != null) {
+            prevPageBtn.setDisable(currentPage == 0);
+        }
+        if (nextPageBtn != null) {
+            nextPageBtn.setDisable(end >= totalOrders);
+        }
+    }
+
     @FXML
     private void handleSearch() {
-        String query = searchField.getText();
-        if (query == null || query.isEmpty()) {
-            orderTable.setItems(allOrders);
-        } else {
-            String lowerQuery = query.toLowerCase();
-            List<Shortage> filtered = allOrders.stream()
-                    .filter(o -> (o.getOrderRef() != null && o.getOrderRef().toLowerCase().contains(lowerQuery)) ||
-                                 (o.getItemName() != null && o.getItemName().toLowerCase().contains(lowerQuery)) ||
-                                 (o.getVendorName() != null && o.getVendorName().toLowerCase().contains(lowerQuery)))
-                    .collect(Collectors.toList());
-            orderTable.setItems(FXCollections.observableArrayList(filtered));
+        currentPage = 0;
+        loadOrdersAsync(0);
+    }
+
+    @FXML
+    private void handlePreviousPage() {
+        if (currentPage > 0) {
+            loadOrdersAsync(currentPage - 1);
+        }
+    }
+
+    @FXML
+    private void handleNextPage() {
+        if ((currentPage + 1) * ITEMS_PER_PAGE < totalOrders) {
+            loadOrdersAsync(currentPage + 1);
         }
     }
 
@@ -151,43 +222,69 @@ public class PurchaseOrderHistoryController implements Initializable {
             return;
         }
 
-        try {
-            // Fetch all items in this PO
-            List<Shortage> poItems = shortageDAO.getShortagesByOrderRef(orderRef);
-            if (poItems.isEmpty()) {
-                showAlert("No items found for PO " + orderRef, Alert.AlertType.WARNING);
-                return;
+        setBusy(true);
+        javafx.concurrent.Task<PurchaseOrderContext> loadTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected PurchaseOrderContext call() {
+                List<Shortage> poItems = shortageDAO.getShortagesByOrderRef(orderRef);
+                Vendor vendor = null;
+                if (selected.getVendorId() > 0) {
+                    vendor = new VendorDAO().getVendorById(selected.getVendorId());
+                }
+                return new PurchaseOrderContext(poItems, vendor);
             }
 
-            // Resolve vendor
-            Vendor vendor;
-            if (selected.getVendorId() > 0) {
-                VendorDAO vendorDAO = new VendorDAO();
-                vendor = vendorDAO.getVendorById(selected.getVendorId());
-            } else {
-                vendor = null;
+            @Override
+            protected void succeeded() {
+                setBusy(false);
+                PurchaseOrderContext context = getValue();
+                if (context.poItems().isEmpty()) {
+                    showAlert("No items found for PO " + orderRef, Alert.AlertType.WARNING);
+                    return;
+                }
+
+                try {
+                    FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase.fxml"));
+                    Parent page = loader.load();
+                    PurchaseController purchaseController = loader.getController();
+
+                    Stage stage = new Stage();
+                    stage.setTitle("Procurement Entry — Receiving Against " + orderRef);
+                    stage.initModality(Modality.WINDOW_MODAL);
+                    stage.initOwner(orderTable.getScene().getWindow());
+                    Scene scene = UiUtil.createStyledScene(getClass(), page);
+                    stage.setScene(scene);
+                    stage.setMaximized(true);
+                    stage.setOnShown(e -> purchaseController.prefillFromPurchaseOrder(orderRef, context.vendor(), context.poItems()));
+                    stage.show();
+                } catch (Exception e) {
+                    logger.error("Error opening Procurement Entry for PO: {}", orderRef, e);
+                    showAlert("Could not open Procurement Entry: " + e.getMessage(), Alert.AlertType.ERROR);
+                }
             }
 
-            // Open Procurement Entry
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase.fxml"));
-            Parent page = loader.load();
-            PurchaseController purchaseController = loader.getController();
+            @Override
+            protected void failed() {
+                setBusy(false);
+                logger.error("Failed to prepare Procurement Entry for PO: {}", orderRef, getException());
+                showAlert("Could not open Procurement Entry: " + getException().getMessage(), Alert.AlertType.ERROR);
+            }
+        };
+        AppExecutor.runTask(loadTask);
+    }
 
-            Stage stage = new Stage();
-            stage.setTitle("Procurement Entry — Receiving Against " + orderRef);
-            stage.initModality(Modality.WINDOW_MODAL);
-            stage.initOwner(orderTable.getScene().getWindow());
-            Scene scene = UiUtil.createStyledScene(getClass(), page);
-            stage.setScene(scene);
-            stage.setMaximized(true);
-
-            // Pre-fill the form after the scene is shown
-            stage.setOnShown(e -> purchaseController.prefillFromPurchaseOrder(orderRef, vendor, poItems));
-            stage.show();
-
-        } catch (Exception e) {
-            logger.error("Error opening Procurement Entry for PO: {}", orderRef, e);
-            showAlert("Could not open Procurement Entry: " + e.getMessage(), Alert.AlertType.ERROR);
+    private void setBusy(boolean busy) {
+        if (searchField != null) {
+            searchField.setDisable(busy);
+        }
+        if (orderTable != null) {
+            orderTable.setDisable(busy);
+        }
+        if (prevPageBtn != null) {
+            prevPageBtn.setDisable(busy || currentPage == 0);
+        }
+        if (nextPageBtn != null) {
+            nextPageBtn.setDisable(busy || (currentPage + 1) * ITEMS_PER_PAGE >= totalOrders);
         }
     }
 

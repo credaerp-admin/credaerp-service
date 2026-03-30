@@ -69,18 +69,21 @@ public class StockEntryController {
             return;
         }
 
+        clearSelectedItemDisplay();
         setUIBusy(true);
         javafx.concurrent.Task<Item> searchTask = new javafx.concurrent.Task<>() {
+            private List<Item> matches = List.of();
+
             @Override
             protected Item call() throws Exception {
                 // Try barcode first
                 Item item = itemDAO.findByBarcode(searchText);
                 if (item == null) {
                     // Search by name
-                    List<Item> items = itemDAO.searchItems(searchText);
-                    if (!items.isEmpty()) {
-                        if (items.size() == 1) {
-                            return items.get(0);
+                    matches = itemDAO.searchItems(searchText);
+                    if (!matches.isEmpty()) {
+                        if (matches.size() == 1) {
+                            return matches.get(0);
                         } else {
                             // Needs to show dialog on UI thread later
                             return null; // Handle this case in succeeded
@@ -97,12 +100,10 @@ public class StockEntryController {
                 if (item != null) {
                     selectItem(item);
                 } else {
-                    // Re-run search logic to handle dialogues
-                    List<Item> items = itemDAO.searchItems(searchText);
-                    if (items.isEmpty()) {
+                    if (matches.isEmpty()) {
                         showAlert("Not Found", "No item found with the given search criteria.");
                     } else {
-                        showItemSelectionDialog(items);
+                        showItemSelectionDialog(matches);
                     }
                 }
             }
@@ -128,13 +129,22 @@ public class StockEntryController {
 
     private void selectItem(Item item) {
         this.selectedItem = item;
-        itemNameField.setText(item.getName() + " (" + item.getBarcode() + ")");
+        String barcode = item.getBarcode() != null && !item.getBarcode().isBlank()
+                ? " (" + item.getBarcode() + ")"
+                : "";
+        itemNameField.setText(item.getName() + barcode);
         currentStockField.setText(String.valueOf(item.getCurrentStock()));
 
         // Auto-fill selling rate from item master
         if (item.getSellingRate() != null) {
             sellingRateField.setText(item.getSellingRate().toString());
         }
+    }
+
+    private void clearSelectedItemDisplay() {
+        selectedItem = null;
+        itemNameField.clear();
+        currentStockField.clear();
     }
 
     @FXML
@@ -288,7 +298,11 @@ public class StockEntryController {
                             line = br.readLine(); // Read first data line
                         }
 
-                    while (line != null && !line.trim().isEmpty()) {
+                    while (line != null) {
+                        if (line.trim().isEmpty()) {
+                            line = br.readLine();
+                            continue;
+                        }
                         try {
                             String[] data = splitCsvLine(line);
                             if (data.length >= 6) {
@@ -407,15 +421,13 @@ public class StockEntryController {
     @FXML
     private void clearForm() {
         itemSearchField.clear();
-        itemNameField.clear();
-        currentStockField.clear();
+        clearSelectedItemDisplay();
         batchNoField.clear();
         expiryDatePicker.setValue(LocalDate.now().plusYears(1));
         quantityField.clear();
         purchaseRateField.clear();
         mrpField.clear();
         sellingRateField.clear();
-        selectedItem = null;
     }
 
     @FXML

@@ -33,7 +33,7 @@ public class MainControllerTest extends BaseControllerTest {
 
         mainController = loadFXML("/fxml/main.fxml", null);
         
-        userLabel = lookup("#userLabel");
+        userLabel = find("#userLabel");
 
         // Inject mock DAO
         Field daoField = MainController.class.getDeclaredField("dashboardDAO");

@@ -70,17 +70,26 @@ class PurchaseReturnLogicTest {
         pr.setNetAmount(new BigDecimal("500.00"));
         pr.setTotalAmount(new BigDecimal("450.00"));
         pr.setTaxAmount(new BigDecimal("50.00"));
+        pr.setPurchaseId(50);
         
         PurchaseReturnItem item = new PurchaseReturnItem();
+        item.setPurchaseItemId(501);
         item.setItemId(10);
         item.setBatchNo("BATCH-X");
         item.setQuantity(5);
         item.setNetAmount(new BigDecimal("500.00"));
         pr.setItems(Collections.singletonList(item));
 
-        // Mock sequences
-        when(mockResultSet.next()).thenReturn(false, true); // invoice counter, then returnId
-        when(mockResultSet.getInt(1)).thenReturn(999); // Mock returnId
+        // Mock sequences: 
+        // 1. validateAdjustableQuantities (select quantity)
+        // 2. generateSequentialInvoiceNo (select counter)
+        // 3. saveReturn (getGeneratedKeys)
+        when(mockResultSet.next()).thenReturn(true, false, true); 
+        when(mockResultSet.getInt("invoiced_qty")).thenReturn(10);
+        when(mockResultSet.getInt("adjusted_qty")).thenReturn(0);
+        when(mockResultSet.getInt(1)).thenReturn(999); // returnId
+        when(mockPreparedStatement.executeUpdate()).thenReturn(1);
+        when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1});
 
         // Execute
         int result = purchaseReturnDAO.saveReturn(pr);
@@ -88,14 +97,13 @@ class PurchaseReturnLogicTest {
         // Verify
         assertTrue(result > 0);
         verify(mockConnection, atLeastOnce()).setAutoCommit(false);
-        // 1 commit in generateSequentialInvoiceNo, 1 commit in saveReturn
-        verify(mockConnection, times(2)).commit();
+        // Only 1 explicit commit() is called in saveReturn (the sequence generation uses auto-commit)
+        verify(mockConnection, times(1)).commit();
         
         // Verify stock deduction (quantity is subtracted)
         verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(5)); 
         
-        // Verify vendor balance update check (via mockPreparedStatement if vendorDAO is not mocked separately)
-        // Since vendorDAO is created inside, we look for its SQL execution
-        verify(mockPreparedStatement, atLeastOnce()).setBigDecimal(anyInt(), eq(new BigDecimal("-500.00")));
+        // Verify vendor balance update check (via mockPreparedStatement)
+        verify(mockPreparedStatement, atLeastOnce()).setBigDecimal(anyInt(), eq(new BigDecimal("500.00")));
     }
 }

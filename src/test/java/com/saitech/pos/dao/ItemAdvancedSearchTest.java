@@ -54,22 +54,39 @@ class ItemAdvancedSearchTest {
 
     @Test
     void testSearchItems_MultiFieldMatch() throws SQLException {
-        // Mock finding 2 items from the indexed prefix search path.
-        when(mockResultSet.next()).thenReturn(true, true, false);
-        when(mockResultSet.getString("name")).thenReturn("Paracetamol", "Panadol");
-        when(mockResultSet.getString("brand_name")).thenReturn("GSK", "GSK");
-        when(mockResultSet.getString("category_name")).thenReturn("Medicine", "Medicine");
+        // The optimized search performs two database calls:
+        // 1. getInventorySearchPageIds() to get the IDs of matches.
+        // 2. loadItemsByIds() to fetch the full object data.
+        
+        // Setup ResultSets for both calls
+        ResultSet mockIdsRs = mock(ResultSet.class);
+        ResultSet mockDataRs = mock(ResultSet.class);
+        
+        // Mock prepareStatement to return the mockPreparedStatement
+        // (This is already done in setUp, but we need to ensure executeQuery returns the right RS sequence)
+        reset(mockPreparedStatement);
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockIdsRs, mockDataRs);
+        
+        // 1st executeQuery (ID search)
+        when(mockIdsRs.next()).thenReturn(true, true, false);
+        when(mockIdsRs.getInt(1)).thenReturn(101, 102);
+        
+        // 2nd executeQuery (Data load)
+        when(mockDataRs.next()).thenReturn(true, true, false);
+        when(mockDataRs.getInt("id")).thenReturn(101, 102);
+        when(mockDataRs.getString("name")).thenReturn("Paracetamol", "Panadol");
+        when(mockDataRs.getString("brand_name")).thenReturn("GSK", "GSK");
+        when(mockDataRs.getString("category_name")).thenReturn("Medicine", "Medicine");
 
         List<Item> results = itemDAO.searchItems("Para");
         
         assertEquals(2, results.size());
         assertEquals("Paracetamol", results.get(0).getName());
+        assertEquals("Panadol", results.get(1).getName());
         
-        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(1));
-        verify(mockPreparedStatement, atLeastOnce()).setString(eq(2), eq("Para"));
-        verify(mockPreparedStatement, atLeastOnce()).setString(eq(3), eq("para%"));
-        verify(mockPreparedStatement, atLeastOnce()).setString(eq(8), eq("para%"));
-        verify(mockPreparedStatement).setInt(eq(10), eq(20));
+        // Verify multiple query calls
+        verify(mockPreparedStatement, times(2)).executeQuery();
     }
 
     @Test

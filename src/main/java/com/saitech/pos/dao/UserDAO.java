@@ -1,12 +1,14 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.model.User;
+import com.saitech.pos.util.CredentialPolicy;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
 import java.sql.*;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.spec.KeySpec;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -177,6 +179,20 @@ public class UserDAO {
     }
 
     private boolean insertUser(User user) {
+        CredentialPolicy.ValidationResult usernameValidation =
+                CredentialPolicy.validateUsername(user.getUsername());
+        if (!usernameValidation.isValid()) {
+            logger.warn("Rejected user insert because username policy validation failed: {}", usernameValidation.getMessage());
+            return false;
+        }
+        CredentialPolicy.ValidationResult passwordValidation =
+                CredentialPolicy.validatePassword(user.getPassword(), user.getUsername(), user.getFullName());
+        if (!passwordValidation.isValid()) {
+            logger.warn("Rejected user insert for {} because password policy validation failed: {}",
+                    user.getUsername(), passwordValidation.getMessage());
+            return false;
+        }
+
         String sql = "INSERT INTO app_user (username, password_hash, full_name, role_id, is_active, tenant_id) " +
                 "VALUES (?, ?, ?, (SELECT id FROM role WHERE name = ?), ?, ?)";
 
@@ -210,7 +226,23 @@ public class UserDAO {
     }
 
     public boolean updateUser(User user, String rawPassword) {
+        CredentialPolicy.ValidationResult usernameValidation =
+                CredentialPolicy.validateUsername(user.getUsername());
+        if (!usernameValidation.isValid()) {
+            logger.warn("Rejected user update for id {} because username policy validation failed: {}",
+                    user.getId(), usernameValidation.getMessage());
+            return false;
+        }
         boolean updatePassword = rawPassword != null && !rawPassword.trim().isEmpty();
+        if (updatePassword) {
+            CredentialPolicy.ValidationResult passwordValidation =
+                    CredentialPolicy.validatePassword(rawPassword.trim(), user.getUsername(), user.getFullName());
+            if (!passwordValidation.isValid()) {
+                logger.warn("Rejected password update for user id {} because password policy validation failed: {}",
+                        user.getId(), passwordValidation.getMessage());
+                return false;
+            }
+        }
         String sql = "UPDATE app_user SET username = ?, full_name = ?, role_id = (SELECT id FROM role WHERE name = ?), is_active = ?"
                 + (updatePassword ? ", password_hash = ?" : "")
                 + " WHERE id = ? AND tenant_id = ?";
@@ -241,6 +273,19 @@ public class UserDAO {
     }
 
     public boolean resetPassword(int userId, String newPassword) {
+        User user = getUserById(userId);
+        if (user == null) {
+            logger.warn("Rejected password reset because user {} was not found in current tenant", userId);
+            return false;
+        }
+        CredentialPolicy.ValidationResult passwordValidation =
+                CredentialPolicy.validatePassword(newPassword, user.getUsername(), user.getFullName());
+        if (!passwordValidation.isValid()) {
+            logger.warn("Rejected password reset for user id {} because password policy validation failed: {}",
+                    userId, passwordValidation.getMessage());
+            return false;
+        }
+
         String sql = "UPDATE app_user SET password_hash = ? WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -351,14 +396,12 @@ public class UserDAO {
 
             int iterations = Integer.parseInt(parts[0]);
             byte[] salt = Base64.getDecoder().decode(parts[1]);
-            String expectedHash = parts[2];
+            byte[] expectedHash = Base64.getDecoder().decode(parts[2]);
 
             KeySpec spec = new PBEKeySpec(enteredPassword.toCharArray(), salt, iterations, KEY_LENGTH);
             SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
             byte[] hashBytes = factory.generateSecret(spec).getEncoded();
-            String actualHash = Base64.getEncoder().encodeToString(hashBytes);
-
-            return actualHash.equals(expectedHash);
+            return MessageDigest.isEqual(hashBytes, expectedHash);
         } catch (Exception e) {
             logger.error("Error verifying PBKDF2 password", e);
             return false;
@@ -368,7 +411,7 @@ public class UserDAO {
     private String hashLegacySHA256(String password) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(password.getBytes());
+            byte[] hash = digest.digest(password.getBytes(StandardCharsets.UTF_8));
             StringBuilder hexString = new StringBuilder();
             for (byte b : hash) {
                 String hex = Integer.toHexString(0xff & b);
@@ -387,7 +430,7 @@ public class UserDAO {
         User user = new User();
         user.setId(rs.getInt("id"));
         user.setUsername(rs.getString("username"));
-        user.setPassword(rs.getString("password_hash"));
+        user.setPassword(null);
         user.setFullName(rs.getString("full_name"));
         user.setRole(rs.getString("role"));
         user.setActive(rs.getBoolean("is_active"));

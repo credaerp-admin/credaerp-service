@@ -1,6 +1,8 @@
 package com.saitech.pos.dao;
 
+import com.saitech.pos.model.ExpiryItem;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import java.math.BigDecimal;
 import java.sql.*;
@@ -11,12 +13,13 @@ import org.slf4j.LoggerFactory;
 
 public class ExpiryDAO {
     private static final Logger logger = LoggerFactory.getLogger(ExpiryDAO.class);
-    public List<com.saitech.pos.controller.ExpiryIssueController.ExpiryItem> getExpiredItems() {
+    
+    public List<ExpiryItem> getExpiredItems() {
         return getItemsExpiringInDays(0);
     }
 
-    public List<com.saitech.pos.controller.ExpiryIssueController.ExpiryItem> getItemsExpiringInDays(int days) {
-        java.util.List<com.saitech.pos.controller.ExpiryIssueController.ExpiryItem> list = new java.util.ArrayList<>();
+    public List<ExpiryItem> getItemsExpiringInDays(int days) {
+        java.util.List<ExpiryItem> list = new java.util.ArrayList<>();
         String sql = "SELECT ib.*, i.name as item_name FROM item_batch ib " +
                      "JOIN item i ON ib.item_id = i.id " +
                      "WHERE ib.expiry_date <= CURRENT_DATE + ? AND ib.quantity > 0 AND ib.tenant_id = ? AND i.tenant_id = ? " +
@@ -30,14 +33,14 @@ public class ExpiryDAO {
             ps.setInt(3, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    com.saitech.pos.controller.ExpiryIssueController.ExpiryItem item = new com.saitech.pos.controller.ExpiryIssueController.ExpiryItem();
+                    ExpiryItem item = new ExpiryItem();
                     item.setBatchId(rs.getInt("id"));
                     item.setItemId(rs.getInt("item_id"));
                     item.setItemName(rs.getString("item_name"));
                     item.setBatchNo(rs.getString("batch_no"));
                     item.setExpiryDate(rs.getDate("expiry_date").toLocalDate());
                     item.setQuantity(rs.getInt("quantity"));
-                    item.setMrp(rs.getBigDecimal("mrp"));
+                    item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                     list.add(item);
                 }
             }
@@ -48,7 +51,7 @@ public class ExpiryDAO {
     }
 
 
-    public boolean processExpiryReturn(int vendorId, String creditNoteNo, String remarks, int userId, List<com.saitech.pos.controller.ExpiryIssueController.ExpiryItem> items) {
+    public boolean processExpiryReturn(int vendorId, String creditNoteNo, String remarks, int userId, List<ExpiryItem> items) {
         Connection conn = null;
         try {
             conn = DatabaseUtil.getConnection();
@@ -62,11 +65,12 @@ public class ExpiryDAO {
 
             try (PreparedStatement psBatch = conn.prepareStatement(sqlBatch);
                  PreparedStatement psItem = conn.prepareStatement(sqlItem);
-                 PreparedStatement psReturn = conn.prepareStatement(sqlReturn)) {
+                 PreparedStatement psReturn = conn.prepareStatement(sqlReturn);
+                 PreparedStatement psLedger = conn.prepareStatement(com.saitech.pos.dao.InventoryLedgerDAO.SQL_INSERT)) {
 
                 int tenantId = TenantContext.getCurrentTenantId();
 
-                for (com.saitech.pos.controller.ExpiryIssueController.ExpiryItem item : items) {
+                for (ExpiryItem item : items) {
                     // 1. Update batch
                     psBatch.setInt(1, item.getQuantity());
                     psBatch.setInt(2, item.getBatchId());
@@ -95,11 +99,15 @@ public class ExpiryDAO {
                     psReturn.setDate(10, java.sql.Date.valueOf(LocalDate.now()));
                     psReturn.setInt(11, tenantId);
                     psReturn.addBatch();
+
+                    com.saitech.pos.dao.InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "EXPIRY_RETURN", creditNoteNo, -item.getQuantity());
+                    psLedger.addBatch();
                 }
 
                 ensureBatchUpdatesApplied(psBatch.executeBatch(), "expiry batch write-down");
                 ensureBatchUpdatesApplied(psItem.executeBatch(), "expiry item stock write-down");
                 ensureBatchUpdatesApplied(psReturn.executeBatch(), "expiry return recording");
+                psLedger.executeBatch();
             }
 
             conn.commit();

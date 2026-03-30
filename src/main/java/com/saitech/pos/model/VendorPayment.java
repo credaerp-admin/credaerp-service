@@ -11,7 +11,7 @@ public class VendorPayment {
     private Integer purchaseInvoiceId; // Optional link to specific invoice
     private String purchaseInvoiceNo;
     private LocalDate paymentDate;
-    private BigDecimal amount;
+    private BigDecimal amount = BigDecimal.ZERO;
     private String paymentMode;
     private String notes;
     private LocalDateTime createdAt;

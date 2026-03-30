@@ -93,6 +93,16 @@
     -fx-text-fill: -t-text-primary;
 }
 
+.login-message-error {
+    -fx-text-fill: -t-danger;
+    -fx-font-weight: 600;
+}
+
+.login-message-info {
+    -fx-text-fill: -t-primary;
+    -fx-font-weight: 600;
+}
+
 .text-muted {
     -fx-text-fill: -t-text-muted;
     -fx-font-size: 12px;
@@ -348,14 +358,17 @@
 
 /* ===== BUTTONS ===== */
 .reports-page {
-    -fx-background-color: linear-gradient(to bottom, #f8fafc 0%, #f3f7fb 100%);
+    -fx-background-color: #f8fafc;
 }
 
 .reports-hero {
-    -fx-background-color: linear-gradient(to right, #0f172a 0%, #123c69 55%, #0f766e 100%);
-    -fx-background-radius: 22;
-    -fx-padding: 24;
-    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.18), 26, 0, 0, 8);
+    -fx-background-color: white;
+    -fx-background-radius: 12;
+    -fx-padding: 15 20;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 12;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.03), 8, 0, 0, 2);
 }
 
 .reports-hero-title {
@@ -368,6 +381,58 @@
     -fx-text-fill: rgba(255, 255, 255, 0.78);
     -fx-font-size: 13px;
     -fx-max-width: 700;
+}
+
+/* ===== DASHBOARD CHART AESTHETICS ===== */
+.chart-bar {
+    -fx-bar-fill: -t-primary;
+    -fx-background-radius: 4 4 0 0;
+}
+
+#topItemsChart .chart-bar {
+    -fx-background-color: linear-gradient(to right, #0f766e, #1066c2);
+    -fx-background-insets: 0;
+    -fx-background-radius: 0 6 6 0;
+}
+
+#salesChart .chart-bar {
+    -fx-background-color: linear-gradient(to top, #1066c2, #3b82f6);
+    -fx-background-insets: 0;
+}
+
+.chart-plot-background {
+    -fx-background-color: transparent;
+}
+
+.chart-vertical-grid-lines, .chart-horizontal-grid-lines {
+    -fx-stroke: -t-border-light;
+    -fx-stroke-dash-array: 5;
+}
+
+.axis {
+    -fx-tick-label-fill: -t-text-muted;
+    -fx-tick-label-font-size: 11px;
+    -fx-tick-label-font-weight: 600;
+}
+
+.axis-label {
+    -fx-text-fill: -t-text-secondary;
+    -fx-font-size: 12px;
+    -fx-font-weight: 800;
+}
+
+#topItemsChart .axis:left .tick-label {
+    -fx-font-weight: 800;
+    -fx-text-fill: -t-text-primary;
+}
+
+/* Badge System */
+.badge {
+    -fx-padding: 4 10;
+    -fx-font-size: 10px;
+    -fx-font-weight: 800;
+    -fx-background-radius: 6;
+    -fx-text-transform: uppercase;
 }
 
 .report-badge {
@@ -1613,7 +1678,15 @@
 
 /* ===== MODERN REPORTS WORKSPACE ===== */
 .reports-page {
-    -fx-background-color: -t-bg;
+    -fx-background-color: white;
+}
+
+/* Hide horizontal scrollbar on reports page */
+.reports-page .scroll-bar:horizontal {
+    -fx-opacity: 0;
+    -fx-pref-height: 0;
+    -fx-max-height: 0;
+    -fx-padding: 0;
 }
 
 .report-nav-item {

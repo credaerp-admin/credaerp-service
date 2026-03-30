@@ -4,6 +4,7 @@ import com.saitech.pos.model.HeldSale;
 import com.saitech.pos.model.SalePayment;
 import com.saitech.pos.model.SaleItem;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SalePaymentUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
@@ -22,6 +23,8 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+
+import static com.saitech.pos.util.SalePaymentUtil.zero;
 
 public class HeldSaleDAO {
     private static final Logger logger = LoggerFactory.getLogger(HeldSaleDAO.class);
@@ -72,9 +75,10 @@ public class HeldSaleDAO {
                 }
             }
 
-            String itemSql = "INSERT INTO held_sale_item (held_sale_id, item_id, item_name, generic_name, batch_no, hsn_code, expiry_date, quantity, mrp, " +
+            String itemSql = "INSERT INTO held_sale_item (held_sale_id, item_id, item_name, generic_name, batch_no, hsn_code, expiry_date, quantity, " +
+                    "loose_quantity, unit_ratio, is_loose, free_quantity, mrp, " +
                     "item_price, discount_percent, discount_amount, taxable_value, tax_percent, cgst_amount, sgst_amount, tax_amount, net_amount, purchase_rate, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             try (PreparedStatement psItem = conn.prepareStatement(itemSql)) {
                 for (SaleItem item : heldSale.getItems()) {
@@ -86,18 +90,22 @@ public class HeldSaleDAO {
                     psItem.setString(6, item.getHsnCode());
                     psItem.setDate(7, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
                     psItem.setInt(8, item.getQuantity());
-                    psItem.setBigDecimal(9, zero(item.getMrp()));
-                    psItem.setBigDecimal(10, zero(item.getItemPrice()));
-                    psItem.setBigDecimal(11, zero(item.getDiscountPercent()));
-                    psItem.setBigDecimal(12, zero(item.getDiscountAmount()));
-                    psItem.setBigDecimal(13, zero(item.getTaxableValue()));
-                    psItem.setBigDecimal(14, zero(item.getTaxPercent()));
-                    psItem.setBigDecimal(15, zero(item.getCgstAmount()));
-                    psItem.setBigDecimal(16, zero(item.getSgstAmount()));
-                    psItem.setBigDecimal(17, zero(item.getTaxAmount()));
-                    psItem.setBigDecimal(18, zero(item.getNetAmount()));
-                    psItem.setBigDecimal(19, zero(item.getPurchaseRate()));
-                    psItem.setInt(20, tenantId);
+                    psItem.setInt(9, item.getLooseQuantity());
+                    psItem.setBigDecimal(10, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
+                    psItem.setBoolean(11, item.isLoose());
+                    psItem.setInt(12, item.getFreeQuantity());
+                    psItem.setBigDecimal(13, zero(item.getMrp()));
+                    psItem.setBigDecimal(14, zero(item.getItemPrice()));
+                    psItem.setBigDecimal(15, zero(item.getDiscountPercent()));
+                    psItem.setBigDecimal(16, zero(item.getDiscountAmount()));
+                    psItem.setBigDecimal(17, zero(item.getTaxableValue()));
+                    psItem.setBigDecimal(18, zero(item.getTaxPercent()));
+                    psItem.setBigDecimal(19, zero(item.getCgstAmount()));
+                    psItem.setBigDecimal(20, zero(item.getSgstAmount()));
+                    psItem.setBigDecimal(21, zero(item.getTaxAmount()));
+                    psItem.setBigDecimal(22, zero(item.getNetAmount()));
+                    psItem.setBigDecimal(23, zero(item.getPurchaseRate()));
+                    psItem.setInt(24, tenantId);
                     psItem.addBatch();
                 }
                 psItem.executeBatch();
@@ -188,25 +196,28 @@ public class HeldSaleDAO {
                 List<SaleItem> items = new ArrayList<>();
                 while (rs.next()) {
                     SaleItem item = new SaleItem();
-                    item.setItemId(rs.getInt("item_id"));
-                    item.setItemName(rs.getString("item_name"));
-                    item.setGenericName(rs.getString("generic_name"));
-                    item.setBatchNo(rs.getString("batch_no"));
-                    item.setHsnCode(rs.getString("hsn_code"));
-                    Date expiryDate = rs.getDate("expiry_date");
-                    item.setExpiryDate(expiryDate != null ? expiryDate.toLocalDate() : null);
-                    item.setQuantity(rs.getInt("quantity"));
-                    item.setMrp(zero(rs.getBigDecimal("mrp")));
-                    item.setItemPrice(zero(rs.getBigDecimal("item_price")));
-                    item.setDiscountPercent(zero(rs.getBigDecimal("discount_percent")));
-                    item.setDiscountAmount(zero(rs.getBigDecimal("discount_amount")));
-                    item.setTaxableValue(zero(rs.getBigDecimal("taxable_value")));
-                    item.setTaxPercent(zero(rs.getBigDecimal("tax_percent")));
-                    item.setCgstAmount(zero(rs.getBigDecimal("cgst_amount")));
-                    item.setSgstAmount(zero(rs.getBigDecimal("sgst_amount")));
-                    item.setTaxAmount(zero(rs.getBigDecimal("tax_amount")));
-                    item.setNetAmount(zero(rs.getBigDecimal("net_amount")));
-                    item.setPurchaseRate(zero(rs.getBigDecimal("purchase_rate")));
+                    item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+                    item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
+                    item.setGenericName(JdbcUtil.safeGetString(rs, "generic_name"));
+                    item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
+                    item.setHsnCode(JdbcUtil.safeGetString(rs, "hsn_code"));
+                    item.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));
+                    item.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
+                    item.setLooseQuantity(JdbcUtil.safeGetInt(rs, "loose_quantity"));
+                    item.setUnitRatio(JdbcUtil.safeGetBigDecimal(rs, "unit_ratio"));
+                    item.setLoose(JdbcUtil.safeGetBoolean(rs, "is_loose"));
+                    item.setFreeQuantity(JdbcUtil.safeGetInt(rs, "free_quantity"));
+                    item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
+                    item.setItemPrice(JdbcUtil.safeGetBigDecimal(rs, "item_price"));
+                    item.setDiscountPercent(JdbcUtil.safeGetBigDecimal(rs, "discount_percent"));
+                    item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
+                    item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
+                    item.setTaxPercent(JdbcUtil.safeGetBigDecimal(rs, "tax_percent"));
+                    item.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
+                    item.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
+                    item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                    item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    item.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
                     items.add(item);
                 }
                 heldSale.setItems(items);
@@ -251,11 +262,11 @@ public class HeldSaleDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     payments.add(new SalePayment(
-                            rs.getString("payment_mode"),
-                            zero(rs.getBigDecimal("amount")),
-                            rs.getString("transaction_id"),
-                            rs.getString("terminal_id"),
-                            rs.getString("payment_response")));
+                            JdbcUtil.safeGetString(rs, "payment_mode"),
+                            JdbcUtil.safeGetBigDecimal(rs, "amount"),
+                            JdbcUtil.safeGetString(rs, "transaction_id"),
+                            JdbcUtil.safeGetString(rs, "terminal_id"),
+                            JdbcUtil.safeGetString(rs, "payment_response")));
                 }
             }
         }
@@ -264,21 +275,20 @@ public class HeldSaleDAO {
 
     private HeldSale mapHeader(ResultSet rs) throws SQLException {
         HeldSale heldSale = new HeldSale();
-        heldSale.setId(rs.getInt("id"));
-        heldSale.setHoldNo(rs.getString("hold_no"));
-        heldSale.setCustomerId(rs.getInt("customer_id"));
-        heldSale.setCustomerName(rs.getString("customer_name"));
-        heldSale.setCustomerPhone(rs.getString("customer_phone"));
-        heldSale.setDoctorName(rs.getString("doctor_name"));
-        heldSale.setPaymentMode(rs.getString("payment_mode"));
-        heldSale.setAppliedCreditNoteNo(rs.getString("applied_credit_note_no"));
-        heldSale.setAppliedCreditAmount(zero(rs.getBigDecimal("applied_credit_amount")));
-        heldSale.setItemCount(rs.getInt("item_count"));
-        heldSale.setTotalAmount(zero(rs.getBigDecimal("total_amount")));
-        heldSale.setNotes(rs.getString("notes"));
-        heldSale.setCreatedBy(rs.getInt("created_by"));
-        Timestamp heldAt = rs.getTimestamp("held_at");
-        heldSale.setHeldAt(heldAt != null ? heldAt.toLocalDateTime() : null);
+        heldSale.setId(JdbcUtil.safeGetInt(rs, "id"));
+        heldSale.setHoldNo(JdbcUtil.safeGetString(rs, "hold_no"));
+        heldSale.setCustomerId(JdbcUtil.safeGetInt(rs, "customer_id"));
+        heldSale.setCustomerName(JdbcUtil.safeGetString(rs, "customer_name"));
+        heldSale.setCustomerPhone(JdbcUtil.safeGetString(rs, "customer_phone"));
+        heldSale.setDoctorName(JdbcUtil.safeGetString(rs, "doctor_name"));
+        heldSale.setPaymentMode(JdbcUtil.safeGetString(rs, "payment_mode"));
+        heldSale.setAppliedCreditNoteNo(JdbcUtil.safeGetString(rs, "applied_credit_note_no"));
+        heldSale.setAppliedCreditAmount(JdbcUtil.safeGetBigDecimal(rs, "applied_credit_amount"));
+        heldSale.setItemCount(JdbcUtil.safeGetInt(rs, "item_count"));
+        heldSale.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
+        heldSale.setNotes(JdbcUtil.safeGetString(rs, "notes"));
+        heldSale.setCreatedBy(JdbcUtil.safeGetInt(rs, "created_by"));
+        heldSale.setHeldAt(JdbcUtil.safeGetLocalDateTime(rs, "held_at"));
         return heldSale;
     }
 
@@ -286,9 +296,7 @@ public class HeldSaleDAO {
         return "HLD-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS"));
     }
 
-    private BigDecimal zero(BigDecimal value) {
-        return value != null ? value : BigDecimal.ZERO;
-    }
+
 
     private void rollbackQuietly(Connection conn) {
         if (conn == null) {

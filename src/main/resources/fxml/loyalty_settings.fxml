@@ -42,7 +42,7 @@
     <Region VBox.vgrow="ALWAYS" />
 
     <HBox spacing="12" alignment="CENTER_RIGHT">
-        <Button text="Cancel" onAction="#handleClose" style="-fx-background-color: transparent; -fx-text-fill: #64748b; -fx-font-weight: 700;" />
-        <Button text="Save Settings" onAction="#handleSave" style="-fx-background-color: #1066c2; -fx-text-fill: white; -fx-font-weight: 800; -fx-padding: 10 24; -fx-background-radius: 8;" />
+        <Button fx:id="cancelBtn" text="Cancel" onAction="#handleClose" style="-fx-background-color: transparent; -fx-text-fill: #64748b; -fx-font-weight: 700;" />
+        <Button fx:id="saveBtn" text="Save Settings" onAction="#handleSave" style="-fx-background-color: #1066c2; -fx-text-fill: white; -fx-font-weight: 800; -fx-padding: 10 24; -fx-background-radius: 8;" />
     </HBox>
 </VBox>

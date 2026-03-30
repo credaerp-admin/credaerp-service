@@ -4,9 +4,8 @@ import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.PurchaseReturn;
 import com.saitech.pos.model.PurchaseReturnItem;
 import javafx.scene.Node;
-import javafx.scene.control.TableView;
-import javafx.scene.layout.VBox;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -15,58 +14,104 @@ public final class PurchaseReturnPrintLayout {
     }
 
     public static Node build(PurchaseReturn adjustment, CompanySettings settings) {
+        return TransactionPrintLayout.buildPreview(document(adjustment, settings), settings);
+    }
+
+    public static List<Node> buildPages(PurchaseReturn adjustment, CompanySettings settings) {
+        return TransactionPrintLayout.buildPages(document(adjustment, settings), settings);
+    }
+
+    public static TransactionPrintDocument document(PurchaseReturn adjustment, CompanySettings settings) {
         String title = adjustment != null && adjustment.isDebitNote() ? "Supplier Debit Note" : "Purchase Return Memo";
         String accent = adjustment != null && adjustment.isDebitNote()
                 ? PrintDesignSupport.accentDanger()
                 : PrintDesignSupport.accentInfo();
 
-        VBox root = PrintDesignSupport.createDocumentRoot();
-        root.getChildren().add(PrintDesignSupport.createHeader(settings, title, accent));
+        List<TransactionPrintDocument.InfoField> info = new ArrayList<>();
+        info.add(field("Document No", adjustment.getReturnNo()));
+        info.add(field("Issued On", PrintDesignSupport.formatDate(adjustment.getReturnDate())));
+        info.add(field("Vendor", PrintDesignSupport.safe(adjustment.getVendorName(), "-")));
+        info.add(field("Ref Invoice", PrintDesignSupport.safe(adjustment.getPurchaseInvoiceNo(), String.valueOf(adjustment.getPurchaseId()))));
+        info.add(field("Issue Type", PrintDesignSupport.safe(adjustment.getIssueType(), "-")));
+        info.add(field("Claim Status", PrintDesignSupport.safe(adjustment.getClaimStatus(), "-")));
+        info.add(field("Inventory Impact", adjustment.isUpdateInventory() ? "Yes" : "No"));
+        info.add(field("Ledger Impact", adjustment.getLedgerImpactStatus()));
 
-        List<PrintDesignSupport.InfoRow> rows = new ArrayList<>();
-        rows.add(new PrintDesignSupport.InfoRow("Document No", adjustment.getReturnNo()));
-        rows.add(new PrintDesignSupport.InfoRow("Issued On", PrintDesignSupport.formatDate(adjustment.getReturnDate())));
-        rows.add(new PrintDesignSupport.InfoRow("Vendor", PrintDesignSupport.safe(adjustment.getVendorName(), "-")));
-        rows.add(new PrintDesignSupport.InfoRow("Ref Invoice", PrintDesignSupport.safe(adjustment.getPurchaseInvoiceNo(), String.valueOf(adjustment.getPurchaseId()))));
-        rows.add(new PrintDesignSupport.InfoRow("Issue Type", PrintDesignSupport.safe(adjustment.getIssueType(), "-")));
-        rows.add(new PrintDesignSupport.InfoRow("Status", PrintDesignSupport.safe(adjustment.getClaimStatus(), "-")));
-        root.getChildren().add(PrintDesignSupport.createInfoGrid(rows));
+        List<TransactionPrintDocument.Column> columns = List.of(
+                new TransactionPrintDocument.Column("Item / Details", 294, false),
+                new TransactionPrintDocument.Column("Batch", 104, false),
+                new TransactionPrintDocument.Column("Qty / Free", 110, false),
+                new TransactionPrintDocument.Column("Rate / Disc", 92, false),
+                new TransactionPrintDocument.Column("Tax", 82, true),
+                new TransactionPrintDocument.Column("Taxable", 84, true),
+                new TransactionPrintDocument.Column("Net", 82, true));
 
-        TableView<PurchaseReturnItem> table = PrintDesignSupport.createTable(280);
-        table.getColumns().addAll(
-                PrintDesignSupport.textColumn("Item", PurchaseReturnItem::getItemName, 260),
-                PrintDesignSupport.textColumn("Batch", PurchaseReturnItem::getBatchNo, 110),
-                PrintDesignSupport.numberColumn("Qty", PurchaseReturnItem::getQuantity, 60),
-                PrintDesignSupport.amountColumn("Rate", PurchaseReturnItem::getRate, 90),
-                PrintDesignSupport.amountColumn("Amount", PurchaseReturnItem::getNetAmount, 95));
+        List<List<String>> rows = new ArrayList<>();
         if (adjustment.getItems() != null) {
-            table.getItems().addAll(adjustment.getItems());
+            for (PurchaseReturnItem item : adjustment.getItems()) {
+                rows.add(List.of(
+                        PrintDesignSupport.safe(item.getItemName(), "Item"),
+                        PrintDesignSupport.safe(item.getBatchNo(), "-"),
+                        quantityDetails(item),
+                        "Rate: " + PrintDesignSupport.formatCurrency(item.getRate()) +
+                                "\nDisc: " + PrintDesignSupport.formatCurrency(item.getDiscountAmount()),
+                        PrintDesignSupport.formatCurrency(item.getTaxAmount()),
+                        PrintDesignSupport.formatCurrency(item.getTaxableValue()),
+                        PrintDesignSupport.formatCurrency(item.getNetAmount())));
+            }
         }
-        root.getChildren().add(PrintDesignSupport.createItemsSection(
-                adjustment.isDebitNote() ? "Claimed Items" : "Returned Items", table));
 
-        String emphasis = adjustment.isDebitNote() ? "Debit Value" : "Return Value";
-        root.getChildren().add(PrintDesignSupport.createTotalsCard(
-                List.of(
-                        new PrintDesignSupport.TotalLine("Taxable Value", adjustment.getTotalAmount()),
-                        new PrintDesignSupport.TotalLine("GST", adjustment.getTaxAmount())),
-                emphasis,
+        List<TransactionPrintDocument.TotalLine> totals = new ArrayList<>();
+        totals.add(total("Taxable Value", adjustment.getTotalAmount()));
+        totals.add(total("GST", adjustment.getTaxAmount()));
+        if (adjustment.getRoundOff() != null && adjustment.getRoundOff().compareTo(BigDecimal.ZERO) != 0) {
+            totals.add(total("Round Off", adjustment.getRoundOff()));
+        }
+
+        List<String> notes = new ArrayList<>();
+        if (adjustment.getReason() != null && !adjustment.getReason().isBlank()) {
+            notes.add("Reason: " + adjustment.getReason().trim());
+        }
+        notes.add("Inventory impact: " + (adjustment.isUpdateInventory() ? "Yes" : "No"));
+        if (settings != null && settings.getTermsConditions() != null && !settings.getTermsConditions().isBlank()) {
+            notes.add("Terms: " + settings.getTermsConditions().trim());
+        }
+        if (settings != null && settings.getEffectiveFooter() != null && !settings.getEffectiveFooter().isBlank()) {
+            notes.add(settings.getEffectiveFooter());
+        }
+
+        return new TransactionPrintDocument(
+                title,
+                accent,
+                info,
+                adjustment.isDebitNote() ? "Claimed Items" : "Returned Items",
+                columns,
+                rows,
+                totals,
+                adjustment.isDebitNote() ? "Debit Value" : "Return Value",
                 adjustment.getNetAmount(),
-                accent));
-
-        VBox left = PrintDesignSupport.createWarningPanel(
                 adjustment.isDebitNote() ? "Supplier Claim" : "Stock Adjustment",
                 adjustment.isDebitNote()
                         ? "This document represents a vendor claim or financial recovery and may not imply physical stock return."
-                        : "This document confirms stock-moving return activity against the supplier invoice.",
-                accent);
-        VBox right = PrintDesignSupport.createFooterPanel(
+                        : "This document confirms the stock-moving return activity recorded against the supplier invoice.",
                 "Operational Notes",
-                List.of(
-                        adjustment.getReason() != null && !adjustment.getReason().isBlank() ? "Reason: " + adjustment.getReason() : null,
-                        "Inventory Impact: " + (adjustment.isUpdateInventory() ? "Yes" : "No"),
-                        settings != null ? settings.getEffectiveFooter() : null));
-        root.getChildren().add(PrintDesignSupport.createFooterColumns(left, right));
-        return root;
+                notes);
+    }
+
+    private static TransactionPrintDocument.InfoField field(String label, String value) {
+        return new TransactionPrintDocument.InfoField(label, value);
+    }
+
+    private static TransactionPrintDocument.TotalLine total(String label, BigDecimal amount) {
+        return new TransactionPrintDocument.TotalLine(label, amount);
+    }
+
+    private static String quantityDetails(PurchaseReturnItem item) {
+        String returned = PrintDesignSupport.formatDualQty(item.getQuantity(), item.getLooseQuantity(), item.getUnitRatio());
+        int totalPieces = item.getTotalPieces();
+        if (item.getFreeQuantity() > 0) {
+            return "Returned: " + returned + "\nFree: " + item.getFreeQuantity() + "\nTotal: " + totalPieces + " pcs";
+        }
+        return returned + "\nTotal: " + totalPieces + " pcs";
     }
 }

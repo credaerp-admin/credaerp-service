@@ -2,12 +2,13 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.model.ItemBatch;
-import com.saitech.pos.controller.ExpiryIssueController.ExpiryItem;
+import com.saitech.pos.model.ExpiryItem;
 import javafx.scene.control.TableView;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.testfx.util.WaitForAsyncUtils;
 
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
@@ -25,18 +26,21 @@ public class ExpiryReportControllerTest extends BaseControllerTest {
     @InjectMocks
     private ExpiryIssueController expiryIssueController;
 
-    private TableView<ExpiryItem> expiryTable;
+    private TableView<com.saitech.pos.model.ExpiryItem> expiryTable;
 
     @BeforeEach
     public void setup() throws Exception {
-        expiryIssueController = loadFXML("/fxml/expiry_issue.fxml", null);
+        // Pre-construct and inject mocks to ensure initialize() uses them
+        expiryIssueController = new ExpiryIssueController();
         
-        expiryTable = lookup("#expiryTable");
-
-        // Inject mock DAO
         Field daoField = ExpiryIssueController.class.getDeclaredField("itemDAO");
         daoField.setAccessible(true);
         daoField.set(expiryIssueController, itemDAO);
+        
+        // Load FXML with the pre-configured controller
+        loadFXML("/fxml/expiry_issue.fxml", expiryIssueController);
+        
+        expiryTable = find("expiryTable");
     }
 
     @Test
@@ -49,10 +53,12 @@ public class ExpiryReportControllerTest extends BaseControllerTest {
 
         when(itemDAO.getExpiringSoonBatches(30)).thenReturn(Arrays.asList(expired));
         
-        expiryIssueController.initialize();
+        // Trigger manual refresh to pick up the configured mock behavior
+        interact(() -> expiryIssueController.loadExpiryData(30));
+        WaitForAsyncUtils.waitForFxEvents();
         
         assertEquals(1, expiryTable.getItems().size());
-        ExpiryItem item = expiryTable.getItems().get(0);
+        com.saitech.pos.model.ExpiryItem item = expiryTable.getItems().get(0);
         assertEquals("Expired Med", item.getItemName());
     }
 
@@ -65,10 +71,11 @@ public class ExpiryReportControllerTest extends BaseControllerTest {
         soon.setQuantity(2);
         when(itemDAO.getExpiringSoonBatches(30)).thenReturn(Arrays.asList(soon));
 
-        expiryIssueController.loadExpiryData(30);
+        interact(() -> expiryIssueController.loadExpiryData(30));
+        WaitForAsyncUtils.waitForFxEvents();
         
         assertEquals(1, expiryTable.getItems().size());
-        ExpiryItem item = expiryTable.getItems().get(0);
+        com.saitech.pos.model.ExpiryItem item = expiryTable.getItems().get(0);
         assertEquals("Soon Med", item.getItemName());
     }
 }

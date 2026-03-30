@@ -5,13 +5,12 @@ import com.saitech.pos.model.User;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.Console;
 import java.util.Scanner;
 
 /**
- * STANDALONE EMERGENCY ADMIN RECOVERY TOOL
- * 
- * This tool resets the 'admin' user password or creates it if it doesn't exist.
- * It is intended for use by support staff when a client forgets their credentials.
+ * Vendor-side emergency admin recovery utility.
+ * This stays out of the client runtime jar.
  */
 public class AdminRecoveryUtil {
     private static final Logger logger = LoggerFactory.getLogger(AdminRecoveryUtil.class);
@@ -23,28 +22,43 @@ public class AdminRecoveryUtil {
             System.out.println("========================================\n");
 
             System.out.println("This tool will reset the 'admin' user password.");
-            System.out.print("Proceed? (y/n): ");
-            
+            System.out.print("Type RECOVER to continue: ");
+
             String confirm = scanner.nextLine();
-            
-            if (!confirm.equalsIgnoreCase("y")) {
+
+            if (!"RECOVER".equalsIgnoreCase(confirm.trim())) {
                 System.out.println("Aborted.");
                 return;
             }
 
-            System.out.print("Enter NEW password for 'admin': ");
-            String newPassword = scanner.nextLine();
-            
+            DatabaseInitializer.initialize();
+
+            SupportTenantResolver.TenantOption selectedTenant = SupportTenantResolver.chooseTenant(
+                    SupportTenantResolver.findUserTenants(),
+                    scanner,
+                    "admin recovery",
+                    1);
+            int tenantId = selectedTenant.tenantId();
+
+            String newPassword = readPassword(scanner, "Enter NEW password for 'admin': ");
+            String confirmPassword = readPassword(scanner, "Confirm NEW password: ");
+
             if (newPassword == null || newPassword.trim().isEmpty()) {
                 System.out.println("Error: Password cannot be empty.");
                 return;
             }
+            if (!newPassword.equals(confirmPassword)) {
+                System.out.println("Error: Password confirmation does not match.");
+                return;
+            }
+            CredentialPolicy.ValidationResult passwordValidation =
+                    CredentialPolicy.validatePassword(newPassword, "admin", "System Administrator");
+            if (!passwordValidation.isValid()) {
+                System.out.println("Error: " + passwordValidation.getMessage());
+                return;
+            }
 
-            // We need to initialize the DB connection first
-            DatabaseInitializer.initialize();
-            
-            // Set a default tenant for the recovery tool (default is usually 1)
-            TenantContext.setCurrentTenantId(1);
+            TenantContext.setCurrentTenantId(tenantId);
 
             UserDAO userDAO = new UserDAO();
             User admin = userDAO.getUserByUsername("admin");
@@ -57,7 +71,7 @@ public class AdminRecoveryUtil {
                 admin.setFullName("System Administrator");
                 admin.setRole("ADMIN");
                 admin.setActive(true);
-                
+
                 if (userDAO.saveUser(admin)) {
                     System.out.println("SUCCESS: Admin user created with your new password.");
                 } else {
@@ -77,5 +91,15 @@ public class AdminRecoveryUtil {
         } finally {
             DatabaseUtil.closePool();
         }
+    }
+
+    private static String readPassword(Scanner scanner, String prompt) {
+        Console console = System.console();
+        if (console != null) {
+            char[] chars = console.readPassword(prompt);
+            return chars != null ? new String(chars) : "";
+        }
+        System.out.print(prompt);
+        return scanner.nextLine();
     }
 }

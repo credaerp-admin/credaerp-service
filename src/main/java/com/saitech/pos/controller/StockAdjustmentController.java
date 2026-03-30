@@ -3,28 +3,42 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.SessionManager;
+import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
-import javafx.scene.control.*;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Label;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextField;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.control.cell.TextFieldTableCell;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 import javafx.util.converter.IntegerStringConverter;
-import javafx.concurrent.Task;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class StockAdjustmentController {
 
     private static final Logger logger = LoggerFactory.getLogger(StockAdjustmentController.class);
+    private static final int SEARCH_RESULT_LIMIT = 250;
 
     @FXML
     private TextField searchField;
@@ -53,14 +67,17 @@ public class StockAdjustmentController {
     @FXML
     private Button saveBtn;
 
-    private ItemDAO itemDAO = new ItemDAO();
-    private ObservableList<AdjustmentItem> adjustmentList = FXCollections.observableArrayList();
-    private List<AdjustmentItem> originalList = new ArrayList<>();
+    private final ItemDAO itemDAO = new ItemDAO();
+    private final ObservableList<AdjustmentItem> adjustmentList = FXCollections.observableArrayList();
+    private final Map<Integer, AdjustmentItem> changedAdjustments = new HashMap<>();
+    private final PauseTransition searchDebounce = new PauseTransition(Duration.millis(250));
+    private final AtomicLong loadRequestVersion = new AtomicLong();
 
     @FXML
     public void initialize() {
         setupTable();
-        loadAllBatches();
+        setupSearch();
+        loadBatches();
     }
 
     private void setupTable() {
@@ -71,8 +88,9 @@ public class StockAdjustmentController {
 
         expiryCol.setCellValueFactory(cellData -> {
             LocalDate date = cellData.getValue().getExpiryDate();
-            return new SimpleStringProperty(date != null ?
-                    date.format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "");
+            return new SimpleStringProperty(date != null
+                    ? date.format(DateTimeFormatter.ofPattern("dd-MM-yyyy"))
+                    : "");
         });
 
         systemStockCol.setCellValueFactory(new PropertyValueFactory<>("systemStock"));
@@ -84,12 +102,13 @@ public class StockAdjustmentController {
             int newValue = event.getNewValue() != null ? event.getNewValue() : item.getSystemStock();
             if (newValue < 0) {
                 item.setPhysicalStock(item.getSystemStock());
+                updateChangedAdjustment(item);
                 stockTable.refresh();
                 showAlert("Invalid Stock", "Physical stock cannot be negative.");
                 return;
             }
             item.setPhysicalStock(newValue);
-            item.setDifference(newValue - item.getSystemStock());
+            updateChangedAdjustment(item);
             stockTable.refresh();
         });
 
@@ -102,7 +121,7 @@ public class StockAdjustmentController {
                 resetBtn.setOnAction(event -> {
                     AdjustmentItem item = getTableView().getItems().get(getIndex());
                     item.setPhysicalStock(item.getSystemStock());
-                    item.setDifference(0);
+                    updateChangedAdjustment(item);
                     stockTable.refresh();
                 });
             }
@@ -118,33 +137,58 @@ public class StockAdjustmentController {
         stockTable.setEditable(true);
     }
 
-    private void loadAllBatches() {
-        stockTable.setPlaceholder(new Label("Loading batches..."));
+    private void setupSearch() {
+        searchDebounce.setOnFinished(event -> loadBatches());
+        searchField.textProperty().addListener((obs, oldVal, newVal) -> searchDebounce.playFromStart());
+    }
+
+    private void loadBatches() {
+        String query = searchField.getText() != null ? searchField.getText().trim() : "";
+        long requestVersion = loadRequestVersion.incrementAndGet();
+
+        stockTable.setPlaceholder(new Label(query.isEmpty()
+                ? "Loading stock batches..."
+                : "Searching stock batches..."));
         setUIBusy(true);
-        adjustmentList.clear();
-        originalList.clear();
 
         Task<List<AdjustmentItem>> loadTask = new Task<>() {
             @Override
-            protected List<AdjustmentItem> call() throws Exception {
-                return itemDAO.getAllBatchesForAdjustment();
+            protected List<AdjustmentItem> call() {
+                return itemDAO.getBatchesForAdjustment(query, SEARCH_RESULT_LIMIT);
             }
 
             @Override
             protected void succeeded() {
+                if (requestVersion != loadRequestVersion.get()) {
+                    setUIBusy(false);
+                    return;
+                }
+
                 setUIBusy(false);
                 List<AdjustmentItem> items = getValue();
+                adjustmentList.clear();
                 for (AdjustmentItem item : items) {
+                    applyChangedAdjustment(item);
                     adjustmentList.add(item);
-                    originalList.add(item.clone());
                 }
+
                 if (items.isEmpty()) {
-                    stockTable.setPlaceholder(new Label("No batches found for adjustment."));
+                    stockTable.setPlaceholder(new Label(query.isEmpty()
+                            ? "No batches found for adjustment."
+                            : "No matching batches found."));
+                } else if (query.isEmpty() && items.size() >= SEARCH_RESULT_LIMIT) {
+                    stockTable.setPlaceholder(new Label(
+                            "Showing the first " + SEARCH_RESULT_LIMIT + " batches. Search by item or batch to narrow results."));
                 }
             }
 
             @Override
             protected void failed() {
+                if (requestVersion != loadRequestVersion.get()) {
+                    setUIBusy(false);
+                    return;
+                }
+
                 setUIBusy(false);
                 logger.error("Failed to load batches for adjustment", getException());
                 stockTable.setPlaceholder(new Label("Error loading data."));
@@ -156,45 +200,28 @@ public class StockAdjustmentController {
 
     @FXML
     private void handleSearch() {
-        String query = searchField.getText().trim().toLowerCase();
-        if (query.isEmpty()) {
-            stockTable.setItems(adjustmentList);
-            return;
-        }
-
-        ObservableList<AdjustmentItem> filtered = FXCollections.observableArrayList();
-        for (AdjustmentItem item : adjustmentList) {
-            if (item.getItemName().toLowerCase().contains(query) ||
-                    item.getBatchNo().toLowerCase().contains(query)) {
-                filtered.add(item);
-            }
-        }
-        stockTable.setItems(filtered);
+        searchDebounce.stop();
+        loadBatches();
     }
 
     @FXML
     private void handleRefresh() {
-        loadAllBatches();
+        searchDebounce.stop();
         searchField.clear();
+        loadBatches();
     }
 
     @FXML
     private void handleSaveAdjustments() {
-        // Check if any adjustments were made
-        boolean hasChanges = false;
-        List<AdjustmentItem> changedItems = new ArrayList<>();
-        for (AdjustmentItem item : adjustmentList) {
-            if (item.getDifference() != 0) {
-                if (item.getPhysicalStock() < 0) {
-                    showAlert("Invalid Stock", "Physical stock cannot be negative.");
-                    return;
-                }
-                hasChanges = true;
-                changedItems.add(item);
+        List<AdjustmentItem> changedItems = new ArrayList<>(changedAdjustments.values());
+        for (AdjustmentItem item : changedItems) {
+            if (item.getPhysicalStock() < 0) {
+                showAlert("Invalid Stock", "Physical stock cannot be negative.");
+                return;
             }
         }
 
-        if (!hasChanges) {
+        if (changedItems.isEmpty()) {
             showAlert("No Changes", "No adjustments were made.");
             return;
         }
@@ -204,7 +231,6 @@ public class StockAdjustmentController {
             return;
         }
 
-        // Confirm with user
         Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
         confirm.setTitle("Confirm Adjustment");
         confirm.setHeaderText("Save Stock Adjustments");
@@ -224,7 +250,7 @@ public class StockAdjustmentController {
 
         Task<Boolean> saveTask = new Task<>() {
             @Override
-            protected Boolean call() throws Exception {
+            protected Boolean call() {
                 return itemDAO.saveStockAdjustments(changedItems, reason, reference, userId);
             }
 
@@ -232,8 +258,9 @@ public class StockAdjustmentController {
             protected void succeeded() {
                 setUIBusy(false);
                 if (getValue()) {
+                    changedAdjustments.clear();
                     showAlert("Success", "Adjustments saved successfully!\n" + changedItems.size() + " items adjusted.");
-                    loadAllBatches();
+                    loadBatches();
                     reasonField.clear();
                     referenceField.clear();
                 } else {
@@ -255,22 +282,15 @@ public class StockAdjustmentController {
     private void setUIBusy(boolean busy) {
         if (adjustmentProgress != null) adjustmentProgress.setVisible(busy);
         if (saveBtn != null) saveBtn.setDisable(busy);
+        if (searchField != null) searchField.setDisable(busy);
+        if (stockTable != null) stockTable.setDisable(busy);
         reasonField.setDisable(busy);
         referenceField.setDisable(busy);
     }
 
     @FXML
     private void handleClose() {
-        // Check for unsaved changes
-        boolean hasChanges = false;
-        for (AdjustmentItem item : adjustmentList) {
-            if (item.getDifference() != 0) {
-                hasChanges = true;
-                break;
-            }
-        }
-
-        if (hasChanges) {
+        if (!changedAdjustments.isEmpty()) {
             Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
             confirm.setTitle("Unsaved Changes");
             confirm.setHeaderText("You have unsaved adjustments");
@@ -285,6 +305,29 @@ public class StockAdjustmentController {
         ((Stage) stockTable.getScene().getWindow()).close();
     }
 
+    private void applyChangedAdjustment(AdjustmentItem item) {
+        AdjustmentItem changedItem = changedAdjustments.get(item.getBatchId());
+        if (changedItem != null) {
+            item.setPhysicalStock(changedItem.getPhysicalStock());
+        } else {
+            item.setPhysicalStock(item.getSystemStock());
+        }
+    }
+
+    private void updateChangedAdjustment(AdjustmentItem item) {
+        if (item == null) {
+            return;
+        }
+        if (item.getDifference() == 0) {
+            changedAdjustments.remove(item.getBatchId());
+            return;
+        }
+        AdjustmentItem copy = item.clone();
+        if (copy != null) {
+            changedAdjustments.put(copy.getBatchId(), copy);
+        }
+    }
+
     private void showAlert(String title, String content) {
         javafx.application.Platform.runLater(() -> {
             Alert alert = new Alert(Alert.AlertType.INFORMATION);
@@ -295,7 +338,6 @@ public class StockAdjustmentController {
         });
     }
 
-    // Inner class for adjustment items
     public static class AdjustmentItem implements Cloneable {
         private int batchId;
         private int itemId;

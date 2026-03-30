@@ -26,6 +26,7 @@ import java.net.URL;
 import java.util.List;
 import java.util.Optional;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class InventoryController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(InventoryController.class);
@@ -90,6 +91,8 @@ public class InventoryController implements Initializable {
 
     private PauseTransition searchDebounce;
     private ObservableList<Item> itemList = FXCollections.observableArrayList();
+    private final AtomicLong loadRequestVersion = new AtomicLong();
+    private boolean suppressFilterListeners = false;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -113,15 +116,25 @@ public class InventoryController implements Initializable {
             List<Category> categories = loadCategoriesTask.getValue();
             ObservableList<String> categoryNames = FXCollections.observableArrayList("All Categories");
             categories.forEach(c -> categoryNames.add(c.getName()));
-            categoryCombo.setItems(categoryNames);
-            categoryCombo.getSelectionModel().selectFirst();
-            categoryCombo.setPlaceholder(null);
+            suppressFilterListeners = true;
+            try {
+                categoryCombo.setItems(categoryNames);
+                categoryCombo.getSelectionModel().selectFirst();
+                categoryCombo.setPlaceholder(null);
+            } finally {
+                suppressFilterListeners = false;
+            }
         });
 
         loadCategoriesTask.setOnFailed(e -> {
             logger.error("Failed to load categories for filter", loadCategoriesTask.getException());
-            categoryCombo.setItems(FXCollections.observableArrayList("All Categories"));
-            categoryCombo.getSelectionModel().selectFirst();
+            suppressFilterListeners = true;
+            try {
+                categoryCombo.setItems(FXCollections.observableArrayList("All Categories"));
+                categoryCombo.getSelectionModel().selectFirst();
+            } finally {
+                suppressFilterListeners = false;
+            }
         });
 
         AppExecutor.runTask(loadCategoriesTask);
@@ -137,11 +150,22 @@ public class InventoryController implements Initializable {
         searchDebounce.setOnFinished(e -> applyFilters());
 
         searchField.textProperty().addListener((obs, oldVal, newVal) -> {
+            if (suppressFilterListeners) {
+                return;
+            }
             searchDebounce.playFromStart();
         });
         
-        categoryCombo.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> applyFilters());
-        statusCombo.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> applyFilters());
+        categoryCombo.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (!suppressFilterListeners) {
+                applyFilters();
+            }
+        });
+        statusCombo.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (!suppressFilterListeners) {
+                applyFilters();
+            }
+        });
     }
 
     private void setupTable() {
@@ -216,11 +240,15 @@ public class InventoryController implements Initializable {
     }
 
     private void applyFilters() {
+        if (suppressFilterListeners) {
+            return;
+        }
         currentPage = 0;
         loadItemsAsync(0);
     }
 
     private void loadItemsAsync(int pageOffset) {
+        long requestVersion = loadRequestVersion.incrementAndGet();
         loadingIndicator.setVisible(true);
         itemTable.setOpacity(0.5);
         itemTable.setPlaceholder(new Label("Loading inventory..."));
@@ -228,35 +256,77 @@ public class InventoryController implements Initializable {
         final String searchText = getSearchText();
         final String category = getSelectedCategory();
         final String status = getSelectedStatus();
+        currentPage = pageOffset;
 
-        javafx.concurrent.Task<ItemDAO.InventoryPage> task = new javafx.concurrent.Task<>() {
+        javafx.concurrent.Task<List<Item>> itemsTask = new javafx.concurrent.Task<>() {
             @Override
-            protected ItemDAO.InventoryPage call() {
-                return itemDAO.getInventoryPage(searchText, category, status, pageOffset * ITEMS_PER_PAGE, ITEMS_PER_PAGE);
+            protected List<Item> call() {
+                return itemDAO.getInventoryItemsPage(searchText, category, status, pageOffset * ITEMS_PER_PAGE, ITEMS_PER_PAGE);
             }
         };
 
-        task.setOnSucceeded(e -> {
-            ItemDAO.InventoryPage page = task.getValue();
-            totalItems = page.totalCount();
-            itemList.setAll(page.items());
+        itemsTask.setOnSucceeded(e -> {
+            if (requestVersion != loadRequestVersion.get()) {
+                return;
+            }
+            itemList.setAll(itemsTask.getValue());
             itemTable.setItems(itemList);
-            if (page.items().isEmpty()) {
+            if (itemList.isEmpty()) {
                 itemTable.setPlaceholder(new Label("No inventory items match the selected filters."));
             }
-            updatePaginationUI();
             loadingIndicator.setVisible(false);
             itemTable.setOpacity(1.0);
+            updatePaginationLoadingUI(itemList.size());
         });
 
-        task.setOnFailed(e -> {
-            logger.error("Failed to load items", task.getException());
+        itemsTask.setOnFailed(e -> {
+            if (requestVersion != loadRequestVersion.get()) {
+                return;
+            }
+            logger.error("Failed to load items", itemsTask.getException());
             loadingIndicator.setVisible(false);
             itemTable.setOpacity(1.0);
             showError("Load Error", "Failed to retrieve inventory items.");
         });
 
-        AppExecutor.runTask(task);
+        javafx.concurrent.Task<Integer> countTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected Integer call() {
+                return itemDAO.getInventoryItemCountForFilters(searchText, category, status);
+            }
+        };
+
+        countTask.setOnSucceeded(e -> {
+            if (requestVersion != loadRequestVersion.get()) {
+                return;
+            }
+            totalItems = countTask.getValue();
+            updatePaginationUI();
+        });
+
+        countTask.setOnFailed(e -> {
+            if (requestVersion != loadRequestVersion.get()) {
+                return;
+            }
+            logger.error("Failed to count inventory items", countTask.getException());
+            totalItems = itemList.size();
+            updatePaginationUI();
+        });
+
+        AppExecutor.runTask(itemsTask);
+        AppExecutor.runTask(countTask);
+    }
+
+    private void updatePaginationLoadingUI(int visibleItemCount) {
+        int start = visibleItemCount == 0 ? 0 : currentPage * ITEMS_PER_PAGE + 1;
+        int end = currentPage * ITEMS_PER_PAGE + visibleItemCount;
+        if (visibleItemCount == 0) {
+            paginationLabel.setText("Showing 0-0 items");
+        } else {
+            paginationLabel.setText(String.format("Showing %d-%d items...", start, end));
+        }
+        prevPageBtn.setDisable(currentPage == 0);
+        nextPageBtn.setDisable(true);
     }
 
     private void updatePaginationUI() {
@@ -324,21 +394,57 @@ public class InventoryController implements Initializable {
     }
 
     private void deleteItem(Item item) {
+        if (item == null) {
+            return;
+        }
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setHeaderText("Confirm Deactivation");
         alert.setContentText("Are you sure you want to deactivate stock listing for: " + item.getName() + "?");
         Optional<ButtonType> result = alert.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
-            itemDAO.deleteItem(item.getId());
-            refreshList();
+            loadingIndicator.setVisible(true);
+            itemTable.setOpacity(0.5);
+            javafx.concurrent.Task<Boolean> deleteTask = new javafx.concurrent.Task<>() {
+                @Override
+                protected Boolean call() {
+                    return itemDAO.deleteItem(item.getId());
+                }
+            };
+
+            deleteTask.setOnSucceeded(e -> {
+                loadingIndicator.setVisible(false);
+                itemTable.setOpacity(1.0);
+                if (Boolean.TRUE.equals(deleteTask.getValue())) {
+                    refreshList();
+                } else {
+                    showError("Delete Failed", "Could not deactivate the selected item.");
+                }
+            });
+
+            deleteTask.setOnFailed(e -> {
+                loadingIndicator.setVisible(false);
+                itemTable.setOpacity(1.0);
+                logger.error("Failed to deactivate item {}", item.getId(), deleteTask.getException());
+                showError("Delete Failed", "Could not deactivate the selected item.");
+            });
+
+            AppExecutor.runTask(deleteTask);
         }
     }
 
     @FXML
     private void refreshList() {
-        searchField.clear();
-        categoryCombo.getSelectionModel().selectFirst();
-        statusCombo.getSelectionModel().selectFirst();
+        suppressFilterListeners = true;
+        try {
+            if (searchDebounce != null) {
+                searchDebounce.stop();
+            }
+            searchField.clear();
+            categoryCombo.getSelectionModel().selectFirst();
+            statusCombo.getSelectionModel().selectFirst();
+        } finally {
+            suppressFilterListeners = false;
+        }
         currentPage = 0;
         loadItemsAsync(0);
     }
@@ -353,29 +459,32 @@ public class InventoryController implements Initializable {
 
         if (file != null) {
             loadingIndicator.setVisible(true);
+            final String searchText = getSearchText();
+            final String category = getSelectedCategory();
+            final String status = getSelectedStatus();
             javafx.concurrent.Task<Void> exportTask = new javafx.concurrent.Task<>() {
                 @Override
                 protected Void call() throws Exception {
-                    List<Item> allItems = itemDAO.getInventoryItemsByCriteria(
-                            getSearchText(),
-                            getSelectedCategory(),
-                            getSelectedStatus()
-                    );
                     try (java.io.PrintWriter writer = new java.io.PrintWriter(file)) {
                         writer.println("Barcode,HSN,Medicine Name,Manufacturer,Generic,MRP,Sale Rate,Stock,Min Level,Rx Required");
-                        for (Item item : allItems) {
-                            writer.printf("%s,%s,%s,%s,%s,%.2f,%.2f,%d,%d,%b%n",
-                                    escapeCSV(item.getBarcode()),
-                                    escapeCSV(item.getHsnCode()),
-                                    escapeCSV(item.getName()),
-                                    escapeCSV(item.getManufacturerName()),
-                                    escapeCSV(item.getGenericName()),
-                                    item.getMrp(),
-                                    item.getSellingRate(),
-                                    item.getCurrentStock(),
-                                    item.getReorderLevel(),
-                                    item.isPrescriptionRequired());
-                        }
+                        itemDAO.streamInventoryItems(
+                                searchText,
+                                category,
+                                status,
+                                item -> {
+                                    writer.printf("%s,%s,%s,%s,%s,%.2f,%.2f,%d,%d,%b%n",
+                                        escapeCSV(item.getBarcode()),
+                                        escapeCSV(item.getHsnCode()),
+                                        escapeCSV(item.getName()),
+                                        escapeCSV(item.getManufacturerName()),
+                                        escapeCSV(item.getGenericName()),
+                                        item.getMrp(),
+                                        item.getSellingRate(),
+                                        item.getCurrentStock(),
+                                        item.getReorderLevel(),
+                                        item.isPrescriptionRequired());
+                                }
+                        );
                     }
                     return null;
                 }

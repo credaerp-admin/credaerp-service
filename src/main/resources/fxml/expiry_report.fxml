@@ -1,43 +1,48 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<?import javafx.scene.control.*?>
-<?import javafx.scene.layout.*?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ProgressIndicator?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Pane?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
 
-<VBox spacing="15" style="-fx-background-color: white; -fx-padding: 25; -fx-background-radius: 10;" prefWidth="900" prefHeight="600" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ExpiryRegisterController">
+<VBox spacing="15" style="-fx-background-color: white; -fx-padding: 25; -fx-background-radius: 10;" prefWidth="980" prefHeight="640" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ExpiryReportController">
+    <padding>
+        <Insets top="25" right="25" bottom="25" left="25" />
+    </padding>
 
-    <Label text="Expiry Monitoring Report" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: #2c3e50;" />
+    <HBox alignment="CENTER_LEFT" spacing="12">
+        <Label fx:id="titleLabel" text="Expiry Report" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: #2c3e50;" />
+        <Pane HBox.hgrow="ALWAYS" />
+        <ProgressIndicator fx:id="loadingIndicator" visible="false" managed="false" prefWidth="28" prefHeight="28" />
+    </HBox>
 
     <Separator />
 
-    <HBox spacing="20" alignment="CENTER_LEFT">
-        <HBox spacing="5">
-            <Label text="From:" />
-            <DatePicker fx:id="fromDatePicker" />
-        </HBox>
-        <HBox spacing="5">
-            <Label text="To:" />
-            <DatePicker fx:id="toDatePicker" />
-        </HBox>
-        <Button text="Generate Report" onAction="#handleGenerate" styleClass="action-button, success" />
-        <Button text="Export to CSV" onAction="#handleExport" styleClass="action-button, secondary" />
-    </HBox>
+    <StackPane VBox.vgrow="ALWAYS">
+        <TableView fx:id="expiryTable" VBox.vgrow="ALWAYS">
+            <columns>
+                <TableColumn fx:id="itemNameCol" text="Medicine Name" prefWidth="260" />
+                <TableColumn fx:id="batchNoCol" text="Batch No" prefWidth="120" />
+                <TableColumn fx:id="expiryDateCol" text="Expiry Date" prefWidth="120" />
+                <TableColumn fx:id="quantityCol" text="Quantity" prefWidth="90" />
+                <TableColumn fx:id="mrpCol" text="MRP" prefWidth="110" />
+                <TableColumn fx:id="purchaseRateCol" text="Purchase Rate" prefWidth="120" />
+                <TableColumn fx:id="statusCol" text="Status" prefWidth="120" />
+            </columns>
+        </TableView>
+    </StackPane>
 
-    <TableView fx:id="expiryRegisterTable" VBox.vgrow="ALWAYS">
-        <columns>
-            <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="200" />
-            <TableColumn fx:id="batchNoCol" text="Batch No" prefWidth="120" />
-            <TableColumn fx:id="manufacturerCol" text="Manufacturer" prefWidth="150" />
-            <TableColumn fx:id="expiryDateCol" text="Expiry Date" prefWidth="100" />
-            <TableColumn fx:id="quantityCol" text="Quantity" prefWidth="80" />
-            <TableColumn fx:id="purchaseRateCol" text="Purchase Rate" prefWidth="100" />
-            <TableColumn fx:id="mrpCol" text="MRP" prefWidth="100" />
-            <TableColumn fx:id="valueCol" text="Total Value" prefWidth="120" />
-            <TableColumn fx:id="statusCol" text="Status" prefWidth="100" />
-        </columns>
-    </TableView>
-
-    <HBox spacing="10" alignment="CENTER_RIGHT">
-        <Label fx:id="summaryLabel" text="Total Batches: 0 | Total Value: Rs. 0.00" style="-fx-font-weight: bold;" />
-        <Button text="Close" onAction="#handleClose" styleClass="action-button, danger" />
+    <HBox alignment="CENTER_LEFT" spacing="12">
+        <Label fx:id="summaryLabel" text="Loading report..." style="-fx-font-weight: bold;" />
+        <Pane HBox.hgrow="ALWAYS" />
+        <Button fx:id="exportBtn" text="Export to CSV" onAction="#handleExport" styleClass="action-button, secondary" />
+        <Button fx:id="closeBtn" text="Close" onAction="#handleClose" styleClass="action-button, danger" />
     </HBox>
 </VBox>

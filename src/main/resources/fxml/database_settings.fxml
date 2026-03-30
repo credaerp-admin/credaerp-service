@@ -25,38 +25,41 @@
         <Label text="Last Backup:" GridPane.rowIndex="1" GridPane.columnIndex="0" />
         <Label fx:id="lastBackupLabel" text="Never" GridPane.rowIndex="1" GridPane.columnIndex="1" />
 
-        <Separator GridPane.rowIndex="2" GridPane.columnIndex="0" GridPane.columnSpan="3" />
+        <Label text="Next Backup:" GridPane.rowIndex="2" GridPane.columnIndex="0" />
+        <Label fx:id="nextBackupLabel" text="Disabled" GridPane.rowIndex="2" GridPane.columnIndex="1" />
+
+        <Separator GridPane.rowIndex="3" GridPane.columnIndex="0" GridPane.columnSpan="3" />
 
         <!-- Backup Settings -->
-        <Label text="Backup Path:" GridPane.rowIndex="3" GridPane.columnIndex="0" />
-        <TextField fx:id="backupPathField" promptText="Select backup directory" GridPane.rowIndex="3" GridPane.columnIndex="1" />
-        <Button fx:id="browseBackupBtn" text="Browse" onAction="#handleBrowseBackupPath" GridPane.rowIndex="3" GridPane.columnIndex="2" />
+        <Label text="Backup Path:" GridPane.rowIndex="4" GridPane.columnIndex="0" />
+        <TextField fx:id="backupPathField" promptText="Select backup directory" GridPane.rowIndex="4" GridPane.columnIndex="1" />
+        <Button fx:id="browseBackupBtn" text="Browse" onAction="#handleBrowseBackupPath" GridPane.rowIndex="4" GridPane.columnIndex="2" />
 
-        <Label text="Auto Backup:" GridPane.rowIndex="4" GridPane.columnIndex="0" />
-        <HBox spacing="10" GridPane.rowIndex="4" GridPane.columnIndex="1">
+        <Label text="Auto Backup:" GridPane.rowIndex="5" GridPane.columnIndex="0" />
+        <HBox spacing="10" GridPane.rowIndex="5" GridPane.columnIndex="1">
             <CheckBox fx:id="autoBackupCheck" text="Enable" />
             <ComboBox fx:id="backupScheduleCombo" prefWidth="120" />
         </HBox>
 
-        <Label text="Backup Time:" GridPane.rowIndex="5" GridPane.columnIndex="0" />
-        <HBox spacing="5" GridPane.rowIndex="5" GridPane.columnIndex="1">
+        <Label text="Backup Time:" GridPane.rowIndex="6" GridPane.columnIndex="0" />
+        <HBox spacing="5" GridPane.rowIndex="6" GridPane.columnIndex="1">
             <Spinner fx:id="backupTimeHourSpinner" prefWidth="70" />
             <Label text=":" />
             <Spinner fx:id="backupTimeMinuteSpinner" prefWidth="70" />
         </HBox>
 
-        <Label text="Backup on Exit:" GridPane.rowIndex="6" GridPane.columnIndex="0" />
-        <CheckBox fx:id="backupOnExitCheck" text="Yes" GridPane.rowIndex="6" GridPane.columnIndex="1" />
+        <Label text="Backup on Exit:" GridPane.rowIndex="7" GridPane.columnIndex="0" />
+        <CheckBox fx:id="backupOnExitCheck" text="Yes" GridPane.rowIndex="7" GridPane.columnIndex="1" />
 
-        <Separator GridPane.rowIndex="7" GridPane.columnIndex="0" GridPane.columnSpan="3" />
+        <Separator GridPane.rowIndex="8" GridPane.columnIndex="0" GridPane.columnSpan="3" />
 
         <!-- Manual Backup -->
-        <HBox spacing="10" alignment="CENTER" GridPane.rowIndex="8" GridPane.columnIndex="0" GridPane.columnSpan="3">
+        <HBox spacing="10" alignment="CENTER" GridPane.rowIndex="9" GridPane.columnIndex="0" GridPane.columnSpan="3">
             <Button fx:id="backupNowButton" text="Backup Now" onAction="#handleBackupNow" style="-fx-background-color: #3498db; -fx-text-fill: white; -fx-padding: 10 20; -fx-font-weight: bold;" />
             <Button fx:id="restoreButton" text="Restore Database" onAction="#handleRestore" style="-fx-background-color: #f39c12; -fx-text-fill: white; -fx-padding: 10 20; -fx-font-weight: bold;" />
         </HBox>
 
-        <ProgressIndicator fx:id="backupProgress" visible="false" GridPane.rowIndex="9" GridPane.columnIndex="1" />
+        <ProgressIndicator fx:id="backupProgress" visible="false" GridPane.rowIndex="10" GridPane.columnIndex="1" />
     </GridPane>
 
     <Separator />

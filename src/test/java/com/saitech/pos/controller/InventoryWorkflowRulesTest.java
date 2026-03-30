@@ -18,8 +18,15 @@ class InventoryWorkflowRulesTest {
 
         assertTrue(errors.contains("Sale Rate cannot exceed MRP."));
         assertTrue(errors.contains("Reorder Level cannot be negative."));
-        assertTrue(errors.contains("Ratio must be greater than zero when provided."));
+        assertTrue(errors.contains("Ratio must be greater than zero."));
         assertTrue(errors.contains("Markup Percentage cannot be negative."));
+    }
+
+    @Test
+    void itemFormRequiresRatio() {
+        String errors = ItemFormController.validatePricingRules("100", "90", "1", "", "5");
+
+        assertTrue(errors.contains("Ratio is required."));
     }
 
     @Test

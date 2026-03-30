@@ -120,4 +120,65 @@ public class CompanySettings {
     public String getEffectiveFooter() {
         return receiptFooter != null ? receiptFooter : footerMessage;
     }
+
+    public CompanySettings copy() {
+        CompanySettings copy = new CompanySettings();
+        copy.setId(id);
+        copy.setPharmacyName(pharmacyName);
+        copy.setAddress(address);
+        copy.setCity(city);
+        copy.setState(state);
+        copy.setPincode(pincode);
+        copy.setPhone(phone);
+        copy.setEmail(email);
+        copy.setWebsite(website);
+        copy.setDlNo1(dlNo1);
+        copy.setDlNo2(dlNo2);
+        copy.setGstin(gstin);
+        copy.setFssai(fssai);
+        copy.setPanNo(panNo);
+        copy.setStateCode(stateCode);
+        copy.setLogoPath(logoPath);
+        copy.setInvoicePrefix(invoicePrefix);
+        copy.setPurchasePrefix(purchasePrefix);
+        copy.setReturnPrefix(returnPrefix);
+        copy.setFinancialYearStart(financialYearStart);
+        copy.setReceiptFooter(receiptFooter);
+        copy.setTermsConditions(termsConditions);
+        copy.setGstRegistered(gstRegistered);
+        copy.setCreatedAt(createdAt);
+        copy.setUpdatedAt(updatedAt);
+        copy.setDefaultPrinterName(defaultPrinterName);
+        copy.setPaperSize(paperSize);
+        copy.setPrintFontSize(printFontSize);
+        copy.setSilentPrint(silentPrint);
+        copy.setPrintLogo(printLogo);
+        copy.setPrintGst(printGst);
+        copy.setPrintLicense(printLicense);
+        copy.setPrintDoctor(printDoctor);
+        copy.setPedEnabled(pedEnabled);
+        copy.setPedProvider(pedProvider);
+        copy.setPedConnectionMode(pedConnectionMode);
+        copy.setPedIpAddress(pedIpAddress);
+        copy.setPedConfig(pedConfig);
+        copy.setPhonepeMerchantId(phonepeMerchantId);
+        copy.setPhonepeTerminalId(phonepeTerminalId);
+        copy.setPhonepeSaltKey(phonepeSaltKey);
+        copy.setPhonepeSaltIndex(phonepeSaltIndex);
+        copy.setAddressLine1(addressLine1);
+        copy.setAddressLine2(addressLine2);
+        copy.setMobile(mobile);
+        copy.setGstNo(gstNo);
+        copy.setDrugLicenseNo(drugLicenseNo);
+        copy.setFssaiNo(fssaiNo);
+        copy.setCinNo(cinNo);
+        copy.setFooterMessage(footerMessage);
+        copy.setShowGstOnBill(showGstOnBill);
+        copy.setShowLicenseOnBill(showLicenseOnBill);
+        copy.setLoyaltyEnabled(loyaltyEnabled);
+        copy.setLoyaltyPointsPer100(loyaltyPointsPer100);
+        copy.setLoyaltyMinimumRedeemPoints(loyaltyMinimumRedeemPoints);
+        copy.setLoyaltyValuePerPoint(loyaltyValuePerPoint);
+        return copy;
+    }
 }

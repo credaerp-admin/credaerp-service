@@ -8,6 +8,7 @@ import java.io.File;
 import java.io.InputStreamReader;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -18,6 +19,36 @@ import java.time.format.DateTimeFormatter;
  */
 public class BackupManager {
     private static final Logger logger = LoggerFactory.getLogger(BackupManager.class);
+    private static final int PROCESS_OUTPUT_LIMIT = 3000;
+
+    public enum BackupTrigger {
+        MANUAL("Manual"),
+        SCHEDULED("Scheduled"),
+        STARTUP_CATCH_UP("Startup Catch-up"),
+        EXIT("Exit");
+
+        private final String label;
+
+        BackupTrigger(String label) {
+            this.label = label;
+        }
+
+        public String label() {
+            return label;
+        }
+    }
+
+    /**
+     * Perform a full database backup using pg_dump asynchronously.
+     */
+    public static void performBackupAsync(java.util.function.Consumer<String> onComplete) {
+        AppExecutor.execute(() -> {
+            String result = performBackup(BackupTrigger.MANUAL);
+            if (onComplete != null) {
+                javafx.application.Platform.runLater(() -> onComplete.accept(result));
+            }
+        });
+    }
 
     /**
      * Perform a full database backup using pg_dump.
@@ -25,6 +56,10 @@ public class BackupManager {
      * @return the backup file path if successful, null otherwise
      */
     public static String performBackup() {
+        return performBackup(BackupTrigger.MANUAL);
+    }
+
+    public static String performBackup(BackupTrigger trigger) {
         if (!isPostgresConfigured()) {
             logger.warn("Database backup is only supported for PostgreSQL. Current JDBC URL: {}", Constants.DB_URL);
             return null;
@@ -46,7 +81,6 @@ public class BackupManager {
             String dbPassword = Constants.DB_PASSWORD;
 
             // Extract host, port, database from JDBC URL
-            // Format: jdbc:postgresql://localhost:5432/pos_db
             String[] urlParts = dbUrl.replace("jdbc:postgresql://", "").split("[:/]");
             String host = urlParts.length > 0 ? urlParts[0] : "localhost";
             String port = urlParts.length > 1 ? urlParts[1] : "5432";
@@ -57,25 +91,21 @@ public class BackupManager {
                     "-h", host,
                     "-p", port,
                     "-U", dbUser,
-                    "-F", "c", // custom format (compressed)
-                    "-b",      // include blobs
-                    "-v",      // verbose
-                    "-f", backupFile,
+                    "-F", "c", "-b", "-v", "-f", backupFile,
                     database
             );
 
-            // Set PGPASSWORD environment variable for non-interactive authentication
             pb.environment().put("PGPASSWORD", dbPassword);
             pb.redirectErrorStream(true);
 
             Process process = pb.start();
-            
-            // Read output
-            StringBuilder output = new StringBuilder();
+
+            StringBuilder processOutput = new StringBuilder();
+            // Log output in real-time to debug log but don't block
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    output.append(line).append("\n");
+                    appendProcessOutput(processOutput, line);
                 }
             }
 
@@ -84,19 +114,40 @@ public class BackupManager {
             if (exitCode == 0) {
                 File backup = new File(backupFile);
                 long fileSize = backup.length();
-                logBackupHistory(backupFile, fileSize, "SUCCESS", "Full backup completed");
-                logger.info("Database backup completed successfully: {} ({}KB)", backupFile, fileSize / 1024);
+                logBackupHistory(backupFile, fileSize, "SUCCESS",
+                        buildBackupNotes(trigger, "Backup completed", processOutput));
+                cleanupOldBackups(30); // Keep last 30 days
                 return backupFile;
             } else {
-                logBackupHistory(backupFile, 0, "FAILED", "pg_dump exit code: " + exitCode);
-                logger.error("Database backup failed. Exit code: {}. Output: {}", exitCode, output.toString());
+                logBackupHistory(backupFile, 0, "FAILED",
+                        buildBackupNotes(trigger, "pg_dump exit code: " + exitCode, processOutput));
                 return null;
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            logBackupHistory(backupFile, 0, "FAILED", trigger.label() + " backup interrupted.");
+            logger.error("Database backup interrupted", e);
+            return null;
         } catch (Exception e) {
-            logBackupHistory(backupFile, 0, "FAILED", e.getMessage());
+            logBackupHistory(backupFile, 0, "FAILED", buildBackupNotes(trigger, e.getMessage(), null));
             logger.error("Database backup failed", e);
             return null;
         }
+    }
+
+    public static LocalDateTime getLastSuccessfulBackupTime() {
+        String sql = "SELECT MAX(created_at) AS last_backup FROM backup_history WHERE status = 'SUCCESS'";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            if (rs.next()) {
+                java.sql.Timestamp timestamp = rs.getTimestamp("last_backup");
+                return timestamp != null ? timestamp.toLocalDateTime() : null;
+            }
+        } catch (SQLException e) {
+            logger.error("Error loading last successful backup time", e);
+        }
+        return null;
     }
 
     /**
@@ -151,8 +202,8 @@ public class BackupManager {
      * Log backup operation to the backup_history table.
      */
     private static void logBackupHistory(String backupPath, long fileSize, String status, String notes) {
-        String sql = "INSERT INTO backup_history (backup_type, backup_path, file_size, status, created_by, notes) " +
-                "VALUES ('FULL', ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO backup_history (backup_type, backup_path, file_size, status, created_by, notes, created_at) " +
+                "VALUES ('FULL', ?, ?, ?, ?, ?, ?)";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, backupPath);
@@ -161,10 +212,42 @@ public class BackupManager {
             ps.setObject(4, SessionManager.getCurrentUser() != null ?
                     SessionManager.getCurrentUser().getId() : null);
             ps.setString(5, notes);
+            ps.setObject(6, LocalDateTime.now());
             ps.executeUpdate();
         } catch (SQLException e) {
             logger.error("Error logging backup history", e);
         }
+    }
+
+    private static void appendProcessOutput(StringBuilder processOutput, String line) {
+        if (line == null || processOutput.length() >= PROCESS_OUTPUT_LIMIT) {
+            return;
+        }
+
+        if (processOutput.length() > 0) {
+            processOutput.append(System.lineSeparator());
+        }
+        if (line.length() + processOutput.length() <= PROCESS_OUTPUT_LIMIT) {
+            processOutput.append(line);
+            return;
+        }
+
+        int remaining = PROCESS_OUTPUT_LIMIT - processOutput.length();
+        if (remaining > 0) {
+            processOutput.append(line, 0, remaining);
+        }
+    }
+
+    private static String buildBackupNotes(BackupTrigger trigger, String message, StringBuilder processOutput) {
+        StringBuilder notes = new StringBuilder();
+        notes.append(trigger.label()).append(" backup. ");
+        if (message != null && !message.isBlank()) {
+            notes.append(message.trim());
+        }
+        if (processOutput != null && processOutput.length() > 0) {
+            notes.append(" Output: ").append(processOutput);
+        }
+        return notes.toString();
     }
 
     /**
@@ -204,5 +287,30 @@ public class BackupManager {
                 "-v",
                 backupFilePath
         );
+    }
+
+    /**
+     * Delete backup files older than specified days to manage disk space.
+     */
+    public static void cleanupOldBackups(int daysToKeep) {
+        String backupDir = getBackupDirectory();
+        File dir = new File(backupDir);
+        if (!dir.exists() || !dir.isDirectory()) return;
+
+        File[] files = dir.listFiles((d, name) -> name.startsWith("pos_backup_") && name.endsWith(".backup"));
+        if (files == null) return;
+
+        long cutoff = System.currentTimeMillis() - (daysToKeep * 24L * 60L * 60L * 1000L);
+        int deletedCount = 0;
+        for (File file : files) {
+            if (file.lastModified() < cutoff) {
+                if (file.delete()) {
+                    deletedCount++;
+                }
+            }
+        }
+        if (deletedCount > 0) {
+            logger.info("Cleaned up {} old backup files (Retention: {} days)", deletedCount, daysToKeep);
+        }
     }
 }

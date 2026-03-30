@@ -3,18 +3,29 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.AuditDAO;
 import com.saitech.pos.dao.UserDAO;
 import com.saitech.pos.model.User;
+import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.CredentialPolicy;
 import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.SessionManager;
+import com.saitech.pos.util.TenantContext;
+import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
+import javafx.geometry.Insets;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.GridPane;
 import javafx.stage.Stage;
 
 import java.io.IOException;
@@ -24,6 +35,7 @@ import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -58,10 +70,26 @@ public class LoginController implements Initializable {
     }
 
     private void loadBranding() {
-        CompanySettings cs = settingsDAO.getSettings();
-        if (cs != null && cs.getPharmacyName() != null) {
-            appNameLabel.setText(cs.getPharmacyName());
-        }
+        javafx.concurrent.Task<CompanySettings> brandingTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected CompanySettings call() {
+                return settingsDAO.getSettings();
+            }
+
+            @Override
+            protected void succeeded() {
+                CompanySettings cs = getValue();
+                if (cs != null && cs.getPharmacyName() != null) {
+                    appNameLabel.setText(cs.getPharmacyName());
+                }
+            }
+
+            @Override
+            protected void failed() {
+                logger.warn("Failed to load login branding", getException());
+            }
+        };
+        AppExecutor.runTask(brandingTask);
     }
 
     @FXML
@@ -80,15 +108,13 @@ public class LoginController implements Initializable {
         // Check if account is locked out
         if (isLockedOut(trackingKey)) {
             long minutesLeft = getLockoutMinutesRemaining(trackingKey);
-            messageLabel.setText("Account locked. Try again in " + minutesLeft + " minutes.");
-            messageLabel.setStyle("-fx-text-fill: -t-danger; -fx-font-weight: 600;");
+            showErrorMessage("Account locked. Try again in " + minutesLeft + " minutes.");
             auditDAO.logLogin(username, false);
             return;
         }
 
-        messageLabel.setText("Logging in...");
-        messageLabel.setStyle("-fx-text-fill: -t-primary; -fx-font-weight: 600;");
         loginButton.setDisable(true);
+        showInfoMessage("Logging in...");
 
         javafx.concurrent.Task<User> loginTask = new javafx.concurrent.Task<>() {
             @Override
@@ -131,14 +157,29 @@ public class LoginController implements Initializable {
         int remaining = Constants.MAX_LOGIN_ATTEMPTS - attempts;
         if (remaining <= 0) {
             lockoutUntil.put(trackingKey, LocalDateTime.now().plusMinutes(Constants.LOGIN_LOCKOUT_MINUTES));
-            messageLabel.setText("Too many failed attempts. Account locked for " +
+            showErrorMessage("Too many failed attempts. Account locked for " +
                     Constants.LOGIN_LOCKOUT_MINUTES + " minutes.");
         } else if (remaining <= 2) {
-            messageLabel.setText("Invalid credentials. " + remaining + " attempts remaining.");
+            showErrorMessage("Invalid credentials. " + remaining + " attempts remaining.");
         } else {
-            messageLabel.setText("Invalid username or password");
+            showErrorMessage("Invalid username or password");
         }
-        messageLabel.setStyle("-fx-text-fill: -t-danger; -fx-font-weight: 600;");
+    }
+
+    private void showErrorMessage(String msg) {
+        updateMessageUI(msg, "login-message-error");
+    }
+
+    private void showInfoMessage(String msg) {
+        updateMessageUI(msg, "login-message-info");
+    }
+
+    private void updateMessageUI(String msg, String styleClass) {
+        Platform.runLater(() -> {
+            messageLabel.setText(msg);
+            messageLabel.getStyleClass().removeAll("login-message-error", "login-message-info");
+            messageLabel.getStyleClass().add(styleClass);
+        });
     }
 
     private boolean isLockedOut(String trackingKey) {

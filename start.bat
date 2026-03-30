@@ -56,13 +56,14 @@ echo setup_done > "%MARKER_FILE%"
 :: Launch the Application
 echo Launching ArogyaPOS...
 
-if exist "pos-1.0-SNAPSHOT.jar" (
-    start /B javaw -jar pos-1.0-SNAPSHOT.jar
+if exist "ArogyaPOS.jar" (
+    start /B javaw -Xms256m -Xmx1024m -XX:+UseG1GC -jar ArogyaPOS.jar
 ) else if exist "target\pos-1.0-SNAPSHOT.jar" (
-    start /B javaw -jar target\pos-1.0-SNAPSHOT.jar
+    copy /Y "target\pos-1.0-SNAPSHOT.jar" "ArogyaPOS.jar"
+    start /B javaw -Xms256m -Xmx1024m -XX:+UseG1GC -jar ArogyaPOS.jar
 ) else (
-    echo ERROR: Compiled JAR not found!
-    echo Please build the project first and ensure 'pos-1.0-SNAPSHOT.jar' is in this folder.
+    echo [ERROR] ArogyaPOS.jar not found!
+    echo Please ensure the application file is in the same folder as this launcher.
     pause
 )
 

@@ -3,6 +3,7 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.CustomerPayment;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -128,16 +129,15 @@ public class CustomerPaymentDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     SaleInvoice invoice = new SaleInvoice();
-                    invoice.setId(rs.getInt("id"));
-                    invoice.setInvoiceNo(rs.getString("invoice_no"));
-                    Timestamp invoiceDate = rs.getTimestamp("invoice_date");
-                    invoice.setInvoiceDate(invoiceDate != null ? invoiceDate.toLocalDateTime() : null);
-                    invoice.setCustomerId(rs.getInt("customer_id"));
-                    invoice.setNetAmount(defaultZero(rs.getBigDecimal("net_amount")));
-                    invoice.setPaidAmount(defaultZero(rs.getBigDecimal("paid_amount")));
-                    invoice.setBalanceAmount(defaultZero(rs.getBigDecimal("balance_amount")));
-                    invoice.setPaymentStatus(rs.getString("payment_status"));
-                    invoice.setStatus(rs.getString("status"));
+                    invoice.setId(JdbcUtil.safeGetInt(rs, "id"));
+                    invoice.setInvoiceNo(JdbcUtil.safeGetString(rs, "invoice_no"));
+                    invoice.setInvoiceDate(JdbcUtil.safeGetLocalDateTime(rs, "invoice_date"));
+                    invoice.setCustomerId(JdbcUtil.safeGetInt(rs, "customer_id"));
+                    invoice.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    invoice.setPaidAmount(JdbcUtil.safeGetBigDecimal(rs, "paid_amount"));
+                    invoice.setBalanceAmount(JdbcUtil.safeGetBigDecimal(rs, "balance_amount"));
+                    invoice.setPaymentStatus(JdbcUtil.safeGetString(rs, "payment_status"));
+                    invoice.setStatus(JdbcUtil.safeGetString(rs, "status"));
                     invoices.add(invoice);
                 }
             }
@@ -200,7 +200,7 @@ public class CustomerPaymentDAO {
                 if (!rs.next()) {
                     return null;
                 }
-                return defaultZero(rs.getBigDecimal("credit_balance"));
+                return JdbcUtil.safeGetBigDecimal(rs, "credit_balance");
             }
         }
     }
@@ -224,7 +224,7 @@ public class CustomerPaymentDAO {
                     logger.warn("Sales invoice {} is cancelled and cannot receive payment.", invoiceId);
                     return false;
                 }
-                BigDecimal balance = defaultZero(rs.getBigDecimal("balance_amount"));
+                BigDecimal balance = JdbcUtil.safeGetBigDecimal(rs, "balance_amount");
                 return balance.compareTo(paymentAmount) >= 0;
             }
         }
@@ -238,7 +238,7 @@ public class CustomerPaymentDAO {
             ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    return defaultZero(rs.getBigDecimal(1));
+                    return JdbcUtil.safeGetBigDecimal(rs, 1);
                 }
             }
         }
@@ -276,7 +276,7 @@ public class CustomerPaymentDAO {
             ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next() && remaining.compareTo(BigDecimal.ZERO) > 0) {
-                    BigDecimal invoiceBalance = defaultZero(rs.getBigDecimal("balance_amount"));
+                    BigDecimal invoiceBalance = JdbcUtil.safeGetBigDecimal(rs, "balance_amount");
                     if (invoiceBalance.compareTo(BigDecimal.ZERO) <= 0) {
                         continue;
                     }
@@ -298,15 +298,7 @@ public class CustomerPaymentDAO {
     }
 
     private boolean syncCustomerCreditBalance(Connection conn, int customerId) throws SQLException {
-        String sql = "UPDATE customer SET credit_balance = ?, current_balance = ? WHERE id = ? AND tenant_id = ?";
-        BigDecimal openInvoiceBalance = getCustomerOpenInvoiceBalance(conn, customerId);
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setBigDecimal(1, openInvoiceBalance);
-            ps.setBigDecimal(2, openInvoiceBalance);
-            ps.setInt(3, customerId);
-            ps.setInt(4, TenantContext.getCurrentTenantId());
-            return ps.executeUpdate() > 0;
-        }
+        return new CustomerDAO().syncOutstandingBalance(conn, customerId);
     }
 
     public List<CustomerPayment> getPaymentsByInvoice(int invoiceId) {
@@ -335,19 +327,19 @@ public class CustomerPaymentDAO {
 
     private CustomerPayment mapResultSetToPayment(ResultSet rs) throws SQLException {
         CustomerPayment cp = new CustomerPayment();
-        cp.setId(rs.getInt("id"));
-        cp.setReceiptNo(rs.getString("receipt_no"));
-        cp.setCustomerId(rs.getInt("customer_id"));
-        cp.setCustomerName(rs.getString("customer_name"));
-        cp.setPaymentDate(rs.getDate("payment_date").toLocalDate());
-        cp.setAmount(rs.getBigDecimal("amount"));
-        cp.setPaymentMode(rs.getString("payment_mode"));
-        cp.setNotes(rs.getString("notes"));
-        cp.setSalesInvoiceId(rs.getInt("sales_invoice_id"));
-        if (rs.wasNull()) cp.setSalesInvoiceId(null);
-        cp.setSalesInvoiceNo(rs.getString("sales_invoice_no"));
-        cp.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
-        cp.setTenantId(rs.getInt("tenant_id"));
+        cp.setId(JdbcUtil.safeGetInt(rs, "id"));
+        cp.setReceiptNo(JdbcUtil.safeGetString(rs, "receipt_no"));
+        cp.setCustomerId(JdbcUtil.safeGetInt(rs, "customer_id"));
+        cp.setCustomerName(JdbcUtil.safeGetString(rs, "customer_name"));
+        cp.setPaymentDate(JdbcUtil.safeGetLocalDate(rs, "payment_date"));
+        cp.setAmount(JdbcUtil.safeGetBigDecimal(rs, "amount"));
+        cp.setPaymentMode(JdbcUtil.safeGetString(rs, "payment_mode"));
+        cp.setNotes(JdbcUtil.safeGetString(rs, "notes"));
+        cp.setSalesInvoiceId(JdbcUtil.safeGetInt(rs, "sales_invoice_id"));
+        if (cp.getSalesInvoiceId() != null && cp.getSalesInvoiceId() == 0) cp.setSalesInvoiceId(null);
+        cp.setSalesInvoiceNo(JdbcUtil.safeGetString(rs, "sales_invoice_no"));
+        cp.setCreatedAt(JdbcUtil.safeGetLocalDateTime(rs, "created_at"));
+        cp.setTenantId(JdbcUtil.safeGetInt(rs, "tenant_id"));
         return cp;
     }
 
@@ -369,7 +361,5 @@ public class CustomerPaymentDAO {
         return description.toString();
     }
 
-    private BigDecimal defaultZero(BigDecimal value) {
-        return value != null ? value : BigDecimal.ZERO;
-    }
+
 }

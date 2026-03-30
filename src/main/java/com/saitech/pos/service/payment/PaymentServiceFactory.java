@@ -5,21 +5,24 @@ import com.saitech.pos.dao.CompanySettingsDAO;
 
 public class PaymentServiceFactory {
     private static final CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
+    private static final PaymentService MANUAL_SERVICE = new ManualPaymentService();
+    private static final PaymentService PHONEPE_SERVICE = new PhonePePaymentService();
 
     public static PaymentService getPaymentService(String paymentMode) {
         CompanySettings settings = settingsDAO.getSettings();
-        
-        // Only Card/UPI can be integrated
-        if (settings == null || !settings.isPedEnabled() || 
-            (!"Card".equalsIgnoreCase(paymentMode) && !"UPI".equalsIgnoreCase(paymentMode))) {
-            return new ManualPaymentService();
+
+        if (settings == null || !settings.isPedEnabled() || !isIntegratedMode(paymentMode)) {
+            return MANUAL_SERVICE;
         }
 
         if ("PhonePe".equalsIgnoreCase(settings.getPedProvider())) {
-            return new PhonePePaymentService();
+            return PHONEPE_SERVICE;
         }
 
-        // Fallback
-        return new ManualPaymentService();
+        return MANUAL_SERVICE;
+    }
+
+    private static boolean isIntegratedMode(String paymentMode) {
+        return "Card".equalsIgnoreCase(paymentMode) || "UPI".equalsIgnoreCase(paymentMode);
     }
 }

@@ -56,11 +56,14 @@
         <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="card">
             <Label text="Purchased Items" styleClass="card-title"/>
             <TableView fx:id="itemsTable" VBox.vgrow="ALWAYS">
+                <placeholder><Label text="Search for a Purchase Invoice to see returnable items" style="-fx-text-fill: -t-text-muted;"/></placeholder>
                 <columns>
                     <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="250"/>
                     <TableColumn fx:id="batchNoCol" text="Batch No" prefWidth="120"/>
                     <TableColumn fx:id="purchasedQtyCol" text="Eligible Qty" prefWidth="100"/>
+                    <TableColumn fx:id="stockCol" text="Current Stock" prefWidth="100"/>
                     <TableColumn fx:id="returnQtyCol" text="Return Qty" prefWidth="100"/>
+                    <TableColumn fx:id="returnFreeQtyCol" text="Free Return" prefWidth="100"/>
                     <TableColumn fx:id="rateCol" text="Purchase Rate" prefWidth="120"/>
                     <TableColumn fx:id="netAmountCol" text="Return Amount" prefWidth="150"/>
                 </columns>

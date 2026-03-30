@@ -2,6 +2,8 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.GenericContentDAO;
 import com.saitech.pos.model.GenericContent;
+import com.saitech.pos.util.AppExecutor;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.Alert;
 import javafx.scene.control.TextField;
@@ -45,12 +47,27 @@ public class GenericContentFormController {
         content.setName(nameField.getText().trim());
         content.setDescription(descriptionArea.getText().trim());
 
-        if (contentDAO.save(content)) {
-            saveClicked = true;
-            closeStage();
-        } else {
+        setBusy(true);
+        Task<Boolean> saveTask = new Task<>() {
+            @Override
+            protected Boolean call() {
+                return contentDAO.save(content);
+            }
+        };
+        saveTask.setOnSucceeded(e -> {
+            setBusy(false);
+            if (Boolean.TRUE.equals(saveTask.getValue())) {
+                saveClicked = true;
+                closeStage();
+            } else {
+                showAlert("Error", "Could not save content.");
+            }
+        });
+        saveTask.setOnFailed(e -> {
+            setBusy(false);
             showAlert("Error", "Could not save content.");
-        }
+        });
+        AppExecutor.runTask(saveTask);
     }
 
     @FXML
@@ -60,6 +77,12 @@ public class GenericContentFormController {
 
     private void closeStage() {
         ((Stage) nameField.getScene().getWindow()).close();
+    }
+
+    private void setBusy(boolean busy) {
+        if (nameField.getScene() != null && nameField.getScene().getRoot() != null) {
+            nameField.getScene().getRoot().setDisable(busy);
+        }
     }
 
     private void showAlert(String title, String content) {

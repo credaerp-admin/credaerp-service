@@ -12,7 +12,7 @@ public class CustomerPayment {
     private Integer salesInvoiceId;
     private String salesInvoiceNo;
     private LocalDate paymentDate;
-    private BigDecimal amount;
+    private BigDecimal amount = BigDecimal.ZERO;
     private String paymentMode;
     private String notes;
     private LocalDateTime createdAt;

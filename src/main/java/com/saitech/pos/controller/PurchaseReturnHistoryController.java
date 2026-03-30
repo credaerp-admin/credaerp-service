@@ -13,12 +13,18 @@ import javafx.scene.control.cell.PropertyValueFactory;
 
 import java.math.BigDecimal;
 import java.net.URL;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.ResourceBundle;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class PurchaseReturnHistoryController implements Initializable {
+    private static final int ITEMS_PER_PAGE = 50;
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML private TextField searchField;
     @FXML private DatePicker startDate;
@@ -33,14 +39,22 @@ public class PurchaseReturnHistoryController implements Initializable {
     @FXML private TableColumn<PurchaseReturn, BigDecimal> amountCol;
     @FXML private TableColumn<PurchaseReturn, String> reasonCol;
     @FXML private Button advanceStatusBtn;
+    @FXML private Label paginationLabel;
+    @FXML private Button prevPageBtn;
+    @FXML private Button nextPageBtn;
 
     private PurchaseReturnDAO returnDAO = new PurchaseReturnDAO();
     private ObservableList<PurchaseReturn> returns = FXCollections.observableArrayList();
+    private final AtomicLong searchRequestVersion = new AtomicLong();
+    private int currentPage = 0;
+    private int totalReturns = 0;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
-        handleSearch();
+        startDate.setValue(LocalDate.now().minusDays(30));
+        endDate.setValue(LocalDate.now());
+        loadReturns();
     }
 
     private void setupTable() {
@@ -79,37 +93,62 @@ public class PurchaseReturnHistoryController implements Initializable {
 
     @FXML
     private void handleSearch() {
+        currentPage = 0;
+        loadReturns();
+    }
+
+    private void loadReturns() {
         if (startDate.getValue() != null && endDate.getValue() != null
                 && startDate.getValue().isAfter(endDate.getValue())) {
             showAlert("Invalid Date Range", "From Date cannot be later than To Date.");
             return;
         }
 
+        String query = searchField != null ? searchField.getText() : null;
+        java.time.LocalDate fromDate = startDate != null ? startDate.getValue() : null;
+        java.time.LocalDate toDate = endDate != null ? endDate.getValue() : null;
+        int offset = currentPage * ITEMS_PER_PAGE;
+        long requestVersion = searchRequestVersion.incrementAndGet();
+
         returnTable.setPlaceholder(new Label("Loading procurement adjustments..."));
         setSearchBusy(true);
 
-        javafx.concurrent.Task<List<PurchaseReturn>> searchTask = new javafx.concurrent.Task<>() {
+        record PurchaseReturnPage(List<PurchaseReturn> rows, int totalCount) {}
+
+        javafx.concurrent.Task<PurchaseReturnPage> searchTask = new javafx.concurrent.Task<>() {
             @Override
-            protected List<PurchaseReturn> call() {
-                return returnDAO.getReturnsByCriteria(
-                        searchField.getText(),
-                        startDate.getValue(),
-                        endDate.getValue()
-                );
+            protected PurchaseReturnPage call() {
+                CompletableFuture<List<PurchaseReturn>> rowsFuture = CompletableFuture.supplyAsync(
+                        () -> returnDAO.getReturnsPageByCriteria(query, fromDate, toDate, offset, ITEMS_PER_PAGE),
+                        BACKGROUND_EXECUTOR);
+                CompletableFuture<Integer> countFuture = CompletableFuture.supplyAsync(
+                        () -> returnDAO.getReturnsCountByCriteria(query, fromDate, toDate),
+                        BACKGROUND_EXECUTOR);
+                return new PurchaseReturnPage(rowsFuture.join(), countFuture.join());
             }
 
             @Override
             protected void succeeded() {
-                returns.setAll(getValue());
+                if (requestVersion != searchRequestVersion.get()) {
+                    return;
+                }
+                PurchaseReturnPage page = getValue();
+                totalReturns = page.totalCount();
+                returns.setAll(page.rows());
                 returnTable.setPlaceholder(new Label("No procurement adjustments found."));
+                updatePaginationUI();
                 setSearchBusy(false);
                 refreshActions();
             }
 
             @Override
             protected void failed() {
+                if (requestVersion != searchRequestVersion.get()) {
+                    return;
+                }
                 returnTable.setPlaceholder(new Label("Error loading procurement adjustments."));
                 setSearchBusy(false);
+                refreshActions();
                 showAlert("Search Failed", "Could not load procurement adjustments.");
             }
         };
@@ -119,9 +158,40 @@ public class PurchaseReturnHistoryController implements Initializable {
     @FXML
     private void handleReset() {
         searchField.clear();
-        startDate.setValue(null);
-        endDate.setValue(null);
-        handleSearch();
+        startDate.setValue(LocalDate.now().minusDays(30));
+        endDate.setValue(LocalDate.now());
+        currentPage = 0;
+        loadReturns();
+    }
+
+    @FXML
+    private void handlePreviousPage() {
+        if (currentPage > 0) {
+            currentPage--;
+            loadReturns();
+        }
+    }
+
+    @FXML
+    private void handleNextPage() {
+        if ((currentPage + 1) * ITEMS_PER_PAGE < totalReturns) {
+            currentPage++;
+            loadReturns();
+        }
+    }
+
+    private void updatePaginationUI() {
+        int start = totalReturns == 0 ? 0 : currentPage * ITEMS_PER_PAGE + 1;
+        int end = totalReturns == 0 ? 0 : Math.min((currentPage + 1) * ITEMS_PER_PAGE, totalReturns);
+        if (paginationLabel != null) {
+            paginationLabel.setText(String.format("Showing %d-%d of %d adjustments", start, end, totalReturns));
+        }
+        if (prevPageBtn != null) {
+            prevPageBtn.setDisable(currentPage == 0);
+        }
+        if (nextPageBtn != null) {
+            nextPageBtn.setDisable(end >= totalReturns);
+        }
     }
 
     @FXML
@@ -132,32 +202,52 @@ public class PurchaseReturnHistoryController implements Initializable {
             return;
         }
 
-        List<PurchaseReturnItem> items = returnDAO.getReturnItems(selected.getId());
-        
-        StringBuilder sb = new StringBuilder("Items in Return: " + selected.getReturnNo() + "\n\n");
-        sb.append("Type: ").append(selected.getDocumentType()).append("\n");
-        sb.append("Status: ").append(selected.getClaimStatus()).append("\n");
-        sb.append("Ledger Impact: ").append(selected.getLedgerImpactStatus()).append("\n");
-        sb.append("Issue Type: ").append(selected.getIssueType() != null ? selected.getIssueType() : "-").append("\n");
-        sb.append("Reference Invoice: ").append(selected.getPurchaseInvoiceNo() != null ? selected.getPurchaseInvoiceNo() : "N/A").append("\n");
-        sb.append("Inventory Impact: ").append(selected.isUpdateInventory() ? "Stock deducted from inventory" : "Financial claim only").append("\n");
-        if (selected.isDebitNote()) {
-            sb.append("Payable Adjustment: ").append(selected.isFinancialImpactApplied()
-                    ? "Vendor payable already reduced"
-                    : "Vendor payable will reduce only after claim settlement").append("\n");
-        }
-        sb.append("\n");
-        for (PurchaseReturnItem item : items) {
-            sb.append(item.getItemName()).append(" (Batch: ").append(item.getBatchNo())
-              .append(") - Qty: ").append(item.getQuantity())
-              .append(", Rate: ").append(item.getRate()).append("\n");
-        }
-        
-        Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        alert.setTitle("Return Details");
-        alert.setHeaderText("Return No: " + selected.getReturnNo());
-        alert.setContentText(sb.toString());
-        alert.showAndWait();
+        setSearchBusy(true);
+        javafx.concurrent.Task<List<PurchaseReturnItem>> loadTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<PurchaseReturnItem> call() {
+                return returnDAO.getReturnItems(selected.getId());
+            }
+
+            @Override
+            protected void succeeded() {
+                setSearchBusy(false);
+                refreshActions();
+                List<PurchaseReturnItem> items = getValue();
+                StringBuilder sb = new StringBuilder("Items in Return: " + selected.getReturnNo() + "\n\n");
+                sb.append("Type: ").append(selected.getDocumentType()).append("\n");
+                sb.append("Status: ").append(selected.getClaimStatus()).append("\n");
+                sb.append("Ledger Impact: ").append(selected.getLedgerImpactStatus()).append("\n");
+                sb.append("Issue Type: ").append(selected.getIssueType() != null ? selected.getIssueType() : "-").append("\n");
+                sb.append("Reference Invoice: ").append(selected.getPurchaseInvoiceNo() != null ? selected.getPurchaseInvoiceNo() : "N/A").append("\n");
+                sb.append("Inventory Impact: ").append(selected.isUpdateInventory() ? "Stock deducted from inventory" : "Financial claim only").append("\n");
+                if (selected.isDebitNote()) {
+                    sb.append("Payable Adjustment: ").append(selected.isFinancialImpactApplied()
+                            ? "Vendor payable already reduced"
+                            : "Vendor payable will reduce only after claim settlement").append("\n");
+                }
+                sb.append("\n");
+                for (PurchaseReturnItem item : items) {
+                    sb.append(item.getItemName()).append(" (Batch: ").append(item.getBatchNo())
+                            .append(") - Qty: ").append(item.getQuantity())
+                            .append(", Rate: ").append(item.getRate()).append("\n");
+                }
+
+                Alert alert = new Alert(Alert.AlertType.INFORMATION);
+                alert.setTitle("Return Details");
+                alert.setHeaderText("Return No: " + selected.getReturnNo());
+                alert.setContentText(sb.toString());
+                alert.showAndWait();
+            }
+
+            @Override
+            protected void failed() {
+                setSearchBusy(false);
+                refreshActions();
+                showAlert("Error", "Could not load return details.");
+            }
+        };
+        AppExecutor.runTask(loadTask);
     }
 
     @FXML
@@ -168,12 +258,34 @@ public class PurchaseReturnHistoryController implements Initializable {
             return;
         }
 
-        // Ensure items are loaded
-        if (selected.getItems() == null || selected.getItems().isEmpty()) {
-            selected.setItems(returnDAO.getReturnItems(selected.getId()));
+        if (selected.getItems() != null && !selected.getItems().isEmpty()) {
+            com.saitech.pos.util.PrinterUtil.printPurchaseReturn(selected);
+            return;
         }
 
-        com.saitech.pos.util.PrinterUtil.printPurchaseReturn(selected);
+        setSearchBusy(true);
+        javafx.concurrent.Task<List<PurchaseReturnItem>> loadTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<PurchaseReturnItem> call() {
+                return returnDAO.getReturnItems(selected.getId());
+            }
+
+            @Override
+            protected void succeeded() {
+                setSearchBusy(false);
+                refreshActions();
+                selected.setItems(getValue());
+                com.saitech.pos.util.PrinterUtil.printPurchaseReturn(selected);
+            }
+
+            @Override
+            protected void failed() {
+                setSearchBusy(false);
+                refreshActions();
+                showAlert("Print Failed", "Could not load return items for printing.");
+            }
+        };
+        AppExecutor.runTask(loadTask);
     }
 
     @FXML
@@ -259,6 +371,15 @@ public class PurchaseReturnHistoryController implements Initializable {
         }
         if (endDate != null) {
             endDate.setDisable(busy);
+        }
+        if (returnTable != null) {
+            returnTable.setDisable(busy);
+        }
+        if (prevPageBtn != null) {
+            prevPageBtn.setDisable(busy || currentPage == 0);
+        }
+        if (nextPageBtn != null) {
+            nextPageBtn.setDisable(busy || ((currentPage + 1) * ITEMS_PER_PAGE >= totalReturns));
         }
     }
 }

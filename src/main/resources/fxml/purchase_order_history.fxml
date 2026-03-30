@@ -29,6 +29,9 @@
             <Label text="" style="-fx-font-size: 11px;"/>
             <HBox spacing="10" alignment="CENTER">
                 <Button text="🔍 Refresh" onAction="#handleSearch" styleClass="action-button, search-button" prefHeight="40"/>
+                <Label fx:id="paginationLabel" text="Showing 0-0 of 0 orders" style="-fx-text-fill: #64748b; -fx-font-weight: 600;"/>
+                <Button fx:id="prevPageBtn" text="⬅ Previous" onAction="#handlePreviousPage" styleClass="action-button, secondary" prefHeight="40" disable="true"/>
+                <Button fx:id="nextPageBtn" text="Next ➡" onAction="#handleNextPage" styleClass="action-button, secondary" prefHeight="40" disable="true"/>
                 <Button fx:id="closeBtn" text="Close" onAction="#handleClose" styleClass="action-button, secondary" prefHeight="40"/>
             </HBox>
         </VBox>
@@ -41,8 +44,8 @@
                 <Button text="📥 Receive Against PO" onAction="#handleReceiveAgainstPO" styleClass="action-button, success" style="-fx-font-weight: bold;"/>
             </HBox>
             
-            <TableView fx:id="orderTable" VBox.vgrow="ALWAYS">
-                <columns>
+	            <TableView fx:id="orderTable" VBox.vgrow="ALWAYS">
+	                <columns>
                     <TableColumn fx:id="orderRefCol" text="PO Ref" prefWidth="140"/>
                     <TableColumn fx:id="itemNameCol" text="Item Name" prefWidth="250"/>
                     <TableColumn fx:id="qtyCol" text="Open Qty" prefWidth="100"/>
@@ -50,8 +53,9 @@
                     <TableColumn fx:id="dateCol" text="Order Date" prefWidth="150"/>
                     <TableColumn fx:id="statusCol" text="Status" prefWidth="100"/>
                 </columns>
-                <columnResizePolicy>
-                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
-                </columnResizePolicy>
-        </VBox>
+	                <columnResizePolicy>
+	                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+	                </columnResizePolicy>
+	            </TableView>
+	        </VBox>
 </VBox>

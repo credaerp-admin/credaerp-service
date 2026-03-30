@@ -2,7 +2,9 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.CategoryDAO;
 import com.saitech.pos.model.Category;
+import com.saitech.pos.util.AppExecutor;
 import javafx.collections.FXCollections;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.stage.Stage;
@@ -29,19 +31,36 @@ public class CategoryFormController {
     }
 
     private void loadParentCategories() {
-        List<Category> parents = categoryDAO.getParentCategories();
-        parentCategoryCombo.setItems(FXCollections.observableArrayList(parents));
-        parentCategoryCombo.setConverter(new StringConverter<Category>() {
+        parentCategoryCombo.setDisable(true);
+        parentCategoryCombo.setPromptText("Loading...");
+        Task<List<Category>> loadTask = new Task<>() {
             @Override
-            public String toString(Category c) {
-                return c == null ? "" : c.getName();
+            protected List<Category> call() {
+                return categoryDAO.getParentCategories();
             }
+        };
+        loadTask.setOnSucceeded(e -> {
+            parentCategoryCombo.setItems(FXCollections.observableArrayList(loadTask.getValue()));
+            parentCategoryCombo.setConverter(new StringConverter<Category>() {
+                @Override
+                public String toString(Category c) {
+                    return c == null ? "" : c.getName();
+                }
 
-            @Override
-            public Category fromString(String string) {
-                return null;
-            }
+                @Override
+                public Category fromString(String string) {
+                    return null;
+                }
+            });
+            selectParentCategoryIfNeeded();
+            parentCategoryCombo.setDisable(false);
+            parentCategoryCombo.setPromptText("");
         });
+        loadTask.setOnFailed(e -> {
+            parentCategoryCombo.setDisable(false);
+            parentCategoryCombo.setPromptText("No parent category");
+        });
+        AppExecutor.runTask(loadTask);
     }
 
     public void setCategory(Category category) {
@@ -49,15 +68,7 @@ public class CategoryFormController {
         if (category != null) {
             nameField.setText(category.getName());
             descriptionArea.setText(category.getDescription());
-
-            if (category.getParentId() != null && category.getParentId() > 0) {
-                for (Category p : parentCategoryCombo.getItems()) {
-                    if (p.getId() == category.getParentId()) {
-                        parentCategoryCombo.getSelectionModel().select(p);
-                        break;
-                    }
-                }
-            }
+            selectParentCategoryIfNeeded();
         }
     }
 
@@ -86,12 +97,27 @@ public class CategoryFormController {
 
         category.setDescription(descriptionArea.getText().trim());
 
-        if (categoryDAO.save(category)) {
-            saveClicked = true;
-            closeStage();
-        } else {
+        setBusy(true);
+        Task<Boolean> saveTask = new Task<>() {
+            @Override
+            protected Boolean call() {
+                return categoryDAO.save(category);
+            }
+        };
+        saveTask.setOnSucceeded(e -> {
+            setBusy(false);
+            if (Boolean.TRUE.equals(saveTask.getValue())) {
+                saveClicked = true;
+                closeStage();
+            } else {
+                showAlert("Error", "Could not save category.");
+            }
+        });
+        saveTask.setOnFailed(e -> {
+            setBusy(false);
             showAlert("Error", "Could not save category.");
-        }
+        });
+        AppExecutor.runTask(saveTask);
     }
 
     @FXML
@@ -101,6 +127,24 @@ public class CategoryFormController {
 
     private void closeStage() {
         ((Stage) nameField.getScene().getWindow()).close();
+    }
+
+    private void selectParentCategoryIfNeeded() {
+        if (category == null || category.getParentId() == null || category.getParentId() <= 0) {
+            return;
+        }
+        for (Category parent : parentCategoryCombo.getItems()) {
+            if (parent.getId() == category.getParentId()) {
+                parentCategoryCombo.getSelectionModel().select(parent);
+                break;
+            }
+        }
+    }
+
+    private void setBusy(boolean busy) {
+        if (nameField.getScene() != null && nameField.getScene().getRoot() != null) {
+            nameField.getScene().getRoot().setDisable(busy);
+        }
     }
 
     private void showAlert(String title, String content) {

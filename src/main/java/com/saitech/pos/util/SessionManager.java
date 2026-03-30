@@ -11,16 +11,13 @@ import java.time.LocalDateTime;
 public class SessionManager {
     private static User currentUser;
     private static User liveUser;
-    private static User trainingUser;
     private static LocalDateTime loginTime;
     private static LocalDateTime lastActivityTime;
-    private static String currentTenant; // for future multi-tenant
     private static boolean trainingMode;
 
     public static void setCurrentUser(User user) {
         currentUser = copyUser(user);
         liveUser = copyUser(user);
-        trainingUser = null;
         trainingMode = false;
         loginTime = LocalDateTime.now();
         lastActivityTime = LocalDateTime.now();
@@ -59,7 +56,6 @@ public class SessionManager {
         if (shadowUser == null) {
             throw new IllegalArgumentException("Training user cannot be null");
         }
-        trainingUser = copyUser(shadowUser);
         currentUser = copyUser(shadowUser);
         trainingMode = true;
         lastActivityTime = LocalDateTime.now();
@@ -71,7 +67,6 @@ public class SessionManager {
             throw new IllegalStateException("Cannot leave training mode without an authenticated live user");
         }
         currentUser = copyUser(liveUser);
-        trainingUser = null;
         trainingMode = false;
         lastActivityTime = LocalDateTime.now();
         applyTenant(currentUser.getTenantId());
@@ -168,10 +163,8 @@ public class SessionManager {
     public static void logout() {
         currentUser = null;
         liveUser = null;
-        trainingUser = null;
         loginTime = null;
         lastActivityTime = null;
-        currentTenant = null;
         trainingMode = false;
         TenantContext.clear();
     }
@@ -179,7 +172,6 @@ public class SessionManager {
     private static void applyTenant(int tenantId) {
         int normalizedTenantId = tenantId > 0 ? tenantId : 1;
         TenantContext.setCurrentTenantId(normalizedTenantId);
-        currentTenant = String.valueOf(normalizedTenantId);
     }
 
     private static User copyUser(User user) {

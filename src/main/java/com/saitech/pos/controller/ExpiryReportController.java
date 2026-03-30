@@ -2,22 +2,28 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.model.ItemBatch;
+import com.saitech.pos.util.AppExecutor;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
+import javafx.concurrent.Task;
 import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.net.URL;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.ResourceBundle;
 
 public class ExpiryReportController implements Initializable {
+    private static final Logger logger = LoggerFactory.getLogger(ExpiryReportController.class);
 
     @FXML
     private Label titleLabel;
@@ -44,25 +50,30 @@ public class ExpiryReportController implements Initializable {
     private Button exportBtn;
     @FXML
     private Button closeBtn;
+    @FXML
+    private ProgressIndicator loadingIndicator;
 
     private ItemDAO itemDAO = new ItemDAO();
     private ObservableList<ItemBatch> batchList = FXCollections.observableArrayList();
     private boolean showExpired = false;
+    private long loadRequestVersion = 0;
+
+    private record ExpiryReportData(List<ItemBatch> items, int totalItems, BigDecimal totalValue) {}
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
+        setBusyState(false, "Select an expiry view.");
     }
 
     public void setShowExpired(boolean showExpired) {
         this.showExpired = showExpired;
         if (showExpired) {
             titleLabel.setText("Expired Items Report");
-            loadExpiredItems();
         } else {
             titleLabel.setText("Items Expiring Soon (Next 30 Days)");
-            loadExpiringSoonItems();
         }
+        loadReportDataAsync();
     }
 
     private void setupTable() {
@@ -137,36 +148,74 @@ public class ExpiryReportController implements Initializable {
         expiryTable.setItems(batchList);
     }
 
-    private void loadExpiredItems() {
-        batchList.clear();
-        List<ItemBatch> batches = itemDAO.getExpiringSoonBatches(0); // Get all batches
-        for (ItemBatch batch : batches) {
-            if (batch.getExpiryDate().isBefore(LocalDate.now())) {
-                batchList.add(batch);
+    private void loadReportDataAsync() {
+        final boolean expiredMode = showExpired;
+        final long requestVersion = ++loadRequestVersion;
+        setBusyState(true, expiredMode ? "Loading expired items..." : "Loading expiring items...");
+
+        Task<ExpiryReportData> loadTask = new Task<>() {
+            @Override
+            protected ExpiryReportData call() {
+                LocalDate today = LocalDate.now();
+                List<ItemBatch> source = itemDAO.getExpiringSoonBatches(expiredMode ? 0 : 30);
+                List<ItemBatch> filtered = new ArrayList<>();
+                BigDecimal totalValue = BigDecimal.ZERO;
+
+                for (ItemBatch batch : source) {
+                    if (batch.getExpiryDate() == null) {
+                        continue;
+                    }
+                    boolean include = expiredMode
+                            ? batch.getExpiryDate().isBefore(today)
+                            : !batch.getExpiryDate().isBefore(today);
+                    if (!include) {
+                        continue;
+                    }
+                    filtered.add(batch);
+                    BigDecimal mrp = batch.getMrp() != null ? batch.getMrp() : BigDecimal.ZERO;
+                    totalValue = totalValue.add(mrp.multiply(BigDecimal.valueOf(batch.getQuantity())));
+                }
+                return new ExpiryReportData(filtered, filtered.size(), totalValue);
             }
-        }
-        updateSummary();
+        };
+
+        loadTask.setOnSucceeded(event -> {
+            if (requestVersion != loadRequestVersion) {
+                return;
+            }
+            ExpiryReportData data = loadTask.getValue();
+            batchList.setAll(data.items());
+            summaryLabel.setText(String.format("Total Batches: %d | Total Value at MRP: Rs. %,.2f",
+                    data.totalItems(), data.totalValue()));
+            setBusyState(false, data.totalItems() == 0 ? "No batches found for this view." : null);
+        });
+
+        loadTask.setOnFailed(event -> {
+            if (requestVersion != loadRequestVersion) {
+                return;
+            }
+            logger.error("Failed to load expiry report data", loadTask.getException());
+            batchList.clear();
+            summaryLabel.setText("Failed to load report data.");
+            setBusyState(false, "Failed to load expiry report.");
+        });
+
+        AppExecutor.runTask(loadTask);
     }
 
-    private void loadExpiringSoonItems() {
-        batchList.clear();
-        List<ItemBatch> batches = itemDAO.getExpiringSoonBatches(30);
-        for (ItemBatch batch : batches) {
-            if (!batch.getExpiryDate().isBefore(LocalDate.now())) {
-                batchList.add(batch);
-            }
+    private void setBusyState(boolean busy, String placeholderText) {
+        if (loadingIndicator != null) {
+            loadingIndicator.setVisible(busy);
+            loadingIndicator.setManaged(busy);
         }
-        updateSummary();
-    }
-
-    private void updateSummary() {
-        int totalItems = batchList.size();
-        BigDecimal totalValue = batchList.stream()
-                .map(batch -> batch.getMrp().multiply(new BigDecimal(batch.getQuantity())))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        summaryLabel.setText(String.format("Total Batches: %d | Total Value at MRP: Rs. %,.2f",
-                totalItems, totalValue));
+        expiryTable.setDisable(busy);
+        expiryTable.setOpacity(busy ? 0.6 : 1.0);
+        exportBtn.setDisable(busy || batchList.isEmpty());
+        if (placeholderText != null && !placeholderText.isBlank()) {
+            expiryTable.setPlaceholder(new Label(placeholderText));
+        } else if (batchList.isEmpty()) {
+            expiryTable.setPlaceholder(new Label("No batches found."));
+        }
     }
 
     @FXML
@@ -179,45 +228,63 @@ public class ExpiryReportController implements Initializable {
         java.io.File file = fileChooser.showSaveDialog(expiryTable.getScene().getWindow());
 
         if (file != null) {
-            try (java.io.PrintWriter writer = new java.io.PrintWriter(file)) {
-                writer.println("Item Name,Batch No,Expiry Date,Quantity,MRP,Purchase Rate,Status");
+            List<ItemBatch> batchesToExport = new ArrayList<>(batchList);
+            setBusyState(true, "Exporting CSV...");
 
-                for (ItemBatch batch : batchList) {
-                    String status;
-                    if (batch.getExpiryDate().isBefore(LocalDate.now())) {
-                        status = "EXPIRED";
-                    } else if (batch.getExpiryDate().isBefore(LocalDate.now().plusDays(15))) {
-                        status = "Critical";
-                    } else if (batch.getExpiryDate().isBefore(LocalDate.now().plusDays(30))) {
-                        status = "Warning";
-                    } else {
-                        status = "Normal";
+            Task<Void> exportTask = new Task<>() {
+                @Override
+                protected Void call() throws Exception {
+                    try (java.io.PrintWriter writer = new java.io.PrintWriter(file)) {
+                        writer.println("Item Name,Batch No,Expiry Date,Quantity,MRP,Purchase Rate,Status");
+
+                        for (ItemBatch batch : batchesToExport) {
+                            writer.printf("%s,%s,%s,%d,%.2f,%.2f,%s%n",
+                                    escapeCSV(batch.getItemName()),
+                                    escapeCSV(batch.getBatchNo()),
+                                    batch.getExpiryDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")),
+                                    batch.getQuantity(),
+                                    batch.getMrp(),
+                                    batch.getPurchaseRate(),
+                                    resolveStatus(batch));
+                        }
                     }
-
-                    writer.printf("%s,%s,%s,%d,%.2f,%.2f,%s%n",
-                            escapeCSV(batch.getItemName()),
-                            escapeCSV(batch.getBatchNo()),
-                            batch.getExpiryDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")),
-                            batch.getQuantity(),
-                            batch.getMrp(),
-                            batch.getPurchaseRate(),
-                            status);
+                    return null;
                 }
+            };
 
+            exportTask.setOnSucceeded(event -> {
+                setBusyState(false, null);
                 Alert alert = new Alert(Alert.AlertType.INFORMATION);
                 alert.setTitle("Export Successful");
                 alert.setHeaderText(null);
                 alert.setContentText("Report exported to: " + file.getName());
                 alert.showAndWait();
+            });
 
-            } catch (Exception e) {
+            exportTask.setOnFailed(event -> {
+                logger.error("Error exporting expiry report", exportTask.getException());
+                setBusyState(false, null);
                 Alert alert = new Alert(Alert.AlertType.ERROR);
                 alert.setTitle("Export Failed");
                 alert.setHeaderText(null);
-                alert.setContentText("Error exporting report: " + e.getMessage());
+                alert.setContentText("Error exporting report: " + exportTask.getException().getMessage());
                 alert.showAndWait();
-            }
+            });
+
+            AppExecutor.runTask(exportTask);
         }
+    }
+
+    private String resolveStatus(ItemBatch batch) {
+        LocalDate expiryDate = batch.getExpiryDate();
+        if (expiryDate.isBefore(LocalDate.now())) {
+            return "EXPIRED";
+        } else if (expiryDate.isBefore(LocalDate.now().plusDays(15))) {
+            return "Critical";
+        } else if (expiryDate.isBefore(LocalDate.now().plusDays(30))) {
+            return "Warning";
+        }
+        return "Normal";
     }
 
     private String escapeCSV(String value) {

@@ -267,7 +267,7 @@ CREATE TABLE IF NOT EXISTS item (
     mrp DECIMAL(10,2) NOT NULL,
     purchase_rate DECIMAL(10,2) NOT NULL,
     selling_rate DECIMAL(10,2) NOT NULL,
-    ratio DECIMAL(10,2),
+    ratio DECIMAL(10,2) NOT NULL DEFAULT 1.00 CHECK (ratio > 0),
     is_loose_sale BOOLEAN DEFAULT false,
     net_content VARCHAR(50),
     markup_percentage DECIMAL(5,2),
@@ -312,6 +312,7 @@ CREATE TABLE IF NOT EXISTS sales_invoice (
     cgst_amount DECIMAL(12,2) DEFAULT 0,
     sgst_amount DECIMAL(12,2) DEFAULT 0,
     net_amount DECIMAL(12,2) NOT NULL,
+    round_off DECIMAL(12,2) DEFAULT 0,
     payment_mode VARCHAR(50) NOT NULL,
     payment_status VARCHAR(50) DEFAULT 'Paid',
     status VARCHAR(20) DEFAULT 'Active',
@@ -354,6 +355,8 @@ CREATE TABLE IF NOT EXISTS sales_item (
     hsn_code VARCHAR(15),
     expiry_date DATE,
     quantity INTEGER NOT NULL,
+    loose_quantity INTEGER DEFAULT 0,
+    unit_ratio DECIMAL(10,2) DEFAULT 1,
     rate DECIMAL(10,2) NOT NULL,
     mrp DECIMAL(10,2) DEFAULT 0,
     item_price DECIMAL(10,2) DEFAULT 0,
@@ -366,6 +369,7 @@ CREATE TABLE IF NOT EXISTS sales_item (
     cgst_amount DECIMAL(10,2) DEFAULT 0,
     sgst_amount DECIMAL(10,2) DEFAULT 0,
     net_amount DECIMAL(10,2) NOT NULL,
+    free_quantity INTEGER DEFAULT 0,
     tenant_id INTEGER DEFAULT 1
 );
 
@@ -380,6 +384,7 @@ CREATE TABLE IF NOT EXISTS purchase_invoice (
     discount_amount DECIMAL(10,2) DEFAULT 0,
     tax_amount DECIMAL(12,2) DEFAULT 0,
     net_amount DECIMAL(12,2) NOT NULL,
+    round_off DECIMAL(12,2) DEFAULT 0,
     payment_mode VARCHAR(50),
     payment_status VARCHAR(50) DEFAULT 'Pending',
     paid_amount DECIMAL(12,2) DEFAULT 0,
@@ -429,6 +434,7 @@ CREATE TABLE IF NOT EXISTS sales_return (
     cgst_amount DECIMAL(12,2) DEFAULT 0,
     sgst_amount DECIMAL(12,2) DEFAULT 0,
     net_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    round_off DECIMAL(12,2) DEFAULT 0,
     reason TEXT,
     redeemable_amount DECIMAL(12,2),
     credit_status VARCHAR(20) DEFAULT 'Available',
@@ -445,7 +451,13 @@ CREATE TABLE IF NOT EXISTS sales_return_item (
     item_id INTEGER REFERENCES item(id),
     batch_no VARCHAR(100),
     quantity INTEGER NOT NULL,
+    loose_quantity INTEGER DEFAULT 0,
+    unit_ratio DECIMAL(10,2) DEFAULT 1,
+    free_quantity INTEGER DEFAULT 0,
     rate DECIMAL(10,2) NOT NULL DEFAULT 0,
+    price DECIMAL(10,2) DEFAULT 0,
+    discount_amount DECIMAL(10,2) DEFAULT 0,
+    taxable_value DECIMAL(10,2) DEFAULT 0,
     tax_percent DECIMAL(5,2) DEFAULT 0,
     tax_amount DECIMAL(10,2) DEFAULT 0,
     cgst_amount DECIMAL(10,2) DEFAULT 0,
@@ -464,6 +476,7 @@ CREATE TABLE IF NOT EXISTS purchase_return (
     total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
     tax_amount DECIMAL(12,2) DEFAULT 0,
     net_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    round_off DECIMAL(12,2) DEFAULT 0,
     document_type VARCHAR(30) NOT NULL DEFAULT 'Purchase Return',
     issue_type VARCHAR(50),
     claim_status VARCHAR(30) DEFAULT 'Processed',
@@ -483,7 +496,12 @@ CREATE TABLE IF NOT EXISTS purchase_return_item (
     item_id INTEGER REFERENCES item(id),
     batch_no VARCHAR(100),
     quantity INTEGER NOT NULL,
+    loose_quantity INTEGER DEFAULT 0,
+    unit_ratio DECIMAL(10,2) DEFAULT 1,
+    free_quantity INTEGER DEFAULT 0,
     rate DECIMAL(10,2) NOT NULL DEFAULT 0,
+    discount_amount DECIMAL(10,2) DEFAULT 0,
+    taxable_value DECIMAL(10,2) DEFAULT 0,
     tax_amount DECIMAL(10,2) DEFAULT 0,
     net_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
     tenant_id INTEGER DEFAULT 1
@@ -622,6 +640,37 @@ CREATE TABLE IF NOT EXISTS audit_log (
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Strict Stock Ledger for tracking all inventory movements
+CREATE TABLE IF NOT EXISTS inventory_ledger (
+    id BIGSERIAL PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES item(id),
+    batch_no VARCHAR(100),
+    transaction_type VARCHAR(50) NOT NULL, -- SALE, PURCHASE, SALE_RETURN, PURCHASE_RETURN, ADJUSTMENT, EXPIRY
+    reference_no VARCHAR(100), -- Invoice No, Return No, etc.
+    quantity_change INTEGER NOT NULL,
+    user_id INTEGER REFERENCES app_user(id),
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Day Closure / Shift Reconciliation
+CREATE TABLE IF NOT EXISTS day_closure (
+    id SERIAL PRIMARY KEY,
+    closure_date DATE NOT NULL,
+    closed_by INTEGER REFERENCES app_user(id),
+    closed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    opening_balance DECIMAL(12,2) DEFAULT 0,
+    system_cash DECIMAL(12,2) DEFAULT 0,
+    system_upi DECIMAL(12,2) DEFAULT 0,
+    system_card DECIMAL(12,2) DEFAULT 0,
+    system_total_expected DECIMAL(12,2) DEFAULT 0,
+    actual_cash_counted DECIMAL(12,2) DEFAULT 0,
+    cash_short_excess DECIMAL(12,2) DEFAULT 0,
+    notes TEXT,
+    tenant_id INTEGER DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_day_closure_tenant_date ON day_closure(tenant_id, closure_date);
 
 -- Narcotics Register (Schedule X Tracking)
 CREATE TABLE IF NOT EXISTS narcotics_register (
@@ -821,8 +870,27 @@ CREATE INDEX IF NOT EXISTS idx_item_barcode ON item(barcode);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_item_tenant_barcode ON item(tenant_id, barcode) WHERE barcode IS NOT NULL AND barcode <> '';
 CREATE INDEX IF NOT EXISTS idx_item_generic ON item(generic_name);
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_barcode ON item(tenant_id, barcode) WHERE is_active = true;
+CREATE INDEX IF NOT EXISTS idx_item_active_tenant_barcode_prefix ON item(tenant_id, lower(barcode) text_pattern_ops) WHERE is_active = true AND barcode IS NOT NULL AND barcode <> '';
+CREATE INDEX IF NOT EXISTS idx_item_name_trgm ON item USING gin (lower(name) gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_item_generic_trgm ON item USING gin (lower(generic_name) gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_item_barcode_trgm ON item USING gin (lower(barcode) gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_name_prefix ON item(tenant_id, lower(name) text_pattern_ops) WHERE is_active = true;
 CREATE INDEX IF NOT EXISTS idx_item_active_tenant_generic_prefix ON item(tenant_id, lower(generic_name) text_pattern_ops) WHERE is_active = true AND generic_name IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_item_intelligence_cold_order
+    ON item(
+        tenant_id,
+        (CASE
+            WHEN COALESCE(current_stock, 0) <= 0 THEN 0
+            WHEN COALESCE(current_stock, 0) <= COALESCE(reorder_level, 0)
+                AND COALESCE(reorder_level, 0) > 0 THEN 2
+            ELSE 4
+        END),
+        name
+    )
+    INCLUDE (id, current_stock, reorder_level)
+    WHERE is_active = true;
+CREATE INDEX IF NOT EXISTS idx_brand_name_trgm ON brand USING gin (lower(name) gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_manufacturer_name_trgm ON manufacturer USING gin (lower(name) gin_trgm_ops);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_drug_schedule_tenant_name ON drug_schedule(tenant_id, name);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_unit_tenant_code ON unit(tenant_id, unit_code) WHERE unit_code IS NOT NULL AND unit_code <> '';
 CREATE UNIQUE INDEX IF NOT EXISTS uq_brand_tenant_name ON brand(tenant_id, name);
@@ -852,6 +920,8 @@ CREATE INDEX IF NOT EXISTS idx_customer_payment_tenant_customer_date ON customer
 CREATE INDEX IF NOT EXISTS idx_customer_payment_tenant_invoice ON customer_payment(tenant_id, sales_invoice_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_payment_tenant_receipt_no ON customer_payment(tenant_id, receipt_no) WHERE receipt_no IS NOT NULL AND receipt_no <> '';
 CREATE INDEX IF NOT EXISTS idx_shortage_tenant_status_created ON shortage(tenant_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_shortage_procurement_tenant_status_ordered
+    ON shortage(tenant_id, status, COALESCE(ordered_at, created_at) DESC, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_return_tenant_return_no ON purchase_return(tenant_id, return_no);
 CREATE INDEX IF NOT EXISTS idx_item_batch_tenant_expiry ON item_batch(tenant_id, expiry_date);
 CREATE INDEX IF NOT EXISTS idx_customer_tenant ON customer(tenant_id);
@@ -864,6 +934,10 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_tenant ON audit_log(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_held_sale_tenant_held_at ON held_sale(tenant_id, held_at DESC);
 CREATE INDEX IF NOT EXISTS idx_held_sale_item_sale ON held_sale_item(held_sale_id);
 CREATE INDEX IF NOT EXISTS idx_held_sale_payment_sale ON held_sale_payment(held_sale_id, tenant_id, line_no);
+CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_doctor ON sales_invoice(tenant_id, doctor_id);
+CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_customer ON sales_invoice(tenant_id, customer_id);
+CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_vendor ON purchase_invoice(tenant_id, vendor_id);
+CREATE INDEX IF NOT EXISTS idx_app_user_tenant_role ON app_user(tenant_id, role_id);
 CREATE INDEX IF NOT EXISTS idx_financial_year_closure_tenant_date ON financial_year_closure(tenant_id, closure_date DESC);
 CREATE INDEX IF NOT EXISTS idx_financial_year_closure_item_closure ON financial_year_closure_item(closure_id);
 CREATE INDEX IF NOT EXISTS idx_financial_year_closure_item_tenant_item ON financial_year_closure_item(tenant_id, item_id);
@@ -960,6 +1034,8 @@ BEGIN
         ALTER TABLE shortage ADD COLUMN fulfilled_purchase_invoice_id INTEGER REFERENCES purchase_invoice(id);
     END IF;
     CREATE INDEX IF NOT EXISTS idx_shortage_tenant_order_ref ON shortage(tenant_id, order_ref);
+    CREATE INDEX IF NOT EXISTS idx_shortage_procurement_tenant_status_ordered
+        ON shortage(tenant_id, status, COALESCE(ordered_at, created_at) DESC, id DESC);
 
     -- Vendor Payment missing columns
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vendor_payment' AND column_name='purchase_invoice_id') THEN
@@ -1044,6 +1120,19 @@ BEGIN
     CREATE INDEX IF NOT EXISTS idx_h1_register_tenant_date_status ON h1_dispensing_register(tenant_id, dispensed_at DESC, record_status);
     CREATE INDEX IF NOT EXISTS idx_h1_register_tenant_invoice ON h1_dispensing_register(tenant_id, sale_invoice_id);
     CREATE INDEX IF NOT EXISTS idx_doctor_tenant_name_lower ON doctor(tenant_id, LOWER(name));
+
+    -- High-Performance Analytics Cache
+    CREATE TABLE IF NOT EXISTS item_analytics (
+        item_id INTEGER PRIMARY KEY REFERENCES item(id),
+        tenant_id INTEGER NOT NULL,
+        average_daily_sales NUMERIC(10,4) DEFAULT 0,
+        days_of_cover NUMERIC(10,2) DEFAULT 999,
+        inventory_risk VARCHAR(50) DEFAULT 'Low',
+        suggested_reorder NUMERIC(12,2) DEFAULT 0,
+        last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_item_analytics_tenant ON item_analytics(tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_item_analytics_risk ON item_analytics(tenant_id, inventory_risk);
 
     -- Customer payment ledger
     IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='customer_payment') THEN
@@ -1163,6 +1252,8 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='balance_amount') THEN
         ALTER TABLE sales_invoice ADD COLUMN balance_amount DECIMAL(12,2) DEFAULT 0;
     END IF;
+    CREATE INDEX IF NOT EXISTS idx_sales_invoice_pending_customer ON sales_invoice(tenant_id, customer_id, invoice_date)
+        WHERE balance_amount > 0 AND status <> 'Cancelled';
 
     -- Purchase invoice settlement fields
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice' AND column_name='paid_amount') THEN
@@ -1172,6 +1263,8 @@ BEGIN
         ALTER TABLE purchase_invoice ADD COLUMN balance_amount DECIMAL(12,2) DEFAULT 0;
     END IF;
     CREATE INDEX IF NOT EXISTS idx_purchase_invoice_pending_vendor ON purchase_invoice(tenant_id, vendor_id, invoice_date) WHERE balance_amount > 0;
+    CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_purchase ON purchase_return(tenant_id, purchase_id);
+    CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_date ON purchase_return(tenant_id, return_date DESC);
 
     -- Purchase item tax and discount breakdown
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='discount_percent') THEN
@@ -1185,6 +1278,14 @@ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='sgst_amount') THEN
         ALTER TABLE purchase_item ADD COLUMN sgst_amount DECIMAL(10,2) DEFAULT 0;
+    END IF;
+
+    -- Item unit ratio hardening
+    UPDATE item SET ratio = 1.00 WHERE ratio IS NULL OR ratio <= 0;
+    ALTER TABLE item ALTER COLUMN ratio SET DEFAULT 1.00;
+    ALTER TABLE item ALTER COLUMN ratio SET NOT NULL;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='item_ratio_positive') THEN
+        ALTER TABLE item ADD CONSTRAINT item_ratio_positive CHECK (ratio > 0);
     END IF;
 
     -- Company settings loyalty configuration
@@ -1202,10 +1303,57 @@ BEGIN
     END IF;
 
     -- Multi-tenant batch uniqueness
-    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname='item_batch_item_id_batch_no_key') THEN
-        ALTER TABLE item_batch DROP CONSTRAINT item_batch_item_id_batch_no_key;
-    END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='item_batch_item_id_batch_no_tenant_id_key') THEN
         ALTER TABLE item_batch ADD CONSTRAINT item_batch_item_id_batch_no_tenant_id_key UNIQUE (item_id, batch_no, tenant_id);
     END IF;
+
+    -- Speed up Dashboard and Analytics queries
+    CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice (tenant_id, invoice_date);
+    CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date);
+    CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_date ON sales_return (tenant_id, return_date);
+    CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_sales ON sales_return (tenant_id, sales_id);
+    CREATE INDEX IF NOT EXISTS idx_sales_invoice_invoice_no_trgm ON sales_invoice USING gin (lower(invoice_no) gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_purchase_invoice_invoice_no_trgm ON purchase_invoice USING gin (lower(invoice_no) gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_sales_return_return_no_trgm ON sales_return USING gin (lower(return_no) gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_purchase_return_return_no_trgm ON purchase_return USING gin (lower(return_no) gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_item_batch_tenant_expiry ON item_batch (tenant_id, expiry_date);
+    CREATE INDEX IF NOT EXISTS idx_item_batch_positive_tenant_item_expiry ON item_batch (tenant_id, item_id, expiry_date)
+        WHERE quantity > 0;
+    CREATE INDEX IF NOT EXISTS idx_sales_item_tenant_sales ON sales_item (tenant_id, sales_id);
+    CREATE INDEX IF NOT EXISTS idx_sales_item_tenant_item ON sales_item (tenant_id, item_id);
+    CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item (tenant_id, is_active);
+    CREATE INDEX IF NOT EXISTS idx_item_intelligence_cold_order
+        ON item (
+            tenant_id,
+            (CASE
+                WHEN COALESCE(current_stock, 0) <= 0 THEN 0
+                WHEN COALESCE(current_stock, 0) <= COALESCE(reorder_level, 0)
+                    AND COALESCE(reorder_level, 0) > 0 THEN 2
+                ELSE 4
+            END),
+            name
+        )
+        INCLUDE (id, current_stock, reorder_level)
+        WHERE is_active = true;
+    -- Advanced Search Optimization (Trigram indexing for wildcard search)
+    IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm') THEN
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+    END IF;
+    CREATE INDEX IF NOT EXISTS idx_item_name_trgm ON item USING gin (name gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_item_generic_trgm ON item USING gin (generic_name gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_item_barcode_trgm ON item USING gin (barcode gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_item_batch_batch_no_trgm ON item_batch USING gin (batch_no gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_item_barcode_tenant ON item (barcode, tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_brand_name_trgm ON brand USING gin (name gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_manufacturer_name_trgm ON manufacturer USING gin (name gin_trgm_ops);
+
+    -- Customer Search Optimization
+    CREATE INDEX IF NOT EXISTS idx_customer_name_trgm ON customer USING gin (name gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_customer_phone_trgm ON customer USING gin (phone gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_customer_email_trgm ON customer USING gin (email gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_vendor_name_trgm ON vendor USING gin (name gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_vendor_contact_person_trgm ON vendor USING gin (contact_person gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_vendor_phone_trgm ON vendor USING gin (phone gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS idx_vendor_email_trgm ON vendor USING gin (email gin_trgm_ops);
+
 END $$;

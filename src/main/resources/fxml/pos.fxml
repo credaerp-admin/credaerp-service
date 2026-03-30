@@ -6,25 +6,11 @@
 <VBox spacing="0" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.POSMainController" style="-fx-background-color: -t-bg;">
     <TabPane fx:id="posTabPane" tabClosingPolicy="UNAVAILABLE" VBox.vgrow="ALWAYS" styleClass="main-tabs">
         <tabs>
-            <Tab text="📝 Create Invoice" fx:id="billingTab">
-                <fx:include source="pos_billing.fxml" />
-            </Tab>
-            
-            <Tab text="📜 Invoice History" fx:id="modifyInvoiceTab">
-                <fx:include source="invoice_history.fxml" fx:id="modifyInvoiceTabPage" />
-            </Tab>
-            
-            <Tab text="🔄 Return Invoice" fx:id="returnTab">
-                <fx:include source="sales_return.fxml" fx:id="returnTabPage" />
-            </Tab>
-            
-            <Tab text="🛠️ Modify / Cancel Return" fx:id="modifyReturnTab">
-                <fx:include source="return_history.fxml" fx:id="modifyReturnTabPage" />
-            </Tab>
-            
-            <Tab text="👥 Customer Master" fx:id="customerTab">
-                <fx:include source="customer.fxml" fx:id="customerTabPage" />
-            </Tab>
+            <Tab text="📝 Create Invoice" fx:id="billingTab" />
+            <Tab text="📜 Invoice History" fx:id="modifyInvoiceTab" />
+            <Tab text="🔄 Return Invoice" fx:id="returnTab" />
+            <Tab text="🛠️ Modify / Cancel Return" fx:id="modifyReturnTab" />
+            <Tab text="👥 Customer Master" fx:id="customerTab" />
         </tabs>
     </TabPane>
 </VBox>

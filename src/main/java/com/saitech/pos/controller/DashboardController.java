@@ -3,6 +3,8 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.DashboardDAO;
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.util.BackupManager;
+import com.saitech.pos.util.BackupSettings;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.model.DashboardStats;
 import com.saitech.pos.model.SaleInvoice;
@@ -25,14 +27,22 @@ import java.util.Map;
 import java.net.URL;
 import java.util.ResourceBundle;
 import java.util.List;
+import java.util.ArrayList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class DashboardController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(DashboardController.class);
+    private static final int RECENT_SALES_PREVIEW_LIMIT = 12;
+    private static final int EXPIRY_PREVIEW_LIMIT = 12;
+    private static final int ANALYTICS_REFRESH_COOLDOWN_MINUTES = 60;
+    private static final java.time.Duration BACKUP_WARNING_THRESHOLD = java.time.Duration.ofHours(24);
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML
     private ScrollPane dashboardRoot;
@@ -40,8 +50,11 @@ public class DashboardController implements Initializable {
     private Label inventoryQtyLabel, todaySaleLabel, todayPurchaseLabel, expiryLabel;
     @FXML
     private Label monthSaleLabel, customersLabel, vendorsLabel, profitLabel, valueAtRiskLabel;
+
     @FXML
-    private BarChart<String, Number> salesChart, topItemsChart;
+    private BarChart<String, Number> salesChart;
+    @FXML
+    private BarChart<Number, String> topItemsChart;
     @FXML
     private PieChart paymentPieChart;
 
@@ -63,8 +76,11 @@ public class DashboardController implements Initializable {
     private DashboardDAO dashboardDAO = new DashboardDAO();
     private SaleDAO saleDAO = new SaleDAO();
     private ItemDAO itemDAO = new ItemDAO();
+    private com.saitech.pos.dao.AnalyticsDAO analyticsDAO = new com.saitech.pos.dao.AnalyticsDAO();
     private Timeline refreshTimeline;
     private final AtomicBoolean refreshInProgress = new AtomicBoolean(false);
+    private static final AtomicBoolean analyticsRefreshInProgress = new AtomicBoolean(false);
+    private static volatile LocalDateTime lastAnalyticsRefresh = null;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -72,8 +88,10 @@ public class DashboardController implements Initializable {
             setupTables();
             setupAutoRefresh();      // create timeline once
             registerLifecycleHooks(); // stop/start on scene change
-            // Initial data load deferred to after scene is attached
-            javafx.application.Platform.runLater(this::refreshDashboard);
+            if (dashboardRoot != null && dashboardRoot.getScene() != null) {
+                startAutoRefresh();
+                refreshDashboard();
+            }
         } catch (Exception e) {
             logger.error("Failed to initialize dashboard", e);
             showAlert("Error", "Failed to initialize dashboard. Please check logs.");
@@ -99,6 +117,10 @@ public class DashboardController implements Initializable {
             expiryBatchCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
             expiryDateCol.setCellValueFactory(new PropertyValueFactory<>("expiryDate"));
             expiryQtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
+
+            // Enforce 4-column structure (prevent phantom 5th column)
+            recentSalesTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+            expiryTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         } catch (Exception e) {
             logger.error("Error setting up dashboard tables", e);
         }
@@ -117,15 +139,30 @@ public class DashboardController implements Initializable {
             todayPurchaseLabel.setText("...");
         }
 
+        requestAnalyticsRefreshIfDue();
+
         javafx.concurrent.Task<DashboardData> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected DashboardData call() throws Exception {
+                CompletableFuture<DashboardStats> statsFuture =
+                        CompletableFuture.supplyAsync(dashboardDAO::getDashboardStats, BACKGROUND_EXECUTOR);
+                CompletableFuture<Map<String, BigDecimal>> topItemsFuture =
+                        CompletableFuture.supplyAsync(() -> dashboardDAO.getTopSellingItems(8), BACKGROUND_EXECUTOR);
+                CompletableFuture<BigDecimal> riskValueFuture =
+                        CompletableFuture.supplyAsync(dashboardDAO::getExpiryValueRisk, BACKGROUND_EXECUTOR);
+                CompletableFuture<List<SaleInvoice>> todaySalesFuture =
+                        CompletableFuture.supplyAsync(() -> saleDAO.getTodaySales(RECENT_SALES_PREVIEW_LIMIT), BACKGROUND_EXECUTOR);
+                CompletableFuture<List<ItemBatch>> expiringBatchesFuture =
+                        CompletableFuture.supplyAsync(() -> itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT), BACKGROUND_EXECUTOR);
+
+                CompletableFuture.allOf(statsFuture, topItemsFuture, riskValueFuture, todaySalesFuture, expiringBatchesFuture).join();
+
                 DashboardData data = new DashboardData();
-                data.stats = dashboardDAO.getDashboardStats();
-                data.topItems = dashboardDAO.getTopSellingItems(8);
-                data.riskValue = dashboardDAO.getExpiryValueRisk();
-                data.todaySales = saleDAO.getTodaySales();
-                data.expiringBatches = itemDAO.getExpiringSoonBatches(30);
+                data.stats = statsFuture.join();
+                data.topItems = topItemsFuture.join();
+                data.riskValue = riskValueFuture.join();
+                data.todaySales = todaySalesFuture.join();
+                data.expiringBatches = expiringBatchesFuture.join();
                 return data;
             }
 
@@ -157,8 +194,38 @@ public class DashboardController implements Initializable {
         AppExecutor.runTask(loadTask);
     }
 
+    private void requestAnalyticsRefreshIfDue() {
+        LocalDateTime lastRefresh = lastAnalyticsRefresh;
+        if (lastRefresh != null
+                && java.time.Duration.between(lastRefresh, LocalDateTime.now()).toMinutes() < ANALYTICS_REFRESH_COOLDOWN_MINUTES) {
+            logger.debug("Skipping analytics refresh (cooldown active). Last refresh: {}", lastRefresh);
+            return;
+        }
+        if (!analyticsRefreshInProgress.compareAndSet(false, true)) {
+            logger.debug("Analytics cache refresh already in progress.");
+            return;
+        }
+
+        AppExecutor.execute(() -> {
+            try {
+                logger.info("Refreshing dashboard analytics cache in the background.");
+                if (analyticsDAO.refreshAnalyticsCache()) {
+                    lastAnalyticsRefresh = LocalDateTime.now();
+                }
+            } catch (Exception e) {
+                logger.error("Failed to refresh analytics cache", e);
+            } finally {
+                analyticsRefreshInProgress.set(false);
+            }
+        });
+    }
+
     private void updateUI(DashboardData data) {
-        DashboardStats stats = data.stats;
+        DashboardData resolvedData = data != null ? data : new DashboardData();
+        DashboardStats stats = resolvedData.stats != null ? resolvedData.stats : new DashboardStats();
+        if (resolvedData.stats == null) {
+            logger.warn("Dashboard stats were unavailable; rendering empty dashboard values.");
+        }
 
         // Update Labels with null checks
         inventoryQtyLabel.setText((stats.getTotalItems() + " / " + stats.getLowStockItems()));
@@ -193,28 +260,27 @@ public class DashboardController implements Initializable {
                             v != null ? v.doubleValue() : 0.0)));
         }
 
-        // Top Items Chart
+        // Top Items Chart (Horizontal)
         topItemsChart.getData().clear();
-        XYChart.Series<String, Number> topItemsSeries = new XYChart.Series<>();
+        XYChart.Series<Number, String> topItemsSeries = new XYChart.Series<>();
         topItemsSeries.setName("Quantity Sold");
-        if (data.topItems != null) {
-            data.topItems.forEach((name, qty) -> topItemsSeries.getData().add(new XYChart.Data<>(name, qty)));
+        if (resolvedData.topItems != null) {
+            resolvedData.topItems.forEach((name, qty) -> topItemsSeries.getData().add(new XYChart.Data<>(qty, name)));
         }
         topItemsChart.getData().add(topItemsSeries);
 
         // Value at Risk
-        valueAtRiskLabel.setText(String.format("Rs. %,.2f", data.riskValue != null ? data.riskValue : BigDecimal.ZERO));
+        valueAtRiskLabel.setText(String.format("Rs. %,.2f", resolvedData.riskValue != null ? resolvedData.riskValue : BigDecimal.ZERO));
 
         // Tables
-        if (data.todaySales != null) {
-            recentSalesTable.setItems(FXCollections.observableArrayList(data.todaySales));
+        if (resolvedData.todaySales != null) {
+            recentSalesTable.setItems(FXCollections.observableArrayList(resolvedData.todaySales));
         }
-        if (data.expiringBatches != null) {
-            expiryTable.setItems(FXCollections.observableArrayList(data.expiringBatches));
+        if (resolvedData.expiringBatches != null) {
+            expiryTable.setItems(FXCollections.observableArrayList(resolvedData.expiringBatches));
         }
 
-        // Check License Expiry
-        checkLicenseExpiry();
+        refreshFooterAlerts();
     }
 
     // Helper class for bundled data
@@ -312,28 +378,74 @@ public class DashboardController implements Initializable {
         }
     }
 
-    private void checkLicenseExpiry() {
-        javafx.concurrent.Task<com.saitech.pos.model.LicenseInfo> licenseTask = new javafx.concurrent.Task<>() {
+    private void refreshFooterAlerts() {
+        javafx.concurrent.Task<FooterAlertState> footerTask = new javafx.concurrent.Task<>() {
             @Override
-            protected com.saitech.pos.model.LicenseInfo call() throws Exception {
-                return com.saitech.pos.util.LicenseManager.getLicenseInfo();
+            protected FooterAlertState call() {
+                return new FooterAlertState(
+                        com.saitech.pos.util.LicenseManager.getLicenseInfo(),
+                        BackupManager.getLastSuccessfulBackupTime(),
+                        BackupSettings.isAutoBackupEnabled(),
+                        BackupSettings.computeNextRunTime());
             }
 
             @Override
             protected void succeeded() {
-                com.saitech.pos.model.LicenseInfo license = getValue();
-                if (license != null && license.isExpiringSoon()) {
+                FooterAlertState state = getValue();
+                String alertMessage = buildFooterAlertMessage(state);
+                if (alertMessage != null && !alertMessage.isBlank()) {
                     footerAlertBar.setVisible(true);
                     footerAlertBar.setManaged(true);
-                    footerAlertLabel.setText("Your license is expiring soon! Expiry Date: " + 
-                        license.getExpiryDate() + " (" + license.getDaysRemaining() + " days remaining). Please renew soon.");
+                    footerAlertLabel.setText(alertMessage);
                 } else {
                     footerAlertBar.setVisible(false);
                     footerAlertBar.setManaged(false);
                 }
             }
+
+            @Override
+            protected void failed() {
+                logger.warn("Unable to refresh dashboard footer alerts", getException());
+            }
         };
-        AppExecutor.runTask(licenseTask);
+        AppExecutor.runTask(footerTask);
+    }
+
+    private String buildFooterAlertMessage(FooterAlertState state) {
+        List<String> alerts = new ArrayList<>();
+
+        if (state.license != null && state.license.isExpiringSoon()) {
+            alerts.add("License expires on " + state.license.getExpiryDate()
+                    + " (" + state.license.getDaysRemaining() + " days remaining).");
+        }
+
+        if (!state.autoBackupEnabled) {
+            alerts.add("Automatic database backup is disabled. Enable daily backup in Settings > Database.");
+        } else if (state.lastSuccessfulBackup == null) {
+            String nextRunText = state.nextScheduledBackup != null
+                    ? state.nextScheduledBackup.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"))
+                    : "not scheduled";
+            alerts.add("No successful database backup has been recorded yet. Next automatic backup: " + nextRunText + ".");
+        } else {
+            java.time.Duration sinceLastBackup = java.time.Duration.between(state.lastSuccessfulBackup, LocalDateTime.now());
+            if (sinceLastBackup.compareTo(BACKUP_WARNING_THRESHOLD) > 0) {
+                alerts.add("Last successful database backup was "
+                        + state.lastSuccessfulBackup.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"))
+                        + " (" + formatDuration(sinceLastBackup) + " ago).");
+            }
+        }
+
+        return alerts.isEmpty() ? null : String.join("  ", alerts);
+    }
+
+    private String formatDuration(java.time.Duration duration) {
+        long totalHours = Math.max(0L, duration.toHours());
+        long days = totalHours / 24;
+        long hours = totalHours % 24;
+        if (days > 0) {
+            return days + "d " + hours + "h";
+        }
+        return totalHours + "h";
     }
 
     private void showAlert(String title, String content) {
@@ -344,5 +456,12 @@ public class DashboardController implements Initializable {
             alert.setContentText(content);
             alert.showAndWait();
         });
+    }
+
+    private record FooterAlertState(
+            com.saitech.pos.model.LicenseInfo license,
+            LocalDateTime lastSuccessfulBackup,
+            boolean autoBackupEnabled,
+            LocalDateTime nextScheduledBackup) {
     }
 }

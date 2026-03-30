@@ -1,12 +1,15 @@
 package com.saitech.pos.controller;
 
+import com.saitech.pos.dao.DayClosureDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.PurchaseDAO;
 import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.model.PurchaseItem;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
 import static org.testfx.util.WaitForAsyncUtils.waitForFxEvents;
@@ -16,7 +19,6 @@ import java.math.BigDecimal;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 public class PurchaseControllerTest extends BaseControllerTest {
@@ -27,18 +29,39 @@ public class PurchaseControllerTest extends BaseControllerTest {
     private VendorDAO vendorDAO;
     @Mock
     private PurchaseDAO purchaseDAO;
+    @Mock
+    private DayClosureDAO dayClosureDAO;
 
     private PurchaseController controller;
 
-    @Test
-    public void testNetCalculationLogic() throws Exception {
-        controller = loadFXML("/fxml/purchase.fxml", null);
-        
-        // Manual injection of mocks (as per project pattern)
+    @BeforeEach
+    public void setup() throws Exception {
+        controller = new PurchaseController();
+
+        when(vendorDAO.getAllVendors()).thenReturn(Collections.emptyList());
+        when(dayClosureDAO.hasActiveShift()).thenReturn(true);
+
         java.lang.reflect.Field itemDaoField = PurchaseController.class.getDeclaredField("itemDAO");
         itemDaoField.setAccessible(true);
         itemDaoField.set(controller, itemDAO);
 
+        java.lang.reflect.Field vendorDaoField = PurchaseController.class.getDeclaredField("vendorDAO");
+        vendorDaoField.setAccessible(true);
+        vendorDaoField.set(controller, vendorDAO);
+
+        java.lang.reflect.Field purchaseDaoField = PurchaseController.class.getDeclaredField("purchaseDAO");
+        purchaseDaoField.setAccessible(true);
+        purchaseDaoField.set(controller, purchaseDAO);
+
+        java.lang.reflect.Field dayClosureDaoField = PurchaseController.class.getDeclaredField("dayClosureDAO");
+        dayClosureDaoField.setAccessible(true);
+        dayClosureDaoField.set(controller, dayClosureDAO);
+
+        controller = loadFXML("/fxml/purchase.fxml", controller);
+    }
+
+    @Test
+    public void testNetCalculationLogic() throws Exception {
         // Inputs
         TextField qtyField = getField(controller, "qtyField");
         TextField freeQtyField = getField(controller, "freeQtyField");
@@ -47,6 +70,7 @@ public class PurchaseControllerTest extends BaseControllerTest {
         TextField sgstField = getField(controller, "sgstPercentField");
         TextField discField = getField(controller, "discountPercentField");
         TextField batchField = getField(controller, "batchField");
+        ComboBox<String> taxModeComboBox = getField(controller, "taxModeComboBox");
         
         // Mock item selection
         Item mockItem = new Item();
@@ -66,6 +90,7 @@ public class PurchaseControllerTest extends BaseControllerTest {
         sgstField.setText("9"); // 9% SGST = 18% total tax on 900 = 162
         batchField.setText("B1");
         ((javafx.scene.control.DatePicker)getField(controller, "expiryDatePicker")).setValue(java.time.LocalDate.now().plusMonths(6));
+        new FxRobot().interact(() -> taxModeComboBox.getSelectionModel().select("Exclusive"));
         // Expiry handled via DatePicker (can leave null for test logic if not validated strictly)
 
         // Trigger add (business logic check) - must run on FX thread
@@ -84,7 +109,7 @@ public class PurchaseControllerTest extends BaseControllerTest {
         
         // Check UI labels
         Label netTotalLabel = getField(controller, "netTotalLabel");
-        assertEquals("Rs. 1062.00", netTotalLabel.getText());
+        assertEquals("Rs. 1062", netTotalLabel.getText());
     }
 
 }

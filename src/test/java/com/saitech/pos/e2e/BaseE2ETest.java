@@ -96,7 +96,18 @@ public abstract class BaseE2ETest extends ApplicationTest {
         prepareIsolatedTenant();
         TenantContext.setCurrentTenantId(E2E_TENANT_ID);
         primaryStage = stage;
+        // Set standard dimensions for headless rendering to prevent BufferOverflowException
+        stage.setWidth(1920);
+        stage.setHeight(1080);
         new App().start(stage);
+        
+        // Inject stylesheet to resolve CSS variable lookups (-color-primary, etc.)
+        if (stage.getScene() != null) {
+            String css = getClass().getResource("/css/style.css").toExternalForm();
+            if (!stage.getScene().getStylesheets().contains(css)) {
+                stage.getScene().getStylesheets().add(css);
+            }
+        }
     }
 
     @AfterEach
@@ -130,6 +141,7 @@ public abstract class BaseE2ETest extends ApplicationTest {
         clickOn("#loginButton");
         waitForNode("#dashboardNavBtn", 15000);
         waitForNode("#contentArea", 15000);
+        ensureOperationalShifts();
     }
 
     protected Node waitForNode(String query, long timeoutMs) {
@@ -315,9 +327,13 @@ public abstract class BaseE2ETest extends ApplicationTest {
                 throw new IllegalStateException("Node is not a TabPane: " + tabPaneQuery);
             }
             Tab tab = tabPane.getTabs().stream()
-                    .filter(candidate -> tabText.equals(candidate.getText()))
+                    .filter(candidate -> tabMatches(tabText, candidate.getText()))
                     .findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException("Tab not found: " + tabText));
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Tab not found: " + tabText + " | available=" +
+                                    tabPane.getTabs().stream()
+                                            .map(Tab::getText)
+                                            .toList()));
             tabPane.getSelectionModel().select(tab);
         });
         waitFor(500);
@@ -664,6 +680,30 @@ public abstract class BaseE2ETest extends ApplicationTest {
         }
     }
 
+    private boolean tabMatches(String expectedText, String actualText) {
+        String expected = normalizeTabText(expectedText);
+        String actual = normalizeTabText(actualText);
+        if (expected.equals(actual)) {
+            return true;
+        }
+        return procurementTabAlias(expected).equals(actual) || procurementTabAlias(actual).equals(expected);
+    }
+
+    private String procurementTabAlias(String normalizedTabText) {
+        return switch (normalizedTabText) {
+            case "purchaseentry" -> "procuremententry";
+            case "procuremententry" -> "purchaseentry";
+            default -> normalizedTabText;
+        };
+    }
+
+    private String normalizeTabText(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.replaceAll("[^A-Za-z0-9]+", "").toLowerCase(java.util.Locale.ROOT);
+    }
+
     private void bindParameters(PreparedStatement ps, Object... params) throws SQLException {
         for (int i = 0; i < params.length; i++) {
             Object value = params[i];
@@ -703,6 +743,55 @@ public abstract class BaseE2ETest extends ApplicationTest {
         seedTestUser();
     }
 
+    private void ensureOperationalShifts() {
+        User currentUser = SessionManager.getCurrentUser();
+        if (currentUser == null) {
+            return;
+        }
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            conn.setAutoCommit(false);
+            ensureActiveShift(conn, E2E_TENANT_ID, currentUser.getId());
+            ensureActiveShift(conn, E2E_TRAINING_TENANT_ID, currentUser.getId());
+            conn.commit();
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to prepare active E2E shifts", e);
+        } finally {
+            TenantContext.setCurrentTenantId(E2E_TENANT_ID);
+        }
+    }
+
+    private void ensureActiveShift(Connection conn, int tenantId, int userId) throws SQLException {
+        try (PreparedStatement checkStmt = conn.prepareStatement(
+                "SELECT 1 FROM day_closure WHERE closure_date = CURRENT_DATE AND status = 'OPEN' AND tenant_id = ? LIMIT 1")) {
+            checkStmt.setInt(1, tenantId);
+            try (ResultSet rs = checkStmt.executeQuery()) {
+                if (rs.next()) {
+                    return;
+                }
+            }
+        }
+
+        try (PreparedStatement insertStmt = conn.prepareStatement(
+                "INSERT INTO day_closure (closure_date, closed_by, opening_balance, system_cash, system_upi, system_card, " +
+                        "system_total_expected, actual_cash_counted, cash_short_excess, notes, tenant_id, status, opened_at) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+            insertStmt.setDate(1, java.sql.Date.valueOf(LocalDate.now()));
+            insertStmt.setInt(2, userId);
+            insertStmt.setBigDecimal(3, BigDecimal.ZERO);
+            insertStmt.setBigDecimal(4, BigDecimal.ZERO);
+            insertStmt.setBigDecimal(5, BigDecimal.ZERO);
+            insertStmt.setBigDecimal(6, BigDecimal.ZERO);
+            insertStmt.setBigDecimal(7, BigDecimal.ZERO);
+            insertStmt.setBigDecimal(8, BigDecimal.ZERO);
+            insertStmt.setBigDecimal(9, BigDecimal.ZERO);
+            insertStmt.setString(10, "Auto-opened shift for E2E coverage");
+            insertStmt.setInt(11, tenantId);
+            insertStmt.setString(12, "OPEN");
+            insertStmt.setTimestamp(13, java.sql.Timestamp.valueOf(java.time.LocalDateTime.now().minusMinutes(1)));
+            insertStmt.executeUpdate();
+        }
+    }
+
     private void cleanupTenantData(Connection conn) throws SQLException {
         List<String> deleteStatements = List.of(
                 "DELETE FROM held_sale_payment WHERE tenant_id = ?",
@@ -712,6 +801,7 @@ public abstract class BaseE2ETest extends ApplicationTest {
                 "DELETE FROM sales_invoice_payment WHERE tenant_id = ?",
                 "DELETE FROM h1_dispensing_register WHERE tenant_id = ?",
                 "DELETE FROM narcotics_register WHERE tenant_id = ?",
+                "DELETE FROM day_closure WHERE tenant_id = ?",
                 "DELETE FROM audit_log WHERE tenant_id = ?",
                 "DELETE FROM vendor_payment WHERE tenant_id = ?",
                 "DELETE FROM stock_adjustment_log WHERE tenant_id = ?",

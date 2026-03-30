@@ -53,6 +53,8 @@ class PurchaseLogicTest {
         when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
         when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
         when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
+        when(mockPreparedStatement.executeUpdate()).thenReturn(1);
+        when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1});
         when(mockResultSet.next()).thenReturn(true);
         when(mockResultSet.getInt(1)).thenReturn(100); // Generated Invoice ID
 
@@ -69,7 +71,7 @@ class PurchaseLogicTest {
     @Test
     void testSavePurchase_Flow() throws SQLException {
         PurchaseInvoice invoice = new PurchaseInvoice();
-        invoice.setVendorId(10);
+        invoice.setInvoiceNo("PUR-TEST-001");
         invoice.setInvoiceDate(LocalDate.now());
         invoice.setTotalAmount(new BigDecimal("1000.00"));
         invoice.setTaxAmount(new BigDecimal("180.00"));
@@ -79,7 +81,9 @@ class PurchaseLogicTest {
         List<PurchaseItem> items = new ArrayList<>();
         PurchaseItem item = new PurchaseItem();
         item.setItemId(1);
+        item.setItemName("Test Item");
         item.setBatchNo("B1");
+        item.setExpiryDate(LocalDate.now().plusMonths(12));
         item.setQuantity(10);
         item.setFreeQuantity(2);
         item.setPurchaseRate(new BigDecimal("100.00"));
@@ -93,19 +97,11 @@ class PurchaseLogicTest {
         assertEquals(100, resultId);
         
         // Verify Transactions
-        verify(mockConnection, times(2)).setAutoCommit(false);
-        // 1 commit in generateSequentialInvoiceNo, 1 commit in savePurchase
-        verify(mockConnection, times(2)).commit();
+        verify(mockConnection).setAutoCommit(false);
+        verify(mockConnection).commit();
         
         // Verify Batch Upsert (Total stock check: 10 + 2 = 12)
-        // psBatch is the 3rd or 4th statement prepared depending on logic
-        // We verify that setInt(4, 12) was called for batch quantity
         verify(mockPreparedStatement, atLeastOnce()).setInt(eq(4), eq(12)); 
-        
-        // Verify Vendor Balance Update (NET amount 1180)
-        // This is called via vendorDAO.updateOutstandingBalance which gets its own connection/statement typically
-        // but if it uses the same transaction, we'd see another ps.
-        // In current implementation, PurchaseDAO takes its own connection and calls vendorDAO.
     }
 
     @Test

@@ -46,11 +46,12 @@ else
 fi
 
 # Launch the Application
-if [ -f "pos-1.0-SNAPSHOT.jar" ]; then
-    java -jar pos-1.0-SNAPSHOT.jar
+if [ -f "ArogyaPOS.jar" ]; then
+    java -Xms256m -Xmx1024m -XX:+UseG1GC -jar ArogyaPOS.jar
 elif [ -f "target/pos-1.0-SNAPSHOT.jar" ]; then
-    java -jar target/pos-1.0-SNAPSHOT.jar
+    cp "target/pos-1.0-SNAPSHOT.jar" "ArogyaPOS.jar"
+    java -Xms256m -Xmx1024m -XX:+UseG1GC -jar ArogyaPOS.jar
 else
-    echo "ERROR: Compiled JAR not found!"
-    echo "Please build the project first and ensure 'pos-1.0-SNAPSHOT.jar' is in this folder."
+    echo "[ERROR] ArogyaPOS.jar not found!"
+    echo "Please ensure the application file is in the same folder as this launcher."
 fi

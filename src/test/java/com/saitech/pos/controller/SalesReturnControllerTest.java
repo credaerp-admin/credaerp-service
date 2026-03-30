@@ -28,7 +28,7 @@ class SalesReturnControllerTest {
         original.setTaxAmount(new BigDecimal("24.00"));
         original.setNetAmount(new BigDecimal("224.00"));
 
-        SaleReturnItem returnItem = SalesReturnController.buildReturnItem(original, 1);
+        SaleReturnItem returnItem = SalesReturnController.buildReturnItem(original, 1, 0);
 
         assertEquals(new BigDecimal("112.00"), returnItem.getNetAmount());
         assertEquals(new BigDecimal("12.00"), returnItem.getTaxAmount());
@@ -52,7 +52,7 @@ class SalesReturnControllerTest {
         original.setTaxAmount(new BigDecimal("5.02"));
         original.setNetAmount(new BigDecimal("80.99"));
 
-        SaleReturnItem returnItem = SalesReturnController.buildReturnItem(original, 1);
+        SaleReturnItem returnItem = SalesReturnController.buildReturnItem(original, 1, 0);
 
         assertEquals(new BigDecimal("27.00"), returnItem.getNetAmount());
         assertEquals(new BigDecimal("1.68"), returnItem.getTaxAmount());
@@ -83,6 +83,24 @@ class SalesReturnControllerTest {
         SaleReturnItem returnItem = new SaleReturnItem();
         returnItem.setQuantity(2);
 
+        assertFalse(SalesReturnController.isPartialReturn(invoice, java.util.List.of(returnItem)));
+    }
+
+    @Test
+    void isPartialReturnIncludesFreeQuantityInFullReturnCalculation() {
+        SaleInvoice invoice = new SaleInvoice();
+        SaleItem original = new SaleItem();
+        original.setQuantity(10);
+        original.setFreeQuantity(1);
+        invoice.setItems(java.util.List.of(original));
+
+        SaleReturnItem returnItem = new SaleReturnItem();
+        returnItem.setQuantity(10);
+        returnItem.setFreeQuantity(0); // Only returned billed, kept free
+
+        assertTrue(SalesReturnController.isPartialReturn(invoice, java.util.List.of(returnItem)));
+
+        returnItem.setFreeQuantity(1);
         assertFalse(SalesReturnController.isPartialReturn(invoice, java.util.List.of(returnItem)));
     }
 }

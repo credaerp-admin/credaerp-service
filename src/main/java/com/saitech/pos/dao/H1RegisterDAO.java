@@ -1,6 +1,7 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +25,26 @@ public class H1RegisterDAO {
      * Uses the immutable H1 register instead of reconstructing from invoices.
      */
     public List<Map<String, Object>> getH1Records(LocalDateTime startDate, LocalDateTime endDate) {
+        return getH1RecordsPage(startDate, endDate, 0, Integer.MAX_VALUE);
+    }
+
+    public int getH1RecordsCount(LocalDateTime startDate, LocalDateTime endDate) {
+        String sql = "SELECT COUNT(*) FROM h1_dispensing_register WHERE dispensed_at BETWEEN ? AND ? AND record_status = 'Active' AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.valueOf(startDate));
+            ps.setTimestamp(2, Timestamp.valueOf(endDate));
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting H1 records", e);
+        }
+        return 0;
+    }
+
+    public List<Map<String, Object>> getH1RecordsPage(LocalDateTime startDate, LocalDateTime endDate, int offset, int limit) {
         List<Map<String, Object>> records = new ArrayList<>();
         
         String sql = "SELECT " +
@@ -44,28 +65,30 @@ public class H1RegisterDAO {
                 "WHERE h1.dispensed_at BETWEEN ? AND ? " +
                 "  AND h1.record_status = 'Active' " +
                 "  AND h1.tenant_id = ? " +
-                "ORDER BY h1.dispensed_at DESC";
+                "ORDER BY h1.dispensed_at DESC LIMIT ? OFFSET ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
             PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setTimestamp(1, Timestamp.valueOf(startDate));
             ps.setTimestamp(2, Timestamp.valueOf(endDate));
             ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setInt(4, limit);
+            ps.setInt(5, offset);
 
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> record = new HashMap<>();
-                record.put("invoice_date", rs.getTimestamp("invoice_date").toLocalDateTime());
-                record.put("invoice_no", rs.getString("invoice_no"));
-                record.put("item_name", rs.getString("item_name"));
-                record.put("schedule_name", rs.getString("schedule_name"));
-                record.put("batch_no", rs.getString("batch_no"));
-                record.put("quantity", rs.getInt("quantity"));
-                record.put("customer_name", rs.getString("customer_name"));
-                record.put("customer_phone", rs.getString("customer_phone"));
-                record.put("customer_address", rs.getString("customer_address"));
-                record.put("doctor_name", rs.getString("doctor_name"));
-                record.put("dispensed_by", rs.getString("dispensed_by"));
+                record.put("invoice_date", JdbcUtil.safeGetLocalDateTime(rs, "invoice_date"));
+                record.put("invoice_no", JdbcUtil.safeGetString(rs, "invoice_no"));
+                record.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
+                record.put("schedule_name", JdbcUtil.safeGetString(rs, "schedule_name"));
+                record.put("batch_no", JdbcUtil.safeGetString(rs, "batch_no"));
+                record.put("quantity", JdbcUtil.safeGetInt(rs, "quantity"));
+                record.put("customer_name", JdbcUtil.safeGetString(rs, "customer_name"));
+                record.put("customer_phone", JdbcUtil.safeGetString(rs, "customer_phone"));
+                record.put("customer_address", JdbcUtil.safeGetString(rs, "customer_address"));
+                record.put("doctor_name", JdbcUtil.safeGetString(rs, "doctor_name"));
+                record.put("dispensed_by", JdbcUtil.safeGetString(rs, "dispensed_by"));
                 records.add(record);
             }
         } catch (SQLException e) {
@@ -78,6 +101,26 @@ public class H1RegisterDAO {
      * Get Narcotics (Schedule X) dispensing records for a date range.
      */
     public List<Map<String, Object>> getNarcoticsRecords(LocalDateTime startDate, LocalDateTime endDate) {
+        return getNarcoticsRecordsPage(startDate, endDate, 0, Integer.MAX_VALUE);
+    }
+
+    public int getNarcoticsRecordsCount(LocalDateTime startDate, LocalDateTime endDate) {
+        String sql = "SELECT COUNT(*) FROM narcotics_register WHERE dispensed_at BETWEEN ? AND ? AND record_status = 'Active' AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.valueOf(startDate));
+            ps.setTimestamp(2, Timestamp.valueOf(endDate));
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting narcotics records", e);
+        }
+        return 0;
+    }
+
+    public List<Map<String, Object>> getNarcoticsRecordsPage(LocalDateTime startDate, LocalDateTime endDate, int offset, int limit) {
         List<Map<String, Object>> records = new ArrayList<>();
 
         String sql = "SELECT " +
@@ -96,29 +139,30 @@ public class H1RegisterDAO {
                 "LEFT JOIN app_user u ON nr.dispensed_by = u.id AND u.tenant_id = nr.tenant_id " +
                 "LEFT JOIN sales_invoice si ON nr.sale_invoice_id = si.id AND si.tenant_id = nr.tenant_id " +
                 "WHERE nr.dispensed_at BETWEEN ? AND ? AND nr.tenant_id = ? AND nr.record_status = 'Active' " +
-                "ORDER BY nr.dispensed_at DESC";
+                "ORDER BY nr.dispensed_at DESC LIMIT ? OFFSET ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setTimestamp(1, Timestamp.valueOf(startDate));
             ps.setTimestamp(2, Timestamp.valueOf(endDate));
             ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setInt(4, limit);
+            ps.setInt(5, offset);
 
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> record = new HashMap<>();
-                record.put("dispensed_at", rs.getTimestamp("dispensed_at").toLocalDateTime());
-                record.put("item_name", rs.getString("item_name"));
-                record.put("batch_no", rs.getString("batch_no"));
-                record.put("quantity", rs.getInt("quantity"));
-                record.put("customer_name", rs.getString("customer_name"));
-                record.put("customer_address", rs.getString("customer_address"));
-                record.put("doctor_name", rs.getString("doctor_name"));
-                record.put("doctor_registration_no", rs.getString("doctor_registration_no"));
-                record.put("prescription_date", rs.getDate("prescription_date") != null ?
-                        rs.getDate("prescription_date").toLocalDate() : null);
-                record.put("dispensed_by", rs.getString("dispensed_by"));
-                record.put("invoice_no", rs.getString("invoice_no"));
+                record.put("dispensed_at", JdbcUtil.safeGetLocalDateTime(rs, "dispensed_at"));
+                record.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
+                record.put("batch_no", JdbcUtil.safeGetString(rs, "batch_no"));
+                record.put("quantity", JdbcUtil.safeGetInt(rs, "quantity"));
+                record.put("customer_name", JdbcUtil.safeGetString(rs, "customer_name"));
+                record.put("customer_address", JdbcUtil.safeGetString(rs, "customer_address"));
+                record.put("doctor_name", JdbcUtil.safeGetString(rs, "doctor_name"));
+                record.put("doctor_registration_no", JdbcUtil.safeGetString(rs, "doctor_registration_no"));
+                record.put("prescription_date", JdbcUtil.safeGetLocalDate(rs, "prescription_date"));
+                record.put("dispensed_by", JdbcUtil.safeGetString(rs, "dispensed_by"));
+                record.put("invoice_no", JdbcUtil.safeGetString(rs, "invoice_no"));
                 records.add(record);
             }
         } catch (SQLException e) {

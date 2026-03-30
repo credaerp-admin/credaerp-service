@@ -28,12 +28,19 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
 import java.util.ResourceBundle;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.stream.Collectors;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
+import javafx.scene.layout.StackPane;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class InvoiceHistoryController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(InvoiceHistoryController.class);
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML
     private TextField searchField;
@@ -55,6 +62,18 @@ public class InvoiceHistoryController implements Initializable {
     private TableColumn<SaleInvoice, String> statusCol;
     @FXML
     private ProgressIndicator historyProgress;
+    @FXML
+    private Label paginationLabel;
+    @FXML
+    private Button prevPageBtn;
+    @FXML
+    private Button nextPageBtn;
+
+    private int currentPage = 0;
+    private static final int ITEMS_PER_PAGE = 50;
+    private int totalInvoices = 0;
+    private PauseTransition searchDebounce;
+    private final AtomicLong invoiceLoadRequestVersion = new AtomicLong();
 
     private SaleDAO saleDAO = new SaleDAO();
     private CustomerDAO customerDAO = new CustomerDAO();
@@ -66,12 +85,19 @@ public class InvoiceHistoryController implements Initializable {
         setupTable();
         startDate.setValue(LocalDate.now().minusDays(30));
         endDate.setValue(LocalDate.now());
-        loadInvoices();
-        logger.info("InvoiceHistoryController initialized.");
+
+        searchDebounce = new PauseTransition(Duration.millis(300));
+        searchDebounce.setOnFinished(e -> {
+            currentPage = 0;
+            loadInvoices();
+        });
 
         searchField.textProperty().addListener((obs, oldVal, newVal) -> {
-            filterInvoices(newVal);
+            searchDebounce.playFromStart();
         });
+
+        loadInvoices();
+        logger.info("InvoiceHistoryController initialized.");
     }
 
     private void setupTable() {
@@ -259,25 +285,62 @@ public class InvoiceHistoryController implements Initializable {
 
     private void loadInvoices() {
         setUIBusy(true);
-        LocalDateTime start = startDate.getValue().atStartOfDay();
-        LocalDateTime end = endDate.getValue().atTime(LocalTime.MAX);
-        
-        javafx.concurrent.Task<List<SaleInvoice>> loadTask = new javafx.concurrent.Task<>() {
+        invoiceTable.setOpacity(0.5);
+        invoiceTable.setPlaceholder(new Label("Loading invoice history..."));
+        LocalDate startDateValue = startDate != null && startDate.getValue() != null ? startDate.getValue() : LocalDate.now().minusDays(30);
+        LocalDate endDateValue = endDate != null && endDate.getValue() != null ? endDate.getValue() : LocalDate.now();
+        if (endDateValue.isBefore(startDateValue)) {
+            LocalDate swap = startDateValue;
+            startDateValue = endDateValue;
+            endDateValue = swap;
+        }
+
+        final LocalDateTime start = startDateValue.atStartOfDay();
+        final LocalDateTime end = endDateValue.atTime(LocalTime.MAX);
+        final String query = searchField.getText() != null ? searchField.getText().trim() : "";
+        final int offset = currentPage * ITEMS_PER_PAGE;
+        final long requestVersion = invoiceLoadRequestVersion.incrementAndGet();
+
+        record InvoicePage(List<SaleInvoice> invoices, int totalCount) {}
+
+        javafx.concurrent.Task<InvoicePage> loadTask = new javafx.concurrent.Task<>() {
             @Override
-            protected List<SaleInvoice> call() throws Exception {
-                return saleDAO.getInvoicesByDateRange(start, end);
+            protected InvoicePage call() throws Exception {
+                CompletableFuture<Integer> totalCountFuture = CompletableFuture.supplyAsync(
+                        () -> saleDAO.getInvoiceCount(query, start, end),
+                        BACKGROUND_EXECUTOR);
+                CompletableFuture<List<SaleInvoice>> invoicesFuture = CompletableFuture.supplyAsync(
+                        () -> saleDAO.getInvoicesPage(query, start, end, offset, ITEMS_PER_PAGE),
+                        BACKGROUND_EXECUTOR);
+                return new InvoicePage(invoicesFuture.join(), totalCountFuture.join());
             }
 
             @Override
             protected void succeeded() {
+                if (requestVersion != invoiceLoadRequestVersion.get()) {
+                    return;
+                }
                 setUIBusy(false);
-                invoiceList.setAll(getValue());
+                InvoicePage page = getValue();
+                totalInvoices = page.totalCount();
+                invoiceList.setAll(page.invoices());
                 invoiceTable.setItems(invoiceList);
+                if (page.invoices().isEmpty()) {
+                    invoiceTable.setPlaceholder(new Label(query.isEmpty()
+                            ? "No sales invoices found matching the current filters."
+                            : "No sales invoices found for the current search."));
+                }
+                updatePaginationUI();
+                invoiceTable.setOpacity(1.0);
             }
 
             @Override
             protected void failed() {
+                if (requestVersion != invoiceLoadRequestVersion.get()) {
+                    return;
+                }
                 setUIBusy(false);
+                invoiceTable.setOpacity(1.0);
                 logger.error("Failed to load invoices", getException());
                 showAlert("Error", "Could not load invoice history.");
             }
@@ -285,8 +348,34 @@ public class InvoiceHistoryController implements Initializable {
         AppExecutor.runTask(loadTask);
     }
 
+    private void updatePaginationUI() {
+        int start = totalInvoices == 0 ? 0 : currentPage * ITEMS_PER_PAGE + 1;
+        int end = Math.min((currentPage + 1) * ITEMS_PER_PAGE, totalInvoices);
+        paginationLabel.setText(String.format("Showing %d-%d of %d items", start, end, totalInvoices));
+        
+        prevPageBtn.setDisable(currentPage == 0);
+        nextPageBtn.setDisable(end >= totalInvoices);
+    }
+
+    @FXML
+    private void handlePreviousPage() {
+        if (currentPage > 0) {
+            currentPage--;
+            loadInvoices();
+        }
+    }
+
+    @FXML
+    private void handleNextPage() {
+        if ((currentPage + 1) * ITEMS_PER_PAGE < totalInvoices) {
+            currentPage++;
+            loadInvoices();
+        }
+    }
+
     @FXML
     public void handleSearch() {
+        currentPage = 0;
         loadInvoices();
     }
 
@@ -295,21 +384,8 @@ public class InvoiceHistoryController implements Initializable {
         searchField.clear();
         startDate.setValue(LocalDate.now().minusDays(30));
         endDate.setValue(LocalDate.now());
+        currentPage = 0;
         loadInvoices();
-    }
-
-    private void filterInvoices(String query) {
-        if (query == null || query.isEmpty()) {
-            invoiceTable.setItems(invoiceList);
-            return;
-        }
-
-        String lowerQuery = query.toLowerCase();
-        ObservableList<SaleInvoice> filteredList = invoiceList.stream()
-                .filter(i -> i.getInvoiceNo().toLowerCase().contains(lowerQuery) ||
-                        (i.getCustomerName() != null && i.getCustomerName().toLowerCase().contains(lowerQuery)))
-                .collect(Collectors.toCollection(FXCollections::observableArrayList));
-        invoiceTable.setItems(filteredList);
     }
 
     @FXML
@@ -362,11 +438,24 @@ public class InvoiceHistoryController implements Initializable {
 
         Optional<ButtonType> result = alert.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
+            // Requirement Phase 10: Mandatory cancellation reasons
+            TextInputDialog reasonDialog = new TextInputDialog();
+            reasonDialog.setTitle("Cancellation Reason");
+            reasonDialog.setHeaderText("Reason for cancelling Invoice " + selected.getInvoiceNo());
+            reasonDialog.setContentText("Enter reason:");
+            
+            Optional<String> reasonResult = reasonDialog.showAndWait();
+            if (reasonResult.isEmpty() || reasonResult.get().trim().isEmpty()) {
+                showAlert("Reason Required", "A reason is mandatory for auditing purposes.");
+                return;
+            }
+            String reason = reasonResult.get().trim();
+
             setUIBusy(true);
             javafx.concurrent.Task<Boolean> cancelTask = new javafx.concurrent.Task<>() {
                 @Override
                 protected Boolean call() throws Exception {
-                    return saleDAO.cancelInvoice(selected.getId());
+                    return saleDAO.cancelInvoice(selected.getId(), reason);
                 }
 
                 @Override
@@ -446,35 +535,59 @@ public class InvoiceHistoryController implements Initializable {
             return;
         }
 
-        Customer customer = customerDAO.getCustomerById(selected.getCustomerId());
-        if (customer == null) {
-            showAlert("Customer Missing", "Linked customer could not be loaded.");
-            return;
-        }
+        setUIBusy(true);
+        javafx.concurrent.Task<Customer> loadCustomerTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected Customer call() {
+                return customerDAO.getCustomerById(selected.getCustomerId());
+            }
 
-        try {
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/customer_payment.fxml"));
-            Parent page = loader.load();
-            Stage stage = new Stage();
-            stage.setTitle("Receive Customer Payment");
-            UiUtil.configureModal(stage, invoiceTable.getScene().getWindow());
-            Scene scene = UiUtil.createStyledScene(getClass(), page);
-            stage.setScene(scene);
+            @Override
+            protected void succeeded() {
+                setUIBusy(false);
+                Customer customer = getValue();
+                if (customer == null) {
+                    showAlert("Customer Missing", "Linked customer could not be loaded.");
+                    return;
+                }
 
-            CustomerPaymentController controller = loader.getController();
-            controller.setInitialSelection(customer, selected);
-            stage.showAndWait();
-            loadInvoices();
-        } catch (Exception e) {
-            logger.error("Error opening customer payment dialog", e);
-            showAlert("Error", "Could not open customer payment dialog.");
-        }
+                try {
+                    FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/customer_payment.fxml"));
+                    Parent page = loader.load();
+                    Stage stage = new Stage();
+                    stage.setTitle("Receive Customer Payment");
+                    UiUtil.configureModal(stage, invoiceTable.getScene().getWindow());
+                    Scene scene = UiUtil.createStyledScene(getClass(), page);
+                    stage.setScene(scene);
+
+                    CustomerPaymentController controller = loader.getController();
+                    controller.setInitialSelection(customer, selected);
+                    stage.showAndWait();
+                    loadInvoices();
+                } catch (Exception e) {
+                    logger.error("Error opening customer payment dialog", e);
+                    showAlert("Error", "Could not open customer payment dialog.");
+                }
+            }
+
+            @Override
+            protected void failed() {
+                setUIBusy(false);
+                logger.error("Failed to load customer {} for payment dialog", selected.getCustomerId(), getException());
+                showAlert("Error", "Could not load the linked customer.");
+            }
+        };
+        AppExecutor.runTask(loadCustomerTask);
     }
 
     private void setUIBusy(boolean busy) {
         if (historyProgress != null) historyProgress.setVisible(busy);
         invoiceTable.setDisable(busy);
         searchField.setDisable(busy);
+        if (startDate != null) startDate.setDisable(busy);
+        if (endDate != null) endDate.setDisable(busy);
+        if (prevPageBtn != null) prevPageBtn.setDisable(busy || currentPage == 0);
+        if (nextPageBtn != null) nextPageBtn.setDisable(busy || (currentPage + 1) * ITEMS_PER_PAGE >= totalInvoices);
     }
 
     private void showAlert(String title, String content) {

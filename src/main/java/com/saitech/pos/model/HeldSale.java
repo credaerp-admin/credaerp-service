@@ -17,10 +17,10 @@ public class HeldSale {
     private String doctorName;
     private String paymentMode;
     private String appliedCreditNoteNo;
-    private BigDecimal appliedCreditAmount;
+    private BigDecimal appliedCreditAmount = BigDecimal.ZERO;
     private List<SalePayment> payments = new ArrayList<>();
     private int itemCount;
-    private BigDecimal totalAmount;
+    private BigDecimal totalAmount = BigDecimal.ZERO;
     private String notes;
     private int createdBy;
     private LocalDateTime heldAt;

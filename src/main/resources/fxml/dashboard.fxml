@@ -166,9 +166,9 @@
              <!-- Top Selling Medicines Bar Chart -->
              <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card">
                 <Label text="Fast Moving Medicines (Last 30 Days)" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
-                <BarChart fx:id="topItemsChart" animated="true" HBox.hgrow="ALWAYS" prefHeight="300" legendVisible="false">
-                    <xAxis><CategoryAxis side="BOTTOM" label="Medicine Name" /></xAxis>
-                    <yAxis><NumberAxis side="LEFT" label="Quantity Sold" /></yAxis>
+                <BarChart fx:id="topItemsChart" animated="true" HBox.hgrow="ALWAYS" prefHeight="350" legendVisible="false" categoryGap="8.0" barGap="1.0">
+                    <xAxis><NumberAxis side="BOTTOM" label="Quantity Sold" forceZeroInRange="true" /></xAxis>
+                    <yAxis><CategoryAxis side="LEFT" label="Medicine Name" tickLabelGap="5" animated="false" /></yAxis>
                 </BarChart>
             </VBox>
         </HBox>
@@ -183,12 +183,14 @@
                     <Label text="Today" styleClass="badge, badge-info" />
                 </HBox>
                 <TableView fx:id="recentSalesTable" prefHeight="250" styleClass="table-view" style="-fx-border-width: 1 0 0 0; -fx-background-radius: 0 0 14 14; -fx-border-radius: 0;">
+                    <placeholder><Label text="No records available for today." style="-fx-text-fill: -t-text-muted;" /></placeholder>
                     <columns>
                         <TableColumn fx:id="saleInvoiceCol" text="Invoice No" prefWidth="120" />
                         <TableColumn fx:id="saleCustomerCol" text="Patient Name" prefWidth="180" />
                         <TableColumn fx:id="saleAmountCol" text="Net Amount" prefWidth="120" />
                         <TableColumn fx:id="saleTimeCol" text="Time" prefWidth="100" />
                     </columns>
+                    <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
                 </TableView>
             </VBox>
 
@@ -200,12 +202,14 @@
                     <Label text="Action Required" styleClass="badge, badge-danger" />
                 </HBox>
                 <TableView fx:id="expiryTable" prefHeight="250" styleClass="table-view" style="-fx-border-width: 1 0 0 0; -fx-background-radius: 0 0 14 14; -fx-border-radius: 0;">
+                    <placeholder><Label text="No stock expiring within 30 days." style="-fx-text-fill: -t-text-muted;" /></placeholder>
                     <columns>
                         <TableColumn fx:id="expiryItemCol" text="Medicine Name" prefWidth="200" />
                         <TableColumn fx:id="expiryBatchCol" text="Batch No" prefWidth="100" />
                         <TableColumn fx:id="expiryDateCol" text="Expiry Date" prefWidth="100" />
                         <TableColumn fx:id="expiryQtyCol" text="Units Left" prefWidth="80" />
                     </columns>
+                    <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
                 </TableView>
             </VBox>
         </HBox>

@@ -3,10 +3,9 @@ package com.saitech.pos.util;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.sql.ResultSet;
-import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import org.slf4j.Logger;
@@ -15,11 +14,25 @@ import org.slf4j.LoggerFactory;
 public class DatabaseUtil {
     private static final Logger logger = LoggerFactory.getLogger(DatabaseUtil.class);
     private static volatile HikariDataSource dataSource;
+    private static final DataSourceFactory DEFAULT_DATA_SOURCE_FACTORY = HikariDataSource::new;
+    private static final RetrySleeper DEFAULT_RETRY_SLEEPER = Thread::sleep;
+    private static volatile DataSourceFactory dataSourceFactory = DEFAULT_DATA_SOURCE_FACTORY;
+    private static volatile RetrySleeper retrySleeper = DEFAULT_RETRY_SLEEPER;
 
     private static final int MAX_RETRY_ATTEMPTS = 3;
     private static final long RETRY_BASE_DELAY_MS = 500;
 
-    private static HikariDataSource getDataSource() {
+    @FunctionalInterface
+    interface DataSourceFactory {
+        HikariDataSource create(HikariConfig config);
+    }
+
+    @FunctionalInterface
+    interface RetrySleeper {
+        void sleep(long delayMs) throws InterruptedException;
+    }
+
+    private static HikariDataSource getDataSource() throws SQLException {
         if (dataSource == null || dataSource.isClosed()) {
             synchronized (DatabaseUtil.class) {
                 if (dataSource == null || dataSource.isClosed()) {
@@ -52,7 +65,7 @@ public class DatabaseUtil {
 
                     logger.info("Initializing HikariCP connection pool for database: {} (driver: {})",
                             Constants.DB_URL, Constants.DB_DRIVER);
-                    dataSource = new HikariDataSource(config);
+                    dataSource = createDataSource(config);
                 }
             }
         }
@@ -71,7 +84,7 @@ public class DatabaseUtil {
                     logger.warn("Database connection attempt {} failed, retrying in {}ms: {}", 
                         attempt, delay, e.getMessage());
                     try {
-                        Thread.sleep(delay);
+                        retrySleeper.sleep(delay);
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                         throw e;
@@ -124,15 +137,13 @@ public class DatabaseUtil {
     }
 
     public static String getLastBackupTime() {
-        String sql = "SELECT MAX(created_at) as last_backup FROM backup_history";
+        String sql = "SELECT MAX(created_at) as last_backup FROM backup_history WHERE status = 'SUCCESS'";
         try (Connection conn = getConnection();
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             if (rs.next()) {
-                Timestamp ts = rs.getTimestamp("last_backup");
-                if (ts != null) {
-                    return ts.toLocalDateTime().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"));
-                }
+                LocalDateTime lastBackup = JdbcUtil.safeGetLocalDateTime(rs, "last_backup");
+                return lastBackup.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"));
             }
         } catch (SQLException e) {
             // Table might not exist yet, return null
@@ -149,6 +160,36 @@ public class DatabaseUtil {
             return currentDataSource.getHikariPoolMXBean().getActiveConnections();
         }
         return 0;
+    }
+
+    static void setDataSourceFactoryForTest(DataSourceFactory factory) {
+        synchronized (DatabaseUtil.class) {
+            closePool();
+            dataSourceFactory = factory != null ? factory : DEFAULT_DATA_SOURCE_FACTORY;
+        }
+    }
+
+    static void setRetrySleeperForTest(RetrySleeper sleeper) {
+        retrySleeper = sleeper != null ? sleeper : DEFAULT_RETRY_SLEEPER;
+    }
+
+    static void resetTestHooks() {
+        setDataSourceFactoryForTest(DEFAULT_DATA_SOURCE_FACTORY);
+        setRetrySleeperForTest(DEFAULT_RETRY_SLEEPER);
+    }
+
+    private static HikariDataSource createDataSource(HikariConfig config) throws SQLException {
+        HikariDataSource newDataSource = null;
+        try {
+            newDataSource = dataSourceFactory.create(config);
+            return newDataSource;
+        } catch (RuntimeException e) {
+            if (newDataSource != null && !newDataSource.isClosed()) {
+                newDataSource.close();
+            }
+            logger.warn("Database pool initialization failed: {}", e.getMessage());
+            throw new SQLException("Failed to initialize database connection pool", e);
+        }
     }
 
     private static boolean isPostgresUrl(String jdbcUrl) {

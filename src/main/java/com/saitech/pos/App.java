@@ -9,6 +9,7 @@ import com.saitech.pos.util.BackupManager;
 import com.saitech.pos.util.BackupSettings;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.LicenseManager;
+import com.saitech.pos.util.print.PdfExportRuntime;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -20,6 +21,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -29,6 +31,8 @@ public class App extends Application {
 
     private static final Logger logger = LoggerFactory.getLogger(App.class);
     private static final AtomicBoolean shutdownHookRegistered = new AtomicBoolean(false);
+    private static final Duration STARTUP_CATCH_UP_DELAY = Duration.ofMinutes(1);
+    private static final Duration NEAR_SCHEDULE_THRESHOLD = Duration.ofMinutes(15);
     private static volatile App runningInstance;
     private ScheduledExecutorService backupScheduler;
     private final AtomicBoolean backupOnExitTriggered = new AtomicBoolean(false);
@@ -115,6 +119,7 @@ public class App extends Application {
         stage.show();
         logger.info("Primary stage shown. Login screen FXML loaded.");
 
+        PdfExportRuntime.warmUpAsync();
         setupBackupScheduler();
     }
 
@@ -135,6 +140,7 @@ public class App extends Application {
             return t;
         });
 
+        scheduleCatchUpBackupIfNeeded();
         scheduleNextBackup();
 
         // Add shutdown hook to close database pool and scheduler
@@ -179,22 +185,66 @@ public class App extends Application {
         }
 
         long delayMillis = Math.max(1000L, delay.toMillis());
-        logger.info("Next automatic database backup scheduled in {} minutes ({} at {:02d}:{:02d}).",
+        logger.info("Next automatic database backup scheduled in {} minutes ({} at {}).",
                 Math.max(1L, delay.toMinutes()),
                 BackupSettings.getBackupSchedule(),
-                BackupSettings.getBackupHour(),
-                BackupSettings.getBackupMinute());
+                String.format("%02d:%02d", BackupSettings.getBackupHour(), BackupSettings.getBackupMinute()));
 
         backupScheduler.schedule(() -> {
             try {
                 logger.info("Executing scheduled background database backup...");
-                BackupManager.performBackup();
+                BackupManager.performBackup(BackupManager.BackupTrigger.SCHEDULED);
             } catch (Exception e) {
                 logger.error("Error during scheduled background backup", e);
             } finally {
                 scheduleNextBackup();
             }
         }, delayMillis, TimeUnit.MILLISECONDS);
+    }
+
+    private void scheduleCatchUpBackupIfNeeded() {
+        if (backupScheduler == null || backupScheduler.isShutdown()) {
+            return;
+        }
+
+        Duration nextScheduledDelay = BackupSettings.computeNextRunDelay();
+        if (nextScheduledDelay == null || nextScheduledDelay.compareTo(NEAR_SCHEDULE_THRESHOLD) <= 0) {
+            return;
+        }
+
+        LocalDateTime lastSuccessfulBackup = BackupManager.getLastSuccessfulBackupTime();
+        if (lastSuccessfulBackup == null) {
+            logger.info("No successful backup has been recorded yet. Scheduling initial catch-up backup in {} minute(s).",
+                    Math.max(1L, STARTUP_CATCH_UP_DELAY.toMinutes()));
+            scheduleStartupCatchUpBackup();
+            return;
+        }
+
+        if (!BackupSettings.isCatchUpBackupDue(lastSuccessfulBackup)) {
+            return;
+        }
+
+        logger.info("Last successful backup at {} is older than the configured {} window. Scheduling catch-up backup in {} minute(s).",
+                lastSuccessfulBackup,
+                BackupSettings.getBackupSchedule(),
+                Math.max(1L, STARTUP_CATCH_UP_DELAY.toMinutes()));
+
+        scheduleStartupCatchUpBackup();
+    }
+
+    private void scheduleStartupCatchUpBackup() {
+        if (backupScheduler == null || backupScheduler.isShutdown()) {
+            return;
+        }
+
+        backupScheduler.schedule(() -> {
+            try {
+                logger.info("Executing startup catch-up database backup...");
+                BackupManager.performBackup(BackupManager.BackupTrigger.STARTUP_CATCH_UP);
+            } catch (Exception e) {
+                logger.error("Error during startup catch-up backup", e);
+            }
+        }, Math.max(1000L, STARTUP_CATCH_UP_DELAY.toMillis()), TimeUnit.MILLISECONDS);
     }
 
     private void performBackupOnExitIfConfigured() {
@@ -210,7 +260,7 @@ public class App extends Application {
 
         try {
             logger.info("Executing configured backup-on-exit task...");
-            BackupManager.performBackup();
+            BackupManager.performBackup(BackupManager.BackupTrigger.EXIT);
         } catch (Exception e) {
             logger.error("Backup-on-exit failed", e);
         }

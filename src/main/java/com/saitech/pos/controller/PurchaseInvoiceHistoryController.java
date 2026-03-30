@@ -11,15 +11,21 @@ import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.control.*;
-import javafx.scene.control.cell.PropertyValueFactory;
 
 import java.math.BigDecimal;
 import java.net.URL;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.ResourceBundle;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class PurchaseInvoiceHistoryController implements Initializable {
+    private static final int ITEMS_PER_PAGE = 50;
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML private TextField searchField;
     @FXML private DatePicker startDate;
@@ -32,15 +38,23 @@ public class PurchaseInvoiceHistoryController implements Initializable {
     @FXML private TableColumn<PurchaseInvoice, BigDecimal> paidCol;
     @FXML private TableColumn<PurchaseInvoice, BigDecimal> balanceCol;
     @FXML private TableColumn<PurchaseInvoice, String> statusCol;
+    @FXML private Label paginationLabel;
+    @FXML private Button prevPageBtn;
+    @FXML private Button nextPageBtn;
 
     private PurchaseDAO purchaseDAO = new PurchaseDAO();
     private VendorPaymentDAO vendorPaymentDAO = new VendorPaymentDAO();
     private ObservableList<PurchaseInvoice> purchaseInvoices = FXCollections.observableArrayList();
+    private final AtomicLong searchRequestVersion = new AtomicLong();
+    private int currentPage = 0;
+    private int totalInvoices = 0;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
-        handleSearch();
+        startDate.setValue(LocalDate.now().minusDays(30));
+        endDate.setValue(LocalDate.now());
+        loadInvoices();
     }
 
     private void setupTable() {
@@ -92,34 +106,60 @@ public class PurchaseInvoiceHistoryController implements Initializable {
 
     @FXML
     private void handleSearch() {
+        currentPage = 0;
+        loadInvoices();
+    }
+
+    private void loadInvoices() {
         if (startDate.getValue() != null && endDate.getValue() != null
                 && startDate.getValue().isAfter(endDate.getValue())) {
             showAlert("Invalid Date Range", "From Date cannot be later than To Date.");
             return;
         }
 
+        String query = searchField != null ? searchField.getText() : null;
+        LocalDate fromDate = startDate != null ? startDate.getValue() : null;
+        LocalDate toDate = endDate != null ? endDate.getValue() : null;
+        LocalDateTime fromDateTime = fromDate != null ? fromDate.atStartOfDay() : LocalDate.now().minusDays(30).atStartOfDay();
+        LocalDateTime toDateTime = toDate != null ? toDate.atTime(LocalTime.MAX) : LocalDate.now().atTime(LocalTime.MAX);
+        int offset = currentPage * ITEMS_PER_PAGE;
+        long requestVersion = searchRequestVersion.incrementAndGet();
+
         purchaseTable.setPlaceholder(new Label("Loading procurement invoices..."));
         setSearchBusy(true);
 
-        javafx.concurrent.Task<List<PurchaseInvoice>> searchTask = new javafx.concurrent.Task<>() {
+        record PurchaseInvoicePage(List<PurchaseInvoice> rows, int totalCount) {}
+
+        javafx.concurrent.Task<PurchaseInvoicePage> searchTask = new javafx.concurrent.Task<>() {
             @Override
-            protected List<PurchaseInvoice> call() {
-                return purchaseDAO.getInvoicesByCriteria(
-                        searchField.getText(),
-                        startDate.getValue(),
-                        endDate.getValue()
-                );
+            protected PurchaseInvoicePage call() {
+                CompletableFuture<List<PurchaseInvoice>> rowsFuture = CompletableFuture.supplyAsync(
+                        () -> purchaseDAO.getPurchaseInvoicesPage(query, fromDateTime, toDateTime, offset, ITEMS_PER_PAGE),
+                        BACKGROUND_EXECUTOR);
+                CompletableFuture<Integer> countFuture = CompletableFuture.supplyAsync(
+                        () -> purchaseDAO.getInvoiceCount(query != null ? query : "", fromDateTime, toDateTime),
+                        BACKGROUND_EXECUTOR);
+                return new PurchaseInvoicePage(rowsFuture.join(), countFuture.join());
             }
 
             @Override
             protected void succeeded() {
-                purchaseInvoices.setAll(getValue());
+                if (requestVersion != searchRequestVersion.get()) {
+                    return;
+                }
+                PurchaseInvoicePage page = getValue();
+                totalInvoices = page.totalCount();
+                purchaseInvoices.setAll(page.rows());
                 purchaseTable.setPlaceholder(new Label("No procurement invoices found."));
+                updatePaginationUI();
                 setSearchBusy(false);
             }
 
             @Override
             protected void failed() {
+                if (requestVersion != searchRequestVersion.get()) {
+                    return;
+                }
                 purchaseTable.setPlaceholder(new Label("Error loading procurement invoices."));
                 setSearchBusy(false);
                 showAlert("Search Failed", "Could not load procurement invoices.");
@@ -131,9 +171,40 @@ public class PurchaseInvoiceHistoryController implements Initializable {
     @FXML
     private void handleReset() {
         searchField.clear();
-        startDate.setValue(null);
-        endDate.setValue(null);
-        handleSearch();
+        startDate.setValue(LocalDate.now().minusDays(30));
+        endDate.setValue(LocalDate.now());
+        currentPage = 0;
+        loadInvoices();
+    }
+
+    @FXML
+    private void handlePreviousPage() {
+        if (currentPage > 0) {
+            currentPage--;
+            loadInvoices();
+        }
+    }
+
+    @FXML
+    private void handleNextPage() {
+        if ((currentPage + 1) * ITEMS_PER_PAGE < totalInvoices) {
+            currentPage++;
+            loadInvoices();
+        }
+    }
+
+    private void updatePaginationUI() {
+        int start = totalInvoices == 0 ? 0 : currentPage * ITEMS_PER_PAGE + 1;
+        int end = totalInvoices == 0 ? 0 : Math.min((currentPage + 1) * ITEMS_PER_PAGE, totalInvoices);
+        if (paginationLabel != null) {
+            paginationLabel.setText(String.format("Showing %d-%d of %d invoices", start, end, totalInvoices));
+        }
+        if (prevPageBtn != null) {
+            prevPageBtn.setDisable(currentPage == 0);
+        }
+        if (nextPageBtn != null) {
+            nextPageBtn.setDisable(end >= totalInvoices);
+        }
     }
 
     @FXML
@@ -276,13 +347,33 @@ public class PurchaseInvoiceHistoryController implements Initializable {
             showAlert("Selection Required", "Please select a purchase invoice to print.");
             return;
         }
-        
-        // Ensure items are loaded
-        if (selected.getItems() == null || selected.getItems().isEmpty()) {
-            selected.setItems(purchaseDAO.getItemsByPurchaseId(selected.getId()));
+
+        if (selected.getItems() != null && !selected.getItems().isEmpty()) {
+            com.saitech.pos.util.PrinterUtil.printPurchaseInvoice(selected);
+            return;
         }
-        
-        com.saitech.pos.util.PrinterUtil.printPurchaseInvoice(selected);
+
+        setSearchBusy(true);
+        javafx.concurrent.Task<List<PurchaseItem>> loadTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<PurchaseItem> call() throws Exception {
+                return purchaseDAO.getItemsByPurchaseId(selected.getId());
+            }
+
+            @Override
+            protected void succeeded() {
+                setSearchBusy(false);
+                selected.setItems(getValue());
+                com.saitech.pos.util.PrinterUtil.printPurchaseInvoice(selected);
+            }
+
+            @Override
+            protected void failed() {
+                setSearchBusy(false);
+                showAlert("Print Failed", "Could not load invoice items for printing.");
+            }
+        };
+        AppExecutor.runTask(loadTask);
     }
 
     private void showAlert(String title, String message) {
@@ -306,6 +397,15 @@ public class PurchaseInvoiceHistoryController implements Initializable {
         }
         if (endDate != null) {
             endDate.setDisable(busy);
+        }
+        if (purchaseTable != null) {
+            purchaseTable.setDisable(busy);
+        }
+        if (prevPageBtn != null) {
+            prevPageBtn.setDisable(busy || currentPage == 0);
+        }
+        if (nextPageBtn != null) {
+            nextPageBtn.setDisable(busy || ((currentPage + 1) * ITEMS_PER_PAGE >= totalInvoices));
         }
     }
 }

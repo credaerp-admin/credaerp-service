@@ -15,18 +15,28 @@
         <Button fx:id="customerSelectNewBtn" onAction="#handleNewCustomer" text="➕ New Patient" styleClass="action-button" style="-fx-pref-height: 40px;" />
     </HBox>
 
-    <TableView fx:id="customerTable" VBox.vgrow="ALWAYS" style="-fx-min-height: 300px;">
-        <columns>
-            <TableColumn fx:id="idCol" text="ID" prefWidth="60" />
-            <TableColumn fx:id="nameCol" text="Patient Name" prefWidth="250" />
-            <TableColumn fx:id="contactCol" text="Contact" prefWidth="110" />
-            <TableColumn fx:id="emailCol" text="Email" prefWidth="150" />
-            <TableColumn fx:id="creditCol" text="Credit" prefWidth="100" />
-        </columns>
-        <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
-    </TableView>
+    <StackPane VBox.vgrow="ALWAYS">
+        <TableView fx:id="customerTable" style="-fx-min-height: 300px;">
+            <columns>
+                <TableColumn fx:id="idCol" text="ID" prefWidth="60" />
+                <TableColumn fx:id="nameCol" text="Patient Name" prefWidth="250" />
+                <TableColumn fx:id="contactCol" text="Contact" prefWidth="110" />
+                <TableColumn fx:id="emailCol" text="Email" prefWidth="150" />
+                <TableColumn fx:id="creditCol" text="Credit" prefWidth="100" />
+            </columns>
+            <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
+        </TableView>
+        <ProgressIndicator fx:id="loadingIndicator" visible="false" maxHeight="50" maxWidth="50" />
+    </StackPane>
 
-    <HBox spacing="10" alignment="CENTER_RIGHT" style="-fx-padding: 10 0 0 0;">
+    <HBox spacing="10" alignment="CENTER_LEFT">
+        <Label fx:id="paginationLabel" text="Showing 0-0 of 0 items" style="-fx-text-fill: -t-text-muted;" />
+        <Button fx:id="prevPageBtn" text="⬅" onAction="#handlePreviousPage" styleClass="action-button" disable="true" />
+        <Button fx:id="nextPageBtn" text="➡" onAction="#handleNextPage" styleClass="action-button" disable="true" />
+        
+        <Region HBox.hgrow="ALWAYS" />
+        <Button fx:id="walkInBtn" text="Skip to Walk-in" onAction="#handleWalkIn" style="-fx-background-color: transparent; -fx-text-fill: -color-primary; -fx-cursor: hand; -fx-font-weight: bold;" />
+        <Separator orientation="VERTICAL" />
         <Button fx:id="cancelBtn" text="Cancel" onAction="#handleCancel" style="-fx-background-color: transparent; -fx-text-fill: -color-text-muted; -fx-cursor: hand;" />
         <Button fx:id="customerSelectContinueBtn" text="Select &amp; Continue" onAction="#handleSelect" styleClass="action-button, success" prefWidth="180" />
     </HBox>

@@ -24,9 +24,15 @@ import java.util.List;
 import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.stream.Collectors;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class VendorMasterController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(VendorMasterController.class);
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML
     private TextField searchField;
@@ -48,6 +54,20 @@ public class VendorMasterController implements Initializable {
     private TableColumn<Vendor, String> addressCol;
     @FXML
     private TableColumn<Vendor, Void> actionCol;
+    @FXML
+    private ProgressIndicator loadingIndicator;
+    @FXML
+    private Label paginationLabel;
+    @FXML
+    private Button prevPageBtn;
+    @FXML
+    private Button nextPageBtn;
+
+    private int currentPage = 0;
+    private static final int ITEMS_PER_PAGE = 100;
+    private int totalVendors = 0;
+    private PauseTransition searchDebounce;
+    private final AtomicLong vendorLoadRequestVersion = new AtomicLong();
 
     private VendorDAO vendorDAO = new VendorDAO();
     private ObservableList<Vendor> vendorList = FXCollections.observableArrayList();
@@ -55,11 +75,18 @@ public class VendorMasterController implements Initializable {
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
-        loadVendors();
+        
+        searchDebounce = new PauseTransition(Duration.millis(300));
+        searchDebounce.setOnFinished(e -> {
+            currentPage = 0;
+            loadVendors();
+        });
 
         searchField.textProperty().addListener((obs, oldVal, newVal) -> {
-            filterVendors(newVal);
+            searchDebounce.playFromStart();
         });
+
+        loadVendors();
     }
 
     private void setupTable() {
@@ -112,64 +139,95 @@ public class VendorMasterController implements Initializable {
     }
 
     private void loadVendors() {
+        loadingIndicator.setVisible(true);
+        vendorTable.setOpacity(0.5);
         vendorTable.setPlaceholder(new Label("Loading vendors..."));
-        javafx.concurrent.Task<List<Vendor>> loadTask = new javafx.concurrent.Task<>() {
+        
+        final String query = searchField.getText() != null ? searchField.getText().trim() : "";
+        final int offset = currentPage * ITEMS_PER_PAGE;
+        final long requestVersion = vendorLoadRequestVersion.incrementAndGet();
+
+        record VendorPage(List<Vendor> vendors, int totalCount) {}
+
+        javafx.concurrent.Task<VendorPage> loadTask = new javafx.concurrent.Task<>() {
             @Override
-            protected List<Vendor> call() throws Exception {
-                return vendorDAO.getAllVendors();
+            protected VendorPage call() throws Exception {
+                CompletableFuture<Integer> totalCountFuture = CompletableFuture.supplyAsync(
+                        () -> vendorDAO.getVendorCount(query),
+                        BACKGROUND_EXECUTOR);
+                CompletableFuture<List<Vendor>> vendorsFuture = CompletableFuture.supplyAsync(
+                        () -> vendorDAO.getVendorsPage(query, offset, ITEMS_PER_PAGE),
+                        BACKGROUND_EXECUTOR);
+                return new VendorPage(vendorsFuture.join(), totalCountFuture.join());
             }
 
             @Override
             protected void succeeded() {
-                vendorList.setAll(getValue());
-                // Fix: Apply filter after loading if there's text in the search campo
-                if (searchField.getText() != null && !searchField.getText().isEmpty()) {
-                    filterVendors(searchField.getText());
-                } else {
-                    vendorTable.setItems(vendorList);
+                if (requestVersion != vendorLoadRequestVersion.get()) {
+                    return;
                 }
-                
-                if (getValue().isEmpty()) {
-                    vendorTable.setPlaceholder(new Label("No vendors found."));
+                VendorPage page = getValue();
+                totalVendors = page.totalCount();
+                vendorList.setAll(page.vendors());
+                vendorTable.setItems(vendorList);
+                if (page.vendors().isEmpty()) {
+                    vendorTable.setPlaceholder(new Label(query.isEmpty() ? "No vendors found." : "No results for '" + query + "'"));
                 }
+                updatePaginationUI();
+                loadingIndicator.setVisible(false);
+                vendorTable.setOpacity(1.0);
             }
 
             @Override
             protected void failed() {
+                if (requestVersion != vendorLoadRequestVersion.get()) {
+                    return;
+                }
                 logger.error("Failed to load vendors", getException());
-                javafx.application.Platform.runLater(() -> {
-                    vendorTable.setPlaceholder(new Label("Error loading vendors."));
-                });
+                loadingIndicator.setVisible(false);
+                vendorTable.setOpacity(1.0);
+                vendorTable.setPlaceholder(new Label("Error loading vendors."));
             }
         };
         AppExecutor.runTask(loadTask);
     }
 
+    private void updatePaginationUI() {
+        int start = totalVendors == 0 ? 0 : currentPage * ITEMS_PER_PAGE + 1;
+        int end = Math.min((currentPage + 1) * ITEMS_PER_PAGE, totalVendors);
+        paginationLabel.setText(String.format("Showing %d-%d of %d items", start, end, totalVendors));
+        
+        prevPageBtn.setDisable(currentPage == 0);
+        nextPageBtn.setDisable(end >= totalVendors);
+    }
+
+    @FXML
+    private void handlePreviousPage() {
+        if (currentPage > 0) {
+            currentPage--;
+            loadVendors();
+        }
+    }
+
+    @FXML
+    private void handleNextPage() {
+        if ((currentPage + 1) * ITEMS_PER_PAGE < totalVendors) {
+            currentPage++;
+            loadVendors();
+        }
+    }
+
+    @FXML
+    private void handleClose() {
+        if (vendorTable != null && vendorTable.getScene() != null && vendorTable.getScene().getWindow() != null) {
+            vendorTable.getScene().getWindow().hide();
+        }
+    }
+
     @FXML
     public void handleSearch() {
+        currentPage = 0;
         loadVendors();
-    }
-
-    @FXML
-    public void handleClose() {
-        ((Stage) vendorTable.getScene().getWindow()).close();
-    }
-
-    private void filterVendors(String query) {
-        if (query == null || query.isEmpty()) {
-            vendorTable.setItems(vendorList);
-            return;
-        }
-
-        String lowerQuery = query.toLowerCase();
-        ObservableList<Vendor> filteredList = vendorList.stream()
-                .filter(v -> v.getName().toLowerCase().contains(lowerQuery) ||
-                        (v.getContactPerson() != null && v.getContactPerson().toLowerCase().contains(lowerQuery)) ||
-                        (v.getPhone() != null && v.getPhone().contains(query)) ||
-                        (v.getEmail() != null && v.getEmail().toLowerCase().contains(lowerQuery)) ||
-                        (v.getGstNo() != null && v.getGstNo().toLowerCase().contains(lowerQuery)))
-                .collect(Collectors.toCollection(FXCollections::observableArrayList));
-        vendorTable.setItems(filteredList);
     }
 
     @FXML

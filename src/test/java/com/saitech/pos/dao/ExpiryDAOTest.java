@@ -55,7 +55,7 @@ class ExpiryDAOTest {
         when(mockResultSet.getString("batch_no")).thenReturn("EXP123");
         when(mockResultSet.getDate("expiry_date")).thenReturn(Date.valueOf(LocalDate.now().minusDays(1)));
 
-        List<com.saitech.pos.controller.ExpiryIssueController.ExpiryItem> results = expiryDAO.getExpiredItems();
+        List<com.saitech.pos.model.ExpiryItem> results = expiryDAO.getExpiredItems();
 
         assertFalse(results.isEmpty());
         assertEquals("EXP123", results.get(0).getBatchNo());
@@ -70,7 +70,7 @@ class ExpiryDAOTest {
         when(mockResultSet.getString("batch_no")).thenReturn("SOON123");
         when(mockResultSet.getDate("expiry_date")).thenReturn(Date.valueOf(LocalDate.now().plusDays(10)));
 
-        List<com.saitech.pos.controller.ExpiryIssueController.ExpiryItem> results = expiryDAO.getItemsExpiringInDays(30);
+        List<com.saitech.pos.model.ExpiryItem> results = expiryDAO.getItemsExpiringInDays(30);
 
         assertFalse(results.isEmpty());
         assertEquals("SOON123", results.get(0).getBatchNo());

@@ -39,4 +39,8 @@ public class Item {
     private String drugScheduleName;
     private boolean active;
     private String createdAt;
+
+    public BigDecimal getUnitRatio() {
+        return ratio != null && ratio.compareTo(BigDecimal.ZERO) > 0 ? ratio : BigDecimal.ONE;
+    }
 }

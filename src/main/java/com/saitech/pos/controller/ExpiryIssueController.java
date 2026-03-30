@@ -1,12 +1,15 @@
 package com.saitech.pos.controller;
+// Re-saved to ensure symbols are correctly indexed.
 
 import com.saitech.pos.dao.ExpiryDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.model.ItemBatch;
+import com.saitech.pos.model.ExpiryItem; // Ensure this is explicitly imported
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.SessionManager;
+import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -16,7 +19,7 @@ import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.stage.Stage;
 import javafx.util.StringConverter;
 import javafx.concurrent.Task;
-import javafx.application.Platform;
+import javafx.util.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -26,28 +29,31 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 public class ExpiryIssueController {
+    private static final int VENDOR_LOOKUP_LIMIT = 30;
+    private static final int MIN_VENDOR_SEARCH_LENGTH = 2;
 
     @FXML
     private ComboBox<String> daysCombo;
     @FXML
-    private TableView<ExpiryItem> expiryTable;
+    private TableView<com.saitech.pos.model.ExpiryItem> expiryTable;
     @FXML
-    private TableColumn<ExpiryItem, String> itemNameCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, String> itemNameCol;
     @FXML
-    private TableColumn<ExpiryItem, String> batchNoCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, String> batchNoCol;
     @FXML
-    private TableColumn<ExpiryItem, String> expiryDateCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, String> expiryDateCol;
     @FXML
-    private TableColumn<ExpiryItem, Integer> quantityCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, Integer> quantityCol;
     @FXML
-    private TableColumn<ExpiryItem, BigDecimal> mrpCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, BigDecimal> mrpCol;
     @FXML
-    private TableColumn<ExpiryItem, String> valueCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, String> valueCol;
     @FXML
-    private TableColumn<ExpiryItem, String> statusCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, String> statusCol;
     @FXML
-    private TableColumn<ExpiryItem, Boolean> selectCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, Boolean> selectCol;
 
     @FXML
     private ComboBox<Vendor> vendorCombo;
@@ -65,8 +71,11 @@ public class ExpiryIssueController {
     private ItemDAO itemDAO = new ItemDAO();
     private VendorDAO vendorDAO = new VendorDAO();
     private ExpiryDAO expiryDAO = new ExpiryDAO();
-    private ObservableList<ExpiryItem> expiryList = FXCollections.observableArrayList();
-    private List<ExpiryItem> selectedItems = new ArrayList<>();
+    private ObservableList<com.saitech.pos.model.ExpiryItem> expiryList = FXCollections.observableArrayList();
+    private List<com.saitech.pos.model.ExpiryItem> selectedItems = new ArrayList<>();
+    private final AtomicLong vendorSearchRequestVersion = new AtomicLong();
+    private final PauseTransition vendorSearchDebounce = new PauseTransition(Duration.millis(250));
+    private boolean vendorEditorInternalUpdate;
 
     @FXML
     public void initialize() {
@@ -82,18 +91,11 @@ public class ExpiryIssueController {
     }
 
     private void setupVendorCombo() {
-        Task<List<Vendor>> loadVendorsTask = new Task<>() {
-            @Override
-            protected List<Vendor> call() throws Exception {
-                return vendorDAO.getAllVendors();
-            }
+        vendorCombo.setEditable(true);
+        vendorCombo.getEditor().setPromptText("Type vendor name or phone");
+        vendorSearchDebounce.setOnFinished(event -> loadVendorOptions(vendorCombo.getEditor().getText()));
 
-            @Override
-            protected void succeeded() {
-                vendorCombo.setItems(FXCollections.observableArrayList(getValue()));
-            }
-        };
-        AppExecutor.runTask(loadVendorsTask);
+        loadVendorOptions("");
 
         vendorCombo.setConverter(new StringConverter<Vendor>() {
             @Override
@@ -103,9 +105,163 @@ public class ExpiryIssueController {
 
             @Override
             public Vendor fromString(String string) {
-                return null;
+                if (string == null || string.trim().isEmpty()) {
+                    return null;
+                }
+                return vendorCombo.getItems().stream()
+                        .filter(v -> v.getName() != null && v.getName().equalsIgnoreCase(string.trim()))
+                        .findFirst()
+                        .orElse(null);
             }
         });
+
+        vendorCombo.setCellFactory(lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(Vendor item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : item.getName());
+            }
+        });
+
+        vendorCombo.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null) {
+                syncVendorEditorText(newVal.getName());
+            }
+        });
+
+        vendorCombo.getEditor().textProperty().addListener((obs, oldText, newText) -> {
+            if (vendorEditorInternalUpdate) {
+                return;
+            }
+            Vendor selected = vendorCombo.getValue();
+            String trimmed = newText == null ? "" : newText.trim();
+            if (selected != null && selected.getName() != null && selected.getName().equalsIgnoreCase(trimmed)) {
+                return;
+            }
+            if (selected != null) {
+                vendorCombo.getSelectionModel().clearSelection();
+            }
+            if (trimmed.isEmpty() || trimmed.length() >= MIN_VENDOR_SEARCH_LENGTH) {
+                vendorSearchDebounce.playFromStart();
+            }
+            if (!vendorCombo.isShowing() && vendorCombo.getEditor().isFocused() && !vendorCombo.isDisabled()) {
+                vendorCombo.show();
+            }
+        });
+
+        vendorCombo.getEditor().focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+            if (!isFocused) {
+                String text = vendorCombo.getEditor().getText();
+                Vendor current = vendorCombo.getValue();
+                if (text == null || text.trim().isEmpty()) {
+                    vendorCombo.setValue(null);
+                    syncVendorEditorText("");
+                    return;
+                }
+                if (current != null && current.getName() != null && current.getName().equalsIgnoreCase(text.trim())) {
+                    return;
+                }
+                Vendor match = findVendorMatch(vendorCombo.getItems(), text);
+                if (match != null) {
+                    selectVendor(match);
+                } else {
+                    vendorCombo.setValue(null);
+                    syncVendorEditorText("");
+                }
+            }
+        });
+    }
+
+    private void loadVendorOptions(String rawQuery) {
+        String query = rawQuery == null ? "" : rawQuery.trim();
+        if (!query.isEmpty() && query.length() < MIN_VENDOR_SEARCH_LENGTH) {
+            return;
+        }
+
+        long requestVersion = vendorSearchRequestVersion.incrementAndGet();
+        if (vendorCombo.getItems().isEmpty() && query.isEmpty()) {
+            vendorCombo.setPromptText("Loading vendors...");
+        }
+
+        Task<List<Vendor>> loadVendorsTask = new Task<>() {
+            @Override
+            protected List<Vendor> call() throws Exception {
+                if (query.isEmpty()) {
+                    return vendorDAO.getVendorsPage(null, 0, VENDOR_LOOKUP_LIMIT);
+                }
+                return vendorDAO.searchVendors(query, VENDOR_LOOKUP_LIMIT);
+            }
+
+            @Override
+            protected void succeeded() {
+                if (requestVersion != vendorSearchRequestVersion.get()) {
+                    return;
+                }
+                Vendor currentSelection = vendorCombo.getValue();
+                List<Vendor> options = new ArrayList<>(getValue());
+                mergeVendorOption(options, currentSelection);
+                vendorCombo.setItems(FXCollections.observableArrayList(options));
+                if (currentSelection != null) {
+                    selectVendor(currentSelection);
+                }
+                vendorCombo.setPromptText("Select Vendor");
+                if (vendorCombo.getEditor().isFocused() && !vendorCombo.getItems().isEmpty() && !vendorCombo.isShowing()) {
+                    vendorCombo.show();
+                }
+            }
+
+            @Override
+            protected void failed() {
+                if (requestVersion != vendorSearchRequestVersion.get()) {
+                    return;
+                }
+                vendorCombo.setPromptText("Select Vendor");
+                logger.error("Failed to load vendors for expiry issue processing", getException());
+            }
+        };
+        AppExecutor.runTask(loadVendorsTask);
+    }
+
+    private void mergeVendorOption(List<Vendor> options, Vendor vendor) {
+        if (vendor == null) {
+            return;
+        }
+        boolean exists = options.stream().anyMatch(option -> option.getId() == vendor.getId());
+        if (!exists) {
+            options.add(0, vendor);
+        }
+    }
+
+    private void selectVendor(Vendor vendor) {
+        if (vendor == null) {
+            return;
+        }
+        vendorCombo.getSelectionModel().select(vendor);
+        syncVendorEditorText(vendor.getName());
+    }
+
+    private void syncVendorEditorText(String text) {
+        vendorEditorInternalUpdate = true;
+        try {
+            vendorCombo.getEditor().setText(text == null ? "" : text);
+            vendorCombo.getEditor().positionCaret(vendorCombo.getEditor().getText().length());
+        } finally {
+            vendorEditorInternalUpdate = false;
+        }
+    }
+
+    private Vendor findVendorMatch(List<Vendor> vendors, String text) {
+        if (text == null) {
+            return null;
+        }
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return vendors.stream()
+                .filter(v -> v.getName() != null && v.getName().equalsIgnoreCase(trimmed))
+                .findFirst()
+                .orElse(null);
     }
 
     private void setupTable() {
@@ -123,7 +279,7 @@ public class ExpiryIssueController {
         quantityCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
 
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
-        mrpCol.setCellFactory(column -> new TableCell<ExpiryItem, BigDecimal>() {
+        mrpCol.setCellFactory(column -> new TableCell<com.saitech.pos.model.ExpiryItem, BigDecimal>() {
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
@@ -156,7 +312,7 @@ public class ExpiryIssueController {
             return new SimpleStringProperty(status);
         });
 
-        statusCol.setCellFactory(column -> new TableCell<ExpiryItem, String>() {
+        statusCol.setCellFactory(column -> new TableCell<com.saitech.pos.model.ExpiryItem, String>() {
             @Override
             protected void updateItem(String status, boolean empty) {
                 super.updateItem(status, empty);
@@ -181,12 +337,12 @@ public class ExpiryIssueController {
         });
 
         selectCol.setCellValueFactory(new PropertyValueFactory<>("selected"));
-        selectCol.setCellFactory(column -> new TableCell<ExpiryItem, Boolean>() {
+        selectCol.setCellFactory(column -> new TableCell<com.saitech.pos.model.ExpiryItem, Boolean>() {
             private final CheckBox checkBox = new CheckBox();
 
             {
                 checkBox.setOnAction(event -> {
-                    ExpiryItem item = getTableView().getItems().get(getIndex());
+                    com.saitech.pos.model.ExpiryItem item = getTableView().getItems().get(getIndex());
                     item.setSelected(checkBox.isSelected());
                     if (checkBox.isSelected()) {
                         if (!selectedItems.contains(item)) {
@@ -229,7 +385,7 @@ public class ExpiryIssueController {
                 setUIBusy(false);
                 List<ItemBatch> batches = getValue();
                 for (ItemBatch batch : batches) {
-                    ExpiryItem item = new ExpiryItem();
+                    com.saitech.pos.model.ExpiryItem item = new com.saitech.pos.model.ExpiryItem();
                     item.setBatchId(batch.getId());
                     item.setItemId(batch.getItemId());
                     item.setItemName(batch.getItemName());
@@ -298,7 +454,7 @@ public class ExpiryIssueController {
         Task<Boolean> processTask = new Task<>() {
             @Override
             protected Boolean call() throws Exception {
-                return expiryDAO.processExpiryReturn(vendorId, creditNoteNo, remarks, userId, new ArrayList<>(selectedItems));
+                return expiryDAO.processExpiryReturn(vendorId, creditNoteNo, remarks, userId, new ArrayList<com.saitech.pos.model.ExpiryItem>(selectedItems));
             }
 
             @Override
@@ -344,41 +500,5 @@ public class ExpiryIssueController {
             alert.setContentText(content);
             alert.showAndWait();
         });
-    }
-
-    // Inner class for expiry items
-    public static class ExpiryItem {
-        private int batchId;
-        private int itemId;
-        private String itemName;
-        private String batchNo;
-        private LocalDate expiryDate;
-        private int quantity;
-        private BigDecimal mrp;
-        private boolean selected;
-
-        public int getBatchId() { return batchId; }
-        public void setBatchId(int batchId) { this.batchId = batchId; }
-
-        public int getItemId() { return itemId; }
-        public void setItemId(int itemId) { this.itemId = itemId; }
-
-        public String getItemName() { return itemName; }
-        public void setItemName(String itemName) { this.itemName = itemName; }
-
-        public String getBatchNo() { return batchNo; }
-        public void setBatchNo(String batchNo) { this.batchNo = batchNo; }
-
-        public LocalDate getExpiryDate() { return expiryDate; }
-        public void setExpiryDate(LocalDate expiryDate) { this.expiryDate = expiryDate; }
-
-        public int getQuantity() { return quantity; }
-        public void setQuantity(int quantity) { this.quantity = quantity; }
-
-        public BigDecimal getMrp() { return mrp; }
-        public void setMrp(BigDecimal mrp) { this.mrp = mrp; }
-
-        public boolean isSelected() { return selected; }
-        public void setSelected(boolean selected) { this.selected = selected; }
     }
 }

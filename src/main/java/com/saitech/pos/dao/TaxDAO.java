@@ -1,6 +1,7 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.model.Tax;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,12 +22,12 @@ public class TaxDAO extends BaseDAO<Tax> {
     @Override
     protected Tax mapResultSetToEntity(ResultSet rs) throws SQLException {
         Tax tax = new Tax();
-        tax.setId(rs.getInt("id"));
-        tax.setName(rs.getString("name"));
-        tax.setPercentage(rs.getBigDecimal("percentage"));
+        tax.setId(JdbcUtil.safeGetInt(rs, "id"));
+        tax.setName(JdbcUtil.safeGetString(rs, "name"));
+        tax.setPercentage(JdbcUtil.safeGetBigDecimal(rs, "percentage"));
         tax.setDefault(rs.getBoolean("is_default"));
-        tax.setDescription(rs.getString("description"));
-        tax.setCreatedAt(rs.getString("created_at"));
+        tax.setDescription(JdbcUtil.safeGetString(rs, "description"));
+        tax.setCreatedAt(JdbcUtil.safeGetString(rs, "created_at"));
         return tax;
     }
 

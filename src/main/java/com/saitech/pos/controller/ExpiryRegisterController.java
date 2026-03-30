@@ -2,6 +2,7 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -220,14 +221,13 @@ public class ExpiryRegisterController implements Initializable {
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             BatchItem item = new BatchItem();
-                            item.setItemName(rs.getString("item_name"));
-                            item.setBatchNo(rs.getString("batch_no"));
-                            item.setManufacturer(rs.getString("manufacturer_name"));
-                            item.setExpiryDate(rs.getDate("expiry_date") != null ?
-                                    rs.getDate("expiry_date").toLocalDate() : null);
-                            item.setQuantity(rs.getInt("quantity"));
-                            item.setPurchaseRate(rs.getBigDecimal("purchase_rate"));
-                            item.setMrp(rs.getBigDecimal("mrp"));
+                            item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
+                            item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
+                            item.setManufacturer(JdbcUtil.safeGetString(rs, "manufacturer_name"));
+                            item.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));
+                            item.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
+                            item.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
+                            item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                             items.add(item);
 
                             if (item.getMrp() != null) {

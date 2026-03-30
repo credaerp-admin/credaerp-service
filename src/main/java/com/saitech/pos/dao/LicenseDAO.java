@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.LicenseInfo;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
@@ -131,18 +132,15 @@ public class LicenseDAO {
 
     private LicenseInfo mapResultSet(ResultSet rs) throws SQLException {
         LicenseInfo info = new LicenseInfo();
-        info.setId(rs.getInt("id"));
-        info.setLicenseKey(rs.getString("license_key"));
-        info.setPharmacyName(rs.getString("pharmacy_name"));
-        info.setActivationDate(rs.getDate("activation_date") != null ? 
-            rs.getDate("activation_date").toLocalDate() : null);
-        info.setExpiryDate(rs.getDate("expiry_date") != null ? 
-            rs.getDate("expiry_date").toLocalDate() : null);
-        info.setHardwareFingerprint(rs.getString("hardware_fingerprint"));
-        info.setLicenseType(rs.getString("license_type"));
-        info.setMaxUsers(rs.getInt("max_users"));
-        info.setLastValidatedAt(rs.getTimestamp("last_validated_at") != null ? 
-            rs.getTimestamp("last_validated_at").toLocalDateTime() : null);
+        info.setId(JdbcUtil.safeGetInt(rs, "id"));
+        info.setLicenseKey(JdbcUtil.safeGetString(rs, "license_key"));
+        info.setPharmacyName(JdbcUtil.safeGetString(rs, "pharmacy_name"));
+        info.setActivationDate(JdbcUtil.safeGetLocalDate(rs, "activation_date"));
+        info.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));
+        info.setHardwareFingerprint(JdbcUtil.safeGetString(rs, "hardware_fingerprint"));
+        info.setLicenseType(JdbcUtil.safeGetString(rs, "license_type"));
+        info.setMaxUsers(JdbcUtil.safeGetInt(rs, "max_users"));
+        info.setLastValidatedAt(JdbcUtil.safeGetLocalDateTime(rs, "last_validated_at"));
         return info;
     }
 }

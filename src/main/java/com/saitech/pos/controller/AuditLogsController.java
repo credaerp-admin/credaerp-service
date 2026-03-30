@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -21,7 +22,9 @@ import java.io.PrintWriter;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class AuditLogsController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(AuditLogsController.class);
@@ -45,12 +48,15 @@ public class AuditLogsController implements Initializable {
     @FXML
     private TableColumn<LogEntry, String> detailsCol;
     @FXML
-    private TableColumn<LogEntry, String> ipAddressCol;
+    private TableColumn<LogEntry, String> sourceCol;
     @FXML
     private Label summaryLabel;
+    @FXML
+    private Button exportBtn;
 
     private ObservableList<LogEntry> logList = FXCollections.observableArrayList();
-    private AuditDAO auditDAO = new AuditDAO();
+    private final AuditDAO auditDAO = new AuditDAO();
+    private final AtomicLong loadRequestVersion = new AtomicLong();
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -58,12 +64,14 @@ public class AuditLogsController implements Initializable {
         toDatePicker.setValue(LocalDate.now());
         setupComboBoxes();
         setupTable();
+        loadUsersAsync();
         loadLogs();
     }
 
     private void setupComboBoxes() {
         userCombo.setItems(FXCollections.observableArrayList("All Users"));
         userCombo.setValue("All Users");
+        userCombo.setDisable(true);
 
         actionCombo.setItems(FXCollections.observableArrayList(
                 "All Actions", "LOGIN", "LOGIN_FAILED", "LOGOUT", "SALE", "PURCHASE", "RETURN", "STOCK_ADJUST", "EXPIRY_PROCESS"
@@ -76,25 +84,59 @@ public class AuditLogsController implements Initializable {
         userCol.setCellValueFactory(new PropertyValueFactory<>("user"));
         actionCol.setCellValueFactory(new PropertyValueFactory<>("action"));
         detailsCol.setCellValueFactory(new PropertyValueFactory<>("details"));
-        ipAddressCol.setCellValueFactory(new PropertyValueFactory<>("ipAddress"));
+        sourceCol.setCellValueFactory(new PropertyValueFactory<>("source"));
 
         logsTable.setItems(logList);
     }
 
+    private void loadUsersAsync() {
+        javafx.concurrent.Task<List<String>> usersTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<String> call() {
+                return auditDAO.getAuditUsers();
+            }
+
+            @Override
+            protected void succeeded() {
+                List<String> users = new ArrayList<>();
+                users.add("All Users");
+                users.addAll(getValue());
+                userCombo.setItems(FXCollections.observableArrayList(users));
+                userCombo.setValue("All Users");
+                userCombo.setDisable(false);
+            }
+
+            @Override
+            protected void failed() {
+                logger.error("Failed to load audit users", getException());
+                userCombo.setItems(FXCollections.observableArrayList("All Users"));
+                userCombo.setValue("All Users");
+                userCombo.setDisable(false);
+            }
+        };
+        AppExecutor.runTask(usersTask);
+    }
+
     private void loadLogs() {
+        LocalDate fromDate = fromDatePicker != null ? fromDatePicker.getValue() : null;
+        LocalDate toDate = toDatePicker != null ? toDatePicker.getValue() : null;
+        String selectedAction = actionCombo != null ? actionCombo.getValue() : null;
+        String selectedUser = userCombo != null ? userCombo.getValue() : null;
+        String actionFilter = "All Actions".equals(selectedAction) ? null : selectedAction;
+        String userFilter = "All Users".equals(selectedUser) ? null : selectedUser;
+        long requestVersion = loadRequestVersion.incrementAndGet();
+
         javafx.application.Platform.runLater(() -> {
             logsTable.setPlaceholder(new Label("Loading audit logs..."));
+            logsTable.setDisable(true);
         });
 
         javafx.concurrent.Task<List<LogEntry>> loadTask = new javafx.concurrent.Task<List<LogEntry>>() {
             @Override
             protected List<LogEntry> call() throws Exception {
-                String actionFilter = actionCombo.getValue().equals("All Actions") ? null : actionCombo.getValue();
-                String userFilter = userCombo.getValue().equals("All Users") ? null : userCombo.getValue();
-
                 List<Map<String, Object>> logs = auditDAO.getAuditLogs(
-                        fromDatePicker.getValue(), 
-                        toDatePicker.getValue(), 
+                        fromDate,
+                        toDate,
                         null, 
                         actionFilter,
                         userFilter
@@ -107,7 +149,7 @@ public class AuditLogsController implements Initializable {
                             (String) log.get("user"),
                             (String) log.get("action"),
                             (String) log.get("description"),
-                            "Logged Session"
+                            formatSource(log.get("table"))
                     ));
                 }
                 return entries;
@@ -115,35 +157,29 @@ public class AuditLogsController implements Initializable {
 
             @Override
             protected void succeeded() {
+                if (requestVersion != loadRequestVersion.get()) {
+                    return;
+                }
                 logList.setAll(getValue());
                 summaryLabel.setText("Total Records: " + getValue().size());
-                if (getValue().isEmpty()) {
-                    loadDemoData();
-                }
+                logsTable.setPlaceholder(new Label("No audit logs found."));
+                logsTable.setDisable(false);
             }
 
             @Override
             protected void failed() {
+                if (requestVersion != loadRequestVersion.get()) {
+                    return;
+                }
                 logger.error("Failed to load audit logs", getException());
                 javafx.application.Platform.runLater(() -> {
                     logsTable.setPlaceholder(new Label("Error loading logs."));
+                    logsTable.setDisable(false);
                 });
             }
         };
 
         AppExecutor.runTask(loadTask);
-    }
-
-    private void loadDemoData() {
-        logList.add(new LogEntry(LocalDateTime.now().minusMinutes(5), "admin", "LOGIN", "Successful login", "192.168.1.100"));
-        logList.add(new LogEntry(LocalDateTime.now().minusHours(1), "cashier1", "SALE", "Invoice SALE-20240311-001", "192.168.1.101"));
-        logList.add(new LogEntry(LocalDateTime.now().minusHours(2), "manager", "PURCHASE", "Purchase INV-001", "192.168.1.102"));
-        logList.add(new LogEntry(LocalDateTime.now().minusDays(1), "admin", "USER_UPDATE", "Updated user 'cashier2'", "192.168.1.100"));
-        logList.add(new LogEntry(LocalDateTime.now().minusDays(1), "cashier1", "RETURN", "Return for SALE-20240310-005", "192.168.1.101"));
-        logList.add(new LogEntry(LocalDateTime.now().minusDays(2), "admin", "SETTINGS", "Changed printer settings", "192.168.1.100"));
-        logList.add(new LogEntry(LocalDateTime.now().minusDays(3), "cashier1", "LOGOUT", "User logged out", "192.168.1.101"));
-
-        summaryLabel.setText("Total Records: " + logList.size() + " (Demo Data)");
     }
 
     @FXML
@@ -165,23 +201,40 @@ public class AuditLogsController implements Initializable {
 
         File file = fileChooser.showSaveDialog(logsTable.getScene().getWindow());
         if (file != null) {
-            try (PrintWriter writer = new PrintWriter(file)) {
-                writer.println("Timestamp,User,Action,Details,IP Address");
+            final List<LogEntry> rows = new ArrayList<>(logList);
+            exportBtn.setDisable(true);
+            javafx.concurrent.Task<Void> exportTask = new javafx.concurrent.Task<>() {
+                @Override
+                protected Void call() throws Exception {
+                    try (PrintWriter writer = new PrintWriter(file)) {
+                        writer.println("Timestamp,User,Action,Details,Module");
 
-                for (LogEntry entry : logList) {
-                    writer.printf("\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"%n",
-                            entry.getTimestamp(),
-                            entry.getUser(),
-                            entry.getAction(),
-                            entry.getDetails(),
-                            entry.getIpAddress());
+                        for (LogEntry entry : rows) {
+                            writer.printf("\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"%n",
+                                    entry.getTimestamp(),
+                                    entry.getUser(),
+                                    entry.getAction(),
+                                    entry.getDetails(),
+                                    entry.getSource());
+                        }
+                    }
+                    return null;
                 }
 
-                showAlert("Export Successful", "Logs exported to: " + file.getName());
+                @Override
+                protected void succeeded() {
+                    exportBtn.setDisable(false);
+                    showAlert("Export Successful", "Logs exported to: " + file.getName());
+                }
 
-            } catch (Exception e) {
-                showAlert("Export Failed", "Error: " + e.getMessage());
-            }
+                @Override
+                protected void failed() {
+                    exportBtn.setDisable(false);
+                    logger.error("Audit log export failed", getException());
+                    showAlert("Export Failed", "Error: " + getException().getMessage());
+                }
+            };
+            AppExecutor.runTask(exportTask);
         }
     }
 
@@ -200,26 +253,51 @@ public class AuditLogsController implements Initializable {
         });
     }
 
+    private String formatSource(Object tableValue) {
+        if (tableValue == null) {
+            return "System";
+        }
+        String tableName = tableValue.toString().trim();
+        if (tableName.isEmpty()) {
+            return "System";
+        }
+        String[] tokens = tableName.replace('-', '_').split("_");
+        StringBuilder label = new StringBuilder();
+        for (String token : tokens) {
+            if (token.isBlank()) {
+                continue;
+            }
+            if (label.length() > 0) {
+                label.append(' ');
+            }
+            label.append(token.substring(0, 1).toUpperCase(Locale.ROOT))
+                    .append(token.substring(1).toLowerCase(Locale.ROOT));
+        }
+        return label.length() == 0 ? "System" : label.toString();
+    }
+
     // Inner class for log entries
     public static class LogEntry {
         private final String timestamp;
         private final String user;
         private final String action;
         private final String details;
-        private final String ipAddress;
+        private final String source;
 
-        public LogEntry(LocalDateTime timestamp, String user, String action, String details, String ipAddress) {
-            this.timestamp = timestamp.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss"));
-            this.user = user;
-            this.action = action;
-            this.details = details;
-            this.ipAddress = ipAddress;
+        public LogEntry(LocalDateTime timestamp, String user, String action, String details, String source) {
+            this.timestamp = timestamp != null
+                    ? timestamp.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss"))
+                    : "-";
+            this.user = user != null && !user.isBlank() ? user : "SYSTEM";
+            this.action = action != null && !action.isBlank() ? action : "-";
+            this.details = details != null && !details.isBlank() ? details : "-";
+            this.source = source != null && !source.isBlank() ? source : "System";
         }
 
         public String getTimestamp() { return timestamp; }
         public String getUser() { return user; }
         public String getAction() { return action; }
         public String getDetails() { return details; }
-        public String getIpAddress() { return ipAddress; }
+        public String getSource() { return source; }
     }
 }

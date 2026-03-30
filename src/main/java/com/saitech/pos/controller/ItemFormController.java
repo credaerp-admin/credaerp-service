@@ -46,6 +46,8 @@ public class ItemFormController {
     @FXML
     private TextField hsnCodeField;
     @FXML
+    private Label hsnStatusLabel;
+    @FXML
     private TextField barcodeField;
     @FXML
     private TextField genericNameField;
@@ -95,6 +97,33 @@ public class ItemFormController {
     public void initialize() {
         setupComboBoxes();
         setupAutocomplete();
+        setupInputListeners();
+        if (ratioField != null && (ratioField.getText() == null || ratioField.getText().trim().isEmpty())) {
+            ratioField.setText("1");
+        }
+        updateHsnStatusLabel("Maintain the exact 6/8-digit HSN from the vendor bill or GST search.", false);
+    }
+
+    private void setupInputListeners() {
+        // Requirement: MRP should reflect in Sale Price automatically, but remain editable.
+        mrpField.textProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null && !newVal.trim().isEmpty()) {
+                // Only auto-update if selling price is empty or same as old MRP 
+                // (to avoid overwriting intentional manual overrides)
+                String currentSalePrice = sellingRateField.getText().trim();
+                if (currentSalePrice.isEmpty() || currentSalePrice.equals(oldVal != null ? oldVal.trim() : "")) {
+                    sellingRateField.setText(newVal.trim());
+                }
+            }
+        });
+
+        if (hsnCodeField != null) {
+            hsnCodeField.setPromptText("Search 4/6/8-digit HSN or description");
+            hsnCodeField.setTooltip(new Tooltip("Use the medicine HSN from supplier invoice, pack print, or GST Search HSN."));
+            hsnCodeField.textProperty().addListener((obs, oldVal, newVal) ->
+                    updateHsnStatusLabel(buildManualHsnStatusMessage(HsnMasterDAO.normalizeHsnCode(newVal)),
+                            shouldWarnForManualHsn(HsnMasterDAO.normalizeHsnCode(newVal))));
+        }
     }
 
     private void setupAutocomplete() {
@@ -178,7 +207,9 @@ public class ItemFormController {
         hsnBinding.setOnAutoCompleted(event -> {
             HsnCode selected = event.getCompletion();
             if (selected != null) {
-                hsnCodeField.setText(selected.getHsn());
+                hsnCodeField.setText(HsnMasterDAO.normalizeHsnCode(selected.getHsn()));
+                updateHsnStatusLabel(buildManualHsnStatusMessage(selected.getHsn()),
+                        shouldWarnForManualHsn(selected.getHsn()));
             }
         });
     }
@@ -187,7 +218,6 @@ public class ItemFormController {
         if (mm == null) return;
         
         // Auto-fill fields (overwrites existing values to allow correction of mistakes)
-        hsnCodeField.setText(mm.getHsnCode());
         if (mm.getBrandName() != null && !mm.getBrandName().isEmpty()) {
             nameField.setText(mm.getBrandName());
         }
@@ -353,7 +383,19 @@ public class ItemFormController {
             selectCurrentItemValues();
         } else {
             titleLabel.setText("Add New Medicine");
+            hsnCodeField.clear();
         }
+    }
+
+    @FXML
+    private void handleGenerateBarcode() {
+        // Generate a 12-digit random numeric barcode for internal use
+        java.util.Random random = new java.util.Random();
+        StringBuilder sb = new StringBuilder("890"); // India prefix or custom prefix
+        for (int i = 0; i < 9; i++) {
+            sb.append(random.nextInt(10));
+        }
+        barcodeField.setText(sb.toString());
     }
 
     @FXML
@@ -513,7 +555,7 @@ public class ItemFormController {
 
             // Populate currentItem from fields
             currentItem.setName(nameField.getText().toUpperCase());
-            currentItem.setHsnCode(hsnCodeField.getText());
+            currentItem.setHsnCode(normalizeHsnFieldValue());
             currentItem.setBarcode(barcodeField.getText());
             currentItem.setGenericName(genericNameField.getText());
             currentItem.setMrp(new BigDecimal(mrpField.getText()));
@@ -524,7 +566,7 @@ public class ItemFormController {
             currentItem.setLooseSale(looseSaleCheckBox.isSelected());
             currentItem.setNetContent(netContentField.getText().trim());
             currentItem.setNote(noteField.getText().trim());
-            try { currentItem.setRatio(new BigDecimal(ratioField.getText().trim())); } catch (Exception e) { currentItem.setRatio(null); }
+            currentItem.setRatio(parseRequiredPositiveRatio(ratioField.getText().trim()));
             try { currentItem.setMarkupPercentage(new BigDecimal(markupField.getText().trim())); } catch (Exception e) { currentItem.setMarkupPercentage(null); }
 
             Schedule schedule = scheduleComboBox.getValue();
@@ -540,48 +582,49 @@ public class ItemFormController {
                 currentItem.setCategoryName(category.getName());
             }
 
+            final Item itemToSave = currentItem;
+            final String manufacturerName = manufacturerField.getText().trim().toUpperCase();
+            final String brandName = brandField.getText().trim().toUpperCase();
+            final Tax selectedTax = taxComboBox.getValue();
+            if (selectedTax != null) {
+                itemToSave.setTaxId(selectedTax.getId());
+                itemToSave.setTaxName(selectedTax.getName());
+                itemToSave.setTaxPercentage(selectedTax.getPercentage());
+            }
+
             // Background task for database operations
             javafx.concurrent.Task<Boolean> saveTask = new javafx.concurrent.Task<>() {
                 @Override
                 protected Boolean call() throws Exception {
-                    String mfrName = manufacturerField.getText().trim().toUpperCase();
-                    if (!mfrName.isEmpty()) {
-                        Manufacturer mfr = manufacturerDAO.findByName(mfrName);
+                    if (!manufacturerName.isEmpty()) {
+                        Manufacturer mfr = manufacturerDAO.findByName(manufacturerName);
                         if (mfr == null) {
                             mfr = new Manufacturer();
-                            mfr.setName(mfrName);
+                            mfr.setName(manufacturerName);
                             manufacturerDAO.save(mfr);
-                            mfr = manufacturerDAO.findByName(mfrName);
+                            mfr = manufacturerDAO.findByName(manufacturerName);
                         }
                         if (mfr != null) {
-                            currentItem.setManufacturerId(mfr.getId());
-                            currentItem.setManufacturerName(mfr.getName());
+                            itemToSave.setManufacturerId(mfr.getId());
+                            itemToSave.setManufacturerName(mfr.getName());
                         }
                     }
 
-                    String brdName = brandField.getText().trim().toUpperCase();
-                    if (!brdName.isEmpty()) {
-                        Brand brand = brandDAO.findByName(brdName);
+                    if (!brandName.isEmpty()) {
+                        Brand brand = brandDAO.findByName(brandName);
                         if (brand == null) {
                             brand = new Brand();
-                            brand.setName(brdName);
+                            brand.setName(brandName);
                             brandDAO.save(brand);
-                            brand = brandDAO.findByName(brdName);
+                            brand = brandDAO.findByName(brandName);
                         }
                         if (brand != null) {
-                            currentItem.setBrandId(brand.getId());
-                            currentItem.setBrandName(brand.getName());
+                            itemToSave.setBrandId(brand.getId());
+                            itemToSave.setBrandName(brand.getName());
                         }
                     }
 
-                    Tax tax = taxComboBox.getValue();
-                    if (tax != null) {
-                        currentItem.setTaxId(tax.getId());
-                        currentItem.setTaxName(tax.getName());
-                        currentItem.setTaxPercentage(tax.getPercentage());
-                    }
-
-                    return itemDAO.saveItem(currentItem);
+                    return itemDAO.saveItem(itemToSave);
                 }
             };
 
@@ -630,6 +673,11 @@ public class ItemFormController {
         if (sellingRateField.getText() == null || sellingRateField.getText().isEmpty())
             errmsg.append("Sale Rate is required.\n");
 
+        String normalizedHsn = normalizeHsnFieldValue();
+        if (!normalizedHsn.isEmpty() && !HsnMasterDAO.isReportableHsnCode(normalizedHsn)) {
+            errmsg.append("HSN Code must be a numeric 4, 6, or 8 digit code.\n");
+        }
+
         errmsg.append(validatePricingRules(
                 mrpField.getText(),
                 sellingRateField.getText(),
@@ -642,6 +690,36 @@ public class ItemFormController {
             return true;
         showAlert("Validation Error", errmsg.toString());
         return false;
+    }
+
+    private String normalizeHsnFieldValue() {
+        return HsnMasterDAO.normalizeHsnCode(hsnCodeField != null ? hsnCodeField.getText() : null);
+    }
+
+    static String buildManualHsnStatusMessage(String effectiveHsn) {
+        String normalized = HsnMasterDAO.normalizeHsnCode(effectiveHsn);
+        if (normalized.length() >= 6) {
+            return "Manual HSN entered. Verify it against the vendor bill before saving.";
+        }
+        if (normalized.length() == 4) {
+            return "Only a 4-digit HSN chapter is entered. Prefer exact 6/8-digit HSN from the vendor bill.";
+        }
+        return "Maintain the exact 6/8-digit HSN from the vendor bill or GST search.";
+    }
+
+    static boolean shouldWarnForManualHsn(String effectiveHsn) {
+        String normalized = HsnMasterDAO.normalizeHsnCode(effectiveHsn);
+        return normalized.isBlank() || normalized.length() == 4;
+    }
+
+    private void updateHsnStatusLabel(String message, boolean warning) {
+        if (hsnStatusLabel == null) {
+            return;
+        }
+        hsnStatusLabel.setText(message);
+        hsnStatusLabel.setStyle(warning
+                ? "-fx-font-size: 11px; -fx-text-fill: #b45309; -fx-font-weight: 600;"
+                : "-fx-font-size: 11px; -fx-text-fill: #475569;");
     }
 
     private void setUIBusy(boolean busy) {
@@ -664,6 +742,18 @@ public class ItemFormController {
 
     private void closeStage() {
         ((Stage) nameField.getScene().getWindow()).close();
+    }
+
+    private BigDecimal parseRequiredPositiveRatio(String ratioText) {
+        try {
+            BigDecimal ratio = new BigDecimal(ratioText);
+            if (ratio.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException("Ratio must be greater than zero.");
+            }
+            return ratio;
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Ratio must be a valid number.");
+        }
     }
 
     static String validatePricingRules(String mrpText, String sellingRateText, String reorderLevelText, String ratioText, String markupText) {
@@ -692,6 +782,11 @@ public class ItemFormController {
         if (mrp != null && sellingRate != null && sellingRate.compareTo(mrp) > 0) {
             errors.append("Sale Rate cannot exceed MRP.\n");
         }
+        
+        // Price Safety Guard: Typo protection for extremely low sale rates
+        if (mrp != null && sellingRate != null && sellingRate.compareTo(mrp.multiply(new BigDecimal("0.5"))) < 0) {
+            errors.append("Sale Rate is suspiciously low (<50% of MRP). Please verify for potential typos.\n");
+        }
 
         try {
             int reorderLevel = Integer.parseInt(reorderLevelText.trim());
@@ -702,10 +797,12 @@ public class ItemFormController {
             errors.append("Reorder Level must be a valid whole number.\n");
         }
 
-        if (ratioText != null && !ratioText.trim().isEmpty()) {
+        if (ratioText == null || ratioText.trim().isEmpty()) {
+            errors.append("Ratio is required.\n");
+        } else {
             try {
                 if (new BigDecimal(ratioText.trim()).compareTo(BigDecimal.ZERO) <= 0) {
-                    errors.append("Ratio must be greater than zero when provided.\n");
+                    errors.append("Ratio must be greater than zero.\n");
                 }
             } catch (Exception e) {
                 errors.append("Ratio must be a valid number.\n");

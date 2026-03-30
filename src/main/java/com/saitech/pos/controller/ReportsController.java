@@ -2,29 +2,17 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.*;
 import com.saitech.pos.model.*;
-import com.saitech.pos.util.AppExecutor;
-import com.saitech.pos.model.CompanySettings;
-import com.saitech.pos.model.SaleInvoice;
-import com.saitech.pos.model.PurchaseInvoice;
-import com.saitech.pos.model.Item;
-import com.saitech.pos.model.DashboardStats;
-import com.saitech.pos.dao.AnalyticsDAO;
-import com.saitech.pos.dao.TaxReportDAO;
-import com.saitech.pos.dao.DashboardDAO;
-import com.saitech.pos.dao.H1RegisterDAO;
-import com.saitech.pos.dao.CompanySettingsDAO;
-import com.saitech.pos.dao.SaleDAO;
-import com.saitech.pos.dao.PurchaseDAO;
-import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.util.*;
+import java.math.RoundingMode;
 import com.saitech.pos.util.PrinterUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.util.print.ReportPrintDocument;
-import com.saitech.pos.util.print.ReportPrintLayout;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
+import java.util.stream.Collectors;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.Scene;
@@ -40,12 +28,12 @@ import java.io.File;
 import java.io.PrintWriter;
 import java.math.BigDecimal;
 import java.net.URL;
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -86,6 +74,8 @@ public class ReportsController implements Initializable {
     private ToggleButton btnTaxSummary;
     @FXML
     private ToggleButton btnReturns;
+    @FXML
+    private ToggleButton btnCreditNotes;
     @FXML
     private ToggleButton btnReorder;
 
@@ -159,14 +149,24 @@ public class ReportsController implements Initializable {
     private final ItemDAO itemDAO = new ItemDAO();
     private final AnalyticsDAO analyticsDAO = new AnalyticsDAO();
     private final TaxReportDAO taxReportDAO = new TaxReportDAO();
-    private final DashboardDAO dashboardDAO = new DashboardDAO();
+
     private final CompanySettingsDAO companySettingsDAO = new CompanySettingsDAO();
     private final H1RegisterDAO h1RegisterDAO = new H1RegisterDAO();
 
+    private LocalDate activeStartDate;
+    private LocalDate activeEndDate;
     private LocalDateTime startDateTime;
     private LocalDateTime endDateTime;
+    private boolean activeReportFiltersPinned;
+    private int totalRecordsCount = 0;
+    private Map<String, BigDecimal> reportTotals = new HashMap<>();
+    private final AtomicLong serverPageRequestVersion = new AtomicLong();
+
+    private boolean reportGenerated = false;
 
     private record ReportMeta(String title, String description, String hint, String workspace, String complianceMode, String complianceNote) {}
+    private record ReportRange(LocalDate startDate, LocalDate endDate, LocalDateTime startDateTime, LocalDateTime endDateTime) {}
+    private record PrintPreviewPayload(CompanySettings settings, ObservableList<ObservableList<String>> rows) {}
 
     // Helper class for HSN summary
     private static class HsnSummary {
@@ -185,10 +185,30 @@ public class ReportsController implements Initializable {
         bindMirroredDatePickers(endDatePicker, toolbarEndDatePicker);
         startDatePicker.valueProperty().addListener((obs, oldVal, newVal) -> updateSelectedPeriodLabel());
         endDatePicker.valueProperty().addListener((obs, oldVal, newVal) -> updateSelectedPeriodLabel());
-        applyThisMonthPreset();
+        applyQuarterPreset();
 
         // Setup Pagination
         pagination.setPageFactory(this::createPage);
+
+        // Colorful nav — assign unique accent colors to each report button
+        applyNavColor(btnDayBook,    "#2563eb"); // Blue
+        applyNavColor(btnSales,      "#059669"); // Emerald
+        applyNavColor(btnPurchase,   "#d97706"); // Amber
+        applyNavColor(btnStockValue, "#7c3aed"); // Violet
+        applyNavColor(btnMovement,   "#0891b2"); // Cyan
+        applyNavColor(btnReturns,    "#dc2626"); // Red
+        applyNavColor(btnCreditNotes,"#db2777"); // Pink
+        applyNavColor(btnReorder,    "#ea580c"); // Orange
+        applyNavColor(btnItemWise,   "#4f46e5"); // Indigo
+        applyNavColor(btnProfitLoss, "#16a34a"); // Green
+        applyNavColor(btnDoctor,     "#0d9488"); // Teal
+        applyNavColor(btnGst,       "#6d28d9"); // Purple
+        applyNavColor(btnGstr2,     "#6d28d9"); // Purple
+        applyNavColor(btnTaxSummary, "#2563eb"); // Blue
+        applyNavColor(btnHsn,       "#0284c7"); // Sky
+        applyNavColor(btnExpiry,    "#b91c1c"); // Dark Red
+        applyNavColor(btnNarcotics, "#be123c"); // Rose
+        applyNavColor(btnH1,        "#4338ca"); // Indigo-dark
 
         // Default Load First Report
         btnDayBook.setSelected(true);
@@ -215,6 +235,20 @@ public class ReportsController implements Initializable {
     }
 
     private javafx.scene.Node createPage(int pageIndex) {
+        ToggleButton selected = (ToggleButton) reportGroup.getSelectedToggle();
+        if (selected == null) return reportsTable;
+
+        // Check if report is high-volume (Server-Side Paginated)
+        if (isPaginatedReport(selected)) {
+            if (reportGenerated) {
+                loadReportPageFromServer(pageIndex);
+            } else {
+                reportsTable.setItems(FXCollections.observableArrayList());
+                reportsTable.setPlaceholder(new Label("Click 'Generate Report' to view records for the selected period."));
+            }
+            return reportsTable;
+        }
+
         if (filteredData == null || filteredData.isEmpty()) {
             reportsTable.setItems(FXCollections.observableArrayList());
             return reportsTable;
@@ -226,41 +260,105 @@ public class ReportsController implements Initializable {
         currentData = FXCollections.observableArrayList(filteredData.subList(fromIndex, toIndex));
         reportsTable.setItems(currentData);
         
-        // Ensure at least 10 records are visible (approx 45px per row + header)
-        double minTableHeight = 500.0;
-        double height = (currentData.size() * 42.0) + 50.0;
-        reportsTable.setPrefHeight(Math.max(height, minTableHeight));
-        reportsTable.setMinHeight(minTableHeight);
-        reportsTable.setMaxHeight(890.0); // Allow up to 20 rows (20 * 42 + 50)
+        // Ensure table height is reasonable
+        updateTableHeight(currentData.size());
         
         return reportsTable;
     }
 
-    private void setupSearchFilter() {
-        if (searchField == null) return;
-        searchField.textProperty().addListener((observable, oldValue, newValue) -> {
-            if (masterData == null) return;
-            
-            if (newValue == null || newValue.isEmpty()) {
-                refreshPagination(masterData);
-                return;
+    private boolean isPaginatedReport(ToggleButton selected) {
+        return selected == btnDayBook || selected == btnSales || selected == btnMovement || 
+               selected == btnH1 || selected == btnNarcotics || selected == btnReturns || 
+               selected == btnPurchase || selected == btnGst || selected == btnHsn || selected == btnProfitLoss;
+    }
+
+    private void updateTableHeight(int rowCount) {
+        double minTableHeight = 500.0;
+        double height = (rowCount * 42.0) + 50.0;
+        reportsTable.setPrefHeight(Math.max(height, minTableHeight));
+        reportsTable.setMinHeight(minTableHeight);
+        reportsTable.setMaxHeight(890.0);
+    }
+
+    private void loadReportPageFromServer(int pageIndex) {
+        ToggleButton selected = (ToggleButton) reportGroup.getSelectedToggle();
+        if (selected == null) {
+            return;
+        }
+        int offset = pageIndex * ROWS_PER_PAGE;
+        LocalDate startDate = resolveReportStartDate();
+        LocalDate endDate = resolveReportEndDate();
+        LocalDateTime reportStart = resolveReportStartDateTime();
+        LocalDateTime reportEnd = resolveReportEndDateTime();
+        long requestVersion = serverPageRequestVersion.incrementAndGet();
+
+        reportsTable.setOpacity(0.5);
+
+        javafx.concurrent.Task<ObservableList<ObservableList<String>>> pageTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected ObservableList<ObservableList<String>> call() throws Exception {
+                if (selected == btnDayBook) {
+                    List<SaleInvoice> invoices = saleDAO.getInvoicesPage("", reportStart, reportEnd, offset, ROWS_PER_PAGE);
+                    return mapInvoicesToReportData(invoices);
+                } else if (selected == btnSales) {
+                    List<SaleInvoice> invoices = saleDAO.getInvoicesPage("", reportStart, reportEnd, offset, ROWS_PER_PAGE);
+                    return mapSalesInvoicesToReportData(invoices);
+                } else if (selected == btnPurchase) {
+                    List<PurchaseInvoice> invoices = purchaseDAO.getPurchaseInvoicesPage("", reportStart, reportEnd, offset, ROWS_PER_PAGE);
+                    return mapPurchaseInvoicesToReportData(invoices);
+                } else if (selected == btnMovement) {
+                    List<Map<String, Object>> movement = analyticsDAO.getMovementAnalysisPage(startDate, endDate, offset, ROWS_PER_PAGE);
+                    return mapMovementToReportData(movement);
+                } else if (selected == btnH1) {
+                    List<Map<String, Object>> records = h1RegisterDAO.getH1RecordsPage(reportStart, reportEnd, offset, ROWS_PER_PAGE);
+                    return mapGenericMapToReportData(records, new String[]{"invoice_date", "item_name", "batch_no", "customer_name", "customer_phone", "customer_address", "doctor_name", "quantity"});
+                } else if (selected == btnNarcotics) {
+                    List<Map<String, Object>> records = h1RegisterDAO.getNarcoticsRecordsPage(reportStart, reportEnd, offset, ROWS_PER_PAGE);
+                    return mapGenericMapToReportData(records, new String[]{"dispensed_at", "item_name", "batch_no", "quantity", "customer_name", "customer_address", "doctor_name", "doctor_registration_no", "prescription_date", "dispensed_by", "invoice_no"});
+                } else if (selected == btnReturns) {
+                    List<Map<String, Object>> records = analyticsDAO.getReturnsRegisterPage(startDate, endDate, offset, ROWS_PER_PAGE);
+                    return mapGenericMapToReportData(records, new String[]{"no", "date", "type", "taxable", "tax", "round_off", "net", "reason"});
+                } else if (selected == btnGst) {
+                    List<Map<String, Object>> records = taxReportDAO.getGSTR1ReportPage(startDate, endDate, offset, ROWS_PER_PAGE);
+                    return mapGstr1ToReportData(records);
+                } else if (selected == btnHsn) {
+                    List<Map<String, Object>> records = taxReportDAO.getHSNSummaryPage(startDate, endDate, offset, ROWS_PER_PAGE);
+                    return mapHsnToReportData(records);
+                } else if (selected == btnProfitLoss) {
+                    List<Map<String, Object>> records = analyticsDAO.getProfitLossPage(reportStart, reportEnd, offset, ROWS_PER_PAGE);
+                    return mapPlToReportData(records);
+                }
+                return FXCollections.observableArrayList();
             }
 
-            String filter = newValue.toLowerCase();
-            ObservableList<ObservableList<String>> filtered = FXCollections.observableArrayList();
-            
-            for (ObservableList<String> row : masterData) {
-                boolean match = false;
-                for (String cell : row) {
-                    if (cell != null && cell.toLowerCase().contains(filter)) {
-                        match = true;
-                        break;
-                    }
+            @Override
+            protected void succeeded() {
+                if (requestVersion != serverPageRequestVersion.get()) {
+                    return;
                 }
-                if (match) filtered.add(row);
+                reportsTable.setOpacity(1.0);
+                ObservableList<ObservableList<String>> data = getValue();
+                if (data != null) {
+                    masterData = FXCollections.observableArrayList(data);
+                    applySearchFilter();
+                }
             }
-            refreshPagination(filtered);
-        });
+
+            @Override
+            protected void failed() {
+                if (requestVersion != serverPageRequestVersion.get()) {
+                    return;
+                }
+                reportsTable.setOpacity(1.0);
+                logger.error("Failed to load report page", getException());
+            }
+        };
+        AppExecutor.runTask(pageTask);
+    }
+
+    private void setupSearchFilter() {
+        if (searchField == null) return;
+        searchField.textProperty().addListener((observable, oldValue, newValue) -> applySearchFilter());
     }
 
     private void refreshPagination(ObservableList<ObservableList<String>> data) {
@@ -282,6 +380,81 @@ public class ReportsController implements Initializable {
         refreshPagination(masterData);
     }
 
+    private void applySearchFilter() {
+        ToggleButton selected = (ToggleButton) reportGroup.getSelectedToggle();
+        if (selected == null || masterData == null) {
+            return;
+        }
+
+        ObservableList<ObservableList<String>> filtered = filterRows(masterData, getActiveSearchText());
+        if (isPaginatedReport(selected)) {
+            filteredData = FXCollections.observableArrayList(filtered);
+            currentData = FXCollections.observableArrayList(filtered);
+            reportsTable.setItems(currentData);
+            updateTableHeight(currentData.size());
+            updatePaginatedViewMetrics(currentData.size());
+            return;
+        }
+        refreshPagination(filtered);
+    }
+
+    private ObservableList<ObservableList<String>> filterRows(ObservableList<ObservableList<String>> source, String rawFilter) {
+        ObservableList<ObservableList<String>> baseRows = source != null ? source : FXCollections.observableArrayList();
+        if (rawFilter == null || rawFilter.isBlank()) {
+            return FXCollections.observableArrayList(baseRows);
+        }
+
+        String filter = rawFilter.toLowerCase(Locale.ROOT);
+        ObservableList<ObservableList<String>> filtered = FXCollections.observableArrayList();
+        for (ObservableList<String> row : baseRows) {
+            boolean match = false;
+            for (String cell : row) {
+                if (cell != null && cell.toLowerCase(Locale.ROOT).contains(filter)) {
+                    match = true;
+                    break;
+                }
+            }
+            if (match) {
+                filtered.add(row);
+            }
+        }
+        return filtered;
+    }
+
+    private String getActiveSearchText() {
+        return searchField != null && searchField.getText() != null ? searchField.getText().trim() : "";
+    }
+
+    private boolean hasActiveSearchFilter() {
+        return !getActiveSearchText().isBlank();
+    }
+
+    private void updatePaginatedViewMetrics(int visibleRows) {
+        if (recordsValueLabel != null) {
+            recordsValueLabel.setText(String.valueOf(totalRecordsCount));
+        }
+        if (recordsCardValueLabel != null) {
+            recordsCardValueLabel.setText(String.valueOf(totalRecordsCount));
+        }
+        if (reportSummaryMetaLabel != null) {
+            if (totalRecordsCount == 0) {
+                reportSummaryMetaLabel.setText("Generate a report to view transactional records.");
+            } else if (hasActiveSearchFilter()) {
+                reportSummaryMetaLabel.setText(String.format(
+                        "Filtered %d rows on page %d. Full report contains %d records.",
+                        visibleRows,
+                        pagination != null ? pagination.getCurrentPageIndex() + 1 : 1,
+                        totalRecordsCount));
+            } else {
+                reportSummaryMetaLabel.setText(String.format(
+                        "Showing page %d with %d rows from %d total records.",
+                        pagination != null ? pagination.getCurrentPageIndex() + 1 : 1,
+                        visibleRows,
+                        totalRecordsCount));
+            }
+        }
+    }
+
     private boolean isSnapshotReport(ToggleButton selected) {
         return selected == btnExpiry || selected == btnStockValue || selected == btnReorder;
     }
@@ -296,20 +469,7 @@ public class ReportsController implements Initializable {
     @FXML
     void switchReportView() {
         if (!Platform.isFxApplicationThread()) {
-            CountDownLatch latch = new CountDownLatch(1);
-            Platform.runLater(() -> {
-                try {
-                    switchReportView();
-                } finally {
-                    latch.countDown();
-                }
-            });
-            try {
-                latch.await(5, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                logger.warn("Interrupted while switching report view on FX thread", e);
-            }
+            Platform.runLater(this::switchReportView);
             return;
         }
 
@@ -318,10 +478,12 @@ public class ReportsController implements Initializable {
             btnDayBook.setSelected(true);
             selected = btnDayBook;
         }
+        serverPageRequestVersion.incrementAndGet();
 
         setReportTitleText(selected.getText());
         reportsTable.getColumns().clear();
         reportsTable.getItems().clear();
+        reportGenerated = false;
         setReportData(FXCollections.observableArrayList());
         updateReportWorkspace(selected);
 
@@ -366,6 +528,8 @@ public class ReportsController implements Initializable {
             setupTaxSummaryColumns();
         } else if (selected == btnReturns) {
             setupReturnsColumns();
+        } else if (selected == btnCreditNotes) {
+            setupCreditNoteColumns();
         } else if (selected == btnReorder) {
             setupReorderColumns();
         }
@@ -394,13 +558,16 @@ public class ReportsController implements Initializable {
             }
         }
 
-        if (startDate != null && endDate != null) {
-            startDateTime = startDate.atStartOfDay();
-            endDateTime = endDate.atTime(23, 59, 59);
-        }
+        pinActiveReportFilters(startDate, endDate);
+        final LocalDate reportStartDate = startDate;
+        final LocalDate reportEndDate = endDate;
+        final LocalDateTime reportStartDateTime = startDateTime;
+        final LocalDateTime reportEndDateTime = endDateTime;
 
         // Re-create columns fresh before populating data to prevent column mismatch/hiding
+        reportGenerated = true;
         switchReportView();
+        reportGenerated = true; // Set again after switchReportView resets it
 
         // selected already obtained above
 
@@ -411,30 +578,117 @@ public class ReportsController implements Initializable {
         javafx.concurrent.Task<Void> reportTask = new javafx.concurrent.Task<>() {
             @Override
             protected Void call() throws Exception {
-                if (selected == btnDayBook) generateDayBookReport();
-                else if (selected == btnGst) generateGstReport();
-                else if (selected == btnSales) generateSalesReport();
-                else if (selected == btnExpiry) generateExpiryReport();
-                else if (selected == btnHsn) generateHsnReport();
-                else if (selected == btnPurchase) generatePurchaseReport();
-                else if (selected == btnProfitLoss) generateProfitLossReport();
-                else if (selected == btnMovement) generateMovementReport();
-                else if (selected == btnDoctor) generateDoctorReport();
-                else if (selected == btnH1) generateH1Report();
-                else if (selected == btnNarcotics) generateNarcoticsReport();
-                else if (selected == btnItemWise) generateItemWiseReport();
-                else if (selected == btnStockValue) generateStockValueReport();
-                else if (selected == btnGstr2) generateGstr2Report();
-                else if (selected == btnTaxSummary) generateTaxSummaryReport();
-                else if (selected == btnReturns) generateReturnsReport();
-                else if (selected == btnReorder) generateReorderReport();
+                if (isPaginatedReport(selected)) {
+                    initializePaginatedReport(selected, reportStartDate, reportEndDate, reportStartDateTime, reportEndDateTime);
+                } else {
+                    if (selected == btnExpiry) generateExpiryReport();
+                    else if (selected == btnDoctor) generateDoctorReport(reportStartDate, reportEndDate);
+                    else if (selected == btnItemWise) generateItemWiseReport(reportStartDateTime, reportEndDateTime);
+                    else if (selected == btnStockValue) generateStockValueReport();
+                    else if (selected == btnGstr2) generateGstr2Report(reportStartDateTime, reportEndDateTime);
+                    else if (selected == btnTaxSummary) generateTaxSummaryReport(reportStartDate, reportEndDate);
+                    else if (selected == btnCreditNotes) generateCreditNoteReport();
+                    else if (selected == btnReorder) generateReorderReport();
+                }
                 return null;
             }
 
             @Override
             protected void succeeded() {
                 setUIBusy(false);
-                forceTableRefresh();
+                if (isPaginatedReport(selected)) {
+                    refreshPaginationForServerSide();
+                } else {
+                    forceTableRefresh();
+                }
+            }
+
+            private void initializePaginatedReport(ToggleButton sel, LocalDate startDate, LocalDate endDate,
+                                                   LocalDateTime startDateTime, LocalDateTime endDateTime) {
+                java.util.concurrent.Executor backgroundExecutor = AppExecutor::execute;
+                if (sel == btnDayBook || sel == btnSales) {
+                    java.util.concurrent.CompletableFuture<Integer> countFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                            () -> saleDAO.getInvoiceCount("", startDateTime, endDateTime),
+                            backgroundExecutor);
+                    java.util.concurrent.CompletableFuture<Map<String, BigDecimal>> totalsFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                            () -> saleDAO.getInvoiceTotals("", startDateTime, endDateTime),
+                            backgroundExecutor);
+                    totalRecordsCount = countFuture.join();
+                    reportTotals = totalsFuture.join();
+                    
+                    Platform.runLater(() -> {
+                        setReportSummaryText(String.format("Cash: Rs. %.2f | Card: Rs. %.2f | UPI: Rs. %.2f | Credit: Rs. %.2f | Total: Rs. %.2f | Invoices: %d",
+                            reportTotals.get("total_cash"), reportTotals.get("total_card"), 
+                            reportTotals.get("total_upi"), reportTotals.get("total_credit"), 
+                            reportTotals.get("total_net"), totalRecordsCount));
+                    });
+                } else if (sel == btnMovement) {
+                    totalRecordsCount = analyticsDAO.getMovementAnalysisCount();
+                    Platform.runLater(() -> setReportSummaryText("Total Items: " + totalRecordsCount));
+                } else if (sel == btnH1) {
+                    totalRecordsCount = h1RegisterDAO.getH1RecordsCount(startDateTime, endDateTime);
+                    Platform.runLater(() -> setReportSummaryText("Schedule H1 Register: " + totalRecordsCount + " records found."));
+                } else if (sel == btnNarcotics) {
+                    totalRecordsCount = h1RegisterDAO.getNarcoticsRecordsCount(startDateTime, endDateTime);
+                    Platform.runLater(() -> setReportSummaryText("Narcotics Register: " + totalRecordsCount + " records found."));
+                } else if (sel == btnReturns) {
+                    totalRecordsCount = analyticsDAO.getReturnsRegisterCount(startDate, endDate);
+                    Platform.runLater(() -> setReportSummaryText("Returns Register: " + totalRecordsCount + " records found."));
+                } else if (sel == btnPurchase) {
+                    java.util.concurrent.CompletableFuture<Integer> countFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                            () -> purchaseDAO.getInvoiceCount("", startDateTime, endDateTime),
+                            backgroundExecutor);
+                    java.util.concurrent.CompletableFuture<Map<String, BigDecimal>> totalsFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                            () -> purchaseDAO.getPurchaseInvoiceTotals("", startDateTime, endDateTime),
+                            backgroundExecutor);
+                    totalRecordsCount = countFuture.join();
+                    reportTotals = totalsFuture.join();
+                    Platform.runLater(() -> setReportSummaryText(String.format(
+                            "Procurement Register | Invoices: %d | Gross: Rs. %.2f | Taxable: Rs. %.2f | Net Total: Rs. %.2f",
+                            totalRecordsCount,
+                            reportTotals.getOrDefault("total_gross", BigDecimal.ZERO),
+                            reportTotals.getOrDefault("total_taxable", BigDecimal.ZERO),
+                            reportTotals.getOrDefault("total_net", BigDecimal.ZERO))));
+                } else if (sel == btnGst) {
+                    totalRecordsCount = taxReportDAO.getGSTR1ReportCount(startDate, endDate);
+                    Platform.runLater(() -> setReportSummaryText(String.format("GSTR-1 Report | Records: %d for period %s to %s", 
+                        totalRecordsCount, startDate, endDate)));
+                } else if (sel == btnHsn) {
+                    totalRecordsCount = taxReportDAO.getHSNSummaryCount(startDate, endDate);
+                    Platform.runLater(() -> setReportSummaryText(String.format("HSN Summary | Unique Codes: %d", totalRecordsCount)));
+                } else if (sel == btnProfitLoss) {
+                    java.util.concurrent.CompletableFuture<Integer> countFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                            () -> analyticsDAO.getProfitLossCount(startDateTime, endDateTime),
+                            backgroundExecutor);
+                    java.util.concurrent.CompletableFuture<Map<String, BigDecimal>> summaryFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                            () -> analyticsDAO.getProfitLossSummary(startDateTime, endDateTime),
+                            backgroundExecutor);
+                    totalRecordsCount = countFuture.join();
+                    Map<String, BigDecimal> summary = summaryFuture.join();
+                    Platform.runLater(() -> setReportSummaryText(String.format("Sales: Rs. %.2f | Procurement: Rs. %.2f | Gross Profit: Rs. %.2f | Discount: Rs. %.2f",
+                        summary.getOrDefault("totalSales", BigDecimal.ZERO), 
+                        summary.getOrDefault("totalPurchases", BigDecimal.ZERO), 
+                        summary.getOrDefault("grossProfit", BigDecimal.ZERO), 
+                        summary.getOrDefault("totalDiscount", BigDecimal.ZERO))));
+                }
+            }
+
+            private void refreshPaginationForServerSide() {
+                currentData = FXCollections.observableArrayList();
+                filteredData = FXCollections.observableArrayList();
+                masterData = FXCollections.observableArrayList();
+                if (reportsTable != null) {
+                    reportsTable.setItems(currentData);
+                }
+                if (searchField != null) searchField.clear();
+
+                int pageCount = (int) Math.ceil((double) totalRecordsCount / ROWS_PER_PAGE);
+                if (pageCount == 0) pageCount = 1;
+
+                pagination.setPageCount(pageCount);
+                pagination.setCurrentPageIndex(0);
+                loadReportPageFromServer(0);
+                updateRecordMetrics(totalRecordsCount);
             }
 
             @Override
@@ -446,6 +700,163 @@ public class ReportsController implements Initializable {
         };
 
         AppExecutor.runTask(reportTask);
+    }
+
+    private ObservableList<ObservableList<String>> mapInvoicesToReportData(List<SaleInvoice> invoices) {
+        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
+        for (SaleInvoice inv : invoices) {
+            ObservableList<String> row = FXCollections.observableArrayList();
+            row.add(inv.getInvoiceNo());
+            row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) : "-");
+            row.add(inv.getCustomerName() != null ? inv.getCustomerName() : "Walk-in");
+            row.add(inv.getPaymentSummary());
+            row.add(String.format("%.2f", inv.getTaxAmount() != null ? inv.getTaxAmount() : BigDecimal.ZERO));
+            row.add(String.format("%.2f", inv.getNetAmount() != null ? inv.getNetAmount() : BigDecimal.ZERO));
+            data.add(row);
+        }
+        return data;
+    }
+
+    private ObservableList<ObservableList<String>> mapSalesInvoicesToReportData(List<SaleInvoice> invoices) {
+        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
+        for (SaleInvoice inv : invoices) {
+            ObservableList<String> row = FXCollections.observableArrayList();
+            row.add(inv.getInvoiceNo());
+            row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "-");
+            row.add(inv.getCustomerName() != null ? inv.getCustomerName() : "Walk-in");
+            row.add(inv.getCustomerPhone() != null ? inv.getCustomerPhone() : "-");
+            row.add(inv.getDoctorName() != null ? inv.getDoctorName() : "-");
+            int itemCount = inv.getItemCount() > 0
+                    ? inv.getItemCount()
+                    : (inv.getItems() != null ? inv.getItems().size() : 0);
+            row.add(String.valueOf(itemCount));
+            
+            BigDecimal totAmt = inv.getTotalAmount() != null ? inv.getTotalAmount() : BigDecimal.ZERO;
+            BigDecimal taxbAmt = inv.getTaxableAmount() != null ? inv.getTaxableAmount() : BigDecimal.ZERO;
+            BigDecimal taxAmt = inv.getTaxAmount() != null ? inv.getTaxAmount() : BigDecimal.ZERO;
+            BigDecimal discAmt = inv.getDiscountAmount() != null ? inv.getDiscountAmount() : BigDecimal.ZERO;
+            BigDecimal netAmt = inv.getNetAmount() != null ? inv.getNetAmount() : BigDecimal.ZERO;
+
+            row.add(String.format("%.2f", totAmt));
+            row.add(String.format("%.2f", taxbAmt));
+            row.add(String.format("%.2f", taxAmt));
+            row.add(String.format("%.2f", discAmt));
+            row.add(String.format("%.2f", netAmt));
+            row.add(inv.getPaymentSummary());
+            row.add(inv.getCreatedByUsername() != null && !inv.getCreatedByUsername().isBlank()
+                    ? inv.getCreatedByUsername()
+                    : (inv.getCreatedBy() > 0 ? "User #" + inv.getCreatedBy() : "System"));
+            data.add(row);
+        }
+        return data;
+    }
+
+    private ObservableList<ObservableList<String>> mapMovementToReportData(List<Map<String, Object>> items) {
+        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
+        for (Map<String, Object> item : items) {
+            ObservableList<String> row = FXCollections.observableArrayList();
+            row.add((String) item.get("name"));
+            row.add(String.valueOf(item.get("stock")));
+            row.add(String.valueOf(item.get("qty_sold")));
+            row.add(item.get("ads") != null ? item.get("ads").toString() : "0.00");
+            BigDecimal doc = (BigDecimal) item.get("doc");
+            row.add(doc != null && doc.intValue() >= 999 ? "∞" : (doc != null ? doc.toPlainString() + " days" : "-"));
+            row.add((String) item.get("classification"));
+            data.add(row);
+        }
+        return data;
+    }
+
+    private ObservableList<ObservableList<String>> mapGenericMapToReportData(List<Map<String, Object>> records, String[] keys) {
+        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
+        for (Map<String, Object> rec : records) {
+            ObservableList<String> row = FXCollections.observableArrayList();
+            for (String key : keys) {
+                Object val = rec.get(key);
+                if (val instanceof LocalDateTime) {
+                    row.add(((LocalDateTime) val).format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
+                } else if (val instanceof BigDecimal) {
+                    row.add(String.format("%.2f", (BigDecimal) val));
+                } else {
+                    row.add(val != null ? val.toString() : "-");
+                }
+            }
+            data.add(row);
+        }
+        return data;
+    }
+
+    private ObservableList<ObservableList<String>> mapGstr1ToReportData(List<Map<String, Object>> records) {
+        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
+        for (Map<String, Object> rec : records) {
+            ObservableList<String> row = FXCollections.observableArrayList();
+            row.add(getStringValue(rec, "invoice_no", "-"));
+            row.add(formatDateValue(rec.get("invoice_date"), "dd-MM-yyyy"));
+            row.add(getStringValue(rec, "gstin", getStringValue(rec, "type", "-")));
+            row.add(formatAmount(rec.get("taxable_value")));
+            row.add(formatAmount(rec.get("rate")));
+            row.add(formatAmount(firstValue(rec, "cgst", "total_cgst")));
+            row.add(formatAmount(firstValue(rec, "sgst", "total_sgst")));
+            row.add(formatAmount(rec.get("igst")));
+            row.add(formatAmount(firstValue(rec, "invoice_value", "total_invoice_value")));
+            data.add(row);
+        }
+        return data;
+    }
+
+    private ObservableList<ObservableList<String>> mapHsnToReportData(List<Map<String, Object>> records) {
+        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
+        for (Map<String, Object> rec : records) {
+            ObservableList<String> row = FXCollections.observableArrayList();
+            row.add(getStringValue(rec, "hsn", "-"));
+            row.add(getStringValue(rec, "description", "-"));
+            row.add(formatQuantity(rec.get("quantity")));
+            row.add(formatAmount(rec.get("taxable_value")));
+            row.add(formatAmount(rec.get("cgst")));
+            row.add(formatAmount(rec.get("sgst")));
+            row.add(formatAmount(rec.get("igst")));
+            row.add(formatAmount(rec.get("total")));
+            data.add(row);
+        }
+        return data;
+    }
+
+    private ObservableList<ObservableList<String>> mapPlToReportData(List<Map<String, Object>> records) {
+        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
+        for (Map<String, Object> rec : records) {
+            ObservableList<String> row = FXCollections.observableArrayList();
+            row.add(getStringValue(rec, "ref", "-"));
+            row.add(getStringValue(rec, "type", "-"));
+            row.add(formatDateValue(rec.get("date"), "dd-MM-yyyy HH:mm"));
+            row.add(getStringValue(rec, "party", "-"));
+            row.add(formatAmount(rec.get("revenue")));
+            row.add(formatAmount(rec.get("cost")));
+            row.add(formatAmount(rec.get("profit")));
+            data.add(row);
+        }
+        return data;
+    }
+
+    private ObservableList<ObservableList<String>> mapPurchaseInvoicesToReportData(List<PurchaseInvoice> invoices) {
+        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
+        for (PurchaseInvoice inv : invoices) {
+            ObservableList<String> row = FXCollections.observableArrayList();
+            row.add(inv.getInvoiceNo() != null ? inv.getInvoiceNo() : "-");
+            row.add(inv.getVendorName() != null ? inv.getVendorName() : "Unknown");
+            row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "-");
+            row.add(String.valueOf(inv.getItemCount()));
+            BigDecimal grossAmount = inv.getTotalAmount() != null ? inv.getTotalAmount() : BigDecimal.ZERO;
+            BigDecimal discountAmount = inv.getDiscountAmount() != null ? inv.getDiscountAmount() : BigDecimal.ZERO;
+            BigDecimal taxableAmount = grossAmount.subtract(discountAmount);
+            row.add(formatAmount(grossAmount));
+            row.add(formatAmount(taxableAmount));
+            row.add(formatAmount(inv.getTaxAmount()));
+            row.add(formatAmount(discountAmount));
+            row.add(formatAmount(inv.getNetAmount()));
+            row.add(inv.getPaymentStatus() != null && !inv.getPaymentStatus().isBlank() ? inv.getPaymentStatus() : "-");
+            data.add(row);
+        }
+        return data;
     }
 
     private void setUIBusy(boolean busy) {
@@ -478,146 +889,14 @@ public class ReportsController implements Initializable {
         });
     }
 
-    private void generateDayBookReport() {
+    // Dead code removed: generateDayBookReport - now uses server-side pagination via initializePaginatedReport
+
+    // Dead code removed: generateGstReport - now uses server-side pagination
+
+    // Dead code removed: generateMovementReport - now uses server-side pagination
+
+    private void generateDoctorReport(LocalDate startDate, LocalDate endDate) {
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        List<SaleInvoice> invoices = saleDAO.getInvoicesByDateRange(startDateTime, endDateTime);
-
-        BigDecimal totalCash = BigDecimal.ZERO;
-        BigDecimal totalCard = BigDecimal.ZERO;
-        BigDecimal totalUpi = BigDecimal.ZERO;
-        BigDecimal totalCredit = BigDecimal.ZERO;
-        BigDecimal grandTotal = BigDecimal.ZERO;
-
-        for (SaleInvoice inv : invoices) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(inv.getInvoiceNo());
-            row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) : "-");
-            row.add(inv.getCustomerName() != null ? inv.getCustomerName() : "Walk-in");
-            row.add(inv.getPaymentSummary());
-            row.add(String.format("%.2f", inv.getTaxAmount()));
-            row.add(String.format("%.2f", inv.getNetAmount()));
-            data.add(row);
-
-            grandTotal = grandTotal.add(inv.getNetAmount());
-            totalCash = totalCash.add(inv.getPayments() != null && !inv.getPayments().isEmpty()
-                    ? inv.getPayments().stream()
-                    .filter(payment -> "Cash".equalsIgnoreCase(payment.getPaymentMode()))
-                    .map(payment -> payment.getAmount() != null ? payment.getAmount() : BigDecimal.ZERO)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add)
-                    : ("Cash".equalsIgnoreCase(inv.getPaymentMode()) ? inv.getNetAmount() : BigDecimal.ZERO));
-            totalCard = totalCard.add(inv.getPayments() != null && !inv.getPayments().isEmpty()
-                    ? inv.getPayments().stream()
-                    .filter(payment -> "Card".equalsIgnoreCase(payment.getPaymentMode()))
-                    .map(payment -> payment.getAmount() != null ? payment.getAmount() : BigDecimal.ZERO)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add)
-                    : ("Card".equalsIgnoreCase(inv.getPaymentMode()) ? inv.getNetAmount() : BigDecimal.ZERO));
-            totalUpi = totalUpi.add(inv.getPayments() != null && !inv.getPayments().isEmpty()
-                    ? inv.getPayments().stream()
-                    .filter(payment -> "UPI".equalsIgnoreCase(payment.getPaymentMode()))
-                    .map(payment -> payment.getAmount() != null ? payment.getAmount() : BigDecimal.ZERO)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add)
-                    : ("UPI".equalsIgnoreCase(inv.getPaymentMode()) ? inv.getNetAmount() : BigDecimal.ZERO));
-            totalCredit = totalCredit.add(inv.getPayments() != null && !inv.getPayments().isEmpty()
-                    ? inv.getPayments().stream()
-                    .filter(payment -> "Credit".equalsIgnoreCase(payment.getPaymentMode()))
-                    .map(payment -> payment.getAmount() != null ? payment.getAmount() : BigDecimal.ZERO)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add)
-                    : ("Credit".equalsIgnoreCase(inv.getPaymentMode()) ? inv.getNetAmount() : BigDecimal.ZERO));
-        }
-
-        final BigDecimal fTotalCash = totalCash;
-        final BigDecimal fTotalCard = totalCard;
-        final BigDecimal fTotalUpi = totalUpi;
-        final BigDecimal fTotalCredit = totalCredit;
-        final BigDecimal fGrandTotal = grandTotal;
-        final int invCount = invoices.size();
-
-        javafx.application.Platform.runLater(() -> {
-            setReportData(data);
-            setReportSummaryText(String.format("Cash: Rs. %.2f | Card: Rs. %.2f | UPI: Rs. %.2f | Credit: Rs. %.2f | Total: Rs. %.2f | Invoices: %d",
-                    fTotalCash, fTotalCard, fTotalUpi, fTotalCredit, fGrandTotal, invCount));
-        });
-    }
-
-    private void generateGstReport() {
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        List<Map<String, Object>> reports = taxReportDAO.getGSTR1Report(startDatePicker.getValue(), endDatePicker.getValue());
-
-        BigDecimal totalTaxable = BigDecimal.ZERO;
-        BigDecimal totalTax = BigDecimal.ZERO;
-
-        for (Map<String, Object> report : reports) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add((String) report.get("invoice_no"));
-            row.add(((LocalDateTime) report.get("invoice_date")).format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
-            row.add((String) report.get("gstin"));
-            row.add(String.format("%.2f", report.get("taxable_value")));
-            row.add(String.format("%.1f", report.get("rate")));
-            row.add(String.format("%.2f", report.get("cgst")));
-            row.add(String.format("%.2f", report.get("sgst")));
-            row.add("0.00"); // IGST
-
-            data.add(row);
-            totalTaxable = totalTaxable.add((BigDecimal) report.get("taxable_value"));
-            totalTax = totalTax.add((BigDecimal) report.get("total_tax"));
-        }
-
-        final BigDecimal fTotalTaxable = totalTaxable;
-        final BigDecimal fTotalTax = totalTax;
-        javafx.application.Platform.runLater(() -> {
-            setReportData(data);
-            setReportSummaryText(String.format("GSTR-1 Format | Taxable: Rs. %.2f | Total Tax: Rs. %.2f (CGST + SGST)",
-                    fTotalTaxable, fTotalTax));
-        });
-    }
-
-    private void generateMovementReport() {
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-
-        LocalDate startDate = startDatePicker.getValue();
-        LocalDate endDate = endDatePicker.getValue();
-        List<Map<String, Object>> items = analyticsDAO.getMovementAnalysis(startDate, endDate);
-
-        int fastCount = 0, slowCount = 0, nonMovingCount = 0;
-
-        for (Map<String, Object> item : items) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add((String) item.get("name"));
-            row.add(String.valueOf(item.get("stock")));
-            row.add(String.valueOf(item.get("qty_sold")));
-            row.add(((java.math.BigDecimal) item.get("ads")).toPlainString());
-
-            java.math.BigDecimal doc = (java.math.BigDecimal) item.get("doc");
-            row.add(doc.intValue() >= 999 ? "∞" : doc.toPlainString() + " days");
-
-            String classification = (String) item.get("classification");
-            row.add(classification);
-            data.add(row);
-
-            switch (classification) {
-                case "FAST": fastCount++; break;
-                case "SLOW": slowCount++; break;
-                case "NON-MOVING": nonMovingCount++; break;
-            }
-        }
-
-        final int fCount = fastCount;
-        final int sCount = slowCount;
-        final int nmCount = nonMovingCount;
-        final int totalSize = items.size();
-
-        javafx.application.Platform.runLater(() -> {
-            setReportData(data);
-            setReportSummaryText(String.format(
-                    "Fast: %d | Slow: %d | Non-Moving: %d | Total Items: %d",
-                    fCount, sCount, nmCount, totalSize));
-        });
-    }
-
-    private void generateDoctorReport() {
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        LocalDate startDate = startDatePicker.getValue();
-        LocalDate endDate = endDatePicker.getValue();
         List<Map<String, Object>> doctors = analyticsDAO.getDoctorPerformance(startDate, endDate);
 
         BigDecimal totalRevenue = BigDecimal.ZERO;
@@ -641,29 +920,7 @@ public class ReportsController implements Initializable {
         });
     }
 
-    private void generateH1Report() {
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        List<Map<String, Object>> records = h1RegisterDAO.getH1Records(startDateTime, endDateTime);
-
-        for (Map<String, Object> rec : records) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(((LocalDateTime) rec.get("invoice_date")).format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
-            row.add((String) rec.get("item_name"));
-            row.add((String) rec.get("batch_no"));
-            row.add((String) rec.get("customer_name"));
-            row.add(rec.get("customer_phone") != null ? (String) rec.get("customer_phone") : "N/A");
-            row.add(rec.get("customer_address") != null ? (String) rec.get("customer_address") : "-");
-            row.add((String) rec.get("doctor_name"));
-            row.add(String.valueOf(rec.get("quantity")));
-            data.add(row);
-        }
-
-        final int recordCount = records.size();
-        javafx.application.Platform.runLater(() -> {
-            setReportData(data);
-            setReportSummaryText("Schedule H1 Register: " + recordCount + " records found.");
-        });
-    }
+    // Dead code removed: generateH1Report - now uses server-side pagination
 
     private void generateReorderReport() {
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
@@ -685,147 +942,48 @@ public class ReportsController implements Initializable {
         });
     }
 
-    private void generateHsnReport() {
+    // Dead code removed: generateHsnReport - now uses server-side pagination
+
+    // Dead code removed: generateReturnsReport - now uses server-side pagination
+
+    private void generateCreditNoteReport() {
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        List<SaleInvoice> invoices = saleDAO.getInvoicesByDateRange(startDateTime, endDateTime);
+        List<Map<String, Object>> records = analyticsDAO.getOutstandingCreditNotes();
 
-        // Group by HSN code
-        Map<String, HsnSummary> hsnMap = new HashMap<>();
-
-        for (SaleInvoice inv : invoices) {
-            for (SaleItem item : inv.getItems()) {
-                String hsn = item.getHsnCode() != null ? item.getHsnCode() : "OTHERS";
-                HsnSummary summary = hsnMap.getOrDefault(hsn, new HsnSummary());
-                summary.hsn = hsn;
-                summary.description = item.getItemName();
-                summary.quantity += item.getQuantity();
-                summary.taxableValue = summary.taxableValue.add(item.getTaxableValue());
-                summary.cgst = summary.cgst.add(item.getCgstAmount());
-                summary.sgst = summary.sgst.add(item.getSgstAmount());
-                summary.total = summary.total.add(item.getNetAmount());
-                hsnMap.put(hsn, summary);
-            }
-        }
-
-        BigDecimal totalTaxable = BigDecimal.ZERO;
-        BigDecimal totalTax = BigDecimal.ZERO;
-
-        for (HsnSummary summary : hsnMap.values()) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(summary.hsn);
-            row.add(summary.description.length() > 30 ? summary.description.substring(0, 30) + "..." : summary.description);
-            row.add(String.valueOf(summary.quantity));
-            row.add(String.format("%.2f", summary.taxableValue));
-            row.add(String.format("%.2f", summary.cgst));
-            row.add(String.format("%.2f", summary.sgst));
-            row.add("0.00"); // IGST
-            row.add(String.format("%.2f", summary.total));
-            data.add(row);
-
-            totalTaxable = totalTaxable.add(summary.taxableValue);
-            totalTax = totalTax.add(summary.cgst).add(summary.sgst);
-        }
-
-        final int hsnCount = hsnMap.size();
-        final BigDecimal tTaxable = totalTaxable;
-        final BigDecimal tTax = totalTax;
-
-        javafx.application.Platform.runLater(() -> {
-            setReportData(data);
-            setReportSummaryText(String.format("HSN Codes: %d | Taxable: Rs. %.2f | Total Tax: Rs. %.2f",
-                    hsnCount, tTaxable, tTax));
-        });
-    }
-
-    private void generateReturnsReport() {
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        List<Map<String, Object>> records = analyticsDAO.getReturnsRegister(startDatePicker.getValue(), endDatePicker.getValue());
-
+        BigDecimal totalCredit = BigDecimal.ZERO;
         for (Map<String, Object> rec : records) {
             ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(rec.get("no").toString());
+            row.add(rec.get("return_no").toString());
             row.add(((LocalDateTime) rec.get("date")).format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
-            row.add(rec.get("type").toString());
-            row.add(String.format("%.2f", rec.get("amount")));
-            row.add(rec.get("reason") != null ? rec.get("reason").toString() : "-");
+            row.add(rec.get("customer").toString());
+            row.add(rec.get("phone") != null ? rec.get("phone").toString() : "-");
+            BigDecimal amount = (BigDecimal) rec.get("amount");
+            row.add(String.format("%.2f", amount));
+            row.add(rec.get("status").toString());
             data.add(row);
+            totalCredit = totalCredit.add(amount);
         }
 
         final int recordCount = records.size();
+        final BigDecimal fTotal = totalCredit;
         javafx.application.Platform.runLater(() -> {
             setReportData(data);
-            setReportSummaryText("Returns Register: " + recordCount + " records found.");
+            setReportSummaryText(String.format("Available Credit Notes: %d | Total Outstanding: Rs. %.2f", recordCount, fTotal));
         });
     }
 
-    private void generateNarcoticsReport() {
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        List<Map<String, Object>> records = h1RegisterDAO.getNarcoticsRecords(startDateTime, endDateTime);
-
-        for (Map<String, Object> rec : records) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(((LocalDateTime) rec.get("dispensed_at")).format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
-            row.add((String) rec.get("invoice_no"));
-            row.add((String) rec.get("item_name"));
-            row.add((String) rec.get("batch_no"));
-            row.add(String.valueOf(rec.get("quantity")));
-            row.add((String) rec.get("customer_name"));
-            row.add(rec.get("customer_address") != null ? (String) rec.get("customer_address") : "-");
-            row.add((String) rec.get("doctor_name"));
-            row.add((String) rec.get("doctor_registration_no"));
-            data.add(row);
-        }
-
-        final int recordCount = records.size();
-        javafx.application.Platform.runLater(() -> {
-            setReportData(data);
-            setReportSummaryText("Narcotics (Schedule X) Register: " + recordCount + " records found.");
-        });
+    private void setupCreditNoteColumns() {
+        addColumn("Return No", 0, 130);
+        addColumn("Date", 1, 100);
+        addColumn("Customer Name", 2, 200);
+        addColumn("Phone", 3, 120);
+        addColumn("Redeemable", 4, 120);
+        addColumn("Status", 5, 100);
     }
 
-    private void generateSalesReport() {
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        List<SaleInvoice> invoices = saleDAO.getInvoicesByDateRange(startDateTime, endDateTime);
+    // Dead code removed: generateNarcoticsReport - now uses server-side pagination
 
-        int totalItems = 0;
-        BigDecimal totalDiscount = BigDecimal.ZERO;
-        BigDecimal totalAmount = BigDecimal.ZERO;
-
-        for (SaleInvoice inv : invoices) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(inv.getInvoiceNo());
-            row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "-");
-            row.add(inv.getCustomerName() != null ? inv.getCustomerName() : "Walk-in");
-            row.add(inv.getCustomerPhone() != null ? inv.getCustomerPhone() : "-");
-            row.add(inv.getDoctorName() != null ? inv.getDoctorName() : "-");
-            row.add(String.valueOf(inv.getItems().size()));
-            row.add(String.format("%.2f", inv.getTotalAmount()));
-            row.add(String.format("%.2f", inv.getTaxableAmount()));
-            row.add(String.format("%.2f", inv.getTaxAmount()));
-            row.add(String.format("%.2f", inv.getDiscountAmount()));
-            row.add(String.format("%.2f", inv.getNetAmount()));
-            row.add(inv.getPaymentSummary());
-            row.add(inv.getCreatedByUsername() != null && !inv.getCreatedByUsername().isBlank()
-                    ? inv.getCreatedByUsername()
-                    : (inv.getCreatedBy() > 0 ? "User #" + inv.getCreatedBy() : "System"));
-            data.add(row);
-
-            totalItems += inv.getItems().size();
-            totalDiscount = totalDiscount.add(inv.getDiscountAmount());
-            totalAmount = totalAmount.add(inv.getNetAmount());
-        }
-
-        final int invCount = invoices.size();
-        final int tItems = totalItems;
-        final BigDecimal tDiscount = totalDiscount;
-        final BigDecimal tAmount = totalAmount;
-
-        javafx.application.Platform.runLater(() -> {
-            setReportData(data);
-            setReportSummaryText(String.format("Invoices: %d | Items: %d | Discount: Rs. %.2f | Total: Rs. %.2f",
-                    invCount, tItems, tDiscount, tAmount));
-        });
-    }
+    // Dead code removed: generateSalesReport - now uses server-side pagination
 
     private void generateExpiryReport() {
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
@@ -874,124 +1032,13 @@ public class ReportsController implements Initializable {
         });
     }
 
-    private void generatePurchaseReport() {
+    // Dead code removed: generatePurchaseReport - now uses server-side pagination
+
+    // Dead code removed: generateProfitLossReport - now uses server-side pagination
+
+    private void generateTaxSummaryReport(LocalDate startDate, LocalDate endDate) {
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        List<PurchaseInvoice> invoices = purchaseDAO.getInvoicesByDateRange(startDateTime, endDateTime);
-
-        BigDecimal totalAmount = BigDecimal.ZERO;
-        int totalItems = 0;
-
-        for (PurchaseInvoice inv : invoices) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(inv.getInvoiceNo() != null ? inv.getInvoiceNo() : "-");
-            row.add(inv.getVendorName() != null ? inv.getVendorName() : "Unknown");
-            row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "-");
-            row.add(String.valueOf(inv.getItems() != null ? inv.getItems().size() : 0));
-            
-            BigDecimal totalAmt = inv.getTotalAmount() != null ? inv.getTotalAmount() : BigDecimal.ZERO;
-            BigDecimal taxAmt = inv.getTaxAmount() != null ? inv.getTaxAmount() : BigDecimal.ZERO;
-            BigDecimal discAmt = inv.getDiscountAmount() != null ? inv.getDiscountAmount() : BigDecimal.ZERO;
-            BigDecimal netAmt = inv.getNetAmount() != null ? inv.getNetAmount() : BigDecimal.ZERO;
-            
-            row.add(String.format("%.2f", totalAmt));
-            row.add(String.format("%.2f", totalAmt.subtract(taxAmt))); // Taxable
-            row.add(String.format("%.2f", taxAmt));
-            row.add(String.format("%.2f", discAmt));
-            row.add(String.format("%.2f", netAmt));
-            row.add(inv.getPaymentStatus() != null ? inv.getPaymentStatus() : "-");
-            data.add(row);
-
-            totalAmount = totalAmount.add(netAmt);
-            totalItems += inv.getItems() != null ? inv.getItems().size() : 0;
-        }
-
-        final int invCount = invoices.size();
-        final int tItems = totalItems;
-        final BigDecimal tAmount = totalAmount;
-
-        javafx.application.Platform.runLater(() -> {
-            setReportData(data);
-            setReportSummaryText(String.format("Invoices: %d | Items: %d | Total Procurement: Rs. %.2f",
-                    invCount, tItems, tAmount));
-        });
-    }
-
-    private void generateProfitLossReport() {
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-
-        // Get sales and purchases for the period
-        List<SaleInvoice> sales = saleDAO.getInvoicesByDateRange(startDateTime, endDateTime);
-        List<PurchaseInvoice> purchases = purchaseDAO.getInvoicesByDateRange(startDateTime, endDateTime);
-
-        BigDecimal totalSales = BigDecimal.ZERO;
-        BigDecimal totalPurchases = BigDecimal.ZERO;
-        BigDecimal totalDiscount = BigDecimal.ZERO;
-        BigDecimal totalProfit = BigDecimal.ZERO;
-
-        // Calculate sales summary
-        for (SaleInvoice inv : sales) {
-            totalSales = totalSales.add(inv.getNetAmount());
-            totalDiscount = totalDiscount.add(inv.getDiscountAmount());
-
-            // Calculate profit per invoice (simplified)
-            BigDecimal invoiceProfit = BigDecimal.ZERO;
-            for (SaleItem item : inv.getItems()) {
-                if (item.getPurchaseRate() != null && item.getPurchaseRate().compareTo(BigDecimal.ZERO) > 0) {
-                    BigDecimal cost = item.getPurchaseRate().multiply(new BigDecimal(item.getQuantity()));
-                    BigDecimal revenue = item.getTaxableValue(); // Use Tax-Exclusive for profit calculation
-                    invoiceProfit = invoiceProfit.add(revenue.subtract(cost));
-                }
-            }
-            totalProfit = totalProfit.add(invoiceProfit);
-
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(inv.getInvoiceNo());
-            row.add("SALE");
-            row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "-");
-            row.add(inv.getCustomerName() != null ? inv.getCustomerName() : "Walk-in");
-            row.add(String.format("%.2f", inv.getNetAmount()));
-            // Calculate actual cost from purchase rates
-            BigDecimal invoiceCost = BigDecimal.ZERO;
-            for (SaleItem item : inv.getItems()) {
-                if (item.getPurchaseRate() != null && item.getPurchaseRate().compareTo(BigDecimal.ZERO) > 0) {
-                    invoiceCost = invoiceCost.add(item.getPurchaseRate().multiply(new BigDecimal(item.getQuantity())));
-                }
-            }
-            row.add(String.format("%.2f", invoiceCost));
-            row.add(String.format("%.2f", invoiceProfit));
-            data.add(row);
-        }
-
-        // Calculate purchase summary
-        for (PurchaseInvoice inv : purchases) {
-            totalPurchases = totalPurchases.add(inv.getNetAmount());
-
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(inv.getInvoiceNo());
-            row.add("PURCHASE");
-            row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "-");
-            row.add(inv.getVendorName());
-            row.add(String.format("%.2f", BigDecimal.ZERO));
-            row.add(String.format("%.2f", inv.getNetAmount()));
-            row.add(String.format("%.2f", inv.getNetAmount().negate()));
-            data.add(row);
-        }
-
-        final BigDecimal fTotalSales = totalSales;
-        final BigDecimal fTotalPurchases = totalPurchases;
-        final BigDecimal fTotalProfit = totalProfit;
-        final BigDecimal fTotalDiscount = totalDiscount;
-
-        javafx.application.Platform.runLater(() -> {
-            setReportData(data);
-            setReportSummaryText(String.format("Sales: Rs. %.2f | Procurement: Rs. %.2f | Gross Profit: Rs. %.2f | Discount: Rs. %.2f",
-                    fTotalSales, fTotalPurchases, fTotalProfit, fTotalDiscount));
-        });
-    }
-
-    private void generateTaxSummaryReport() {
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        List<Map<String, Object>> records = analyticsDAO.getTaxWiseSalesSummary(startDatePicker.getValue(), endDatePicker.getValue());
+        List<Map<String, Object>> records = analyticsDAO.getTaxWiseSalesSummary(startDate, endDate);
         
         BigDecimal totalTaxable = BigDecimal.ZERO;
         BigDecimal totalTax = BigDecimal.ZERO;
@@ -999,15 +1046,19 @@ public class ReportsController implements Initializable {
 
         for (Map<String, Object> rec : records) {
             ObservableList<String> row = FXCollections.observableArrayList();
+            BigDecimal taxable = rec.get("taxable_value") != null ? (BigDecimal) rec.get("taxable_value") : BigDecimal.ZERO;
+            BigDecimal taxAmt = rec.get("tax_amount") != null ? (BigDecimal) rec.get("tax_amount") : BigDecimal.ZERO;
+            BigDecimal totalAmt = rec.get("total") != null ? (BigDecimal) rec.get("total") : BigDecimal.ZERO;
+
             row.add(rec.get("tax_percent").toString() + "%");
-            row.add(String.format("%.2f", rec.get("taxable_value")));
-            row.add(String.format("%.2f", rec.get("tax_amount")));
-            row.add(String.format("%.2f", rec.get("total")));
+            row.add(String.format("%.2f", taxable));
+            row.add(String.format("%.2f", taxAmt));
+            row.add(String.format("%.2f", totalAmt));
             data.add(row);
 
-            totalTaxable = totalTaxable.add((BigDecimal) rec.get("taxable_value"));
-            totalTax = totalTax.add((BigDecimal) rec.get("tax_amount"));
-            totalNet = totalNet.add((BigDecimal) rec.get("total"));
+            totalTaxable = totalTaxable.add(taxable);
+            totalTax = totalTax.add(taxAmt);
+            totalNet = totalNet.add(totalAmt);
         }
 
         final BigDecimal fTotalTaxable = totalTaxable;
@@ -1040,6 +1091,7 @@ public class ReportsController implements Initializable {
         addColumn("CGST (Rs. )", 5, 100);
         addColumn("SGST (Rs. )", 6, 100);
         addColumn("IGST (Rs. )", 7, 100);
+        addColumn("Invoice Value", 8, 110);
     }
 
     private void setupSalesColumns() {
@@ -1070,7 +1122,7 @@ public class ReportsController implements Initializable {
 
     private void setupHsnColumns() {
         addColumn("HSN Code", 0, 100);
-        addColumn("Description", 1, 200);
+        addColumn("Description", 1, 320);
         addColumn("Qty Sold", 2, 70);
         addColumn("Taxable Val", 3, 100);
         addColumn("CGST", 4, 90);
@@ -1151,9 +1203,12 @@ public class ReportsController implements Initializable {
     private void setupReturnsColumns() {
         addColumn("Return No", 0, 130);
         addColumn("Date", 1, 100);
-        addColumn("Type", 2, 100);
-        addColumn("Net Amount", 3, 120);
-        addColumn("Reason", 4, 200);
+        addColumn("Type", 2, 80);
+        addColumn("Taxable", 3, 100);
+        addColumn("Tax", 4, 80);
+        addColumn("Round Off", 5, 80);
+        addColumn("Net Amount", 6, 120);
+        addColumn("Reason", 7, 200);
     }
 
     private void setupReorderColumns() {
@@ -1199,7 +1254,9 @@ public class ReportsController implements Initializable {
         return "Status".equalsIgnoreCase(title)
                 || "Type".equalsIgnoreCase(title)
                 || "Payment Mode".equalsIgnoreCase(title)
-                || "PayMode".equalsIgnoreCase(title);
+                || "PayMode".equalsIgnoreCase(title)
+                || "Risk".equalsIgnoreCase(title)
+                || "Classification".equalsIgnoreCase(title);
     }
 
     private String resolveBadgeStyle(String value) {
@@ -1207,19 +1264,19 @@ public class ReportsController implements Initializable {
         String bg = "#eff6ff";
         String fg = "#1d4ed8";
 
-        if (normalized.contains("EXPIRED") || normalized.contains("NON-MOVING") || normalized.contains("LOSS")) {
+        if (normalized.contains("EXPIRED") || normalized.contains("NON-MOVING") || normalized.contains("LOSS") || normalized.contains("OUT OF STOCK")) {
             bg = "#fef2f2";
             fg = "#b91c1c";
-        } else if (normalized.contains("WARNING") || normalized.contains("CREDIT") || normalized.contains("PURCHASE")) {
+        } else if (normalized.contains("WARNING") || normalized.contains("CREDIT") || normalized.contains("PURCHASE") || normalized.contains("HIGH")) {
             bg = "#fff7ed";
             fg = "#c2410c";
         } else if (normalized.contains("CRITICAL") || normalized.contains("NARCOTIC")) {
             bg = "#fff1f2";
             fg = "#be123c";
-        } else if (normalized.contains("FAST") || normalized.contains("CASH") || normalized.contains("SALE")) {
+        } else if (normalized.contains("FAST") || normalized.contains("CASH") || normalized.contains("SALE") || normalized.contains("LOW")) {
             bg = "#ecfdf5";
             fg = "#047857";
-        } else if (normalized.contains("UPI") || normalized.contains("CARD")) {
+        } else if (normalized.contains("UPI") || normalized.contains("CARD") || normalized.contains("MEDIUM")) {
             bg = "#eff6ff";
             fg = "#1d4ed8";
         }
@@ -1314,7 +1371,12 @@ public class ReportsController implements Initializable {
         setReportContextText(meta.workspace(), meta.workspace().contains("Compliance"));
         if (complianceValueLabel != null) complianceValueLabel.setText(meta.complianceMode());
         if (complianceNoteLabel != null) complianceNoteLabel.setText(meta.complianceNote());
-        if (searchField != null) searchField.setPromptText("Search within " + meta.title().toLowerCase(Locale.ROOT) + " results");
+        if (searchField != null) {
+            String prompt = isPaginatedReport(selected)
+                    ? "Filter current page of " + meta.title().toLowerCase(Locale.ROOT)
+                    : "Search within " + meta.title().toLowerCase(Locale.ROOT) + " results";
+            searchField.setPromptText(prompt);
+        }
         updateSelectedPeriodLabel();
     }
 
@@ -1356,16 +1418,16 @@ public class ReportsController implements Initializable {
             return new ReportMeta("Doctor Insights", "Prescription trend view showing doctor-linked sales contribution and prescribing volume.", "Useful for relationship tracking and clinical demand trends.", "Operations workspace", "Channel insight", "Supports pharmacy relationship intelligence and demand understanding.");
         } else if (selected == btnProfitLoss) {
             return new ReportMeta("Profit & Loss", "Period profitability snapshot based on sales, purchases, discounts, and estimated margin view.", "Best used for owner review and margin health discussions.", "Operations workspace", "Financial insight", "Supports commercial review rather than statutory accounting.");
+        } else if (selected == btnCreditNotes) {
+            return new ReportMeta("Credit Notes", "Customer credit notes issued against sales returns, tracking pending liabilities.", "Track outstanding credit obligations.", "Operations workspace", "Returns control", "Tracks customer credit liabilities.");
         }
         return new ReportMeta("Day Book", "Daily billing and payment collection summary for reconciliation, cashier closing, and variance checks.", "Open this during shift handover and daily closure.", "Operations workspace", "Business analytics", "Operational reports optimized for day-to-day pharmacy management.");
     }
 
     @FXML
     private void exportToExcel() {
-        if (filteredData.isEmpty()) {
-            showAlert("No Data", "Please generate a report first.");
-            return;
-        }
+        ToggleButton selected = (ToggleButton) reportGroup.getSelectedToggle();
+        if (selected == null) return;
 
         FileChooser fileChooser = new FileChooser();
         fileChooser.setTitle("Export Report");
@@ -1375,33 +1437,40 @@ public class ReportsController implements Initializable {
         File file = fileChooser.showSaveDialog(reportsTable.getScene().getWindow());
         if (file == null) return;
 
-        // Extract data currently on UI thread
         List<String> headers = new ArrayList<>();
         for (TableColumn<?, ?> col : reportsTable.getColumns()) {
             headers.add(col.getText());
         }
-        
-        List<List<String>> dataRows = new ArrayList<>();
-        for (ObservableList<String> row : filteredData) {
-            dataRows.add(new ArrayList<>(row));
-        }
+        final boolean searchActive = hasActiveSearchFilter();
+        final ObservableList<ObservableList<String>> visibleRows = FXCollections.observableArrayList(getPrintableRows());
+        final ReportRange reportRange = captureReportRange();
 
         javafx.concurrent.Task<Void> exportTask = new javafx.concurrent.Task<>() {
             @Override
             protected Void call() throws Exception {
                 try (PrintWriter writer = new PrintWriter(file)) {
-                    // Write headers
-                    writer.println(String.join(",", headers));
+                    // Header
+                    writer.println(headers.stream()
+                        .map(h -> "\"" + h.replace("\"", "\"\"") + "\"")
+                        .collect(Collectors.joining(",")));
 
-                    // Write data
-                    for (List<String> row : dataRows) {
-                        StringBuilder line = new StringBuilder();
-                        for (String cell : row) {
-                            String value = cell != null ? cell.replace("\"", "\"\"") : "";
-                            line.append("\"").append(value).append("\",");
+                    if (isPaginatedReport(selected) && !searchActive) {
+                        // Buffered Export for paginated reports
+                        int totalPages = (int) Math.ceil((double) totalRecordsCount / ROWS_PER_PAGE);
+                        for (int p = 0; p < totalPages; p++) {
+                            updateMessage("Exporting page " + (p + 1) + " of " + totalPages);
+                            List<ObservableList<String>> pageData = fetchPageDataForExport(selected, p, reportRange);
+                            for (List<String> row : pageData) {
+                                writer.println(row.stream()
+                                    .map(c -> "\"" + (c != null ? c.replace("\"", "\"\"") : "") + "\"")
+                                    .collect(Collectors.joining(",")));
+                            }
                         }
-                        if (line.length() > 0) {
-                            writer.println(line.substring(0, line.length() - 1));
+                    } else {
+                        for (ObservableList<String> row : visibleRows) {
+                            writer.println(row.stream()
+                                .map(c -> "\"" + (c != null ? c.replace("\"", "\"\"") : "") + "\"")
+                                .collect(Collectors.joining(",")));
                         }
                     }
                 }
@@ -1416,32 +1485,81 @@ public class ReportsController implements Initializable {
             @Override
             protected void failed() {
                 logger.error("Report export failed", getException());
-                showAlert("Export Failed", "Error: " + getException().getMessage());
+                showAlert("Export Failed", "Error during export: " + getException().getMessage());
             }
         };
 
         AppExecutor.runTask(exportTask);
     }
 
+    private ReportRange captureReportRange() {
+        return new ReportRange(
+                resolveReportStartDate(),
+                resolveReportEndDate(),
+                resolveReportStartDateTime(),
+                resolveReportEndDateTime());
+    }
+
+    private List<ObservableList<String>> fetchPageDataForExport(ToggleButton selected, int pageIdx, ReportRange reportRange) {
+        int offset = pageIdx * ROWS_PER_PAGE;
+        if (selected == btnDayBook) {
+            return mapInvoicesToReportData(saleDAO.getInvoicesPage("", reportRange.startDateTime(), reportRange.endDateTime(), offset, ROWS_PER_PAGE));
+        } else if (selected == btnSales) {
+            return mapSalesInvoicesToReportData(saleDAO.getInvoicesPage("", reportRange.startDateTime(), reportRange.endDateTime(), offset, ROWS_PER_PAGE));
+        } else if (selected == btnPurchase) {
+            return mapPurchaseInvoicesToReportData(purchaseDAO.getPurchaseInvoicesPage("", reportRange.startDateTime(), reportRange.endDateTime(), offset, ROWS_PER_PAGE));
+        } else if (selected == btnMovement) {
+            return mapMovementToReportData(analyticsDAO.getMovementAnalysisPage(reportRange.startDate(), reportRange.endDate(), offset, ROWS_PER_PAGE));
+        } else if (selected == btnH1) {
+            return mapGenericMapToReportData(h1RegisterDAO.getH1RecordsPage(reportRange.startDateTime(), reportRange.endDateTime(), offset, ROWS_PER_PAGE),
+                new String[]{"invoice_date", "item_name", "batch_no", "customer_name", "customer_phone", "customer_address", "doctor_name", "quantity"});
+        } else if (selected == btnNarcotics) {
+            return mapGenericMapToReportData(h1RegisterDAO.getNarcoticsRecordsPage(reportRange.startDateTime(), reportRange.endDateTime(), offset, ROWS_PER_PAGE),
+                new String[]{"dispensed_at", "item_name", "batch_no", "quantity", "customer_name", "customer_address", "doctor_name", "doctor_registration_no", "prescription_date", "dispensed_by", "invoice_no"});
+        } else if (selected == btnReturns) {
+            return mapGenericMapToReportData(analyticsDAO.getReturnsRegisterPage(reportRange.startDate(), reportRange.endDate(), offset, ROWS_PER_PAGE),
+                new String[]{"no", "date", "type", "taxable", "tax", "round_off", "net", "reason"});
+        } else if (selected == btnGst) {
+            return mapGstr1ToReportData(taxReportDAO.getGSTR1ReportPage(reportRange.startDate(), reportRange.endDate(), offset, ROWS_PER_PAGE));
+        } else if (selected == btnHsn) {
+            return mapHsnToReportData(taxReportDAO.getHSNSummaryPage(reportRange.startDate(), reportRange.endDate(), offset, ROWS_PER_PAGE));
+        } else if (selected == btnProfitLoss) {
+            return mapPlToReportData(analyticsDAO.getProfitLossPage(reportRange.startDateTime(), reportRange.endDateTime(), offset, ROWS_PER_PAGE));
+        }
+        return new ArrayList<>();
+    }
+
     @FXML
     private void printReport() {
-        if (filteredData.isEmpty()) {
+        ToggleButton selected = (ToggleButton) reportGroup.getSelectedToggle();
+        ObservableList<ObservableList<String>> printableRows = FXCollections.observableArrayList(getPrintableRows());
+        if (printableRows.isEmpty()) {
             showAlert("No Data", "Please generate a report first.");
             return;
         }
 
         setReportSummaryText("Preparing print preview...");
+        final boolean searchActive = hasActiveSearchFilter();
+        final ReportRange reportRange = captureReportRange();
         
-        javafx.concurrent.Task<CompanySettings> settingsTask = new javafx.concurrent.Task<>() {
+        javafx.concurrent.Task<PrintPreviewPayload> settingsTask = new javafx.concurrent.Task<>() {
             @Override
-            protected CompanySettings call() throws Exception {
-                return companySettingsDAO.getSettings();
+            protected PrintPreviewPayload call() throws Exception {
+                ObservableList<ObservableList<String>> rowsForPreview = printableRows;
+                if (selected != null && isPaginatedReport(selected) && !searchActive) {
+                    rowsForPreview = FXCollections.observableArrayList();
+                    int totalPages = (int) Math.ceil((double) totalRecordsCount / ROWS_PER_PAGE);
+                    for (int p = 0; p < totalPages; p++) {
+                        rowsForPreview.addAll(fetchPageDataForExport(selected, p, reportRange));
+                    }
+                }
+                return new PrintPreviewPayload(companySettingsDAO.getSettings(), rowsForPreview);
             }
 
             @Override
             protected void succeeded() {
-                CompanySettings cs = getValue();
-                showPrintDialog(cs);
+                PrintPreviewPayload payload = getValue();
+                showPrintDialog(payload.settings(), payload.rows());
                 setReportSummaryText("Print preview ready.");
             }
 
@@ -1454,10 +1572,9 @@ public class ReportsController implements Initializable {
         AppExecutor.runTask(settingsTask);
     }
 
-    private void showPrintDialog(CompanySettings cs) {
-        ReportPrintDocument reportDocument = buildReportPrintDocument();
-        List<Node> pages = ReportPrintLayout.buildPages(reportDocument, cs);
-        Node previewContent = ReportPrintLayout.buildPreview(pages);
+    private void showPrintDialog(CompanySettings cs, ObservableList<ObservableList<String>> printableRows) {
+        ReportPrintDocument reportDocument = buildReportPrintDocument(printableRows);
+        Node previewContent = PrinterUtil.createReportContent(reportDocument);
 
         ScrollPane scrollPane = new ScrollPane(previewContent);
         scrollPane.setFitToWidth(true);
@@ -1474,13 +1591,33 @@ public class ReportsController implements Initializable {
         printButton.getStyleClass().add("report-toolbar-button");
         printButton.setPrefHeight(40);
         printButton.setOnAction(event -> {
-            boolean printed = PrinterUtil.printReport(reportDocument);
-            if (printed) {
-                showAlert("Print", "Report sent to printer successfully.");
-                stage.close();
-            } else {
-                showAlert("Print Not Completed", "Report printing was cancelled or could not be completed.");
-            }
+            printButton.setDisable(true);
+            printButton.setText("Printing...");
+            PrinterUtil.printReport(reportDocument, printed -> {
+                if (printed) {
+                    showAlert("Print", "Report sent to printer successfully.");
+                    stage.close();
+                } else {
+                    showAlert("Print Not Completed", "Report printing was cancelled or could not be completed.");
+                    printButton.setDisable(false);
+                    printButton.setText("Print");
+                }
+            });
+        });
+
+        Button savePdfButton = new Button("Save PDF");
+        savePdfButton.getStyleClass().add("report-toolbar-button");
+        savePdfButton.setPrefHeight(40);
+        savePdfButton.setOnAction(event -> {
+            savePdfButton.setDisable(true);
+            savePdfButton.setText("Saving...");
+            PrinterUtil.exportReportToPdf(reportDocument, exported -> {
+                savePdfButton.setDisable(false);
+                savePdfButton.setText("Save PDF");
+                if (!exported) {
+                    showAlert("PDF Not Saved", "Report PDF export was cancelled or could not be completed.");
+                }
+            });
         });
 
         Button closeButton = new Button("Close");
@@ -1488,7 +1625,7 @@ public class ReportsController implements Initializable {
         closeButton.setPrefHeight(40);
         closeButton.setOnAction(e -> stage.close());
 
-        HBox buttonBar = new HBox(20, printButton, closeButton);
+        HBox buttonBar = new HBox(20, printButton, savePdfButton, closeButton);
         buttonBar.setAlignment(javafx.geometry.Pos.CENTER);
         buttonBar.setPadding(new javafx.geometry.Insets(15));
         buttonBar.setStyle("-fx-background-color: #F5F8FA;");
@@ -1501,7 +1638,7 @@ public class ReportsController implements Initializable {
         stage.showAndWait();
     }
 
-    private ReportPrintDocument buildReportPrintDocument() {
+    private ReportPrintDocument buildReportPrintDocument(ObservableList<ObservableList<String>> printableRows) {
         String generatedBy = SessionManager.getCurrentUser() != null
                 ? SessionManager.getCurrentUser().getUsername()
                 : "System";
@@ -1518,7 +1655,7 @@ public class ReportsController implements Initializable {
         }
 
         List<List<String>> rows = new ArrayList<>();
-        for (ObservableList<String> row : filteredData) {
+        for (ObservableList<String> row : printableRows) {
             rows.add(new ArrayList<>(row));
         }
 
@@ -1538,8 +1675,8 @@ public class ReportsController implements Initializable {
     }
 
     private String buildReportPeriodLabel() {
-        LocalDate start = startDatePicker != null ? startDatePicker.getValue() : null;
-        LocalDate end = endDatePicker != null ? endDatePicker.getValue() : null;
+        LocalDate start = resolveReportStartDate();
+        LocalDate end = resolveReportEndDate();
         if (start == null && end == null) {
             return "All dates";
         }
@@ -1564,7 +1701,10 @@ public class ReportsController implements Initializable {
             // Style the alert
             DialogPane dialogPane = alert.getDialogPane();
             dialogPane.setStyle("-fx-background-color: white; -fx-padding: 20;");
-            dialogPane.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            java.net.URL cssUrl = getClass().getResource("/css/style.css");
+            if (cssUrl != null) {
+                dialogPane.getStylesheets().add(cssUrl.toExternalForm());
+            }
 
             alert.showAndWait();
         });
@@ -1581,49 +1721,35 @@ public class ReportsController implements Initializable {
         addColumn("GST Amt", 5, 100);
     }
 
-    private void generateItemWiseReport() {
+    private void generateItemWiseReport(LocalDateTime reportStartDateTime, LocalDateTime reportEndDateTime) {
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        List<SaleInvoice> invoices = saleDAO.getInvoicesByDateRange(startDateTime, endDateTime);
-
-        // Group by item name
-        Map<String, double[]> itemMap = new LinkedHashMap<>(); // name -> [qtySold, totalValue, totalTax, taxPercent]
-        for (SaleInvoice inv : invoices) {
-            for (SaleItem item : inv.getItems()) {
-                String name = item.getItemName();
-                double[] vals = itemMap.getOrDefault(name, new double[]{0, 0, 0, 0});
-                vals[0] += item.getQuantity();
-                vals[1] += item.getNetAmount().doubleValue();
-                vals[2] += item.getTaxAmount().doubleValue();
-                vals[3] = item.getTaxPercent() != null ? item.getTaxPercent().doubleValue() : 0;
-                itemMap.put(name, vals);
-            }
-        }
+        List<Map<String, Object>> summary = saleDAO.getItemWiseSalesSummary(reportStartDateTime, reportEndDateTime);
 
         BigDecimal grandTotal = BigDecimal.ZERO;
-        int totalQty = 0;
+        BigDecimal totalQty = BigDecimal.ZERO;
 
-        for (Map.Entry<String, double[]> entry : itemMap.entrySet()) {
-            double[] v = entry.getValue();
+        for (Map<String, Object> item : summary) {
             ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(entry.getKey());
-            row.add(String.valueOf((int) v[0]));
-            row.add(String.format("%.2f", v[0] > 0 ? v[1] / v[0] : 0));
-            row.add(String.format("%.2f", v[1]));
-            row.add(String.format("%.1f", v[3]));
-            row.add(String.format("%.2f", v[2]));
+            row.add((String) item.get("item_name"));
+            BigDecimal qty = (BigDecimal) item.get("total_qty");
+            row.add(formatQuantity(qty));
+            row.add(formatAmount(item.get("avg_rate")));
+            BigDecimal net = (BigDecimal) item.get("total_net");
+            row.add(formatAmount(net));
+            row.add(formatAmount(item.get("tax_percent")));
+            row.add(formatAmount(item.get("total_tax")));
             data.add(row);
-            grandTotal = grandTotal.add(BigDecimal.valueOf(v[1]));
-            totalQty += (int) v[0];
+
+            grandTotal = grandTotal.add(net);
+            totalQty = totalQty.add(qty);
         }
 
-        final int mapSize = itemMap.size();
-        final int totQty = totalQty;
-        final BigDecimal gTotal = grandTotal;
-
-        javafx.application.Platform.runLater(() -> {
+        final BigDecimal finalGrandTotal = grandTotal;
+        final BigDecimal finalTotalQty = totalQty;
+        Platform.runLater(() -> {
             setReportData(data);
-            setReportSummaryText(String.format("Items: %d | Total Qty: %d | Total Value: Rs. %.2f",
-                    mapSize, totQty, gTotal));
+            setReportSummaryText(String.format("Items: %d | Total Qty: %s | Total Value: Rs. %.2f",
+                    data.size(), formatQuantity(finalTotalQty), finalGrandTotal));
         });
     }
 
@@ -1649,10 +1775,15 @@ public class ReportsController implements Initializable {
             ObservableList<String> row = FXCollections.observableArrayList();
             row.add(item.getName());
             row.add(String.valueOf(item.getCurrentStock()));
+            
+            BigDecimal ratio = item.getUnitRatio();
+            
             BigDecimal pRate = item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO;
             BigDecimal mrp = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
-            BigDecimal costVal = pRate.multiply(new BigDecimal(item.getCurrentStock()));
-            BigDecimal mrpVal = mrp.multiply(new BigDecimal(item.getCurrentStock()));
+            
+            // Valuation = (Pieces / Ratio) * PackRate
+            BigDecimal costVal = pRate.multiply(new BigDecimal(item.getCurrentStock())).divide(ratio, 2, RoundingMode.HALF_UP);
+            BigDecimal mrpVal = mrp.multiply(new BigDecimal(item.getCurrentStock())).divide(ratio, 2, RoundingMode.HALF_UP);
 
             row.add(String.format("%.2f", pRate));
             row.add(String.format("%.2f", costVal));
@@ -1687,34 +1818,35 @@ public class ReportsController implements Initializable {
         addColumn("Invoice Total", 7, 110);
     }
 
-    private void generateGstr2Report() {
+    private void generateGstr2Report(LocalDateTime reportStartDateTime, LocalDateTime reportEndDateTime) {
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        List<PurchaseInvoice> invoices = purchaseDAO.getInvoicesByDateRange(startDateTime, endDateTime);
+        List<PurchaseInvoice> invoices = purchaseDAO.getInvoicesByDateRange(reportStartDateTime, reportEndDateTime);
 
         BigDecimal totalTaxable = BigDecimal.ZERO;
         BigDecimal totalTax = BigDecimal.ZERO;
         BigDecimal grandTotal = BigDecimal.ZERO;
 
         for (PurchaseInvoice inv : invoices) {
-            BigDecimal totalAmt = inv.getTotalAmount() != null ? inv.getTotalAmount() : inv.getNetAmount();
+            BigDecimal netAmt = inv.getNetAmount() != null ? inv.getNetAmount() : BigDecimal.ZERO;
+            BigDecimal totalAmt = inv.getTotalAmount() != null ? inv.getTotalAmount() : netAmt;
             BigDecimal taxAmt = inv.getTaxAmount() != null ? inv.getTaxAmount() : BigDecimal.ZERO;
             BigDecimal taxableVal = totalAmt.subtract(taxAmt);
             BigDecimal halfTax = taxAmt.divide(new BigDecimal("2"), 2, java.math.RoundingMode.HALF_UP);
 
             ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(inv.getInvoiceNo());
-            row.add(inv.getVendorName());
-            row.add(inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
+            row.add(inv.getInvoiceNo() != null ? inv.getInvoiceNo() : "-");
+            row.add(inv.getVendorName() != null ? inv.getVendorName() : "Unknown");
+            row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "-");
             row.add(String.format("%.2f", taxableVal));
             row.add(String.format("%.2f", halfTax)); // CGST
             row.add(String.format("%.2f", halfTax)); // SGST
-            row.add(String.format("%.2f", inv.getTaxAmount()));
-            row.add(String.format("%.2f", inv.getNetAmount()));
+            row.add(String.format("%.2f", taxAmt));
+            row.add(String.format("%.2f", netAmt));
             data.add(row);
 
             totalTaxable = totalTaxable.add(taxableVal);
-            totalTax = totalTax.add(inv.getTaxAmount());
-            grandTotal = grandTotal.add(inv.getNetAmount());
+            totalTax = totalTax.add(taxAmt);
+            grandTotal = grandTotal.add(netAmt);
         }
 
         final int invCount = invoices.size();
@@ -1727,5 +1859,144 @@ public class ReportsController implements Initializable {
             setReportSummaryText(String.format("GSTR-2 Preview | Invoices: %d | Taxable: Rs. %.2f | Tax: Rs. %.2f | Total: Rs. %.2f",
                     invCount, tTaxable, tTax, gTotal));
         });
+    }
+
+    private void pinActiveReportFilters(LocalDate startDate, LocalDate endDate) {
+        activeReportFiltersPinned = true;
+        activeStartDate = startDate;
+        activeEndDate = endDate;
+        startDateTime = startDate != null ? startDate.atStartOfDay() : null;
+        endDateTime = endDate != null ? endDate.atTime(23, 59, 59) : null;
+    }
+
+    private LocalDate resolveReportStartDate() {
+        if (activeReportFiltersPinned) {
+            return activeStartDate;
+        }
+        return startDatePicker != null ? startDatePicker.getValue() : null;
+    }
+
+    private LocalDate resolveReportEndDate() {
+        if (activeReportFiltersPinned) {
+            return activeEndDate;
+        }
+        return endDatePicker != null ? endDatePicker.getValue() : null;
+    }
+
+    private LocalDateTime resolveReportStartDateTime() {
+        if (activeReportFiltersPinned) {
+            return startDateTime;
+        }
+        LocalDate startDate = startDatePicker != null ? startDatePicker.getValue() : null;
+        return startDate != null ? startDate.atStartOfDay() : null;
+    }
+
+    private LocalDateTime resolveReportEndDateTime() {
+        if (activeReportFiltersPinned) {
+            return endDateTime;
+        }
+        LocalDate endDate = endDatePicker != null ? endDatePicker.getValue() : null;
+        return endDate != null ? endDate.atTime(23, 59, 59) : null;
+    }
+
+    private ObservableList<ObservableList<String>> getPrintableRows() {
+        if (filteredData != null && !filteredData.isEmpty()) {
+            return filteredData;
+        }
+        if (currentData != null && !currentData.isEmpty()) {
+            return currentData;
+        }
+        return reportsTable != null && reportsTable.getItems() != null
+                ? FXCollections.observableArrayList(reportsTable.getItems())
+                : FXCollections.observableArrayList();
+    }
+
+    private Object firstValue(Map<String, Object> record, String... keys) {
+        for (String key : keys) {
+            Object value = record.get(key);
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private String getStringValue(Map<String, Object> record, String key, String fallback) {
+        Object value = record.get(key);
+        if (value == null) {
+            return fallback;
+        }
+        String text = value.toString();
+        return text.isBlank() ? fallback : text;
+    }
+
+    private String formatAmount(Object value) {
+        BigDecimal amount;
+        if (value instanceof BigDecimal bigDecimal) {
+            amount = bigDecimal;
+        } else if (value instanceof Number number) {
+            amount = BigDecimal.valueOf(number.doubleValue());
+        } else if (value instanceof String text && !text.isBlank()) {
+            try {
+                amount = new BigDecimal(text);
+            } catch (NumberFormatException e) {
+                return text;
+            }
+        } else {
+            amount = BigDecimal.ZERO;
+        }
+        return String.format("%.2f", amount);
+    }
+
+    private String formatQuantity(Object value) {
+        BigDecimal quantity;
+        if (value instanceof BigDecimal bigDecimal) {
+            quantity = bigDecimal;
+        } else if (value instanceof Number number) {
+            quantity = BigDecimal.valueOf(number.doubleValue());
+        } else if (value instanceof String text && !text.isBlank()) {
+            try {
+                quantity = new BigDecimal(text);
+            } catch (NumberFormatException e) {
+                return text;
+            }
+        } else {
+            quantity = BigDecimal.ZERO;
+        }
+        return quantity.stripTrailingZeros().toPlainString();
+    }
+
+    private String formatDateValue(Object value, String pattern) {
+        if (value instanceof LocalDateTime localDateTime) {
+            return localDateTime.format(DateTimeFormatter.ofPattern(pattern));
+        }
+        if (value instanceof Timestamp timestamp) {
+            return timestamp.toLocalDateTime().format(DateTimeFormatter.ofPattern(pattern));
+        }
+        if (value instanceof LocalDate localDate) {
+            return localDate.format(DateTimeFormatter.ofPattern(pattern));
+        }
+        return "-";
+    }
+
+    private void applyNavColor(ToggleButton btn, String color) {
+        if (btn == null) return;
+        String fullText = btn.getText();
+        if (fullText != null && fullText.contains(" ")) {
+            int firstSpace = fullText.indexOf(' ');
+            String emoji = fullText.substring(0, firstSpace);
+            String label = fullText.substring(firstSpace + 1);
+            
+            btn.setText(label);
+            
+            javafx.scene.text.Text icon = new javafx.scene.text.Text(emoji);
+            icon.setStyle("-fx-fill: " + color + "; -fx-font-family: 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif;");
+            
+            btn.setGraphic(icon);
+            btn.setGraphicTextGap(10);
+            btn.setStyle(""); // Ensure button text uses default CSS color
+        } else {
+            btn.setStyle("-fx-text-fill: " + color + ";");
+        }
     }
 }

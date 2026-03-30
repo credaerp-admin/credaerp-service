@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.User;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
@@ -125,10 +126,10 @@ public class YearEndDAO {
                 return new YearEndResult(
                         closureId,
                         financialYearLabel,
-                        rs.getInt("item_count"),
-                        rs.getInt("total_quantity"),
-                        rs.getBigDecimal("total_cost_value"),
-                        rs.getBigDecimal("total_mrp_value"));
+                        JdbcUtil.safeGetInt(rs, "item_count"),
+                        JdbcUtil.safeGetInt(rs, "total_quantity"),
+                        JdbcUtil.safeGetBigDecimal(rs, "total_cost_value"),
+                        JdbcUtil.safeGetBigDecimal(rs, "total_mrp_value"));
             }
         }
     }

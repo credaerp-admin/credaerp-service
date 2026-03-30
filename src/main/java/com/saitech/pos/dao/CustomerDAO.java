@@ -2,7 +2,10 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.Customer;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
+
+import java.math.BigDecimal;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,8 +34,12 @@ public class CustomerDAO {
     }
 
     public List<Customer> searchCustomers(String query) {
+        return searchCustomers(query, 50);
+    }
+
+    public List<Customer> searchCustomers(String query, int limit) {
         List<Customer> customers = new ArrayList<>();
-        String sql = "SELECT * FROM customer WHERE (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) AND tenant_id = ? ORDER BY name LIMIT 50";
+        String sql = "SELECT * FROM customer WHERE (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) AND tenant_id = ? ORDER BY name LIMIT ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -40,6 +47,7 @@ public class CustomerDAO {
             ps.setString(2, "%" + query + "%");
             ps.setString(3, "%" + query + "%");
             ps.setInt(4, TenantContext.getCurrentTenantId());
+            ps.setInt(5, limit);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 customers.add(mapResultSetToCustomer(rs));
@@ -48,6 +56,63 @@ public class CustomerDAO {
             logger.error("Database error in CustomerDAO", e);
         }
         return customers;
+    }
+
+    public List<Customer> getCustomersPage(String query, int offset, int limit) {
+        List<Customer> customers = new ArrayList<>();
+        StringBuilder sql = new StringBuilder("SELECT * FROM customer WHERE tenant_id = ? ");
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append("AND (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) ");
+        }
+        sql.append("ORDER BY name LIMIT ? OFFSET ?");
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            if (query != null && !query.trim().isEmpty()) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+            }
+            ps.setInt(idx++, limit);
+            ps.setInt(idx++, offset);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    customers.add(mapResultSetToCustomer(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching paginated customers", e);
+        }
+        return customers;
+    }
+
+    public int getCustomerCount(String query) {
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM customer WHERE tenant_id = ? ");
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append("AND (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) ");
+        }
+
+        try (Connection conn = DatabaseUtil.getConnection();
+                PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            if (query != null && !query.trim().isEmpty()) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting customers", e);
+        }
+        return 0;
     }
 
     public Customer getCustomerById(int id) {
@@ -184,27 +249,52 @@ public class CustomerDAO {
         return false;
     }
 
+    public boolean syncOutstandingBalance(Connection conn, int customerId) throws SQLException {
+        String query = "SELECT COALESCE(opening_balance, 0) + " +
+                       "COALESCE((SELECT SUM(balance_amount) FROM sales_invoice WHERE customer_id = ? AND status <> 'Cancelled' AND tenant_id = ?), 0) - " +
+                       "COALESCE((SELECT SUM(r.redeemable_amount) FROM sales_return r JOIN sales_invoice i ON r.sales_id = i.id WHERE i.customer_id = ? AND r.credit_status = 'Available' AND r.tenant_id = ?), 0) " +
+                       "FROM customer WHERE id = ? AND tenant_id = ?";
+        
+        BigDecimal total = BigDecimal.ZERO;
+        try (PreparedStatement ps = conn.prepareStatement(query)) {
+            ps.setInt(1, customerId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ps.setInt(3, customerId);
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            ps.setInt(5, customerId);
+            ps.setInt(6, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    total = JdbcUtil.safeGetBigDecimal(rs, 1);
+                }
+            }
+        }
+        
+        String update = "UPDATE customer SET credit_balance = ?, current_balance = ? WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(update)) {
+            BigDecimal finalTotal = (total != null ? total : BigDecimal.ZERO);
+            ps.setBigDecimal(1, finalTotal);
+            ps.setBigDecimal(2, finalTotal);
+            ps.setInt(3, customerId);
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            return ps.executeUpdate() > 0;
+        }
+    }
+
     private Customer mapResultSetToCustomer(ResultSet rs) throws SQLException {
         Customer customer = new Customer();
-        customer.setId(rs.getInt("id"));
-        customer.setName(rs.getString("name"));
-        customer.setPhone(rs.getString("phone")); // database column is phone
-        customer.setEmail(rs.getString("email"));
-        customer.setAddress(rs.getString("address"));
-        customer.setPincode(rs.getString("pincode"));
-        customer.setDoctorName(rs.getString("doctor_name"));
-        customer.setGstNo(rs.getString("gst_no"));
-        try {
-            customer.setCreditBalance(rs.getBigDecimal("credit_balance"));
-            customer.setLoyaltyPoints(rs.getInt("loyalty_points"));
-            customer.setCurrentBalance(rs.getBigDecimal("current_balance"));
-        } catch (SQLException e) {
-            // columns might not exist if schema isn't updated, default to zero
-            customer.setCreditBalance(java.math.BigDecimal.ZERO);
-            customer.setLoyaltyPoints(0);
-            customer.setCurrentBalance(java.math.BigDecimal.ZERO);
-        }
-        customer.setCreatedAt(rs.getString("created_at"));
+        customer.setId(JdbcUtil.safeGetInt(rs, "id"));
+        customer.setName(JdbcUtil.safeGetString(rs, "name"));
+        customer.setPhone(JdbcUtil.safeGetString(rs, "phone"));
+        customer.setEmail(JdbcUtil.safeGetString(rs, "email"));
+        customer.setAddress(JdbcUtil.safeGetString(rs, "address"));
+        customer.setPincode(JdbcUtil.safeGetString(rs, "pincode"));
+        customer.setDoctorName(JdbcUtil.safeGetString(rs, "doctor_name"));
+        customer.setGstNo(JdbcUtil.safeGetString(rs, "gst_no"));
+        customer.setCreditBalance(JdbcUtil.safeGetBigDecimal(rs, "credit_balance"));
+        customer.setLoyaltyPoints(JdbcUtil.safeGetInt(rs, "loyalty_points"));
+        customer.setCurrentBalance(JdbcUtil.safeGetBigDecimal(rs, "current_balance"));
+        customer.setCreatedAt(JdbcUtil.safeGetString(rs, "created_at"));
         return customer;
     }
 }

@@ -3,6 +3,7 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.model.Shortage;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import java.sql.*;
 import java.time.LocalDateTime;
@@ -98,6 +99,79 @@ public class ShortageDAO {
             logger.error("Database error retrieving procurement history", e);
         }
         return list;
+    }
+
+    public List<Shortage> getProcurementHistoryPage(String query, int offset, int limit) {
+        List<Shortage> list = new ArrayList<>();
+        if (limit <= 0) {
+            return list;
+        }
+
+        StringBuilder sql = new StringBuilder(
+                "SELECT s.*, i.name as item_name, v.name as vendor_name FROM shortage s " +
+                "JOIN item i ON s.item_id = i.id AND i.tenant_id = s.tenant_id " +
+                "LEFT JOIN vendor v ON s.vendor_id = v.id AND v.tenant_id = s.tenant_id " +
+                "WHERE s.tenant_id = ? AND s.status IN ('Ordered', 'Partially Fulfilled', 'Fulfilled') ");
+
+        boolean hasQuery = query != null && !query.trim().isEmpty();
+        if (hasQuery) {
+            sql.append("AND (s.order_ref ILIKE ? OR i.name ILIKE ? OR COALESCE(v.name, '') ILIKE ?) ");
+        }
+        sql.append("ORDER BY COALESCE(s.ordered_at, s.created_at) DESC, s.id DESC LIMIT ? OFFSET ?");
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int paramIndex = 1;
+            ps.setInt(paramIndex++, TenantContext.getCurrentTenantId());
+            if (hasQuery) {
+                String pattern = "%" + query.trim() + "%";
+                ps.setString(paramIndex++, pattern);
+                ps.setString(paramIndex++, pattern);
+                ps.setString(paramIndex++, pattern);
+            }
+            ps.setInt(paramIndex++, limit);
+            ps.setInt(paramIndex, Math.max(0, offset));
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapShortage(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Database error retrieving procurement history page", e);
+        }
+        return list;
+    }
+
+    public int getProcurementHistoryCount(String query) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT COUNT(*) FROM shortage s " +
+                "JOIN item i ON s.item_id = i.id AND i.tenant_id = s.tenant_id " +
+                "LEFT JOIN vendor v ON s.vendor_id = v.id AND v.tenant_id = s.tenant_id " +
+                "WHERE s.tenant_id = ? AND s.status IN ('Ordered', 'Partially Fulfilled', 'Fulfilled') ");
+
+        boolean hasQuery = query != null && !query.trim().isEmpty();
+        if (hasQuery) {
+            sql.append("AND (s.order_ref ILIKE ? OR i.name ILIKE ? OR COALESCE(v.name, '') ILIKE ?)");
+        }
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int paramIndex = 1;
+            ps.setInt(paramIndex++, TenantContext.getCurrentTenantId());
+            if (hasQuery) {
+                String pattern = "%" + query.trim() + "%";
+                ps.setString(paramIndex++, pattern);
+                ps.setString(paramIndex++, pattern);
+                ps.setString(paramIndex, pattern);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        } catch (SQLException e) {
+            logger.error("Database error retrieving procurement history count", e);
+            return 0;
+        }
     }
 
     public String markShortagesOrdered(List<Shortage> shortages, int vendorId) {
@@ -256,22 +330,20 @@ public class ShortageDAO {
 
     private Shortage mapShortage(ResultSet rs) throws SQLException {
         Shortage item = new Shortage();
-        item.setId(rs.getInt("id"));
-        item.setItemId(rs.getInt("item_id"));
-        item.setItemName(rs.getString("item_name"));
-        item.setVendorId(rs.getInt("vendor_id"));
-        item.setVendorName(rs.getString("vendor_name"));
-        item.setRequestedQty(rs.getInt("requested_qty"));
-        item.setFulfilledQty(rs.getInt("fulfilled_qty"));
-        item.setOrderRef(rs.getString("order_ref"));
-        Timestamp orderedAt = rs.getTimestamp("ordered_at");
-        item.setOrderedAt(orderedAt != null ? orderedAt.toLocalDateTime() : null);
-        Timestamp fulfilledAt = rs.getTimestamp("fulfilled_at");
-        item.setFulfilledAt(fulfilledAt != null ? fulfilledAt.toLocalDateTime() : null);
-        int purchaseInvoiceId = rs.getInt("fulfilled_purchase_invoice_id");
-        item.setFulfilledPurchaseInvoiceId(rs.wasNull() ? null : purchaseInvoiceId);
-        item.setStatus(rs.getString("status"));
-        item.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
+        item.setId(JdbcUtil.safeGetInt(rs, "id"));
+        item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+        item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
+        item.setVendorId(JdbcUtil.safeGetInt(rs, "vendor_id"));
+        item.setVendorName(JdbcUtil.safeGetString(rs, "vendor_name"));
+        item.setRequestedQty(JdbcUtil.safeGetInt(rs, "requested_qty"));
+        item.setFulfilledQty(JdbcUtil.safeGetInt(rs, "fulfilled_qty"));
+        item.setOrderRef(JdbcUtil.safeGetString(rs, "order_ref"));
+        item.setOrderedAt(JdbcUtil.safeGetLocalDateTime(rs, "ordered_at"));
+        item.setFulfilledAt(JdbcUtil.safeGetLocalDateTime(rs, "fulfilled_at"));
+        item.setFulfilledPurchaseInvoiceId(JdbcUtil.safeGetInt(rs, "fulfilled_purchase_invoice_id"));
+        if (item.getFulfilledPurchaseInvoiceId() != null && item.getFulfilledPurchaseInvoiceId() == 0) item.setFulfilledPurchaseInvoiceId(null);
+        item.setStatus(JdbcUtil.safeGetString(rs, "status"));
+        item.setCreatedAt(JdbcUtil.safeGetLocalDateTime(rs, "created_at"));
         return item;
     }
 
