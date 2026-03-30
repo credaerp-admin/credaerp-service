@@ -172,7 +172,7 @@ public final class TransactionPrintLayout {
         row.setStyle("-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-border-width: 1 0 0 0;");
         Label label = new Label("No line items available.");
-        label.setFont(Font.font("Georgia", 11));
+        label.setFont(Font.font("Georgia", 10));
         label.setTextFill(Color.web(COLOR_MUTED));
         label.setWrapText(true);
         label.setPadding(new Insets(12, 14, 12, 14));
@@ -202,7 +202,7 @@ public final class TransactionPrintLayout {
 
             Label label = new Label(text == null || text.isBlank() ? "-" : text);
             label.setWrapText(true);
-            label.setFont(Font.font("Arial", header ? FontWeight.BOLD : FontWeight.NORMAL, header ? 10.5 : 11));
+            label.setFont(Font.font("Arial", header ? FontWeight.BOLD : FontWeight.NORMAL, header ? 9.5 : 10));
             label.setTextFill(Color.web(header ? COLOR_TEXT : COLOR_TEXT));
             label.setPadding(new Insets(header ? 9 : 11, 10, header ? 9 : 11, 10));
             label.setMaxWidth(width - 2);

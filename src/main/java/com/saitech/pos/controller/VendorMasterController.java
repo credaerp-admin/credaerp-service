@@ -26,9 +26,13 @@ import java.util.ResourceBundle;
 import java.util.stream.Collectors;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class VendorMasterController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(VendorMasterController.class);
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML
     private TextField searchField;
@@ -63,6 +67,7 @@ public class VendorMasterController implements Initializable {
     private static final int ITEMS_PER_PAGE = 100;
     private int totalVendors = 0;
     private PauseTransition searchDebounce;
+    private final AtomicLong vendorLoadRequestVersion = new AtomicLong();
 
     private VendorDAO vendorDAO = new VendorDAO();
     private ObservableList<Vendor> vendorList = FXCollections.observableArrayList();
@@ -140,19 +145,32 @@ public class VendorMasterController implements Initializable {
         
         final String query = searchField.getText() != null ? searchField.getText().trim() : "";
         final int offset = currentPage * ITEMS_PER_PAGE;
+        final long requestVersion = vendorLoadRequestVersion.incrementAndGet();
 
-        javafx.concurrent.Task<List<Vendor>> loadTask = new javafx.concurrent.Task<>() {
+        record VendorPage(List<Vendor> vendors, int totalCount) {}
+
+        javafx.concurrent.Task<VendorPage> loadTask = new javafx.concurrent.Task<>() {
             @Override
-            protected List<Vendor> call() throws Exception {
-                totalVendors = vendorDAO.getVendorCount(query);
-                return vendorDAO.getVendorsPage(query, offset, ITEMS_PER_PAGE);
+            protected VendorPage call() throws Exception {
+                CompletableFuture<Integer> totalCountFuture = CompletableFuture.supplyAsync(
+                        () -> vendorDAO.getVendorCount(query),
+                        BACKGROUND_EXECUTOR);
+                CompletableFuture<List<Vendor>> vendorsFuture = CompletableFuture.supplyAsync(
+                        () -> vendorDAO.getVendorsPage(query, offset, ITEMS_PER_PAGE),
+                        BACKGROUND_EXECUTOR);
+                return new VendorPage(vendorsFuture.join(), totalCountFuture.join());
             }
 
             @Override
             protected void succeeded() {
-                vendorList.setAll(getValue());
+                if (requestVersion != vendorLoadRequestVersion.get()) {
+                    return;
+                }
+                VendorPage page = getValue();
+                totalVendors = page.totalCount();
+                vendorList.setAll(page.vendors());
                 vendorTable.setItems(vendorList);
-                if (getValue().isEmpty()) {
+                if (page.vendors().isEmpty()) {
                     vendorTable.setPlaceholder(new Label(query.isEmpty() ? "No vendors found." : "No results for '" + query + "'"));
                 }
                 updatePaginationUI();
@@ -162,6 +180,9 @@ public class VendorMasterController implements Initializable {
 
             @Override
             protected void failed() {
+                if (requestVersion != vendorLoadRequestVersion.get()) {
+                    return;
+                }
                 logger.error("Failed to load vendors", getException());
                 loadingIndicator.setVisible(false);
                 vendorTable.setOpacity(1.0);

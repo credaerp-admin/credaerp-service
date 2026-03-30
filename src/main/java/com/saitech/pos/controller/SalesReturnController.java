@@ -659,11 +659,21 @@ public class SalesReturnController implements Initializable {
                 previewStage.close();
             });
 
+            Button savePdfButton = new Button("Save PDF");
+            savePdfButton.setStyle("-fx-background-color: #1f5f8b; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
+            savePdfButton.setOnAction(e -> {
+                savePdfButton.setDisable(true);
+                com.saitech.pos.util.PrinterUtil.exportCreditNoteToPdf(
+                        sr,
+                        customerName,
+                        exported -> savePdfButton.setDisable(false));
+            });
+
             Button closeButton = new Button("Close");
             closeButton.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
             closeButton.setOnAction(e -> previewStage.close());
 
-            HBox buttonBar = new HBox(15, printButton, closeButton);
+            HBox buttonBar = new HBox(15, printButton, savePdfButton, closeButton);
             buttonBar.setAlignment(javafx.geometry.Pos.CENTER);
             buttonBar.setPadding(new Insets(10));
             buttonBar.setStyle("-fx-background-color: #f5f5f5;");

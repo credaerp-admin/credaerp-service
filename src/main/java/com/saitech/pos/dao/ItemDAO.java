@@ -22,12 +22,13 @@ public class ItemDAO {
     private static final String ITEM_SELECT_FIELDS = "SELECT i.*, b.name as brand_name, c.name as category_name, " +
             "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, " +
             "ds.name as drug_schedule_name ";
-    private static final String ITEM_MASTER_JOINS = "FROM item i " +
+    private static final String ITEM_DETAIL_JOINS =
             "LEFT JOIN brand b ON i.brand_id = b.id AND b.tenant_id = i.tenant_id " +
             "LEFT JOIN category c ON i.category_id = c.id AND c.tenant_id = i.tenant_id " +
             "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id AND m.tenant_id = i.tenant_id " +
             "LEFT JOIN tax t ON i.tax_id = t.id AND t.tenant_id = i.tenant_id " +
             "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id AND ds.tenant_id = i.tenant_id ";
+    private static final String ITEM_MASTER_JOINS = "FROM item i " + ITEM_DETAIL_JOINS;
     private AuditDAO auditDAO = new AuditDAO();
 
     public record InventoryPage(List<Item> items, int totalCount) {}
@@ -37,7 +38,7 @@ public class ItemDAO {
         if (trimmedQuery.isEmpty()) {
             return Collections.emptyList();
         }
-        return loadItemsByIds(getInventorySearchPageIds(trimmedQuery, null, null, 0, SEARCH_RESULT_LIMIT));
+        return getInventorySearchItems(trimmedQuery, null, null, 0, SEARCH_RESULT_LIMIT);
     }
 
     public Item findByBarcode(String barcode) {
@@ -137,9 +138,17 @@ public class ItemDAO {
     }
 
     public InventoryPage getInventoryPage(String searchText, String categoryName, String stockStatus, int offset, int limit) {
-        List<Item> items = getInventoryItemsByCriteria(searchText, categoryName, stockStatus, offset, limit);
-        int totalCount = getInventoryItemCount(searchText, categoryName, stockStatus);
+        List<Item> items = getInventoryItemsPage(searchText, categoryName, stockStatus, offset, limit);
+        int totalCount = getInventoryItemCountForFilters(searchText, categoryName, stockStatus);
         return new InventoryPage(items, totalCount);
+    }
+
+    public List<Item> getInventoryItemsPage(String searchText, String categoryName, String stockStatus, int offset, int limit) {
+        return getInventoryItemsByCriteria(searchText, categoryName, stockStatus, offset, limit);
+    }
+
+    public int getInventoryItemCountForFilters(String searchText, String categoryName, String stockStatus) {
+        return getInventoryItemCount(searchText, categoryName, stockStatus);
     }
 
     public List<Item> getInventoryItemsByCriteria(String searchText, String categoryName, String stockStatus) {
@@ -761,11 +770,11 @@ public class ItemDAO {
 
     private List<Item> getInventoryItemsByCriteria(String searchText, String categoryName, String stockStatus, int offset, int limit) {
         if (searchText != null && !searchText.trim().isEmpty()) {
-            return loadItemsByIds(getInventorySearchPageIds(searchText, categoryName, stockStatus, offset, limit));
+            return getInventorySearchItems(searchText, categoryName, stockStatus, offset, limit);
         }
 
-        List<Integer> itemIds = new ArrayList<>();
-        StringBuilder sql = new StringBuilder("SELECT i.id FROM item i " +
+        List<Item> items = new ArrayList<>();
+        StringBuilder sql = new StringBuilder(ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
                 "WHERE i.is_active = true AND i.tenant_id = ? ");
         appendInventoryPageCriteria(sql, searchText, categoryName, stockStatus);
         appendInventoryPageOrdering(sql, searchText);
@@ -783,13 +792,48 @@ public class ItemDAO {
             }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    itemIds.add(rs.getInt(1));
+                    items.add(mapResultSetToItem(rs));
                 }
             }
         } catch (SQLException e) {
             logger.error("Error retrieving filtered inventory item ids", e);
         }
-        return loadItemsByIds(itemIds);
+        return items;
+    }
+
+    private List<Item> getInventorySearchItems(String searchText, String categoryName, String stockStatus, int offset, int limit) {
+        List<InventorySearchClause> clauses = buildInventorySearchClauses(searchText);
+        if (clauses.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<Item> items = new ArrayList<>();
+        StringBuilder sql = new StringBuilder(buildInventorySearchCteSql(clauses, categoryName, stockStatus));
+        sql.append(ITEM_SELECT_FIELDS);
+        sql.append("FROM (SELECT id, MIN(rank) AS rank FROM matched GROUP BY id) ranked ");
+        sql.append("JOIN item i ON i.id = ranked.id ");
+        sql.append(ITEM_DETAIL_JOINS);
+        sql.append("ORDER BY ranked.rank, i.name, i.id ");
+        if (limit > 0 && limit < Integer.MAX_VALUE) {
+            sql.append("LIMIT ? OFFSET ? ");
+        }
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int index = bindInventorySearchClauses(ps, clauses, categoryName, stockStatus);
+            if (limit > 0 && limit < Integer.MAX_VALUE) {
+                ps.setInt(index++, limit);
+                ps.setInt(index, Math.max(offset, 0));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    items.add(mapResultSetToItem(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving optimized inventory search items", e);
+        }
+        return items;
     }
 
     private int getInventoryItemCount(String searchText, String categoryName, String stockStatus) {

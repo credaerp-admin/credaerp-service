@@ -27,11 +27,13 @@ import java.util.Map;
 import java.net.URL;
 import java.util.ResourceBundle;
 import java.util.List;
+import java.util.ArrayList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class DashboardController implements Initializable {
@@ -40,6 +42,7 @@ public class DashboardController implements Initializable {
     private static final int EXPIRY_PREVIEW_LIMIT = 12;
     private static final int ANALYTICS_REFRESH_COOLDOWN_MINUTES = 60;
     private static final java.time.Duration BACKUP_WARNING_THRESHOLD = java.time.Duration.ofHours(24);
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML
     private ScrollPane dashboardRoot;
@@ -85,8 +88,10 @@ public class DashboardController implements Initializable {
             setupTables();
             setupAutoRefresh();      // create timeline once
             registerLifecycleHooks(); // stop/start on scene change
-            // Initial data load deferred to after scene is attached
-            javafx.application.Platform.runLater(this::refreshDashboard);
+            if (dashboardRoot != null && dashboardRoot.getScene() != null) {
+                startAutoRefresh();
+                refreshDashboard();
+            }
         } catch (Exception e) {
             logger.error("Failed to initialize dashboard", e);
             showAlert("Error", "Failed to initialize dashboard. Please check logs.");
@@ -139,12 +144,25 @@ public class DashboardController implements Initializable {
         javafx.concurrent.Task<DashboardData> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected DashboardData call() throws Exception {
+                CompletableFuture<DashboardStats> statsFuture =
+                        CompletableFuture.supplyAsync(dashboardDAO::getDashboardStats, BACKGROUND_EXECUTOR);
+                CompletableFuture<Map<String, BigDecimal>> topItemsFuture =
+                        CompletableFuture.supplyAsync(() -> dashboardDAO.getTopSellingItems(8), BACKGROUND_EXECUTOR);
+                CompletableFuture<BigDecimal> riskValueFuture =
+                        CompletableFuture.supplyAsync(dashboardDAO::getExpiryValueRisk, BACKGROUND_EXECUTOR);
+                CompletableFuture<List<SaleInvoice>> todaySalesFuture =
+                        CompletableFuture.supplyAsync(() -> saleDAO.getTodaySales(RECENT_SALES_PREVIEW_LIMIT), BACKGROUND_EXECUTOR);
+                CompletableFuture<List<ItemBatch>> expiringBatchesFuture =
+                        CompletableFuture.supplyAsync(() -> itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT), BACKGROUND_EXECUTOR);
+
+                CompletableFuture.allOf(statsFuture, topItemsFuture, riskValueFuture, todaySalesFuture, expiringBatchesFuture).join();
+
                 DashboardData data = new DashboardData();
-                data.stats = dashboardDAO.getDashboardStats();
-                data.topItems = dashboardDAO.getTopSellingItems(8);
-                data.riskValue = dashboardDAO.getExpiryValueRisk();
-                data.todaySales = saleDAO.getTodaySales(RECENT_SALES_PREVIEW_LIMIT);
-                data.expiringBatches = itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT);
+                data.stats = statsFuture.join();
+                data.topItems = topItemsFuture.join();
+                data.riskValue = riskValueFuture.join();
+                data.todaySales = todaySalesFuture.join();
+                data.expiringBatches = expiringBatchesFuture.join();
                 return data;
             }
 

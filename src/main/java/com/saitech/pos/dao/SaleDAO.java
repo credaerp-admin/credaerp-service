@@ -689,6 +689,7 @@ public class SaleDAO {
         invoice.setCreatedBy(JdbcUtil.safeGetInt(rs, "created_by"));
         invoice.setPaidAmount(JdbcUtil.safeGetBigDecimal(rs, "paid_amount"));
         invoice.setBalanceAmount(JdbcUtil.safeGetBigDecimal(rs, "balance_amount"));
+        invoice.setItemCount(JdbcUtil.safeGetInt(rs, "item_count"));
         invoice.setCreatedByUsername(JdbcUtil.safeGetString(rs, "created_by_username"));
         invoice.setCreatedAt(JdbcUtil.safeGetString(rs, "created_at"));
         invoice.setTransactionId(JdbcUtil.safeGetString(rs, "transaction_id"));
@@ -847,7 +848,9 @@ public class SaleDAO {
     public List<SaleInvoice> getInvoicesPage(String query, LocalDateTime start, LocalDateTime end, int offset, int limit) {
         List<SaleInvoice> invoices = new ArrayList<>();
         StringBuilder sql = new StringBuilder(
-                "SELECT s.*, c.name as customer_name, c.phone as customer_phone, u.username as created_by_username FROM sales_invoice s " +
+                "SELECT s.*, c.name as customer_name, c.phone as customer_phone, u.username as created_by_username, " +
+                "  (SELECT COUNT(*) FROM sales_item si WHERE si.sales_id = s.id AND si.tenant_id = s.tenant_id) as item_count " +
+                "FROM sales_invoice s " +
                 "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
                 "LEFT JOIN app_user u ON s.created_by = u.id AND u.tenant_id = s.tenant_id " +
                 "WHERE s.tenant_id = ? AND s.invoice_date BETWEEN ? AND ? ");

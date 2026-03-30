@@ -3,47 +3,55 @@ package com.saitech.pos.util;
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.model.*;
 import com.saitech.pos.util.print.*;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Node;
-
+import javafx.scene.Scene;
+import javafx.scene.SnapshotParameters;
+import javafx.scene.image.WritableImage;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
+import javafx.scene.transform.Transform;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
+
 import org.apache.pdfbox.printing.PDFPageable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.print.PrintServiceLookup;
+import java.awt.image.BufferedImage;
 import java.awt.print.PrinterException;
 import java.awt.print.PrinterJob;
+import java.util.ArrayList;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 /**
  * Centralised print/export gateway for ArogyaPOS.
  *
- * <h3>Architecture — PDF-First</h3>
- * All printing now follows a PDF-First model:
- * <ol>
- *   <li>Build a {@code TransactionPrintDocument} or {@code ReportPrintDocument}</li>
- *   <li>Generate a PDF to a temp file using the appropriate PDFBox exporter
- *       (never a JavaFX snapshot)</li>
- *   <li>Send the PDF to the OS printer via {@code java.awt.Desktop.open()} or
- *       silently via {@code java.awt.print.PrinterJob + PDFPageable}</li>
- * </ol>
- *
- * <h3>Printer types</h3>
- * <ul>
- *   <li><strong>Normal (A4)</strong> — {@code TransactionPdfExporter} or
- *       {@code ReportPdfExporter}, full-page layout, vector text.</li>
- *   <li><strong>Thermal (80mm)</strong> — {@code ThermalPdfExporter}, narrow
- *       continuous-roll layout, monochrome.</li>
- * </ul>
+ * <p>The in-app preview is treated as the source of truth for printable business
+ * documents. PDF save and hard-copy print now render from the same JavaFX preview
+ * pages so the user gets the same visual layout across preview, export, and print.
  */
 public class PrinterUtil {
 
     private static final Logger log = LoggerFactory.getLogger(PrinterUtil.class);
     private static final CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
+    private static final double PREVIEW_PDF_SCALE = 2.0;
+    private static final double EXPORT_PAGE_PADDING = 12.0;
+    private static final float PDF_PAGE_WIDTH = PDRectangle.A4.getWidth();
 
     // ─── Settings ─────────────────────────────────────────────────────────
 
@@ -64,12 +72,22 @@ public class PrinterUtil {
     public static void printInvoice(SaleInvoice invoice) {
         CompanySettings cs = getSettings();
         TransactionPrintDocument doc = SaleInvoicePrintLayout.document(invoice, cs);
-        printTransactionDoc(doc, cs, "Sales_Invoice_" + invoice.getInvoiceNo(), null);
+        printTransactionDoc(doc, cs, "Sales_Invoice_" + invoice.getInvoiceNo(),
+                () -> SaleInvoicePrintLayout.buildPages(invoice, cs), null);
     }
 
     /** Returns a JavaFX preview node (used in the UI preview panel). */
     public static Node createInvoiceContent(SaleInvoice invoice) {
-        return SaleInvoicePrintLayout.build(invoice, getSettings());
+        CompanySettings cs = getSettings();
+        return SaleInvoicePrintLayout.build(invoice, cs);
+    }
+
+    public static void exportInvoiceToPdf(SaleInvoice invoice, Consumer<Boolean> onComplete) {
+        CompanySettings cs = getSettings();
+        exportTransactionToPdf(
+                SaleInvoicePrintLayout.document(invoice, cs),
+                () -> SaleInvoicePrintLayout.buildPages(invoice, cs),
+                onComplete);
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -79,11 +97,21 @@ public class PrinterUtil {
     public static void printCreditNote(SaleReturn sr, String customerName) {
         CompanySettings cs = getSettings();
         TransactionPrintDocument doc = SaleCreditNotePrintLayout.document(sr, customerName, cs);
-        printTransactionDoc(doc, cs, "Credit_Note_" + sr.getReturnNo(), null);
+        printTransactionDoc(doc, cs, "Credit_Note_" + sr.getReturnNo(),
+                () -> SaleCreditNotePrintLayout.buildPages(sr, customerName, cs), null);
     }
 
     public static Node createCreditNoteContent(SaleReturn sr, String customerName) {
-        return SaleCreditNotePrintLayout.build(sr, customerName, getSettings());
+        CompanySettings cs = getSettings();
+        return SaleCreditNotePrintLayout.build(sr, customerName, cs);
+    }
+
+    public static void exportCreditNoteToPdf(SaleReturn sr, String customerName, Consumer<Boolean> onComplete) {
+        CompanySettings cs = getSettings();
+        exportTransactionToPdf(
+                SaleCreditNotePrintLayout.document(sr, customerName, cs),
+                () -> SaleCreditNotePrintLayout.buildPages(sr, customerName, cs),
+                onComplete);
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -93,11 +121,21 @@ public class PrinterUtil {
     public static void printPurchaseInvoice(PurchaseInvoice invoice) {
         CompanySettings cs = getSettings();
         TransactionPrintDocument doc = PurchaseInvoicePrintLayout.document(invoice, cs);
-        printTransactionDoc(doc, cs, "Purchase_Invoice_" + invoice.getInvoiceNo(), null);
+        printTransactionDoc(doc, cs, "Purchase_Invoice_" + invoice.getInvoiceNo(),
+                () -> PurchaseInvoicePrintLayout.buildPages(invoice, cs), null);
     }
 
     public static Node createPurchaseInvoiceContent(PurchaseInvoice invoice) {
-        return PurchaseInvoicePrintLayout.build(invoice, getSettings());
+        CompanySettings cs = getSettings();
+        return PurchaseInvoicePrintLayout.build(invoice, cs);
+    }
+
+    public static void exportPurchaseInvoiceToPdf(PurchaseInvoice invoice, Consumer<Boolean> onComplete) {
+        CompanySettings cs = getSettings();
+        exportTransactionToPdf(
+                PurchaseInvoicePrintLayout.document(invoice, cs),
+                () -> PurchaseInvoicePrintLayout.buildPages(invoice, cs),
+                onComplete);
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -110,11 +148,21 @@ public class PrinterUtil {
         String jobName = (returnNote != null && returnNote.isDebitNote())
                 ? "Debit_Note" : "Purchase_Return";
         if (returnNote != null) jobName += "_" + returnNote.getReturnNo();
-        printTransactionDoc(doc, cs, jobName, null);
+        printTransactionDoc(doc, cs, jobName,
+                () -> PurchaseReturnPrintLayout.buildPages(returnNote, cs), null);
     }
 
     public static Node createPurchaseReturnContent(PurchaseReturn sr) {
-        return PurchaseReturnPrintLayout.build(sr, getSettings());
+        CompanySettings cs = getSettings();
+        return PurchaseReturnPrintLayout.build(sr, cs);
+    }
+
+    public static void exportPurchaseReturnToPdf(PurchaseReturn sr, Consumer<Boolean> onComplete) {
+        CompanySettings cs = getSettings();
+        exportTransactionToPdf(
+                PurchaseReturnPrintLayout.document(sr, cs),
+                () -> PurchaseReturnPrintLayout.buildPages(sr, cs),
+                onComplete);
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -128,12 +176,25 @@ public class PrinterUtil {
                 CustomerPaymentPrintLayout.document(payment, customer, invoice, cs);
         String jobName = "Payment_Receipt" +
                 (payment != null ? "_" + payment.getReceiptNo() : "");
-        printTransactionDoc(doc, cs, jobName, null);
+        printTransactionDoc(doc, cs, jobName,
+                () -> CustomerPaymentPrintLayout.buildPages(payment, customer, invoice, cs), null);
     }
 
     public static Node createCustomerPaymentReceiptContent(CustomerPayment payment,
                                                            Customer customer, SaleInvoice invoice) {
-        return CustomerPaymentPrintLayout.build(payment, customer, invoice, getSettings());
+        CompanySettings cs = getSettings();
+        return CustomerPaymentPrintLayout.build(payment, customer, invoice, cs);
+    }
+
+    public static void exportCustomerPaymentReceiptToPdf(CustomerPayment payment,
+                                                         Customer customer,
+                                                         SaleInvoice invoice,
+                                                         Consumer<Boolean> onComplete) {
+        CompanySettings cs = getSettings();
+        exportTransactionToPdf(
+                CustomerPaymentPrintLayout.document(payment, customer, invoice, cs),
+                () -> CustomerPaymentPrintLayout.buildPages(payment, customer, invoice, cs),
+                onComplete);
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -153,7 +214,8 @@ public class PrinterUtil {
         CompanySettings cs = getSettings();
         String jobName = (document.title() != null && !document.title().isBlank())
                 ? document.title() + "_Report" : "Operational_Report";
-        printReportDoc(document, cs, jobName, onComplete);
+        printReportDoc(document, cs, jobName,
+                () -> ReportPrintLayout.buildPages(document, cs), onComplete);
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -161,6 +223,7 @@ public class PrinterUtil {
     // ═══════════════════════════════════════════════════════════════════════
 
     public static void exportTransactionToPdf(TransactionPrintDocument document,
+                                              PreviewPagesSupplier previewPagesSupplier,
                                               Consumer<Boolean> onComplete) {
         CompanySettings cs = getSettings();
         javafx.application.Platform.runLater(() -> {
@@ -171,7 +234,7 @@ public class PrinterUtil {
             PdfExportRuntime.executeExport(document.title(), () -> {
                 boolean ok = false;
                 try {
-                    generateTransactionPdf(document, cs, file);
+                    generateTransactionPdf(document, cs, file, previewPagesSupplier);
                     ok = true;
                     javafx.application.Platform.runLater(() ->
                             status.success("PDF Saved", document.title() + " saved to " + file.getName()));
@@ -195,7 +258,7 @@ public class PrinterUtil {
             PdfExportRuntime.executeExport(document.title(), () -> {
                 boolean ok = false;
                 try {
-                    ReportPdfExporter.export(document, cs, file);
+                    exportPreviewPagesToPdf(() -> ReportPrintLayout.buildPages(document, cs), file);
                     ok = true;
                     javafx.application.Platform.runLater(() ->
                             status.success("PDF Saved", document.title() + " saved to " + file.getName()));
@@ -229,7 +292,7 @@ public class PrinterUtil {
                 List.of(new TransactionPrintDocument.Column("Detail", 760, false)),
                 List.of(List.of(body)),
                 List.of(), "Status", null, "", "", "Notes", List.of());
-        printTransactionDoc(doc, cs, "Printer_Test", onComplete);
+        printTransactionDoc(doc, cs, "Printer_Test", null, onComplete);
     }
 
     public static void printMessage(String message, Consumer<Boolean> onComplete) {
@@ -240,31 +303,28 @@ public class PrinterUtil {
     //  Core PDF-First Print Engine
     // ═══════════════════════════════════════════════════════════════════════
 
-    /**
-     * Generates a PDF for the transaction document (thermal or A4) and sends it
-     * to the OS printer. Never uses JavaFX node snapshot.
-     */
     private static void printTransactionDoc(TransactionPrintDocument doc,
                                             CompanySettings cs,
                                             String jobName,
+                                            PreviewPagesSupplier previewPagesSupplier,
                                             Consumer<Boolean> onComplete) {
         PdfExportRuntime.executeExport(jobName, () -> {
             File tmp = null;
             try {
                 tmp = File.createTempFile("arogya_print_", ".pdf");
-                generateTransactionPdf(doc, cs, tmp);
+                generateTransactionPdf(doc, cs, tmp, previewPagesSupplier);
                 if (hasPrinters()) {
                     sendToPrinter(tmp, cs, jobName);
                     complete(onComplete, true);
                 } else {
                     log.info("No printer detected for {}, falling back to PDF download.", jobName);
-                    javafx.application.Platform.runLater(() -> offerSaveDialog(doc, cs, jobName, onComplete));
+                    javafx.application.Platform.runLater(() ->
+                            offerSaveDialog(doc, cs, jobName, previewPagesSupplier, onComplete));
                 }
             } catch (Exception e) {
                 log.error("Print failed for {}", jobName, e);
-                // Fall back: offer save-to-PDF dialog on FX thread
-                final File failFile = tmp;
-                javafx.application.Platform.runLater(() -> offerSaveDialog(doc, cs, jobName, onComplete));
+                javafx.application.Platform.runLater(() ->
+                        offerSaveDialog(doc, cs, jobName, previewPagesSupplier, onComplete));
             } finally {
                 deleteTmp(tmp);
             }
@@ -274,28 +334,31 @@ public class PrinterUtil {
     private static void printReportDoc(ReportPrintDocument doc,
                                        CompanySettings cs,
                                        String jobName,
+                                       PreviewPagesSupplier previewPagesSupplier,
                                        Consumer<Boolean> onComplete) {
         PdfExportRuntime.executeExport(jobName, () -> {
             File tmp = null;
             try {
                 tmp = File.createTempFile("arogya_report_", ".pdf");
-                ReportPdfExporter.export(doc, cs, tmp);
+                exportPreviewPagesToPdf(previewPagesSupplier, tmp);
                 if (hasPrinters()) {
                     sendToPrinter(tmp, cs, jobName);
                     complete(onComplete, true);
                 } else {
                     log.info("No printer detected for {}, offering PDF save.", jobName);
-                    final ReportPrintDocument rdoc = doc;
-                    javafx.application.Platform.runLater(() -> offerSaveDialog(rdoc, cs, jobName, onComplete));
+                    javafx.application.Platform.runLater(() ->
+                            offerSaveDialog(doc, cs, jobName, previewPagesSupplier, onComplete));
                 }
             } catch (Exception e) {
                 log.error("Report print failed for {}", jobName, e);
-                final ReportPrintDocument d = doc;
                 javafx.application.Platform.runLater(() -> {
                     File file = choosePdfFile(jobName);
                     if (file != null) {
                         PdfExportRuntime.executeExport(jobName, () -> {
-                            try { ReportPdfExporter.export(d, cs, file); complete(onComplete, true); }
+                            try {
+                                exportPreviewPagesToPdf(previewPagesSupplier, file);
+                                complete(onComplete, true);
+                            }
                             catch (IOException ex) { log.error("Save fallback failed", ex); complete(onComplete, false); }
                         });
                     } else { complete(onComplete, false); }
@@ -308,12 +371,14 @@ public class PrinterUtil {
 
     /**
      * Generates a PDF file from a TransactionPrintDocument.
-     * Chooses thermal or A4 layout based on printer type setting.
      */
     private static void generateTransactionPdf(TransactionPrintDocument doc,
                                                CompanySettings cs,
-                                               File out) throws IOException {
-        if (isThermal(cs)) {
+                                               File out,
+                                               PreviewPagesSupplier previewPagesSupplier) throws IOException {
+        if (previewPagesSupplier != null) {
+            exportPreviewPagesToPdf(previewPagesSupplier, out);
+        } else if (isThermal(cs)) {
             ThermalPdfExporter.export(doc, cs, out);
         } else {
             TransactionPdfExporter.export(doc, cs, out);
@@ -378,6 +443,7 @@ public class PrinterUtil {
 
     private static void offerSaveDialog(TransactionPrintDocument doc,
                                         CompanySettings cs, String jobName,
+                                        PreviewPagesSupplier previewPagesSupplier,
                                         Consumer<Boolean> onComplete) {
         File file = choosePdfFile(jobName);
         if (file == null) { complete(onComplete, false); return; }
@@ -385,7 +451,7 @@ public class PrinterUtil {
                 "Saving PDF", "Saving " + jobName + " as PDF…");
         PdfExportRuntime.executeExport(jobName, () -> {
             try {
-                generateTransactionPdf(doc, cs, file);
+                generateTransactionPdf(doc, cs, file, previewPagesSupplier);
                 javafx.application.Platform.runLater(() ->
                         status.success("PDF Saved", jobName + " saved to " + file.getName()));
                 complete(onComplete, true);
@@ -400,6 +466,7 @@ public class PrinterUtil {
 
     private static void offerSaveDialog(ReportPrintDocument doc,
                                         CompanySettings cs, String jobName,
+                                        PreviewPagesSupplier previewPagesSupplier,
                                         Consumer<Boolean> onComplete) {
         File file = choosePdfFile(jobName);
         if (file == null) { complete(onComplete, false); return; }
@@ -407,7 +474,7 @@ public class PrinterUtil {
                 "Saving PDF", "Saving " + jobName + " as PDF…");
         PdfExportRuntime.executeExport(jobName, () -> {
             try {
-                ReportPdfExporter.export(doc, cs, file);
+                exportPreviewPagesToPdf(previewPagesSupplier, file);
                 javafx.application.Platform.runLater(() ->
                         status.success("PDF Saved", jobName + " saved to " + file.getName()));
                 complete(onComplete, true);
@@ -418,6 +485,195 @@ public class PrinterUtil {
                 complete(onComplete, false);
             }
         });
+    }
+
+    private static void exportPreviewPagesToPdf(PreviewPagesSupplier previewPagesSupplier,
+                                                File out) throws IOException {
+        if (previewPagesSupplier == null) {
+            throw new IOException("Preview pages are not available for PDF export.");
+        }
+
+        List<Node> pages = buildPreviewPages(previewPagesSupplier);
+        if (pages.isEmpty()) {
+            throw new IOException("Preview did not generate any printable pages.");
+        }
+
+        try (PDDocument pdf = new PDDocument()) {
+            for (Node page : pages) {
+                BufferedImage pageImage = capturePageImage(page);
+                addImagePage(pdf, pageImage);
+            }
+            pdf.save(out);
+        }
+    }
+
+    private static List<Node> buildPreviewPages(PreviewPagesSupplier previewPagesSupplier) throws IOException {
+        return runOnFxThread(() -> {
+            List<Node> builtPages = previewPagesSupplier.build();
+            if (builtPages == null || builtPages.isEmpty()) {
+                return List.of();
+            }
+            return new ArrayList<>(builtPages);
+        });
+    }
+
+    private static BufferedImage capturePageImage(Node page) throws IOException {
+        return runOnFxThread(() -> {
+            StackPane root = new StackPane(page);
+            root.setAlignment(Pos.TOP_LEFT);
+            root.setPadding(new Insets(EXPORT_PAGE_PADDING));
+            root.setStyle("-fx-background-color: white;");
+
+            double contentWidth = resolvePageWidth(page);
+            double contentHeight = resolvePageHeight(page, contentWidth);
+
+            if (page instanceof Region region) {
+                region.setPrefWidth(contentWidth);
+                region.resize(contentWidth, contentHeight);
+            }
+
+            double snapshotWidth = contentWidth + (EXPORT_PAGE_PADDING * 2);
+            double snapshotHeight = contentHeight + (EXPORT_PAGE_PADDING * 2);
+            root.setPrefSize(snapshotWidth, snapshotHeight);
+            root.resize(snapshotWidth, snapshotHeight);
+            Scene scene = new Scene(root, snapshotWidth, snapshotHeight, Color.WHITE);
+            root.applyCss();
+            root.layout();
+
+            double measuredContentWidth = Math.max(
+                    contentWidth,
+                    Math.max(page.getLayoutBounds().getWidth(),
+                            Math.max(prefWidth(page), root.getLayoutBounds().getWidth() - (EXPORT_PAGE_PADDING * 2))));
+            double measuredContentHeight = Math.max(
+                    Math.max(contentHeight, page.getLayoutBounds().getHeight()),
+                    Math.max(prefHeight(page, measuredContentWidth),
+                            root.getLayoutBounds().getHeight() - (EXPORT_PAGE_PADDING * 2)));
+
+            if (measuredContentWidth > contentWidth + 0.5d || measuredContentHeight > contentHeight + 0.5d) {
+                contentWidth = measuredContentWidth;
+                contentHeight = measuredContentHeight;
+                if (page instanceof Region region) {
+                    region.setPrefWidth(contentWidth);
+                    region.resize(contentWidth, contentHeight);
+                }
+                snapshotWidth = contentWidth + (EXPORT_PAGE_PADDING * 2);
+                snapshotHeight = contentHeight + (EXPORT_PAGE_PADDING * 2);
+                root.setPrefSize(snapshotWidth, snapshotHeight);
+                root.resize(snapshotWidth, snapshotHeight);
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
+            }
+
+            WritableImage image = new WritableImage(
+                    Math.max(1, (int) Math.ceil(snapshotWidth * PREVIEW_PDF_SCALE)),
+                    Math.max(1, (int) Math.ceil(snapshotHeight * PREVIEW_PDF_SCALE)));
+            SnapshotParameters params = new SnapshotParameters();
+            params.setFill(Color.WHITE);
+            params.setTransform(Transform.scale(PREVIEW_PDF_SCALE, PREVIEW_PDF_SCALE));
+            root.snapshot(params, image);
+            return SwingFXUtils.fromFXImage(image, null);
+        });
+    }
+
+    private static double resolvePageWidth(Node page) {
+        if (page instanceof Region region) {
+            double prefWidth = region.prefWidth(-1);
+            if (Double.isFinite(prefWidth) && prefWidth > 0d) {
+                return prefWidth;
+            }
+        }
+        return Math.max(1d, page.getLayoutBounds().getWidth());
+    }
+
+    private static double resolvePageHeight(Node page, double width) {
+        if (page instanceof Region region) {
+            double prefHeight = region.prefHeight(width);
+            if (Double.isFinite(prefHeight) && prefHeight > 0d) {
+                return prefHeight;
+            }
+        }
+        return Math.max(1d, page.getLayoutBounds().getHeight());
+    }
+
+    private static double prefWidth(Node page) {
+        if (page instanceof Region region) {
+            double prefWidth = region.prefWidth(-1);
+            if (Double.isFinite(prefWidth) && prefWidth > 0d) {
+                return prefWidth;
+            }
+        }
+        return 0d;
+    }
+
+    private static double prefHeight(Node page, double width) {
+        if (page instanceof Region region) {
+            double prefHeight = region.prefHeight(width);
+            if (Double.isFinite(prefHeight) && prefHeight > 0d) {
+                return prefHeight;
+            }
+        }
+        return 0d;
+    }
+
+    private static void addImagePage(PDDocument pdf, BufferedImage pageImage) throws IOException {
+        float pageWidth = PDF_PAGE_WIDTH;
+        float pageHeight = pageWidth * pageImage.getHeight() / pageImage.getWidth();
+        PDPage page = new PDPage(new PDRectangle(pageWidth, pageHeight));
+        pdf.addPage(page);
+        try (PDPageContentStream content = new PDPageContentStream(pdf, page)) {
+            content.drawImage(LosslessFactory.createFromImage(pdf, pageImage), 0, 0, pageWidth, pageHeight);
+        }
+    }
+
+    private static <T> T runOnFxThread(Callable<T> task) throws IOException {
+        if (javafx.application.Platform.isFxApplicationThread()) {
+            try {
+                return task.call();
+            } catch (IOException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IOException("JavaFX rendering failed.", e);
+            }
+        }
+
+        CountDownLatch latch = new CountDownLatch(1);
+        AtomicReference<T> result = new AtomicReference<>();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        javafx.application.Platform.runLater(() -> {
+            try {
+                result.set(task.call());
+            } catch (Throwable t) {
+                failure.set(t);
+            } finally {
+                latch.countDown();
+            }
+        });
+
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while waiting for JavaFX rendering.", e);
+        }
+
+        Throwable error = failure.get();
+        if (error == null) {
+            return result.get();
+        }
+        if (error instanceof IOException ioException) {
+            throw ioException;
+        }
+        if (error instanceof RuntimeException runtimeException) {
+            throw runtimeException;
+        }
+        throw new IOException("JavaFX rendering failed.", error);
+    }
+
+    @FunctionalInterface
+    private interface PreviewPagesSupplier {
+        List<Node> build();
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────

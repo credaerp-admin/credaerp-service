@@ -25,10 +25,13 @@ import java.net.URL;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.ResourceBundle;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 public class PurchaseOrderHistoryController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(PurchaseOrderHistoryController.class);
     private static final int ITEMS_PER_PAGE = 100;
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     private record PurchaseOrderContext(List<Shortage> poItems, Vendor vendor) {}
     private record ProcurementPage(List<Shortage> rows, int totalCount) {}
@@ -127,9 +130,13 @@ public class PurchaseOrderHistoryController implements Initializable {
         javafx.concurrent.Task<ProcurementPage> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected ProcurementPage call() {
-                return new ProcurementPage(
-                        shortageDAO.getProcurementHistoryPage(query, offset, ITEMS_PER_PAGE),
-                        shortageDAO.getProcurementHistoryCount(query));
+                CompletableFuture<List<Shortage>> rowsFuture = CompletableFuture.supplyAsync(
+                        () -> shortageDAO.getProcurementHistoryPage(query, offset, ITEMS_PER_PAGE),
+                        BACKGROUND_EXECUTOR);
+                CompletableFuture<Integer> countFuture = CompletableFuture.supplyAsync(
+                        () -> shortageDAO.getProcurementHistoryCount(query),
+                        BACKGROUND_EXECUTOR);
+                return new ProcurementPage(rowsFuture.join(), countFuture.join());
             }
 
             @Override

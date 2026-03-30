@@ -161,7 +161,7 @@ public final class ReportPrintLayout {
         row.setStyle("-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-border-width: 1 0 0 0;");
         Label label = new Label("No rows available for the selected report period.");
-        label.setFont(Font.font(FONT_FAMILY, 11));
+        label.setFont(Font.font(FONT_FAMILY, 10));
         label.setTextFill(Color.web(COLOR_MUTED));
         label.setWrapText(true);
         label.setPadding(new Insets(14, 14, 14, 14));
@@ -189,7 +189,7 @@ public final class ReportPrintLayout {
             String text = i < values.size() ? values.get(i) : "";
             Label label = new Label(text == null || text.isBlank() ? "-" : text);
             label.setWrapText(true);
-            label.setFont(Font.font(FONT_FAMILY, header ? FontWeight.BOLD : FontWeight.NORMAL, header ? 10.5 : 11));
+            label.setFont(Font.font(FONT_FAMILY, header ? FontWeight.BOLD : FontWeight.NORMAL, header ? 9.5 : 10));
             label.setTextFill(Color.web(COLOR_TEXT));
             label.setPadding(new Insets(header ? 9 : 11, 10, header ? 9 : 11, 10));
             label.setMaxWidth(width - 2);

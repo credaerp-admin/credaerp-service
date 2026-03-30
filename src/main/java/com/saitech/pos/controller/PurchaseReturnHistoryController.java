@@ -18,9 +18,13 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.ResourceBundle;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class PurchaseReturnHistoryController implements Initializable {
+    private static final int ITEMS_PER_PAGE = 50;
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML private TextField searchField;
     @FXML private DatePicker startDate;
@@ -35,17 +39,22 @@ public class PurchaseReturnHistoryController implements Initializable {
     @FXML private TableColumn<PurchaseReturn, BigDecimal> amountCol;
     @FXML private TableColumn<PurchaseReturn, String> reasonCol;
     @FXML private Button advanceStatusBtn;
+    @FXML private Label paginationLabel;
+    @FXML private Button prevPageBtn;
+    @FXML private Button nextPageBtn;
 
     private PurchaseReturnDAO returnDAO = new PurchaseReturnDAO();
     private ObservableList<PurchaseReturn> returns = FXCollections.observableArrayList();
     private final AtomicLong searchRequestVersion = new AtomicLong();
+    private int currentPage = 0;
+    private int totalReturns = 0;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
         startDate.setValue(LocalDate.now().minusDays(30));
         endDate.setValue(LocalDate.now());
-        handleSearch();
+        loadReturns();
     }
 
     private void setupTable() {
@@ -84,6 +93,11 @@ public class PurchaseReturnHistoryController implements Initializable {
 
     @FXML
     private void handleSearch() {
+        currentPage = 0;
+        loadReturns();
+    }
+
+    private void loadReturns() {
         if (startDate.getValue() != null && endDate.getValue() != null
                 && startDate.getValue().isAfter(endDate.getValue())) {
             showAlert("Invalid Date Range", "From Date cannot be later than To Date.");
@@ -93,19 +107,24 @@ public class PurchaseReturnHistoryController implements Initializable {
         String query = searchField != null ? searchField.getText() : null;
         java.time.LocalDate fromDate = startDate != null ? startDate.getValue() : null;
         java.time.LocalDate toDate = endDate != null ? endDate.getValue() : null;
+        int offset = currentPage * ITEMS_PER_PAGE;
         long requestVersion = searchRequestVersion.incrementAndGet();
 
         returnTable.setPlaceholder(new Label("Loading procurement adjustments..."));
         setSearchBusy(true);
 
-        javafx.concurrent.Task<List<PurchaseReturn>> searchTask = new javafx.concurrent.Task<>() {
+        record PurchaseReturnPage(List<PurchaseReturn> rows, int totalCount) {}
+
+        javafx.concurrent.Task<PurchaseReturnPage> searchTask = new javafx.concurrent.Task<>() {
             @Override
-            protected List<PurchaseReturn> call() {
-                return returnDAO.getReturnsByCriteria(
-                        query,
-                        fromDate,
-                        toDate
-                );
+            protected PurchaseReturnPage call() {
+                CompletableFuture<List<PurchaseReturn>> rowsFuture = CompletableFuture.supplyAsync(
+                        () -> returnDAO.getReturnsPageByCriteria(query, fromDate, toDate, offset, ITEMS_PER_PAGE),
+                        BACKGROUND_EXECUTOR);
+                CompletableFuture<Integer> countFuture = CompletableFuture.supplyAsync(
+                        () -> returnDAO.getReturnsCountByCriteria(query, fromDate, toDate),
+                        BACKGROUND_EXECUTOR);
+                return new PurchaseReturnPage(rowsFuture.join(), countFuture.join());
             }
 
             @Override
@@ -113,8 +132,11 @@ public class PurchaseReturnHistoryController implements Initializable {
                 if (requestVersion != searchRequestVersion.get()) {
                     return;
                 }
-                returns.setAll(getValue());
+                PurchaseReturnPage page = getValue();
+                totalReturns = page.totalCount();
+                returns.setAll(page.rows());
                 returnTable.setPlaceholder(new Label("No procurement adjustments found."));
+                updatePaginationUI();
                 setSearchBusy(false);
                 refreshActions();
             }
@@ -138,7 +160,38 @@ public class PurchaseReturnHistoryController implements Initializable {
         searchField.clear();
         startDate.setValue(LocalDate.now().minusDays(30));
         endDate.setValue(LocalDate.now());
-        handleSearch();
+        currentPage = 0;
+        loadReturns();
+    }
+
+    @FXML
+    private void handlePreviousPage() {
+        if (currentPage > 0) {
+            currentPage--;
+            loadReturns();
+        }
+    }
+
+    @FXML
+    private void handleNextPage() {
+        if ((currentPage + 1) * ITEMS_PER_PAGE < totalReturns) {
+            currentPage++;
+            loadReturns();
+        }
+    }
+
+    private void updatePaginationUI() {
+        int start = totalReturns == 0 ? 0 : currentPage * ITEMS_PER_PAGE + 1;
+        int end = totalReturns == 0 ? 0 : Math.min((currentPage + 1) * ITEMS_PER_PAGE, totalReturns);
+        if (paginationLabel != null) {
+            paginationLabel.setText(String.format("Showing %d-%d of %d adjustments", start, end, totalReturns));
+        }
+        if (prevPageBtn != null) {
+            prevPageBtn.setDisable(currentPage == 0);
+        }
+        if (nextPageBtn != null) {
+            nextPageBtn.setDisable(end >= totalReturns);
+        }
     }
 
     @FXML
@@ -321,6 +374,12 @@ public class PurchaseReturnHistoryController implements Initializable {
         }
         if (returnTable != null) {
             returnTable.setDisable(busy);
+        }
+        if (prevPageBtn != null) {
+            prevPageBtn.setDisable(busy || currentPage == 0);
+        }
+        if (nextPageBtn != null) {
+            nextPageBtn.setDisable(busy || ((currentPage + 1) * ITEMS_PER_PAGE >= totalReturns));
         }
     }
 }

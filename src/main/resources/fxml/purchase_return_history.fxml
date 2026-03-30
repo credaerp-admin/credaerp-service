@@ -72,5 +72,11 @@
 	                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
 	                </columnResizePolicy>
 	            </TableView>
+            <HBox spacing="10" alignment="CENTER_LEFT">
+                <Label fx:id="paginationLabel" text="Showing 0-0 of 0 adjustments" style="-fx-text-fill: -t-text-muted;"/>
+                <Button fx:id="prevPageBtn" text="⬅ Previous" onAction="#handlePreviousPage" styleClass="action-button, secondary" disable="true"/>
+                <Button fx:id="nextPageBtn" text="Next ➡" onAction="#handleNextPage" styleClass="action-button, secondary" disable="true"/>
+                <Region HBox.hgrow="ALWAYS"/>
+            </HBox>
 	        </VBox>
 </VBox>

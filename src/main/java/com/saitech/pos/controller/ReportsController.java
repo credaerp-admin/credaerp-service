@@ -8,7 +8,6 @@ import com.saitech.pos.util.PrinterUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.util.print.ReportPrintDocument;
-import com.saitech.pos.util.print.ReportPrintLayout;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -606,9 +605,16 @@ public class ReportsController implements Initializable {
 
             private void initializePaginatedReport(ToggleButton sel, LocalDate startDate, LocalDate endDate,
                                                    LocalDateTime startDateTime, LocalDateTime endDateTime) {
+                java.util.concurrent.Executor backgroundExecutor = AppExecutor::execute;
                 if (sel == btnDayBook || sel == btnSales) {
-                    totalRecordsCount = saleDAO.getInvoiceCount("", startDateTime, endDateTime);
-                    reportTotals = saleDAO.getInvoiceTotals("", startDateTime, endDateTime);
+                    java.util.concurrent.CompletableFuture<Integer> countFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                            () -> saleDAO.getInvoiceCount("", startDateTime, endDateTime),
+                            backgroundExecutor);
+                    java.util.concurrent.CompletableFuture<Map<String, BigDecimal>> totalsFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                            () -> saleDAO.getInvoiceTotals("", startDateTime, endDateTime),
+                            backgroundExecutor);
+                    totalRecordsCount = countFuture.join();
+                    reportTotals = totalsFuture.join();
                     
                     Platform.runLater(() -> {
                         setReportSummaryText(String.format("Cash: Rs. %.2f | Card: Rs. %.2f | UPI: Rs. %.2f | Credit: Rs. %.2f | Total: Rs. %.2f | Invoices: %d",
@@ -629,8 +635,14 @@ public class ReportsController implements Initializable {
                     totalRecordsCount = analyticsDAO.getReturnsRegisterCount(startDate, endDate);
                     Platform.runLater(() -> setReportSummaryText("Returns Register: " + totalRecordsCount + " records found."));
                 } else if (sel == btnPurchase) {
-                    totalRecordsCount = purchaseDAO.getInvoiceCount("", startDateTime, endDateTime);
-                    reportTotals = purchaseDAO.getPurchaseInvoiceTotals("", startDateTime, endDateTime);
+                    java.util.concurrent.CompletableFuture<Integer> countFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                            () -> purchaseDAO.getInvoiceCount("", startDateTime, endDateTime),
+                            backgroundExecutor);
+                    java.util.concurrent.CompletableFuture<Map<String, BigDecimal>> totalsFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                            () -> purchaseDAO.getPurchaseInvoiceTotals("", startDateTime, endDateTime),
+                            backgroundExecutor);
+                    totalRecordsCount = countFuture.join();
+                    reportTotals = totalsFuture.join();
                     Platform.runLater(() -> setReportSummaryText(String.format(
                             "Procurement Register | Invoices: %d | Gross: Rs. %.2f | Taxable: Rs. %.2f | Net Total: Rs. %.2f",
                             totalRecordsCount,
@@ -645,8 +657,14 @@ public class ReportsController implements Initializable {
                     totalRecordsCount = taxReportDAO.getHSNSummaryCount(startDate, endDate);
                     Platform.runLater(() -> setReportSummaryText(String.format("HSN Summary | Unique Codes: %d", totalRecordsCount)));
                 } else if (sel == btnProfitLoss) {
-                    totalRecordsCount = analyticsDAO.getProfitLossCount(startDateTime, endDateTime);
-                    Map<String, BigDecimal> summary = analyticsDAO.getProfitLossSummary(startDateTime, endDateTime);
+                    java.util.concurrent.CompletableFuture<Integer> countFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                            () -> analyticsDAO.getProfitLossCount(startDateTime, endDateTime),
+                            backgroundExecutor);
+                    java.util.concurrent.CompletableFuture<Map<String, BigDecimal>> summaryFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                            () -> analyticsDAO.getProfitLossSummary(startDateTime, endDateTime),
+                            backgroundExecutor);
+                    totalRecordsCount = countFuture.join();
+                    Map<String, BigDecimal> summary = summaryFuture.join();
                     Platform.runLater(() -> setReportSummaryText(String.format("Sales: Rs. %.2f | Procurement: Rs. %.2f | Gross Profit: Rs. %.2f | Discount: Rs. %.2f",
                         summary.getOrDefault("totalSales", BigDecimal.ZERO), 
                         summary.getOrDefault("totalPurchases", BigDecimal.ZERO), 
@@ -708,7 +726,10 @@ public class ReportsController implements Initializable {
             row.add(inv.getCustomerName() != null ? inv.getCustomerName() : "Walk-in");
             row.add(inv.getCustomerPhone() != null ? inv.getCustomerPhone() : "-");
             row.add(inv.getDoctorName() != null ? inv.getDoctorName() : "-");
-            row.add(String.valueOf(inv.getItems() != null ? inv.getItems().size() : 0));
+            int itemCount = inv.getItemCount() > 0
+                    ? inv.getItemCount()
+                    : (inv.getItems() != null ? inv.getItems().size() : 0);
+            row.add(String.valueOf(itemCount));
             
             BigDecimal totAmt = inv.getTotalAmount() != null ? inv.getTotalAmount() : BigDecimal.ZERO;
             BigDecimal taxbAmt = inv.getTaxableAmount() != null ? inv.getTaxableAmount() : BigDecimal.ZERO;
@@ -1553,8 +1574,7 @@ public class ReportsController implements Initializable {
 
     private void showPrintDialog(CompanySettings cs, ObservableList<ObservableList<String>> printableRows) {
         ReportPrintDocument reportDocument = buildReportPrintDocument(printableRows);
-        List<Node> pages = ReportPrintLayout.buildPages(reportDocument, cs);
-        Node previewContent = ReportPrintLayout.buildPreview(pages);
+        Node previewContent = PrinterUtil.createReportContent(reportDocument);
 
         ScrollPane scrollPane = new ScrollPane(previewContent);
         scrollPane.setFitToWidth(true);
@@ -1585,12 +1605,27 @@ public class ReportsController implements Initializable {
             });
         });
 
+        Button savePdfButton = new Button("Save PDF");
+        savePdfButton.getStyleClass().add("report-toolbar-button");
+        savePdfButton.setPrefHeight(40);
+        savePdfButton.setOnAction(event -> {
+            savePdfButton.setDisable(true);
+            savePdfButton.setText("Saving...");
+            PrinterUtil.exportReportToPdf(reportDocument, exported -> {
+                savePdfButton.setDisable(false);
+                savePdfButton.setText("Save PDF");
+                if (!exported) {
+                    showAlert("PDF Not Saved", "Report PDF export was cancelled or could not be completed.");
+                }
+            });
+        });
+
         Button closeButton = new Button("Close");
         closeButton.getStyleClass().add("report-toolbar-button-secondary");
         closeButton.setPrefHeight(40);
         closeButton.setOnAction(e -> stage.close());
 
-        HBox buttonBar = new HBox(20, printButton, closeButton);
+        HBox buttonBar = new HBox(20, printButton, savePdfButton, closeButton);
         buttonBar.setAlignment(javafx.geometry.Pos.CENTER);
         buttonBar.setPadding(new javafx.geometry.Insets(15));
         buttonBar.setStyle("-fx-background-color: #F5F8FA;");

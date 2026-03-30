@@ -5,6 +5,7 @@ import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.model.Shortage;
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.AppExecutor;
+import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -14,17 +15,23 @@ import javafx.fxml.Initializable;
 import javafx.concurrent.Task;
 import javafx.scene.control.*;
 import javafx.stage.Stage;
+import javafx.util.Duration;
+import javafx.util.StringConverter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URL;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class ShortageController implements Initializable {
 
     private static final Logger logger = LoggerFactory.getLogger(ShortageController.class);
+    private static final int VENDOR_LOOKUP_LIMIT = 30;
+    private static final int MIN_VENDOR_SEARCH_LENGTH = 2;
 
     @FXML private TableView<Shortage> shortageTable;
     @FXML private TableColumn<Shortage, String> itemNameCol;
@@ -35,7 +42,7 @@ public class ShortageController implements Initializable {
     @FXML private Button processBtn;
 
     private java.util.Map<Shortage, Vendor> shortageVendorMap = new java.util.HashMap<>();
-    private final ObservableList<Vendor> allVendors = FXCollections.observableArrayList();
+    private final ObservableList<Vendor> initialVendorOptions = FXCollections.observableArrayList();
 
     private final ShortageDAO shortageDAO = new ShortageDAO();
     private final VendorDAO vendorDAO = new VendorDAO();
@@ -45,7 +52,7 @@ public class ShortageController implements Initializable {
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
-        loadVendors();
+        loadInitialVendorOptions();
         loadShortages();
     }
 
@@ -73,51 +80,19 @@ public class ShortageController implements Initializable {
             }
         });
 
-        vendorSelectCol.setCellFactory(param -> new TableCell<>() {
-            private final ComboBox<Vendor> cb = new ComboBox<>(allVendors);
-            {
-                cb.setConverter(new javafx.util.StringConverter<>() {
-                    @Override
-                    public String toString(Vendor v) { return v == null ? "Select Vendor..." : v.getName(); }
-                    @Override
-                    public Vendor fromString(String s) { return null; }
-                });
-                cb.setMaxWidth(Double.MAX_VALUE);
-            }
-
-            @Override
-            protected void updateItem(Vendor item, boolean empty) {
-                super.updateItem(item, empty);
-                if (empty || getIndex() < 0 || getIndex() >= getTableView().getItems().size()) {
-                    setGraphic(null);
-                } else {
-                    Shortage s = getTableView().getItems().get(getIndex());
-                    cb.setOnAction(null);
-                    cb.setValue(shortageVendorMap.get(s));
-                    cb.setOnAction(e -> {
-                        Vendor selected = cb.getValue();
-                        if (selected != null) {
-                            shortageVendorMap.put(s, selected);
-                        } else {
-                            shortageVendorMap.remove(s);
-                        }
-                    });
-                    setGraphic(cb);
-                }
-            }
-        });
+        vendorSelectCol.setCellFactory(param -> new SearchableVendorCell());
     }
 
-    private void loadVendors() {
+    private void loadInitialVendorOptions() {
         Task<List<Vendor>> loadTask = new Task<>() {
             @Override
             protected List<Vendor> call() {
-                return vendorDAO.getAllVendors();
+                return vendorDAO.getVendorsPage(null, 0, VENDOR_LOOKUP_LIMIT);
             }
 
             @Override
             protected void succeeded() {
-                allVendors.setAll(getValue());
+                initialVendorOptions.setAll(getValue());
                 shortageTable.refresh();
                 updateProcessButtonState();
             }
@@ -129,6 +104,213 @@ public class ShortageController implements Initializable {
             }
         };
         AppExecutor.runTask(loadTask);
+    }
+
+    private final class SearchableVendorCell extends TableCell<Shortage, Vendor> {
+        private final ComboBox<Vendor> comboBox = new ComboBox<>();
+        private final ObservableList<Vendor> options = FXCollections.observableArrayList();
+        private final PauseTransition searchDebounce = new PauseTransition(Duration.millis(250));
+        private final AtomicLong searchRequestVersion = new AtomicLong();
+        private boolean editorInternalUpdate;
+
+        private SearchableVendorCell() {
+            comboBox.setEditable(true);
+            comboBox.setMaxWidth(Double.MAX_VALUE);
+            comboBox.setItems(options);
+            comboBox.setConverter(new StringConverter<>() {
+                @Override
+                public String toString(Vendor vendor) {
+                    return vendor == null ? "" : vendor.getName();
+                }
+
+                @Override
+                public Vendor fromString(String string) {
+                    return findVendorMatch(options, string);
+                }
+            });
+            comboBox.setCellFactory(lv -> new ListCell<>() {
+                @Override
+                protected void updateItem(Vendor item, boolean empty) {
+                    super.updateItem(item, empty);
+                    setText(empty || item == null ? null : item.getName());
+                }
+            });
+            searchDebounce.setOnFinished(event -> loadVendorOptions(comboBox.getEditor().getText()));
+
+            comboBox.valueProperty().addListener((obs, oldVal, newVal) -> {
+                if (editorInternalUpdate) {
+                    return;
+                }
+                Shortage shortage = currentShortage();
+                if (shortage == null) {
+                    return;
+                }
+                if (newVal != null) {
+                    shortageVendorMap.put(shortage, newVal);
+                    ensureVendorPresent(options, newVal);
+                    syncEditorText(newVal.getName());
+                } else {
+                    shortageVendorMap.remove(shortage);
+                }
+            });
+
+            comboBox.getEditor().textProperty().addListener((obs, oldText, newText) -> {
+                if (editorInternalUpdate) {
+                    return;
+                }
+                Vendor selected = comboBox.getValue();
+                String trimmed = newText == null ? "" : newText.trim();
+                if (selected != null && selected.getName() != null && selected.getName().equalsIgnoreCase(trimmed)) {
+                    return;
+                }
+                if (selected != null) {
+                    comboBox.getSelectionModel().clearSelection();
+                }
+                if (trimmed.isEmpty()) {
+                    resetOptions();
+                } else if (trimmed.length() >= MIN_VENDOR_SEARCH_LENGTH) {
+                    searchDebounce.playFromStart();
+                }
+                if (!comboBox.isShowing() && comboBox.getEditor().isFocused()) {
+                    comboBox.show();
+                }
+            });
+
+            comboBox.getEditor().focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+                if (!isFocused) {
+                    reconcileEditorValue();
+                }
+            });
+
+            comboBox.setOnShowing(event -> {
+                if (options.isEmpty()) {
+                    resetOptions();
+                }
+            });
+        }
+
+        @Override
+        protected void updateItem(Vendor item, boolean empty) {
+            super.updateItem(item, empty);
+            Shortage shortage = currentShortage();
+            if (empty || shortage == null) {
+                setGraphic(null);
+                return;
+            }
+
+            if (options.isEmpty()) {
+                resetOptions();
+            }
+
+            Vendor assignedVendor = shortageVendorMap.get(shortage);
+            ensureVendorPresent(options, assignedVendor);
+            editorInternalUpdate = true;
+            try {
+                comboBox.setValue(assignedVendor);
+                syncEditorText(assignedVendor != null ? assignedVendor.getName() : "");
+            } finally {
+                editorInternalUpdate = false;
+            }
+            setGraphic(comboBox);
+        }
+
+        private Shortage currentShortage() {
+            int index = getIndex();
+            if (index < 0 || getTableView() == null || index >= getTableView().getItems().size()) {
+                return null;
+            }
+            return getTableView().getItems().get(index);
+        }
+
+        private void loadVendorOptions(String rawQuery) {
+            String query = rawQuery == null ? "" : rawQuery.trim();
+            if (query.isEmpty()) {
+                resetOptions();
+                return;
+            }
+            if (query.length() < MIN_VENDOR_SEARCH_LENGTH) {
+                return;
+            }
+
+            long requestVersion = searchRequestVersion.incrementAndGet();
+            Task<List<Vendor>> loadTask = new Task<>() {
+                @Override
+                protected List<Vendor> call() {
+                    return vendorDAO.searchVendors(query, VENDOR_LOOKUP_LIMIT);
+                }
+
+                @Override
+                protected void succeeded() {
+                    if (requestVersion != searchRequestVersion.get()) {
+                        return;
+                    }
+                    Vendor selectedVendor = comboBox.getValue();
+                    options.setAll(getValue());
+                    ensureVendorPresent(options, selectedVendor);
+                    if (!comboBox.isShowing() && comboBox.getEditor().isFocused() && !options.isEmpty()) {
+                        comboBox.show();
+                    }
+                }
+
+                @Override
+                protected void failed() {
+                    if (requestVersion != searchRequestVersion.get()) {
+                        return;
+                    }
+                    logger.error("Failed to search vendors for shortage assignment", getException());
+                }
+            };
+            AppExecutor.runTask(loadTask);
+        }
+
+        private void resetOptions() {
+            options.setAll(initialVendorOptions);
+            ensureVendorPresent(options, comboBox.getValue());
+        }
+
+        private void reconcileEditorValue() {
+            Shortage shortage = currentShortage();
+            if (shortage == null) {
+                return;
+            }
+
+            String text = comboBox.getEditor().getText();
+            Vendor current = comboBox.getValue();
+            if (text == null || text.trim().isEmpty()) {
+                editorInternalUpdate = true;
+                try {
+                    comboBox.setValue(null);
+                    syncEditorText("");
+                } finally {
+                    editorInternalUpdate = false;
+                }
+                shortageVendorMap.remove(shortage);
+                return;
+            }
+            if (current != null && current.getName() != null && current.getName().equalsIgnoreCase(text.trim())) {
+                return;
+            }
+
+            Vendor match = findVendorMatch(options, text);
+            editorInternalUpdate = true;
+            try {
+                comboBox.setValue(match);
+                syncEditorText(match != null ? match.getName() : "");
+            } finally {
+                editorInternalUpdate = false;
+            }
+
+            if (match != null) {
+                shortageVendorMap.put(shortage, match);
+            } else {
+                shortageVendorMap.remove(shortage);
+            }
+        }
+
+        private void syncEditorText(String text) {
+            comboBox.getEditor().setText(text == null ? "" : text);
+            comboBox.getEditor().positionCaret(comboBox.getEditor().getText().length());
+        }
     }
 
     private void loadShortages() {
@@ -278,8 +460,32 @@ public class ShortageController implements Initializable {
 
     private void updateProcessButtonState() {
         if (processBtn != null) {
-            processBtn.setDisable(busyDepth > 0 || shortages.isEmpty() || allVendors.isEmpty());
+            processBtn.setDisable(busyDepth > 0 || shortages.isEmpty());
         }
+    }
+
+    private void ensureVendorPresent(ObservableList<Vendor> options, Vendor vendor) {
+        if (vendor == null) {
+            return;
+        }
+        boolean exists = options.stream().anyMatch(option -> option.getId() == vendor.getId());
+        if (!exists) {
+            options.add(0, vendor);
+        }
+    }
+
+    private Vendor findVendorMatch(List<Vendor> vendors, String text) {
+        if (text == null) {
+            return null;
+        }
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return vendors.stream()
+                .filter(vendor -> vendor.getName() != null && vendor.getName().equalsIgnoreCase(trimmed))
+                .findFirst()
+                .orElse(null);
     }
 
     private void showAlert(String message, Alert.AlertType type) {

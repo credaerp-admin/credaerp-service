@@ -21,6 +21,8 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.ResourceBundle;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +31,7 @@ import javafx.util.Duration;
 public class ReturnHistoryController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(ReturnHistoryController.class);
     private static final int ITEMS_PER_PAGE = 50;
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML
     private VBox rootContainer;
@@ -167,9 +170,13 @@ public class ReturnHistoryController implements Initializable {
         Task<ReturnPage> loadTask = new Task<>() {
             @Override
             protected ReturnPage call() {
-                return new ReturnPage(
-                        saleDAO.getReturnsPage(query, offset, ITEMS_PER_PAGE),
-                        saleDAO.getReturnCount(query));
+                CompletableFuture<List<SaleReturn>> rowsFuture = CompletableFuture.supplyAsync(
+                        () -> saleDAO.getReturnsPage(query, offset, ITEMS_PER_PAGE),
+                        BACKGROUND_EXECUTOR);
+                CompletableFuture<Integer> countFuture = CompletableFuture.supplyAsync(
+                        () -> saleDAO.getReturnCount(query),
+                        BACKGROUND_EXECUTOR);
+                return new ReturnPage(rowsFuture.join(), countFuture.join());
             }
 
             @Override
@@ -290,11 +297,21 @@ public class ReturnHistoryController implements Initializable {
                         previewStage.close();
                     });
 
+                    Button savePdfButton = new Button("Save PDF");
+                    savePdfButton.setStyle("-fx-background-color: #1f5f8b; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
+                    savePdfButton.setOnAction(e -> {
+                        savePdfButton.setDisable(true);
+                        com.saitech.pos.util.PrinterUtil.exportCreditNoteToPdf(
+                                selected,
+                                customerName,
+                                exported -> savePdfButton.setDisable(false));
+                    });
+
                     Button closeButton = new Button("Close");
                     closeButton.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
                     closeButton.setOnAction(e -> previewStage.close());
 
-                    HBox buttonBar = new HBox(15, printButton, closeButton);
+                    HBox buttonBar = new HBox(15, printButton, savePdfButton, closeButton);
                     buttonBar.setAlignment(javafx.geometry.Pos.CENTER);
                     buttonBar.setPadding(new Insets(10));
                     buttonBar.setStyle("-fx-background-color: #f5f5f5;");

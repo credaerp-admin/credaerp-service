@@ -8,6 +8,7 @@ import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import java.math.BigDecimal;
 import java.sql.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import com.saitech.pos.dao.InventoryLedgerDAO;
@@ -175,64 +176,121 @@ public class PurchaseReturnDAO {
             try { if (conn != null) { conn.setAutoCommit(true); conn.close(); } } catch (SQLException e) {}
         }
     }
-    public java.util.List<PurchaseReturn> getReturnsByCriteria(String query, java.time.LocalDate start, java.time.LocalDate end) {
-        java.util.List<PurchaseReturn> returns = new java.util.ArrayList<>();
-        StringBuilder sql = new StringBuilder("SELECT r.*, v.name as vendor_name, p.invoice_no as purchase_invoice_no FROM purchase_return r " +
-                "LEFT JOIN vendor v ON r.vendor_id = v.id AND v.tenant_id = r.tenant_id " +
-                "LEFT JOIN purchase_invoice p ON r.purchase_id = p.id AND p.tenant_id = r.tenant_id " +
-                "WHERE r.tenant_id = ? ");
+    public java.util.List<PurchaseReturn> getReturnsByCriteria(String query, LocalDate start, LocalDate end) {
+        return getReturnsPageByCriteria(query, start, end, 0, Integer.MAX_VALUE);
+    }
 
-        if (start != null) sql.append(" AND r.return_date >= ? ");
-        if (end != null) sql.append(" AND r.return_date < ? ");
-        if (query != null && !query.isEmpty()) {
-            sql.append(" AND (r.return_no ILIKE ? OR v.name ILIKE ? OR COALESCE(p.invoice_no, '') ILIKE ? " +
-                    "OR COALESCE(r.document_type, '') ILIKE ? OR COALESCE(r.claim_status, '') ILIKE ? OR COALESCE(r.issue_type, '') ILIKE ?) ");
+    public java.util.List<PurchaseReturn> getReturnsPageByCriteria(String query, LocalDate start, LocalDate end, int offset, int limit) {
+        java.util.List<PurchaseReturn> returns = new java.util.ArrayList<>();
+        if (limit <= 0) {
+            return returns;
         }
-        sql.append(" ORDER BY r.return_date DESC, r.id DESC");
+
+        StringBuilder sql = buildReturnsByCriteriaSql(query, start, end, false);
+        sql.append(" LIMIT ? OFFSET ?");
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql.toString())) {
-            int paramIdx = 1;
-            ps.setInt(paramIdx++, TenantContext.getCurrentTenantId());
-            if (start != null) ps.setTimestamp(paramIdx++, Timestamp.valueOf(start.atStartOfDay()));
-            if (end != null) ps.setTimestamp(paramIdx++, Timestamp.valueOf(end.plusDays(1).atStartOfDay()));
-            if (query != null && !query.isEmpty()) {
-                String q = "%" + query + "%";
-                ps.setString(paramIdx++, q);
-                ps.setString(paramIdx++, q);
-                ps.setString(paramIdx++, q);
-                ps.setString(paramIdx++, q);
-                ps.setString(paramIdx++, q);
-                ps.setString(paramIdx++, q);
-            }
+            int paramIdx = bindReturnsByCriteriaParams(ps, query, start, end);
+            ps.setInt(paramIdx++, limit);
+            ps.setInt(paramIdx, Math.max(0, offset));
 
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                PurchaseReturn pReturn = new PurchaseReturn();
-                pReturn.setId(JdbcUtil.safeGetInt(rs, "id"));
-                pReturn.setReturnNo(JdbcUtil.safeGetString(rs, "return_no"));
-                pReturn.setPurchaseId(JdbcUtil.safeGetInt(rs, "purchase_id"));
-                pReturn.setPurchaseInvoiceNo(JdbcUtil.safeGetString(rs, "purchase_invoice_no"));
-                pReturn.setVendorId(JdbcUtil.safeGetInt(rs, "vendor_id"));
-                pReturn.setVendorName(JdbcUtil.safeGetString(rs, "vendor_name"));
-                pReturn.setReturnDate(JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
-                pReturn.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
-                pReturn.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
-                pReturn.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
-                pReturn.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
-                pReturn.setDocumentType(JdbcUtil.safeGetString(rs, "document_type"));
-                pReturn.setIssueType(JdbcUtil.safeGetString(rs, "issue_type"));
-                pReturn.setClaimStatus(JdbcUtil.safeGetString(rs, "claim_status"));
-                pReturn.setReason(JdbcUtil.safeGetString(rs, "reason"));
-                pReturn.setCreatedBy(JdbcUtil.safeGetInt(rs, "created_by"));
-                pReturn.setUpdateInventory(rs.getBoolean("inventory_updated"));
-                pReturn.setFinancialImpactApplied(rs.getBoolean("financial_impact_applied"));
-                returns.add(pReturn);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    returns.add(mapResultSetToPurchaseReturn(rs));
+                }
             }
         } catch (SQLException e) {
-            logger.error("Error retrieving purchase returns by criteria", e);
+            logger.error("Error retrieving paginated purchase returns by criteria", e);
         }
         return returns;
+    }
+
+    public int getReturnsCountByCriteria(String query, LocalDate start, LocalDate end) {
+        StringBuilder sql = buildReturnsByCriteriaSql(query, start, end, true);
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            bindReturnsByCriteriaParams(ps, query, start, end);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        } catch (SQLException e) {
+            logger.error("Error counting purchase returns by criteria", e);
+        }
+        return 0;
+    }
+
+    private StringBuilder buildReturnsByCriteriaSql(String query, LocalDate start, LocalDate end, boolean countOnly) {
+        StringBuilder sql = new StringBuilder();
+        if (countOnly) {
+            sql.append("SELECT COUNT(*) ");
+        } else {
+            sql.append("SELECT r.*, v.name as vendor_name, p.invoice_no as purchase_invoice_no ");
+        }
+        sql.append("FROM purchase_return r ")
+                .append("LEFT JOIN vendor v ON r.vendor_id = v.id AND v.tenant_id = r.tenant_id ")
+                .append("LEFT JOIN purchase_invoice p ON r.purchase_id = p.id AND p.tenant_id = r.tenant_id ")
+                .append("WHERE r.tenant_id = ? ");
+
+        if (start != null) {
+            sql.append(" AND r.return_date >= ? ");
+        }
+        if (end != null) {
+            sql.append(" AND r.return_date < ? ");
+        }
+        if (query != null && !query.trim().isEmpty()) {
+            sql.append(" AND (r.return_no ILIKE ? OR v.name ILIKE ? OR COALESCE(p.invoice_no, '') ILIKE ? ")
+                    .append("OR COALESCE(r.document_type, '') ILIKE ? OR COALESCE(r.claim_status, '') ILIKE ? OR COALESCE(r.issue_type, '') ILIKE ?) ");
+        }
+        if (!countOnly) {
+            sql.append(" ORDER BY r.return_date DESC, r.id DESC");
+        }
+        return sql;
+    }
+
+    private int bindReturnsByCriteriaParams(PreparedStatement ps, String query, LocalDate start, LocalDate end) throws SQLException {
+        int paramIdx = 1;
+        ps.setInt(paramIdx++, TenantContext.getCurrentTenantId());
+        if (start != null) {
+            ps.setTimestamp(paramIdx++, Timestamp.valueOf(start.atStartOfDay()));
+        }
+        if (end != null) {
+            ps.setTimestamp(paramIdx++, Timestamp.valueOf(end.plusDays(1).atStartOfDay()));
+        }
+        if (query != null && !query.trim().isEmpty()) {
+            String q = "%" + query.trim() + "%";
+            ps.setString(paramIdx++, q);
+            ps.setString(paramIdx++, q);
+            ps.setString(paramIdx++, q);
+            ps.setString(paramIdx++, q);
+            ps.setString(paramIdx++, q);
+            ps.setString(paramIdx++, q);
+        }
+        return paramIdx;
+    }
+
+    private PurchaseReturn mapResultSetToPurchaseReturn(ResultSet rs) throws SQLException {
+        PurchaseReturn pReturn = new PurchaseReturn();
+        pReturn.setId(JdbcUtil.safeGetInt(rs, "id"));
+        pReturn.setReturnNo(JdbcUtil.safeGetString(rs, "return_no"));
+        pReturn.setPurchaseId(JdbcUtil.safeGetInt(rs, "purchase_id"));
+        pReturn.setPurchaseInvoiceNo(JdbcUtil.safeGetString(rs, "purchase_invoice_no"));
+        pReturn.setVendorId(JdbcUtil.safeGetInt(rs, "vendor_id"));
+        pReturn.setVendorName(JdbcUtil.safeGetString(rs, "vendor_name"));
+        pReturn.setReturnDate(JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
+        pReturn.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
+        pReturn.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+        pReturn.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+        pReturn.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
+        pReturn.setDocumentType(JdbcUtil.safeGetString(rs, "document_type"));
+        pReturn.setIssueType(JdbcUtil.safeGetString(rs, "issue_type"));
+        pReturn.setClaimStatus(JdbcUtil.safeGetString(rs, "claim_status"));
+        pReturn.setReason(JdbcUtil.safeGetString(rs, "reason"));
+        pReturn.setCreatedBy(JdbcUtil.safeGetInt(rs, "created_by"));
+        pReturn.setUpdateInventory(JdbcUtil.safeGetBoolean(rs, "inventory_updated"));
+        pReturn.setFinancialImpactApplied(JdbcUtil.safeGetBoolean(rs, "financial_impact_applied"));
+        return pReturn;
     }
 
     public boolean updateClaimStatus(int returnId, String claimStatus) {

@@ -34,6 +34,7 @@ import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.control.cell.TextFieldTableCell;
 import javafx.concurrent.Task;
 import javafx.application.Platform;
+import javafx.scene.Node;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.Scene;
@@ -192,6 +193,7 @@ public class POSController implements Initializable {
     @FXML
     private Label appliedLoyaltyValueLabel;
     private Customer selectedCustomer = null;
+    private SaleItem guidedEditItem = null;
     private SaleReturn appliedCreditNote = null;
     private BigDecimal appliedCreditAmountVal = BigDecimal.ZERO;
     
@@ -462,10 +464,16 @@ public class POSController implements Initializable {
             Integer newQtyValue = event.getNewValue();
             int newQty = newQtyValue != null ? newQtyValue : event.getOldValue();
             if (newQty < 0) newQty = 0;
+            boolean retryQuantityFocus = guidedEditItem == item;
+            boolean moveToDiscountFocus = false;
             
             int totalPieces = newQty * item.getUnitRatio().intValue() + item.getLooseQuantity() + item.getFreeQuantity();
             if (totalPieces <= 0) {
                 billItems.remove(item);
+                if (guidedEditItem == item) {
+                    guidedEditItem = null;
+                    retryQuantityFocus = false;
+                }
             } else if (exceedsAvailableQuantity(totalPieces, item.getAvailableQuantity())) {
                 item.setQuantity(event.getOldValue());
                 showAlert("Cannot bill more than available batch stock pieces (" + item.getAvailableQuantity()
@@ -476,9 +484,19 @@ public class POSController implements Initializable {
                 recalculateItemTaxes(item);
                 billTable.refresh();
                 updateTotals();
-
+                if (guidedEditItem == item) {
+                    guidedEditItem = null;
+                    retryQuantityFocus = false;
+                    moveToDiscountFocus = true;
+                }
             }
-            rearmBarcodeScanner(false);
+            if (moveToDiscountFocus) {
+                focusBillCellForEditing(item, discountCol);
+            } else if (retryQuantityFocus) {
+                focusBillCellForEditing(item, qtyCol);
+            } else {
+                rearmBarcodeScanner(false);
+            }
         });
 
         // Loose Qty Column (Pieces)
@@ -937,13 +955,20 @@ public class POSController implements Initializable {
             billItems.add(saleItem);
         }
         updateTotals();
-        int rowIndex = existing.map(billItems::indexOf).orElse(billItems.size() - 1);
-        Platform.runLater(() -> {
-            if (rowIndex >= 0) {
-                billTable.scrollTo(rowIndex);
-            }
-        });
-        rearmBarcodeScanner(true);
+        SaleItem targetItem = existing.orElseGet(() -> billItems.isEmpty() ? null : billItems.get(billItems.size() - 1));
+        int rowIndex = targetItem != null ? billItems.indexOf(targetItem) : -1;
+        if (targetItem != null) {
+            guidedEditItem = targetItem;
+            searchField.clear();
+            focusBillCellForEditing(targetItem, qtyCol);
+        } else {
+            Platform.runLater(() -> {
+                if (rowIndex >= 0) {
+                    billTable.scrollTo(rowIndex);
+                }
+            });
+            rearmBarcodeScanner(true);
+        }
     }
 
     private void showItemSelectionDialog(List<Item> items) {
@@ -2040,12 +2065,20 @@ public class POSController implements Initializable {
                 previewStage.close();
             });
 
+            Button savePdfButton = new Button("Save PDF");
+            savePdfButton.setStyle(
+                    "-fx-background-color: #1f5f8b; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            savePdfButton.setOnAction(e -> {
+                savePdfButton.setDisable(true);
+                PrinterUtil.exportInvoiceToPdf(invoice, exported -> savePdfButton.setDisable(false));
+            });
+
             Button closeButton = new Button("Close");
             closeButton.setStyle(
                     "-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
             closeButton.setOnAction(e -> previewStage.close());
 
-            HBox buttonBar = new HBox(20, printButton, closeButton);
+            HBox buttonBar = new HBox(20, printButton, savePdfButton, closeButton);
             buttonBar.setAlignment(Pos.CENTER);
             buttonBar.setPadding(new Insets(15));
             buttonBar.setStyle("-fx-background-color: #f5f5f5;");
@@ -2085,12 +2118,20 @@ public class POSController implements Initializable {
                 previewStage.close();
             });
 
+            Button savePdfButton = new Button("Save PDF");
+            savePdfButton.setStyle(
+                    "-fx-background-color: #1f5f8b; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            savePdfButton.setOnAction(e -> {
+                savePdfButton.setDisable(true);
+                PrinterUtil.exportCreditNoteToPdf(creditNote, null, exported -> savePdfButton.setDisable(false));
+            });
+
             Button closeButton = new Button("Close");
             closeButton.setStyle(
                     "-fx-background-color: #34495e; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
             closeButton.setOnAction(e -> previewStage.close());
 
-            HBox buttonBar = new HBox(20, printButton, closeButton);
+            HBox buttonBar = new HBox(20, printButton, savePdfButton, closeButton);
             buttonBar.setAlignment(Pos.CENTER);
             buttonBar.setPadding(new Insets(15));
             buttonBar.setStyle("-fx-background-color: #f5f5f5;");
@@ -2551,6 +2592,31 @@ public class POSController implements Initializable {
             }
             searchField.requestFocus();
             searchField.positionCaret(searchField.getText().length());
+        });
+    }
+
+    private void focusBillCellForEditing(SaleItem item, TableColumn<SaleItem, ?> column) {
+        if (item == null || column == null || billTable == null) {
+            return;
+        }
+        Platform.runLater(() -> {
+            int rowIndex = billItems.indexOf(item);
+            if (rowIndex < 0) {
+                return;
+            }
+            billTable.scrollTo(rowIndex);
+            billTable.requestFocus();
+            billTable.getSelectionModel().clearAndSelect(rowIndex, column);
+            billTable.getFocusModel().focus(rowIndex, column);
+            billTable.edit(rowIndex, column);
+            Platform.runLater(() -> {
+                billTable.edit(rowIndex, column);
+                Node editor = billTable.lookup(".text-field");
+                if (editor instanceof TextField textField) {
+                    textField.requestFocus();
+                    textField.selectAll();
+                }
+            });
         });
     }
 }

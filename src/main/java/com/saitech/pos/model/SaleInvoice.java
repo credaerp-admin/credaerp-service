@@ -45,6 +45,7 @@ public class SaleInvoice {
     private List<SalePayment> payments = new ArrayList<>();
     private BigDecimal paidAmount = BigDecimal.ZERO;
     private BigDecimal balanceAmount = BigDecimal.ZERO;
+    private int itemCount;
 
     // Integrated Payment Details
     private String transactionId;

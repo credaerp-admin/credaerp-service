@@ -9,6 +9,7 @@ import com.saitech.pos.model.ExpiryItem; // Ensure this is explicitly imported
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.SessionManager;
+import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -18,6 +19,7 @@ import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.stage.Stage;
 import javafx.util.StringConverter;
 import javafx.concurrent.Task;
+import javafx.util.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,7 +29,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 public class ExpiryIssueController {
+    private static final int VENDOR_LOOKUP_LIMIT = 30;
+    private static final int MIN_VENDOR_SEARCH_LENGTH = 2;
 
     @FXML
     private ComboBox<String> daysCombo;
@@ -68,6 +73,9 @@ public class ExpiryIssueController {
     private ExpiryDAO expiryDAO = new ExpiryDAO();
     private ObservableList<com.saitech.pos.model.ExpiryItem> expiryList = FXCollections.observableArrayList();
     private List<com.saitech.pos.model.ExpiryItem> selectedItems = new ArrayList<>();
+    private final AtomicLong vendorSearchRequestVersion = new AtomicLong();
+    private final PauseTransition vendorSearchDebounce = new PauseTransition(Duration.millis(250));
+    private boolean vendorEditorInternalUpdate;
 
     @FXML
     public void initialize() {
@@ -83,18 +91,11 @@ public class ExpiryIssueController {
     }
 
     private void setupVendorCombo() {
-        Task<List<Vendor>> loadVendorsTask = new Task<>() {
-            @Override
-            protected List<Vendor> call() throws Exception {
-                return vendorDAO.getAllVendors();
-            }
+        vendorCombo.setEditable(true);
+        vendorCombo.getEditor().setPromptText("Type vendor name or phone");
+        vendorSearchDebounce.setOnFinished(event -> loadVendorOptions(vendorCombo.getEditor().getText()));
 
-            @Override
-            protected void succeeded() {
-                vendorCombo.setItems(FXCollections.observableArrayList(getValue()));
-            }
-        };
-        AppExecutor.runTask(loadVendorsTask);
+        loadVendorOptions("");
 
         vendorCombo.setConverter(new StringConverter<Vendor>() {
             @Override
@@ -104,9 +105,163 @@ public class ExpiryIssueController {
 
             @Override
             public Vendor fromString(String string) {
-                return null;
+                if (string == null || string.trim().isEmpty()) {
+                    return null;
+                }
+                return vendorCombo.getItems().stream()
+                        .filter(v -> v.getName() != null && v.getName().equalsIgnoreCase(string.trim()))
+                        .findFirst()
+                        .orElse(null);
             }
         });
+
+        vendorCombo.setCellFactory(lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(Vendor item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : item.getName());
+            }
+        });
+
+        vendorCombo.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null) {
+                syncVendorEditorText(newVal.getName());
+            }
+        });
+
+        vendorCombo.getEditor().textProperty().addListener((obs, oldText, newText) -> {
+            if (vendorEditorInternalUpdate) {
+                return;
+            }
+            Vendor selected = vendorCombo.getValue();
+            String trimmed = newText == null ? "" : newText.trim();
+            if (selected != null && selected.getName() != null && selected.getName().equalsIgnoreCase(trimmed)) {
+                return;
+            }
+            if (selected != null) {
+                vendorCombo.getSelectionModel().clearSelection();
+            }
+            if (trimmed.isEmpty() || trimmed.length() >= MIN_VENDOR_SEARCH_LENGTH) {
+                vendorSearchDebounce.playFromStart();
+            }
+            if (!vendorCombo.isShowing() && vendorCombo.getEditor().isFocused() && !vendorCombo.isDisabled()) {
+                vendorCombo.show();
+            }
+        });
+
+        vendorCombo.getEditor().focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+            if (!isFocused) {
+                String text = vendorCombo.getEditor().getText();
+                Vendor current = vendorCombo.getValue();
+                if (text == null || text.trim().isEmpty()) {
+                    vendorCombo.setValue(null);
+                    syncVendorEditorText("");
+                    return;
+                }
+                if (current != null && current.getName() != null && current.getName().equalsIgnoreCase(text.trim())) {
+                    return;
+                }
+                Vendor match = findVendorMatch(vendorCombo.getItems(), text);
+                if (match != null) {
+                    selectVendor(match);
+                } else {
+                    vendorCombo.setValue(null);
+                    syncVendorEditorText("");
+                }
+            }
+        });
+    }
+
+    private void loadVendorOptions(String rawQuery) {
+        String query = rawQuery == null ? "" : rawQuery.trim();
+        if (!query.isEmpty() && query.length() < MIN_VENDOR_SEARCH_LENGTH) {
+            return;
+        }
+
+        long requestVersion = vendorSearchRequestVersion.incrementAndGet();
+        if (vendorCombo.getItems().isEmpty() && query.isEmpty()) {
+            vendorCombo.setPromptText("Loading vendors...");
+        }
+
+        Task<List<Vendor>> loadVendorsTask = new Task<>() {
+            @Override
+            protected List<Vendor> call() throws Exception {
+                if (query.isEmpty()) {
+                    return vendorDAO.getVendorsPage(null, 0, VENDOR_LOOKUP_LIMIT);
+                }
+                return vendorDAO.searchVendors(query, VENDOR_LOOKUP_LIMIT);
+            }
+
+            @Override
+            protected void succeeded() {
+                if (requestVersion != vendorSearchRequestVersion.get()) {
+                    return;
+                }
+                Vendor currentSelection = vendorCombo.getValue();
+                List<Vendor> options = new ArrayList<>(getValue());
+                mergeVendorOption(options, currentSelection);
+                vendorCombo.setItems(FXCollections.observableArrayList(options));
+                if (currentSelection != null) {
+                    selectVendor(currentSelection);
+                }
+                vendorCombo.setPromptText("Select Vendor");
+                if (vendorCombo.getEditor().isFocused() && !vendorCombo.getItems().isEmpty() && !vendorCombo.isShowing()) {
+                    vendorCombo.show();
+                }
+            }
+
+            @Override
+            protected void failed() {
+                if (requestVersion != vendorSearchRequestVersion.get()) {
+                    return;
+                }
+                vendorCombo.setPromptText("Select Vendor");
+                logger.error("Failed to load vendors for expiry issue processing", getException());
+            }
+        };
+        AppExecutor.runTask(loadVendorsTask);
+    }
+
+    private void mergeVendorOption(List<Vendor> options, Vendor vendor) {
+        if (vendor == null) {
+            return;
+        }
+        boolean exists = options.stream().anyMatch(option -> option.getId() == vendor.getId());
+        if (!exists) {
+            options.add(0, vendor);
+        }
+    }
+
+    private void selectVendor(Vendor vendor) {
+        if (vendor == null) {
+            return;
+        }
+        vendorCombo.getSelectionModel().select(vendor);
+        syncVendorEditorText(vendor.getName());
+    }
+
+    private void syncVendorEditorText(String text) {
+        vendorEditorInternalUpdate = true;
+        try {
+            vendorCombo.getEditor().setText(text == null ? "" : text);
+            vendorCombo.getEditor().positionCaret(vendorCombo.getEditor().getText().length());
+        } finally {
+            vendorEditorInternalUpdate = false;
+        }
+    }
+
+    private Vendor findVendorMatch(List<Vendor> vendors, String text) {
+        if (text == null) {
+            return null;
+        }
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return vendors.stream()
+                .filter(v -> v.getName() != null && v.getName().equalsIgnoreCase(trimmed))
+                .findFirst()
+                .orElse(null);
     }
 
     private void setupTable() {

@@ -116,15 +116,25 @@ public class InventoryController implements Initializable {
             List<Category> categories = loadCategoriesTask.getValue();
             ObservableList<String> categoryNames = FXCollections.observableArrayList("All Categories");
             categories.forEach(c -> categoryNames.add(c.getName()));
-            categoryCombo.setItems(categoryNames);
-            categoryCombo.getSelectionModel().selectFirst();
-            categoryCombo.setPlaceholder(null);
+            suppressFilterListeners = true;
+            try {
+                categoryCombo.setItems(categoryNames);
+                categoryCombo.getSelectionModel().selectFirst();
+                categoryCombo.setPlaceholder(null);
+            } finally {
+                suppressFilterListeners = false;
+            }
         });
 
         loadCategoriesTask.setOnFailed(e -> {
             logger.error("Failed to load categories for filter", loadCategoriesTask.getException());
-            categoryCombo.setItems(FXCollections.observableArrayList("All Categories"));
-            categoryCombo.getSelectionModel().selectFirst();
+            suppressFilterListeners = true;
+            try {
+                categoryCombo.setItems(FXCollections.observableArrayList("All Categories"));
+                categoryCombo.getSelectionModel().selectFirst();
+            } finally {
+                suppressFilterListeners = false;
+            }
         });
 
         AppExecutor.runTask(loadCategoriesTask);
@@ -246,42 +256,77 @@ public class InventoryController implements Initializable {
         final String searchText = getSearchText();
         final String category = getSelectedCategory();
         final String status = getSelectedStatus();
+        currentPage = pageOffset;
 
-        javafx.concurrent.Task<ItemDAO.InventoryPage> task = new javafx.concurrent.Task<>() {
+        javafx.concurrent.Task<List<Item>> itemsTask = new javafx.concurrent.Task<>() {
             @Override
-            protected ItemDAO.InventoryPage call() {
-                return itemDAO.getInventoryPage(searchText, category, status, pageOffset * ITEMS_PER_PAGE, ITEMS_PER_PAGE);
+            protected List<Item> call() {
+                return itemDAO.getInventoryItemsPage(searchText, category, status, pageOffset * ITEMS_PER_PAGE, ITEMS_PER_PAGE);
             }
         };
 
-        task.setOnSucceeded(e -> {
+        itemsTask.setOnSucceeded(e -> {
             if (requestVersion != loadRequestVersion.get()) {
                 return;
             }
-            ItemDAO.InventoryPage page = task.getValue();
-            currentPage = pageOffset;
-            totalItems = page.totalCount();
-            itemList.setAll(page.items());
+            itemList.setAll(itemsTask.getValue());
             itemTable.setItems(itemList);
-            if (page.items().isEmpty()) {
+            if (itemList.isEmpty()) {
                 itemTable.setPlaceholder(new Label("No inventory items match the selected filters."));
             }
-            updatePaginationUI();
             loadingIndicator.setVisible(false);
             itemTable.setOpacity(1.0);
+            updatePaginationLoadingUI(itemList.size());
         });
 
-        task.setOnFailed(e -> {
+        itemsTask.setOnFailed(e -> {
             if (requestVersion != loadRequestVersion.get()) {
                 return;
             }
-            logger.error("Failed to load items", task.getException());
+            logger.error("Failed to load items", itemsTask.getException());
             loadingIndicator.setVisible(false);
             itemTable.setOpacity(1.0);
             showError("Load Error", "Failed to retrieve inventory items.");
         });
 
-        AppExecutor.runTask(task);
+        javafx.concurrent.Task<Integer> countTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected Integer call() {
+                return itemDAO.getInventoryItemCountForFilters(searchText, category, status);
+            }
+        };
+
+        countTask.setOnSucceeded(e -> {
+            if (requestVersion != loadRequestVersion.get()) {
+                return;
+            }
+            totalItems = countTask.getValue();
+            updatePaginationUI();
+        });
+
+        countTask.setOnFailed(e -> {
+            if (requestVersion != loadRequestVersion.get()) {
+                return;
+            }
+            logger.error("Failed to count inventory items", countTask.getException());
+            totalItems = itemList.size();
+            updatePaginationUI();
+        });
+
+        AppExecutor.runTask(itemsTask);
+        AppExecutor.runTask(countTask);
+    }
+
+    private void updatePaginationLoadingUI(int visibleItemCount) {
+        int start = visibleItemCount == 0 ? 0 : currentPage * ITEMS_PER_PAGE + 1;
+        int end = currentPage * ITEMS_PER_PAGE + visibleItemCount;
+        if (visibleItemCount == 0) {
+            paginationLabel.setText("Showing 0-0 items");
+        } else {
+            paginationLabel.setText(String.format("Showing %d-%d items...", start, end));
+        }
+        prevPageBtn.setDisable(currentPage == 0);
+        nextPageBtn.setDisable(true);
     }
 
     private void updatePaginationUI() {

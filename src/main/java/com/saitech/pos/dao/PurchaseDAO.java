@@ -207,18 +207,25 @@ public class PurchaseDAO {
     }
 
     public int getInvoiceCount(String query, LocalDateTime start, LocalDateTime end) {
-        String sql = "SELECT COUNT(*) FROM purchase_invoice p " +
-                     "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
-                     "WHERE (p.invoice_no ILIKE ? OR v.name ILIKE ?) " +
-                     "AND p.invoice_date BETWEEN ? AND ? AND p.tenant_id = ?";
+        boolean hasQuery = query != null && !query.trim().isEmpty();
+        StringBuilder sql = new StringBuilder(
+                "SELECT COUNT(*) FROM purchase_invoice p " +
+                "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
+                "WHERE p.invoice_date BETWEEN ? AND ? AND p.tenant_id = ? ");
+        if (hasQuery) {
+            sql.append("AND (p.invoice_no ILIKE ? OR v.name ILIKE ?) ");
+        }
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            String q = "%" + query + "%";
-            ps.setString(1, q);
-            ps.setString(2, q);
-            ps.setTimestamp(3, Timestamp.valueOf(start));
-            ps.setTimestamp(4, Timestamp.valueOf(end));
-            ps.setInt(5, TenantContext.getCurrentTenantId());
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setTimestamp(idx++, Timestamp.valueOf(start));
+            ps.setTimestamp(idx++, Timestamp.valueOf(end));
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            if (hasQuery) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx, q);
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) return rs.getInt(1);
             }
@@ -230,24 +237,31 @@ public class PurchaseDAO {
 
     public Map<String, BigDecimal> getPurchaseInvoiceTotals(String query, LocalDateTime start, LocalDateTime end) {
         Map<String, BigDecimal> totals = new HashMap<>();
-        String sql = "SELECT " +
-                     "SUM(COALESCE(p.total_amount, 0)) as total_gross, " +
-                     "SUM(COALESCE(p.discount_amount, 0)) as total_discount, " +
-                     "SUM(COALESCE(p.tax_amount, 0)) as total_tax, " +
-                     "SUM(COALESCE(p.net_amount, 0)) as total_net " +
-                     "FROM purchase_invoice p " +
-                     "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
-                     "WHERE (p.invoice_no ILIKE ? OR v.name ILIKE ?) " +
-                     "AND p.invoice_date BETWEEN ? AND ? AND p.tenant_id = ?";
+        boolean hasQuery = query != null && !query.trim().isEmpty();
+        StringBuilder sql = new StringBuilder(
+                "SELECT " +
+                "SUM(COALESCE(p.total_amount, 0)) as total_gross, " +
+                "SUM(COALESCE(p.discount_amount, 0)) as total_discount, " +
+                "SUM(COALESCE(p.tax_amount, 0)) as total_tax, " +
+                "SUM(COALESCE(p.net_amount, 0)) as total_net " +
+                "FROM purchase_invoice p " +
+                "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
+                "WHERE p.invoice_date BETWEEN ? AND ? AND p.tenant_id = ? ");
+        if (hasQuery) {
+            sql.append("AND (p.invoice_no ILIKE ? OR v.name ILIKE ?) ");
+        }
         
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            String q = "%" + query + "%";
-            ps.setString(1, q);
-            ps.setString(2, q);
-            ps.setTimestamp(3, Timestamp.valueOf(start));
-            ps.setTimestamp(4, Timestamp.valueOf(end));
-            ps.setInt(5, TenantContext.getCurrentTenantId());
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setTimestamp(idx++, Timestamp.valueOf(start));
+            ps.setTimestamp(idx++, Timestamp.valueOf(end));
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            if (hasQuery) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx, q);
+            }
             
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
@@ -268,24 +282,31 @@ public class PurchaseDAO {
 
     public List<PurchaseInvoice> getPurchaseInvoicesPage(String query, LocalDateTime start, LocalDateTime end, int offset, int limit) {
         List<PurchaseInvoice> invoices = new ArrayList<>();
-        String sql = "SELECT p.*, v.name as vendor_name, " +
-                     "  (SELECT COUNT(*) FROM purchase_item pi WHERE pi.purchase_id = p.id AND pi.tenant_id = p.tenant_id) as item_count " +
-                     "FROM purchase_invoice p " +
-                     "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
-                     "WHERE (p.invoice_no ILIKE ? OR v.name ILIKE ?) " +
-                     "AND p.invoice_date BETWEEN ? AND ? AND p.tenant_id = ? " +
-                     "ORDER BY p.invoice_date DESC LIMIT ? OFFSET ?";
+        boolean hasQuery = query != null && !query.trim().isEmpty();
+        StringBuilder sql = new StringBuilder(
+                "SELECT p.*, v.name as vendor_name, " +
+                "  (SELECT COUNT(*) FROM purchase_item pi WHERE pi.purchase_id = p.id AND pi.tenant_id = p.tenant_id) as item_count " +
+                "FROM purchase_invoice p " +
+                "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
+                "WHERE p.invoice_date BETWEEN ? AND ? AND p.tenant_id = ? ");
+        if (hasQuery) {
+            sql.append("AND (p.invoice_no ILIKE ? OR v.name ILIKE ?) ");
+        }
+        sql.append("ORDER BY p.invoice_date DESC LIMIT ? OFFSET ?");
 
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            String q = "%" + query + "%";
-            ps.setString(1, q);
-            ps.setString(2, q);
-            ps.setTimestamp(3, Timestamp.valueOf(start));
-            ps.setTimestamp(4, Timestamp.valueOf(end));
-            ps.setInt(5, TenantContext.getCurrentTenantId());
-            ps.setInt(6, limit);
-            ps.setInt(7, offset);
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setTimestamp(idx++, Timestamp.valueOf(start));
+            ps.setTimestamp(idx++, Timestamp.valueOf(end));
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            if (hasQuery) {
+                String q = "%" + query.trim() + "%";
+                ps.setString(idx++, q);
+                ps.setString(idx++, q);
+            }
+            ps.setInt(idx++, limit);
+            ps.setInt(idx, offset);
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -529,7 +550,7 @@ public class PurchaseDAO {
         
         if (start != null) sql.append(" AND p.invoice_date >= ? ");
         if (end != null) sql.append(" AND p.invoice_date <= ? ");
-        if (query != null && !query.isEmpty()) {
+        if (query != null && !query.trim().isEmpty()) {
             sql.append(" AND (p.invoice_no ILIKE ? OR v.name ILIKE ?) ");
         }
         sql.append(" ORDER BY p.invoice_date DESC, p.id DESC");
@@ -540,8 +561,8 @@ public class PurchaseDAO {
             ps.setInt(paramIdx++, TenantContext.getCurrentTenantId());
             if (start != null) ps.setDate(paramIdx++, Date.valueOf(start));
             if (end != null) ps.setDate(paramIdx++, Date.valueOf(end));
-            if (query != null && !query.isEmpty()) {
-                String q = "%" + query + "%";
+            if (query != null && !query.trim().isEmpty()) {
+                String q = "%" + query.trim() + "%";
                 ps.setString(paramIdx++, q);
                 ps.setString(paramIdx++, q);
             }

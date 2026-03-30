@@ -25,6 +25,8 @@ import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.util.StringConverter;
 import javafx.concurrent.Task;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
 
 import org.controlsfx.control.textfield.TextFields;
 import javafx.beans.property.SimpleStringProperty;
@@ -39,9 +41,14 @@ import java.net.URL;
 import java.time.LocalDate;
 import java.util.Optional;
 import java.util.ResourceBundle;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class PurchaseController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(PurchaseController.class);
+    private static final int VENDOR_LOOKUP_LIMIT = 30;
+    private static final int MIN_VENDOR_SEARCH_LENGTH = 2;
 
     @FXML
     private ComboBox<Vendor> vendorComboBox;
@@ -147,13 +154,16 @@ public class PurchaseController implements Initializable {
     private Integer pendingDefaultTaxItemId = null;
     private Integer pendingVendorSelectionId = null;
     private boolean itemSearchInternalUpdate = false;
+    private final AtomicLong vendorSearchRequestVersion = new AtomicLong();
+    private final PauseTransition vendorSearchDebounce = new PauseTransition(Duration.millis(250));
+    private boolean vendorEditorInternalUpdate = false;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
+        setupVendorComboBox();
         loadVendors();
         setupAutoCompletion();
-        setupVendorComboBox();
         
         paymentModeComboBox.setItems(FXCollections.observableArrayList("Cash", "Card", "UPI", "Bank Transfer", "Credit"));
         paymentModeComboBox.getSelectionModel().selectFirst();
@@ -427,22 +437,53 @@ public class PurchaseController implements Initializable {
     }
 
     private void loadVendors() {
-        vendorComboBox.setPromptText("Loading vendors...");
-        Task<java.util.List<Vendor>> loadTask = new Task<>() {
+        loadVendorOptions("");
+    }
+
+    private void loadVendorOptions(String rawQuery) {
+        String query = rawQuery == null ? "" : rawQuery.trim();
+        if (!query.isEmpty() && query.length() < MIN_VENDOR_SEARCH_LENGTH) {
+            return;
+        }
+
+        long requestVersion = vendorSearchRequestVersion.incrementAndGet();
+        if (vendorComboBox.getItems().isEmpty() && query.isEmpty()) {
+            vendorComboBox.setPromptText("Loading vendors...");
+        }
+
+        Task<List<Vendor>> loadTask = new Task<>() {
             @Override
-            protected java.util.List<Vendor> call() throws Exception {
-                return vendorDAO.getAllVendors();
+            protected List<Vendor> call() throws Exception {
+                if (query.isEmpty()) {
+                    return vendorDAO.getVendorsPage(null, 0, VENDOR_LOOKUP_LIMIT);
+                }
+                return vendorDAO.searchVendors(query, VENDOR_LOOKUP_LIMIT);
             }
 
             @Override
             protected void succeeded() {
-                vendorComboBox.setItems(FXCollections.observableArrayList(getValue()));
+                if (requestVersion != vendorSearchRequestVersion.get()) {
+                    return;
+                }
+                Vendor currentSelection = vendorComboBox.getValue();
+                List<Vendor> options = new ArrayList<>(getValue());
+                mergeVendorOption(options, currentSelection);
+                vendorComboBox.setItems(FXCollections.observableArrayList(options));
+                if (currentSelection != null) {
+                    selectVendor(upsertVendorOption(currentSelection));
+                }
                 vendorComboBox.setPromptText("Select Vendor");
                 applyPendingVendorSelection();
+                if (vendorComboBox.getEditor().isFocused() && !vendorComboBox.getItems().isEmpty() && !vendorComboBox.isShowing()) {
+                    vendorComboBox.show();
+                }
             }
 
             @Override
             protected void failed() {
+                if (requestVersion != vendorSearchRequestVersion.get()) {
+                    return;
+                }
                 vendorComboBox.setPromptText("Select Vendor");
                 logger.error("Failed to load vendors", getException());
             }
@@ -484,6 +525,10 @@ public class PurchaseController implements Initializable {
     }
 
     private void setupVendorComboBox() {
+        vendorComboBox.setEditable(true);
+        vendorComboBox.getEditor().setPromptText("Type vendor name or phone");
+        vendorSearchDebounce.setOnFinished(event -> loadVendorOptions(vendorComboBox.getEditor().getText()));
+
         vendorComboBox.setConverter(new StringConverter<Vendor>() {
             @Override
             public String toString(Vendor v) {
@@ -492,7 +537,69 @@ public class PurchaseController implements Initializable {
 
             @Override
             public Vendor fromString(String string) {
-                return null;
+                if (string == null || string.trim().isEmpty()) {
+                    return null;
+                }
+                return vendorComboBox.getItems().stream()
+                        .filter(v -> v.getName() != null && v.getName().equalsIgnoreCase(string.trim()))
+                        .findFirst()
+                        .orElse(null);
+            }
+        });
+
+        vendorComboBox.setCellFactory(lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(Vendor item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : item.getName());
+            }
+        });
+
+        vendorComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null) {
+                syncVendorEditorText(newVal.getName());
+            }
+        });
+
+        vendorComboBox.getEditor().textProperty().addListener((obs, oldText, newText) -> {
+            if (vendorEditorInternalUpdate) {
+                return;
+            }
+            Vendor selected = vendorComboBox.getValue();
+            String trimmed = newText == null ? "" : newText.trim();
+            if (selected != null && selected.getName() != null && selected.getName().equalsIgnoreCase(trimmed)) {
+                return;
+            }
+            if (selected != null) {
+                vendorComboBox.getSelectionModel().clearSelection();
+            }
+            if (trimmed.isEmpty() || trimmed.length() >= MIN_VENDOR_SEARCH_LENGTH) {
+                vendorSearchDebounce.playFromStart();
+            }
+            if (!vendorComboBox.isShowing() && vendorComboBox.getEditor().isFocused() && !vendorComboBox.isDisabled()) {
+                vendorComboBox.show();
+            }
+        });
+
+        vendorComboBox.getEditor().focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+            if (!isFocused) {
+                String text = vendorComboBox.getEditor().getText();
+                Vendor current = vendorComboBox.getValue();
+                if (text == null || text.trim().isEmpty()) {
+                    vendorComboBox.setValue(null);
+                    syncVendorEditorText("");
+                    return;
+                }
+                if (current != null && current.getName() != null && current.getName().equalsIgnoreCase(text.trim())) {
+                    return;
+                }
+                Vendor match = findVendorMatch(vendorComboBox.getItems(), text);
+                if (match != null) {
+                    selectVendor(match);
+                } else {
+                    vendorComboBox.setValue(null);
+                    syncVendorEditorText("");
+                }
             }
         });
     }
@@ -1181,8 +1288,7 @@ public class PurchaseController implements Initializable {
 
         // Select vendor in ComboBox
         if (vendor != null) {
-            pendingVendorSelectionId = vendor.getId();
-            applyPendingVendorSelection();
+            selectVendor(upsertVendorOption(vendor));
         }
 
         // Show PO reference banner
@@ -1224,6 +1330,7 @@ public class PurchaseController implements Initializable {
         invoiceNoField.setText("");
         pendingVendorSelectionId = null;
         vendorComboBox.getSelectionModel().clearSelection();
+        syncVendorEditorText("");
         if (paymentModeComboBox != null) paymentModeComboBox.getSelectionModel().selectFirst();
         if (paymentStatusComboBox != null) paymentStatusComboBox.getSelectionModel().selectFirst();
         if (paidAmountField != null) paidAmountField.setText("");
@@ -1255,10 +1362,96 @@ public class PurchaseController implements Initializable {
         }
         for (Vendor vendor : vendorComboBox.getItems()) {
             if (vendor.getId() == pendingVendorSelectionId) {
-                vendorComboBox.getSelectionModel().select(vendor);
+                selectVendor(vendor);
                 pendingVendorSelectionId = null;
                 return;
             }
         }
+
+        int vendorId = pendingVendorSelectionId;
+        Task<Vendor> loadVendorTask = new Task<>() {
+            @Override
+            protected Vendor call() {
+                return vendorDAO.getVendorById(vendorId);
+            }
+
+            @Override
+            protected void succeeded() {
+                if (pendingVendorSelectionId == null || pendingVendorSelectionId != vendorId) {
+                    return;
+                }
+                Vendor vendor = getValue();
+                if (vendor != null) {
+                    selectVendor(upsertVendorOption(vendor));
+                    pendingVendorSelectionId = null;
+                }
+            }
+
+            @Override
+            protected void failed() {
+                if (pendingVendorSelectionId != null && pendingVendorSelectionId == vendorId) {
+                    logger.error("Failed to load pending vendor {}", vendorId, getException());
+                }
+            }
+        };
+        AppExecutor.runTask(loadVendorTask);
+    }
+
+    private Vendor upsertVendorOption(Vendor vendor) {
+        if (vendor == null) {
+            return null;
+        }
+        for (Vendor option : vendorComboBox.getItems()) {
+            if (option.getId() == vendor.getId()) {
+                return option;
+            }
+        }
+        vendorComboBox.getItems().add(0, vendor);
+        return vendor;
+    }
+
+    private void mergeVendorOption(List<Vendor> options, Vendor vendor) {
+        if (vendor == null) {
+            return;
+        }
+        boolean exists = options.stream().anyMatch(option -> option.getId() == vendor.getId());
+        if (!exists) {
+            options.add(0, vendor);
+        }
+    }
+
+    private void selectVendor(Vendor vendor) {
+        if (vendor == null) {
+            return;
+        }
+        vendorComboBox.getSelectionModel().select(vendor);
+        syncVendorEditorText(vendor.getName());
+    }
+
+    private void syncVendorEditorText(String text) {
+        if (!vendorComboBox.isEditable()) {
+            return;
+        }
+        vendorEditorInternalUpdate = true;
+        try {
+            vendorComboBox.getEditor().setText(text == null ? "" : text);
+            vendorComboBox.getEditor().positionCaret(vendorComboBox.getEditor().getText().length());
+        } finally {
+            vendorEditorInternalUpdate = false;
+        }
+    }
+
+    private Vendor findVendorMatch(List<Vendor> vendors, String text) {
+        if (text == null) {
+            return null;
+        }
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return vendors.stream()
+                .filter(v -> v.getName() != null && v.getName().equalsIgnoreCase(trimmed))
+                .findFirst()
+                .orElse(null);
     }
 }

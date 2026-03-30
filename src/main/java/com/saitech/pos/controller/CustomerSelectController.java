@@ -29,10 +29,13 @@ import javafx.application.Platform;
 import java.net.URL;
 import java.util.List;
 import java.util.ResourceBundle;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class CustomerSelectController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(CustomerSelectController.class);
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML
     private TextField searchField;
@@ -144,9 +147,13 @@ public class CustomerSelectController implements Initializable {
         javafx.concurrent.Task<CustomerPage> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected CustomerPage call() throws Exception {
-                int totalCount = customerDAO.getCustomerCount(query);
-                List<Customer> customers = customerDAO.getCustomersPage(query, offset, ITEMS_PER_PAGE);
-                return new CustomerPage(customers, totalCount);
+                CompletableFuture<Integer> totalCountFuture = CompletableFuture.supplyAsync(
+                        () -> customerDAO.getCustomerCount(query),
+                        BACKGROUND_EXECUTOR);
+                CompletableFuture<List<Customer>> customersFuture = CompletableFuture.supplyAsync(
+                        () -> customerDAO.getCustomersPage(query, offset, ITEMS_PER_PAGE),
+                        BACKGROUND_EXECUTOR);
+                return new CustomerPage(customersFuture.join(), totalCountFuture.join());
             }
 
             @Override

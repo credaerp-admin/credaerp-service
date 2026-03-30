@@ -28,6 +28,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
 import java.util.ResourceBundle;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.stream.Collectors;
@@ -38,6 +40,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 public class InvoiceHistoryController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(InvoiceHistoryController.class);
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML
     private TextField searchField;
@@ -303,9 +306,13 @@ public class InvoiceHistoryController implements Initializable {
         javafx.concurrent.Task<InvoicePage> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected InvoicePage call() throws Exception {
-                int totalCount = saleDAO.getInvoiceCount(query, start, end);
-                List<SaleInvoice> invoices = saleDAO.getInvoicesPage(query, start, end, offset, ITEMS_PER_PAGE);
-                return new InvoicePage(invoices, totalCount);
+                CompletableFuture<Integer> totalCountFuture = CompletableFuture.supplyAsync(
+                        () -> saleDAO.getInvoiceCount(query, start, end),
+                        BACKGROUND_EXECUTOR);
+                CompletableFuture<List<SaleInvoice>> invoicesFuture = CompletableFuture.supplyAsync(
+                        () -> saleDAO.getInvoicesPage(query, start, end, offset, ITEMS_PER_PAGE),
+                        BACKGROUND_EXECUTOR);
+                return new InvoicePage(invoicesFuture.join(), totalCountFuture.join());
             }
 
             @Override
