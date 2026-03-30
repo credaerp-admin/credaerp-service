@@ -16,11 +16,20 @@ public class AppExecutor {
     private static final int THREAD_POOL_SIZE = Runtime.getRuntime().availableProcessors() * 2;
     private static final Object EXECUTOR_LOCK = new Object();
     private static volatile ExecutorService executor;
+    private static java.util.concurrent.Executor testExecutor;
+
+    public static void setTestExecutor(java.util.concurrent.Executor executor) {
+        testExecutor = executor;
+    }
 
     /**
      * Executes a task in the background thread pool.
      */
     public static void execute(Runnable task) {
+        if (testExecutor != null) {
+            testExecutor.execute(task);
+            return;
+        }
         Runnable wrappedTask = wrapWithTenantContext(task);
         getExecutor().execute(wrappedTask);
     }

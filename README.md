@@ -84,6 +84,8 @@ These are benchmark results from this codebase on a local test setup, not a blan
    - `install_client.command` on macOS
 4. Launch from the desktop shortcut created by the installer.
 
+For a brand-new site, the first application launch may take longer once because ArogyaPOS loads the bundled offline medicine master and HSN master into the local PostgreSQL database.
+
 ### Future Updates
 
 1. Close ArogyaPOS.

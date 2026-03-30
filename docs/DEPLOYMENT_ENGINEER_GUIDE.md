@@ -31,6 +31,11 @@ The standard release bundle should contain:
 - `config.template.properties`
 - core documentation in Markdown
 
+The packaged client JAR must also contain the offline seed datasets:
+
+- `data/medicine_master_seed.csv`
+- `data/hsn.json`
+
 Vendor-only recovery or license-generation tooling must not be included in the client bundle.
 
 ## 4. Recommended Packaging Flow
@@ -91,6 +96,7 @@ The installer also creates desktop launchers for app start and update.
 - creates `config.properties` from template if missing
 - copies documentation into the installed `docs` folder
 - does not touch existing PostgreSQL data
+- on the first application launch for a brand-new site, imports the bundled medicine master and HSN master into the local database
 
 ## 8. Existing Client Update
 

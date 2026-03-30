@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.testfx.api.FxToolkit;
+import org.testfx.util.WaitForAsyncUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -59,7 +60,8 @@ public class LoginControllerTest extends BaseControllerTest {
         usernameField.setText("");
         passwordField.setText("");
         
-        loginController.handleLogin();
+        interact(() -> loginController.handleLogin());
+        WaitForAsyncUtils.waitForFxEvents();
         
         assertEquals("Please enter username and password", messageLabel.getText());
     }
@@ -71,10 +73,11 @@ public class LoginControllerTest extends BaseControllerTest {
         
         when(userDAO.authenticate("wronguser", "wrongpass")).thenReturn(null);
         
-        loginController.handleLogin();
+        interact(() -> loginController.handleLogin());
+        WaitForAsyncUtils.waitForFxEvents();
         
         assertEquals("Invalid username or password", messageLabel.getText());
-        verify(auditDAO).logLogin("wronguser", false);
+        verify(auditDAO, timeout(1000)).logLogin("wronguser", false);
     }
 
     @Test
@@ -91,12 +94,13 @@ public class LoginControllerTest extends BaseControllerTest {
         // This will attempt to load main.fxml which might fail in headless mode 
         // if not mocked properly, but let's see.
         try {
-            loginController.handleLogin();
+            interact(() -> loginController.handleLogin());
+            WaitForAsyncUtils.waitForFxEvents();
         } catch (Exception e) {
             // FXML loading might fail in test env
         }
         
-        verify(auditDAO).logLogin("admin", true);
+        verify(auditDAO, timeout(1000)).logLogin("admin", true);
     }
 
     @Test
@@ -108,13 +112,15 @@ public class LoginControllerTest extends BaseControllerTest {
         
         // Trigger max attempts
         for (int i = 0; i < Constants.MAX_LOGIN_ATTEMPTS; i++) {
-            loginController.handleLogin();
+            interact(() -> loginController.handleLogin());
+            WaitForAsyncUtils.waitForFxEvents();
         }
         
         assertTrue(messageLabel.getText().contains("Too many failed attempts"));
         
         // Verify subsequent calls show lockout message
-        loginController.handleLogin();
+        interact(() -> loginController.handleLogin());
+        WaitForAsyncUtils.waitForFxEvents();
         assertTrue(messageLabel.getText().contains("Account locked"));
     }
 }

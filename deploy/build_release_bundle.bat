@@ -3,6 +3,9 @@ setlocal EnableExtensions
 
 set "ROOT_DIR=%~dp0.."
 for %%I in ("%ROOT_DIR%") do set "ROOT_DIR=%%~fI"
+set "SEED_RESOURCE_ROOT=%ROOT_DIR%\src\main\resources"
+set "SEED_HSN=%SEED_RESOURCE_ROOT%\data\hsn.json"
+set "SEED_MEDICINE=%SEED_RESOURCE_ROOT%\data\medicine_master_seed.csv"
 
 set "APP_JAR_SRC="
 if exist "%ROOT_DIR%\ArogyaPOS.jar" set "APP_JAR_SRC=%ROOT_DIR%\ArogyaPOS.jar"
@@ -13,6 +16,20 @@ if not defined APP_JAR_SRC (
     echo Expected:
     echo   %ROOT_DIR%\ArogyaPOS.jar
     echo   %ROOT_DIR%\target\pos-1.0-SNAPSHOT.jar
+    exit /b 1
+)
+
+if not exist "%SEED_HSN%" (
+    echo [ERROR] Required offline seed resource missing: %SEED_HSN%
+    exit /b 1
+)
+if not exist "%SEED_MEDICINE%" (
+    echo [ERROR] Required offline seed resource missing: %SEED_MEDICINE%
+    exit /b 1
+)
+where jar >nul 2>&1
+if errorlevel 1 (
+    echo [ERROR] 'jar' command not found. Install a JDK before building the release bundle.
     exit /b 1
 )
 
@@ -27,6 +44,21 @@ mkdir "%DIST_DIR%\docs"
 mkdir "%DIST_DIR%\assets"
 
 copy /Y "%APP_JAR_SRC%" "%DIST_DIR%\ArogyaPOS.jar" >nul
+jar uf "%DIST_DIR%\ArogyaPOS.jar" -C "%SEED_RESOURCE_ROOT%" data
+if errorlevel 1 (
+    echo [ERROR] Failed to inject offline master data into ArogyaPOS.jar
+    exit /b 1
+)
+jar tf "%DIST_DIR%\ArogyaPOS.jar" | findstr /x /c:"data/hsn.json" >nul
+if errorlevel 1 (
+    echo [ERROR] Packaged JAR is missing data/hsn.json
+    exit /b 1
+)
+jar tf "%DIST_DIR%\ArogyaPOS.jar" | findstr /x /c:"data/medicine_master_seed.csv" >nul
+if errorlevel 1 (
+    echo [ERROR] Packaged JAR is missing data/medicine_master_seed.csv
+    exit /b 1
+)
 powershell -NoProfile -Command ^
   "Add-Type -AssemblyName System.IO.Compression.FileSystem; " ^
   "$jar='%DIST_DIR%\ArogyaPOS.jar'; " ^
@@ -62,4 +94,5 @@ echo.
 echo Next steps:
 echo - Send the zip to the deployment engineer or client.
 echo - Client runs install_client.bat on Windows or install_client.command on macOS.
+echo - On first launch for a new site, ArogyaPOS will preload offline medicine and HSN masters into the local database.
 pause

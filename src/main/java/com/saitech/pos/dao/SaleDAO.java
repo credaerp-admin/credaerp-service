@@ -67,6 +67,7 @@ public class SaleDAO {
         PreparedStatement psInvoice = null;
         PreparedStatement psItem = null;
         PreparedStatement psBatch = null;
+        PreparedStatement psLedger = null;
         ResultSet generatedKeys = null;
         int invoiceId = 0;
 
@@ -142,7 +143,7 @@ public class SaleDAO {
             String sqlBatchUpdate = "UPDATE item_batch SET quantity = quantity - ? " +
                     "WHERE item_id = ? AND batch_no = ? AND tenant_id = ? AND quantity >= ?";
             psBatch = conn.prepareStatement(sqlBatchUpdate);
-            PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
+            psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
 
             for (SaleItem item : invoice.getItems()) {
                 paramIndex = 1;
@@ -189,7 +190,6 @@ public class SaleDAO {
             psItem.executeBatch();
             int[] batchResults = psBatch.executeBatch();
             psLedger.executeBatch();
-            psLedger.close();
             ensureBatchAdjustmentSucceeded(batchResults, "sale batch stock deduction");
             saveInvoicePayments(conn, invoiceId, invoice.getPayments());
 
@@ -246,6 +246,7 @@ public class SaleDAO {
             try { if (psInvoice != null) psInvoice.close(); } catch (SQLException e) {}
             try { if (psItem != null) psItem.close(); } catch (SQLException e) {}
             try { if (psBatch != null) psBatch.close(); } catch (SQLException e) {}
+            try { if (psLedger != null) psLedger.close(); } catch (SQLException e) {}
             try { if (generatedKeys != null) generatedKeys.close(); } catch (SQLException e) {}
             try { if (conn != null) { conn.setAutoCommit(true); conn.close(); } } catch (SQLException e) {}
         }
@@ -1019,6 +1020,8 @@ public class SaleDAO {
         PreparedStatement psItem = null;
         PreparedStatement psBatch = null;
         PreparedStatement psItemStock = null;
+        PreparedStatement psLedger = null;
+        ResultSet generatedKeys = null;
         try {
             conn = DatabaseUtil.getConnection();
             conn.setAutoCommit(false);
@@ -1063,10 +1066,10 @@ public class SaleDAO {
             psReturn.setInt(14, TenantContext.getCurrentTenantId());
             psReturn.executeUpdate();
 
-            ResultSet rs = psReturn.getGeneratedKeys();
+            generatedKeys = psReturn.getGeneratedKeys();
             int returnId = 0;
-            if (rs.next())
-                returnId = rs.getInt(1);
+            if (generatedKeys.next())
+                returnId = generatedKeys.getInt(1);
 
             // Requirement: Regulatory Audit Log for Sales Return / Credit Note
             new AuditDAO().log(conn, "sales_return", returnId, "SAVE", 
@@ -1080,7 +1083,7 @@ public class SaleDAO {
 
             String sqlItemStock = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ?";
             psItemStock = conn.prepareStatement(sqlItemStock);
-            PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
+            psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
 
             for (SaleReturnItem item : sr.getItems()) {
                 psItem.setInt(1, returnId);
@@ -1123,7 +1126,6 @@ public class SaleDAO {
             ensureBatchAdjustmentSucceeded(psBatch.executeBatch(), "sale return batch stock restoration");
             ensureBatchAdjustmentSucceeded(psItemStock.executeBatch(), "sale return item stock restoration");
             psLedger.executeBatch();
-            psLedger.close();
 
             // Financial Integrity: returns first reduce receivable, then create redeemable credit for the overpaid portion.
             if (saleContext.customerId() > 0 && adjustedAgainstReceivable.compareTo(BigDecimal.ZERO) > 0) {
@@ -1163,7 +1165,12 @@ public class SaleDAO {
                 if (psItem != null) psItem.close();
                 if (psBatch != null) psBatch.close();
                 if (psItemStock != null) psItemStock.close();
-                if (conn != null) conn.close();
+                if (psLedger != null) psLedger.close();
+                if (generatedKeys != null) generatedKeys.close();
+                if (conn != null) {
+                    conn.setAutoCommit(true);
+                    conn.close();
+                }
             } catch (SQLException ex) {
                 logger.error("Error closing connection in saveReturn", ex);
             }
@@ -1379,8 +1386,9 @@ public class SaleDAO {
     }
 
     private void ensureBatchAdjustmentSucceeded(int[] results, String operation) throws SQLException {
+        if (results == null || results.length == 0) return;
         for (int result : results) {
-            if (result == 0) {
+            if (result == 0 || result == Statement.EXECUTE_FAILED) {
                 throw new SQLException("Unable to complete " + operation + " due to insufficient or missing stock records.");
             }
         }

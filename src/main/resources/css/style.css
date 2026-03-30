@@ -93,6 +93,16 @@
     -fx-text-fill: -t-text-primary;
 }
 
+.login-message-error {
+    -fx-text-fill: -t-danger;
+    -fx-font-weight: 600;
+}
+
+.login-message-info {
+    -fx-text-fill: -t-primary;
+    -fx-font-weight: 600;
+}
+
 .text-muted {
     -fx-text-fill: -t-text-muted;
     -fx-font-size: 12px;

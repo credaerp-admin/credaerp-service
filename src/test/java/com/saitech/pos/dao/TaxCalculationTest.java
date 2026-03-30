@@ -57,6 +57,8 @@ class TaxCalculationTest {
         when(mockResultSet.next()).thenReturn(true, false);
         when(mockResultSet.getBigDecimal("gst_rate")).thenReturn(new BigDecimal("12.00"));
         when(mockResultSet.getBigDecimal("total_tax")).thenReturn(new BigDecimal("120.00"));
+        when(mockResultSet.getBigDecimal("total_cgst")).thenReturn(new BigDecimal("60.00"));
+        when(mockResultSet.getBigDecimal("total_sgst")).thenReturn(new BigDecimal("60.00"));
         when(mockResultSet.getBigDecimal("taxable_value")).thenReturn(new BigDecimal("1000.00"));
         when(mockResultSet.getBigDecimal("total_value")).thenReturn(new BigDecimal("1120.00"));
 
@@ -75,26 +77,25 @@ class TaxCalculationTest {
     void testGetGSTR1Report_Classification() throws SQLException {
         // First B2B call
         ResultSet mockB2bRs = mock(ResultSet.class);
-        when(mockB2bRs.next()).thenReturn(true, false);
-        when(mockB2bRs.getString("invoice_no")).thenReturn("INV-B2B");
+        // Configure mockB2bRs to return TWO rows (representing UNION ALL results)
+        // Note: rs.getString("doc_type") is used as the 'type' in mapGstResultSet
+        when(mockB2bRs.next()).thenReturn(true, true, false);
+        when(mockB2bRs.getString("invoice_no")).thenReturn("INV-B2B", "B2C-Others");
         when(mockB2bRs.getTimestamp("invoice_date")).thenReturn(Timestamp.valueOf(LocalDate.now().atStartOfDay()));
-        when(mockB2bRs.getString("gstin")).thenReturn("29ABCDE1234F1Z5");
-        when(mockB2bRs.getBigDecimal("rate")).thenReturn(new BigDecimal("12.00"));
-        when(mockB2bRs.getBigDecimal("taxable_value")).thenReturn(new BigDecimal("100.00"));
-        when(mockB2bRs.getBigDecimal("total_tax")).thenReturn(new BigDecimal("12.00"));
+        when(mockB2bRs.getString("gstin")).thenReturn("29ABCDE1234F1Z5", "URD");
+        when(mockB2bRs.getBigDecimal("rate")).thenReturn(new BigDecimal("12.00"), new BigDecimal("5.00"));
+        when(mockB2bRs.getBigDecimal("taxable_value")).thenReturn(new BigDecimal("100.00"), new BigDecimal("50.00"));
+        when(mockB2bRs.getBigDecimal("total_tax")).thenReturn(new BigDecimal("12.00"), new BigDecimal("2.50"));
+        when(mockB2bRs.getBigDecimal("total_cgst")).thenReturn(new BigDecimal("6.00"), new BigDecimal("1.25"));
+        when(mockB2bRs.getBigDecimal("total_sgst")).thenReturn(new BigDecimal("6.00"), new BigDecimal("1.25"));
+        when(mockB2bRs.getBigDecimal("total_invoice_value")).thenReturn(new BigDecimal("112.00"), new BigDecimal("52.50"));
+        when(mockB2bRs.getString("doc_type")).thenReturn("B2B", "B2C");
 
-        // Second B2C call
-        ResultSet mockB2cRs = mock(ResultSet.class);
-        when(mockB2cRs.next()).thenReturn(true, false);
-        when(mockB2cRs.getString("invoice_no")).thenReturn("B2C-Others");
-        when(mockB2cRs.getTimestamp("invoice_date")).thenReturn(Timestamp.valueOf(LocalDate.now().atStartOfDay()));
-        when(mockB2cRs.getString("gstin")).thenReturn("URD");
-        when(mockB2cRs.getBigDecimal("rate")).thenReturn(new BigDecimal("5.00"));
-        when(mockB2cRs.getBigDecimal("taxable_value")).thenReturn(new BigDecimal("50.00"));
-        when(mockB2cRs.getBigDecimal("total_tax")).thenReturn(new BigDecimal("2.50"));
-
-        // Sequence executeQuery for B2B then B2C
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockB2bRs, mockB2cRs);
+        // Sequence executeQuery for Count, then data
+        ResultSet mockCountRs = mock(ResultSet.class);
+        when(mockCountRs.next()).thenReturn(true);
+        when(mockCountRs.getInt(1)).thenReturn(2);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockCountRs, mockB2bRs);
 
         List<Map<String, Object>> records = taxReportDAO.getGSTR1Report(LocalDate.now(), LocalDate.now());
         

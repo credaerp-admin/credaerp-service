@@ -9,6 +9,7 @@ import com.saitech.pos.util.CredentialPolicy;
 import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
+import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
@@ -107,15 +108,13 @@ public class LoginController implements Initializable {
         // Check if account is locked out
         if (isLockedOut(trackingKey)) {
             long minutesLeft = getLockoutMinutesRemaining(trackingKey);
-            messageLabel.setText("Account locked. Try again in " + minutesLeft + " minutes.");
-            messageLabel.setStyle("-fx-text-fill: -t-danger; -fx-font-weight: 600;");
+            showErrorMessage("Account locked. Try again in " + minutesLeft + " minutes.");
             auditDAO.logLogin(username, false);
             return;
         }
 
-        messageLabel.setText("Logging in...");
-        messageLabel.setStyle("-fx-text-fill: -t-primary; -fx-font-weight: 600;");
         loginButton.setDisable(true);
+        showInfoMessage("Logging in...");
 
         javafx.concurrent.Task<User> loginTask = new javafx.concurrent.Task<>() {
             @Override
@@ -158,14 +157,29 @@ public class LoginController implements Initializable {
         int remaining = Constants.MAX_LOGIN_ATTEMPTS - attempts;
         if (remaining <= 0) {
             lockoutUntil.put(trackingKey, LocalDateTime.now().plusMinutes(Constants.LOGIN_LOCKOUT_MINUTES));
-            messageLabel.setText("Too many failed attempts. Account locked for " +
+            showErrorMessage("Too many failed attempts. Account locked for " +
                     Constants.LOGIN_LOCKOUT_MINUTES + " minutes.");
         } else if (remaining <= 2) {
-            messageLabel.setText("Invalid credentials. " + remaining + " attempts remaining.");
+            showErrorMessage("Invalid credentials. " + remaining + " attempts remaining.");
         } else {
-            messageLabel.setText("Invalid username or password");
+            showErrorMessage("Invalid username or password");
         }
-        messageLabel.setStyle("-fx-text-fill: -t-danger; -fx-font-weight: 600;");
+    }
+
+    private void showErrorMessage(String msg) {
+        updateMessageUI(msg, "login-message-error");
+    }
+
+    private void showInfoMessage(String msg) {
+        updateMessageUI(msg, "login-message-info");
+    }
+
+    private void updateMessageUI(String msg, String styleClass) {
+        Platform.runLater(() -> {
+            messageLabel.setText(msg);
+            messageLabel.getStyleClass().removeAll("login-message-error", "login-message-info");
+            messageLabel.getStyleClass().add(styleClass);
+        });
     }
 
     private boolean isLockedOut(String trackingKey) {

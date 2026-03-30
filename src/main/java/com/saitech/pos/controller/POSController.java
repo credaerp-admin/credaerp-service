@@ -355,11 +355,9 @@ public class POSController implements Initializable {
                         } else {
                             showExpiredBatchUnavailableAlert(item);
                         }
+                        rearmBarcodeScanner(true);
                     } else {
-                        // Production Optimization: Always pick FEFO (First-Expiry, First-Out) batch 
-                        // by default to accelerate checkout. User can change batch in table if needed.
                         addItemToBill(item, sellableBatches.get(0));
-                        searchField.clear();
                     }
                 }
             };
@@ -479,10 +477,8 @@ public class POSController implements Initializable {
                 billTable.refresh();
                 updateTotals();
 
-                // High-Speed UX: Move to Discount column after Qty is confirmed
-                int rowIndex = event.getTablePosition().getRow();
-                Platform.runLater(() -> billTable.edit(rowIndex, discountCol));
             }
+            rearmBarcodeScanner(false);
         });
 
         // Loose Qty Column (Pieces)
@@ -507,6 +503,7 @@ public class POSController implements Initializable {
                 billTable.refresh();
                 updateTotals();
             }
+            rearmBarcodeScanner(false);
         });
 
         // Free Qty Column
@@ -528,6 +525,7 @@ public class POSController implements Initializable {
                 billTable.refresh();
                 updateTotals();
             }
+            rearmBarcodeScanner(false);
         });
 
         // MRP Column
@@ -586,8 +584,7 @@ public class POSController implements Initializable {
             billTable.refresh();
             updateTotals();
 
-            // High-Speed UX: Return to Search field after Discount is confirmed
-            Platform.runLater(() -> searchField.requestFocus());
+            rearmBarcodeScanner(false);
         });
 
         // Taxable Value Column
@@ -817,12 +814,11 @@ public class POSController implements Initializable {
                 Item item = getValue();
                 if (item != null) {
                     addSelectedItemToBill(item);
-                    searchField.clear();
                 } else if (multipleItems != null) {
                     showItemSelectionDialog(multipleItems);
-                    searchField.clear();
                 } else {
                     showAlert("No items found", Alert.AlertType.WARNING);
+                    rearmBarcodeScanner(true);
                 }
             }
 
@@ -888,6 +884,7 @@ public class POSController implements Initializable {
             showAlert("Expired batch " + batch.getBatchNo()
                     + " cannot be billed from POS. Use the expiry workflow to quarantine or process it.",
                     Alert.AlertType.ERROR);
+            rearmBarcodeScanner(true);
             return;
         }
 
@@ -904,6 +901,7 @@ public class POSController implements Initializable {
             if (exceedsAvailableQuantity(requestedTotalPieces, existingItem.getAvailableQuantity())) {
                 showAlert("Cannot bill more than available batch stock (" + existingItem.getAvailableQuantity()
                         + ") for batch " + existingItem.getBatchNo() + " (inclusive of free items).", Alert.AlertType.WARNING);
+                rearmBarcodeScanner(true);
                 return;
             }
             existingItem.setQuantity(existingItem.getQuantity() + 1);
@@ -939,23 +937,13 @@ public class POSController implements Initializable {
             billItems.add(saleItem);
         }
         updateTotals();
-
-        // High-Speed UX: Jump to Quantity cell of the newly added/updated item
+        int rowIndex = existing.map(billItems::indexOf).orElse(billItems.size() - 1);
         Platform.runLater(() -> {
-            int rowIndex = -1;
-            if (existing.isPresent()) {
-                rowIndex = billItems.indexOf(existing.get());
-            } else {
-                rowIndex = billItems.size() - 1;
-            }
-
             if (rowIndex >= 0) {
-                billTable.getSelectionModel().select(rowIndex);
                 billTable.scrollTo(rowIndex);
-                // Trigger edit mode for Quantity column immediately
-                billTable.edit(rowIndex, qtyCol);
             }
         });
+        rearmBarcodeScanner(true);
     }
 
     private void showItemSelectionDialog(List<Item> items) {
@@ -963,21 +951,12 @@ public class POSController implements Initializable {
         dialog.setTitle("Select Item");
         dialog.setHeaderText("Multiple items found");
         dialog.setContentText("Choose the item:");
-        dialog.showAndWait().ifPresent(item -> {
-            List<ItemBatch> batches = itemDAO.getBatchesForItem(item.getId());
-            List<ItemBatch> sellableBatches = filterSellableBatches(batches, LocalDate.now());
-            if (sellableBatches.isEmpty()) {
-                if (batches.isEmpty()) {
-                    showStockOutAlert(item);
-                } else {
-                    showExpiredBatchUnavailableAlert(item);
-                }
-            } else if (sellableBatches.size() > 1) {
-                showBatchSelectionDialog(item, sellableBatches);
-            } else {
-                addItemToBill(item, sellableBatches.get(0));
-            }
-        });
+        Optional<Item> selectedItem = dialog.showAndWait();
+        if (selectedItem.isPresent()) {
+            addSelectedItemToBill(selectedItem.get());
+        } else {
+            rearmBarcodeScanner(true);
+        }
     }
 
     private void showBatchSelectionDialog(Item item, List<ItemBatch> batches) {
@@ -1017,7 +996,12 @@ public class POSController implements Initializable {
             }
             return null;
         });
-        dialog.showAndWait().ifPresent(batch -> addItemToBill(item, batch));
+        Optional<ItemBatch> selectedBatch = dialog.showAndWait();
+        if (selectedBatch.isPresent()) {
+            addItemToBill(item, selectedBatch.get());
+        } else {
+            rearmBarcodeScanner(true);
+        }
     }
 
     private void updateTotals() {
@@ -2448,9 +2432,7 @@ public class POSController implements Initializable {
     private void newBill() {
         resetBillState();
         updateTotals();
-        if (searchField != null) {
-            searchField.requestFocus();
-        }
+        rearmBarcodeScanner(false);
     }
 
     @FXML
@@ -2557,5 +2539,18 @@ public class POSController implements Initializable {
         alert.setHeaderText(null);
         alert.setContentText(message);
         alert.showAndWait();
+    }
+
+    private void rearmBarcodeScanner(boolean clearSearchText) {
+        Platform.runLater(() -> {
+            if (searchField == null) {
+                return;
+            }
+            if (clearSearchText) {
+                searchField.clear();
+            }
+            searchField.requestFocus();
+            searchField.positionCaret(searchField.getText().length());
+        });
     }
 }

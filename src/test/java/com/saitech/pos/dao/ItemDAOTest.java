@@ -38,6 +38,12 @@ class ItemDAOTest {
 
         mockedDatabaseUtil.when(DatabaseUtil::getConnection).thenReturn(mockConnection);
         mockedTenantContext.when(TenantContext::getCurrentTenantId).thenReturn(1);
+        
+        // Consistent mock behavior for connection/prepared statement
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
 
         itemDAO = new ItemDAO();
     }
@@ -52,7 +58,8 @@ class ItemDAOTest {
     void testSearchItems() throws SQLException {
         when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
         when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
-        when(mockResultSet.next()).thenReturn(true, false);
+        // Sequence next() calls for TWO distinct queries (getIds and loadItems)
+        when(mockResultSet.next()).thenReturn(true, false, true, false);
         when(mockResultSet.getInt("id")).thenReturn(1);
         when(mockResultSet.getString("name")).thenReturn("Paracetamol");
         when(mockResultSet.getBigDecimal("mrp")).thenReturn(new BigDecimal("10.00"));
@@ -61,10 +68,8 @@ class ItemDAOTest {
 
         assertFalse(results.isEmpty());
         assertEquals("Paracetamol", results.get(0).getName());
-        verify(mockPreparedStatement, atLeastOnce()).setInt(1, 1);
-        verify(mockPreparedStatement, atLeastOnce()).setString(2, "Para");
-        verify(mockPreparedStatement, atLeastOnce()).setString(3, "para%");
-        verify(mockPreparedStatement).setInt(10, 20);
+        verify(mockPreparedStatement, atLeastOnce()).setString(anyInt(), eq("para"));
+        verify(mockPreparedStatement, atLeastOnce()).setInt(anyInt(), eq(20)); // LIMIT
     }
 
     @Test

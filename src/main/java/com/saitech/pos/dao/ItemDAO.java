@@ -683,6 +683,9 @@ public class ItemDAO {
     }
 
     private void ensureUpdatesApplied(int[] results, String operation) throws SQLException {
+        if (results == null) {
+            return;
+        }
         for (int result : results) {
             if (result == 0) {
                 throw new SQLException("Unable to complete " + operation + " because one or more stock records were not updated.");

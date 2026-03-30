@@ -1,6 +1,6 @@
 package com.saitech.pos.dao;
 
-import com.saitech.pos.controller.ExpiryIssueController.ExpiryItem;
+import com.saitech.pos.model.ExpiryItem;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
 import org.junit.jupiter.api.AfterEach;
@@ -61,7 +61,7 @@ class ExpiryLogicTest {
         when(mockResultSet.getInt("quantity")).thenReturn(50);
         when(mockResultSet.getBigDecimal("mrp")).thenReturn(new BigDecimal("100.00"));
 
-        List<ExpiryItem> items = expiryDAO.getItemsExpiringInDays(30);
+        List<com.saitech.pos.model.ExpiryItem> items = expiryDAO.getItemsExpiringInDays(30);
         
         assertEquals(1, items.size());
         assertEquals("B123", items.get(0).getBatchNo());
@@ -70,8 +70,8 @@ class ExpiryLogicTest {
 
     @Test
     void testProcessExpiryReturn_StockDeduction() throws SQLException {
-        List<ExpiryItem> items = new ArrayList<>();
-        ExpiryItem item = new ExpiryItem();
+        List<com.saitech.pos.model.ExpiryItem> items = new ArrayList<>();
+        com.saitech.pos.model.ExpiryItem item = new com.saitech.pos.model.ExpiryItem();
         item.setBatchId(101);
         item.setItemId(1);
         item.setQuantity(10);
@@ -80,7 +80,7 @@ class ExpiryLogicTest {
 
         when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1});
         
-        boolean success = expiryDAO.processExpiryReturn(10, "CN-EXP-001", "Expired", 1, items);
+        boolean success = expiryDAO.processExpiryReturn(10, "CN-EXP-001", "Expired", 1, new ArrayList<com.saitech.pos.model.ExpiryItem>(items));
         
         assertTrue(success);
         verify(mockConnection).setAutoCommit(false);

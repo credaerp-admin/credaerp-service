@@ -39,6 +39,7 @@ class StockAdjustmentDAOTest {
         mockedTenantContext.when(TenantContext::getCurrentTenantId).thenReturn(1);
         
         when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1, 1, 1});
 
         itemDAO = new ItemDAO();
     }
@@ -72,8 +73,8 @@ class StockAdjustmentDAOTest {
         verify(mockConnection, atLeastOnce()).setAutoCommit(false);
         verify(mockConnection).commit();
         
-        // Verify batch update (110 physical stock)
-        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(110));
+        // Verify batch update (+10 difference)
+        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(10));
         
         // Verify master update (+10 difference)
         verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(10));
@@ -100,8 +101,8 @@ class StockAdjustmentDAOTest {
         );
 
         assertTrue(result);
-        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(90)); // New batch stock
-        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(-10)); // Master stock diff
+        // Verify both batch and master use relative difference (-10)
+        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(-10));
     }
 
     @Test

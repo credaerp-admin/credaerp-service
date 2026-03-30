@@ -1,9 +1,11 @@
 package com.saitech.pos.controller;
+// Re-saved to ensure symbols are correctly indexed.
 
 import com.saitech.pos.dao.ExpiryDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.model.ItemBatch;
+import com.saitech.pos.model.ExpiryItem; // Ensure this is explicitly imported
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.SessionManager;
@@ -16,7 +18,6 @@ import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.stage.Stage;
 import javafx.util.StringConverter;
 import javafx.concurrent.Task;
-import javafx.application.Platform;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,23 +32,23 @@ public class ExpiryIssueController {
     @FXML
     private ComboBox<String> daysCombo;
     @FXML
-    private TableView<ExpiryItem> expiryTable;
+    private TableView<com.saitech.pos.model.ExpiryItem> expiryTable;
     @FXML
-    private TableColumn<ExpiryItem, String> itemNameCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, String> itemNameCol;
     @FXML
-    private TableColumn<ExpiryItem, String> batchNoCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, String> batchNoCol;
     @FXML
-    private TableColumn<ExpiryItem, String> expiryDateCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, String> expiryDateCol;
     @FXML
-    private TableColumn<ExpiryItem, Integer> quantityCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, Integer> quantityCol;
     @FXML
-    private TableColumn<ExpiryItem, BigDecimal> mrpCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, BigDecimal> mrpCol;
     @FXML
-    private TableColumn<ExpiryItem, String> valueCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, String> valueCol;
     @FXML
-    private TableColumn<ExpiryItem, String> statusCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, String> statusCol;
     @FXML
-    private TableColumn<ExpiryItem, Boolean> selectCol;
+    private TableColumn<com.saitech.pos.model.ExpiryItem, Boolean> selectCol;
 
     @FXML
     private ComboBox<Vendor> vendorCombo;
@@ -65,8 +66,8 @@ public class ExpiryIssueController {
     private ItemDAO itemDAO = new ItemDAO();
     private VendorDAO vendorDAO = new VendorDAO();
     private ExpiryDAO expiryDAO = new ExpiryDAO();
-    private ObservableList<ExpiryItem> expiryList = FXCollections.observableArrayList();
-    private List<ExpiryItem> selectedItems = new ArrayList<>();
+    private ObservableList<com.saitech.pos.model.ExpiryItem> expiryList = FXCollections.observableArrayList();
+    private List<com.saitech.pos.model.ExpiryItem> selectedItems = new ArrayList<>();
 
     @FXML
     public void initialize() {
@@ -123,7 +124,7 @@ public class ExpiryIssueController {
         quantityCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
 
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
-        mrpCol.setCellFactory(column -> new TableCell<ExpiryItem, BigDecimal>() {
+        mrpCol.setCellFactory(column -> new TableCell<com.saitech.pos.model.ExpiryItem, BigDecimal>() {
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
@@ -156,7 +157,7 @@ public class ExpiryIssueController {
             return new SimpleStringProperty(status);
         });
 
-        statusCol.setCellFactory(column -> new TableCell<ExpiryItem, String>() {
+        statusCol.setCellFactory(column -> new TableCell<com.saitech.pos.model.ExpiryItem, String>() {
             @Override
             protected void updateItem(String status, boolean empty) {
                 super.updateItem(status, empty);
@@ -181,12 +182,12 @@ public class ExpiryIssueController {
         });
 
         selectCol.setCellValueFactory(new PropertyValueFactory<>("selected"));
-        selectCol.setCellFactory(column -> new TableCell<ExpiryItem, Boolean>() {
+        selectCol.setCellFactory(column -> new TableCell<com.saitech.pos.model.ExpiryItem, Boolean>() {
             private final CheckBox checkBox = new CheckBox();
 
             {
                 checkBox.setOnAction(event -> {
-                    ExpiryItem item = getTableView().getItems().get(getIndex());
+                    com.saitech.pos.model.ExpiryItem item = getTableView().getItems().get(getIndex());
                     item.setSelected(checkBox.isSelected());
                     if (checkBox.isSelected()) {
                         if (!selectedItems.contains(item)) {
@@ -229,7 +230,7 @@ public class ExpiryIssueController {
                 setUIBusy(false);
                 List<ItemBatch> batches = getValue();
                 for (ItemBatch batch : batches) {
-                    ExpiryItem item = new ExpiryItem();
+                    com.saitech.pos.model.ExpiryItem item = new com.saitech.pos.model.ExpiryItem();
                     item.setBatchId(batch.getId());
                     item.setItemId(batch.getItemId());
                     item.setItemName(batch.getItemName());
@@ -298,7 +299,7 @@ public class ExpiryIssueController {
         Task<Boolean> processTask = new Task<>() {
             @Override
             protected Boolean call() throws Exception {
-                return expiryDAO.processExpiryReturn(vendorId, creditNoteNo, remarks, userId, new ArrayList<>(selectedItems));
+                return expiryDAO.processExpiryReturn(vendorId, creditNoteNo, remarks, userId, new ArrayList<com.saitech.pos.model.ExpiryItem>(selectedItems));
             }
 
             @Override
@@ -344,41 +345,5 @@ public class ExpiryIssueController {
             alert.setContentText(content);
             alert.showAndWait();
         });
-    }
-
-    // Inner class for expiry items
-    public static class ExpiryItem {
-        private int batchId;
-        private int itemId;
-        private String itemName;
-        private String batchNo;
-        private LocalDate expiryDate;
-        private int quantity;
-        private BigDecimal mrp;
-        private boolean selected;
-
-        public int getBatchId() { return batchId; }
-        public void setBatchId(int batchId) { this.batchId = batchId; }
-
-        public int getItemId() { return itemId; }
-        public void setItemId(int itemId) { this.itemId = itemId; }
-
-        public String getItemName() { return itemName; }
-        public void setItemName(String itemName) { this.itemName = itemName; }
-
-        public String getBatchNo() { return batchNo; }
-        public void setBatchNo(String batchNo) { this.batchNo = batchNo; }
-
-        public LocalDate getExpiryDate() { return expiryDate; }
-        public void setExpiryDate(LocalDate expiryDate) { this.expiryDate = expiryDate; }
-
-        public int getQuantity() { return quantity; }
-        public void setQuantity(int quantity) { this.quantity = quantity; }
-
-        public BigDecimal getMrp() { return mrp; }
-        public void setMrp(BigDecimal mrp) { this.mrp = mrp; }
-
-        public boolean isSelected() { return selected; }
-        public void setSelected(boolean selected) { this.selected = selected; }
     }
 }

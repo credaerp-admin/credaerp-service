@@ -61,6 +61,7 @@ Desktop launchers created by the installer:
 - creates `config.properties` from template if missing
 - creates desktop launchers
 - does not touch the PostgreSQL database
+- on a brand-new install, the first application launch seeds the bundled medicine master and HSN master into the local database
 
 ## 6. Before Sending An Update
 
@@ -98,6 +99,7 @@ Database safety rule:
 
 - PostgreSQL data is not replaced by the updater
 - only the application code changes
+- existing medicine or HSN master data is not re-imported if those tables already contain data
 
 ## 9. Rollback Plan
 

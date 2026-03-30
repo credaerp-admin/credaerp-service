@@ -62,13 +62,11 @@ public class PurchaseDAO {
         int invoiceId = 0;
 
         try {
-
             // Insert Purchase Invoice
             String sqlInvoice = "INSERT INTO purchase_invoice (invoice_no, vendor_id, invoice_date, total_amount, " +
                     "tax_amount, discount_percent, discount_amount, net_amount, round_off, payment_mode, payment_status, paid_amount, balance_amount, notes, created_by, tenant_id) " +
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-            // Generate invoice number if not provided
             String invNo = invoice.getInvoiceNo();
             if (invNo == null || invNo.trim().isEmpty()) {
                 invNo = generateSequentialInvoiceNo("PURCHASE", withTrainingPrefix("PUR-"));
@@ -106,9 +104,8 @@ public class PurchaseDAO {
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             psItem = conn.prepareStatement(sqlItem);
 
-            // Upsert batch info (Crucial for Medical/Inward stock)
-            String sqlBatchUpsert = "INSERT INTO item_batch (item_id, batch_no, expiry_date, quantity, purchase_rate, mrp, tenant_id) "
-                    +
+            // Upsert batch info
+            String sqlBatchUpsert = "INSERT INTO item_batch (item_id, batch_no, expiry_date, quantity, purchase_rate, mrp, tenant_id) " +
                     "VALUES (?, ?, ?, ?, ?, ?, ?) " +
                     "ON CONFLICT (item_id, batch_no, tenant_id) " +
                     "DO UPDATE SET quantity = item_batch.quantity + EXCLUDED.quantity, " +
@@ -132,11 +129,9 @@ public class PurchaseDAO {
                         || zero(item.getDiscountPercent()).compareTo(new BigDecimal("100")) > 0
                         || zero(item.getTaxPercent()).compareTo(BigDecimal.ZERO) < 0) {
                     logger.warn("Validation failed: invalid purchase item payload for invoice {}", invoice.getInvoiceNo());
-                    conn.rollback();
                     return 0;
                 }
 
-                // To Insert records into bridge table
                 psItem.setInt(1, invoiceId);
                 psItem.setInt(2, item.getItemId());
                 psItem.setString(3, item.getItemName());
@@ -160,7 +155,6 @@ public class PurchaseDAO {
                 psItem.addBatch();
 
                 int totalStockPieces = item.getTotalPieces();
-
                 psBatch.setInt(1, item.getItemId());
                 psBatch.setString(2, item.getBatchNo());
                 psBatch.setDate(3, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
@@ -170,7 +164,6 @@ public class PurchaseDAO {
                 psBatch.setInt(7, TenantContext.getCurrentTenantId());
                 psBatch.addBatch();
 
-                // Increase total inventory count in master table
                 psUpdateMaster.setInt(1, totalStockPieces);
                 psUpdateMaster.setBigDecimal(2, zero(item.getLandedCost()));
                 psUpdateMaster.setBigDecimal(3, zero(item.getMrp()));
@@ -181,50 +174,31 @@ public class PurchaseDAO {
                 InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "PURCHASE", invoice.getInvoiceNo(), totalStockPieces);
                 psLedger.addBatch();
             }
+
             psItem.executeBatch();
             psBatch.executeBatch();
             ensureBatchUpdateSucceeded(psUpdateMaster.executeBatch(), "purchase item stock update");
             psLedger.executeBatch();
             psLedger.close();
 
-            // Update Vendor Outstanding Balance (Full Reconciliation)
             if (invoice.getVendorId() > 0) {
                 if (!vendorDAO.syncOutstandingBalance(conn, invoice.getVendorId())) {
                     throw new SQLException("Unable to sync vendor outstanding balance for vendor " + invoice.getVendorId());
                 }
-            }
-
-            if (invoice.getVendorId() > 0) {
                 shortageDAO.fulfillShortagesFromPurchase(conn, invoice.getVendorId(), invoiceId, invoice.getItems());
             }
 
-            auditDAO.log(conn, "purchase_invoice", invoiceId, "INSERT", 
+            auditDAO.log(conn, "purchase_invoice", invoiceId, "INSERT",
                     "Purchase invoice " + invoice.getInvoiceNo() + " entered for Rs. " + invoice.getNetAmount());
             return invoiceId;
         } catch (SQLException e) {
             logger.error("Error saving purchase invoice", e);
             throw e;
         } finally {
-            try {
-                if (psInvoice != null)
-                    psInvoice.close();
-            } catch (SQLException e) {
-            }
-            try {
-                if (psItem != null)
-                    psItem.close();
-            } catch (SQLException e) {
-            }
-            try {
-                if (psBatch != null)
-                    psBatch.close();
-            } catch (SQLException e) {
-            }
-            try {
-                if (psUpdateMaster != null)
-                    psUpdateMaster.close();
-            } catch (SQLException e) {
-            }
+            if (psInvoice != null) try { psInvoice.close(); } catch (SQLException e) {}
+            if (psItem != null) try { psItem.close(); } catch (SQLException e) {}
+            if (psBatch != null) try { psBatch.close(); } catch (SQLException e) {}
+            if (psUpdateMaster != null) try { psUpdateMaster.close(); } catch (SQLException e) {}
         }
     }
 
@@ -499,6 +473,7 @@ public class PurchaseDAO {
     }
 
     private void ensureBatchUpdateSucceeded(int[] results, String operation) throws SQLException {
+        if (results == null) return;
         for (int result : results) {
             if (result == 0) {
                 throw new SQLException("Unable to complete " + operation + " due to missing inventory records.");

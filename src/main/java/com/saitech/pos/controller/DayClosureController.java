@@ -5,7 +5,6 @@ import com.saitech.pos.model.DayClosure;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.SessionManager;
-import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.control.*;

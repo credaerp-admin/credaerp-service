@@ -5,6 +5,11 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 DIST_DIR="$ROOT_DIR/dist/ArogyaPOS-Release-$TIMESTAMP"
 ZIP_PATH="$ROOT_DIR/dist/ArogyaPOS-Release-$TIMESTAMP.zip"
+SEED_RESOURCE_ROOT="$ROOT_DIR/src/main/resources"
+SEED_RESOURCES=(
+    "data/hsn.json"
+    "data/medicine_master_seed.csv"
+)
 SANITIZE_ENTRIES=(
     "com/saitech/pos/util/LicenseGeneratorUtil.class"
     "com/saitech/pos/util/AdminRecoveryUtil.class"
@@ -30,6 +35,34 @@ resolve_app_jar() {
     return 1
 }
 
+ensure_seed_resources() {
+    local resource
+    for resource in "${SEED_RESOURCES[@]}"; do
+        if [[ ! -f "$SEED_RESOURCE_ROOT/$resource" ]]; then
+            echo "[ERROR] Required offline seed resource missing: $SEED_RESOURCE_ROOT/$resource"
+            exit 1
+        fi
+    done
+    if ! command -v jar >/dev/null 2>&1; then
+        echo "[ERROR] 'jar' command not found. Install a JDK before building the release bundle."
+        exit 1
+    fi
+}
+
+inject_seed_resources() {
+    local target_jar="$1"
+    local resource
+
+    jar uf "$target_jar" -C "$SEED_RESOURCE_ROOT" data
+
+    for resource in "${SEED_RESOURCES[@]}"; do
+        if ! jar tf "$target_jar" | grep -qx "$resource"; then
+            echo "[ERROR] Failed to package offline seed resource into JAR: $resource"
+            exit 1
+        fi
+    done
+}
+
 APP_JAR_SRC="$(resolve_app_jar || true)"
 if [[ -z "${APP_JAR_SRC:-}" ]]; then
     echo "[ERROR] No built application JAR found."
@@ -39,9 +72,12 @@ if [[ -z "${APP_JAR_SRC:-}" ]]; then
     exit 1
 fi
 
+ensure_seed_resources
+
 mkdir -p "$DIST_DIR/docs" "$DIST_DIR/assets" "$ROOT_DIR/dist"
 
 install -m 0644 "$APP_JAR_SRC" "$DIST_DIR/ArogyaPOS.jar"
+inject_seed_resources "$DIST_DIR/ArogyaPOS.jar"
 zip -qd "$DIST_DIR/ArogyaPOS.jar" "${SANITIZE_ENTRIES[@]}" >/dev/null 2>&1 || true
 install -m 0755 "$ROOT_DIR/start.sh" "$DIST_DIR/start.sh"
 install -m 0644 "$ROOT_DIR/start.bat" "$DIST_DIR/start.bat"
@@ -74,3 +110,4 @@ echo
 echo "Next steps:"
 echo "- Send the zip to the deployment engineer or client."
 echo "- Client runs install_client.bat on Windows or install_client.command on macOS."
+echo "- On first launch for a new site, ArogyaPOS will preload offline medicine and HSN masters into the local database."

@@ -6,6 +6,7 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 
 import java.awt.Color;
 import java.io.File;
@@ -52,7 +53,7 @@ public final class TransactionPdfExporter {
                     if (pg.y() - rl.h() < MARGIN + FOOT_SPACE + 130f) {
                         pg.close(); pg = newPage(pdf, settings, doc, f, cw, ++pn, false);
                     }
-                    drawDataRow(pg.cs(), pg.y(), cw, rl, doc.columns(), f, ri);
+                    drawDataRow(pg.cs(), pg.y(), doc.rows().get(ri), cw, rl, doc.columns(), f, ri);
                     pg.down(rl.h());
                 }
             }
@@ -170,8 +171,8 @@ public final class TransactionPdfExporter {
         return topY - rl.h();
     }
 
-    private static void drawDataRow(PDPageContentStream cs, float topY, List<Float> ws,
-                                    RowLayout rl, List<TransactionPrintDocument.Column> cols,
+    private static void drawDataRow(PDPageContentStream cs, float topY, List<String> row,
+                                    List<Float> ws, RowLayout rl, List<TransactionPrintDocument.Column> cols,
                                     Fonts f, int ri) throws IOException {
         if (ri % 2 == 1) { cs.setNonStrokingColor(ROW_ALT); cs.addRect(MARGIN, topY - rl.h(), sum(ws), rl.h()); cs.fill(); }
         float x = MARGIN;
@@ -179,6 +180,8 @@ public final class TransactionPdfExporter {
             float w = ws.get(i);
             cellBorder(cs, x, topY, w, rl.h());
             boolean num = i < cols.size() && cols.get(i).numeric();
+            String raw = i < row.size() ? row.get(i) : "";
+            searchableCellTxt(cs, x, topY, raw, f.body, BODY_SIZE);
             cellTxt(cs, x, topY, w, rl.h(), rl.lines().get(i), f.body, BODY_SIZE, INK, num);
             x += w;
         }
@@ -278,6 +281,20 @@ public final class TransactionPdfExporter {
             txt(cs, font, sz, color, tx, y, l);
             y -= lh(sz);
         }
+    }
+
+    private static void searchableCellTxt(PDPageContentStream cs, float x, float ty,
+                                          String raw, PDFont font, float sz) throws IOException {
+        String s = flattenSearchableText(raw);
+        if (s.isBlank()) return;
+        cs.saveGraphicsState();
+        cs.beginText();
+        cs.setFont(font, sz);
+        cs.setRenderingMode(RenderingMode.NEITHER);
+        cs.newLineAtOffset(x + CPX, ty - CPY - sz);
+        cs.showText(s);
+        cs.endText();
+        cs.restoreGraphicsState();
     }
 
     // ─── Draw Primitives ─────────────────────────────────────────────────
@@ -415,6 +432,10 @@ public final class TransactionPdfExporter {
         for (char c : v.toCharArray())
             if (!Character.isISOControl(c) || c == '\t' || c == '\n') sb.append(c == '\t' ? ' ' : c);
         return sb.toString();
+    }
+
+    private static String flattenSearchableText(String raw) {
+        return san(nul(raw, "")).replace('\n', ' ').replaceAll("\\s+", " ").trim();
     }
 
     private static Color accentColor(String hex) {

@@ -170,4 +170,34 @@ class SaleDAOTest {
         verify(mockPreparedStatement).setInt(1, 1);
         verify(mockPreparedStatement).setInt(2, 12);
     }
+
+    @Test
+    void testSaveSale_ClosesLedgerStatementOnFailure() throws SQLException {
+        SaleInvoice invoice = new SaleInvoice();
+        invoice.setInvoiceDate(LocalDateTime.now());
+        invoice.setTotalAmount(new BigDecimal("100.00"));
+        invoice.setNetAmount(new BigDecimal("100.00"));
+        invoice.setPaymentMode("Cash");
+        invoice.setPaymentStatus("Paid");
+
+        SaleItem item = new SaleItem();
+        item.setItemId(1);
+        item.setQuantity(1);
+        item.setPurchaseRate(new BigDecimal("50.00"));
+        item.setNetAmount(new BigDecimal("100.00"));
+        invoice.setItems(Collections.singletonList(item));
+
+        PreparedStatement ledgerStatement = mock(PreparedStatement.class);
+        when(mockConnection.prepareStatement(eq(InventoryLedgerDAO.SQL_INSERT))).thenReturn(ledgerStatement);
+        when(mockResultSet.next()).thenReturn(false, true);
+        when(mockResultSet.getInt(1)).thenReturn(123);
+        when(mockPreparedStatement.executeBatch()).thenReturn(new int[] { 1 });
+        when(ledgerStatement.executeBatch()).thenThrow(new SQLException("Ledger batch failure"));
+
+        int result = saleDAO.saveSale(invoice);
+
+        assertEquals(0, result);
+        verify(mockConnection).rollback();
+        verify(ledgerStatement).close();
+    }
 }

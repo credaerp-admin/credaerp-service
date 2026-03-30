@@ -52,6 +52,7 @@ class ReturnEdgeCaseTest {
         when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
         when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
         when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
+        when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1}); // Single row success per item
         when(mockResultSet.next()).thenReturn(true);
 
         saleDAO = new SaleDAO();
@@ -87,8 +88,8 @@ class ReturnEdgeCaseTest {
         boolean result = saleDAO.saveReturn(sr, true);
         
         assertTrue(result);
-        // 1 commit in generateSequentialInvoiceNo, 1 commit in saveReturn
-        verify(mockConnection, times(2)).commit();
+        // Only 1 explicit commit in saveReturn (generateSequentialInvoiceNo is auto-commit)
+        verify(mockConnection, times(1)).commit();
     }
 
     @Test

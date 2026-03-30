@@ -13,6 +13,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.util.concurrent.ForkJoinPool;
 
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
@@ -29,6 +30,7 @@ class AuditTrailTest {
 
     @BeforeEach
     void setUp() throws SQLException {
+        AuditDAO.setExecutor(Runnable::run);
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedTenantContext = mockStatic(TenantContext.class);
         mockedSessionManager = mockStatic(SessionManager.class);
@@ -46,6 +48,7 @@ class AuditTrailTest {
 
     @AfterEach
     void tearDown() {
+        AuditDAO.setExecutor(ForkJoinPool.commonPool());
         mockedDatabaseUtil.close();
         mockedTenantContext.close();
         mockedSessionManager.close();
@@ -60,7 +63,8 @@ class AuditTrailTest {
 
         auditDAO.log("item", 101, "DELETE", "Item deleted by user");
 
-        verify(mockPreparedStatement).setString(eq(1), eq("item"));
+        // Wait for async execution
+        verify(mockPreparedStatement, timeout(2000)).setString(eq(1), eq("item"));
         verify(mockPreparedStatement).setInt(eq(2), eq(101));
         verify(mockPreparedStatement).setString(eq(3), eq("DELETE"));
         verify(mockPreparedStatement).setString(eq(4), eq("Item deleted by user"));
@@ -76,6 +80,8 @@ class AuditTrailTest {
 
         auditDAO.log("system", 0, "STARTUP", "System started");
 
+        // Wait for async execution
+        verify(mockPreparedStatement, timeout(2000)).setString(1, "system");
         verify(mockPreparedStatement).setNull(eq(5), eq(Types.INTEGER));
         verify(mockPreparedStatement).setString(eq(6), eq("SYSTEM"));
         verify(mockPreparedStatement).executeUpdate();
@@ -85,7 +91,7 @@ class AuditTrailTest {
     void testLogLogin_Success() throws SQLException {
         auditDAO.logLogin("admin", true);
         
-        verify(mockPreparedStatement).setString(eq(1), eq("app_user"));
+        verify(mockPreparedStatement, timeout(2000)).setString(eq(1), eq("app_user"));
         verify(mockPreparedStatement).setString(eq(2), eq("LOGIN"));
         verify(mockPreparedStatement).setString(eq(4), eq("admin"));
         verify(mockPreparedStatement).executeUpdate();

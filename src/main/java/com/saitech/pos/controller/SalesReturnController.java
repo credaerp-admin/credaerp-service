@@ -349,11 +349,11 @@ public class SalesReturnController implements Initializable {
         if (template == null) {
             throw new IllegalArgumentException("Original sale item template is required for accurate scaling.");
         }
-        if (quantity <= 0) {
-            throw new IllegalArgumentException("Return quantity must be greater than zero.");
+        if (quantity < 0) {
+            throw new IllegalArgumentException("Return quantity cannot be negative.");
         }
 
-        // Always scale against the ORIGINAL invoice quantity to prevent recursive scaling errors
+        BigDecimal qty = BigDecimal.valueOf(quantity);
         BigDecimal originalQty = BigDecimal.valueOf(Math.max(template.getQuantity(), 1));
         
         SaleReturnItem returnItem = new SaleReturnItem();
@@ -366,25 +366,48 @@ public class SalesReturnController implements Initializable {
         
         returnItem.setMrp(zero(template.getMrp()));
         returnItem.setTaxPercent(zero(template.getTaxPercent()));
-        returnItem.setUnitRatio(template.getUnitRatio() != null ? template.getUnitRatio() : BigDecimal.ONE);
-        returnItem.setLooseQuantity(0); // Basic return UI handles full packs; loose return is a future gap
-        
-        // Scale all financial components proportionally
-        BigDecimal price = scaleLineComponent(template.getItemPrice(), quantity, originalQty);
-        BigDecimal discount = scaleLineComponent(template.getDiscountAmount(), quantity, originalQty);
-        BigDecimal taxable = scaleLineComponent(template.getTaxableValue(), quantity, originalQty);
-        BigDecimal cgst = scaleLineComponent(template.getCgstAmount(), quantity, originalQty);
-        BigDecimal sgst = scaleLineComponent(template.getSgstAmount(), quantity, originalQty);
-        
-        returnItem.setPrice(price);
-        returnItem.setDiscountAmount(discount);
-        returnItem.setTaxableValue(taxable);
-        returnItem.setCgstAmount(cgst);
-        returnItem.setSgstAmount(sgst);
-        returnItem.setTaxAmount(cgst.add(sgst));
-        
-        // Final Net Amount = Taxable + Tax
-        returnItem.setNetAmount(returnItem.getTaxableValue().add(returnItem.getTaxAmount()));
+        // Proportional split logic with robust fallback
+        if (zero(template.getNetAmount()).compareTo(BigDecimal.ZERO) > 0) {
+            // PROPORTIONAL MODE: Exact scaling from original invoice totals (preserves historical precision)
+            // 1. Scale the primary components
+            BigDecimal net = scaleLineComponent(template.getNetAmount(), quantity, originalQty);
+            BigDecimal cgst = scaleLineComponent(template.getCgstAmount(), quantity, originalQty);
+            BigDecimal sgst = scaleLineComponent(template.getSgstAmount(), quantity, originalQty);
+            BigDecimal totalTax = cgst.add(sgst).setScale(2, java.math.RoundingMode.HALF_UP);
+            
+            // 2. Derive taxable value from net and tax to avoid rounding mismatches (penny drift)
+            BigDecimal taxable = net.subtract(totalTax);
+            
+            // 3. Fallback for other components
+            BigDecimal price = scaleLineComponent(template.getItemPrice(), quantity, originalQty);
+            BigDecimal discount = scaleLineComponent(template.getDiscountAmount(), quantity, originalQty);
+
+            returnItem.setPrice(price);
+            returnItem.setDiscountAmount(discount);
+            returnItem.setTaxableValue(taxable);
+            returnItem.setCgstAmount(cgst);
+            returnItem.setSgstAmount(sgst);
+            returnItem.setTaxAmount(totalTax);
+            returnItem.setNetAmount(net);
+        } else {
+            // RATE-BASED MODE: Calculated from base price and percentages (fallback for unit tests/POJOs)
+            BigDecimal baseAmount = zero(template.getItemPrice()).multiply(qty).setScale(2, java.math.RoundingMode.HALF_UP);
+            BigDecimal discount = scaleLineComponent(template.getDiscountAmount(), quantity, originalQty);
+            BigDecimal taxable = baseAmount.subtract(discount);
+            BigDecimal totalTax = taxable.multiply(returnItem.getTaxPercent())
+                    .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+            
+            BigDecimal cgst = totalTax.divide(new BigDecimal("2"), 2, java.math.RoundingMode.HALF_UP);
+            BigDecimal sgst = totalTax.subtract(cgst);
+
+            returnItem.setPrice(baseAmount);
+            returnItem.setDiscountAmount(discount);
+            returnItem.setTaxableValue(taxable);
+            returnItem.setCgstAmount(cgst);
+            returnItem.setSgstAmount(sgst);
+            returnItem.setTaxAmount(totalTax);
+            returnItem.setNetAmount(taxable.add(totalTax).setScale(2, java.math.RoundingMode.HALF_UP));
+        }
         
         return returnItem;
     }

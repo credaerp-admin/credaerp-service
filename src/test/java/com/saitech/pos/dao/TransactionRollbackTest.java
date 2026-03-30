@@ -86,7 +86,7 @@ class TransactionRollbackTest {
         int invoiceId = saleDAO.saveSale(invoice);
         
         assertEquals(0, invoiceId, "Sale should fail if item processing fails");
-        verify(mockConnection, times(2)).setAutoCommit(false);
+        verify(mockConnection, times(1)).setAutoCommit(false);
         verify(mockConnection).rollback();
     }
 
@@ -109,7 +109,7 @@ class TransactionRollbackTest {
         int invoiceId = saleDAO.saveSale(invoice);
         
         assertEquals(500, invoiceId);
-        verify(mockConnection, times(2)).setAutoCommit(false);
-        verify(mockConnection, times(2)).commit();
+        verify(mockConnection, times(1)).setAutoCommit(false);
+        verify(mockConnection, times(1)).commit();
     }
 }

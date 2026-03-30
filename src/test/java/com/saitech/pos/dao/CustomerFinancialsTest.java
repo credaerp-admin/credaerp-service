@@ -54,8 +54,10 @@ class CustomerFinancialsTest {
         boolean success = customerDAO.updateCreditBalance(1, new BigDecimal("500.00"));
 
         assertTrue(success);
-        verify(mockPreparedStatement).setBigDecimal(1, new BigDecimal("500.00"));
-        verify(mockPreparedStatement).setInt(2, 1);
+        verify(mockPreparedStatement).setBigDecimal(eq(1), any(BigDecimal.class));
+        verify(mockPreparedStatement).setBigDecimal(eq(2), any(BigDecimal.class));
+        verify(mockPreparedStatement).setInt(eq(3), eq(1));
+        verify(mockPreparedStatement).setInt(eq(4), eq(1));
         verify(mockPreparedStatement).executeUpdate();
     }
 
@@ -68,7 +70,8 @@ class CustomerFinancialsTest {
         boolean success = customerDAO.updateCreditBalance(1, new BigDecimal("200.00").negate());
 
         assertTrue(success);
-        verify(mockPreparedStatement).setBigDecimal(1, new BigDecimal("-200.00"));
+        verify(mockPreparedStatement, atLeastOnce()).setBigDecimal(eq(1), eq(new BigDecimal("-200.00")));
+        verify(mockPreparedStatement, atLeastOnce()).setBigDecimal(eq(2), eq(new BigDecimal("-200.00")));
         verify(mockPreparedStatement).executeUpdate();
     }
 }

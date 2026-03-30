@@ -25,6 +25,8 @@ class AuditDAOTest {
 
     @BeforeEach
     void setUp() throws SQLException {
+        AuditDAO.setExecutor(Runnable::run);
+        
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedTenantContext = mockStatic(TenantContext.class);
 
@@ -39,6 +41,7 @@ class AuditDAOTest {
 
     @AfterEach
     void tearDown() {
+        AuditDAO.setExecutor(null); // Reset back to default async
         mockedDatabaseUtil.close();
         mockedTenantContext.close();
     }
@@ -49,7 +52,8 @@ class AuditDAOTest {
         when(mockPreparedStatement.executeUpdate()).thenReturn(1);
 
         auditDAO.log("sales_invoice", 1, "INSERT", "Test audit logging");
-
+        
+        // Wait for async execution
         verify(mockPreparedStatement).executeUpdate();
     }
 }

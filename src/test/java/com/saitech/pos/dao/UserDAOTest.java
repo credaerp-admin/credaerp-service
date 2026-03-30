@@ -88,7 +88,7 @@ class UserDAOTest {
     void testSaveUser_New() throws SQLException {
         User user = new User();
         user.setUsername("newuser");
-        user.setPassword("newpass");
+        user.setPassword("NewPass1234");
         user.setRole("CASHIER");
         user.setActive(true);
 

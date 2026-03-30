@@ -84,6 +84,8 @@ echo.
 echo Important:
 echo - Existing config.properties was preserved if already present.
 echo - Existing database is not touched by this installer.
+echo - On the first launch for a new site, ArogyaPOS will import the bundled medicine master and HSN master into the local database.
+echo - That first launch can take longer than normal. Do not force-close the app during the initial preload.
 echo - For updates, copy ArogyaPOS_update.jar into %INSTALL_DIR% and run "Update ArogyaPOS".
 pause
 exit /b 0

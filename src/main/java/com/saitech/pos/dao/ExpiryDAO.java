@@ -1,5 +1,6 @@
 package com.saitech.pos.dao;
 
+import com.saitech.pos.model.ExpiryItem;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
@@ -12,12 +13,13 @@ import org.slf4j.LoggerFactory;
 
 public class ExpiryDAO {
     private static final Logger logger = LoggerFactory.getLogger(ExpiryDAO.class);
-    public List<com.saitech.pos.controller.ExpiryIssueController.ExpiryItem> getExpiredItems() {
+    
+    public List<ExpiryItem> getExpiredItems() {
         return getItemsExpiringInDays(0);
     }
 
-    public List<com.saitech.pos.controller.ExpiryIssueController.ExpiryItem> getItemsExpiringInDays(int days) {
-        java.util.List<com.saitech.pos.controller.ExpiryIssueController.ExpiryItem> list = new java.util.ArrayList<>();
+    public List<ExpiryItem> getItemsExpiringInDays(int days) {
+        java.util.List<ExpiryItem> list = new java.util.ArrayList<>();
         String sql = "SELECT ib.*, i.name as item_name FROM item_batch ib " +
                      "JOIN item i ON ib.item_id = i.id " +
                      "WHERE ib.expiry_date <= CURRENT_DATE + ? AND ib.quantity > 0 AND ib.tenant_id = ? AND i.tenant_id = ? " +
@@ -31,7 +33,7 @@ public class ExpiryDAO {
             ps.setInt(3, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    com.saitech.pos.controller.ExpiryIssueController.ExpiryItem item = new com.saitech.pos.controller.ExpiryIssueController.ExpiryItem();
+                    ExpiryItem item = new ExpiryItem();
                     item.setBatchId(rs.getInt("id"));
                     item.setItemId(rs.getInt("item_id"));
                     item.setItemName(rs.getString("item_name"));
@@ -49,7 +51,7 @@ public class ExpiryDAO {
     }
 
 
-    public boolean processExpiryReturn(int vendorId, String creditNoteNo, String remarks, int userId, List<com.saitech.pos.controller.ExpiryIssueController.ExpiryItem> items) {
+    public boolean processExpiryReturn(int vendorId, String creditNoteNo, String remarks, int userId, List<ExpiryItem> items) {
         Connection conn = null;
         try {
             conn = DatabaseUtil.getConnection();
@@ -68,7 +70,7 @@ public class ExpiryDAO {
 
                 int tenantId = TenantContext.getCurrentTenantId();
 
-                for (com.saitech.pos.controller.ExpiryIssueController.ExpiryItem item : items) {
+                for (ExpiryItem item : items) {
                     // 1. Update batch
                     psBatch.setInt(1, item.getQuantity());
                     psBatch.setInt(2, item.getBatchId());

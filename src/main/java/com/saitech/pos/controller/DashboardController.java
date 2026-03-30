@@ -203,7 +203,11 @@ public class DashboardController implements Initializable {
     }
 
     private void updateUI(DashboardData data) {
-        DashboardStats stats = data.stats;
+        DashboardData resolvedData = data != null ? data : new DashboardData();
+        DashboardStats stats = resolvedData.stats != null ? resolvedData.stats : new DashboardStats();
+        if (resolvedData.stats == null) {
+            logger.warn("Dashboard stats were unavailable; rendering empty dashboard values.");
+        }
 
         // Update Labels with null checks
         inventoryQtyLabel.setText((stats.getTotalItems() + " / " + stats.getLowStockItems()));
@@ -242,20 +246,20 @@ public class DashboardController implements Initializable {
         topItemsChart.getData().clear();
         XYChart.Series<Number, String> topItemsSeries = new XYChart.Series<>();
         topItemsSeries.setName("Quantity Sold");
-        if (data.topItems != null) {
-            data.topItems.forEach((name, qty) -> topItemsSeries.getData().add(new XYChart.Data<>(qty, name)));
+        if (resolvedData.topItems != null) {
+            resolvedData.topItems.forEach((name, qty) -> topItemsSeries.getData().add(new XYChart.Data<>(qty, name)));
         }
         topItemsChart.getData().add(topItemsSeries);
 
         // Value at Risk
-        valueAtRiskLabel.setText(String.format("Rs. %,.2f", data.riskValue != null ? data.riskValue : BigDecimal.ZERO));
+        valueAtRiskLabel.setText(String.format("Rs. %,.2f", resolvedData.riskValue != null ? resolvedData.riskValue : BigDecimal.ZERO));
 
         // Tables
-        if (data.todaySales != null) {
-            recentSalesTable.setItems(FXCollections.observableArrayList(data.todaySales));
+        if (resolvedData.todaySales != null) {
+            recentSalesTable.setItems(FXCollections.observableArrayList(resolvedData.todaySales));
         }
-        if (data.expiringBatches != null) {
-            expiryTable.setItems(FXCollections.observableArrayList(data.expiringBatches));
+        if (resolvedData.expiringBatches != null) {
+            expiryTable.setItems(FXCollections.observableArrayList(resolvedData.expiringBatches));
         }
 
         refreshFooterAlerts();

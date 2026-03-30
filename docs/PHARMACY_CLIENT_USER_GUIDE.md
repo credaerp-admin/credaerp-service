@@ -26,6 +26,8 @@ Use the desktop launcher created by the installer:
 - Windows: `ArogyaPOS`
 - macOS: `ArogyaPOS.command`
 
+On a brand-new installation, the very first launch can take longer once while the app loads the offline medicine library and HSN library into the local system database.
+
 ### Daily Closing
 
 Before leaving the store:

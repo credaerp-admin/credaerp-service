@@ -6,6 +6,7 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 
 import java.awt.Color;
 import java.io.File;
@@ -54,7 +55,7 @@ public final class ReportPdfExporter {
                 if (pg.y() - rl.h() < spec.footerTop()) {
                     pg.close(); pg = newPage(pdf, spec, doc, settings, f, cw, ++pn, false);
                 }
-                drawRow(pg.cs(), pg.y(), spec, rl, cw, nums, f, ri++);
+                drawRow(pg.cs(), pg.y(), spec, row, rl, cw, nums, f, ri++);
                 pg.down(rl.h());
             }
             pg.close();
@@ -164,7 +165,7 @@ public final class ReportPdfExporter {
     // ─── Data Row ─────────────────────────────────────────────────────────
 
     private static void drawRow(PDPageContentStream cs, float rowTop, PageSpec spec,
-                                RowLayout rl, List<Float> cw,
+                                List<String> row, RowLayout rl, List<Float> cw,
                                 List<Boolean> nums, Fonts f, int ri) throws IOException {
         if (ri % 2 == 1) {
             cs.setNonStrokingColor(ROW_ALT);
@@ -175,6 +176,8 @@ public final class ReportPdfExporter {
             float w = cw.get(i);
             cellBorder(cs, x, rowTop, w, rl.h());
             boolean right = i < nums.size() && nums.get(i);
+            String raw = i < row.size() ? row.get(i) : "";
+            searchableCellTxt(cs, x, rowTop, raw, f.body, BODY_SIZE);
             cellTxt(cs, x, rowTop, w, rl.h(), rl.lines().get(i), f.body, BODY_SIZE, INK, right);
             x += w;
         }
@@ -207,6 +210,20 @@ public final class ReportPdfExporter {
             txt(cs, font, sz, color, tx, y, l);
             y -= lh(sz);
         }
+    }
+
+    private static void searchableCellTxt(PDPageContentStream cs, float x, float ty,
+                                          String raw, PDFont font, float sz) throws IOException {
+        String s = flattenSearchableText(raw);
+        if (s.isBlank()) return;
+        cs.saveGraphicsState();
+        cs.beginText();
+        cs.setFont(font, sz);
+        cs.setRenderingMode(RenderingMode.NEITHER);
+        cs.newLineAtOffset(x + CPX, ty - CPY - sz);
+        cs.showText(s);
+        cs.endText();
+        cs.restoreGraphicsState();
     }
 
     // ─── Draw Primitives ─────────────────────────────────────────────────
@@ -405,6 +422,10 @@ public final class ReportPdfExporter {
         for (char c : v.toCharArray())
             if (!Character.isISOControl(c) || c == '\t' || c == '\n') sb.append(c == '\t' ? ' ' : c);
         return sb.toString();
+    }
+
+    private static String flattenSearchableText(String raw) {
+        return san(nul(raw, "")).replace('\n', ' ').replaceAll("\\s+", " ").trim();
     }
 
     private static String fmtDt(LocalDateTime dt) {

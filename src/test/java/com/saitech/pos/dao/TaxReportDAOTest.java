@@ -56,6 +56,8 @@ class TaxReportDAOTest {
         when(mockResultSet.getBigDecimal("gst_rate")).thenReturn(new BigDecimal("12.00"));
         when(mockResultSet.getBigDecimal("taxable_value")).thenReturn(new BigDecimal("1000.00"));
         when(mockResultSet.getBigDecimal("total_tax")).thenReturn(new BigDecimal("120.00"));
+        when(mockResultSet.getBigDecimal("total_cgst")).thenReturn(new BigDecimal("60.00"));
+        when(mockResultSet.getBigDecimal("total_sgst")).thenReturn(new BigDecimal("60.00"));
         when(mockResultSet.getBigDecimal("total_value")).thenReturn(new BigDecimal("1120.00"));
 
         List<Map<String, Object>> results = taxReportDAO.getGSTSummaryReport(LocalDate.now().minusDays(30), LocalDate.now());
@@ -70,7 +72,8 @@ class TaxReportDAOTest {
     void testGetGSTR1Report() throws SQLException {
         when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
         when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
-        when(mockResultSet.next()).thenReturn(true, false);
+        when(mockResultSet.next()).thenReturn(true, true, false);
+        when(mockResultSet.getInt(1)).thenReturn(1);
         
         when(mockResultSet.getString("invoice_no")).thenReturn("SALE-001");
         when(mockResultSet.getTimestamp("invoice_date")).thenReturn(Timestamp.valueOf("2026-03-01 10:00:00"));

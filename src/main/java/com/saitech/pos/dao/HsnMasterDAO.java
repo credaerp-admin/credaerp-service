@@ -89,8 +89,8 @@ public class HsnMasterDAO {
             if (populateIfEmpty) {
                 ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM hsn_master");
                 if (rs.next() && rs.getInt(1) == 0) {
-                    logger.info("HSN Master table is empty. Attempting to populate data from local JSON resources...");
-                    populateDataFromResources();
+                    logger.info("HSN Master table is empty. Populating data from local JSON resources...");
+                    populateDataFromResources(conn);
                 }
             }
         }
@@ -110,67 +110,58 @@ public class HsnMasterDAO {
         return length == 4 || length == 6 || length == 8;
     }
 
-    private void populateDataFromResources() {
+    private void populateDataFromResources(Connection conn) {
         if (!populationInProgress.compareAndSet(false, true)) {
             logger.info("HSN master population is already in progress. Skipping duplicate request.");
             return;
         }
 
-        // Run on a dedicated daemon worker so large bootstrap imports cannot contend with user-facing tasks
-        Thread populationThread = new Thread(() -> {
-            try (Connection conn = DatabaseUtil.getConnection();
-                 InputStream in = getClass().getResourceAsStream("/data/hsn.json")) {
-                
-                if (in == null) {
-                    logger.error("Could not find /data/hsn.json in classpath. HSN Master cannot be populated offline.");
-                    return;
-                }
-                
-                ObjectMapper mapper = new ObjectMapper();
-                JsonNode rootArray = mapper.readTree(in);
-                
-                String insertSql = "INSERT INTO hsn_master (hsn_code, description, cgst, sgst, igst) " +
-                                   "VALUES (?, ?, ?, ?, ?) ON CONFLICT (hsn_code) DO NOTHING";
-                
-                conn.setAutoCommit(false);
-                try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
-                    int count = 0;
-                    for (JsonNode node : rootArray) {
-                        String hsn = normalizeHsnCode(node.path("hsn").asText());
-                        if (!isReportableHsnCode(hsn)) continue;
-                        
-                        ps.setString(1, hsn);
-                        ps.setString(2, node.path("description").asText());
-                        
-                        // Handling possible empty or non-numeric tax values in JSON
-                        ps.setDouble(3, parseTax(node.path("CGST").asText()));
-                        ps.setDouble(4, parseTax(node.path("SGST").asText()));
-                        ps.setDouble(5, parseTax(node.path("IGST").asText()));
-                        
-                        ps.addBatch();
-                        count++;
-                        
-                        if (count % 1000 == 0) {
-                            ps.executeBatch();
-                        }
-                    }
-                    ps.executeBatch(); // final batch
-                    conn.commit();
-                    logger.info("Successfully populated {} HSN codes from local resource.", count);
-                } catch (SQLException e) {
-                    conn.rollback();
-                    logger.error("Database error while populating HSN data from resource", e);
-                } finally {
-                    conn.setAutoCommit(true);
-                }
-            } catch (Exception e) {
-                logger.error("Failed to fetch and process local HSN JSON data", e);
-            } finally {
-                populationInProgress.set(false);
+        try (InputStream in = getClass().getResourceAsStream("/data/hsn.json")) {
+            if (in == null) {
+                logger.error("Could not find /data/hsn.json in classpath. HSN Master cannot be populated offline.");
+                return;
             }
-        }, "HSN-Populate-Thread");
-        populationThread.setDaemon(true);
-        populationThread.start();
+
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode rootArray = mapper.readTree(in);
+
+            String insertSql = "INSERT INTO hsn_master (hsn_code, description, cgst, sgst, igst) " +
+                    "VALUES (?, ?, ?, ?, ?) ON CONFLICT (hsn_code) DO NOTHING";
+
+            boolean originalAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
+                int count = 0;
+                for (JsonNode node : rootArray) {
+                    String hsn = normalizeHsnCode(node.path("hsn").asText());
+                    if (!isReportableHsnCode(hsn)) continue;
+
+                    ps.setString(1, hsn);
+                    ps.setString(2, node.path("description").asText());
+                    ps.setDouble(3, parseTax(node.path("CGST").asText()));
+                    ps.setDouble(4, parseTax(node.path("SGST").asText()));
+                    ps.setDouble(5, parseTax(node.path("IGST").asText()));
+                    ps.addBatch();
+                    count++;
+
+                    if (count % 1000 == 0) {
+                        ps.executeBatch();
+                    }
+                }
+                ps.executeBatch();
+                conn.commit();
+                logger.info("Successfully populated {} HSN codes from local resource.", count);
+            } catch (SQLException e) {
+                conn.rollback();
+                logger.error("Database error while populating HSN data from resource", e);
+            } finally {
+                conn.setAutoCommit(originalAutoCommit);
+            }
+        } catch (Exception e) {
+            logger.error("Failed to fetch and process local HSN JSON data", e);
+        } finally {
+            populationInProgress.set(false);
+        }
     }
 
     private double parseTax(String value) {

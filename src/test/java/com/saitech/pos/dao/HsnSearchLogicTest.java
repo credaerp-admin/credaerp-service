@@ -73,6 +73,6 @@ class HsnSearchLogicTest {
         
         assertFalse(results.isEmpty());
         assertEquals("30041010", results.get(0).getHsn());
-        verify(mockPreparedStatement).setString(eq(2), eq("%PENI%"));
+        verify(mockPreparedStatement).setString(eq(1), eq("%PENI%"));
     }
 }

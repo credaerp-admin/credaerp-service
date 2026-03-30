@@ -663,8 +663,8 @@ public class PurchaseController implements Initializable {
             if (totalTaxPct == null) totalTaxPct = BigDecimal.ZERO;
             applyTaxPercentageFields(totalTaxPct);
             
-            // High-Speed UX: Focus Quantity first (as per user request)
-            qtyField.requestFocus();
+            // Retail Workflow: Focus Batch Number first for Procurement
+            batchField.requestFocus();
         } finally {
             this.isItemSelectionActive = false;
         }

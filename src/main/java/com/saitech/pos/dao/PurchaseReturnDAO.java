@@ -28,6 +28,7 @@ public class PurchaseReturnDAO {
         PreparedStatement psItem = null;
         PreparedStatement psBatch = null;
         PreparedStatement psUpdateMaster = null;
+        PreparedStatement psLedger = null;
         ResultSet generatedKeys = null;
         int returnId = 0;
 
@@ -97,7 +98,7 @@ public class PurchaseReturnDAO {
 
             String sqlUpdateMaster = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
             psUpdateMaster = conn.prepareStatement(sqlUpdateMaster);
-            PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
+            psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
 
             for (PurchaseReturnItem item : pReturn.getItems()) {
                 // Item mapping
@@ -145,7 +146,6 @@ public class PurchaseReturnDAO {
                 ensureBatchAdjustmentSucceeded(psUpdateMaster.executeBatch(), "purchase return item stock deduction");
                 psLedger.executeBatch();
             }
-            psLedger.close();
 
             if (financialImpactApplied) {
                 applyPurchaseAdjustmentToInvoice(conn, pReturn.getPurchaseId(), pReturn.getNetAmount());
@@ -171,7 +171,8 @@ public class PurchaseReturnDAO {
             try { if (psItem != null) psItem.close(); } catch (SQLException e) {}
             try { if (psBatch != null) psBatch.close(); } catch (SQLException e) {}
             try { if (psUpdateMaster != null) psUpdateMaster.close(); } catch (SQLException e) {}
-            try { if (conn != null) conn.close(); } catch (SQLException e) {}
+            try { if (psLedger != null) psLedger.close(); } catch (SQLException e) {}
+            try { if (conn != null) { conn.setAutoCommit(true); conn.close(); } } catch (SQLException e) {}
         }
     }
     public java.util.List<PurchaseReturn> getReturnsByCriteria(String query, java.time.LocalDate start, java.time.LocalDate end) {
