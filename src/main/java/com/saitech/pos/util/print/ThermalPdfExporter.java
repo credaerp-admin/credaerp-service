@@ -34,7 +34,7 @@ public final class ThermalPdfExporter {
 
     /** 80 mm in points (1 pt = 1/72 inch, 1 inch = 25.4 mm) */
     private static final float PAGE_W     = 80f / 25.4f * 72f;   // ≈ 226.77 pt
-    private static final float MARGIN     = 8f;
+    private static final float MARGIN     = 12f;
     private static final float CONTENT_W  = PAGE_W - MARGIN * 2;
 
     private static final float NAME_SZ    = 11f;

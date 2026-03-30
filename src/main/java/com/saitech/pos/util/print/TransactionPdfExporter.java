@@ -21,17 +21,17 @@ import java.util.List;
  */
 public final class TransactionPdfExporter {
 
-    private static final float SHOP_SIZE  = 17f, TITLE_SIZE  = 12f, BODY_SIZE = 8.8f;
-    private static final float SMALL_SIZE = 7.8f, HDR_SIZE   = 8.2f, LBL_SIZE = 7.5f;
-    private static final float EMPH_SIZE  = 13f;
-    private static final float MARGIN     = 38f, LINE_GAP = 3.2f;
-    private static final float CPX        = 5f,  CPY = 5f, INFO_GAP = 8f;
-    private static final float FOOT_SPACE = 36f, SIG_H = 72f;
+    private static final float SHOP_SIZE  = 23f, TITLE_SIZE  = 12f, BODY_SIZE = 8.25f;
+    private static final float SMALL_SIZE = 7.5f, HDR_SIZE   = 8.25f, LBL_SIZE = 7.2f;
+    private static final float EMPH_SIZE  = 20f;
+    private static final float MARGIN     = 28f, LINE_GAP = 3.2f;
+    private static final float CPX        = 6f,  CPY = 7f, INFO_GAP = 8f;
+    private static final float FOOT_SPACE = 32f, SIG_H = 72f;
 
-    private static final Color HDR_FILL  = new Color(235,243,248), ROW_ALT   = new Color(250,252,254);
-    private static final Color BOX_FILL  = new Color(246,249,251), NOTICE_BG = new Color(255,249,245);
-    private static final Color BORDER    = new Color(208,218,226), RULE      = new Color(190,205,216);
-    private static final Color INK       = new Color(22,42,60),    MUTED     = new Color(88,108,124);
+    private static final Color HDR_FILL  = new Color(245, 248, 250), ROW_ALT   = new Color(251, 253, 254);
+    private static final Color BOX_FILL  = new Color(246, 249, 251), NOTICE_BG = new Color(255, 248, 244);
+    private static final Color BORDER    = new Color(217, 227, 234), RULE      = new Color(217, 227, 234);
+    private static final Color INK       = new Color(22, 50, 71),    MUTED     = new Color(96, 114, 132);
 
     private TransactionPdfExporter() {}
 

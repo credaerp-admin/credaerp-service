@@ -5,14 +5,19 @@ import com.saitech.pos.model.*;
 import com.saitech.pos.util.print.*;
 import javafx.scene.Node;
 
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.printing.PDFPageable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import javax.print.PrintServiceLookup;
+import java.awt.print.PrinterException;
+import java.awt.print.PrinterJob;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.function.Consumer;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Centralised print/export gateway for ArogyaPOS.
@@ -248,8 +253,13 @@ public class PrinterUtil {
             try {
                 tmp = File.createTempFile("arogya_print_", ".pdf");
                 generateTransactionPdf(doc, cs, tmp);
-                sendToPrinter(tmp, cs, jobName);
-                complete(onComplete, true);
+                if (hasPrinters()) {
+                    sendToPrinter(tmp, cs, jobName);
+                    complete(onComplete, true);
+                } else {
+                    log.info("No printer detected for {}, falling back to PDF download.", jobName);
+                    javafx.application.Platform.runLater(() -> offerSaveDialog(doc, cs, jobName, onComplete));
+                }
             } catch (Exception e) {
                 log.error("Print failed for {}", jobName, e);
                 // Fall back: offer save-to-PDF dialog on FX thread
@@ -270,8 +280,14 @@ public class PrinterUtil {
             try {
                 tmp = File.createTempFile("arogya_report_", ".pdf");
                 ReportPdfExporter.export(doc, cs, tmp);
-                sendToPrinter(tmp, cs, jobName);
-                complete(onComplete, true);
+                if (hasPrinters()) {
+                    sendToPrinter(tmp, cs, jobName);
+                    complete(onComplete, true);
+                } else {
+                    log.info("No printer detected for {}, offering PDF save.", jobName);
+                    final ReportPrintDocument rdoc = doc;
+                    javafx.application.Platform.runLater(() -> offerSaveDialog(rdoc, cs, jobName, onComplete));
+                }
             } catch (Exception e) {
                 log.error("Report print failed for {}", jobName, e);
                 final ReportPrintDocument d = doc;
@@ -310,26 +326,51 @@ public class PrinterUtil {
      * Falls back to Desktop.open() so user can print from the viewer.
      */
     private static void sendToPrinter(File pdfFile, CompanySettings cs, String jobName) {
-        try {
+        try (PDDocument document = PDDocument.load(pdfFile)) {
+            PrinterJob job = PrinterJob.getPrinterJob();
+            job.setJobName(jobName);
+
+            // In PDFBox 2.0.x, PDFPageable handles the page scaling automatically
+            // based on the document's media box. 
+            job.setPageable(new PDFPageable(document));
+
             if (cs.isSilentPrint()) {
-                // Silent: use AWT desktop print command
-                if (java.awt.Desktop.isDesktopSupported()
-                        && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.PRINT)) {
-                    java.awt.Desktop.getDesktop().print(pdfFile);
-                    log.info("Sent '{}' to OS printer silently.", jobName);
-                    return;
+                job.print();
+                log.info("Sent '{}' to default printer silently.", jobName);
+            } else {
+                if (job.printDialog()) {
+                    job.print();
+                    log.info("Sent '{}' to selected printer.", jobName);
+                } else {
+                    log.info("Print job '{}' cancelled by user.", jobName);
                 }
             }
-            // Non-silent or PRINT not supported: open in system PDF viewer (user clicks Print)
+        } catch (PrinterException | IOException e) {
+            log.warn("Native print failed for {}, trying OS fallback: {}", jobName, e.getMessage());
+            tryOsPrint(pdfFile, cs, jobName);
+        }
+    }
+
+    private static void tryOsPrint(File pdfFile, CompanySettings cs, String jobName) {
+        try {
             if (java.awt.Desktop.isDesktopSupported()
                     && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
                 java.awt.Desktop.getDesktop().open(pdfFile);
-                log.info("Opened '{}' in system viewer for printing.", jobName);
+                log.info("Opened '{}' in system viewer as fallback.", jobName);
             } else {
-                throw new IOException("No Desktop OPEN/PRINT action available.");
+                throw new IOException("No Desktop OPEN action available.");
             }
         } catch (IOException e) {
-            throw new RuntimeException("Could not send '" + jobName + "' to printer: " + e.getMessage(), e);
+            throw new RuntimeException("Could not print/open '" + jobName + "': " + e.getMessage(), e);
+        }
+    }
+
+    private static boolean hasPrinters() {
+        try {
+            return PrintServiceLookup.lookupPrintServices(null, null).length > 0;
+        } catch (Exception e) {
+            log.error("Error checking printer availability", e);
+            return false;
         }
     }
 
@@ -350,6 +391,28 @@ public class PrinterUtil {
                 complete(onComplete, true);
             } catch (IOException e) {
                 log.error("PDF save fallback failed for {}", jobName, e);
+                javafx.application.Platform.runLater(() ->
+                        status.error("PDF Failed", "Could not save " + jobName + "."));
+                complete(onComplete, false);
+            }
+        });
+    }
+
+    private static void offerSaveDialog(ReportPrintDocument doc,
+                                        CompanySettings cs, String jobName,
+                                        Consumer<Boolean> onComplete) {
+        File file = choosePdfFile(jobName);
+        if (file == null) { complete(onComplete, false); return; }
+        ExportStatusPopup.Handle status = ExportStatusPopup.showProgress(
+                "Saving PDF", "Saving " + jobName + " as PDF…");
+        PdfExportRuntime.executeExport(jobName, () -> {
+            try {
+                ReportPdfExporter.export(doc, cs, file);
+                javafx.application.Platform.runLater(() ->
+                        status.success("PDF Saved", jobName + " saved to " + file.getName()));
+                complete(onComplete, true);
+            } catch (IOException e) {
+                log.error("Report PDF save fallback failed for {}", jobName, e);
                 javafx.application.Platform.runLater(() ->
                         status.error("PDF Failed", "Could not save " + jobName + "."));
                 complete(onComplete, false);
