@@ -20,11 +20,11 @@ public final class TransactionPrintLayout {
     private static final double CONTENT_WIDTH = PAGE_WIDTH - 56;
     private static final double FIRST_PAGE_ROW_BUDGET = 470;
     private static final double CONTINUATION_ROW_BUDGET = 620;
-    private static final String COLOR_TEXT = "#163247";
-    private static final String COLOR_MUTED = "#607284";
-    private static final String COLOR_BORDER = "#D9E3EA";
-    private static final String COLOR_SOFT = "#F5F8FA";
-    private static final String COLOR_ROW_ALT = "#FBFDFE";
+    private static final String COLOR_TEXT = "#1e293b";
+    private static final String COLOR_MUTED = "#64748b";
+    private static final String COLOR_BORDER = "#e2e8f0";
+    private static final String COLOR_SOFT = "#f8fafc";
+    private static final String COLOR_ROW_ALT = "#fcfdfd";
 
     private TransactionPrintLayout() {
     }

@@ -43,7 +43,7 @@ public class DashboardDAO {
                     "(SELECT COUNT(*) FROM held_sale WHERE tenant_id = ?) AS held_sales_count, " +
                     "(SELECT COALESCE(SUM(total_amount), 0) FROM held_sale WHERE tenant_id = ?) AS held_sales_value";
             try (PreparedStatement ps = conn.prepareStatement(summarySql)) {
-                for (int index = 1; index <= 10; index++) {
+                for (int index = 1; index <= 11; index++) {
                     ps.setInt(index, tenantId);
                 }
                 try (ResultSet rs = ps.executeQuery()) {

@@ -49,8 +49,9 @@ public class PrinterUtil {
 
     private static final Logger log = LoggerFactory.getLogger(PrinterUtil.class);
     private static final CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
-    private static final double PREVIEW_PDF_SCALE = 2.0;
+    private static final double PREVIEW_PDF_SCALE = 3.0;
     private static final double EXPORT_PAGE_PADDING = 12.0;
+    private static final String APP_CSS_PATH = "/css/style.css";
     private static final float PDF_PAGE_WIDTH = PDRectangle.A4.getWidth();
 
     // ─── Settings ─────────────────────────────────────────────────────────
@@ -537,6 +538,12 @@ public class PrinterUtil {
             root.setPrefSize(snapshotWidth, snapshotHeight);
             root.resize(snapshotWidth, snapshotHeight);
             Scene scene = new Scene(root, snapshotWidth, snapshotHeight, Color.WHITE);
+            try {
+                String cssUri = PrinterUtil.class.getResource(APP_CSS_PATH).toExternalForm();
+                scene.getStylesheets().add(cssUri);
+            } catch (Exception e) {
+                log.warn("Could not load application CSS for snapshot: {}", APP_CSS_PATH);
+            }
             root.applyCss();
             root.layout();
 

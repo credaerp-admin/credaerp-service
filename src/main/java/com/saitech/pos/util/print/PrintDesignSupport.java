@@ -28,15 +28,15 @@ import java.util.List;
 import java.util.function.Function;
 
 final class PrintDesignSupport {
-    private static final String FONT_FAMILY = "Arial";
-    private static final String COLOR_TEXT = "#163247";
-    private static final String COLOR_MUTED = "#607284";
-    private static final String COLOR_BORDER = "#D9E3EA";
-    private static final String COLOR_SOFT = "#F5F8FA";
+    private static final String FONT_FAMILY = "'Segoe UI', 'Roboto', 'Inter', 'SF Pro Display', sans-serif";
+    private static final String COLOR_TEXT = "#1e293b";
+    private static final String COLOR_MUTED = "#64748b";
+    private static final String COLOR_BORDER = "#e2e8f0";
+    private static final String COLOR_SOFT = "#f8fafc";
     private static final String COLOR_PAGE = "#FFFFFF";
-    private static final String COLOR_SUCCESS = "#1F7A5A";
-    private static final String COLOR_DANGER = "#B7483A";
-    private static final String COLOR_INFO = "#1F5F8B";
+    private static final String COLOR_SUCCESS = "#10b981";
+    private static final String COLOR_DANGER = "#ef4444";
+    private static final String COLOR_INFO = "#1066c2";
 
     private PrintDesignSupport() {
     }
