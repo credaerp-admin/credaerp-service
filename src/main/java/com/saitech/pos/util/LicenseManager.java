@@ -5,8 +5,13 @@ import com.saitech.pos.model.LicenseInfo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.KeyFactory;
@@ -18,6 +23,11 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.Enumeration;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Manages offline license validation for ArogyaPOS.
@@ -27,6 +37,10 @@ import java.util.Enumeration;
  * 
  * The license key is verified locally using the embedded RSA public key.
  * Anti-tampering: compares system clock against last-validated timestamp.
+ *
+ * Machine binding is enforced at activation time. Ongoing offline use relies on
+ * the persisted signed license plus expiry validation so transient network changes
+ * do not block a live business installation.
  */
 public class LicenseManager {
     private static final Logger logger = LoggerFactory.getLogger(LicenseManager.class);
@@ -41,6 +55,11 @@ public class LicenseManager {
         "7pbF+wIDAQAB";
 
     private static final int CLOCK_TAMPER_TOLERANCE_HOURS = 48;
+    private static final int PROCESS_TIMEOUT_SECONDS = 3;
+    private static final String MACHINE_ID_OVERRIDE_PROPERTY = "pos.license.machineId";
+    private static final String MACHINE_ID_OVERRIDE_ENV = "AROGYAPOS_MACHINE_ID";
+    private static final Pattern MAC_IOREG_PATTERN = Pattern.compile("\"IOPlatformUUID\"\\s*=\\s*\"([^\"]+)\"");
+    private static final Pattern WINDOWS_MACHINE_GUID_PATTERN = Pattern.compile("MachineGuid\\s+REG_SZ\\s+(.+)");
     
     private static LicenseInfo cachedLicense = null;
     private static String cachedFingerprint = null;
@@ -49,48 +68,15 @@ public class LicenseManager {
 
     /**
      * Generate hardware fingerprint for this machine.
-     * Uses MAC address + hostname hash.
+     * Prefers a stable OS machine identifier instead of live network MAC state,
+     * because Wi-Fi private/random MACs can change by network.
      */
     public static String getHardwareFingerprint() {
         if (cachedFingerprint != null) return cachedFingerprint;
         
         try {
-            StringBuilder sb = new StringBuilder();
-            
-            // Get hostname
-            String hostname = InetAddress.getLocalHost().getHostName();
-            sb.append(hostname).append("|");
-            
-            // Sort physical network interfaces for deterministic MAC selection
-            java.util.List<NetworkInterface> validInterfaces = new java.util.ArrayList<>();
-            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-            while (interfaces.hasMoreElements()) {
-                NetworkInterface ni = interfaces.nextElement();
-                // We exclude loopback, virtual, and point-to-point (vpn, tunnels)
-                if (ni.isLoopback() || ni.isVirtual() || ni.isPointToPoint()) continue;
-                
-                byte[] mac = ni.getHardwareAddress();
-                if (mac != null && mac.length == 6) { 
-                    validInterfaces.add(ni);
-                }
-            }
-            
-            // Sort deterministically to avoid fingerprint changing based on interface enum order
-            validInterfaces.sort(java.util.Comparator.comparing(NetworkInterface::getName));
-            
-            if (!validInterfaces.isEmpty()) {
-                byte[] mac = validInterfaces.get(0).getHardwareAddress();
-                for (byte b : mac) {
-                    sb.append(String.format("%02X", b));
-                }
-            } else {
-                sb.append("NO_MAC");
-            }
-            
-            // Hash the combined string
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] hash = md.digest(sb.toString().getBytes(StandardCharsets.UTF_8));
-            cachedFingerprint = bytesToHex(hash).substring(0, 32); // First 32 chars
+            String seed = resolveFingerprintSeed();
+            cachedFingerprint = hashFingerprint(seed);
             return cachedFingerprint;
         } catch (Exception e) {
             logger.error("Failed to generate hardware fingerprint", e);
@@ -99,9 +85,7 @@ public class LicenseManager {
                               System.getProperty("os.name") + "|" +
                               System.getProperty("os.arch");
             try {
-                MessageDigest md = MessageDigest.getInstance("SHA-256");
-                byte[] hash = md.digest(fallback.getBytes(StandardCharsets.UTF_8));
-                cachedFingerprint = bytesToHex(hash).substring(0, 32);
+                cachedFingerprint = hashFingerprint(fallback);
             } catch (Exception ex) {
                 cachedFingerprint = "FALLBACK-" + fallback.hashCode();
             }
@@ -164,9 +148,24 @@ public class LicenseManager {
     public static boolean isLicenseValid() {
         LicenseInfo license = getLicenseInfo();
         if (license == null) return false;
-        
+
+        LicenseInfo decoded = decodeLicenseKey(license.getLicenseKey());
+        if (decoded == null) {
+            logger.warn("Stored license could not be decoded or signature verification failed.");
+            return false;
+        }
+        if (decoded.getExpiryDate() == null || decoded.getExpiryDate().isBefore(LocalDate.now())) {
+            return false;
+        }
+
         String currentFp = getHardwareFingerprint();
-        if (!license.isValid(currentFp)) return false;
+        boolean fingerprintMatches = currentFp.equals(decoded.getHardwareFingerprint())
+                || currentFp.equals(license.getHardwareFingerprint());
+        if (!fingerprintMatches) {
+            logger.warn("Installed license fingerprint mismatch. Stored: {}, Current: {}. "
+                            + "Allowing signed installed license to continue for offline reliability.",
+                    license.getHardwareFingerprint(), currentFp);
+        }
         
         // Anti-tampering: check if system clock has been rolled back
         if (license.getLastValidatedAt() != null) {
@@ -291,5 +290,158 @@ public class LicenseManager {
      */
     public static void invalidateCache() {
         cachedLicense = null;
+        cachedFingerprint = null;
+    }
+
+    private static String resolveFingerprintSeed() throws Exception {
+        String override = firstNonBlank(System.getProperty(MACHINE_ID_OVERRIDE_PROPERTY),
+                System.getenv(MACHINE_ID_OVERRIDE_ENV));
+        if (override != null) {
+            logger.info("Using overridden machine identifier source.");
+            return "override|" + override;
+        }
+
+        String osMachineId = resolveOsMachineId();
+        if (osMachineId != null) {
+            String hostname = safeHostname();
+            logger.info("Using stable OS machine identifier for license fingerprint.");
+            return "stable|" + hostname + "|" + osMachineId;
+        }
+
+        logger.warn("Stable OS machine identifier unavailable. Falling back to legacy network-derived fingerprint.");
+        return resolveLegacyNetworkSeed();
+    }
+
+    private static String resolveOsMachineId() {
+        String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        try {
+            if (osName.contains("mac")) {
+                return resolveMacPlatformUuid();
+            }
+            if (osName.contains("win")) {
+                return resolveWindowsMachineGuid();
+            }
+            return resolveLinuxMachineId();
+        } catch (Exception e) {
+            logger.warn("Could not resolve stable OS machine identifier: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private static String resolveMacPlatformUuid() throws IOException, InterruptedException {
+        String output = runCommand(List.of("ioreg", "-rd1", "-c", "IOPlatformExpertDevice"));
+        if (output == null) {
+            return null;
+        }
+        Matcher matcher = MAC_IOREG_PATTERN.matcher(output);
+        return matcher.find() ? matcher.group(1).trim() : null;
+    }
+
+    private static String resolveWindowsMachineGuid() throws IOException, InterruptedException {
+        String output = runCommand(List.of("reg", "query",
+                "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography",
+                "/v", "MachineGuid"));
+        if (output == null) {
+            return null;
+        }
+        Matcher matcher = WINDOWS_MACHINE_GUID_PATTERN.matcher(output);
+        return matcher.find() ? matcher.group(1).trim() : null;
+    }
+
+    private static String resolveLinuxMachineId() throws IOException {
+        for (String candidate : List.of("/etc/machine-id", "/var/lib/dbus/machine-id")) {
+            Path path = Path.of(candidate);
+            if (!Files.exists(path)) {
+                continue;
+            }
+            String value = Files.readString(path, StandardCharsets.UTF_8).trim();
+            if (!value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static String resolveLegacyNetworkSeed() throws Exception {
+        StringBuilder sb = new StringBuilder();
+        sb.append(safeHostname()).append("|");
+
+        List<NetworkInterface> validInterfaces = new java.util.ArrayList<>();
+        Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+        while (interfaces.hasMoreElements()) {
+            NetworkInterface ni = interfaces.nextElement();
+            if (ni.isLoopback() || ni.isVirtual() || ni.isPointToPoint()) {
+                continue;
+            }
+            byte[] mac = ni.getHardwareAddress();
+            if (mac != null && mac.length == 6) {
+                validInterfaces.add(ni);
+            }
+        }
+
+        validInterfaces.sort(java.util.Comparator.comparing(NetworkInterface::getName));
+        if (validInterfaces.isEmpty()) {
+            sb.append("NO_MAC");
+            return sb.toString();
+        }
+
+        for (NetworkInterface ni : validInterfaces) {
+            byte[] mac = ni.getHardwareAddress();
+            if (mac == null) {
+                continue;
+            }
+            sb.append(ni.getName()).append('=');
+            for (byte b : mac) {
+                sb.append(String.format("%02X", b));
+            }
+            sb.append('|');
+        }
+        return sb.toString();
+    }
+
+    private static String runCommand(List<String> command) throws IOException, InterruptedException {
+        Process process = new ProcessBuilder(command)
+                .redirectErrorStream(true)
+                .start();
+        boolean finished = process.waitFor(PROCESS_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        if (!finished) {
+            process.destroyForcibly();
+            return null;
+        }
+
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+            StringBuilder output = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                output.append(line).append('\n');
+            }
+            return output.toString();
+        }
+    }
+
+    private static String safeHostname() {
+        try {
+            return InetAddress.getLocalHost().getHostName();
+        } catch (Exception e) {
+            return firstNonBlank(System.getenv("COMPUTERNAME"), System.getenv("HOSTNAME"), "unknown-host");
+        }
+    }
+
+    private static String hashFingerprint(String seed) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        byte[] hash = md.digest(seed.getBytes(StandardCharsets.UTF_8));
+        return bytesToHex(hash).substring(0, 32);
+    }
+
+    private static String firstNonBlank(String... values) {
+        if (values == null) {
+            return null;
+        }
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value.trim();
+            }
+        }
+        return null;
     }
 }

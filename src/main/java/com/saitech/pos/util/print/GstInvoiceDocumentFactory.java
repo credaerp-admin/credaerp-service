@@ -1,0 +1,201 @@
+package com.saitech.pos.util.print;
+
+import com.saitech.pos.model.CompanySettings;
+import com.saitech.pos.model.SaleInvoice;
+import com.saitech.pos.model.SaleItem;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.List;
+
+final class GstInvoiceDocumentFactory {
+    private GstInvoiceDocumentFactory() {
+    }
+
+    static GstInvoiceDocument from(SaleInvoice invoice, CompanySettings settings) {
+        SaleInvoice safeInvoice = invoice != null ? invoice : new SaleInvoice();
+        CompanySettings safeSettings = settings != null ? settings : new CompanySettings();
+
+        List<String> drugLicenses = new ArrayList<>();
+        if (safeSettings.getDlNo1() != null && !safeSettings.getDlNo1().isBlank()) {
+            drugLicenses.add(safeSettings.getDlNo1().trim());
+        }
+        if (safeSettings.getDlNo2() != null && !safeSettings.getDlNo2().isBlank()) {
+            drugLicenses.add(safeSettings.getDlNo2().trim());
+        }
+        if (drugLicenses.isEmpty() && safeSettings.getDrugLicenseNo() != null && !safeSettings.getDrugLicenseNo().isBlank()) {
+            drugLicenses.add(safeSettings.getDrugLicenseNo().trim());
+        }
+
+        List<GstInvoiceDocument.ItemLine> lines = new ArrayList<>();
+        BigDecimal totalMrpValue = BigDecimal.ZERO;
+        BigDecimal totalDiscount = BigDecimal.ZERO;
+        BigDecimal taxableAmount = BigDecimal.ZERO;
+        BigDecimal cgstTotal = BigDecimal.ZERO;
+        BigDecimal sgstTotal = BigDecimal.ZERO;
+
+        List<SaleItem> items = safeInvoice.getItems() != null ? safeInvoice.getItems() : List.of();
+        for (int index = 0; index < items.size(); index++) {
+            SaleItem item = items.get(index);
+            BigDecimal chargeableQty = chargeableQuantity(item);
+            BigDecimal itemTotal = GstInvoiceSupport.amount(item.getMrp()).multiply(chargeableQty).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal discountValue = resolveDiscount(item, itemTotal);
+            BigDecimal taxableValue = itemTotal.subtract(discountValue).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal cgstRate = halfTaxRate(item.getTaxPercent());
+            BigDecimal sgstRate = halfTaxRate(item.getTaxPercent());
+            BigDecimal cgstAmount = resolveTaxComponent(item.getCgstAmount(), taxableValue, cgstRate);
+            BigDecimal sgstAmount = resolveTaxComponent(item.getSgstAmount(), taxableValue, sgstRate);
+            BigDecimal finalAmount = taxableValue.add(cgstAmount).add(sgstAmount).setScale(2, RoundingMode.HALF_UP);
+
+            totalMrpValue = totalMrpValue.add(itemTotal);
+            totalDiscount = totalDiscount.add(discountValue);
+            taxableAmount = taxableAmount.add(taxableValue);
+            cgstTotal = cgstTotal.add(cgstAmount);
+            sgstTotal = sgstTotal.add(sgstAmount);
+
+            lines.add(new GstInvoiceDocument.ItemLine(
+                    index + 1,
+                    GstInvoiceSupport.safe(item.getItemName(), "Item"),
+                    GstInvoiceSupport.safe(item.getHsnCode(), "-"),
+                    GstInvoiceSupport.safe(item.getManufacturerName(), "-"),
+                    quantityDisplay(item),
+                    unitDisplay(item),
+                    GstInvoiceSupport.safe(item.getBatchNo(), "-"),
+                    GstInvoiceSupport.formatExpiry(item.getExpiryDate()),
+                    itemTotal,
+                    item.getMrp(),
+                    discountDisplay(item, itemTotal, discountValue),
+                    discountValue,
+                    taxableValue,
+                    cgstRate,
+                    sgstRate,
+                    finalAmount));
+        }
+
+        BigDecimal grandTotal = GstInvoiceSupport.amount(safeInvoice.getNetAmount());
+        if (grandTotal.compareTo(BigDecimal.ZERO) <= 0) {
+            grandTotal = taxableAmount.add(cgstTotal).add(sgstTotal).add(GstInvoiceSupport.amount(safeInvoice.getRoundOff()));
+        }
+
+        return new GstInvoiceDocument(
+                "GST Invoice",
+                new GstInvoiceDocument.HeaderSection(
+                        safeSettings.getPharmacyName(),
+                        safeSettings.getFullAddress(),
+                        firstNonBlank(safeSettings.getPhone(), safeSettings.getMobile()),
+                        safeSettings.getEmail(),
+                        firstNonBlank(safeSettings.getGstin(), safeSettings.getGstNo()),
+                        drugLicenses),
+                new GstInvoiceDocument.CustomerSection(
+                        safeInvoice.getCustomerName(),
+                        safeInvoice.getCustomerAddress(),
+                        safeInvoice.getCustomerPhone(),
+                        safeInvoice.getCustomerGstin(),
+                        safeInvoice.getDoctorName()),
+                new GstInvoiceDocument.MetadataSection(
+                        safeInvoice.getInvoiceNo(),
+                        GstInvoiceSupport.formatDateTime(safeInvoice.getInvoiceDate()),
+                        firstNonBlank(safeInvoice.getCreatedByUsername(), "System"),
+                        firstNonBlank(safeInvoice.getReferenceId(), safeInvoice.getTransactionId(), safeInvoice.getInvoiceNo())),
+                lines,
+                new GstInvoiceDocument.SummarySection(
+                        lines.size(),
+                        totalMrpValue.setScale(2, RoundingMode.HALF_UP),
+                        totalDiscount.setScale(2, RoundingMode.HALF_UP),
+                        taxableAmount.setScale(2, RoundingMode.HALF_UP),
+                        cgstTotal.setScale(2, RoundingMode.HALF_UP),
+                        sgstTotal.setScale(2, RoundingMode.HALF_UP),
+                        GstInvoiceSupport.amount(safeInvoice.getRoundOff()).setScale(2, RoundingMode.HALF_UP),
+                        grandTotal.setScale(2, RoundingMode.HALF_UP),
+                        GstInvoiceSupport.amountInWords(grandTotal)),
+                new GstInvoiceDocument.FooterSection(
+                        firstNonBlank(safeSettings.getTermsConditions(),
+                                "Goods once sold will be replaced only as per applicable law and store policy."),
+                        "Batch-sensitive medicines are accepted for return only with valid bill, sealed condition, and within the store's approved return window.",
+                        "Authorised Signatory",
+                        firstNonBlank(safeSettings.getPharmacyName(), "Authorised Signatory")));
+    }
+
+    private static BigDecimal chargeableQuantity(SaleItem item) {
+        BigDecimal unitRatio = item != null ? item.getUnitRatio() : BigDecimal.ONE;
+        if (unitRatio == null || unitRatio.compareTo(BigDecimal.ZERO) <= 0) {
+            unitRatio = BigDecimal.ONE;
+        }
+        BigDecimal packQty = BigDecimal.valueOf(item != null ? item.getQuantity() : 0);
+        BigDecimal looseQty = BigDecimal.valueOf(item != null ? item.getLooseQuantity() : 0);
+        return packQty.add(looseQty.divide(unitRatio, 4, RoundingMode.HALF_UP));
+    }
+
+    private static BigDecimal resolveDiscount(SaleItem item, BigDecimal itemTotal) {
+        BigDecimal discount = GstInvoiceSupport.amount(item.getDiscountAmount());
+        if (discount.compareTo(BigDecimal.ZERO) > 0) {
+            return discount.setScale(2, RoundingMode.HALF_UP);
+        }
+        BigDecimal percent = GstInvoiceSupport.amount(item.getDiscountPercent());
+        if (percent.compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        return itemTotal.multiply(percent).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal halfTaxRate(BigDecimal taxPercent) {
+        return GstInvoiceSupport.amount(taxPercent).divide(new BigDecimal("2"), 2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal resolveTaxComponent(BigDecimal existingAmount, BigDecimal taxableValue, BigDecimal rate) {
+        BigDecimal amount = GstInvoiceSupport.amount(existingAmount);
+        if (amount.compareTo(BigDecimal.ZERO) > 0) {
+            return amount.setScale(2, RoundingMode.HALF_UP);
+        }
+        if (taxableValue.compareTo(BigDecimal.ZERO) <= 0 || rate.compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        return taxableValue.multiply(rate).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+    }
+
+    private static String quantityDisplay(SaleItem item) {
+        BigDecimal totalQty = chargeableQuantity(item).stripTrailingZeros();
+        return totalQty.toPlainString();
+    }
+
+    private static String unitDisplay(SaleItem item) {
+        BigDecimal unitRatio = item != null ? item.getUnitRatio() : BigDecimal.ONE;
+        if (unitRatio == null || unitRatio.compareTo(BigDecimal.ONE) <= 0) {
+            return "Unit";
+        }
+        if (item.getQuantity() > 0 && item.getLooseQuantity() > 0) {
+            return "Strip + Pcs";
+        }
+        if (item.getQuantity() > 0) {
+            return "Strip";
+        }
+        return "Pcs";
+    }
+
+    private static String discountDisplay(SaleItem item, BigDecimal itemTotal, BigDecimal discountValue) {
+        BigDecimal percent = GstInvoiceSupport.amount(item.getDiscountPercent());
+        if (percent.compareTo(BigDecimal.ZERO) > 0) {
+            return percent.stripTrailingZeros().toPlainString();
+        }
+        if (discountValue.compareTo(BigDecimal.ZERO) > 0 && itemTotal.compareTo(BigDecimal.ZERO) > 0) {
+            return discountValue.multiply(new BigDecimal("100"))
+                    .divide(itemTotal, 2, RoundingMode.HALF_UP)
+                    .stripTrailingZeros()
+                    .toPlainString();
+        }
+        return "0";
+    }
+
+    private static String firstNonBlank(String... values) {
+        if (values == null) {
+            return null;
+        }
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value.trim();
+            }
+        }
+        return null;
+    }
+}

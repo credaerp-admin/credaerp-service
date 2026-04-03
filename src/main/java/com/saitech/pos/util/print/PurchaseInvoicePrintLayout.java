@@ -80,7 +80,7 @@ public final class PurchaseInvoicePrintLayout {
         }
 
         return new TransactionPrintDocument(
-                "Purchase Invoice Record",
+                "Purchase Invoice",
                 PrintDesignSupport.accentInfo(),
                 info,
                 "Received Items",

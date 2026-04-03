@@ -62,7 +62,7 @@ public final class CustomerPaymentPrintLayout {
         }
 
         return new TransactionPrintDocument(
-                "Customer Payment Receipt",
+                "Payment Receipt",
                 PrintDesignSupport.accentInfo(),
                 info,
                 "Allocation Details",

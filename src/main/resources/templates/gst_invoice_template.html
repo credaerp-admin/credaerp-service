@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>{{document_title}}</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 16px;
+            background: #f2f4f7;
+            color: #111;
+            font-family: "Courier New", monospace;
+        }
+        .invoice {
+            max-width: 900px;
+            margin: 0 auto;
+            background: #fff;
+            border: 1px solid #111;
+        }
+        .thermal .invoice {
+            max-width: 78mm;
+        }
+        .row {
+            display: grid;
+            border-top: 1px solid #111;
+        }
+        .row:first-child {
+            border-top: 0;
+        }
+        .title-row {
+            text-align: center;
+            font-family: Arial, sans-serif;
+            font-size: 13px;
+            font-weight: 700;
+            padding: 6px 8px;
+            letter-spacing: 0.04em;
+        }
+        .header-row {
+            grid-template-columns: 1fr 280px;
+        }
+        .party-row {
+            grid-template-columns: 1fr 280px;
+        }
+        .bottom-row {
+            grid-template-columns: 1fr 280px;
+        }
+        .thermal .header-row,
+        .thermal .party-row,
+        .thermal .bottom-row {
+            grid-template-columns: 1fr;
+        }
+        .cell {
+            padding: 6px 8px;
+            min-width: 0;
+        }
+        .cell.right-split {
+            border-left: 1px solid #111;
+        }
+        .pharmacy-name {
+            font-family: Arial, sans-serif;
+            font-size: 16px;
+            font-weight: 700;
+            text-transform: uppercase;
+            line-height: 1.2;
+            margin-bottom: 3px;
+        }
+        .muted {
+            font-size: 11px;
+            line-height: 1.35;
+        }
+        .kv {
+            display: grid;
+            grid-template-columns: 92px 1fr;
+            gap: 8px;
+            font-size: 11px;
+            line-height: 1.35;
+            margin-bottom: 2px;
+        }
+        .kv strong {
+            font-weight: 700;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+            font-size: 10.5px;
+        }
+        thead th {
+            border-top: 1px solid #111;
+            border-bottom: 1px solid #111;
+            border-right: 1px solid #111;
+            padding: 5px 4px;
+            text-align: left;
+            font-weight: 700;
+        }
+        thead th:last-child {
+            border-right: 0;
+        }
+        tbody td {
+            border-top: 1px solid #111;
+            border-right: 1px solid #111;
+            padding: 4px 4px;
+            vertical-align: top;
+            word-break: break-word;
+        }
+        tbody td:last-child {
+            border-right: 0;
+        }
+        .num {
+            text-align: right;
+        }
+        .note-line {
+            font-size: 10.5px;
+            line-height: 1.35;
+            margin-bottom: 4px;
+        }
+        .summary-row {
+            display: grid;
+            grid-template-columns: 100px 1fr;
+            gap: 8px;
+            font-size: 11px;
+            margin-bottom: 3px;
+        }
+        .summary-row strong:last-child {
+            text-align: right;
+        }
+        .grand {
+            font-family: Arial, sans-serif;
+            font-size: 16px;
+            font-weight: 700;
+        }
+        .signature-row {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 16px;
+            border-top: 1px solid #111;
+            padding: 8px;
+            font-size: 11px;
+        }
+        .signature-row .right {
+            text-align: right;
+        }
+        @page {
+            size: A4;
+            margin: 8mm;
+        }
+    </style>
+</head>
+<body class="{{layout_class}}">
+    <div class="invoice">
+        <div class="title-row">{{document_title}}</div>
+
+        <div class="row header-row">
+            <div class="cell">
+                <div class="pharmacy-name">{{pharmacy_name}}</div>
+                <div class="muted">{{pharmacy_address}}</div>
+                <div class="muted">Phone : {{pharmacy_phone}}</div>
+                <div class="muted">Email : {{pharmacy_email}}</div>
+                <div class="muted">GSTIN : {{pharmacy_gstin}}</div>
+                <div class="muted">DL No. : {{drug_licenses}}</div>
+            </div>
+            <div class="cell right-split">
+                {{metadata_html}}
+            </div>
+        </div>
+
+        <div class="row party-row">
+            <div class="cell">
+                {{customer_html}}
+            </div>
+            <div class="cell right-split">
+                <div class="kv"><strong>BILL TYPE</strong><span>GST INVOICE</span></div>
+            </div>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:3%">#</th>
+                    <th style="width:24%">DESCRIPTION</th>
+                    <th style="width:7%">HSN</th>
+                    <th style="width:10%">MFG</th>
+                    <th class="num" style="width:5%">QTY</th>
+                    <th style="width:6%">UNIT</th>
+                    <th style="width:8%">BATCH</th>
+                    <th style="width:7%">EXPDT</th>
+                    <th class="num" style="width:8%">MRP</th>
+                    <th class="num" style="width:6%">DISC%</th>
+                    <th class="num" style="width:6%">CGST%</th>
+                    <th class="num" style="width:6%">SGST%</th>
+                    <th class="num" style="width:10%">AMOUNT</th>
+                </tr>
+            </thead>
+            <tbody>{{item_rows}}</tbody>
+        </table>
+
+        <div class="row bottom-row">
+            <div class="cell">
+                <div class="note-line"><strong>Amount in Words :</strong> {{amount_in_words}}</div>
+                <div class="note-line"><strong>Terms &amp; Conditions :</strong> {{terms_conditions}}</div>
+                <div class="note-line"><strong>Return Policy :</strong> {{return_policy}}</div>
+            </div>
+            <div class="cell right-split">
+                {{summary_html}}
+            </div>
+        </div>
+
+        <div class="signature-row">
+            <div>For : {{signature_value}}</div>
+            <div class="right">{{signature_label}}</div>
+        </div>
+    </div>
+</body>
+</html>

@@ -525,8 +525,10 @@ public class SaleDAO {
 
     public List<SaleInvoice> getTodaySales(int limit) {
         List<SaleInvoice> invoices = new ArrayList<>();
-        StringBuilder sql = new StringBuilder("SELECT s.*, c.name as customer_name, c.phone as customer_phone FROM sales_invoice s " +
+        StringBuilder sql = new StringBuilder("SELECT s.*, c.name as customer_name, c.phone as customer_phone, " +
+                "c.address as customer_address, c.gst_no as customer_gstin, u.username as created_by_username FROM sales_invoice s " +
                 "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
+                "LEFT JOIN app_user u ON s.created_by = u.id AND u.tenant_id = s.tenant_id " +
                 "WHERE s.invoice_date >= CURRENT_DATE AND s.invoice_date < CURRENT_DATE + INTERVAL '1 day' AND s.tenant_id = ? " +
                 "ORDER BY s.invoice_date DESC");
         if (limit > 0) {
@@ -551,8 +553,10 @@ public class SaleDAO {
     }
 
     public SaleInvoice getInvoiceById(int id) {
-        String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone FROM sales_invoice s " +
+        String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone, " +
+                "c.address as customer_address, c.gst_no as customer_gstin, u.username as created_by_username FROM sales_invoice s " +
                 "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
+                "LEFT JOIN app_user u ON s.created_by = u.id AND u.tenant_id = s.tenant_id " +
                 "WHERE s.id = ? AND s.tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -574,8 +578,10 @@ public class SaleDAO {
     }
 
     public SaleInvoice getInvoiceByNo(String invoiceNo) {
-        String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone FROM sales_invoice s " +
+        String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone, " +
+                "c.address as customer_address, c.gst_no as customer_gstin, u.username as created_by_username FROM sales_invoice s " +
                 "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
+                "LEFT JOIN app_user u ON s.created_by = u.id AND u.tenant_id = s.tenant_id " +
                 "WHERE s.invoice_no = ? AND s.tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -598,8 +604,9 @@ public class SaleDAO {
 
     private List<SaleItem> getItemsForInvoice(Connection conn, int invoiceId) throws SQLException {
         List<SaleItem> items = new ArrayList<>();
-        String sql = "SELECT si.*, i.name as item_name, i.generic_name FROM sales_item si " +
+        String sql = "SELECT si.*, i.name as item_name, i.generic_name, COALESCE(m.name, '') as manufacturer_name FROM sales_item si " +
                 "JOIN item i ON si.item_id = i.id " +
+                "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id AND m.tenant_id = i.tenant_id " +
                 "WHERE si.sales_id = ? AND si.tenant_id = ? AND i.tenant_id = ?";
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -614,6 +621,7 @@ public class SaleDAO {
                 item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
                 item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
                 item.setGenericName(JdbcUtil.safeGetString(rs, "generic_name"));
+                item.setManufacturerName(JdbcUtil.safeGetString(rs, "manufacturer_name"));
                 item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
                 item.setHsnCode(JdbcUtil.safeGetString(rs, "hsn_code"));
                 item.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));
@@ -669,6 +677,8 @@ public class SaleDAO {
         invoice.setCustomerId(JdbcUtil.safeGetInt(rs, "customer_id"));
         invoice.setCustomerName(JdbcUtil.safeGetString(rs, "customer_name"));
         invoice.setCustomerPhone(JdbcUtil.safeGetString(rs, "customer_phone"));
+        invoice.setCustomerAddress(JdbcUtil.safeGetString(rs, "customer_address"));
+        invoice.setCustomerGstin(JdbcUtil.safeGetString(rs, "customer_gstin"));
         invoice.setDoctorName(JdbcUtil.safeGetString(rs, "doctor_name"));
         invoice.setInvoiceDate(JdbcUtil.safeGetLocalDateTime(rs, "invoice_date"));
         invoice.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
@@ -694,6 +704,11 @@ public class SaleDAO {
         invoice.setCreatedAt(JdbcUtil.safeGetString(rs, "created_at"));
         invoice.setTransactionId(JdbcUtil.safeGetString(rs, "transaction_id"));
         invoice.setTerminalId(JdbcUtil.safeGetString(rs, "terminal_id"));
+        String referenceId = JdbcUtil.safeGetString(rs, "transaction_id");
+        if (referenceId == null || referenceId.isBlank()) {
+            referenceId = JdbcUtil.safeGetString(rs, "invoice_no");
+        }
+        invoice.setReferenceId(referenceId);
         invoice.setPaymentResponse(JdbcUtil.safeGetString(rs, "payment_response"));
         invoice.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
         return invoice;
@@ -819,7 +834,8 @@ public class SaleDAO {
 
     public List<SaleInvoice> getInvoicesByDateRange(LocalDateTime start, LocalDateTime end) {
         List<SaleInvoice> invoices = new ArrayList<>();
-        String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone, u.username as created_by_username FROM sales_invoice s " +
+        String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, " +
+                "c.gst_no as customer_gstin, u.username as created_by_username FROM sales_invoice s " +
                 "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
                 "LEFT JOIN app_user u ON s.created_by = u.id AND u.tenant_id = s.tenant_id " +
                 "WHERE (s.invoice_date BETWEEN ? AND ?) AND s.tenant_id = ? " +
@@ -848,7 +864,8 @@ public class SaleDAO {
     public List<SaleInvoice> getInvoicesPage(String query, LocalDateTime start, LocalDateTime end, int offset, int limit) {
         List<SaleInvoice> invoices = new ArrayList<>();
         StringBuilder sql = new StringBuilder(
-                "SELECT s.*, c.name as customer_name, c.phone as customer_phone, u.username as created_by_username, " +
+                "SELECT s.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, " +
+                "c.gst_no as customer_gstin, u.username as created_by_username, " +
                 "  (SELECT COUNT(*) FROM sales_item si WHERE si.sales_id = s.id AND si.tenant_id = s.tenant_id) as item_count " +
                 "FROM sales_invoice s " +
                 "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +

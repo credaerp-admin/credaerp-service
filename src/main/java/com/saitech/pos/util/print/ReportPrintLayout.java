@@ -17,16 +17,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class ReportPrintLayout {
-    private static final double PAGE_WIDTH = 820;
-    private static final double CONTENT_WIDTH = PAGE_WIDTH - 56;
-    private static final double FIRST_PAGE_ROW_BUDGET = 470;
-    private static final double CONTINUATION_ROW_BUDGET = 650;
-    private static final String COLOR_TEXT = "#163247";
-    private static final String COLOR_MUTED = "#607284";
-    private static final String COLOR_BORDER = "#D9E3EA";
-    private static final String COLOR_SOFT = "#F5F8FA";
-    private static final String COLOR_ROW_ALT = "#FBFDFE";
-    private static final String FONT_FAMILY = "Arial";
+    private static final double PAGE_WIDTH = 794;
+    private static final double CONTENT_WIDTH = PAGE_WIDTH - 24;
+    private static final double FIRST_PAGE_ROW_BUDGET = 520;
+    private static final double CONTINUATION_ROW_BUDGET = 700;
+    private static final String COLOR_TEXT = "#111111";
+    private static final String COLOR_MUTED = "#333333";
+    private static final String COLOR_BORDER = "#111111";
+    private static final String COLOR_SOFT = "#f3f3f3";
+    private static final String FONT_FAMILY = "Courier New";
 
     private ReportPrintLayout() {
     }
@@ -59,8 +58,8 @@ public final class ReportPrintLayout {
     }
 
     public static Node buildPreview(List<? extends Node> pages) {
-        VBox stack = new VBox(24);
-        stack.setStyle("-fx-background-color: #EEF3F7; -fx-padding: 24;");
+        VBox stack = new VBox(18);
+        stack.setStyle("-fx-background-color: #efefef; -fx-padding: 18;");
         if (pages == null || pages.isEmpty()) {
             return stack;
         }
@@ -140,9 +139,7 @@ public final class ReportPrintLayout {
                                            List<Double> widths) {
         VBox table = new VBox();
         table.setStyle("-fx-background-color: white;" +
-                "-fx-border-color: " + COLOR_BORDER + ";" +
-                "-fx-border-radius: 14;" +
-                "-fx-background-radius: 14;");
+                "-fx-border-color: " + COLOR_BORDER + ";");
         table.getChildren().add(createTableRow(headers, headers, widths, true, -1));
 
         if (rows.isEmpty()) {
@@ -164,7 +161,7 @@ public final class ReportPrintLayout {
         label.setFont(Font.font(FONT_FAMILY, 10));
         label.setTextFill(Color.web(COLOR_MUTED));
         label.setWrapText(true);
-        label.setPadding(new Insets(14, 14, 14, 14));
+        label.setPadding(new Insets(6, 6, 6, 6));
         label.setPrefWidth(sum(widths));
         label.setMinWidth(sum(widths));
         row.getChildren().add(label);
@@ -180,24 +177,27 @@ public final class ReportPrintLayout {
         row.setAlignment(Pos.TOP_LEFT);
         row.setStyle(header
                 ? "-fx-background-color: " + COLOR_SOFT + ";"
-                : "-fx-background-color: " + ((rowIndex % 2) == 0 ? "white" : COLOR_ROW_ALT) + ";" +
+                : "-fx-background-color: white;" +
                 "-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-border-width: 1 0 0 0;");
 
         for (int i = 0; i < widths.size(); i++) {
             double width = widths.get(i);
             String text = i < values.size() ? values.get(i) : "";
+            if (header) {
+                text = text == null ? "" : text.toUpperCase();
+            }
             Label label = new Label(text == null || text.isBlank() ? "-" : text);
             label.setWrapText(true);
-            label.setFont(Font.font(FONT_FAMILY, header ? FontWeight.BOLD : FontWeight.NORMAL, header ? 9.5 : 10));
+            label.setFont(Font.font(FONT_FAMILY, header ? FontWeight.BOLD : FontWeight.NORMAL, header ? 8.4 : 8.3));
             label.setTextFill(Color.web(COLOR_TEXT));
-            label.setPadding(new Insets(header ? 9 : 11, 10, header ? 9 : 11, 10));
+            label.setPadding(new Insets(header ? 5 : 4, 5, header ? 5 : 4, 5));
             label.setMaxWidth(width - 2);
             label.setMinWidth(width - 2);
             label.setPrefWidth(width - 2);
 
             StackPane cell = new StackPane(label);
-            cell.setAlignment(isNumericColumn(headers, i) && !header ? Pos.TOP_RIGHT : Pos.TOP_LEFT);
+            cell.setAlignment(isNumericColumn(headers, i) ? Pos.TOP_RIGHT : Pos.TOP_LEFT);
             cell.setPrefWidth(width);
             cell.setMinWidth(width);
             cell.setMaxWidth(width);
@@ -246,7 +246,7 @@ public final class ReportPrintLayout {
             String text = i < row.size() ? row.get(i) : "";
             maxLines = Math.max(maxLines, estimateWrappedLines(text, widths.get(i) - 20));
         }
-        return Math.max(40d, 14d + (maxLines * 15d));
+        return Math.max(26d, 8d + (maxLines * 10d));
     }
 
     private static int estimateWrappedLines(String text, double usableWidth) {

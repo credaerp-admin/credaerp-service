@@ -17,14 +17,13 @@ import java.util.List;
 
 public final class TransactionPrintLayout {
     private static final double PAGE_WIDTH = 794;
-    private static final double CONTENT_WIDTH = PAGE_WIDTH - 56;
-    private static final double FIRST_PAGE_ROW_BUDGET = 470;
-    private static final double CONTINUATION_ROW_BUDGET = 620;
-    private static final String COLOR_TEXT = "#1e293b";
-    private static final String COLOR_MUTED = "#64748b";
-    private static final String COLOR_BORDER = "#e2e8f0";
-    private static final String COLOR_SOFT = "#f8fafc";
-    private static final String COLOR_ROW_ALT = "#fcfdfd";
+    private static final double CONTENT_WIDTH = PAGE_WIDTH - 24;
+    private static final double FIRST_PAGE_ROW_BUDGET = 520;
+    private static final double CONTINUATION_ROW_BUDGET = 680;
+    private static final String COLOR_TEXT = "#111111";
+    private static final String COLOR_MUTED = "#333333";
+    private static final String COLOR_BORDER = "#111111";
+    private static final String COLOR_SOFT = "#f3f3f3";
 
     private TransactionPrintLayout() {
     }
@@ -62,8 +61,8 @@ public final class TransactionPrintLayout {
 
     public static VBox buildPreview(TransactionPrintDocument document, CompanySettings settings) {
         List<Node> pages = buildPages(document, settings);
-        VBox stack = new VBox(24);
-        stack.setStyle("-fx-background-color: #EEF3F7; -fx-padding: 24;");
+        VBox stack = new VBox(18);
+        stack.setStyle("-fx-background-color: #efefef; -fx-padding: 18;");
         for (Node page : pages) {
             StackPane wrapper = new StackPane(page);
             wrapper.setStyle("-fx-background-color: transparent;");
@@ -151,9 +150,7 @@ public final class TransactionPrintLayout {
                                            List<Double> widths) {
         VBox table = new VBox();
         table.setStyle("-fx-background-color: white;" +
-                "-fx-border-color: " + COLOR_BORDER + ";" +
-                "-fx-border-radius: 14;" +
-                "-fx-background-radius: 14;");
+                "-fx-border-color: " + COLOR_BORDER + ";");
         table.getChildren().add(createTableRow(columns, widths, columns.stream().map(TransactionPrintDocument.Column::title).toList(), true, -1));
 
         if (rows.isEmpty()) {
@@ -172,10 +169,10 @@ public final class TransactionPrintLayout {
         row.setStyle("-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-border-width: 1 0 0 0;");
         Label label = new Label("No line items available.");
-        label.setFont(Font.font("Georgia", 10));
+        label.setFont(Font.font("Courier New", 8.4));
         label.setTextFill(Color.web(COLOR_MUTED));
         label.setWrapText(true);
-        label.setPadding(new Insets(12, 14, 12, 14));
+        label.setPadding(new Insets(6, 6, 6, 6));
         label.setPrefWidth(sum(widths));
         label.setMinWidth(sum(widths));
         row.getChildren().add(label);
@@ -191,7 +188,7 @@ public final class TransactionPrintLayout {
         row.setAlignment(Pos.TOP_LEFT);
         row.setStyle(header
                 ? "-fx-background-color: " + COLOR_SOFT + ";"
-                : "-fx-background-color: " + ((rowIndex % 2) == 0 ? "white" : COLOR_ROW_ALT) + ";" +
+                : "-fx-background-color: white;" +
                 "-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-border-width: 1 0 0 0;");
 
@@ -199,18 +196,21 @@ public final class TransactionPrintLayout {
             TransactionPrintDocument.Column column = columns.get(i);
             double width = widths.get(i);
             String text = i < values.size() ? values.get(i) : "";
+            if (header) {
+                text = text == null ? "" : text.toUpperCase();
+            }
 
             Label label = new Label(text == null || text.isBlank() ? "-" : text);
             label.setWrapText(true);
-            label.setFont(Font.font("Arial", header ? FontWeight.BOLD : FontWeight.NORMAL, header ? 9.5 : 10));
+            label.setFont(Font.font("Courier New", header ? FontWeight.BOLD : FontWeight.NORMAL, header ? 8.4 : 8.3));
             label.setTextFill(Color.web(header ? COLOR_TEXT : COLOR_TEXT));
-            label.setPadding(new Insets(header ? 9 : 11, 10, header ? 9 : 11, 10));
+            label.setPadding(new Insets(header ? 5 : 4, 5, header ? 5 : 4, 5));
             label.setMaxWidth(width - 2);
             label.setMinWidth(width - 2);
             label.setPrefWidth(width - 2);
 
             StackPane cell = new StackPane(label);
-            cell.setAlignment(column.numeric() && !header ? Pos.TOP_RIGHT : header ? Pos.CENTER_LEFT : Pos.TOP_LEFT);
+            cell.setAlignment(column.numeric() ? Pos.TOP_RIGHT : Pos.TOP_LEFT);
             cell.setPrefWidth(width);
             cell.setMinWidth(width);
             cell.setMaxWidth(width);
@@ -262,7 +262,7 @@ public final class TransactionPrintLayout {
             int lines = estimateWrappedLines(text, widths.get(i) - 20);
             maxLines = Math.max(maxLines, lines);
         }
-        return Math.max(44d, 14d + (maxLines * 15d));
+        return Math.max(26d, 8d + (maxLines * 10d));
     }
 
     private static int estimateWrappedLines(String text, double usableWidth) {

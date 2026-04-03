@@ -83,6 +83,12 @@ public class PrinterUtil {
         return SaleInvoicePrintLayout.build(invoice, cs);
     }
 
+    /** Returns reusable HTML for browser/email/PDF integrations. */
+    public static String createInvoiceHtml(SaleInvoice invoice) {
+        CompanySettings cs = getSettings();
+        return SaleInvoicePrintLayout.html(invoice, cs);
+    }
+
     public static void exportInvoiceToPdf(SaleInvoice invoice, Consumer<Boolean> onComplete) {
         CompanySettings cs = getSettings();
         exportTransactionToPdf(

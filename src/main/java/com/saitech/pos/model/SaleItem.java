@@ -15,6 +15,7 @@ public class SaleItem {
     private int itemId;
     private String itemName;
     private String genericName;
+    private String manufacturerName;
     private String batchNo;
     private String hsnCode;
     private LocalDate expiryDate;

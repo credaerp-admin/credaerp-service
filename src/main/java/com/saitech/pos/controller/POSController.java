@@ -930,6 +930,7 @@ public class POSController implements Initializable {
             saleItem.setItemId(item.getId());
             saleItem.setItemName(item.getName());
             saleItem.setGenericName(item.getGenericName());
+            saleItem.setManufacturerName(item.getManufacturerName());
             saleItem.setBatchNo(batch != null ? batch.getBatchNo() : "");
             saleItem.setHsnCode(item.getHsnCode());
             saleItem.setExpiryDate(batch != null ? batch.getExpiryDate() : null);
@@ -1689,7 +1690,12 @@ public class POSController implements Initializable {
                 invoice.setCustomerId(customerSnapshot != null ? customerSnapshot.getId() : 0);
                 invoice.setCustomerName(customerSnapshot != null ? customerSnapshot.getName() : null);
                 invoice.setCustomerPhone(customerSnapshot != null ? customerSnapshot.getPhone() : null);
+                invoice.setCustomerAddress(customerSnapshot != null ? customerSnapshot.getAddress() : null);
+                invoice.setCustomerGstin(customerSnapshot != null ? customerSnapshot.getGstNo() : null);
                 invoice.setDoctorName(doctorNameSnapshot);
+                invoice.setCreatedByUsername(SessionManager.getCurrentUser() != null
+                        ? SessionManager.getCurrentUser().getUsername()
+                        : null);
 
                 // Set Integrated Payment Details
                 if (paymentResponse != null) {
@@ -1697,6 +1703,10 @@ public class POSController implements Initializable {
                     invoice.setTerminalId(paymentResponse.getTerminalId());
                     invoice.setPaymentResponse(paymentResponse.getGatewayResponse());
                 }
+                invoice.setReferenceId(paymentResponse != null && paymentResponse.getTransactionId() != null
+                        && !paymentResponse.getTransactionId().isBlank()
+                        ? paymentResponse.getTransactionId()
+                        : "POS-" + System.currentTimeMillis());
 
                 // Manual Credit Redemption Tracking
                 if (appliedCreditNoteSnapshot != null && appliedCreditSnapshot.compareTo(BigDecimal.ZERO) > 0) {
@@ -2322,6 +2332,7 @@ public class POSController implements Initializable {
         clone.setItemId(item.getItemId());
         clone.setItemName(item.getItemName());
         clone.setGenericName(item.getGenericName());
+        clone.setManufacturerName(item.getManufacturerName());
         clone.setBatchNo(item.getBatchNo());
         clone.setHsnCode(item.getHsnCode());
         clone.setExpiryDate(item.getExpiryDate());

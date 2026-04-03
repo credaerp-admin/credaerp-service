@@ -22,7 +22,7 @@ public final class PurchaseReturnPrintLayout {
     }
 
     public static TransactionPrintDocument document(PurchaseReturn adjustment, CompanySettings settings) {
-        String title = adjustment != null && adjustment.isDebitNote() ? "Supplier Debit Note" : "Purchase Return Memo";
+        String title = adjustment != null && adjustment.isDebitNote() ? "Debit Note" : "Purchase Return";
         String accent = adjustment != null && adjustment.isDebitNote()
                 ? PrintDesignSupport.accentDanger()
                 : PrintDesignSupport.accentInfo();

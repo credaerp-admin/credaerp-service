@@ -18,6 +18,8 @@ public class SaleInvoice {
     private int customerId;
     private String customerName;
     private String customerPhone;
+    private String customerAddress;
+    private String customerGstin;
     private LocalDateTime invoiceDate;
     private BigDecimal totalAmount = BigDecimal.ZERO;        // Total MRP
     private BigDecimal discountAmount = BigDecimal.ZERO;     // Total discount
@@ -50,6 +52,7 @@ public class SaleInvoice {
     // Integrated Payment Details
     private String transactionId;
     private String terminalId;
+    private String referenceId;
     private String paymentResponse;
     private SaleReturn reissuedCreditNote;
 
