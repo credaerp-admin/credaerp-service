@@ -242,6 +242,9 @@ public class MainController implements Initializable {
     }
 
     private void checkSessionTimeout() {
+        if (Boolean.getBoolean("pos.test.mode")) {
+            return;
+        }
         if (!SessionManager.isLoggedIn() && !isLoggedOut) {
             javafx.application.Platform.runLater(() -> {
                 if (isLoggedOut) return;

@@ -1,12 +1,27 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.model.Unit;
+import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
+import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class UnitDAO extends BaseDAO<Unit> {
+    private static final Logger logger = LoggerFactory.getLogger(UnitDAO.class);
+    private static final List<Unit> DEFAULT_UNITS = List.of(
+            createDefaultUnit("PCS", "PCS", "PCS", "Piece based sale unit", true, false),
+            createDefaultUnit("ML", "ML", "ML", "Millilitre based sale unit", true, false),
+            createDefaultUnit("GM", "GM", "GM", "Gram based sale unit", true, false),
+            createDefaultUnit("BOX", "BOX", "BOX", "Box based packing unit", false, true),
+            createDefaultUnit("STRIP", "STRIP", "STRIP", "Strip based packing unit", false, true),
+            createDefaultUnit("BOTTLE", "BOTTLE", "BTL", "Bottle based packing unit", false, true),
+            createDefaultUnit("VIAL", "VIAL", "VIAL", "Vial based packing unit", false, true)
+    );
 
     @Override
     protected String getTableName() {
@@ -68,5 +83,76 @@ public class UnitDAO extends BaseDAO<Unit> {
         ps.setBoolean(6, unit.isPackingUnit());
         ps.setInt(7, unit.getId());
         ps.setInt(8, TenantContext.getCurrentTenantId());
+    }
+
+    public void ensureDefaultUnits() {
+        for (Unit defaultUnit : DEFAULT_UNITS) {
+            ensureUnit(defaultUnit.getUnitCode(), defaultUnit.getName(), defaultUnit.getSymbol(),
+                    defaultUnit.getDescription(), defaultUnit.isLooseUnit(), defaultUnit.isPackingUnit());
+        }
+    }
+
+    public Unit ensureUnit(String unitCode, String name, String symbol, String description,
+                           boolean isLooseUnit, boolean isPackingUnit) {
+        Unit existing = findByCodeOrSymbolOrName(unitCode, symbol, name);
+        if (existing != null) {
+            return existing;
+        }
+
+        Unit unit = new Unit();
+        unit.setUnitCode(unitCode);
+        unit.setName(name);
+        unit.setSymbol(symbol);
+        unit.setDescription(description);
+        unit.setLooseUnit(isLooseUnit);
+        unit.setPackingUnit(isPackingUnit);
+        return save(unit) ? unit : findByCodeOrSymbolOrName(unitCode, symbol, name);
+    }
+
+    public Unit findByCodeOrSymbolOrName(String unitCode, String symbol, String name) {
+        String sql = "SELECT * FROM unit WHERE tenant_id = ? AND (" +
+                "(? IS NOT NULL AND unit_code IS NOT NULL AND UPPER(unit_code) = UPPER(?)) OR " +
+                "(? IS NOT NULL AND symbol IS NOT NULL AND UPPER(symbol) = UPPER(?)) OR " +
+                "(? IS NOT NULL AND name IS NOT NULL AND UPPER(name) = UPPER(?))" +
+                ") ORDER BY id LIMIT 1";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setString(2, blankToNull(unitCode));
+            ps.setString(3, blankToNull(unitCode));
+            ps.setString(4, blankToNull(symbol));
+            ps.setString(5, blankToNull(symbol));
+            ps.setString(6, blankToNull(name));
+            ps.setString(7, blankToNull(name));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToEntity(rs);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Database error resolving unit by code/symbol/name", e);
+        }
+        return null;
+    }
+
+    private static Unit createDefaultUnit(String code, String name, String symbol,
+                                          String description, boolean loose, boolean packing) {
+        Unit unit = new Unit();
+        unit.setUnitCode(code);
+        unit.setName(name);
+        unit.setSymbol(symbol);
+        unit.setDescription(description);
+        unit.setLooseUnit(loose);
+        unit.setPackingUnit(packing);
+        return unit;
+    }
+
+    private static String blankToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }

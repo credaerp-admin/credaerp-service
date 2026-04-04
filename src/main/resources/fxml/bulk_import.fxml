@@ -37,6 +37,18 @@
 
             <Label text="Manufacturer:" GridPane.columnIndex="0" GridPane.rowIndex="4"/>
             <ComboBox fx:id="manufacturerColCombo" promptText="Select Column" GridPane.columnIndex="1" GridPane.rowIndex="4" prefWidth="200"/>
+
+            <Label text="MRP:" GridPane.columnIndex="0" GridPane.rowIndex="5"/>
+            <ComboBox fx:id="mrpColCombo" promptText="Select Column" GridPane.columnIndex="1" GridPane.rowIndex="5" prefWidth="200"/>
+
+            <Label text="Pack Size Label:" GridPane.columnIndex="0" GridPane.rowIndex="6"/>
+            <ComboBox fx:id="packSizeColCombo" promptText="Select Column" GridPane.columnIndex="1" GridPane.rowIndex="6" prefWidth="200"/>
+
+            <Label text="Unit Name:" GridPane.columnIndex="0" GridPane.rowIndex="7"/>
+            <ComboBox fx:id="unitNameColCombo" promptText="Select Column" GridPane.columnIndex="1" GridPane.rowIndex="7" prefWidth="200"/>
+
+            <Label text="Net Content:" GridPane.columnIndex="0" GridPane.rowIndex="8"/>
+            <ComboBox fx:id="netContentColCombo" promptText="Select Column" GridPane.columnIndex="1" GridPane.rowIndex="8" prefWidth="200"/>
         </GridPane>
     </VBox>
 

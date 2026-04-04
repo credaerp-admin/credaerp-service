@@ -851,11 +851,6 @@ public class POSController implements Initializable {
     }
 
     private void addItemToBill(Item item, ItemBatch batch) {
-        // Customer Acquisition Hardening: Trigger selection if no customer is selected for the first item
-        if (selectedCustomer == null && billItems.isEmpty()) {
-            selectCustomer();
-        }
-
         // Industry Standard: Check if a shift is started
         if (!dayClosureDAO.hasActiveShift()) {
             Alert alert = new Alert(Alert.AlertType.WARNING);
@@ -1314,12 +1309,17 @@ public class POSController implements Initializable {
                     clearAppliedCreditNote();
                     return;
                 }
+                if (!ensureCreditNoteCustomerContext(note)) {
+                    return;
+                }
 
                 appliedCreditNote = note;
                 BigDecimal currentNet = billItems.stream()
                         .map(SaleItem::getNetAmount)
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
                 appliedCreditAmountVal = note.getRedeemableAmount().min(currentNet);
+                logger.debug("Applied credit note {} for customer {} with available {} and current net {}. Applied amount={}",
+                        note.getReturnNo(), note.getCustomerId(), note.getRedeemableAmount(), currentNet, appliedCreditAmountVal);
 
                 if (creditBox != null) {
                     creditBox.setVisible(true);
@@ -1340,6 +1340,30 @@ public class POSController implements Initializable {
             }
         };
         AppExecutor.runTask(loadCreditNoteTask);
+    }
+
+    boolean ensureCreditNoteCustomerContext(SaleReturn note) {
+        if (note == null || note.getCustomerId() <= 0) {
+            return true;
+        }
+        if (selectedCustomer != null) {
+            if (selectedCustomer.getId() == note.getCustomerId()) {
+                return true;
+            }
+            showAlert("This credit note belongs to another customer. Please use the original customer account.",
+                    Alert.AlertType.ERROR);
+            clearAppliedCreditNote();
+            return false;
+        }
+
+        Customer creditCustomer = customerDAO.getCustomerById(note.getCustomerId());
+        if (creditCustomer == null) {
+            showAlert("Could not load the customer linked to this credit note.", Alert.AlertType.ERROR);
+            clearAppliedCreditNote();
+            return false;
+        }
+        setSelectedCustomer(creditCustomer);
+        return true;
     }
 
     @FXML
@@ -1436,10 +1460,27 @@ public class POSController implements Initializable {
         return loyaltySettingsCache.getLoyaltyValuePerPoint();
     }
 
+    private boolean ensureCustomerSelectedForSave() {
+        if (selectedCustomer != null) {
+            return true;
+        }
+
+        selectCustomer();
+        if (selectedCustomer != null) {
+            return true;
+        }
+
+        logger.debug("POS save blocked: customer selection is mandatory and dialog was dismissed.");
+        showAlert("Please select a patient / customer before saving the bill.",
+                Alert.AlertType.WARNING);
+        return false;
+    }
+
     @FXML
     private void saveBill() {
         // Industry Standard: Check if a shift is started (Secondary Safety Check)
         if (!dayClosureDAO.hasActiveShift()) {
+            logger.debug("POS save blocked: no active shift.");
             Alert alert = new Alert(Alert.AlertType.WARNING);
             alert.setTitle("Shift Required");
             alert.setHeaderText("Till is Closed / No Active Shift");
@@ -1449,49 +1490,38 @@ public class POSController implements Initializable {
         }
 
         if (billItems.isEmpty()) {
+            logger.debug("POS save blocked: bill is empty.");
             showAlert("No items in bill", Alert.AlertType.WARNING);
             return;
         }
 
         if (!validateControlledSaleCompliance()) {
+            logger.debug("POS save blocked: controlled-sale compliance validation failed.");
             return;
         }
 
-        // Customer Acquisition Hardening: Confirm Walk-in if no customer selected
-        if (selectedCustomer == null) {
-            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
-            confirm.setTitle("Customer Details Required");
-            confirm.setHeaderText("No Patient / Customer Selected");
-            confirm.setContentText("Capturing patient details helps in future tracing and maintaining health records. \n\nDo you want to proceed as a Walk-in customer?");
-            
-            ButtonType proceedBtn = new ButtonType("Proceed as Walk-in", ButtonBar.ButtonData.OK_DONE);
-            ButtonType selectBtn = new ButtonType("Select Patient", ButtonBar.ButtonData.CANCEL_CLOSE);
-            confirm.getButtonTypes().setAll(proceedBtn, selectBtn);
-            
-            Optional<ButtonType> result = confirm.showAndWait();
-            if (result.isPresent() && result.get() == selectBtn) {
-                selectCustomer();
-                return;
-            }
+        if (!ensureCustomerSelectedForSave()) {
+            return;
         }
 
         BigDecimal netAmount = calculateCurrentNetTotal();
         List<SalePayment> payments = buildActivePayments(netAmount);
 
         if (!payments.isEmpty() && SalePaymentUtil.total(payments).compareTo(netAmount) != 0) {
+            logger.debug("POS save blocked: payment split {} does not match net amount {}.", SalePaymentUtil.total(payments), netAmount);
             showAlert("Configured payment split no longer matches the bill total. Please reconfigure split tender.",
                     Alert.AlertType.WARNING);
             configureSplitTender();
             return;
         }
 
-        if (selectedCustomer == null
-                && SalePaymentUtil.hasMode(payments, "Credit")) {
-            showAlert("Please select a customer for credit billing.",
-                    Alert.AlertType.WARNING);
-            selectCustomer();
-            return;
-        }
+        logger.debug("Proceeding with POS save. items={}, customerId={}, paymentMode={}, netAmount={}, appliedCreditNote={}, appliedCreditAmount={}",
+                billItems.size(),
+                selectedCustomer != null ? selectedCustomer.getId() : 0,
+                SalePaymentUtil.summaryMode(payments, paymentMode),
+                netAmount,
+                appliedCreditNote != null ? appliedCreditNote.getReturnNo() : null,
+                appliedCreditAmountVal);
 
         PaymentService paymentService = getIntegratedPaymentService(payments);
 
@@ -1576,6 +1606,12 @@ public class POSController implements Initializable {
     }
 
     private void processIntegratedPayment(PaymentService paymentService, List<SalePayment> payments) {
+        if (selectedCustomer == null) {
+            showAlert("Please select a patient / customer before saving the bill.",
+                    Alert.AlertType.WARNING);
+            return;
+        }
+
         setUIBusy(true);
 
         String integratedMode = null;
@@ -1599,8 +1635,8 @@ public class POSController implements Initializable {
                 .invoiceNo("PENDING-" + System.currentTimeMillis())
                 .amount(paymentAmount)
                 .paymentMode(integratedMode)
-                .customerName(selectedCustomer != null ? selectedCustomer.getName() : "Walk-in Customer")
-                .customerPhone(selectedCustomer != null ? selectedCustomer.getPhone() : null)
+                .customerName(selectedCustomer.getName())
+                .customerPhone(selectedCustomer.getPhone())
                 .build();
 
         String finalIntegratedMode = integratedMode;
@@ -1642,9 +1678,15 @@ public class POSController implements Initializable {
     }
 
     private void executeSaveTask(final List<SalePayment> payments, final PaymentResponse paymentResponse) {
+        final Customer customerSnapshot = selectedCustomer;
+        if (customerSnapshot == null) {
+            showAlert("Please select a patient / customer before saving the bill.",
+                    Alert.AlertType.WARNING);
+            return;
+        }
+
         setUIBusy(true);
 
-        final Customer customerSnapshot = selectedCustomer;
         final String doctorNameSnapshot = doctorNameField != null ? doctorNameField.getText().trim() : "";
         final SaleReturn appliedCreditNoteSnapshot = appliedCreditNote;
         final BigDecimal appliedCreditSnapshot = appliedCreditAmountVal != null ? appliedCreditAmountVal : BigDecimal.ZERO;
@@ -1687,11 +1729,11 @@ public class POSController implements Initializable {
             protected SaleInvoice call() throws Exception {
                 SaleInvoice invoice = new SaleInvoice();
                 invoice.setInvoiceDate(LocalDateTime.now());
-                invoice.setCustomerId(customerSnapshot != null ? customerSnapshot.getId() : 0);
-                invoice.setCustomerName(customerSnapshot != null ? customerSnapshot.getName() : null);
-                invoice.setCustomerPhone(customerSnapshot != null ? customerSnapshot.getPhone() : null);
-                invoice.setCustomerAddress(customerSnapshot != null ? customerSnapshot.getAddress() : null);
-                invoice.setCustomerGstin(customerSnapshot != null ? customerSnapshot.getGstNo() : null);
+                invoice.setCustomerId(customerSnapshot.getId());
+                invoice.setCustomerName(customerSnapshot.getName());
+                invoice.setCustomerPhone(customerSnapshot.getPhone());
+                invoice.setCustomerAddress(customerSnapshot.getAddress());
+                invoice.setCustomerGstin(customerSnapshot.getGstNo());
                 invoice.setDoctorName(doctorNameSnapshot);
                 invoice.setCreatedByUsername(SessionManager.getCurrentUser() != null
                         ? SessionManager.getCurrentUser().getUsername()
@@ -2466,13 +2508,13 @@ public class POSController implements Initializable {
             creditBox.setManaged(false);
         }
         if (customerNameLabel != null) {
-            customerNameLabel.setText("Walk-in Customer");
+            customerNameLabel.setText("Customer Not Selected");
         }
         if (customerPhoneLabel != null) {
-            customerPhoneLabel.setText("N/A");
+            customerPhoneLabel.setText("Select customer before saving");
         }
         if (customerLocationLabel != null) {
-            customerLocationLabel.setText("Local, 000000");
+            customerLocationLabel.setText("Registered patient / customer is required");
         }
         if (customerOutstandingLabel != null) {
             customerOutstandingLabel.setVisible(false);

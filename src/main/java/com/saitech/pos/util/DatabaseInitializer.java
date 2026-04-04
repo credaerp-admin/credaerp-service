@@ -53,6 +53,10 @@ public class DatabaseInitializer {
             addColumnIfNotExists(stmt, "sales_invoice", "applied_credit_note_no", "VARCHAR(100)");
             addColumnIfNotExists(stmt, "sales_invoice", "applied_credit_amount", "DECIMAL(12,2) DEFAULT 0");
             addColumnIfNotExists(stmt, "sales_invoice", "reissued_credit_amount", "DECIMAL(12,2) DEFAULT 0");
+            addColumnIfNotExists(stmt, "held_sale_item", "loose_quantity", "INTEGER DEFAULT 0");
+            addColumnIfNotExists(stmt, "held_sale_item", "unit_ratio", "DECIMAL(10,2) DEFAULT 1");
+            addColumnIfNotExists(stmt, "held_sale_item", "is_loose", "BOOLEAN DEFAULT FALSE");
+            addColumnIfNotExists(stmt, "held_sale_item", "free_quantity", "INTEGER DEFAULT 0");
             
             // 3. Add performance indexes for searching and reporting (vital for long-term production scaling)
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_item_tenant_name ON item (tenant_id, name)");

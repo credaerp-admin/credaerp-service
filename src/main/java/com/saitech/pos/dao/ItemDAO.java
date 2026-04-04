@@ -60,6 +60,48 @@ public class ItemDAO {
         return null;
     }
 
+    public Item findBestTemplateForMedicine(String tradeName, String genericName, String manufacturerName) {
+        Item exactTradeAndManufacturer = findSingleTemplate(
+                "WHERE i.is_active = true AND i.tenant_id = ? " +
+                        "AND (UPPER(i.name) = UPPER(?) OR UPPER(COALESCE(b.name, '')) = UPPER(?)) " +
+                        "AND UPPER(COALESCE(m.name, '')) = UPPER(?) " +
+                        "ORDER BY i.id DESC LIMIT 1",
+                tradeName, tradeName, manufacturerName);
+        if (exactTradeAndManufacturer != null) {
+            return exactTradeAndManufacturer;
+        }
+
+        if (genericName != null && !genericName.trim().isEmpty() && manufacturerName != null && !manufacturerName.trim().isEmpty()) {
+            Item exactGenericAndManufacturer = findSingleTemplate(
+                    "WHERE i.is_active = true AND i.tenant_id = ? " +
+                            "AND UPPER(COALESCE(i.generic_name, '')) = UPPER(?) " +
+                            "AND UPPER(COALESCE(m.name, '')) = UPPER(?) " +
+                            "ORDER BY i.id DESC LIMIT 1",
+                    genericName, manufacturerName);
+            if (exactGenericAndManufacturer != null) {
+                return exactGenericAndManufacturer;
+            }
+        }
+
+        Item exactTrade = findSingleTemplate(
+                "WHERE i.is_active = true AND i.tenant_id = ? " +
+                        "AND (UPPER(i.name) = UPPER(?) OR UPPER(COALESCE(b.name, '')) = UPPER(?)) " +
+                        "ORDER BY i.id DESC LIMIT 1",
+                tradeName, tradeName);
+        if (exactTrade != null) {
+            return exactTrade;
+        }
+
+        if (genericName != null && !genericName.trim().isEmpty()) {
+            return findSingleTemplate(
+                    "WHERE i.is_active = true AND i.tenant_id = ? " +
+                            "AND UPPER(COALESCE(i.generic_name, '')) = UPPER(?) " +
+                            "ORDER BY i.id DESC LIMIT 1",
+                    genericName);
+        }
+        return null;
+    }
+
     public List<Item> getAllItems() {
         List<Item> items = new ArrayList<>();
         String sql = ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
@@ -78,6 +120,27 @@ public class ItemDAO {
             logger.error("Error retrieving all items", e);
         }
         return items;
+    }
+
+    private Item findSingleTemplate(String whereClause, Object... params) {
+        String sql = ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS + whereClause;
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int parameterIndex = 1;
+            ps.setInt(parameterIndex++, TenantContext.getCurrentTenantId());
+            for (Object param : params) {
+                ps.setObject(parameterIndex++, param);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToItem(rs);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error finding historical template item", e);
+        }
+        return null;
     }
 
     public List<Item> getItemsPaginated(int offset, int limit) {

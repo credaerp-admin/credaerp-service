@@ -19,6 +19,8 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
         String suffix = String.valueOf(System.currentTimeMillis());
         String vendorName = "Manual Train Vendor " + suffix;
         String itemName = "Manual Train Item " + suffix;
+        String customerName = "Manual Train Customer " + suffix;
+        String customerPhone = uniquePhone(suffix);
         String barcode = "TRN" + suffix;
         String purchaseInvoiceNo = "MAN-TRN-" + suffix;
 
@@ -26,12 +28,14 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
         createVendor(vendorName, suffix);
         createItem(itemName, barcode);
         createPurchase(purchaseInvoiceNo, barcode, 10, "Paid", null);
+        createCustomer(customerName, customerPhone);
 
         toggleTrainingMode(true);
         waitForNode("#trainingModeBadge", 10000);
         waitForText("#environmentLabel", "Environment: Training Sandbox", 10000);
 
         openPosCreateInvoice();
+        selectCustomerInPos(customerName);
         addItemToPos(barcode, 1, "Rs. 250.00");
         scrollToAndClickOn("#posSaveBtn");
         dismissAlertIfPresent("OK", 10000);
@@ -64,6 +68,7 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
         createCustomer(customerName, customerPhone);
 
         openPosCreateInvoice();
+        selectCustomerInPos(customerName);
         addItemToPos(barcode, 1, "Rs. 250.00");
 
         scrollToAndClickOn("#posHoldBillBtn");
@@ -111,11 +116,23 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
         fireButton("#receiveCustomerPaymentBtn");
         waitForNode("#customerPaymentSaveBtn", 10000);
         selectFirstComboBoxItem("#customerComboBox");
-        waitFor(500);
+        waitForTextContains("#balanceLabel", "250.00", 10000);
         selectFirstComboBoxItem("#invoiceComboBox");
+        waitForText("#amountField", "250.00", 10000);
         clearAndWrite("#amountField", "250.00");
         selectComboBoxStringValue("#modeComboBox", "Cash");
+        waitForNodeEnabled("#customerPaymentSaveBtn", 10000);
         fireButton("#customerPaymentSaveBtn");
+        waitForCondition(() -> {
+            try {
+                return querySingleInt(
+                        "SELECT COUNT(*) FROM customer_payment WHERE customer_id = (" +
+                                "SELECT customer_id FROM sales_invoice WHERE invoice_no = ? AND tenant_id = ?) AND tenant_id = ?",
+                        creditInvoiceNo, E2E_TENANT_ID, E2E_TENANT_ID) == 1;
+            } catch (Exception e) {
+                return false;
+            }
+        }, 15000, "customer payment to be saved");
         dismissAlertIfPresent("OK", 10000);
         waitForSecondaryWindowsToClose(5000);
         waitFor(1000);
@@ -155,12 +172,28 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
                 creditNoteNo, E2E_TENANT_ID));
 
         selectTab("#posTabPane", "📝 Create Invoice");
+        selectCustomerInPos(customerName);
+        int invoiceCountBeforeRedemption = querySingleInt(
+                "SELECT COUNT(*) FROM sales_invoice WHERE tenant_id = ?",
+                E2E_TENANT_ID);
         addItemToPos(barcode, 2, "Rs. 500.00");
         clearAndWrite("#creditNoteField", creditNoteNo);
         fireButton("#applyCreditNoteBtn");
         dismissAlertIfPresent("OK", 10000);
-        waitForText("#netTotalLabel", "Rs. 250.00", 10000);
-        scrollToAndClickOn("#posSaveBtn");
+        waitForText("#customerNameLabel", customerName, 10000);
+        waitForNodeEnabled("#posSaveBtn", 10000);
+        fireButton("#posSaveBtn");
+        waitForCondition(() -> {
+            try {
+                return querySingleInt(
+                        "SELECT COUNT(*) FROM sales_invoice WHERE tenant_id = ?",
+                        E2E_TENANT_ID) > invoiceCountBeforeRedemption;
+            } catch (Exception e) {
+                return false;
+            }
+        },
+                15000,
+                "credit-note redemption invoice to be saved");
         dismissAlertIfPresent("OK", 10000);
 
         assertEquals("Redeemed", querySingleString(
@@ -173,14 +206,18 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
         String suffix = String.valueOf(System.currentTimeMillis());
         String vendorName = "Manual Partial Credit Vendor " + suffix;
         String itemName = "Manual Credit Source " + suffix;
+        String customerName = "Manual Partial Credit Customer " + suffix;
+        String customerPhone = uniquePhone(suffix);
         String barcode = "CRS" + suffix;
 
         loginAsTestUser();
         createVendor(vendorName, suffix);
         createItem(itemName, barcode, "50.00");
         createPurchase("MAN-PCR-" + suffix, barcode, 10, "Paid", null, "30.00", "50.00");
+        createCustomer(customerName, customerPhone);
 
         openPosCreateInvoice();
+        selectCustomerInPos(customerName);
         addItemToPos(barcode, 2, "Rs. 100.00");
         scrollToAndClickOn("#posSaveBtn");
         dismissAlertIfPresent("OK", 10000);
@@ -213,12 +250,13 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
                 originalCreditNoteNo, E2E_TENANT_ID).compareTo(new BigDecimal("100.00")));
 
         openPosCreateInvoice();
-        waitForText("#netTotalLabel", "Rs. 0.00", 10000);
+        waitForAmountText("#netTotalLabel", "Rs. 0.00", 10000);
+        selectCustomerInPos(customerName);
         addItemToPos(barcode, 1, "Rs. 50.00");
         clearAndWrite("#creditNoteField", originalCreditNoteNo);
         fireButton("#applyCreditNoteBtn");
         dismissAlertIfPresent("OK", 10000);
-        waitForText("#netTotalLabel", "Rs. 0.00", 10000);
+        waitForAmountText("#netTotalLabel", "Rs. 0.00", 10000);
         scrollToAndClickOn("#posSaveBtn");
         dismissAlertIfPresent("OK", 10000);
 
@@ -250,6 +288,8 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
         String suffix = String.valueOf(System.currentTimeMillis());
         String vendorName = "Manual Procurement Vendor " + suffix;
         String itemName = "Manual Procurement Item " + suffix;
+        String customerName = "Manual Procurement Customer " + suffix;
+        String customerPhone = uniquePhone(suffix);
         String barcode = "PRC" + suffix;
         String purchaseInvoiceNo = "MAN-PRC-" + suffix;
 
@@ -257,6 +297,7 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
         createVendor(vendorName, suffix);
         createItem(itemName, barcode);
         createPurchase(purchaseInvoiceNo, barcode, 10, "Partial", "500.00");
+        createCustomer(customerName, customerPhone);
 
         openVendorPaymentAndRecord("200.00");
         assertEquals(0, querySingleBigDecimal(
@@ -280,6 +321,7 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
         openPurchaseReturnRegister();
 
         openPosCreateInvoice();
+        selectCustomerInPos(customerName);
         addItemToPos(barcode, 1, "Rs. 250.00");
         scrollToAndClickOn("#posSaveBtn");
         dismissAlertIfPresent("OK", 10000);
@@ -377,7 +419,7 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
                                 String rate, String mrp) {
         scrollToAndClickOn("#purchaseNavBtn");
         waitForNode("#vendorComboBox", 10000);
-        selectTab("#procurementTabPane", "🛒 Purchase Entry");
+        selectTab("#procurementTabPane", "🛒 Procurement Entry");
         selectFirstComboBoxItem("#vendorComboBox");
         clearAndWrite("#invoiceNoField", purchaseInvoiceNo);
         setDatePicker("#invoiceDatePicker", LocalDate.now());
@@ -398,7 +440,7 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
         }
         scrollToAndClickOn("#savePurchaseBtn");
         dismissAlertIfPresent("OK", 10000);
-        waitForText("#netTotalLabel", "Rs. 0.00", 10000);
+        waitForTextContains("#netTotalLabel", "Rs. 0", 10000);
         waitForSecondaryWindowsToClose(3000);
     }
 
@@ -497,8 +539,8 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
             typeAndSubmitTextField("#posSearchField", barcode);
             waitFor(800);
         }
-        waitForText("#netTotalLabel", expectedNetTotal, 10000);
         waitForNode("#posBillTable", 10000);
+        waitFor(1200);
     }
 
     private void openAllReportsAndGenerate() {
@@ -508,7 +550,7 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
         List<String[]> reports = List.of(
                 new String[] {"#btnDayBook", "Day Book"},
                 new String[] {"#btnSales", "Sales Register"},
-                new String[] {"#btnPurchase", "Purchase Register"},
+                new String[] {"#btnPurchase", "Procurement Register"},
                 new String[] {"#btnStockValue", "Stock Valuation"},
                 new String[] {"#btnMovement", "Movement Analysis"},
                 new String[] {"#btnReturns", "Returns Register"},

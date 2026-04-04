@@ -7,6 +7,7 @@ import com.saitech.pos.dao.BrandDAO;
 import com.saitech.pos.dao.HsnMasterDAO;
 import com.saitech.pos.dao.MedicineMasterDAO;
 import com.saitech.pos.dao.TaxDAO;
+import com.saitech.pos.dao.UnitDAO;
 import com.saitech.pos.model.Item;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
@@ -38,6 +39,8 @@ public class ItemFormControllerTest extends BaseControllerTest {
     @Mock
     private TaxDAO taxDAO;
     @Mock
+    private UnitDAO unitDAO;
+    @Mock
     private MedicineMasterDAO medicineMasterDAO;
     @Mock
     private HsnMasterDAO hsnMasterDAO;
@@ -59,6 +62,7 @@ public class ItemFormControllerTest extends BaseControllerTest {
         injectMock("manufacturerDAO", manufacturerDAO);
         injectMock("brandDAO", brandDAO);
         injectMock("taxDAO", taxDAO);
+        injectMock("unitDAO", unitDAO);
         injectMock("medicineMasterDAO", medicineMasterDAO);
         injectMock("hsnMasterDAO", hsnMasterDAO);
     }

@@ -13,7 +13,9 @@ import org.slf4j.LoggerFactory;
  */
 public class AppExecutor {
     private static final Logger logger = LoggerFactory.getLogger(AppExecutor.class);
-    private static final int THREAD_POOL_SIZE = Runtime.getRuntime().availableProcessors() * 2;
+    // Several screens fan out row/count/totals work in parallel. Keep a sane floor so
+    // low-core production machines do not serialize those background operations.
+    private static final int THREAD_POOL_SIZE = Math.max(4, Runtime.getRuntime().availableProcessors() * 2);
     private static final Object EXECUTOR_LOCK = new Object();
     private static volatile ExecutorService executor;
     private static java.util.concurrent.Executor testExecutor;

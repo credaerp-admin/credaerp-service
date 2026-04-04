@@ -407,7 +407,7 @@ public class CustomerPaymentController implements Initializable {
                         invoiceComboBox.getSelectionModel().clearSelection();
                     }
                 }
-                invoiceComboBox.setDisable(pendingInvoices.isEmpty());
+                refreshInvoiceComboState();
             }
 
             @Override
@@ -415,7 +415,7 @@ public class CustomerPaymentController implements Initializable {
                 if (requestVersion != pendingInvoiceRequestVersion.get()) {
                     return;
                 }
-                invoiceComboBox.setDisable(true);
+                refreshInvoiceComboState();
                 logger.error("Failed to load pending invoices for customer {}", customerId, getException());
             }
         };
@@ -481,9 +481,24 @@ public class CustomerPaymentController implements Initializable {
         return value != null ? value : BigDecimal.ZERO;
     }
 
+    private void refreshInvoiceComboState() {
+        if (invoiceComboBox == null) {
+            return;
+        }
+        Customer selectedCustomer = customerComboBox != null ? customerComboBox.getValue() : null;
+        boolean hasInvoices = invoiceComboBox.getItems() != null && !invoiceComboBox.getItems().isEmpty();
+        invoiceComboBox.setDisable(selectedCustomer == null || !hasInvoices);
+    }
+
     private void setSaveBusy(boolean busy) {
         if (customerComboBox != null) customerComboBox.setDisable(busy);
-        if (invoiceComboBox != null) invoiceComboBox.setDisable(busy);
+        if (invoiceComboBox != null) {
+            if (busy) {
+                invoiceComboBox.setDisable(true);
+            } else {
+                refreshInvoiceComboState();
+            }
+        }
         if (paymentDate != null) paymentDate.setDisable(busy);
         if (amountField != null) amountField.setDisable(busy);
         if (modeComboBox != null) modeComboBox.setDisable(busy);

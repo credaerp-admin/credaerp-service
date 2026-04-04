@@ -38,4 +38,24 @@ public class PrinterUtilTest {
         Node node = PrinterUtil.createInvoiceContent(invoice);
         assertNotNull(node);
     }
+
+    @Test
+    public void testChoosePdfFileUsesTempFallbackInTestMode() throws Exception {
+        String original = System.getProperty("pos.test.mode");
+        System.setProperty("pos.test.mode", "true");
+        try {
+            java.lang.reflect.Method method = PrinterUtil.class.getDeclaredMethod("choosePdfFile", String.class);
+            method.setAccessible(true);
+            java.io.File file = (java.io.File) method.invoke(null, "Payment Receipt");
+            assertNotNull(file);
+            assertTrue(file.getName().startsWith("Payment_Receipt_"));
+            assertTrue(file.getName().endsWith(".pdf"));
+        } finally {
+            if (original == null) {
+                System.clearProperty("pos.test.mode");
+            } else {
+                System.setProperty("pos.test.mode", original);
+            }
+        }
+    }
 }

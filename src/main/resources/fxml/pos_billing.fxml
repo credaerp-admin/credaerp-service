@@ -73,8 +73,8 @@
                             <HBox spacing="10" alignment="CENTER_LEFT">
                                 <Label text="👤" style="-fx-font-size: 18px;" />
                                 <VBox>
-                                    <Label text="Walk-in Customer" style="-fx-font-weight: 800; -fx-font-size: 14px;" />
-                                    <Label text="Normal billing mode" styleClass="text-muted" />
+                                    <Label text="Customer Not Selected" style="-fx-font-weight: 800; -fx-font-size: 14px;" />
+                                    <Label text="Customer selection is mandatory before saving" styleClass="text-muted" />
                                 </VBox>
                             </HBox>
                         </VBox>

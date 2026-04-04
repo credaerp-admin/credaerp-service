@@ -55,7 +55,7 @@ public class ScreenCoverageE2ETest extends BaseE2ETest {
 
         scrollToAndClickOn("#purchaseNavBtn");
         waitForNode("#procurementTabPane", 10000);
-        selectTab("#procurementTabPane", "🛒 Purchase Entry");
+        selectTab("#procurementTabPane", "🛒 Procurement Entry");
         verifyThat("#purchaseTable", isVisible());
         selectTab("#procurementTabPane", "📋 Orders & Returns");
         clickOn("🔙 Purchase Return");
@@ -64,17 +64,17 @@ public class ScreenCoverageE2ETest extends BaseE2ETest {
         clickOn("📝 Debit Note");
         waitForNode("#debitNoteNoLabel", 10000);
         closeWindowContaining("#debitNoteNoLabel");
-        clickOn("📦 Purchase Order");
+        clickOn("📦 Procurement Order");
         waitForNode("#shortageTable", 10000);
         closeWindowContaining("#shortageTable");
         selectTab("#procurementTabPane", "📊 Registers");
-        clickOn("📜 Purchase Invoice Register");
+        clickOn("📜 Procurement Invoice Register");
         waitForNode("#startDate", 10000);
         closeTopSecondaryWindow();
         clickOn("📉 Return Register");
         waitForNode("#returnTable", 10000);
         closeTopSecondaryWindow();
-        clickOn("📑 Order Register");
+        clickOn("📑 Procurement Register");
         waitForNode("#orderTable", 10000);
         closeTopSecondaryWindow();
         selectTab("#procurementTabPane", "🏭 Vendors");

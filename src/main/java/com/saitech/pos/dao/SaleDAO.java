@@ -1339,7 +1339,7 @@ public class SaleDAO {
     }
 
     public SaleReturn getCreditNoteByNo(String returnNo) {
-        String sql = "SELECT sr.*, si.invoice_no AS sales_invoice_no FROM sales_return sr " +
+        String sql = "SELECT sr.*, si.invoice_no AS sales_invoice_no, si.customer_id AS customer_id FROM sales_return sr " +
                 "LEFT JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
                 "WHERE sr.return_no = ? AND sr.credit_status = 'Available' AND sr.redeemable_amount > 0 AND sr.tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
@@ -1353,6 +1353,7 @@ public class SaleDAO {
                     r.setReturnNo(rs.getString("return_no"));
                     r.setSalesId(rs.getInt("sales_id"));
                     r.setSalesInvoiceNo(rs.getString("sales_invoice_no"));
+                    r.setCustomerId(JdbcUtil.safeGetInt(rs, "customer_id"));
                     r.setReturnDate(JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
                     r.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
                     r.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));

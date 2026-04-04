@@ -7,6 +7,8 @@ import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleItem;
 import com.saitech.pos.model.SaleReturn;
 import com.saitech.pos.model.SaleReturnItem;
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -88,6 +90,7 @@ public class SalesReturnController implements Initializable {
     private ObservableList<SaleItem> originalItems = FXCollections.observableArrayList();
     private ObservableList<SaleReturnItem> returnItems = FXCollections.observableArrayList();
     private final AtomicLong invoiceSearchRequestVersion = new AtomicLong();
+    private final BooleanProperty uiBusy = new SimpleBooleanProperty(false);
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -139,8 +142,33 @@ public class SalesReturnController implements Initializable {
 
     private void bindSelectionActions() {
         if (addSelectedReturnItemBtn != null) {
-            addSelectedReturnItemBtn.disableProperty().bind(originalItemsTable.getSelectionModel()
-                    .selectedItemProperty().isNull());
+            addSelectedReturnItemBtn.disableProperty().bind(uiBusy.or(originalItemsTable.getSelectionModel()
+                    .selectedItemProperty().isNull()));
+        }
+        if (returnProgress != null) {
+            returnProgress.visibleProperty().bind(uiBusy);
+            returnProgress.managedProperty().bind(uiBusy);
+        }
+        if (processReturnBtn != null) {
+            processReturnBtn.disableProperty().bind(uiBusy);
+        }
+        if (searchInvoiceBtn != null) {
+            searchInvoiceBtn.disableProperty().bind(uiBusy);
+        }
+        if (originalPagination != null) {
+            originalPagination.disableProperty().bind(uiBusy);
+        }
+        if (invoiceSearchField != null) {
+            invoiceSearchField.disableProperty().bind(uiBusy);
+        }
+        if (originalItemsTable != null) {
+            originalItemsTable.disableProperty().bind(uiBusy);
+        }
+        if (returnItemsTable != null) {
+            returnItemsTable.disableProperty().bind(uiBusy);
+        }
+        if (reasonField != null) {
+            reasonField.disableProperty().bind(uiBusy);
         }
     }
 
@@ -526,6 +554,7 @@ public class SalesReturnController implements Initializable {
     @FXML
     private void handleClear() {
         invoiceSearchRequestVersion.incrementAndGet();
+        setUIBusy(false);
         clearInvoiceContext(true);
     }
 
@@ -690,15 +719,7 @@ public class SalesReturnController implements Initializable {
     }
 
     private void setUIBusy(boolean busy) {
-        if (returnProgress != null) returnProgress.setVisible(busy);
-        if (processReturnBtn != null) processReturnBtn.setDisable(busy);
-        if (searchInvoiceBtn != null) searchInvoiceBtn.setDisable(busy);
-        if (addSelectedReturnItemBtn != null) addSelectedReturnItemBtn.setDisable(busy);
-        if (originalPagination != null) originalPagination.setDisable(busy);
-        invoiceSearchField.setDisable(busy);
-        originalItemsTable.setDisable(busy);
-        returnItemsTable.setDisable(busy);
-        reasonField.setDisable(busy);
+        uiBusy.set(busy);
     }
 
     private void showAlert(String title, String content) {

@@ -8,13 +8,18 @@ import org.slf4j.LoggerFactory;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MedicineMasterDAO {
@@ -36,6 +41,7 @@ public class MedicineMasterDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 MedicineMaster mm = new MedicineMaster();
+                Map<String, Integer> columns = resultSetColumns(rs);
                 mm.setId(rs.getInt("id"));
                 mm.setBrandName(rs.getString("brand_name"));
                 mm.setGenericName(rs.getString("generic_name"));
@@ -43,6 +49,12 @@ public class MedicineMasterDAO {
                 mm.setCategoryName(rs.getString("category_name"));
                 mm.setManufacturerName(rs.getString("manufacturer_name"));
                 mm.setDrugSchedule(rs.getString("drug_schedule"));
+                mm.setPackSizeLabel(getOptionalString(rs, columns, "pack_size_label"));
+                mm.setUnitName(getOptionalString(rs, columns, "unit_name"));
+                mm.setUnitSymbol(getOptionalString(rs, columns, "unit_symbol"));
+                mm.setMrp(getOptionalBigDecimal(rs, columns, "mrp"));
+                mm.setRatio(getOptionalBigDecimal(rs, columns, "ratio"));
+                mm.setNetContent(getOptionalString(rs, columns, "net_content"));
                 results.add(mm);
             }
         } catch (SQLException e) {
@@ -72,11 +84,23 @@ public class MedicineMasterDAO {
                 "hsn_code VARCHAR(50), " +
                 "category_name VARCHAR(100), " +
                 "manufacturer_name VARCHAR(255), " +
-                "drug_schedule VARCHAR(50)" +
+                "drug_schedule VARCHAR(50), " +
+                "pack_size_label VARCHAR(100), " +
+                "unit_name VARCHAR(50), " +
+                "unit_symbol VARCHAR(10), " +
+                "mrp NUMERIC(10,2), " +
+                "ratio NUMERIC(10,2), " +
+                "net_content VARCHAR(100)" +
                 ");";
 
         try (Statement st = conn.createStatement()) {
             st.execute(schema);
+            st.execute("ALTER TABLE medicine_master ADD COLUMN IF NOT EXISTS pack_size_label VARCHAR(100)");
+            st.execute("ALTER TABLE medicine_master ADD COLUMN IF NOT EXISTS unit_name VARCHAR(50)");
+            st.execute("ALTER TABLE medicine_master ADD COLUMN IF NOT EXISTS unit_symbol VARCHAR(10)");
+            st.execute("ALTER TABLE medicine_master ADD COLUMN IF NOT EXISTS mrp NUMERIC(10,2)");
+            st.execute("ALTER TABLE medicine_master ADD COLUMN IF NOT EXISTS ratio NUMERIC(10,2)");
+            st.execute("ALTER TABLE medicine_master ADD COLUMN IF NOT EXISTS net_content VARCHAR(100)");
         }
     }
 
@@ -107,8 +131,21 @@ public class MedicineMasterDAO {
             return;
         }
 
-        String insertSql = "INSERT INTO medicine_master (brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule) " +
-                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (brand_name) DO NOTHING";
+        String insertSql = "INSERT INTO medicine_master (brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, " +
+                "pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+                "ON CONFLICT (brand_name) DO UPDATE SET " +
+                "generic_name = COALESCE(EXCLUDED.generic_name, medicine_master.generic_name), " +
+                "hsn_code = COALESCE(EXCLUDED.hsn_code, medicine_master.hsn_code), " +
+                "category_name = COALESCE(EXCLUDED.category_name, medicine_master.category_name), " +
+                "manufacturer_name = COALESCE(EXCLUDED.manufacturer_name, medicine_master.manufacturer_name), " +
+                "drug_schedule = COALESCE(EXCLUDED.drug_schedule, medicine_master.drug_schedule), " +
+                "pack_size_label = COALESCE(EXCLUDED.pack_size_label, medicine_master.pack_size_label), " +
+                "unit_name = COALESCE(EXCLUDED.unit_name, medicine_master.unit_name), " +
+                "unit_symbol = COALESCE(EXCLUDED.unit_symbol, medicine_master.unit_symbol), " +
+                "mrp = COALESCE(EXCLUDED.mrp, medicine_master.mrp), " +
+                "ratio = COALESCE(EXCLUDED.ratio, medicine_master.ratio), " +
+                "net_content = COALESCE(EXCLUDED.net_content, medicine_master.net_content)";
 
         try (InputStream in = getClass().getResourceAsStream(RESOURCE_PATH)) {
             if (in == null) {
@@ -120,29 +157,37 @@ public class MedicineMasterDAO {
             conn.setAutoCommit(false);
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(in));
                  PreparedStatement ps = conn.prepareStatement(insertSql)) {
-                String line = reader.readLine();
-                if (line == null) {
+                String headerLine = reader.readLine();
+                if (headerLine == null) {
                     logger.warn("Medicine master seed file is empty.");
                     conn.commit();
                     return;
                 }
+                Map<String, Integer> headerIndexes = buildHeaderIndex(splitCsvLine(headerLine));
 
                 int imported = 0;
+                String line;
                 while ((line = reader.readLine()) != null) {
                     if (line.trim().isEmpty()) {
                         continue;
                     }
                     String[] parts = splitCsvLine(line);
-                    String brandName = normalize(parts, 0, 255);
+                    String brandName = normalize(parts, resolveIndex(headerIndexes, "brand_name"), 255);
                     if (brandName == null || brandName.isBlank()) {
                         continue;
                     }
 
-                    String genericName = normalize(parts, 1, 500);
-                    String hsnCode = HsnMasterDAO.normalizeHsnCode(read(parts, 2));
-                    String categoryName = normalize(parts, 3, 100);
-                    String manufacturerName = normalize(parts, 4, 255);
-                    String drugSchedule = normalize(parts, 5, 50);
+                    String genericName = normalize(parts, resolveIndex(headerIndexes, "generic_name"), 500);
+                    String hsnCode = HsnMasterDAO.normalizeHsnCode(read(parts, resolveIndex(headerIndexes, "hsn_code")));
+                    String categoryName = normalize(parts, resolveIndex(headerIndexes, "category_name"), 100);
+                    String manufacturerName = normalize(parts, resolveIndex(headerIndexes, "manufacturer_name"), 255);
+                    String drugSchedule = normalize(parts, resolveIndex(headerIndexes, "drug_schedule"), 50);
+                    String packSizeLabel = normalize(parts, resolveIndex(headerIndexes, "pack_size_label"), 100);
+                    String unitName = normalize(parts, resolveIndex(headerIndexes, "unit_name"), 50);
+                    String unitSymbol = normalize(parts, resolveIndex(headerIndexes, "unit_symbol"), 10);
+                    BigDecimal mrp = parseDecimal(read(parts, resolveIndex(headerIndexes, "mrp")));
+                    BigDecimal ratio = parseDecimal(read(parts, resolveIndex(headerIndexes, "ratio")));
+                    String netContent = normalize(parts, resolveIndex(headerIndexes, "net_content"), 100);
 
                     ps.setString(1, brandName);
                     ps.setString(2, genericName);
@@ -150,6 +195,12 @@ public class MedicineMasterDAO {
                     ps.setString(4, categoryName);
                     ps.setString(5, manufacturerName);
                     ps.setString(6, drugSchedule == null || drugSchedule.isBlank() ? "H" : drugSchedule);
+                    ps.setString(7, packSizeLabel);
+                    ps.setString(8, unitName);
+                    ps.setString(9, unitSymbol);
+                    ps.setBigDecimal(10, mrp);
+                    ps.setBigDecimal(11, ratio);
+                    ps.setString(12, netContent);
                     ps.addBatch();
                     imported++;
 
@@ -200,5 +251,62 @@ public class MedicineMasterDAO {
             return null;
         }
         return value.length() > maxLength ? value.substring(0, maxLength) : value;
+    }
+
+    private Map<String, Integer> buildHeaderIndex(String[] headerColumns) {
+        Map<String, Integer> headerIndexes = new HashMap<>();
+        for (int i = 0; i < headerColumns.length; i++) {
+            String normalized = headerColumns[i] == null ? "" : headerColumns[i].trim().toLowerCase(Locale.ENGLISH);
+            if (!normalized.isEmpty()) {
+                headerIndexes.put(normalized, i);
+            }
+        }
+        if (!headerIndexes.containsKey("brand_name") && headerColumns.length >= 6) {
+            headerIndexes.put("brand_name", 0);
+            headerIndexes.put("generic_name", 1);
+            headerIndexes.put("hsn_code", 2);
+            headerIndexes.put("category_name", 3);
+            headerIndexes.put("manufacturer_name", 4);
+            headerIndexes.put("drug_schedule", 5);
+        }
+        return headerIndexes;
+    }
+
+    private int resolveIndex(Map<String, Integer> headerIndexes, String key) {
+        return headerIndexes.getOrDefault(key, -1);
+    }
+
+    private BigDecimal parseDecimal(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return new BigDecimal(value.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private Map<String, Integer> resultSetColumns(ResultSet rs) throws SQLException {
+        Map<String, Integer> columns = new HashMap<>();
+        ResultSetMetaData metaData = rs.getMetaData();
+        for (int i = 1; i <= metaData.getColumnCount(); i++) {
+            columns.put(metaData.getColumnLabel(i).toLowerCase(Locale.ENGLISH), i);
+        }
+        return columns;
+    }
+
+    private String getOptionalString(ResultSet rs, Map<String, Integer> columns, String columnName) throws SQLException {
+        if (!columns.containsKey(columnName.toLowerCase(Locale.ENGLISH))) {
+            return null;
+        }
+        return rs.getString(columnName);
+    }
+
+    private BigDecimal getOptionalBigDecimal(ResultSet rs, Map<String, Integer> columns, String columnName) throws SQLException {
+        if (!columns.containsKey(columnName.toLowerCase(Locale.ENGLISH))) {
+            return null;
+        }
+        return rs.getBigDecimal(columnName);
     }
 }

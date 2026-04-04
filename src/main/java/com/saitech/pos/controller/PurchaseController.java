@@ -154,6 +154,8 @@ public class PurchaseController implements Initializable {
     private Integer pendingDefaultTaxItemId = null;
     private Integer pendingVendorSelectionId = null;
     private boolean itemSearchInternalUpdate = false;
+    private boolean purchaseRateManuallyOverridden = false;
+    private boolean rateFieldProgrammaticUpdate = false;
     private final AtomicLong vendorSearchRequestVersion = new AtomicLong();
     private final PauseTransition vendorSearchDebounce = new PauseTransition(Duration.millis(250));
     private boolean vendorEditorInternalUpdate = false;
@@ -182,6 +184,13 @@ public class PurchaseController implements Initializable {
             calculateBalance();
         });
 
+        rateField.textProperty().addListener((obs, oldVal, newVal) -> {
+            if (rateFieldProgrammaticUpdate || isItemSelectionActive) {
+                return;
+            }
+            purchaseRateManuallyOverridden = newVal != null && !newVal.trim().isEmpty();
+        });
+
         // Auto-calculate purchase rate when MRP, Discount, or Tax changes
         vendorMrpDiscountField.textProperty().addListener((obs, oldVal, newVal) -> autoCalculatePurchaseRate());
         mrpField.textProperty().addListener((obs, oldVal, newVal) -> autoCalculatePurchaseRate());
@@ -200,7 +209,7 @@ public class PurchaseController implements Initializable {
     }
 
     private void autoCalculatePurchaseRate() {
-        if (isItemSelectionActive) return;
+        if (isItemSelectionActive || purchaseRateManuallyOverridden) return;
         try {
             String mrpText = mrpField.getText();
             if (mrpText == null || mrpText.trim().isEmpty()) return;
@@ -216,7 +225,7 @@ public class PurchaseController implements Initializable {
             BigDecimal taxPercent = cgstPct.add(sgstPct);
 
             BigDecimal derivedRate = calculatePurchaseRateFromMrp(mrp, vendorDiscount, taxPercent);
-            rateField.setText(derivedRate.toPlainString());
+            setRateFieldValue(derivedRate.toPlainString(), false);
         } catch (Exception e) {
             // Only log, don't show alert during auto-calc as user might be mid-typing
             logger.debug("Auto-calculation skip: " + e.getMessage());
@@ -752,7 +761,7 @@ public class PurchaseController implements Initializable {
             
             // Populate MRP from item master
             mrpField.setText(item.getMrp() != null ? item.getMrp().toPlainString() : "0.00");
-            rateField.setText(item.getPurchaseRate() != null ? item.getPurchaseRate().toPlainString() : "0.00");
+            setRateFieldValue(item.getPurchaseRate() != null ? item.getPurchaseRate().toPlainString() : "0.00", false);
             
             // Resolve tax percentage: item's own tax → default tax → zero
             BigDecimal totalTaxPct = item.getTaxPercentage();
@@ -898,15 +907,9 @@ public class PurchaseController implements Initializable {
             pi.setDiscountPercent(discountPercent);
 
             BigDecimal totalGstPct = cgstPct.add(sgstPct);
-            BigDecimal effectivePurchaseRate = purchaseRate;
-            
-            // Handle Inclusive Tax Mode
-            if ("Inclusive".equals(taxModeComboBox.getValue())) {
-                // Rate = Taxable + (Taxable * GST%) => Taxable = Rate / (1 + GST%)
-                BigDecimal divisor = BigDecimal.ONE.add(totalGstPct.divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP));
-                effectivePurchaseRate = purchaseRate.divide(divisor, 4, RoundingMode.HALF_UP);
-            }
-            pi.setPurchaseRate(effectivePurchaseRate);
+            // Purchase rate is captured as the taxable base rate. MRP discount derivation
+            // already strips tax from the inclusive MRP, so dividing again would understate cost.
+            pi.setPurchaseRate(purchaseRate);
 
             // Calculation: base = (qty + (loose / ratio)) × effectiveRate
             BigDecimal ratio = normalizeUnitRatio(selectedItem);
@@ -966,7 +969,7 @@ public class PurchaseController implements Initializable {
         expiryDatePicker.setValue(null);
         qtyField.clear();
         freeQtyField.clear();
-        rateField.clear();
+        setRateFieldValue("", false);
         mrpField.clear();
         vendorMrpDiscountField.clear();
         discountPercentField.clear();
@@ -1094,10 +1097,20 @@ public class PurchaseController implements Initializable {
             BigDecimal taxPercent = cgstPct.add(sgstPct);
             
             BigDecimal derivedRate = calculatePurchaseRateFromMrp(mrp, vendorDiscount, taxPercent);
-            rateField.setText(derivedRate.toPlainString());
+            setRateFieldValue(derivedRate.toPlainString(), false);
         } catch (IllegalArgumentException e) {
             showAlert("Validation Error", e.getMessage());
         }
+    }
+
+    private void setRateFieldValue(String value, boolean manualOverride) {
+        rateFieldProgrammaticUpdate = true;
+        try {
+            rateField.setText(value);
+        } finally {
+            rateFieldProgrammaticUpdate = false;
+        }
+        purchaseRateManuallyOverridden = manualOverride && value != null && !value.trim().isEmpty();
     }
 
     private BigDecimal parseSafeBigDecimal(String text) {

@@ -66,6 +66,10 @@ public class PrinterUtil {
         return paperSize != null && paperSize.toLowerCase().startsWith("thermal");
     }
 
+    static boolean isTestMode() {
+        return "true".equals(System.getProperty("pos.test.mode"));
+    }
+
     // ═══════════════════════════════════════════════════════════════════════
     //  Sale Invoice
     // ═══════════════════════════════════════════════════════════════════════
@@ -692,12 +696,21 @@ public class PrinterUtil {
     // ─── Helpers ──────────────────────────────────────────────────────────
 
     private static File choosePdfFile(String jobName) {
+        if (isTestMode()) {
+            return buildTempPdfFallback(jobName);
+        }
         javafx.stage.FileChooser fc = new javafx.stage.FileChooser();
         fc.setTitle("Save " + jobName + " as PDF");
         fc.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("PDF Files", "*.pdf"));
         fc.setInitialFileName(jobName.replaceAll("[^a-zA-Z0-9._-]", "_")
                 + "_" + System.currentTimeMillis() + ".pdf");
         return fc.showSaveDialog(null);
+    }
+
+    private static File buildTempPdfFallback(String jobName) {
+        String sanitizedName = jobName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        return new File(System.getProperty("java.io.tmpdir"),
+                sanitizedName + "_" + System.currentTimeMillis() + ".pdf");
     }
 
     private static void complete(Consumer<Boolean> cb, boolean success) {

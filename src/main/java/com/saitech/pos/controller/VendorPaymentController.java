@@ -129,7 +129,7 @@ public class VendorPaymentController implements Initializable {
                 List<PurchaseInvoice> pendingInvoices = getValue();
                 logger.debug("Loaded {} pending invoices for vendor {}", pendingInvoices.size(), vendorId);
                 invoiceComboBox.setItems(FXCollections.observableArrayList(pendingInvoices));
-                invoiceComboBox.setDisable(pendingInvoices.isEmpty());
+                refreshInvoiceComboState();
                 if (pendingInvoices.size() == 1) {
                     invoiceComboBox.getSelectionModel().selectFirst();
                 } else {
@@ -143,7 +143,7 @@ public class VendorPaymentController implements Initializable {
                 if (requestVersion != pendingInvoiceRequestVersion.get()) {
                     return;
                 }
-                invoiceComboBox.setDisable(true);
+                refreshInvoiceComboState();
                 logger.error("Failed to load pending invoices for vendor {}", vendorId, getException());
             }
         };
@@ -399,9 +399,24 @@ public class VendorPaymentController implements Initializable {
         alert.showAndWait();
     }
 
+    private void refreshInvoiceComboState() {
+        if (invoiceComboBox == null) {
+            return;
+        }
+        Vendor selectedVendor = vendorComboBox != null ? vendorComboBox.getValue() : null;
+        boolean hasInvoices = invoiceComboBox.getItems() != null && !invoiceComboBox.getItems().isEmpty();
+        invoiceComboBox.setDisable(selectedVendor == null || !hasInvoices);
+    }
+
     private void setSaveBusy(boolean busy) {
         if (vendorComboBox != null) vendorComboBox.setDisable(busy);
-        if (invoiceComboBox != null) invoiceComboBox.setDisable(busy);
+        if (invoiceComboBox != null) {
+            if (busy) {
+                invoiceComboBox.setDisable(true);
+            } else {
+                refreshInvoiceComboState();
+            }
+        }
         if (paymentDate != null) paymentDate.setDisable(busy);
         if (amountField != null) amountField.setDisable(busy);
         if (modeComboBox != null) modeComboBox.setDisable(busy);

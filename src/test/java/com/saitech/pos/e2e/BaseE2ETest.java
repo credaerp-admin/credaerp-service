@@ -46,6 +46,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeoutException;
 
@@ -64,6 +65,8 @@ public abstract class BaseE2ETest extends ApplicationTest {
 
     static {
         System.setProperty("pos.test.mode", "true");
+        System.setProperty("testfx.launch.timeout", "120000");
+        System.setProperty("testfx.setup.timeout", "120000");
         applyTestDbOverride("e2e.db.url", "db.url");
         applyTestDbOverride("e2e.db.user", "db.user");
         applyTestDbOverride("e2e.db.password", "db.password");
@@ -74,6 +77,9 @@ public abstract class BaseE2ETest extends ApplicationTest {
             System.setProperty("prism.order", "sw");
             System.setProperty("glass.platform", "Monocle");
             System.setProperty("monocle.platform", "Headless");
+            System.setProperty("headless.geometry", "1366x900-32");
+            System.setProperty("monocle.screen.width", "1366");
+            System.setProperty("monocle.screen.height", "900");
         }
     }
 
@@ -96,9 +102,9 @@ public abstract class BaseE2ETest extends ApplicationTest {
         prepareIsolatedTenant();
         TenantContext.setCurrentTenantId(E2E_TENANT_ID);
         primaryStage = stage;
-        // Set standard dimensions for headless rendering to prevent BufferOverflowException
-        stage.setWidth(1920);
-        stage.setHeight(1080);
+        // Keep the stage within the explicit Monocle framebuffer size.
+        stage.setWidth(1366);
+        stage.setHeight(900);
         new App().start(stage);
         
         // Inject stylesheet to resolve CSS variable lookups (-color-primary, etc.)
@@ -135,12 +141,14 @@ public abstract class BaseE2ETest extends ApplicationTest {
     }
 
     protected void login(String username, String password) {
-        waitFor(1200);
+        waitForNode("#usernameField", 45000);
+        waitForNode("#passwordField", 45000);
+        waitForNode("#loginButton", 45000);
         clearAndWrite("#usernameField", username);
         clearAndWrite("#passwordField", password);
-        clickOn("#loginButton");
-        waitForNode("#dashboardNavBtn", 15000);
-        waitForNode("#contentArea", 15000);
+        fireButton("#loginButton");
+        waitForNode("#dashboardNavBtn", 45000);
+        waitForNode("#contentArea", 45000);
         ensureOperationalShifts();
     }
 
@@ -177,6 +185,27 @@ public abstract class BaseE2ETest extends ApplicationTest {
         throw new RuntimeException("Timeout waiting for text '" + expectedText + "' on node: " + query);
     }
 
+    protected void waitForAmountText(String query, String expectedText, long timeoutMs) {
+        String normalizedExpected = normalizeAmountText(expectedText);
+        long start = System.currentTimeMillis();
+        while (System.currentTimeMillis() - start < timeoutMs) {
+            try {
+                Node node = findVisibleNode(query);
+                if (node instanceof Labeled labeled
+                        && normalizedExpected.equals(normalizeAmountText(labeled.getText()))) {
+                    return;
+                }
+                if (node instanceof TextInputControl textInput
+                        && normalizedExpected.equals(normalizeAmountText(textInput.getText()))) {
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+            waitFor(200);
+        }
+        throw new RuntimeException("Timeout waiting for amount '" + expectedText + "' on node: " + query);
+    }
+
     protected void waitForTextContains(String query, String expectedFragment, long timeoutMs) {
         long start = System.currentTimeMillis();
         while (System.currentTimeMillis() - start < timeoutMs) {
@@ -193,6 +222,37 @@ public abstract class BaseE2ETest extends ApplicationTest {
             waitFor(200);
         }
         throw new RuntimeException("Timeout waiting for text containing '" + expectedFragment + "' on node: " + query);
+    }
+
+    protected void waitForCondition(BooleanSupplier condition, long timeoutMs, String description) {
+        long start = System.currentTimeMillis();
+        while (System.currentTimeMillis() - start < timeoutMs) {
+            try {
+                if (condition.getAsBoolean()) {
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+            waitFor(200);
+        }
+        throw new RuntimeException("Timeout waiting for " + description);
+    }
+
+    protected void waitForNodeEnabled(String query, long timeoutMs) {
+        waitForCondition(() -> {
+            Node node = waitForNode(query, 500);
+            return !node.isDisable();
+        }, timeoutMs, "node to be enabled: " + query);
+    }
+
+    private String normalizeAmountText(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.replace("Rs.", "")
+                .replace("₹", "")
+                .replace(",", "")
+                .trim();
     }
 
     protected void waitForTableRowCount(String query, int expectedCount, long timeoutMs) {
@@ -362,37 +422,55 @@ public abstract class BaseE2ETest extends ApplicationTest {
     }
 
     protected void selectFirstComboBoxItem(String query) {
-        interact(() -> {
-            Node node = waitForNode(query, 5000);
-            if (!(node instanceof javafx.scene.control.ComboBox<?> comboBox)) {
-                throw new IllegalStateException("Node is not a ComboBox: " + query);
-            }
-            if (!comboBox.getItems().isEmpty()) {
+        long start = System.currentTimeMillis();
+        while (System.currentTimeMillis() - start < 10000) {
+            boolean selected = interactAndGet(() -> {
+                Node node = waitForNode(query, 5000);
+                if (!(node instanceof javafx.scene.control.ComboBox<?> comboBox)) {
+                    throw new IllegalStateException("Node is not a ComboBox: " + query);
+                }
+                if (comboBox.getItems().isEmpty()) {
+                    return false;
+                }
                 comboBox.getSelectionModel().selectFirst();
                 @SuppressWarnings("unchecked")
                 javafx.scene.control.ComboBox<Object> rawComboBox = (javafx.scene.control.ComboBox<Object>) comboBox;
                 rawComboBox.setValue(comboBox.getItems().get(0));
+                return rawComboBox.getValue() != null;
+            });
+            if (selected) {
+                waitFor(250);
+                return;
             }
-        });
-        waitFor(250);
+            waitFor(200);
+        }
+        throw new RuntimeException("Timeout waiting for ComboBox items: " + query);
     }
 
     protected void selectComboBoxStringValue(String query, String value) {
-        interact(() -> {
-            Node node = waitForNode(query, 5000);
-            if (!(node instanceof ComboBox<?> comboBox)) {
-                throw new IllegalStateException("Node is not a ComboBox: " + query);
-            }
-            for (int i = 0; i < comboBox.getItems().size(); i++) {
-                Object item = comboBox.getItems().get(i);
-                if (item != null && value.equals(String.valueOf(item))) {
-                    comboBox.getSelectionModel().select(i);
-                    return;
+        long start = System.currentTimeMillis();
+        while (System.currentTimeMillis() - start < 10000) {
+            boolean selected = interactAndGet(() -> {
+                Node node = waitForNode(query, 5000);
+                if (!(node instanceof ComboBox<?> comboBox)) {
+                    throw new IllegalStateException("Node is not a ComboBox: " + query);
                 }
+                for (int i = 0; i < comboBox.getItems().size(); i++) {
+                    Object item = comboBox.getItems().get(i);
+                    if (item != null && value.equals(String.valueOf(item))) {
+                        comboBox.getSelectionModel().select(i);
+                        return true;
+                    }
+                }
+                return false;
+            });
+            if (selected) {
+                waitFor(250);
+                return;
             }
-            throw new IllegalArgumentException("ComboBox value not found: " + value);
-        });
-        waitFor(250);
+            waitFor(200);
+        }
+        throw new RuntimeException("Timeout waiting for ComboBox value '" + value + "': " + query);
     }
 
     protected void toggleTrainingMode(boolean enable) {
@@ -801,8 +879,10 @@ public abstract class BaseE2ETest extends ApplicationTest {
                 "DELETE FROM sales_invoice_payment WHERE tenant_id = ?",
                 "DELETE FROM h1_dispensing_register WHERE tenant_id = ?",
                 "DELETE FROM narcotics_register WHERE tenant_id = ?",
+                "DELETE FROM day_closure WHERE closed_by IN (SELECT id FROM app_user WHERE tenant_id = ?)",
                 "DELETE FROM day_closure WHERE tenant_id = ?",
                 "DELETE FROM audit_log WHERE tenant_id = ?",
+                "DELETE FROM inventory_ledger WHERE tenant_id = ?",
                 "DELETE FROM vendor_payment WHERE tenant_id = ?",
                 "DELETE FROM stock_adjustment_log WHERE tenant_id = ?",
                 "DELETE FROM purchase_return_item WHERE tenant_id = ?",
@@ -823,6 +903,7 @@ public abstract class BaseE2ETest extends ApplicationTest {
                 "DELETE FROM category WHERE tenant_id = ?",
                 "DELETE FROM tax WHERE tenant_id = ?",
                 "DELETE FROM company_settings WHERE tenant_id = ?",
+                "DELETE FROM invoice_counter WHERE tenant_id = ?",
                 "DELETE FROM app_user WHERE tenant_id = ?"
         );
 
@@ -835,6 +916,11 @@ public abstract class BaseE2ETest extends ApplicationTest {
             }
         }
 
+        try (PreparedStatement ps = conn.prepareStatement(
+                "DELETE FROM day_closure WHERE closed_by IN (SELECT id FROM app_user WHERE username = ?)")) {
+            ps.setString(1, E2E_USERNAME);
+            ps.executeUpdate();
+        }
         try (PreparedStatement ps = conn.prepareStatement("DELETE FROM app_user WHERE username = ?")) {
             ps.setString(1, E2E_USERNAME);
             ps.executeUpdate();
