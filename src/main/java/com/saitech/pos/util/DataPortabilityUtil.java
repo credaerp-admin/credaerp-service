@@ -1,5 +1,6 @@
 package com.saitech.pos.util;
 
+import com.saitech.pos.dao.HsnMasterDAO;
 import com.saitech.pos.dao.MedicineMasterDAO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -128,11 +129,19 @@ public final class DataPortabilityUtil {
                     if (fields.length < 6) {
                         continue;
                     }
-                    ps.setString(1, normalize(readField(fields, 0)));
-                    ps.setString(2, normalize(readField(fields, 1)));
-                    ps.setString(3, normalize(readField(fields, 2)));
-                    ps.setString(4, normalize(readField(fields, 3)));
-                    ps.setString(5, normalize(readField(fields, 4)));
+                    String brandName = normalize(readField(fields, 0));
+                    String genericName = normalize(readField(fields, 1));
+                    String importedHsn = HsnMasterDAO.normalizeHsnCode(readField(fields, 2));
+                    String categoryName = normalize(readField(fields, 3));
+                    String manufacturerName = normalize(readField(fields, 4));
+                    if (importedHsn.length() < 8) {
+                        importedHsn = MedicineHsnAutoFillUtil.suggestHsn(importedHsn, categoryName, genericName, brandName);
+                    }
+                    ps.setString(1, brandName);
+                    ps.setString(2, genericName);
+                    ps.setString(3, importedHsn.isBlank() ? null : importedHsn);
+                    ps.setString(4, categoryName);
+                    ps.setString(5, manufacturerName);
                     ps.setString(6, normalize(readField(fields, 5)));
                     ps.setString(7, normalize(readField(fields, 6)));
                     ps.setString(8, normalize(readField(fields, 7)));

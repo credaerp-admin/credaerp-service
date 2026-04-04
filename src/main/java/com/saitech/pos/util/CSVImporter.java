@@ -86,6 +86,16 @@ public class CSVImporter {
                 String normalizedGeneric = generic.length() > 0 ? generic.toString().toUpperCase() : null;
                 String normalizedPackSize = packSizeLabel != null ? truncate(packSizeLabel.toUpperCase(), 100) : null;
                 String normalizedNetContent = netContent != null ? truncate(netContent.toUpperCase(), 100) : null;
+                String normalizedCategory = category != null ? truncate(category.toUpperCase(), 100) : null;
+                String normalizedManufacturer = manufacturer != null ? truncate(manufacturer.toUpperCase(), 255) : null;
+
+                if (hsn.length() < 8) {
+                    hsn = MedicineHsnAutoFillUtil.suggestHsn(
+                            hsn,
+                            normalizedCategory,
+                            normalizedGeneric,
+                            normalizedBrand);
+                }
 
                 MedicineAutoFillUtil.UnitSuggestion unitSuggestion = MedicineAutoFillUtil.suggestUnit(
                         unitName != null ? unitName.toUpperCase() : null,
@@ -109,8 +119,8 @@ public class CSVImporter {
                 ps.setString(1, normalizedBrand);
                 ps.setString(2, normalizedGeneric);
                 ps.setString(3, hsn.isEmpty() ? null : hsn);
-                ps.setString(4, category != null ? truncate(category.toUpperCase(), 100) : null);
-                ps.setString(5, manufacturer != null ? truncate(manufacturer.toUpperCase(), 255) : null);
+                ps.setString(4, normalizedCategory);
+                ps.setString(5, normalizedManufacturer);
                 ps.setString(6, schedule);
                 ps.setString(7, normalizedPackSize);
                 ps.setString(8, normalizedUnitName);

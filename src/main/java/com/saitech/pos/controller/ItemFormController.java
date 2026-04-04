@@ -11,6 +11,7 @@ import com.saitech.pos.dao.TaxDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.UnitDAO;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.MedicineHsnAutoFillUtil;
 import com.saitech.pos.util.MedicineAutoFillUtil;
 import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.dao.MedicineMasterDAO;
@@ -102,6 +103,8 @@ public class ItemFormController {
     private Item currentItem;
     private long medicineAutoFillVersion = 0;
     private Integer pendingAutoFillUnitId;
+    private String lastAutoSuggestedHsn = "";
+    private boolean hsnFieldProgrammaticUpdate = false;
     @Getter
     private boolean saveClicked = false;
 
@@ -132,9 +135,22 @@ public class ItemFormController {
         if (hsnCodeField != null) {
             hsnCodeField.setPromptText("Search 4/6/8-digit HSN or description");
             hsnCodeField.setTooltip(new Tooltip("Use the medicine HSN from supplier invoice, pack print, or GST Search HSN."));
-            hsnCodeField.textProperty().addListener((obs, oldVal, newVal) ->
-                    updateHsnStatusLabel(buildManualHsnStatusMessage(HsnMasterDAO.normalizeHsnCode(newVal)),
-                            shouldWarnForManualHsn(HsnMasterDAO.normalizeHsnCode(newVal))));
+            hsnCodeField.textProperty().addListener((obs, oldVal, newVal) -> {
+                if (hsnFieldProgrammaticUpdate) {
+                    return;
+                }
+                updateHsnStatusForCurrentContext();
+            });
+        }
+
+        if (nameField != null) {
+            nameField.textProperty().addListener((obs, oldVal, newVal) -> refreshAutoSuggestedHsn(false));
+        }
+        if (genericNameField != null) {
+            genericNameField.textProperty().addListener((obs, oldVal, newVal) -> refreshAutoSuggestedHsn(false));
+        }
+        if (categoryComboBox != null) {
+            categoryComboBox.valueProperty().addListener((obs, oldVal, newVal) -> refreshAutoSuggestedHsn(false));
         }
     }
 
@@ -238,8 +254,12 @@ public class ItemFormController {
             genericNameField.setText(mm.getGenericName());
         }
         if (mm.getHsnCode() != null && !mm.getHsnCode().isBlank()) {
-            hsnCodeField.setText(HsnMasterDAO.normalizeHsnCode(mm.getHsnCode()));
-            updateHsnStatusLabel(buildManualHsnStatusMessage(mm.getHsnCode()), shouldWarnForManualHsn(mm.getHsnCode()));
+            String normalizedHsn = HsnMasterDAO.normalizeHsnCode(mm.getHsnCode());
+            if (normalizedHsn.length() == 8) {
+                setHsnFieldValue(normalizedHsn);
+                lastAutoSuggestedHsn = normalizedHsn;
+                updateHsnStatusLabel("Reference medicine carries 8-digit HSN " + normalizedHsn + ". Verify against supplier bill before saving.", false);
+            }
         }
         
         // Match or insert category
@@ -308,6 +328,7 @@ public class ItemFormController {
 
         applyMasterCommercialDefaults(mm);
         loadHistoricalDefaults(mm, autofillVersion);
+        refreshAutoSuggestedHsn(true);
     }
 
     private void setupComboBoxes() {
@@ -470,6 +491,7 @@ public class ItemFormController {
             titleLabel.setText("Add New Medicine");
             hsnCodeField.clear();
             pendingAutoFillUnitId = null;
+            lastAutoSuggestedHsn = "";
         }
     }
 
@@ -762,9 +784,12 @@ public class ItemFormController {
                 currentItem = new Item();
             }
 
+            String effectiveHsn = resolveEffectiveHsnForSave();
+            setHsnFieldValue(effectiveHsn);
+
             // Populate currentItem from fields
             currentItem.setName(nameField.getText().toUpperCase());
-            currentItem.setHsnCode(normalizeHsnFieldValue());
+            currentItem.setHsnCode(effectiveHsn);
             currentItem.setBarcode(barcodeField.getText());
             currentItem.setGenericName(genericNameField.getText());
             currentItem.setMrp(new BigDecimal(mrpField.getText()));
@@ -909,6 +934,83 @@ public class ItemFormController {
 
     private String normalizeHsnFieldValue() {
         return HsnMasterDAO.normalizeHsnCode(hsnCodeField != null ? hsnCodeField.getText() : null);
+    }
+
+    private String resolveEffectiveHsnForSave() {
+        MedicineHsnAutoFillUtil.HsnSuggestion suggestion = MedicineHsnAutoFillUtil.suggest(
+                normalizeHsnFieldValue(),
+                categoryComboBox != null && categoryComboBox.getValue() != null ? categoryComboBox.getValue().getName() : null,
+                genericNameField != null ? genericNameField.getText() : null,
+                nameField != null ? nameField.getText() : null);
+        String currentHsn = normalizeHsnFieldValue();
+        if (currentHsn.length() == 8) {
+            return currentHsn;
+        }
+        return suggestion.hsnCode();
+    }
+
+    private void refreshAutoSuggestedHsn(boolean allowOverwrite) {
+        if (currentItem != null) {
+            return;
+        }
+
+        MedicineHsnAutoFillUtil.HsnSuggestion suggestion = MedicineHsnAutoFillUtil.suggest(
+                normalizeHsnFieldValue(),
+                categoryComboBox != null && categoryComboBox.getValue() != null ? categoryComboBox.getValue().getName() : null,
+                genericNameField != null ? genericNameField.getText() : null,
+                nameField != null ? nameField.getText() : null);
+        String currentHsn = normalizeHsnFieldValue();
+
+        boolean shouldApply = allowOverwrite
+                || currentHsn.isBlank()
+                || currentHsn.equals(lastAutoSuggestedHsn)
+                || currentHsn.length() < 8;
+
+        if (shouldApply && suggestion.hsnCode() != null && !suggestion.hsnCode().isBlank()) {
+            setHsnFieldValue(suggestion.hsnCode());
+            lastAutoSuggestedHsn = suggestion.hsnCode();
+            updateHsnStatusLabel(suggestion.statusMessage(), false);
+            return;
+        }
+
+        updateHsnStatusForCurrentContext();
+    }
+
+    private void updateHsnStatusForCurrentContext() {
+        String currentHsn = normalizeHsnFieldValue();
+        MedicineHsnAutoFillUtil.HsnSuggestion suggestion = MedicineHsnAutoFillUtil.suggest(
+                currentHsn,
+                categoryComboBox != null && categoryComboBox.getValue() != null ? categoryComboBox.getValue().getName() : null,
+                genericNameField != null ? genericNameField.getText() : null,
+                nameField != null ? nameField.getText() : null);
+
+        if (currentHsn.isBlank()) {
+            updateHsnStatusLabel(suggestion.statusMessage(), false);
+            return;
+        }
+        if (currentHsn.equals(lastAutoSuggestedHsn)) {
+            updateHsnStatusLabel(suggestion.statusMessage(), false);
+            return;
+        }
+        if (currentHsn.length() == 8) {
+            updateHsnStatusLabel("Manual HSN entered. Auto suggestion available: " + suggestion.hsnCode()
+                    + ". Verify the chosen code against the supplier bill before saving.", false);
+            return;
+        }
+        updateHsnStatusLabel("Current HSN is not 8-digit. Suggested HSN " + suggestion.hsnCode()
+                + " will be used unless you replace it with another valid 8-digit code.", true);
+    }
+
+    private void setHsnFieldValue(String hsn) {
+        String normalized = HsnMasterDAO.normalizeHsnCode(hsn);
+        hsnFieldProgrammaticUpdate = true;
+        try {
+            if (hsnCodeField != null) {
+                hsnCodeField.setText(normalized);
+            }
+        } finally {
+            hsnFieldProgrammaticUpdate = false;
+        }
     }
 
     static String buildManualHsnStatusMessage(String effectiveHsn) {

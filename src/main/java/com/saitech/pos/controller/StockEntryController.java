@@ -165,7 +165,7 @@ public class StockEntryController {
             return;
         }
         if (expiryDatePicker.getValue().isBefore(LocalDate.now())) {
-            showAlert("Invalid Expiry", "Expiry date cannot be earlier than today for inward stock entry.");
+            showAlert("Invalid Expiry", "Expiry date cannot be earlier than today for opening/manual inward entry.");
             return;
         }
 
@@ -199,15 +199,15 @@ public class StockEntryController {
             return;
         }
 
-        // Create a purchase invoice for this stock entry
+        // Record opening/manual inward via the same batch/stock pipeline, but keep it distinct from vendor procurement.
         PurchaseInvoice invoice = new PurchaseInvoice();
-        invoice.setInvoiceNo("STK-" + System.currentTimeMillis());
-        invoice.setVendorId(0); // Direct stock entry, no vendor
-        invoice.setVendorName("Direct Stock Entry");
+        invoice.setInvoiceNo("OPEN-" + System.currentTimeMillis());
+        invoice.setVendorId(0);
+        invoice.setVendorName(null);
         invoice.setInvoiceDate(LocalDate.now());
-        invoice.setPaymentMode("Cash");
+        invoice.setPaymentMode("Opening Stock");
         invoice.setPaymentStatus("Paid");
-        invoice.setNotes("Manual stock entry");
+        invoice.setNotes("Opening stock entry / manual inward without vendor invoice");
         invoice.setCreatedBy(SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0);
 
         List<PurchaseItem> items = new ArrayList<>();
@@ -243,7 +243,7 @@ public class StockEntryController {
             protected void succeeded() {
                 setUIBusy(false);
                 if (getValue() > 0) {
-                    showAlert("Success", "Stock added successfully!\nInvoice No: " + invoice.getInvoiceNo());
+                    showAlert("Success", "Opening stock saved successfully.\nReference No: " + invoice.getInvoiceNo());
                     clearForm();
                 } else {
                     showAlert("Error", "Failed to add stock. Please try again.");
@@ -262,7 +262,7 @@ public class StockEntryController {
     @FXML
     private void handleChooseFile() {
         FileChooser fileChooser = new FileChooser();
-        fileChooser.setTitle("Select Stock Entry CSV File");
+        fileChooser.setTitle("Select Opening Stock / Import CSV File");
         fileChooser.getExtensionFilters().add(
                 new FileChooser.ExtensionFilter("CSV Files", "*.csv")
         );
@@ -341,13 +341,13 @@ public class StockEntryController {
 
                                     // Create purchase invoice
                                     com.saitech.pos.model.PurchaseInvoice invoice = new com.saitech.pos.model.PurchaseInvoice();
-                                    invoice.setInvoiceNo("BULK-" + System.currentTimeMillis());
-                                    invoice.setVendorId(1); // Default vendor
-                                    invoice.setVendorName("Bulk Upload");
+                                    invoice.setInvoiceNo("OPEN-IMP-" + System.currentTimeMillis());
+                                    invoice.setVendorId(0);
+                                    invoice.setVendorName(null);
                                     invoice.setInvoiceDate(LocalDate.now());
-                                    invoice.setPaymentMode("Cash");
+                                    invoice.setPaymentMode("Opening Stock");
                                     invoice.setPaymentStatus("Paid");
-                                    invoice.setNotes("Bulk stock upload");
+                                    invoice.setNotes("Opening stock bulk import / manual inward without vendor invoice");
                                     
                                     com.saitech.pos.model.PurchaseItem pItem = new com.saitech.pos.model.PurchaseItem();
                                     pItem.setItemId(item.getId());

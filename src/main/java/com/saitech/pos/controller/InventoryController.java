@@ -583,7 +583,7 @@ public class InventoryController implements Initializable {
                     }
                     String result = "Item master import completed.\nSuccessful: " + successCount +
                             "\nFailed: " + errorCount +
-                            "\n\nStock quantities were not imported from CSV. Use Procurement or Stock Entry for live stock updates.";
+                            "\n\nStock quantities were not imported from CSV. Use Procurement for vendor inward and Opening Stock / Import for initial/manual inward updates.";
                     if (errorCount > 0) {
                         result += "\n\nErrors:\n" +
                                 (errors.length() > 800 ? errors.substring(0, 800) + "..." : errors.toString());
@@ -884,7 +884,7 @@ public class InventoryController implements Initializable {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/stock_entry.fxml"));
             VBox page = loader.load();
             Stage dialogStage = new Stage();
-            dialogStage.setTitle("Stock Entry - Manual Stock Addition");
+            dialogStage.setTitle("Opening Stock / Import");
             dialogStage.initModality(Modality.WINDOW_MODAL);
             dialogStage.initOwner(inventoryTabPane.getScene().getWindow());
             Scene scene = new Scene(page);
@@ -894,7 +894,7 @@ public class InventoryController implements Initializable {
             refreshList();
         } catch (Exception e) {
             logger.error("Error in inventory operation", e);
-            showError("Error", "Could not open Stock Entry: " + e.getMessage());
+            showError("Error", "Could not open Opening Stock / Import: " + e.getMessage());
         }
     }
 
