@@ -235,6 +235,51 @@ public class ItemDAO {
         }
     }
 
+    /**
+     * Returns true if an active item with the same name (case-insensitive) already
+     * exists under the same manufacturer and tenant, excluding {@code excludeId}
+     * (pass 0 when creating a new item).
+     *
+     * <p>Uniqueness key for the item master: UPPER(name) + manufacturer_id + tenant_id.
+     */
+    public boolean existsByNameAndManufacturer(String name, int manufacturerId, int excludeId) {
+        if (name == null || name.trim().isEmpty()) {
+            return false;
+        }
+        StringBuilder sql = new StringBuilder(
+                "SELECT 1 FROM item WHERE is_active = true AND tenant_id = ? " +
+                "AND UPPER(name) = UPPER(?) ");
+        if (manufacturerId > 0) {
+            sql.append("AND manufacturer_id = ? ");
+        } else {
+            // No manufacturer provided — match items that also have no manufacturer
+            sql.append("AND manufacturer_id IS NULL ");
+        }
+        if (excludeId > 0) {
+            sql.append("AND id <> ? ");
+        }
+        sql.append("LIMIT 1");
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            ps.setString(idx++, name.trim());
+            if (manufacturerId > 0) {
+                ps.setInt(idx++, manufacturerId);
+            }
+            if (excludeId > 0) {
+                ps.setInt(idx, excludeId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            logger.error("Error checking item duplicate for name='{}' manufacturerId={}", name, manufacturerId, e);
+            return false;
+        }
+    }
+
     private boolean insertItem(Connection conn, Item item) {
         if (item == null || item.getName() == null || item.getName().trim().isEmpty() || item.getMrp() == null) {
             logger.warn("Validation failed: Item name and MRP cannot be null or empty.");

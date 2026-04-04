@@ -138,7 +138,7 @@ public class ReportsController implements Initializable {
     @FXML
     private Pagination pagination;
 
-    private static final int ROWS_PER_PAGE = 20;
+    private static final int ROWS_PER_PAGE = 10; // Global rule: 10 records per page
     private ObservableList<ObservableList<String>> masterData = FXCollections.observableArrayList();
     private ObservableList<ObservableList<String>> filteredData = FXCollections.observableArrayList();
     private ObservableList<ObservableList<String>> currentData = FXCollections.observableArrayList();

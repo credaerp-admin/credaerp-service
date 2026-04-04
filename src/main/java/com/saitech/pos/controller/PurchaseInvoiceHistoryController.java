@@ -24,7 +24,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class PurchaseInvoiceHistoryController implements Initializable {
-    private static final int ITEMS_PER_PAGE = 50;
+    private static final int ITEMS_PER_PAGE = 10; // Global rule: 10 records per page
     private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML private TextField searchField;

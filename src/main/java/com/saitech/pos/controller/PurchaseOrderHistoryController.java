@@ -30,7 +30,7 @@ import java.util.concurrent.Executor;
 
 public class PurchaseOrderHistoryController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(PurchaseOrderHistoryController.class);
-    private static final int ITEMS_PER_PAGE = 100;
+    private static final int ITEMS_PER_PAGE = 10; // Global rule: 10 records per page
     private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     private record PurchaseOrderContext(List<Shortage> poItems, Vendor vendor) {}

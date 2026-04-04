@@ -76,7 +76,7 @@ public class CustomerMasterController implements Initializable {
     private Button deleteCustomerBtn;
 
     private int currentPage = 0;
-    private static final int ITEMS_PER_PAGE = 100;
+    private static final int ITEMS_PER_PAGE = 10; // Global rule: 10 records per page
     private int totalCustomers = 0;
     private PauseTransition searchDebounce;
     private final AtomicLong customerLoadRequestVersion = new AtomicLong();

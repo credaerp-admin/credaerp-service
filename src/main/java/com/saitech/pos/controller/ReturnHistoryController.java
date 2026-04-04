@@ -30,7 +30,7 @@ import javafx.util.Duration;
 
 public class ReturnHistoryController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(ReturnHistoryController.class);
-    private static final int ITEMS_PER_PAGE = 50;
+    private static final int ITEMS_PER_PAGE = 10; // Global rule: 10 records per page
     private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML

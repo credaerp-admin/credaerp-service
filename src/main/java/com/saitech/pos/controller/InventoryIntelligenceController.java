@@ -20,7 +20,7 @@ import java.util.ResourceBundle;
 
 public class InventoryIntelligenceController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(InventoryIntelligenceController.class);
-    private static final int ROWS_PER_PAGE = 100;
+    private static final int ROWS_PER_PAGE = 10; // Global rule: 10 records per page
 
     @FXML private Label riskCountLabel;
     @FXML private Label reorderCountLabel;

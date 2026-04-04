@@ -105,6 +105,7 @@ public class ItemFormController {
     private Integer pendingAutoFillUnitId;
     private String lastAutoSuggestedHsn = "";
     private boolean hsnFieldProgrammaticUpdate = false;
+    private Tax defaultTax = null;   // cached after async combobox load
     @Getter
     private boolean saveClicked = false;
 
@@ -326,9 +327,24 @@ public class ItemFormController {
             brandField.setText(mm.getBrandName().toUpperCase());
         }
 
+        // Auto-select the default tax if none is chosen (either from master or the cached default)
+        if (taxComboBox.getValue() == null && defaultTax != null) {
+            for (Tax t : taxComboBox.getItems()) {
+                if (t.getId() == defaultTax.getId()) {
+                    taxComboBox.getSelectionModel().select(t);
+                    break;
+                }
+            }
+        }
+
         applyMasterCommercialDefaults(mm);
         loadHistoricalDefaults(mm, autofillVersion);
         refreshAutoSuggestedHsn(true);
+
+        // Auto-generate a barcode if the field is blank (do not overwrite a scanned barcode)
+        if (barcodeField != null && (barcodeField.getText() == null || barcodeField.getText().trim().isEmpty())) {
+            barcodeField.setText(generateInternalBarcode());
+        }
     }
 
     private void setupComboBoxes() {
@@ -366,7 +382,18 @@ public class ItemFormController {
                 taxComboBox.setItems(FXCollections.observableArrayList(taxes));
                 scheduleComboBox.setItems(FXCollections.observableArrayList(schedules));
                 unitComboBox.setItems(FXCollections.observableArrayList(units));
-                
+
+                // Cache and pre-select the default tax configured in the tax master
+                defaultTax = taxDAO.getDefaultTax();
+                if (defaultTax != null && taxComboBox.getValue() == null) {
+                    for (Tax t : taxComboBox.getItems()) {
+                        if (t.getId() == defaultTax.getId()) {
+                            taxComboBox.getSelectionModel().select(t);
+                            break;
+                        }
+                    }
+                }
+
                 // Re-select current item values if we're in edit mode and loading finished after setItem
                 if (currentItem != null) {
                     selectCurrentItemValues();
@@ -618,15 +645,14 @@ public class ItemFormController {
         field.setText(amount.stripTrailingZeros().toPlainString());
     }
 
-    @FXML
-    private void handleGenerateBarcode() {
-        // Generate a 12-digit random numeric barcode for internal use
+    /** Generates a unique internal barcode (12-digit numeric, India 890 prefix). */
+    private String generateInternalBarcode() {
         java.util.Random random = new java.util.Random();
-        StringBuilder sb = new StringBuilder("890"); // India prefix or custom prefix
+        StringBuilder sb = new StringBuilder("890");
         for (int i = 0; i < 9; i++) {
             sb.append(random.nextInt(10));
         }
-        barcodeField.setText(sb.toString());
+        return sb.toString();
     }
 
     @FXML
@@ -790,6 +816,10 @@ public class ItemFormController {
             // Populate currentItem from fields
             currentItem.setName(nameField.getText().toUpperCase());
             currentItem.setHsnCode(effectiveHsn);
+            // Auto-generate barcode at save time if still blank (e.g. manual entry without autocomplete)
+            if (barcodeField.getText() == null || barcodeField.getText().trim().isEmpty()) {
+                barcodeField.setText(generateInternalBarcode());
+            }
             currentItem.setBarcode(barcodeField.getText());
             currentItem.setGenericName(genericNameField.getText());
             currentItem.setMrp(new BigDecimal(mrpField.getText()));
@@ -833,9 +863,9 @@ public class ItemFormController {
             }
 
             // Background task for database operations
-            javafx.concurrent.Task<Boolean> saveTask = new javafx.concurrent.Task<>() {
+            javafx.concurrent.Task<String> saveTask = new javafx.concurrent.Task<>() {
                 @Override
-                protected Boolean call() throws Exception {
+                protected String call() throws Exception {
                     if (!manufacturerName.isEmpty()) {
                         Manufacturer mfr = manufacturerDAO.findByName(manufacturerName);
                         if (mfr == null) {
@@ -864,15 +894,34 @@ public class ItemFormController {
                         }
                     }
 
-                    return itemDAO.saveItem(itemToSave);
+                    // Duplicate check: name + manufacturer must be unique per tenant
+                    boolean duplicate = itemDAO.existsByNameAndManufacturer(
+                            itemToSave.getName(),
+                            itemToSave.getManufacturerId(),
+                            itemToSave.getId()); // 0 for new items → no exclusion
+                    if (duplicate) {
+                        return "DUPLICATE";
+                    }
+
+                    boolean saved = itemDAO.saveItem(itemToSave);
+                    return saved ? "OK" : "FAIL";
                 }
             };
 
             saveTask.setOnSucceeded(e -> {
                 saveProgress.setVisible(false);
-                if (saveTask.getValue()) {
+                String result = saveTask.getValue();
+                if ("OK".equals(result)) {
                     saveClicked = true;
                     closeStage();
+                } else if ("DUPLICATE".equals(result)) {
+                    saveButton.setDisable(false);
+                    cancelButton.setDisable(false);
+                    String mfrInfo = manufacturerName.isEmpty() ? "" : " (Manufacturer: " + manufacturerName + ")";
+                    showAlert("Duplicate Item",
+                            "An item with the name \"" + itemToSave.getName() + "\"" + mfrInfo +
+                            " already exists in the inventory.\n\n" +
+                            "Please search for the existing item and edit it, or use a more specific name.");
                 } else {
                     saveButton.setDisable(false);
                     cancelButton.setDisable(false);

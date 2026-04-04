@@ -73,7 +73,7 @@ public class InventoryController implements Initializable {
     private Button nextPageBtn;
 
     private int currentPage = 0;
-    private static final int ITEMS_PER_PAGE = 100;
+    private static final int ITEMS_PER_PAGE = 10; // Global rule: 10 records per page
     private int totalItems = 0;
 
     private ItemDAO itemDAO = new ItemDAO();

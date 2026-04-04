@@ -70,7 +70,7 @@ public class InvoiceHistoryController implements Initializable {
     private Button nextPageBtn;
 
     private int currentPage = 0;
-    private static final int ITEMS_PER_PAGE = 50;
+    private static final int ITEMS_PER_PAGE = 10; // Global rule: 10 records per page
     private int totalInvoices = 0;
     private PauseTransition searchDebounce;
     private final AtomicLong invoiceLoadRequestVersion = new AtomicLong();
