@@ -140,6 +140,17 @@ public class SupportDiagnosticsController implements Initializable {
             addSectionHeader("Transaction Statistics");
             addDetailRow("Transaction Failures", String.valueOf(health.transactionFailures));
 
+            if (refreshHealthBtn != null) {
+                refreshHealthBtn.setText("Refreshed ✓");
+                refreshHealthBtn.setDisable(true);
+                javafx.animation.PauseTransition pause = new javafx.animation.PauseTransition(javafx.util.Duration.seconds(1.5));
+                pause.setOnFinished(ev -> {
+                    refreshHealthBtn.setText("Refresh Status");
+                    refreshHealthBtn.setDisable(false);
+                });
+                pause.play();
+            }
+
         } catch (Exception e) {
             logger.error("Error refreshing health status", e);
             if (statusLabel != null) {

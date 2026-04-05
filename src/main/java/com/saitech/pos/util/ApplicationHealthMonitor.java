@@ -179,11 +179,13 @@ public class ApplicationHealthMonitor {
         long avgExecutionTime = 0;
         
         if (!queryExecutionTimes.isEmpty()) {
-            // average() returns OptionalDouble, so we need to get the double and cast to long
-            avgExecutionTime = (long) queryExecutionTimes.values().stream()
-                .mapToLong(Long::longValue)
-                .average()
-                .orElse(0.0);
+            synchronized (queryExecutionTimes) {
+                // average() returns OptionalDouble, so we need to get the double and cast to long
+                avgExecutionTime = (long) queryExecutionTimes.values().stream()
+                    .mapToLong(Long::longValue)
+                    .average()
+                    .orElse(0.0);
+            }
         }
         
         return new QueryPerformanceStats(total, slow, slowQueryPercent, avgExecutionTime);

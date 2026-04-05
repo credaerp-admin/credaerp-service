@@ -383,6 +383,8 @@ CREATE TABLE IF NOT EXISTS purchase_invoice (
     discount_percent DECIMAL(5,2) DEFAULT 0,
     discount_amount DECIMAL(10,2) DEFAULT 0,
     tax_amount DECIMAL(12,2) DEFAULT 0,
+    other_charges DECIMAL(12,2) DEFAULT 0,
+    other_charges_reason TEXT,
     net_amount DECIMAL(12,2) NOT NULL,
     round_off DECIMAL(12,2) DEFAULT 0,
     payment_mode VARCHAR(50),

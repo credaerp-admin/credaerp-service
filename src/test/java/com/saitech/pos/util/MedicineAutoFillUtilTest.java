@@ -49,7 +49,7 @@ class MedicineAutoFillUtilTest {
 
         assertNotNull(suggestion);
         assertEquals("STRIP", suggestion.unitCode());
-        assertEquals(new BigDecimal("1"), MedicineAutoFillUtil.suggestRatio("strip of 10 tablets", suggestion));
+        assertEquals(new BigDecimal("10"), MedicineAutoFillUtil.suggestRatio("strip of 10 tablets", suggestion));
         assertEquals("10", MedicineAutoFillUtil.chooseNetContent(null, "strip of 10 tablets"));
     }
 
@@ -60,7 +60,7 @@ class MedicineAutoFillUtilTest {
 
         assertNotNull(suggestion);
         assertEquals("BOTTLE", suggestion.unitCode());
-        assertEquals(new BigDecimal("1"), MedicineAutoFillUtil.suggestRatio("bottle of 60 ml", suggestion));
+        assertEquals(new BigDecimal("60"), MedicineAutoFillUtil.suggestRatio("bottle of 60 ml", suggestion));
         assertEquals("60 ML", MedicineAutoFillUtil.chooseNetContent(null, "bottle of 60 ml"));
     }
 }

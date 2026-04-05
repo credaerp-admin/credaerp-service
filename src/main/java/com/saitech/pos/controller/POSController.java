@@ -89,15 +89,11 @@ public class POSController implements Initializable {
     @FXML
     private TableColumn<SaleItem, Integer> looseQtyCol;
     @FXML
-    private TableColumn<SaleItem, Integer> freeQtyCol;
-    @FXML
     private TableColumn<SaleItem, BigDecimal> mrpCol; // MRP (incl tax)
     @FXML
     private TableColumn<SaleItem, BigDecimal> itemPriceCol; // Base price (excl tax)
     @FXML
     private TableColumn<SaleItem, BigDecimal> discountCol; // Discount % on MRP
-    @FXML
-    private TableColumn<SaleItem, BigDecimal> taxableCol; // Taxable value after discount
     @FXML
     private TableColumn<SaleItem, BigDecimal> cgstCol; // CGST amount
     @FXML
@@ -410,11 +406,7 @@ public class POSController implements Initializable {
     private void setupTableColumns() {
         itemNameCol.setCellValueFactory(cellData -> {
             SaleItem item = cellData.getValue();
-            String name = item.getItemName();
-            if (item.getGenericName() != null && !item.getGenericName().isEmpty()) {
-                name += " [" + item.getGenericName() + "]";
-            }
-            return new SimpleStringProperty(name);
+            return new SimpleStringProperty(item.getItemName());
         });
         itemNameCol.setCellFactory(tc -> new TableCell<SaleItem, String>() {
             private final Label label = new Label();
@@ -438,6 +430,7 @@ public class POSController implements Initializable {
         batchCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
         expiryCol.setCellValueFactory(new PropertyValueFactory<>("expiryDate"));
         expiryCol.setCellFactory(column -> new TableCell<SaleItem, LocalDate>() {
+            private final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM/yy");
             @Override
             protected void updateItem(LocalDate item, boolean empty) {
                 super.updateItem(item, empty);
@@ -445,7 +438,7 @@ public class POSController implements Initializable {
                     setText(null);
                     setStyle("");
                 } else {
-                    setText(item.toString());
+                    setText(item.format(formatter));
                     if (item.isBefore(LocalDate.now())) {
                         setStyle("-fx-text-fill: red; -fx-font-weight: bold;");
                     } else if (item.isBefore(LocalDate.now().plusMonths(3))) {
@@ -524,28 +517,6 @@ public class POSController implements Initializable {
             rearmBarcodeScanner(false);
         });
 
-        // Free Qty Column
-        freeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
-        freeQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
-        freeQtyCol.setOnEditCommit(event -> {
-            SaleItem item = event.getRowValue();
-            Integer newFreeValue = event.getNewValue();
-            int newFree = newFreeValue != null ? newFreeValue : 0;
-            if (newFree < 0) newFree = 0;
-
-            if (exceedsAvailableQuantity(item.getQuantity() + newFree, item.getAvailableQuantity())) {
-                item.setFreeQuantity(event.getOldValue());
-                showAlert("Cannot give more than available batch stock (" + item.getAvailableQuantity()
-                        + ") including billed items.", Alert.AlertType.WARNING);
-                billTable.refresh();
-            } else {
-                item.setFreeQuantity(newFree);
-                billTable.refresh();
-                updateTotals();
-            }
-            rearmBarcodeScanner(false);
-        });
-
         // MRP Column
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
         mrpCol.setCellFactory(column -> new TableCell<SaleItem, BigDecimal>() {
@@ -603,20 +574,6 @@ public class POSController implements Initializable {
             updateTotals();
 
             rearmBarcodeScanner(false);
-        });
-
-        // Taxable Value Column
-        taxableCol.setCellValueFactory(new PropertyValueFactory<>("taxableValue"));
-        taxableCol.setCellFactory(column -> new TableCell<SaleItem, BigDecimal>() {
-            @Override
-            protected void updateItem(BigDecimal item, boolean empty) {
-                super.updateItem(item, empty);
-                if (empty || item == null) {
-                    setText(null);
-                } else {
-                    setText(String.format("%,.2f", item));
-                }
-            }
         });
 
         // CGST Column

@@ -6,7 +6,6 @@ import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
-import com.saitech.pos.dao.InventoryLedgerDAO;
 
 import java.math.BigDecimal;
 import java.sql.*;
@@ -64,8 +63,8 @@ public class PurchaseDAO {
         try {
             // Insert Purchase Invoice
             String sqlInvoice = "INSERT INTO purchase_invoice (invoice_no, vendor_id, invoice_date, total_amount, " +
-                    "tax_amount, discount_percent, discount_amount, net_amount, round_off, payment_mode, payment_status, paid_amount, balance_amount, notes, created_by, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "tax_amount, discount_percent, discount_amount, other_charges, other_charges_reason, net_amount, round_off, payment_mode, payment_status, paid_amount, balance_amount, notes, created_by, tenant_id) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             String invNo = invoice.getInvoiceNo();
             if (invNo == null || invNo.trim().isEmpty()) {
@@ -81,15 +80,17 @@ public class PurchaseDAO {
             psInvoice.setBigDecimal(5, invoice.getTaxAmount());
             psInvoice.setBigDecimal(6, invoice.getDiscountPercent() != null ? invoice.getDiscountPercent() : BigDecimal.ZERO);
             psInvoice.setBigDecimal(7, invoice.getDiscountAmount() != null ? invoice.getDiscountAmount() : BigDecimal.ZERO);
-            psInvoice.setBigDecimal(8, invoice.getNetAmount());
-            psInvoice.setBigDecimal(9, invoice.getRoundOff() != null ? invoice.getRoundOff() : BigDecimal.ZERO);
-            psInvoice.setString(10, invoice.getPaymentMode());
-            psInvoice.setString(11, invoice.getPaymentStatus());
-            psInvoice.setBigDecimal(12, invoice.getPaidAmount() != null ? invoice.getPaidAmount() : BigDecimal.ZERO);
-            psInvoice.setBigDecimal(13, invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : BigDecimal.ZERO);
-            psInvoice.setString(14, invoice.getNotes());
-            psInvoice.setInt(15, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
-            psInvoice.setInt(16, TenantContext.getCurrentTenantId());
+            psInvoice.setBigDecimal(8, invoice.getOtherCharges() != null ? invoice.getOtherCharges() : BigDecimal.ZERO);
+            psInvoice.setString(9, invoice.getOtherChargesReason());
+            psInvoice.setBigDecimal(10, invoice.getNetAmount());
+            psInvoice.setBigDecimal(11, invoice.getRoundOff() != null ? invoice.getRoundOff() : BigDecimal.ZERO);
+            psInvoice.setString(12, invoice.getPaymentMode());
+            psInvoice.setString(13, invoice.getPaymentStatus());
+            psInvoice.setBigDecimal(14, invoice.getPaidAmount() != null ? invoice.getPaidAmount() : BigDecimal.ZERO);
+            psInvoice.setBigDecimal(15, invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : BigDecimal.ZERO);
+            psInvoice.setString(16, invoice.getNotes());
+            psInvoice.setInt(17, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
+            psInvoice.setInt(18, TenantContext.getCurrentTenantId());
             psInvoice.executeUpdate();
 
             try (ResultSet rs = psInvoice.getGeneratedKeys()) {
@@ -356,6 +357,8 @@ public class PurchaseDAO {
         invoice.setDiscountPercent(JdbcUtil.safeGetBigDecimal(rs, "discount_percent"));
         invoice.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
         invoice.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+        invoice.setOtherCharges(JdbcUtil.safeGetBigDecimal(rs, "other_charges"));
+        invoice.setOtherChargesReason(JdbcUtil.safeGetString(rs, "other_charges_reason"));
         invoice.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
         invoice.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
         invoice.setPaymentMode(JdbcUtil.safeGetString(rs, "payment_mode"));

@@ -20,6 +20,8 @@ public class PurchaseInvoice {
     private BigDecimal discountPercent = BigDecimal.ZERO;
     private BigDecimal discountAmount = BigDecimal.ZERO;
     private BigDecimal taxAmount = BigDecimal.ZERO;
+    private BigDecimal otherCharges = BigDecimal.ZERO;
+    private String otherChargesReason;
     private BigDecimal netAmount = BigDecimal.ZERO;
     private BigDecimal roundOff = BigDecimal.ZERO;
     private String paymentMode;

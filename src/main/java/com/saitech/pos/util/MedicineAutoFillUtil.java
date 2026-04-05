@@ -67,6 +67,14 @@ public final class MedicineAutoFillUtil {
 
         Matcher containerMatcher = CONTAINER_PATTERN.matcher(normalized);
         if (containerMatcher.find()) {
+            String qty = containerMatcher.group(2);
+            if (hasText(qty)) {
+                try {
+                    return new BigDecimal(qty);
+                } catch (Exception e) {
+                    return BigDecimal.ONE;
+                }
+            }
             return BigDecimal.ONE;
         }
 
