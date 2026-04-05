@@ -1035,15 +1035,28 @@ public class SaleDAO {
     }
 
     public boolean saveReturn(SaleReturn sr, boolean isPartial) {
-        Connection conn = null;
-        PreparedStatement psReturn = null;
-        PreparedStatement psItem = null;
-        PreparedStatement psBatch = null;
-        PreparedStatement psItemStock = null;
-        PreparedStatement psLedger = null;
-        ResultSet generatedKeys = null;
-        try {
-            conn = DatabaseUtil.getConnection();
+        if (sr == null || sr.getSalesId() <= 0 || sr.getItems() == null || sr.getItems().isEmpty()) {
+            logger.warn("Validation failed: sale return must include an original sale and at least one item.");
+            return false;
+        }
+        for (SaleReturnItem item : sr.getItems()) {
+            if (item == null || item.getItemId() <= 0 || item.getQuantity() <= 0
+                    || item.getBatchNo() == null || item.getBatchNo().trim().isEmpty()) {
+                logger.warn("Validation failed: sale return item payload is incomplete.");
+                return false;
+            }
+        }
+
+        String sqlReturn = "INSERT INTO sales_return (return_no, sales_id, return_date, total_amount, tax_amount, " +
+                "cgst_amount, sgst_amount, net_amount, round_off, redeemable_amount, credit_status, reason, created_by, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        String sqlItem = "INSERT INTO sales_return_item (return_id, sales_item_id, item_id, batch_no, quantity, loose_quantity, free_quantity, unit_ratio, rate, price, discount_amount, taxable_value, tax_percent, tax_amount, cgst_amount, sgst_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        String sqlBatch = "UPDATE item_batch SET quantity = quantity + ? WHERE item_id = ? AND batch_no = ? AND tenant_id = ?";
+        String sqlItemStock = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection()) {
             conn.setAutoCommit(false);
 
             SaleFinancialContext saleContext = getSaleFinancialContext(conn, sr.getSalesId());
@@ -1058,142 +1071,119 @@ public class SaleDAO {
             sr.setRedeemableAmount(redeemableAmount);
             sr.setCreditStatus(creditStatus);
 
-            String sqlReturn = "INSERT INTO sales_return (return_no, sales_id, return_date, total_amount, tax_amount, " +
-                    "cgst_amount, sgst_amount, net_amount, round_off, redeemable_amount, credit_status, reason, created_by, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-
             // Generate professional sequential return number if it's the default format
             String returnNo = sr.getReturnNo();
-            if (returnNo == null || returnNo.trim().isEmpty() || returnNo.startsWith("RTN-1")) { // Handle placeholder timestamp
+            if (returnNo == null || returnNo.trim().isEmpty() || returnNo.startsWith("RTN-1")) {
                 returnNo = generateSequentialInvoiceNo("SALE_RETURN", withTrainingPrefix("S-RET-"));
             }
             sr.setReturnNo(returnNo);
 
-            psReturn = conn.prepareStatement(sqlReturn, Statement.RETURN_GENERATED_KEYS);
-            psReturn.setString(1, returnNo);
-            psReturn.setInt(2, sr.getSalesId());
-            psReturn.setTimestamp(3, Timestamp.valueOf(sr.getReturnDate() != null ? sr.getReturnDate() : LocalDateTime.now()));
-            psReturn.setBigDecimal(4, sr.getTotalAmount());
-            psReturn.setBigDecimal(5, sr.getTaxAmount());
-            psReturn.setBigDecimal(6, sr.getCgstAmount());
-            psReturn.setBigDecimal(7, sr.getSgstAmount());
-            psReturn.setBigDecimal(8, sr.getNetAmount());
-            psReturn.setBigDecimal(9, sr.getRoundOff() != null ? sr.getRoundOff() : BigDecimal.ZERO);
-            psReturn.setBigDecimal(10, redeemableAmount);
-            psReturn.setString(11, creditStatus);
-            psReturn.setString(12, sr.getReason());
-            psReturn.setInt(13, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
-            psReturn.setInt(14, TenantContext.getCurrentTenantId());
-            psReturn.executeUpdate();
+            try (PreparedStatement psReturn = conn.prepareStatement(sqlReturn, Statement.RETURN_GENERATED_KEYS)) {
+                psReturn.setString(1, returnNo);
+                psReturn.setInt(2, sr.getSalesId());
+                psReturn.setTimestamp(3, Timestamp.valueOf(sr.getReturnDate() != null ? sr.getReturnDate() : LocalDateTime.now()));
+                psReturn.setBigDecimal(4, sr.getTotalAmount());
+                psReturn.setBigDecimal(5, sr.getTaxAmount());
+                psReturn.setBigDecimal(6, sr.getCgstAmount());
+                psReturn.setBigDecimal(7, sr.getSgstAmount());
+                psReturn.setBigDecimal(8, sr.getNetAmount());
+                psReturn.setBigDecimal(9, sr.getRoundOff() != null ? sr.getRoundOff() : BigDecimal.ZERO);
+                psReturn.setBigDecimal(10, redeemableAmount);
+                psReturn.setString(11, creditStatus);
+                psReturn.setString(12, sr.getReason());
+                psReturn.setInt(13, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
+                psReturn.setInt(14, TenantContext.getCurrentTenantId());
+                psReturn.executeUpdate();
 
-            generatedKeys = psReturn.getGeneratedKeys();
-            int returnId = 0;
-            if (generatedKeys.next())
-                returnId = generatedKeys.getInt(1);
-
-            // Requirement: Regulatory Audit Log for Sales Return / Credit Note
-            new AuditDAO().log(conn, "sales_return", returnId, "SAVE", 
-                "Return " + returnNo + " / Credit Note for Sales ID: " + sr.getSalesId());
-
-            String sqlItem = "INSERT INTO sales_return_item (return_id, sales_item_id, item_id, batch_no, quantity, loose_quantity, free_quantity, unit_ratio, rate, price, discount_amount, taxable_value, tax_percent, tax_amount, cgst_amount, sgst_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-            psItem = conn.prepareStatement(sqlItem);
-
-            String sqlBatch = "UPDATE item_batch SET quantity = quantity + ? WHERE item_id = ? AND batch_no = ? AND tenant_id = ?";
-            psBatch = conn.prepareStatement(sqlBatch);
-
-            String sqlItemStock = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ?";
-            psItemStock = conn.prepareStatement(sqlItemStock);
-            psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
-
-            for (SaleReturnItem item : sr.getItems()) {
-                psItem.setInt(1, returnId);
-                psItem.setInt(2, item.getSalesItemId());
-                psItem.setInt(3, item.getItemId());
-                psItem.setString(4, item.getBatchNo());
-                psItem.setInt(5, item.getQuantity());
-                psItem.setInt(6, item.getLooseQuantity());
-                psItem.setInt(7, item.getFreeQuantity());
-                psItem.setBigDecimal(8, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
-                psItem.setBigDecimal(9, item.getMrp());
-                psItem.setBigDecimal(10, item.getPrice());
-                psItem.setBigDecimal(11, item.getDiscountAmount());
-                psItem.setBigDecimal(12, item.getTaxableValue());
-                psItem.setBigDecimal(13, item.getTaxPercent());
-                psItem.setBigDecimal(14, item.getTaxAmount());
-                psItem.setBigDecimal(15, item.getCgstAmount());
-                psItem.setBigDecimal(16, item.getSgstAmount());
-                psItem.setBigDecimal(17, item.getNetAmount());
-                psItem.setInt(18, TenantContext.getCurrentTenantId());
-                psItem.addBatch();
-
-                int totalPiecesToRestore = item.getTotalPieces();
-                
-                psBatch.setInt(1, totalPiecesToRestore);
-                psBatch.setInt(2, item.getItemId());
-                psBatch.setString(3, item.getBatchNo());
-                psBatch.setInt(4, TenantContext.getCurrentTenantId());
-                psBatch.addBatch();
-
-                psItemStock.setInt(1, totalPiecesToRestore);
-                psItemStock.setInt(2, item.getItemId());
-                psItemStock.setInt(3, TenantContext.getCurrentTenantId());
-                psItemStock.addBatch();
-                
-                InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "SALE_RETURN", returnNo, totalPiecesToRestore);
-                psLedger.addBatch();
-            }
-            psItem.executeBatch();
-            ensureBatchAdjustmentSucceeded(psBatch.executeBatch(), "sale return batch stock restoration");
-            ensureBatchAdjustmentSucceeded(psItemStock.executeBatch(), "sale return item stock restoration");
-            psLedger.executeBatch();
-
-            // Financial Integrity: returns first reduce receivable, then create redeemable credit for the overpaid portion.
-            if (saleContext.customerId() > 0 && adjustedAgainstReceivable.compareTo(BigDecimal.ZERO) > 0) {
-                updateCustomerCreditBalance(conn, saleContext.customerId(), adjustedAgainstReceivable.negate());
-                reduceSalesInvoiceBalance(conn, sr.getSalesId(), adjustedAgainstReceivable);
-            }
-
-            // Reverse loyalty points for the returned amount
-            if (saleContext.customerId() > 0 && sr.getNetAmount().compareTo(BigDecimal.ZERO) > 0) {
-                reverseLoyaltyPoints(conn, saleContext.customerId(), sr.getNetAmount());
-            }
-
-            String sqlUpdateInvoice = "UPDATE sales_invoice SET status = ? WHERE id = ? AND tenant_id = ?";
-            try (PreparedStatement ps = conn.prepareStatement(sqlUpdateInvoice)) {
-                ps.setString(1, isPartial ? "Partial Return" : "Returned");
-                ps.setInt(2, sr.getSalesId());
-                ps.setInt(3, TenantContext.getCurrentTenantId());
-                ps.executeUpdate();
-            }
-
-            conn.commit();
-            return true;
-        } catch (SQLException e) {
-            if (conn != null) {
-                try {
-                    conn.rollback();
-                    logger.warn("Transaction rolled back for Sale Return: {}", sr.getReturnNo());
-                } catch (SQLException ex) {
-                    logger.error("Error during rollback in saveReturn", ex);
+                int returnId = 0;
+                try (ResultSet generatedKeys = psReturn.getGeneratedKeys()) {
+                    if (generatedKeys.next()) {
+                        returnId = generatedKeys.getInt(1);
+                    }
                 }
+
+                if (returnId == 0) {
+                    throw new SQLException("Failed to generate return ID.");
+                }
+
+                // Requirement: Regulatory Audit Log for Sales Return / Credit Note
+                new AuditDAO().log(conn, "sales_return", returnId, "SAVE", 
+                    "Return " + returnNo + " / Credit Note for Sales ID: " + sr.getSalesId());
+
+                try (PreparedStatement psItem = conn.prepareStatement(sqlItem);
+                     PreparedStatement psBatch = conn.prepareStatement(sqlBatch);
+                     PreparedStatement psItemStock = conn.prepareStatement(sqlItemStock);
+                     PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
+
+                    for (SaleReturnItem item : sr.getItems()) {
+                        psItem.setInt(1, returnId);
+                        psItem.setInt(2, item.getSalesItemId());
+                        psItem.setInt(3, item.getItemId());
+                        psItem.setString(4, item.getBatchNo());
+                        psItem.setInt(5, item.getQuantity());
+                        psItem.setInt(6, item.getLooseQuantity());
+                        psItem.setInt(7, item.getFreeQuantity());
+                        psItem.setBigDecimal(8, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
+                        psItem.setBigDecimal(9, item.getMrp());
+                        psItem.setBigDecimal(10, item.getPrice());
+                        psItem.setBigDecimal(11, item.getDiscountAmount());
+                        psItem.setBigDecimal(12, item.getTaxableValue());
+                        psItem.setBigDecimal(13, item.getTaxPercent());
+                        psItem.setBigDecimal(14, item.getTaxAmount());
+                        psItem.setBigDecimal(15, item.getCgstAmount());
+                        psItem.setBigDecimal(16, item.getSgstAmount());
+                        psItem.setBigDecimal(17, item.getNetAmount());
+                        psItem.setInt(18, TenantContext.getCurrentTenantId());
+                        psItem.addBatch();
+
+                        int totalPiecesToRestore = item.getTotalPieces();
+                        
+                        psBatch.setInt(1, totalPiecesToRestore);
+                        psBatch.setInt(2, item.getItemId());
+                        psBatch.setString(3, item.getBatchNo());
+                        psBatch.setInt(4, TenantContext.getCurrentTenantId());
+                        psBatch.addBatch();
+
+                        psItemStock.setInt(1, totalPiecesToRestore);
+                        psItemStock.setInt(2, item.getItemId());
+                        psItemStock.setInt(3, TenantContext.getCurrentTenantId());
+                        psItemStock.addBatch();
+                        
+                        InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "SALE_RETURN", returnNo, totalPiecesToRestore);
+                        psLedger.addBatch();
+                    }
+                    
+                    psItem.executeBatch();
+                    ensureBatchAdjustmentSucceeded(psBatch.executeBatch(), "sale return batch stock restoration");
+                    ensureBatchAdjustmentSucceeded(psItemStock.executeBatch(), "sale return item stock restoration");
+                    ensureBatchAdjustmentSucceeded(psLedger.executeBatch(), "sale return inventory ledger");
+                }
+
+                // Financial Integrity: returns first reduce receivable, then create redeemable credit for the overpaid portion.
+                if (saleContext.customerId() > 0 && adjustedAgainstReceivable.compareTo(BigDecimal.ZERO) > 0) {
+                    updateCustomerCreditBalance(conn, saleContext.customerId(), adjustedAgainstReceivable.negate());
+                    reduceSalesInvoiceBalance(conn, sr.getSalesId(), adjustedAgainstReceivable);
+                }
+
+                // Reverse loyalty points for the returned amount
+                if (saleContext.customerId() > 0 && sr.getNetAmount().compareTo(BigDecimal.ZERO) > 0) {
+                    reverseLoyaltyPoints(conn, saleContext.customerId(), sr.getNetAmount());
+                }
+
+                String sqlUpdateInvoice = "UPDATE sales_invoice SET status = ? WHERE id = ? AND tenant_id = ?";
+                try (PreparedStatement ps = conn.prepareStatement(sqlUpdateInvoice)) {
+                    ps.setString(1, isPartial ? "Partial Return" : "Returned");
+                    ps.setInt(2, sr.getSalesId());
+                    ps.setInt(3, TenantContext.getCurrentTenantId());
+                    ps.executeUpdate();
+                }
+
+                conn.commit();
+                return true;
             }
+        } catch (SQLException e) {
             logger.error("Database error saving sale return: {}", sr.getReturnNo(), e);
             return false;
-        } finally {
-            try {
-                if (psReturn != null) psReturn.close();
-                if (psItem != null) psItem.close();
-                if (psBatch != null) psBatch.close();
-                if (psItemStock != null) psItemStock.close();
-                if (psLedger != null) psLedger.close();
-                if (generatedKeys != null) generatedKeys.close();
-                if (conn != null) {
-                    conn.setAutoCommit(true);
-                    conn.close();
-                }
-            } catch (SQLException ex) {
-                logger.error("Error closing connection in saveReturn", ex);
-            }
         }
     }
 
@@ -1205,29 +1195,30 @@ public class SaleDAO {
             ps.setInt(1, returnId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
             ps.setInt(3, TenantContext.getCurrentTenantId());
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                SaleReturnItem item = new SaleReturnItem();
-                item.setId(rs.getInt("id"));
-                item.setReturnId(rs.getInt("return_id"));
-                item.setSalesItemId(rs.getInt("sales_item_id"));
-                item.setItemId(rs.getInt("item_id"));
-                item.setItemName(rs.getString("item_name"));
-                item.setBatchNo(rs.getString("batch_no"));
-                item.setQuantity(rs.getInt("quantity"));
-                item.setLooseQuantity(rs.getInt("loose_quantity"));
-                item.setFreeQuantity(rs.getInt("free_quantity"));
-                item.setUnitRatio(JdbcUtil.safeGetBigDecimal(rs, "unit_ratio"));
-                item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "rate"));
-                item.setPrice(JdbcUtil.safeGetBigDecimal(rs, "price"));
-                item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
-                item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
-                item.setTaxPercent(JdbcUtil.safeGetBigDecimal(rs, "tax_percent"));
-                item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
-                item.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
-                item.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
-                item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
-                items.add(item);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    SaleReturnItem item = new SaleReturnItem();
+                    item.setId(rs.getInt("id"));
+                    item.setReturnId(rs.getInt("return_id"));
+                    item.setSalesItemId(rs.getInt("sales_item_id"));
+                    item.setItemId(rs.getInt("item_id"));
+                    item.setItemName(rs.getString("item_name"));
+                    item.setBatchNo(rs.getString("batch_no"));
+                    item.setQuantity(rs.getInt("quantity"));
+                    item.setLooseQuantity(rs.getInt("loose_quantity"));
+                    item.setFreeQuantity(rs.getInt("free_quantity"));
+                    item.setUnitRatio(JdbcUtil.safeGetBigDecimal(rs, "unit_ratio"));
+                    item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "rate"));
+                    item.setPrice(JdbcUtil.safeGetBigDecimal(rs, "price"));
+                    item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
+                    item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
+                    item.setTaxPercent(JdbcUtil.safeGetBigDecimal(rs, "tax_percent"));
+                    item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                    item.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
+                    item.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
+                    item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    items.add(item);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error retrieving return items for returnId {}", returnId, e);

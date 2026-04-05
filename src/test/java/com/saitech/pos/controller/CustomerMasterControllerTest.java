@@ -54,7 +54,7 @@ public class CustomerMasterControllerTest extends BaseControllerTest {
         Customer c2 = new Customer(); c2.setName("Bob");
 
         when(customerDAO.getCustomerCount("")).thenReturn(2);
-        when(customerDAO.getCustomersPage("", 0, 100)).thenReturn(Arrays.asList(c1, c2));
+        when(customerDAO.getCustomersPage("", 0, 10)).thenReturn(Arrays.asList(c1, c2));
 
         interact(customerMasterController::handleSearch);
         WaitForAsyncUtils.waitForFxEvents();

@@ -204,6 +204,9 @@ public class PurchaseController implements Initializable {
         qtyField.setOnAction(e -> discountPercentField.requestFocus());
         discountPercentField.setOnAction(e -> addPurchaseItem());
 
+        // Auto-calculate Pcs = Qty × Ratio whenever qty changes
+        qtyField.textProperty().addListener((obs, oldVal, newVal) -> autoCalculatePcs());
+
         // Initialize with a new purchase
         newPurchase();
     }
@@ -762,6 +765,9 @@ public class PurchaseController implements Initializable {
             // Populate MRP from item master
             mrpField.setText(item.getMrp() != null ? item.getMrp().toPlainString() : "0.00");
             setRateFieldValue(item.getPurchaseRate() != null ? item.getPurchaseRate().toPlainString() : "0.00", false);
+
+            // Auto-fill Pcs = Qty × Ratio (ratio comes from item master)
+            autoCalculatePcs();
             
             // Resolve tax percentage: item's own tax → default tax → zero
             BigDecimal totalTaxPct = item.getTaxPercentage();
@@ -808,6 +814,54 @@ public class PurchaseController implements Initializable {
         cgstPercentField.setText(halfTax);
         sgstPercentField.setText(halfTax);
         logger.info("Auto-populated: MRP={}, CGST={}%, SGST={}%", mrpField.getText(), halfTax, halfTax);
+    }
+
+    /**
+     * Auto-calculates Pcs = Qty × Item Ratio.
+     * Called on item selection and whenever qtyField changes.
+     * E.g. 1 strip of 10 tabs → Pcs = 10; 2 strips → Pcs = 20.
+     */
+    private void autoCalculatePcs() {
+        if (selectedItem == null) {
+            looseQtyField.clear();
+            return;
+        }
+        try {
+            String qtyText = qtyField.getText();
+            if (qtyText == null || qtyText.trim().isEmpty()) {
+                looseQtyField.clear();
+                return;
+            }
+            int qty = Integer.parseInt(qtyText.trim());
+            if (qty < 0) {
+                return;
+            }
+            BigDecimal ratio = normalizeUnitRatio(selectedItem);
+            int pcs = calculatePackedPieces(qty, ratio);
+            looseQtyField.setText(pcs == 0 ? "" : String.valueOf(pcs));
+        } catch (NumberFormatException e) {
+            // User is still typing — do not interrupt
+        }
+    }
+
+    private int calculatePackedPieces(int quantity, BigDecimal ratio) {
+        return new BigDecimal(quantity)
+                .multiply(ratio != null ? ratio : BigDecimal.ONE)
+                .setScale(0, RoundingMode.HALF_UP)
+                .intValue();
+    }
+
+    private int resolveAdditionalLoosePieces(int quantity, BigDecimal ratio) {
+        int enteredPieces = parseOptionalNonNegativeInt(looseQtyField.getText(), "Pcs");
+        if (enteredPieces == 0) {
+            return 0;
+        }
+        int packedPieces = calculatePackedPieces(quantity, ratio);
+        if (enteredPieces < packedPieces) {
+            throw new IllegalArgumentException(
+                    "Pcs cannot be less than the packed quantity (" + packedPieces + ") for the selected item.");
+        }
+        return enteredPieces - packedPieces;
     }
 
     private boolean isZeroOrBlank(String text) {
@@ -900,7 +954,9 @@ public class PurchaseController implements Initializable {
             pi.setBatchNo(batchField.getText().trim());
             pi.setExpiryDate(expiryDatePicker.getValue());
             pi.setQuantity(quantity);
-            pi.setLooseQuantity(parseOptionalNonNegativeInt(looseQtyField.getText(), "Loose quantity"));
+            BigDecimal ratio = normalizeUnitRatio(selectedItem);
+            pi.setUnitRatio(ratio);
+            pi.setLooseQuantity(resolveAdditionalLoosePieces(quantity, ratio));
             pi.setFreeQuantity(freeQuantity);
             pi.setMrp(mrp);
             pi.setTaxPercent(cgstPct.add(sgstPct));
@@ -912,8 +968,6 @@ public class PurchaseController implements Initializable {
             pi.setPurchaseRate(purchaseRate);
 
             // Calculation: base = (qty + (loose / ratio)) × effectiveRate
-            BigDecimal ratio = normalizeUnitRatio(selectedItem);
-            pi.setUnitRatio(ratio);
             BigDecimal effectiveQty = new BigDecimal(pi.getQuantity()).add(
                 new BigDecimal(pi.getLooseQuantity()).divide(ratio, 4, RoundingMode.HALF_UP)
             );
@@ -937,7 +991,7 @@ public class PurchaseController implements Initializable {
             pi.setNetAmount(net);
 
             // Landed Cost = Net Amount / total_pieces (base pieces)
-            int totalPieces = (int) ((pi.getQuantity() + pi.getFreeQuantity()) * ratio.doubleValue() + pi.getLooseQuantity());
+            int totalPieces = pi.getTotalPieces();
             if (totalPieces > 0) {
                 pi.setLandedCost(net.divide(new BigDecimal(totalPieces), 4, RoundingMode.HALF_UP));
             } else {
@@ -969,6 +1023,7 @@ public class PurchaseController implements Initializable {
         expiryDatePicker.setValue(null);
         qtyField.clear();
         freeQtyField.clear();
+        looseQtyField.clear();
         setRateFieldValue("", false);
         mrpField.clear();
         vendorMrpDiscountField.clear();

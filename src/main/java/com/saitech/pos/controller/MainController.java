@@ -47,6 +47,8 @@ public class MainController implements Initializable {
     @FXML private Label saleLabel;
     @FXML private Label purchaseLabel;
     @FXML private Label expiryLabel;
+    @FXML private Label customersLabel;
+    @FXML private Label vendorsLabel;
     @FXML private Label pharmacyNameLabel;
     @FXML private Label licenseStatusLabel;
     @FXML private Label sidebarBrandLabel;
@@ -273,6 +275,14 @@ public class MainController implements Initializable {
                 saleLabel.setText("💰 Today: Rs. " + String.format("%,.0f", stats.getTodaySale()));
                 purchaseLabel.setText("📥 Procurement: Rs. " + String.format("%,.0f", stats.getTodayPurchase()));
                 expiryLabel.setText("⚠️ Expiring: " + stats.getExpiringSoonItems());
+                
+                // Update top bar metrics if they exist (may be null if not in FXML)
+                if (customersLabel != null) {
+                    customersLabel.setText("👥 Customers: " + stats.getTotalCustomers());
+                }
+                if (vendorsLabel != null) {
+                    vendorsLabel.setText("🏭 Vendors: " + stats.getTotalVendors());
+                }
             }
         });
 
@@ -369,6 +379,7 @@ public class MainController implements Initializable {
         SessionManager.logout();
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/login.fxml"));
+            loader.setClassLoader(getClass().getClassLoader());
             Parent loginView = loader.load();
             if (contentArea.getScene() != null) {
                 contentArea.getScene().setRoot(loginView);
@@ -381,6 +392,7 @@ public class MainController implements Initializable {
     private void loadView(String fxml) {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/" + fxml));
+            loader.setClassLoader(getClass().getClassLoader());
             Parent view = loader.load();
             contentArea.getChildren().setAll(view);
         } catch (IOException e) {
@@ -516,7 +528,9 @@ public class MainController implements Initializable {
             if (sessionTimeline != null) {
                 sessionTimeline.stop();
             }
-            Parent root = FXMLLoader.load(getClass().getResource("/fxml/main.fxml"));
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/main.fxml"));
+            loader.setClassLoader(getClass().getClassLoader());
+            Parent root = loader.load();
             contentArea.getScene().setRoot(root);
         } catch (IOException e) {
             logger.error("Error reloading main workspace", e);

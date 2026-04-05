@@ -9,6 +9,7 @@ import com.saitech.pos.util.BackupManager;
 import com.saitech.pos.util.BackupSettings;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.LicenseManager;
+import com.saitech.pos.util.ProductionMonitoringInitializer;
 import com.saitech.pos.util.print.PdfExportRuntime;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
@@ -44,6 +45,8 @@ public class App extends Application {
     @Override
     public void start(Stage stage) throws Exception {
         runningInstance = this;
+        boolean testMode = "true".equals(System.getProperty("pos.test.mode"));
+        FXMLLoader.setDefaultClassLoader(getClass().getClassLoader());
         // Register global exception handler
         Thread.setDefaultUncaughtExceptionHandler(new com.saitech.pos.util.GlobalExceptionHandler());
         logger.info(">>> App.start() called on thread: {}. pos.test.mode={}", 
@@ -53,8 +56,13 @@ public class App extends Application {
         // Database Initialization & Health Check
         com.saitech.pos.util.DatabaseInitializer.initialize();
 
+        // Production monitoring is intentionally skipped in test mode to keep JavaFX startup deterministic.
+        if (!testMode) {
+            ProductionMonitoringInitializer.initializeMonitoring();
+        }
+
         // Check for First-Boot Branding Setup
-        if (!"true".equals(System.getProperty("pos.test.mode"))) {
+        if (!testMode) {
             checkFirstBootBranding(stage);
         }
 
@@ -73,12 +81,12 @@ public class App extends Application {
             cs.getPharmacyName() : "ArogyaPOS Pharmacy";
 
         // Run dynamic admin credential setup if this is the first boot
-        if (!"true".equals(System.getProperty("pos.test.mode"))) {
+        if (!testMode) {
             com.saitech.pos.util.FirstBootSetup.runFirstBootCheck();
         }
 
         // ===== LICENSE VALIDATION =====
-        if (!"true".equals(System.getProperty("pos.test.mode")) && !LicenseManager.isLicenseValid()) {
+        if (!testMode && !LicenseManager.isLicenseValid()) {
             logger.info("No valid license found. Showing activation screen.");
             showLicenseActivation(stage, pharmacyName);
             
@@ -93,7 +101,7 @@ public class App extends Application {
 
         // Show license expiry warning if within 30 days
         LicenseInfo license = LicenseManager.getLicenseInfo();
-        if (!"true".equals(System.getProperty("pos.test.mode")) && license != null && license.isExpiringSoon()) {
+        if (!testMode && license != null && license.isExpiringSoon()) {
             Alert warning = new Alert(Alert.AlertType.WARNING);
             warning.setTitle("License Expiry Warning");
             warning.setHeaderText("Your license is expiring soon!");
@@ -102,13 +110,15 @@ public class App extends Application {
                     "Please contact your vendor to renew your license.");
             warning.showAndWait();
         }
-        if ("true".equals(System.getProperty("pos.test.mode"))) {
+        if (testMode) {
             logger.info("Bypassing setup/license checks because test mode is active.");
         }
 
 
         // Load login screen
-        Parent root = FXMLLoader.load(getClass().getResource("/fxml/login.fxml"));
+        FXMLLoader loginLoader = new FXMLLoader(getClass().getResource("/fxml/login.fxml"));
+        loginLoader.setClassLoader(getClass().getClassLoader());
+        Parent root = loginLoader.load();
 
         Scene scene = new Scene(root);
         scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
@@ -119,7 +129,9 @@ public class App extends Application {
         stage.show();
         logger.info("Primary stage shown. Login screen FXML loaded.");
 
-        PdfExportRuntime.warmUpAsync();
+        if (!testMode) {
+            PdfExportRuntime.warmUpAsync();
+        }
         setupBackupScheduler();
     }
 
@@ -154,6 +166,10 @@ public class App extends Application {
 
     @Override
     public void stop() {
+        if (!"true".equals(System.getProperty("pos.test.mode"))) {
+            ProductionMonitoringInitializer.shutdown();
+        }
+
         shutdownBackgroundServices();
         runningInstance = null;
     }

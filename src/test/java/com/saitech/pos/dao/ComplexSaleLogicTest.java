@@ -33,6 +33,7 @@ class ComplexSaleLogicTest {
 
     @BeforeEach
     void setUp() throws SQLException {
+        CompanySettingsDAO.invalidateCache();
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedTenantContext = mockStatic(TenantContext.class);
         mockedSessionManager = mockStatic(SessionManager.class);
@@ -53,6 +54,8 @@ class ComplexSaleLogicTest {
         when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
         when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
         when(mockResultSet.next()).thenReturn(true);
+        when(mockResultSet.getInt(1)).thenReturn(1);
+        when(mockResultSet.getInt("last_number")).thenReturn(1);
         when(mockPreparedStatement.executeUpdate()).thenReturn(1);
         when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1});
 
@@ -65,6 +68,7 @@ class ComplexSaleLogicTest {
 
     @AfterEach
     void tearDown() {
+        CompanySettingsDAO.invalidateCache();
         mockedDatabaseUtil.close();
         mockedTenantContext.close();
         mockedSessionManager.close();

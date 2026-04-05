@@ -7,17 +7,26 @@ import com.saitech.pos.util.BackupSettings;
 import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.FileSecurityUtil;
+import com.saitech.pos.util.ApplicationHealthMonitor;
+import com.saitech.pos.util.QueryResultCache;
+import com.saitech.pos.util.ResourceAuditor;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
+import javafx.geometry.Insets;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
+import javafx.scene.control.TabPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.VBox;
+import javafx.scene.layout.Region;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FileWriter;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -40,6 +49,7 @@ public class SupportDiagnosticsController implements Initializable {
     private static final int ZIP_BUFFER_SIZE = 8192;
     private static final Duration BACKUP_WARNING_THRESHOLD = Duration.ofHours(24);
 
+    @FXML private TabPane tabPane;
     @FXML private Label appVersionLabel;
     @FXML private Label osVersionLabel;
     @FXML private Label dbStatusLabel;
@@ -47,10 +57,28 @@ public class SupportDiagnosticsController implements Initializable {
     @FXML private Label javaVersionLabel;
     @FXML private Button exportLogsBtn;
     @FXML private TextArea diagnosticOutput;
+    @FXML private Label statusLabel;
+    @FXML private VBox healthDetailsContainer;
+    @FXML private Button refreshHealthBtn;
+    @FXML private Button exportReportBtn;
+
+    private ApplicationHealthMonitor healthMonitor;
+    private DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        healthMonitor = ApplicationHealthMonitor.getInstance();
+        
+        // Setup health monitoring buttons
+        if (refreshHealthBtn != null) {
+            refreshHealthBtn.setOnAction(e -> refreshHealthStatus());
+        }
+        if (exportReportBtn != null) {
+            exportReportBtn.setOnAction(e -> exportHealthReport());
+        }
+        
         loadSystemDiagnostics();
+        refreshHealthStatus();
     }
 
     private void loadSystemDiagnostics() {
@@ -62,10 +90,219 @@ public class SupportDiagnosticsController implements Initializable {
         checkDatabaseConnection();
     }
 
+    private void refreshHealthStatus() {
+        try {
+            ApplicationHealthMonitor.ApplicationHealth health = healthMonitor.getOverallHealth();
+            
+            // Update overall status
+            String statusText = "Overall Status: " + health.status;
+            if (statusLabel != null) {
+                statusLabel.setText(statusText);
+                statusLabel.setStyle(getStatusStyle(health.status));
+            }
+
+            // Clear previous details
+            if (healthDetailsContainer != null) {
+                healthDetailsContainer.getChildren().clear();
+            }
+
+            // Add timestamp
+            addDetailRow("Timestamp", health.timestamp != null ? health.timestamp.toString() : "N/A");
+
+            // Add component status sections
+            addSectionHeader("Component Status");
+            for (ApplicationHealthMonitor.HealthStatus component : health.components) {
+                addComponentRow(component);
+            }
+
+            // Add query performance stats
+            ApplicationHealthMonitor.QueryPerformanceStats queryStats = healthMonitor.getQueryPerformanceStats();
+            addSectionHeader("Query Performance");
+            addDetailRow("Total Queries", String.valueOf(queryStats.totalQueries));
+            addDetailRow("Slow Queries", queryStats.slowQueries + " (" + String.format("%.2f%%", queryStats.slowQueryPercent) + ")");
+            addDetailRow("Avg Execution Time", queryStats.avgExecutionTimeMs + " ms");
+
+            // Add cache stats
+            QueryResultCache.CacheStats cacheStats = QueryResultCache.getInstance().getStats();
+            addSectionHeader("Cache Performance");
+            addDetailRow("Cache Entries", String.valueOf(cacheStats.entryCount));
+            addDetailRow("Hit Rate", String.format("%.1f%%", cacheStats.hitRatePercent));
+            addDetailRow("Accesses", String.valueOf(cacheStats.totalAccesses));
+
+            // Add resource audit
+            ResourceAuditor.AuditReport auditReport = ResourceAuditor.getInstance().getAuditReport();
+            addSectionHeader("Resource Audit");
+            addDetailRow("Open Resources", String.valueOf(auditReport.currentOpenResources));
+            addDetailRow("Total Leak Reports", String.valueOf(auditReport.totalLeakReportCount));
+            addDetailRow("Auditing Enabled", auditReport.auditingEnabled ? "Yes" : "No");
+
+            // Add transaction stats
+            addSectionHeader("Transaction Statistics");
+            addDetailRow("Transaction Failures", String.valueOf(health.transactionFailures));
+
+        } catch (Exception e) {
+            logger.error("Error refreshing health status", e);
+            if (statusLabel != null) {
+                statusLabel.setText("Error: " + e.getMessage());
+                statusLabel.setStyle("-fx-text-fill: -t-danger;");
+            }
+        }
+    }
+
+    private String getStatusStyle(String status) {
+        return switch (status) {
+            case "HEALTHY" -> "-fx-text-fill: -t-success; -fx-font-weight: 700; -fx-font-size: 16px;";
+            case "DEGRADED" -> "-fx-text-fill: -t-warning; -fx-font-weight: 700; -fx-font-size: 16px;";
+            case "UNHEALTHY" -> "-fx-text-fill: -t-danger; -fx-font-weight: 700; -fx-font-size: 16px;";
+            default -> "-fx-font-weight: 700; -fx-font-size: 16px;";
+        };
+    }
+
+    private void addSectionHeader(String title) {
+        if (healthDetailsContainer == null) return;
+
+        Label header = new Label(title);
+        header.setStyle("-fx-font-weight: 700; -fx-font-size: 13px; -fx-text-fill: -t-text-primary; -fx-padding: 12 0 6 0;");
+        healthDetailsContainer.getChildren().add(header);
+    }
+
+    private void addDetailRow(String label, String value) {
+        if (healthDetailsContainer == null) return;
+
+        HBox row = new HBox(15);
+        row.setPadding(new Insets(6, 0, 6, 0));
+        row.setStyle("-fx-border-color: -t-border-light; -fx-border-width: 0 0 1 0;");
+
+        Label labelControl = new Label(label + ":");
+        labelControl.setStyle("-fx-font-weight: 600; -fx-text-fill: -t-text-secondary; -fx-min-width: 200;");
+
+        Label valueControl = new Label(value);
+        valueControl.setStyle("-fx-text-fill: -t-text-primary;");
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, javafx.scene.layout.Priority.ALWAYS);
+
+        row.getChildren().addAll(labelControl, spacer, valueControl);
+        healthDetailsContainer.getChildren().add(row);
+    }
+
+    private void addComponentRow(ApplicationHealthMonitor.HealthStatus component) {
+        if (healthDetailsContainer == null) return;
+
+        HBox row = new HBox(12);
+        row.setPadding(new Insets(8, 0, 8, 0));
+        row.setStyle("-fx-border-color: -t-border-light; -fx-border-width: 0 0 1 0;");
+
+        String icon = component.isHealthy() ? "✓" : component.isWarning() ? "⚠" : "✗";
+        Label iconLabel = new Label(icon);
+        iconLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: 700; -fx-min-width: 20;");
+        
+        if (component.isHealthy()) {
+            iconLabel.setStyle(iconLabel.getStyle() + " -fx-text-fill: -t-success;");
+        } else if (component.isWarning()) {
+            iconLabel.setStyle(iconLabel.getStyle() + " -fx-text-fill: -t-warning;");
+        } else {
+            iconLabel.setStyle(iconLabel.getStyle() + " -fx-text-fill: -t-danger;");
+        }
+
+        Label nameLabel = new Label(component.component);
+        nameLabel.setStyle("-fx-font-weight: 600; -fx-text-fill: -t-text-primary; -fx-min-width: 120;");
+
+        Label statusLbl = new Label(component.status);
+        statusLbl.setStyle("-fx-font-weight: 600; -fx-text-fill: -t-text-secondary; -fx-min-width: 80;");
+
+        Label utilLabel = new Label(component.utilizationPercent + "%");
+        utilLabel.setStyle("-fx-font-weight: 500; -fx-text-fill: -t-text-muted; -fx-min-width: 60;");
+
+        Label detailsLabel = new Label(component.details);
+        detailsLabel.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 11px;");
+        detailsLabel.setWrapText(true);
+
+        VBox detailsBox = new VBox(0);
+        detailsBox.setStyle("-fx-spacing: 4;");
+        detailsBox.getChildren().addAll(
+            new HBox(12, nameLabel, statusLbl, utilLabel),
+            detailsLabel
+        );
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, javafx.scene.layout.Priority.ALWAYS);
+
+        row.getChildren().addAll(iconLabel, detailsBox, spacer);
+        healthDetailsContainer.getChildren().add(row);
+    }
+
+    private void exportHealthReport() {
+        try {
+            // Create the report content
+            StringBuilder report = new StringBuilder();
+            report.append("============================================================\n");
+            report.append("APPLICATION HEALTH REPORT\n");
+            report.append("============================================================\n");
+            report.append("Export Date: ").append(LocalDateTime.now().format(formatter)).append("\n\n");
+
+            ApplicationHealthMonitor.ApplicationHealth health = healthMonitor.getOverallHealth();
+            report.append("Overall Status: ").append(health.status).append("\n");
+            report.append("Timestamp: ").append(health.timestamp).append("\n\n");
+
+            report.append("Component Status:\n");
+            for (ApplicationHealthMonitor.HealthStatus component : health.components) {
+                String icon = component.isHealthy() ? "✓" : component.isWarning() ? "⚠" : "✗";
+                report.append(String.format("  %s %-18s: %-10s (%d%%)  %s\n",
+                    icon, component.component, component.status,
+                    component.utilizationPercent, component.details));
+            }
+
+            report.append("\nQuery Performance:\n");
+            ApplicationHealthMonitor.QueryPerformanceStats queryStats = healthMonitor.getQueryPerformanceStats();
+            report.append(String.format("  Total Queries: %d\n", queryStats.totalQueries));
+            report.append(String.format("  Slow Queries: %d (%.2f%%)\n", queryStats.slowQueries, queryStats.slowQueryPercent));
+            report.append(String.format("  Avg Execution Time: %d ms\n", queryStats.avgExecutionTimeMs));
+
+            report.append("\nCache Performance:\n");
+            QueryResultCache.CacheStats cacheStats = QueryResultCache.getInstance().getStats();
+            report.append(String.format("  Entries: %d\n", cacheStats.entryCount));
+            report.append(String.format("  Hit Rate: %.1f%%\n", cacheStats.hitRatePercent));
+
+            report.append("\nResource Audit:\n");
+            ResourceAuditor.AuditReport auditReport = ResourceAuditor.getInstance().getAuditReport();
+            report.append(String.format("  Open Resources: %d\n", auditReport.currentOpenResources));
+            report.append(String.format("  Leak Reports: %d\n", auditReport.totalLeakReportCount));
+
+            report.append("\nTransactions:\n");
+            report.append(String.format("  Failures: %d\n", health.transactionFailures));
+
+            report.append("============================================================\n");
+
+            // Save to file
+            String userHome = System.getProperty("user.home");
+            String reportsDir = userHome + "/ArogyaPOS_HealthReports";
+            Files.createDirectories(java.nio.file.Paths.get(reportsDir));
+
+            String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss"));
+            String filename = String.format("%s/health_%s.txt", reportsDir, timestamp);
+
+            try (FileWriter writer = new FileWriter(filename)) {
+                writer.write(report.toString());
+            }
+
+            logger.info("Health report exported to: {}", filename);
+
+            // Show success message
+            AlertUtil.showInfo("Report Exported", 
+                "Health report has been saved to:\n" + filename);
+
+        } catch (IOException e) {
+            logger.error("Error exporting health report", e);
+            AlertUtil.showError("Export Error", 
+                "Failed to export health report: " + e.getMessage());
+        }
+    }
+
     private void checkDatabaseConnection() {
-        javafx.concurrent.Task<DatabaseDiagnostics> dbCheckTask = new javafx.concurrent.Task<>() {
+        javafx.concurrent.Task<DatabaseDiagnostics> dbCheckTask = new javafx.concurrent.Task<DatabaseDiagnostics>() {
             @Override
-            protected DatabaseDiagnostics call() {
+            protected DatabaseDiagnostics call() throws Exception {
                 long start = System.currentTimeMillis();
                 try (java.sql.Connection conn = DatabaseUtil.getConnection()) {
                     boolean isValid = conn.isValid(2);

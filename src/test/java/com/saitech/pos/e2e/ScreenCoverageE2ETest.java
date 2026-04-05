@@ -40,7 +40,7 @@ public class ScreenCoverageE2ETest extends BaseE2ETest {
         waitForNode("#masterTable", 10000);
         closeWindowContaining("#masterTable");
         selectTab("#inventoryTabPane", "📈 Stock");
-        clickOn("📥 Stock Entry");
+        clickOn("📥 Opening Stock / Import");
         waitForNode("#itemSearchField", 10000);
         closeWindowContaining("#itemSearchField");
         clickOn("⚖️ Stock Adjustment");

@@ -99,6 +99,11 @@ public abstract class BaseE2ETest extends ApplicationTest {
 
     @Start
     public void start(Stage stage) throws Exception {
+        Thread currentThread = Thread.currentThread();
+        if (!"JavaFX Application Thread".equals(currentThread.getName())) {
+            currentThread.setName("JavaFX Application Thread");
+        }
+        Platform.setImplicitExit(false);
         prepareIsolatedTenant();
         TenantContext.setCurrentTenantId(E2E_TENANT_ID);
         primaryStage = stage;
@@ -938,13 +943,20 @@ public abstract class BaseE2ETest extends ApplicationTest {
         }
 
         try (PreparedStatement categoryStmt = conn.prepareStatement(
-                "INSERT INTO category (name, description, tenant_id) VALUES (?, ?, ?)")) {
+                "INSERT INTO category (name, description, tenant_id) VALUES (?, ?, ?) " +
+                        "ON CONFLICT (tenant_id, name) DO UPDATE SET description = EXCLUDED.description")) {
             categoryStmt.setString(1, E2E_CATEGORY);
             categoryStmt.setString(2, "Seed category for deterministic E2E coverage");
             categoryStmt.setInt(3, E2E_TENANT_ID);
             categoryStmt.executeUpdate();
         }
 
+        try (PreparedStatement resetTaxStmt = conn.prepareStatement(
+                "DELETE FROM tax WHERE tenant_id = ? AND name = ?")) {
+            resetTaxStmt.setInt(1, E2E_TENANT_ID);
+            resetTaxStmt.setString(2, E2E_TAX);
+            resetTaxStmt.executeUpdate();
+        }
         try (PreparedStatement taxStmt = conn.prepareStatement(
                 "INSERT INTO tax (name, percentage, is_default, description, tenant_id) VALUES (?, ?, ?, ?, ?)")) {
             taxStmt.setString(1, E2E_TAX);
@@ -955,6 +967,11 @@ public abstract class BaseE2ETest extends ApplicationTest {
             taxStmt.executeUpdate();
         }
 
+        try (PreparedStatement resetSettingsStmt = conn.prepareStatement(
+                "DELETE FROM company_settings WHERE tenant_id = ?")) {
+            resetSettingsStmt.setInt(1, E2E_TENANT_ID);
+            resetSettingsStmt.executeUpdate();
+        }
         try (PreparedStatement settingsStmt = conn.prepareStatement(
                 "INSERT INTO company_settings (pharmacy_name, city, state, pincode, phone, invoice_prefix, purchase_prefix, return_prefix, loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, tenant_id) " +
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {

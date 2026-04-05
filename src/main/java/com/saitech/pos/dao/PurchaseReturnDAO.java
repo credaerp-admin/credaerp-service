@@ -362,23 +362,24 @@ public class PurchaseReturnDAO {
             ps.setInt(1, returnId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
             ps.setInt(3, TenantContext.getCurrentTenantId());
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                PurchaseReturnItem item = new PurchaseReturnItem();
-                item.setId(JdbcUtil.safeGetInt(rs, "id"));
-                item.setReturnId(JdbcUtil.safeGetInt(rs, "return_id"));
-                item.setPurchaseItemId(JdbcUtil.safeGetInt(rs, "purchase_item_id"));
-                item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
-                item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
-                item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
-                item.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
-                item.setFreeQuantity(JdbcUtil.safeGetInt(rs, "free_quantity"));
-                item.setRate(JdbcUtil.safeGetBigDecimal(rs, "rate"));
-                item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
-                item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
-                item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
-                item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
-                items.add(item);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    PurchaseReturnItem item = new PurchaseReturnItem();
+                    item.setId(JdbcUtil.safeGetInt(rs, "id"));
+                    item.setReturnId(JdbcUtil.safeGetInt(rs, "return_id"));
+                    item.setPurchaseItemId(JdbcUtil.safeGetInt(rs, "purchase_item_id"));
+                    item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+                    item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
+                    item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
+                    item.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
+                    item.setFreeQuantity(JdbcUtil.safeGetInt(rs, "free_quantity"));
+                    item.setRate(JdbcUtil.safeGetBigDecimal(rs, "rate"));
+                    item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
+                    item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
+                    item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                    item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    items.add(item);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error retrieving items for purchase return ID: {}", returnId, e);

@@ -54,25 +54,12 @@ class ItemAdvancedSearchTest {
 
     @Test
     void testSearchItems_MultiFieldMatch() throws SQLException {
-        // The optimized search performs two database calls:
-        // 1. getInventorySearchPageIds() to get the IDs of matches.
-        // 2. loadItemsByIds() to fetch the full object data.
-        
-        // Setup ResultSets for both calls
-        ResultSet mockIdsRs = mock(ResultSet.class);
         ResultSet mockDataRs = mock(ResultSet.class);
-        
-        // Mock prepareStatement to return the mockPreparedStatement
-        // (This is already done in setUp, but we need to ensure executeQuery returns the right RS sequence)
+
         reset(mockPreparedStatement);
         when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockIdsRs, mockDataRs);
-        
-        // 1st executeQuery (ID search)
-        when(mockIdsRs.next()).thenReturn(true, true, false);
-        when(mockIdsRs.getInt(1)).thenReturn(101, 102);
-        
-        // 2nd executeQuery (Data load)
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockDataRs);
+
         when(mockDataRs.next()).thenReturn(true, true, false);
         when(mockDataRs.getInt("id")).thenReturn(101, 102);
         when(mockDataRs.getString("name")).thenReturn("Paracetamol", "Panadol");
@@ -84,9 +71,8 @@ class ItemAdvancedSearchTest {
         assertEquals(2, results.size());
         assertEquals("Paracetamol", results.get(0).getName());
         assertEquals("Panadol", results.get(1).getName());
-        
-        // Verify multiple query calls
-        verify(mockPreparedStatement, times(2)).executeQuery();
+
+        verify(mockPreparedStatement).executeQuery();
     }
 
     @Test

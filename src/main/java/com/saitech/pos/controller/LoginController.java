@@ -234,7 +234,9 @@ public class LoginController implements Initializable {
                 logger.warn("LoginButton or Scene is disconnected. Aborting main screen load.");
                 return;
             }
-            Parent root = FXMLLoader.load(getClass().getResource("/fxml/main.fxml"));
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/main.fxml"));
+            loader.setClassLoader(getClass().getClassLoader());
+            Parent root = loader.load();
             Stage stage = (Stage) loginButton.getScene().getWindow();
             if (stage == null) return;
             

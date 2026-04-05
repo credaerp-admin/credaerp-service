@@ -1,5 +1,6 @@
 package com.saitech.pos.controller;
 
+import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
@@ -46,7 +47,8 @@ public class POSMainController implements Initializable {
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         initializeTabPlaceholders();
-        ensureTabLoaded(billingTab);
+        // Defer the initial billing load so the POS shell renders immediately.
+        Platform.runLater(() -> ensureTabLoaded(billingTab));
 
         posTabPane.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> {
             ensureTabLoaded(newTab);
@@ -87,6 +89,7 @@ public class POSMainController implements Initializable {
 
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/" + fxml));
+            loader.setClassLoader(getClass().getClassLoader());
             Parent content = loader.load();
             tab.setContent(content);
             wireController(tab, loader.getController());

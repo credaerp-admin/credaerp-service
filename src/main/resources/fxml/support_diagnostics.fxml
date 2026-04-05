@@ -14,10 +14,47 @@
     <HBox alignment="CENTER_LEFT" spacing="20">
         <Label text="🛠️ Support &amp; Diagnostics" style="-fx-font-size: 28px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
         <Region HBox.hgrow="ALWAYS" />
-        <Label text="If you're experiencing issues, use the tools below to send diagnostic data to the technical team." style="-fx-font-size: 14px; -fx-text-fill: -t-text-muted;" />
+        <Label text="System health monitoring and diagnostics." style="-fx-font-size: 14px; -fx-text-fill: -t-text-muted;" />
     </HBox>
 
     <Separator />
+
+    <!-- Tab Pane for Support and Health Monitoring -->
+    <TabPane fx:id="tabPane" tabClosingPolicy="UNAVAILABLE" style="-fx-font-size: 13px;" VBox.vgrow="ALWAYS">
+
+        <!-- Health &amp; Diagnostics Tab -->
+        <Tab text="Health &amp; Diagnostics" style="-fx-padding: 10;">
+            <ScrollPane fitToWidth="true" style="-fx-background-color: transparent; -fx-padding: 0;">
+                <VBox spacing="20" style="-fx-padding: 20; -fx-background-color: #f8fafc;">
+
+                    <!-- Overall Status Card -->
+                    <VBox styleClass="kpi-card" spacing="15">
+                        <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
+                        <HBox alignment="CENTER_LEFT" spacing="15">
+                            <Label text="Application Health Status" style="-fx-font-size: 20px; -fx-font-weight: 800;"/>
+                            <Region HBox.hgrow="ALWAYS" />
+                            <Label fx:id="statusLabel" text="HEALTHY ✓" style="-fx-text-fill: -t-success; -fx-font-weight: 700; -fx-font-size: 16px;"/>
+                        </HBox>
+                        <Button fx:id="refreshHealthBtn" text="Refresh Status" style="-fx-padding: 8 16; -fx-font-size: 13px; -fx-background-color: -t-primary; -fx-text-fill: white; -fx-cursor: hand;" />
+                    </VBox>
+
+                    <!-- Health Details Container -->
+                    <VBox fx:id="healthDetailsContainer" spacing="0" style="-fx-padding: 20; -fx-background-color: -t-surface; -fx-border-color: -t-border; -fx-border-radius: 10; -fx-background-radius: 10;">
+                        <Label text="Loading health data..." style="-fx-text-fill: -t-text-muted; -fx-padding: 20;" />
+                    </VBox>
+
+                    <!-- Export Health Report Button -->
+                    <HBox alignment="CENTER_LEFT" spacing="15">
+                        <Button fx:id="exportReportBtn" text="Export Health Report" style="-fx-padding: 8 16; -fx-font-size: 13px; -fx-background-color: -t-secondary; -fx-text-fill: white; -fx-cursor: hand;" />
+                        <Label text="Download comprehensive health report as text file" style="-fx-text-fill: -t-text-muted;" />
+                    </HBox>
+                </VBox>
+            </ScrollPane>
+        </Tab>
+
+        <!-- Support &amp; Logs Tab -->
+        <Tab text="Support &amp; Logs" style="-fx-padding: 10;">
+            <ScrollPane fitToWidth="true" style="-fx-background-color: transparent; -fx-padding: 0;">
 
     <!-- Main Content Split -->
     <HBox spacing="30" VBox.vgrow="ALWAYS">
@@ -83,5 +120,8 @@
             <TextArea fx:id="diagnosticOutput" editable="false" wrapText="true" VBox.vgrow="ALWAYS" style="-fx-font-family: monospace; -fx-background-color: #f1f5f9;" />
             
         </VBox>
-    </HBox>
+            </HBox>
+            </ScrollPane>
+        </Tab>
+    </TabPane>
 </VBox>

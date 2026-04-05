@@ -52,9 +52,13 @@ public class DashboardController implements Initializable {
     private Label monthSaleLabel, customersLabel, vendorsLabel, profitLabel, valueAtRiskLabel;
 
     @FXML
-    private BarChart<String, Number> salesChart;
+    private AreaChart<String, Number> salesChart;
     @FXML
     private BarChart<Number, String> topItemsChart;
+    @FXML
+    private BarChart<Number, String> topDoctorsChart;
+    @FXML
+    private Label heldSalesCountLabel, heldSalesValueLabel;
     @FXML
     private PieChart paymentPieChart;
 
@@ -148,6 +152,8 @@ public class DashboardController implements Initializable {
                         CompletableFuture.supplyAsync(dashboardDAO::getDashboardStats, BACKGROUND_EXECUTOR);
                 CompletableFuture<Map<String, BigDecimal>> topItemsFuture =
                         CompletableFuture.supplyAsync(() -> dashboardDAO.getTopSellingItems(8), BACKGROUND_EXECUTOR);
+                CompletableFuture<Map<String, Integer>> topDoctorsFuture =
+                        CompletableFuture.supplyAsync(dashboardDAO::getDoctorPrescriptionStats, BACKGROUND_EXECUTOR);
                 CompletableFuture<BigDecimal> riskValueFuture =
                         CompletableFuture.supplyAsync(dashboardDAO::getExpiryValueRisk, BACKGROUND_EXECUTOR);
                 CompletableFuture<List<SaleInvoice>> todaySalesFuture =
@@ -155,11 +161,12 @@ public class DashboardController implements Initializable {
                 CompletableFuture<List<ItemBatch>> expiringBatchesFuture =
                         CompletableFuture.supplyAsync(() -> itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT), BACKGROUND_EXECUTOR);
 
-                CompletableFuture.allOf(statsFuture, topItemsFuture, riskValueFuture, todaySalesFuture, expiringBatchesFuture).join();
+                CompletableFuture.allOf(statsFuture, topItemsFuture, topDoctorsFuture, riskValueFuture, todaySalesFuture, expiringBatchesFuture).join();
 
                 DashboardData data = new DashboardData();
                 data.stats = statsFuture.join();
                 data.topItems = topItemsFuture.join();
+                data.topDoctors = topDoctorsFuture.join();
                 data.riskValue = riskValueFuture.join();
                 data.todaySales = todaySalesFuture.join();
                 data.expiringBatches = expiringBatchesFuture.join();
@@ -237,10 +244,24 @@ public class DashboardController implements Initializable {
 
         monthSaleLabel.setText(String.format("Rs. %,.2f",
                 stats.getMonthSale() != null ? stats.getMonthSale() : java.math.BigDecimal.ZERO));
-        customersLabel.setText(String.valueOf(stats.getTotalCustomers()));
-        vendorsLabel.setText(String.valueOf(stats.getTotalVendors()));
+        
+        // Update customers and vendors labels if they exist (may be null if moved to top bar)
+        if (customersLabel != null) {
+            customersLabel.setText(String.valueOf(stats.getTotalCustomers()));
+        }
+        if (vendorsLabel != null) {
+            vendorsLabel.setText(String.valueOf(stats.getTotalVendors()));
+        }
+        
         profitLabel.setText(String.format("Rs. %,.2f",
                 stats.getGrossProfit() != null ? stats.getGrossProfit() : java.math.BigDecimal.ZERO));
+
+        // Held Sales
+        if (heldSalesCountLabel != null) {
+            heldSalesCountLabel.setText(String.valueOf(stats.getHeldSalesCount()));
+            heldSalesValueLabel.setText(String.format("(Rs. %,.2f)", 
+                stats.getHeldSalesValue() != null ? stats.getHeldSalesValue() : BigDecimal.ZERO));
+        }
 
         // Sales Chart
         salesChart.getData().clear();
@@ -269,6 +290,17 @@ public class DashboardController implements Initializable {
         }
         topItemsChart.getData().add(topItemsSeries);
 
+        // Top Doctors Chart (Horizontal)
+        if (topDoctorsChart != null) {
+            topDoctorsChart.getData().clear();
+            XYChart.Series<Number, String> topDoctorsSeries = new XYChart.Series<>();
+            topDoctorsSeries.setName("Prescriptions");
+            if (resolvedData.topDoctors != null) {
+                resolvedData.topDoctors.forEach((name, count) -> topDoctorsSeries.getData().add(new XYChart.Data<>(count, name)));
+            }
+            topDoctorsChart.getData().add(topDoctorsSeries);
+        }
+
         // Value at Risk
         valueAtRiskLabel.setText(String.format("Rs. %,.2f", resolvedData.riskValue != null ? resolvedData.riskValue : BigDecimal.ZERO));
 
@@ -287,6 +319,7 @@ public class DashboardController implements Initializable {
     private static class DashboardData {
         DashboardStats stats;
         Map<String, BigDecimal> topItems;
+        Map<String, Integer> topDoctors;
         BigDecimal riskValue;
         List<SaleInvoice> todaySales;
         List<ItemBatch> expiringBatches;
@@ -337,6 +370,16 @@ public class DashboardController implements Initializable {
     }
 
     // Navigation Handlers
+    @FXML
+    private void handleQuickSale() {
+        navigateTo("#posNavBtn");
+    }
+
+    @FXML
+    private void handleQuickItem() {
+        navigateTo("#inventoryNavBtn");
+    }
+
     @FXML
     private void handleInventoryClick() {
         navigateTo("#inventoryNavBtn");

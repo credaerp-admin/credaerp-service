@@ -418,8 +418,9 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
     private void createPurchase(String purchaseInvoiceNo, String barcode, int qty, String paymentStatus, String paidAmount,
                                 String rate, String mrp) {
         scrollToAndClickOn("#purchaseNavBtn");
-        waitForNode("#vendorComboBox", 10000);
+        waitForNode("#procurementTabPane", 10000);
         selectTab("#procurementTabPane", "🛒 Procurement Entry");
+        waitForNode("#vendorComboBox", 10000);
         selectFirstComboBoxItem("#vendorComboBox");
         clearAndWrite("#invoiceNoField", purchaseInvoiceNo);
         setDatePicker("#invoiceDatePicker", LocalDate.now());

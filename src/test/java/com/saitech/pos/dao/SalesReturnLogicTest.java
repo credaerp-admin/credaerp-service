@@ -32,6 +32,7 @@ class SalesReturnLogicTest {
 
     @BeforeEach
     void setUp() throws SQLException {
+        CompanySettingsDAO.invalidateCache();
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedSessionManager = mockStatic(SessionManager.class);
         mockedTenantContext = mockStatic(TenantContext.class);
@@ -62,6 +63,7 @@ class SalesReturnLogicTest {
 
     @AfterEach
     void tearDown() {
+        CompanySettingsDAO.invalidateCache();
         mockedDatabaseUtil.close();
         mockedSessionManager.close();
         mockedTenantContext.close();
@@ -106,7 +108,7 @@ class SalesReturnLogicTest {
         
         // Verify customer balance deduction
         verify(mockPreparedStatement, atLeastOnce()).setBigDecimal(eq(1), eq(new BigDecimal("200.00")));
-        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(2), eq(50));
+        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(50));
         
         // Verify stock update (quantity is added back)
         verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(2)); // batch qty increase

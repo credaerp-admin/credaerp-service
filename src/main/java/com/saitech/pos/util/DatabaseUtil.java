@@ -32,7 +32,7 @@ public class DatabaseUtil {
         void sleep(long delayMs) throws InterruptedException;
     }
 
-    private static HikariDataSource getDataSource() throws SQLException {
+    private static HikariDataSource getOrCreateDataSource() throws SQLException {
         if (dataSource == null || dataSource.isClosed()) {
             synchronized (DatabaseUtil.class) {
                 if (dataSource == null || dataSource.isClosed()) {
@@ -76,7 +76,7 @@ public class DatabaseUtil {
         SQLException lastException = null;
         for (int attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
             try {
-                return getDataSource().getConnection();
+                return getOrCreateDataSource().getConnection();
             } catch (SQLException e) {
                 lastException = e;
                 if (attempt < MAX_RETRY_ATTEMPTS) {
@@ -194,5 +194,20 @@ public class DatabaseUtil {
 
     private static boolean isPostgresUrl(String jdbcUrl) {
         return jdbcUrl != null && jdbcUrl.startsWith("jdbc:postgresql:");
+    }
+
+    /**
+     * Get the HikariDataSource for monitoring and health checks
+     * Exposed for ApplicationHealthMonitor to check pool status
+     */
+    public static HikariDataSource getDataSource() {
+        try {
+            if (dataSource != null && !dataSource.isClosed()) {
+                return dataSource;
+            }
+        } catch (Exception e) {
+            logger.warn("Error accessing datasource", e);
+        }
+        return null;
     }
 }

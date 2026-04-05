@@ -266,11 +266,39 @@
     -fx-border-width: 1;
     -fx-padding: 22;
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.04), 10, 0, 0, 2);
+    -fx-min-width: 180;
 }
 
 .kpi-card:hover {
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.08), 18, 0, 0, 4);
     -fx-border-color: #cbd5e1;
+}
+
+/* KPI Card Title - Responsive with wrapping */
+.kpi-title {
+    -fx-font-size: 13px;
+    -fx-font-weight: 700;
+    -fx-text-fill: -t-text-primary;
+    -fx-text-overrun: ELLIPSIS;
+    -fx-line-spacing: 1.2;
+}
+
+/* KPI Card Value - Large responsive numbers */
+.kpi-value {
+    -fx-font-size: 22px;
+    -fx-font-weight: 700;
+    -fx-text-fill: -t-text-primary;
+    -fx-text-overrun: ELLIPSIS;
+    -fx-line-spacing: 1.2;
+}
+
+/* KPI Card Subtitle - Small supporting text */
+.kpi-subtitle {
+    -fx-font-size: 11px;
+    -fx-font-weight: 500;
+    -fx-text-fill: -t-text-muted;
+    -fx-text-overrun: ELLIPSIS;
+    -fx-line-spacing: 1.1;
 }
 
 /* Legacy screen compatibility */
@@ -1443,6 +1471,31 @@
     -fx-pie-color: -t-secondary;
 }
 
+/* ===== SMOOTH AREA CHART CURVES ===== */
+.area-chart {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.area-chart .chart-series-area-line {
+    -fx-stroke: linear-gradient(to right, #1066c2, #3b82f6);
+    -fx-stroke-width: 2;
+    -fx-smooth: true;
+}
+
+.area-chart .chart-series-area-fill {
+    -fx-fill: linear-gradient(to bottom, rgba(16, 102, 194, 0.3), rgba(16, 102, 194, 0.05));
+}
+
+.area-chart .default-color0.chart-series-area-line {
+    -fx-stroke: linear-gradient(to right, #1066c2, #3b82f6);
+    -fx-stroke-width: 2.5;
+}
+
+.area-chart .default-color0.chart-series-area-fill {
+    -fx-fill: linear-gradient(to bottom, rgba(16, 102, 194, 0.35), rgba(16, 102, 194, 0.08));
+}
+
 /* ===== SEPARATOR ===== */
 .separator {
     -fx-padding: 8 0;
@@ -1823,3 +1876,44 @@
     -fx-text-fill: -t-text-muted;
     -fx-font-size: 11px;
 }
+
+/* ===== DASHBOARD STYLES ===== */
+.dashboard-root {
+    -fx-background-color: transparent;
+}
+
+.dashboard-vbox {
+    -fx-background-color: -t-bg;
+}
+
+.kpi-icon-box {
+    -fx-background-color: -t-success-light;
+    -fx-background-radius: 10;
+    -fx-padding: 10;
+    -fx-min-width: 48;
+    -fx-min-height: 48;
+}
+
+/* Fix button styling - make all action buttons identical */
+.action-button {
+    -fx-padding: 8 16 8 16;
+    -fx-font-size: 13px;
+    -fx-font-weight: 600;
+    -fx-text-fill: white;
+    -fx-background-color: -t-primary;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-cursor: hand;
+    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.25), 4, 0, 0, 2);
+}
+
+.action-button:hover {
+    -fx-background-color: -t-primary-dark;
+    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.35), 6, 0, 0, 3);
+}
+
+.action-button:pressed {
+    -fx-background-color: #0a3d7a;
+    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.15), 2, 0, 0, 1);
+}
+

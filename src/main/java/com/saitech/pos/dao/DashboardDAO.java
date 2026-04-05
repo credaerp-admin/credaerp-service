@@ -180,9 +180,10 @@ public class DashboardDAO {
             ps.setInt(2, tenantId);
             ps.setInt(3, tenantId);
             ps.setInt(4, limit);
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                topItems.put(JdbcUtil.safeGetString(rs, "name"), JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    topItems.put(JdbcUtil.safeGetString(rs, "name"), JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
+                }
             }
         } catch (SQLException e) {
             logger.error("Error retrieving top selling items", e);
