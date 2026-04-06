@@ -244,9 +244,9 @@
                 <padding><Insets top="25" right="25" bottom="25" left="25"/></padding>
                 <Label text="Procurement Orders &amp; Returns" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
                 <FlowPane hgap="20" vgap="20">
-                    <Button text="📦 Procurement Order" onAction="#handlePurchaseOrder" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
-                    <Button text="🔙 Purchase Return" onAction="#handlePurchaseReturn" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
-                    <Button text="📝 Debit Note" onAction="#handleDebitNote" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button fx:id="procurementOrderBtn" text="📦 Procurement Order" onAction="#handlePurchaseOrder" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button fx:id="purchaseReturnBtn" text="🔙 Purchase Return" onAction="#handlePurchaseReturn" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button fx:id="debitNoteBtn" text="📝 Debit Note" onAction="#handleDebitNote" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
                 </FlowPane>
             </VBox>
         </Tab>
@@ -257,9 +257,9 @@
                 <padding><Insets top="25" right="25" bottom="25" left="25"/></padding>
                 <Label text="Sourcing Registers &amp; History" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
                 <FlowPane hgap="20" vgap="20">
-                    <Button text="📜 Procurement Invoice Register" onAction="#handleInvoiceRegister" styleClass="secondary-nav-button" prefWidth="240" prefHeight="100" />
-                    <Button text="📉 Return Register" onAction="#handleReturnRegister" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
-                    <Button text="📑 Procurement Register" onAction="#handleOrderRegister" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button fx:id="procurementInvoiceRegisterBtn" text="📜 Procurement Invoice Register" onAction="#handleInvoiceRegister" styleClass="secondary-nav-button" prefWidth="240" prefHeight="100" />
+                    <Button fx:id="procurementReturnRegisterBtn" text="📉 Return Register" onAction="#handleReturnRegister" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button fx:id="procurementOrderRegisterBtn" text="📑 Procurement Register" onAction="#handleOrderRegister" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
                 </FlowPane>
             </VBox>
         </Tab>
@@ -270,8 +270,8 @@
                 <padding><Insets top="25" right="25" bottom="25" left="25"/></padding>
                 <Label text="Vendor &amp; Payment Management" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
                 <FlowPane hgap="20" vgap="20">
-                    <Button text="🏢 Vendor Master" onAction="#handleVendorMaster" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
-                    <Button text="💸 Vendor Payment" onAction="#handleVendorPayment" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button fx:id="vendorMasterBtn" text="🏢 Vendor Master" onAction="#handleVendorMaster" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button fx:id="vendorPaymentBtn" text="💸 Vendor Payment" onAction="#handleVendorPayment" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
                 </FlowPane>
             </VBox>
         </Tab>

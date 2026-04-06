@@ -32,9 +32,8 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
 
         loginAsTestUser();
 
-        scrollToAndClickOn("#purchaseNavBtn");
-        selectTab("#procurementTabPane", "🏭 Vendors");
-        clickOn("🏢 Vendor Master");
+        openPurchaseTab("🏭 Vendors");
+        fireButton("#vendorMasterBtn");
         waitForNode("#newVendorBtn", 10000);
         clickOn("#newVendorBtn");
         waitForNode("#nameField", 10000);
@@ -50,10 +49,9 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         clearAndWrite("#searchField", vendorName);
         waitFor(800);
         waitForNode(vendorName, 10000);
-        clickOn("✖ CLOSE");
+        closeTopSecondaryWindow();
 
-        scrollToAndClickOn("#inventoryNavBtn");
-        waitForNode("#addMedicineBtn", 10000);
+        openInventoryListScreen();
         clickOn("#addMedicineBtn");
         waitForNode("#nameField", 10000);
         clearAndWrite("#nameField", itemName);
@@ -81,7 +79,7 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
 
         createCustomer(customerName, customerPhone);
 
-        scrollToAndClickOn("#purchaseNavBtn");
+        openPurchaseTab("🛒 Procurement Entry");
         waitForNode("#vendorComboBox", 10000);
         selectFirstComboBoxItem("#vendorComboBox");
         clearAndWrite("#invoiceNoField", purchaseInvoiceNo);
@@ -114,8 +112,8 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         BigDecimal savedPurchaseRate = purchaseLineRate(purchaseInvoiceNo);
         assertEquals(expectedPurchaseRate, savedPurchaseRate);
 
-        selectTab("#procurementTabPane", "🏭 Vendors");
-        scrollToAndClickOn("💸 Vendor Payment");
+        openPurchaseTab("🏭 Vendors");
+        fireButton("#vendorPaymentBtn");
         waitForNode("#invoiceComboBox", 10000);
         selectFirstComboBoxItem("#vendorComboBox");
         waitFor(1200);
@@ -125,10 +123,7 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         dismissAlertIfPresent("OK");
         closeSecondaryWindows();
 
-        scrollToAndClickOn("#posNavBtn");
-        waitForNode("#posTabPane", 10000);
-        selectTab("#posTabPane", "📝 Create Invoice");
-        waitForNode("#posBillTable", 10000);
+        openPosCreateInvoiceScreen();
         selectCustomerInPos(customerName);
         typeAndSubmitTextField("#posSearchField", barcode);
         waitForText("#posItemCountLabel", "1", 10000);
@@ -167,9 +162,9 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         waitForNode("#returnTable", 10000);
         waitForTableRowCount("#returnTable", 1, 10000);
 
-        scrollToAndClickOn("#reportsNavBtn");
-        waitForNode("#btnSales", 10000);
-        clickOn("#btnSales");
+        openReportsScreen();
+        selectComboBoxStringValue("#categorySelector", "Sale");
+        selectComboBoxStringValue("#reportSelector", "Sales Register");
         clickOn("#generateReportBtn");
         waitForNode("#reportsTable", 10000);
         waitForNode(saleInvoiceNo, 10000);
@@ -204,22 +199,11 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
     }
 
     private void openCustomerMaster() {
-        scrollToAndClickOn("#posNavBtn");
-        waitForNode("#posTabPane", 10000);
-        selectTab("#posTabPane", "👥 Customer Master");
-        waitForNode("#customerTable", 10000);
+        openCustomerMasterScreen();
     }
 
     private void selectCustomerInPos(String customerName) {
-        scrollToAndClickOn("#posSelectCustomerBtn");
-        waitForNode("#customerTable", 10000);
-        clearAndWrite("#searchField", customerName);
-        waitFor(800);
-        waitForTableRowCount("#customerTable", 1, 10000);
-        selectTableRow("#customerTable", 0);
-        fireButton("#customerSelectContinueBtn");
-        waitForSecondaryWindowsToClose(5000);
-        waitForTextContains("#customerNameLabel", customerName, 10000);
+        selectCustomerFromPosDialog(customerName);
     }
 
     private String buildPhone(String seed) {

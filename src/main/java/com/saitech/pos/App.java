@@ -53,8 +53,13 @@ public class App extends Application {
             Thread.currentThread().getName(), System.getProperty("pos.test.mode"));
         logger.info("Application started.");
 
-        // Database Initialization & Health Check
-        com.saitech.pos.util.DatabaseInitializer.initialize();
+        // BaseE2ETest initializes the shared test database before launching JavaFX.
+        // Repeating full schema and seed setup on the FX thread materially slows startup.
+        if (testMode && DatabaseUtil.isConnectionHealthy()) {
+            logger.info("Skipping database bootstrap in test mode because the shared test database is already ready.");
+        } else {
+            com.saitech.pos.util.DatabaseInitializer.initialize();
+        }
 
         // Production monitoring is intentionally skipped in test mode to keep JavaFX startup deterministic.
         if (!testMode) {

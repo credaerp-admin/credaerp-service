@@ -338,9 +338,8 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
     }
 
     private void createVendor(String vendorName, String suffix) {
-        scrollToAndClickOn("#purchaseNavBtn");
-        selectTab("#procurementTabPane", "🏭 Vendors");
-        clickOn("🏢 Vendor Master");
+        openPurchaseTab("🏭 Vendors");
+        fireButton("#vendorMasterBtn");
         waitForNode("#newVendorBtn", 10000);
         clickOn("#newVendorBtn");
         waitForNode("#nameField", 10000);
@@ -356,7 +355,7 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
         clearAndWrite("#searchField", vendorName);
         waitFor(800);
         waitForNode(vendorName, 10000);
-        clickOn("✖ CLOSE");
+        closeTopSecondaryWindow();
     }
 
     private void createItem(String itemName, String barcode) {
@@ -364,8 +363,7 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
     }
 
     private void createItem(String itemName, String barcode, String sellingRate) {
-        scrollToAndClickOn("#inventoryNavBtn");
-        waitForNode("#addMedicineBtn", 10000);
+        openInventoryListScreen();
         clickOn("#addMedicineBtn");
         waitForNode("#nameField", 10000);
         clearAndWrite("#nameField", itemName);
@@ -417,9 +415,7 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
 
     private void createPurchase(String purchaseInvoiceNo, String barcode, int qty, String paymentStatus, String paidAmount,
                                 String rate, String mrp) {
-        scrollToAndClickOn("#purchaseNavBtn");
-        waitForNode("#procurementTabPane", 10000);
-        selectTab("#procurementTabPane", "🛒 Procurement Entry");
+        openPurchaseTab("🛒 Procurement Entry");
         waitForNode("#vendorComboBox", 10000);
         selectFirstComboBoxItem("#vendorComboBox");
         clearAndWrite("#invoiceNoField", purchaseInvoiceNo);
@@ -446,9 +442,8 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
     }
 
     private void openVendorPaymentAndRecord(String amount) {
-        scrollToAndClickOn("#purchaseNavBtn");
-        selectTab("#procurementTabPane", "🏭 Vendors");
-        clickOn("💸 Vendor Payment");
+        openPurchaseTab("🏭 Vendors");
+        fireButton("#vendorPaymentBtn");
         waitForNode("#invoiceComboBox", 10000);
         selectFirstComboBoxItem("#vendorComboBox");
         waitFor(1200);
@@ -460,9 +455,8 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
     }
 
     private void openPurchaseReturnAndSave(String purchaseInvoiceNo, int returnQty, String reason) {
-        scrollToAndClickOn("#purchaseNavBtn");
-        selectTab("#procurementTabPane", "📋 Orders & Returns");
-        clickOn("🔙 Purchase Return");
+        openPurchaseTab("📋 Orders & Returns");
+        fireButton("#purchaseReturnBtn");
         waitForNode("#invoiceSearchField", 10000);
         submitTextField("#invoiceSearchField", purchaseInvoiceNo);
         waitForNode("#itemsTable", 10000);
@@ -475,9 +469,8 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
     }
 
     private void openDebitNoteAndSave(String purchaseInvoiceNo, int debitQty, String remarks) {
-        scrollToAndClickOn("#purchaseNavBtn");
-        selectTab("#procurementTabPane", "📋 Orders & Returns");
-        clickOn("📝 Debit Note");
+        openPurchaseTab("📋 Orders & Returns");
+        fireButton("#debitNoteBtn");
         waitForNode("#invoiceSearchField", 10000);
         submitTextField("#invoiceSearchField", purchaseInvoiceNo);
         waitForNode("#itemsTable", 10000);
@@ -490,38 +483,23 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
     }
 
     private void openPurchaseReturnRegister() {
-        scrollToAndClickOn("#purchaseNavBtn");
-        selectTab("#procurementTabPane", "📊 Registers");
-        clickOn("📉 Return Register");
+        openPurchaseTab("📊 Registers");
+        fireButton("#procurementReturnRegisterBtn");
         waitForNode("#returnTable", 10000);
         waitForTableRowCount("#returnTable", 2, 10000);
         closeTopSecondaryWindow();
     }
 
     private void openCustomerMaster() {
-        scrollToAndClickOn("#posNavBtn");
-        waitForNode("#posTabPane", 10000);
-        selectTab("#posTabPane", "👥 Customer Master");
-        waitForNode("#customerTable", 10000);
+        openCustomerMasterScreen();
     }
 
     private void openPosCreateInvoice() {
-        scrollToAndClickOn("#posNavBtn");
-        waitForNode("#posTabPane", 10000);
-        selectTab("#posTabPane", "📝 Create Invoice");
-        waitForNode("#posBillTable", 10000);
+        openPosCreateInvoiceScreen();
     }
 
     private void selectCustomerInPos(String customerName) {
-        scrollToAndClickOn("#posSelectCustomerBtn");
-        waitForNode("#customerTable", 10000);
-        clearAndWrite("#searchField", customerName);
-        waitFor(800);
-        waitForTableRowCount("#customerTable", 1, 10000);
-        selectTableRow("#customerTable", 0);
-        fireButton("#customerSelectContinueBtn");
-        waitForSecondaryWindowsToClose(5000);
-        waitForTextContains("#customerNameLabel", customerName, 10000);
+        selectCustomerFromPosDialog(customerName);
     }
 
     private void configureSplitTender(String cash, String card, String upi, String credit) {
@@ -545,34 +523,33 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
     }
 
     private void openAllReportsAndGenerate() {
-        scrollToAndClickOn("#reportsNavBtn");
-        waitForNode("#generateReportBtn", 10000);
+        openReportsScreen();
 
         List<String[]> reports = List.of(
-                new String[] {"#btnDayBook", "Day Book"},
-                new String[] {"#btnSales", "Sales Register"},
-                new String[] {"#btnPurchase", "Procurement Register"},
-                new String[] {"#btnStockValue", "Stock Valuation"},
-                new String[] {"#btnMovement", "Movement Analysis"},
-                new String[] {"#btnReturns", "Returns Register"},
-                new String[] {"#btnReorder", "Reorder Alerts"},
-                new String[] {"#btnItemWise", "Item Performance"},
-                new String[] {"#btnProfitLoss", "Profit & Loss"},
-                new String[] {"#btnGst", "GSTR-1"},
-                new String[] {"#btnGstr2", "GSTR-2"},
-                new String[] {"#btnTaxSummary", "Tax Summary"},
-                new String[] {"#btnHsn", "HSN Summary"},
-                new String[] {"#btnExpiry", "Expiry Monitoring"},
-                new String[] {"#btnNarcotics", "Narcotics Register"},
-                new String[] {"#btnH1", "Schedule H1"}
+                new String[] {"Sale", "Day Book"},
+                new String[] {"Sale", "Sales Register"},
+                new String[] {"Procurement", "Procurement Register"},
+                new String[] {"Inventory", "Stock Valuation"},
+                new String[] {"Inventory", "Movement Analysis"},
+                new String[] {"Procurement", "Returns Register"},
+                new String[] {"Inventory", "Reorder Alerts"},
+                new String[] {"Sale", "Item Performance"},
+                new String[] {"Sale", "Profit & Loss"},
+                new String[] {"Tax", "GSTR-1"},
+                new String[] {"Tax", "GSTR-2"},
+                new String[] {"Tax", "Tax Summary"},
+                new String[] {"Tax", "HSN Summary"},
+                new String[] {"Inventory", "Expiry Monitoring"},
+                new String[] {"Compliance", "Narcotics Register"},
+                new String[] {"Compliance", "Schedule H1 Register"}
         );
 
         for (String[] report : reports) {
-            ensureVisible(report[0]);
-            fireButton(report[0]);
+            selectComboBoxStringValue("#categorySelector", report[0]);
+            waitFor(250);
+            selectComboBoxStringValue("#reportSelector", report[1]);
+            waitForText("#activeReportValueLabel", report[1], 10000);
             fireButton("#generateReportBtn");
-            waitFor(400);
-            waitForTextContains("#reportTitleLabel", report[1], 10000);
             waitForNode("#reportsTable", 10000);
             verifyThat("#reportsTable", isVisible());
         }

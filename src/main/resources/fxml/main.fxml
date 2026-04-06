@@ -88,11 +88,11 @@
                 <Separator style="-fx-opacity: 0.5; -fx-padding: 8 0;" />
                 <Label text="INTELLIGENCE" styleClass="text-muted" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-padding: 8 0 8 12;" />
     
-                <Button text="Clinical Analytics" onAction="#showClinical" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                <Button fx:id="clinicalNavBtn" text="Clinical Analytics" onAction="#showClinical" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="👨‍⚕️" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
     
-                <Button text="Stock Forecasting" onAction="#showIntelligence" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                <Button fx:id="intelligenceNavBtn" text="Stock Forecasting" onAction="#showIntelligence" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="🧠" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
     
@@ -128,7 +128,7 @@
     
     <!-- Center Content Area -->
     <center>
-        <ScrollPane fitToHeight="true" fitToWidth="true" style="-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0; -fx-border-width: 0;">
+        <ScrollPane fitToHeight="false" fitToWidth="true" style="-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0; -fx-border-width: 0;">
             <StackPane fx:id="contentArea" style="-fx-background-color: -t-bg;">
                 <padding><Insets top="0" right="0" bottom="0" left="0" /></padding>
             </StackPane>

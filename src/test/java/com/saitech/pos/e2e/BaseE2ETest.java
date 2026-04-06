@@ -385,9 +385,57 @@ public abstract class BaseE2ETest extends ApplicationTest {
         waitFor(400);
     }
 
+    protected void openMainSection(String navButtonQuery, String readyQuery) {
+        fireButton(navButtonQuery);
+        waitForNode(readyQuery, 10000);
+        waitFor(300);
+    }
+
+    protected void openInventoryListScreen() {
+        openMainSection("#inventoryNavBtn", "#inventoryTabPane");
+        selectTab("#inventoryTabPane", "📦 Inventory List");
+        waitForNode("#addMedicineBtn", 10000);
+    }
+
+    protected void openPurchaseTab(String tabText) {
+        openMainSection("#purchaseNavBtn", "#procurementTabPane");
+        selectTab("#procurementTabPane", tabText);
+    }
+
+    protected void openReportsScreen() {
+        openMainSection("#reportsNavBtn", "#categorySelector");
+        waitForNode("#reportSelector", 10000);
+        waitForNode("#generateReportBtn", 10000);
+    }
+
+    protected void openPosCreateInvoiceScreen() {
+        openMainSection("#posNavBtn", "#posTabPane");
+        selectTab("#posTabPane", "📝 Create Invoice");
+        waitForNode("#posBillTable", 10000);
+    }
+
+    protected void openCustomerMasterScreen() {
+        openMainSection("#posNavBtn", "#posTabPane");
+        selectTab("#posTabPane", "👥 Customer Master");
+        waitForNode("#customerTable", 10000);
+    }
+
+    protected void selectCustomerFromPosDialog(String customerName) {
+        fireButton("#posSelectCustomerBtn");
+        waitForNode("#customerSelectContinueBtn", 10000);
+        waitForNode("#customerTable", 10000);
+        clearAndWrite("#searchField", customerName);
+        waitFor(800);
+        waitForTableRowCount("#customerTable", 1, 10000);
+        selectTableRow("#customerTable", 0);
+        clickOn("#customerSelectContinueBtn");
+        waitForSecondaryWindowsToClose(5000);
+        waitForTextContains("#customerNameLabel", customerName, 10000);
+    }
+
     protected void selectTab(String tabPaneQuery, String tabText) {
+        Node node = waitForNode(tabPaneQuery, 10000);
         interact(() -> {
-            Node node = waitForNode(tabPaneQuery, 5000);
             if (!(node instanceof TabPane tabPane)) {
                 throw new IllegalStateException("Node is not a TabPane: " + tabPaneQuery);
             }

@@ -840,10 +840,8 @@ public class SaleDAO {
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 SaleInvoice invoice = mapResultSetToSaleInvoice(rs);
-                // By default keep this method loading all (as it might be used in reports)
-                // But InvoiceHistory will use the paginated version below
-                invoice.setItems(getItemsForInvoice(conn, invoice.getId()));
-                invoice.setPayments(getPaymentsForInvoice(conn, invoice.getId()));
+                // N+1 Vulnerability Fixed: Do NOT fetch items and payments in list-view bulk loads.
+                // If a report requires item details, use ExtendedReportDAO or a batched join to prevent DB lockups.
                 invoices.add(invoice);
             }
         } catch (SQLException e) {

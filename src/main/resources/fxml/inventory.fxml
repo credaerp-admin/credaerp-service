@@ -77,11 +77,11 @@
                 <padding><Insets top="25" right="25" bottom="25" left="25"/></padding>
                 <Label text="Inventory Setup &amp; Configuration" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
                 <FlowPane hgap="15" vgap="15">
-                    <Button text="📊 Tax Setup" onAction="#handleTaxSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
+                    <Button fx:id="taxSetupBtn" text="📊 Tax Setup" onAction="#handleTaxSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
                     <Button text="📅 Year End" onAction="#handleYearEnd" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
                     <Button text="🏷️ Brand Setup" onAction="#handleBrandSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
                     <Button text="⚖️ Unit Setup" onAction="#handleUnitSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
-                    <Button text="📁 Category Setup" onAction="#handleCategorySetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
+                    <Button fx:id="categorySetupBtn" text="📁 Category Setup" onAction="#handleCategorySetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
                     <Button text="📂 Sub Category" onAction="#handleSubCategorySetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
                     <Button text="🏭 Manufacturer" onAction="#handleManufacturerSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
                     <Button text="👨‍⚕️ Doctor Setup" onAction="#handleDoctorSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
@@ -100,11 +100,11 @@
                 <padding><Insets top="25" right="25" bottom="25" left="25"/></padding>
                 <Label text="Stock Management &amp; Expiry" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
                 <FlowPane hgap="20" vgap="20">
-                    <Button text="📥 Opening Stock / Import" onAction="#handleStockEntry" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
-                    <Button text="⚖️ Stock Adjustment" onAction="#handleStockAdjustment" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
-                    <Button text="⚠️ Expiry Issue" onAction="#handleExpiryIssue" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button fx:id="openingStockImportBtn" text="📥 Opening Stock / Import" onAction="#handleStockEntry" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button fx:id="stockAdjustmentBtn" text="⚖️ Stock Adjustment" onAction="#handleStockAdjustment" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button fx:id="expiryIssueBtn" text="⚠️ Expiry Issue" onAction="#handleExpiryIssue" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
                     <Button fx:id="expiryRegisterBtn" text="📊 Expiry Register" onAction="#handleExpiryRegister" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
-                    <Button text="🗃️ Shortage" onAction="#handleShortage" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
+                    <Button fx:id="shortageBtn" text="🗃️ Shortage" onAction="#handleShortage" styleClass="secondary-nav-button" prefWidth="220" prefHeight="100" />
                 </FlowPane>
             </VBox>
         </Tab>

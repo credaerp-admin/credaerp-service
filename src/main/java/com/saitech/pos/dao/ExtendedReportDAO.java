@@ -312,8 +312,8 @@ public class ExtendedReportDAO {
                 "WHERE p.invoice_date BETWEEN ? AND ? " +
                 "AND pi.tenant_id = ? AND p.tenant_id = ? " +
                 "AND COALESCE(pi.free_quantity, 0) > 0 " +
-                "GROUP BY p.invoice_date, p.invoice_no, vendor_name, item_name, batch_no " +
-                "ORDER BY report_date DESC, p.invoice_no DESC, item_name ASC";
+                "GROUP BY p.invoice_date, p.invoice_no, v.name, COALESCE(NULLIF(TRIM(pi.item_name), ''), i.name), pi.batch_no " +
+                "ORDER BY report_date DESC, p.invoice_no DESC, 4 ASC";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {

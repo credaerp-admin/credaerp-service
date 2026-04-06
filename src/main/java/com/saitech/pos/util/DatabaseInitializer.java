@@ -9,36 +9,52 @@ import java.io.InputStreamReader;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.util.stream.Collectors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import com.saitech.pos.dao.MedicineMasterDAO;
 import com.saitech.pos.dao.HsnMasterDAO;
 
 public class DatabaseInitializer {
     private static final Logger logger = LoggerFactory.getLogger(DatabaseInitializer.class);
+    private static final AtomicBoolean initialized = new AtomicBoolean(false);
 
     public static void initialize() {
-        logger.info("Starting database initialization...");
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            String schema = readSchema();
-            if (schema == null || schema.isEmpty()) {
-                throw new IllegalStateException("Could not read schema.sql from resources");
+        if (initialized.get() && DatabaseUtil.isConnectionHealthy()) {
+            logger.debug("Database initialization skipped because the current JVM already prepared a healthy database session.");
+            return;
+        }
+
+        synchronized (DatabaseInitializer.class) {
+            if (initialized.get() && DatabaseUtil.isConnectionHealthy()) {
+                logger.debug("Database initialization skipped because the current JVM already prepared a healthy database session.");
+                return;
             }
 
-            try (Statement stmt = conn.createStatement()) {
-                // PostgreSQL driver can execute multiple statements at once
-                stmt.execute(schema);
+            logger.info("Starting database initialization...");
+            try (Connection conn = DatabaseUtil.getConnection()) {
+                String schema = readSchema();
+                if (schema == null || schema.isEmpty()) {
+                    throw new IllegalStateException("Could not read schema.sql from resources");
+                }
+
+                try (Statement stmt = conn.createStatement()) {
+                    // PostgreSQL driver can execute multiple statements at once
+                    stmt.execute(schema);
+                }
+
+                // Ensure schema is up to date with migrations
+                applyMigrations(conn);
+
+                // Initialize Master Data schemas and offline datasets
+                new MedicineMasterDAO().initializeMasterData();
+                new HsnMasterDAO().initializeMasterData();
+
+                initialized.set(true);
+                logger.info("Database initialization and migrations completed successfully.");
+            } catch (Exception e) {
+                initialized.set(false);
+                logger.error("Failed to initialize database", e);
+                throw new IllegalStateException("Database initialization failed", e);
             }
-
-            // Ensure schema is up to date with migrations
-            applyMigrations(conn);
-
-            // Initialize Master Data schemas and offline datasets
-            new MedicineMasterDAO().initializeMasterData();
-            new HsnMasterDAO().initializeMasterData();
-
-            logger.info("Database initialization and migrations completed successfully.");
-        } catch (Exception e) {
-            logger.error("Failed to initialize database", e);
-            throw new IllegalStateException("Database initialization failed", e);
         }
     }
 
