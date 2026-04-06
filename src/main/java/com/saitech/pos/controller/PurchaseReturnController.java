@@ -219,6 +219,7 @@ public class PurchaseReturnController {
                 PurchaseReturnItem ri = new PurchaseReturnItem();
                 ri.setItemId(wrapper.getItemId());
                 ri.setPurchaseItemId(wrapper.getPurchaseItemId());
+                ri.setBatchId(wrapper.getBatchId());
                 ri.setBatchNo(wrapper.getBatchNo());
                 ri.setQuantity(wrapper.getReturnQty());
                 ri.setLooseQuantity(0);
@@ -349,6 +350,7 @@ public class PurchaseReturnController {
     public static class PurchaseItemWrapper {
         private int purchaseItemId;
         private int itemId;
+        private int batchId;
         private String itemName;
         private String batchNo;
         private int purchasedQty;
@@ -372,6 +374,7 @@ public class PurchaseReturnController {
             this.originalItem = item;
             this.purchaseItemId = item.getId();
             this.itemId = item.getItemId();
+            this.batchId = item.getBatchId();
             this.itemName = item.getItemName();
             this.batchNo = item.getBatchNo();
             this.purchasedQty = item.getQuantity();
@@ -432,6 +435,7 @@ public class PurchaseReturnController {
         // Getters and Setters for PropertyValueFactory
         public int getPurchaseItemId() { return purchaseItemId; }
         public int getItemId() { return itemId; }
+        public int getBatchId() { return batchId; }
         public String getItemName() { return itemName; }
         public String getBatchNo() { return batchNo; }
         public int getPurchasedQty() { return purchasedQty; }

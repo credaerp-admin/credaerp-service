@@ -8,6 +8,7 @@ import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -56,7 +57,6 @@ public class PurchaseDAO {
 
         PreparedStatement psInvoice = null;
         PreparedStatement psItem = null;
-        PreparedStatement psBatch = null;
         PreparedStatement psUpdateMaster = null;
         int invoiceId = 0;
 
@@ -100,23 +100,17 @@ public class PurchaseDAO {
             }
 
             // Insert Purchase Items mapping
-            String sqlItem = "INSERT INTO purchase_item (purchase_id, item_id, item_name, batch_no, expiry_date, quantity, " +
+            String sqlItem = "INSERT INTO purchase_item (purchase_id, item_id, batch_id, item_name, batch_no, expiry_date, quantity, " +
                     "loose_quantity, free_quantity, unit_ratio, rate, purchase_rate, mrp, tax_percent, cgst_amount, sgst_amount, tax_amount, net_amount, discount_percent, discount_amount, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             psItem = conn.prepareStatement(sqlItem);
-
-            // Upsert batch info
-            String sqlBatchUpsert = "INSERT INTO item_batch (item_id, batch_no, expiry_date, quantity, purchase_rate, mrp, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?) " +
-                    "ON CONFLICT (item_id, batch_no, tenant_id) " +
-                    "DO UPDATE SET quantity = item_batch.quantity + EXCLUDED.quantity, " +
-                    "expiry_date = EXCLUDED.expiry_date, purchase_rate = EXCLUDED.purchase_rate, mrp = EXCLUDED.mrp";
-            psBatch = conn.prepareStatement(sqlBatchUpsert);
 
             // Update item master stock total
             String sqlUpdateMasterStock = "UPDATE item SET current_stock = current_stock + ?, purchase_rate = ?, mrp = ? WHERE id = ? AND tenant_id = ?";
             psUpdateMaster = conn.prepareStatement(sqlUpdateMasterStock);
             PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
+            int tenantId = TenantContext.getCurrentTenantId();
+            Integer vendorId = invoice.getVendorId() > 0 ? invoice.getVendorId() : null;
 
             for (PurchaseItem item : invoice.getItems()) {
                 if (item.getItemId() <= 0
@@ -133,53 +127,47 @@ public class PurchaseDAO {
                     return 0;
                 }
 
+                int totalStockPieces = item.getTotalPieces();
+                BigDecimal batchRate = effectiveBatchRate(item);
+                int batchId = upsertItemBatch(conn, item, vendorId, tenantId, totalStockPieces, batchRate);
+                item.setBatchId(batchId);
+                item.setVendorId(vendorId != null ? vendorId : 0);
+
                 psItem.setInt(1, invoiceId);
                 psItem.setInt(2, item.getItemId());
-                psItem.setString(3, item.getItemName());
-                psItem.setString(4, item.getBatchNo());
-                psItem.setDate(5, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
-                psItem.setInt(6, item.getQuantity());
-                psItem.setInt(7, item.getLooseQuantity());
-                psItem.setInt(8, item.getFreeQuantity());
-                psItem.setBigDecimal(9, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
-                psItem.setBigDecimal(10, zero(item.getPurchaseRate()));
+                psItem.setInt(3, batchId);
+                psItem.setString(4, item.getItemName());
+                psItem.setString(5, item.getBatchNo());
+                psItem.setDate(6, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
+                psItem.setInt(7, item.getQuantity());
+                psItem.setInt(8, item.getLooseQuantity());
+                psItem.setInt(9, item.getFreeQuantity());
+                psItem.setBigDecimal(10, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
                 psItem.setBigDecimal(11, zero(item.getPurchaseRate()));
-                psItem.setBigDecimal(12, zero(item.getMrp()));
-                psItem.setBigDecimal(13, zero(item.getTaxPercent()));
-                psItem.setBigDecimal(14, zero(item.getCgstAmount()));
-                psItem.setBigDecimal(15, zero(item.getSgstAmount()));
-                psItem.setBigDecimal(16, zero(item.getTaxAmount()));
-                psItem.setBigDecimal(17, zero(item.getNetAmount()));
-                psItem.setBigDecimal(18, zero(item.getDiscountPercent()));
-                psItem.setBigDecimal(19, zero(item.getDiscountAmount()));
-                psItem.setInt(20, TenantContext.getCurrentTenantId());
-                psItem.addBatch();
-
-                int totalStockPieces = item.getTotalPieces();
-                psBatch.setInt(1, item.getItemId());
-                psBatch.setString(2, item.getBatchNo());
-                psBatch.setDate(3, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
-                psBatch.setInt(4, totalStockPieces);
-                psBatch.setBigDecimal(5, zero(item.getLandedCost()));
-                psBatch.setBigDecimal(6, zero(item.getMrp()));
-                psBatch.setInt(7, TenantContext.getCurrentTenantId());
-                psBatch.addBatch();
+                psItem.setBigDecimal(12, zero(item.getPurchaseRate()));
+                psItem.setBigDecimal(13, zero(item.getMrp()));
+                psItem.setBigDecimal(14, zero(item.getTaxPercent()));
+                psItem.setBigDecimal(15, zero(item.getCgstAmount()));
+                psItem.setBigDecimal(16, zero(item.getSgstAmount()));
+                psItem.setBigDecimal(17, zero(item.getTaxAmount()));
+                psItem.setBigDecimal(18, zero(item.getNetAmount()));
+                psItem.setBigDecimal(19, zero(item.getDiscountPercent()));
+                psItem.setBigDecimal(20, zero(item.getDiscountAmount()));
+                psItem.setInt(21, tenantId);
+                psItem.executeUpdate();
 
                 psUpdateMaster.setInt(1, totalStockPieces);
-                psUpdateMaster.setBigDecimal(2, zero(item.getLandedCost()));
+                psUpdateMaster.setBigDecimal(2, batchRate);
                 psUpdateMaster.setBigDecimal(3, zero(item.getMrp()));
                 psUpdateMaster.setInt(4, item.getItemId());
-                psUpdateMaster.setInt(5, TenantContext.getCurrentTenantId());
-                psUpdateMaster.addBatch();
+                psUpdateMaster.setInt(5, tenantId);
+                ensureUpdateSucceeded(psUpdateMaster.executeUpdate(), "purchase item stock update");
 
-                InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "PURCHASE", invoice.getInvoiceNo(), totalStockPieces);
-                psLedger.addBatch();
+                InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), batchId,
+                        item.getBatchNo(), "PURCHASE", invoice.getInvoiceNo(), totalStockPieces);
+                psLedger.executeUpdate();
             }
 
-            psItem.executeBatch();
-            psBatch.executeBatch();
-            ensureBatchUpdateSucceeded(psUpdateMaster.executeBatch(), "purchase item stock update");
-            psLedger.executeBatch();
             psLedger.close();
 
             if (invoice.getVendorId() > 0) {
@@ -198,7 +186,6 @@ public class PurchaseDAO {
         } finally {
             if (psInvoice != null) try { psInvoice.close(); } catch (SQLException e) {}
             if (psItem != null) try { psItem.close(); } catch (SQLException e) {}
-            if (psBatch != null) try { psBatch.close(); } catch (SQLException e) {}
             if (psUpdateMaster != null) try { psUpdateMaster.close(); } catch (SQLException e) {}
         }
     }
@@ -377,10 +364,11 @@ public class PurchaseDAO {
                 "COALESCE(adj.adjusted_free_qty, 0) as adjusted_free_qty, " +
                 "GREATEST(pi.quantity - COALESCE(adj.adjusted_qty, 0), 0) as eligible_qty, " +
                 "GREATEST(pi.free_quantity - COALESCE(adj.adjusted_free_qty, 0), 0) as eligible_free_qty, " +
-                "COALESCE(ib.quantity, 0) as physical_stock " +
+                "COALESCE(ib.quantity, 0) as physical_stock, ib.vendor_id, v.name as vendor_name " +
                 "FROM purchase_item pi " +
                 "LEFT JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id " +
-                "LEFT JOIN item_batch ib ON pi.item_id = ib.item_id AND pi.batch_no = ib.batch_no AND pi.tenant_id = ib.tenant_id " +
+                "LEFT JOIN item_batch ib ON pi.batch_id = ib.id AND pi.tenant_id = ib.tenant_id " +
+                "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = ib.tenant_id " +
                 "LEFT JOIN (" +
                 "    SELECT pri.purchase_item_id, SUM(pri.quantity) as adjusted_qty, SUM(pri.free_quantity) as adjusted_free_qty " +
                 "    FROM purchase_return_item pri " +
@@ -402,6 +390,7 @@ public class PurchaseDAO {
                     item.setId(JdbcUtil.safeGetInt(rs, "id"));
                     item.setPurchaseId(JdbcUtil.safeGetInt(rs, "purchase_id"));
                     item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+                    item.setBatchId(JdbcUtil.safeGetInt(rs, "batch_id"));
                     item.setItemName(JdbcUtil.safeGetString(rs, "display_name"));
                     item.setGenericName(JdbcUtil.safeGetString(rs, "generic_name"));
                     item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
@@ -428,6 +417,8 @@ public class PurchaseDAO {
                     item.setAvailableQuantity(JdbcUtil.safeGetInt(rs, "eligible_qty"));
                     item.setEligibleFreeQty(JdbcUtil.safeGetInt(rs, "eligible_free_qty"));
                     item.setPhysicalStock(JdbcUtil.safeGetInt(rs, "physical_stock"));
+                    item.setVendorId(JdbcUtil.safeGetInt(rs, "vendor_id"));
+                    item.setVendorName(JdbcUtil.safeGetString(rs, "vendor_name"));
                     
                     items.add(item);
                 }
@@ -439,6 +430,104 @@ public class PurchaseDAO {
 
     private BigDecimal zero(BigDecimal value) {
         return value != null ? value : BigDecimal.ZERO;
+    }
+
+    private BigDecimal effectiveBatchRate(PurchaseItem item) {
+        BigDecimal landedCost = zero(item.getLandedCost());
+        return landedCost.compareTo(BigDecimal.ZERO) > 0 ? landedCost : zero(item.getPurchaseRate());
+    }
+
+    private int upsertItemBatch(Connection conn, PurchaseItem item, Integer vendorId, int tenantId,
+                                int quantityToAdd, BigDecimal purchaseRate) throws SQLException {
+        String selectSql = "SELECT id, quantity, purchase_rate FROM item_batch " +
+                "WHERE item_id = ? AND batch_no = ? AND tenant_id = ? " +
+                "AND ((vendor_id IS NULL AND ? IS NULL) OR vendor_id = ?) FOR UPDATE";
+        try (PreparedStatement selectPs = conn.prepareStatement(selectSql)) {
+            selectPs.setInt(1, item.getItemId());
+            selectPs.setString(2, item.getBatchNo());
+            selectPs.setInt(3, tenantId);
+            if (vendorId != null) {
+                selectPs.setInt(4, vendorId);
+                selectPs.setInt(5, vendorId);
+            } else {
+                selectPs.setNull(4, Types.INTEGER);
+                selectPs.setNull(5, Types.INTEGER);
+            }
+            try (ResultSet rs = selectPs.executeQuery()) {
+                if (rs.next()) {
+                    int batchId = rs.getInt("id");
+                    int existingQuantity = rs.getInt("quantity");
+                    BigDecimal existingRate = JdbcUtil.safeGetBigDecimal(rs, "purchase_rate");
+                    BigDecimal weightedRate = calculateWeightedAverageRate(existingQuantity, existingRate,
+                            quantityToAdd, purchaseRate);
+                    String updateSql = "UPDATE item_batch SET quantity = quantity + ?, expiry_date = ?, purchase_rate = ?, mrp = ?, vendor_id = ? " +
+                            "WHERE id = ? AND tenant_id = ?";
+                    try (PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
+                        updatePs.setInt(1, quantityToAdd);
+                        updatePs.setDate(2, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
+                        updatePs.setBigDecimal(3, weightedRate);
+                        updatePs.setBigDecimal(4, zero(item.getMrp()));
+                        if (vendorId != null) {
+                            updatePs.setInt(5, vendorId);
+                        } else {
+                            updatePs.setNull(5, Types.INTEGER);
+                        }
+                        updatePs.setInt(6, batchId);
+                        updatePs.setInt(7, tenantId);
+                        ensureUpdateSucceeded(updatePs.executeUpdate(), "batch stock merge");
+                    }
+                    return batchId;
+                }
+            }
+        }
+
+        String insertSql = "INSERT INTO item_batch (item_id, batch_no, expiry_date, quantity, purchase_rate, mrp, vendor_id, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
+        try (PreparedStatement insertPs = conn.prepareStatement(insertSql)) {
+            insertPs.setInt(1, item.getItemId());
+            insertPs.setString(2, item.getBatchNo());
+            insertPs.setDate(3, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
+            insertPs.setInt(4, quantityToAdd);
+            insertPs.setBigDecimal(5, purchaseRate);
+            insertPs.setBigDecimal(6, zero(item.getMrp()));
+            if (vendorId != null) {
+                insertPs.setInt(7, vendorId);
+            } else {
+                insertPs.setNull(7, Types.INTEGER);
+            }
+            insertPs.setInt(8, tenantId);
+            try (ResultSet rs = insertPs.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        }
+        throw new SQLException("Unable to persist item batch for purchase line " + item.getItemId());
+    }
+
+    private BigDecimal calculateWeightedAverageRate(int existingQuantity, BigDecimal existingRate,
+                                                    int incomingQuantity, BigDecimal incomingRate) {
+        int normalizedExistingQty = Math.max(existingQuantity, 0);
+        int normalizedIncomingQty = Math.max(incomingQuantity, 0);
+        if (normalizedExistingQty == 0) {
+            return zero(incomingRate);
+        }
+        if (normalizedIncomingQty == 0) {
+            return zero(existingRate);
+        }
+
+        BigDecimal existingValue = zero(existingRate).multiply(BigDecimal.valueOf(normalizedExistingQty));
+        BigDecimal incomingValue = zero(incomingRate).multiply(BigDecimal.valueOf(normalizedIncomingQty));
+        BigDecimal totalQty = BigDecimal.valueOf((long) normalizedExistingQty + normalizedIncomingQty);
+        return existingValue.add(incomingValue)
+                .divide(totalQty, 4, RoundingMode.HALF_UP)
+                .setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private void ensureUpdateSucceeded(int updatedRows, String operation) throws SQLException {
+        if (updatedRows == 0) {
+            throw new SQLException("Unable to complete " + operation + " due to missing inventory records.");
+        }
     }
 
     private void normalizePaymentFields(PurchaseInvoice invoice) {

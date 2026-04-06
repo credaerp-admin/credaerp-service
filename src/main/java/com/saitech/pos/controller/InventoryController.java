@@ -44,7 +44,6 @@ public class InventoryController implements Initializable {
     @FXML
     private TableColumn<Item, String> brandCol;
     @FXML
-    @FXML
     private TableColumn<Item, BigDecimal> mrpCol;
     @FXML
     private TableColumn<Item, BigDecimal> rateCol;

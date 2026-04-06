@@ -287,9 +287,9 @@ CREATE TABLE IF NOT EXISTS item_batch (
     quantity INTEGER NOT NULL DEFAULT 0,
     purchase_rate DECIMAL(10,2) NOT NULL,
     mrp DECIMAL(10,2) NOT NULL,
+    vendor_id INTEGER REFERENCES vendor(id),
     tenant_id INTEGER DEFAULT 1,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(item_id, batch_no, tenant_id)
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- ======================================================
@@ -351,6 +351,7 @@ CREATE TABLE IF NOT EXISTS sales_item (
     id SERIAL PRIMARY KEY,
     sales_id INTEGER REFERENCES sales_invoice(id) ON DELETE CASCADE,
     item_id INTEGER REFERENCES item(id),
+    batch_id INTEGER REFERENCES item_batch(id),
     batch_no VARCHAR(100),
     hsn_code VARCHAR(15),
     expiry_date DATE,
@@ -402,12 +403,14 @@ CREATE TABLE IF NOT EXISTS purchase_item (
     id SERIAL PRIMARY KEY,
     purchase_id INTEGER REFERENCES purchase_invoice(id) ON DELETE CASCADE,
     item_id INTEGER REFERENCES item(id),
+    batch_id INTEGER REFERENCES item_batch(id),
     item_name VARCHAR(200),
     batch_no VARCHAR(100),
     expiry_date DATE,
     quantity INTEGER NOT NULL,
     loose_quantity INTEGER DEFAULT 0,
     free_quantity INTEGER DEFAULT 0,
+    unit_ratio DECIMAL(10,2) DEFAULT 1,
     rate DECIMAL(10,2) NOT NULL,
     purchase_rate DECIMAL(10,2) DEFAULT 0,
     mrp DECIMAL(10,2) DEFAULT 0,
@@ -451,6 +454,7 @@ CREATE TABLE IF NOT EXISTS sales_return_item (
     return_id INTEGER REFERENCES sales_return(id) ON DELETE CASCADE,
     sales_item_id INTEGER,
     item_id INTEGER REFERENCES item(id),
+    batch_id INTEGER REFERENCES item_batch(id),
     batch_no VARCHAR(100),
     quantity INTEGER NOT NULL,
     loose_quantity INTEGER DEFAULT 0,
@@ -496,6 +500,7 @@ CREATE TABLE IF NOT EXISTS purchase_return_item (
     return_id INTEGER REFERENCES purchase_return(id) ON DELETE CASCADE,
     purchase_item_id INTEGER,
     item_id INTEGER REFERENCES item(id),
+    batch_id INTEGER REFERENCES item_batch(id),
     batch_no VARCHAR(100),
     quantity INTEGER NOT NULL,
     loose_quantity INTEGER DEFAULT 0,
@@ -593,6 +598,7 @@ CREATE TABLE IF NOT EXISTS held_sale_item (
     id SERIAL PRIMARY KEY,
     held_sale_id INTEGER REFERENCES held_sale(id) ON DELETE CASCADE,
     item_id INTEGER REFERENCES item(id),
+    batch_id INTEGER REFERENCES item_batch(id),
     item_name VARCHAR(255) NOT NULL,
     generic_name VARCHAR(500),
     batch_no VARCHAR(100),
@@ -651,6 +657,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE TABLE IF NOT EXISTS inventory_ledger (
     id BIGSERIAL PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES item(id),
+    batch_id INTEGER REFERENCES item_batch(id),
     batch_no VARCHAR(100),
     transaction_type VARCHAR(50) NOT NULL, -- SALE, PURCHASE, SALE_RETURN, PURCHASE_RETURN, ADJUSTMENT, EXPIRY
     reference_no VARCHAR(100), -- Invoice No, Return No, etc.
@@ -1273,6 +1280,9 @@ BEGIN
     CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_date ON purchase_return(tenant_id, return_date DESC);
 
     -- Purchase item tax and discount breakdown
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='unit_ratio') THEN
+        ALTER TABLE purchase_item ADD COLUMN unit_ratio DECIMAL(10,2) DEFAULT 1;
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='discount_percent') THEN
         ALTER TABLE purchase_item ADD COLUMN discount_percent DECIMAL(5,2) DEFAULT 0;
     END IF;
@@ -1285,6 +1295,100 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='sgst_amount') THEN
         ALTER TABLE purchase_item ADD COLUMN sgst_amount DECIMAL(10,2) DEFAULT 0;
     END IF;
+
+    -- Vendor-aware batch tracking
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='item_batch' AND column_name='vendor_id') THEN
+        ALTER TABLE item_batch ADD COLUMN vendor_id INTEGER REFERENCES vendor(id);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_item' AND column_name='batch_id') THEN
+        ALTER TABLE purchase_item ADD COLUMN batch_id INTEGER REFERENCES item_batch(id);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_item' AND column_name='batch_id') THEN
+        ALTER TABLE sales_item ADD COLUMN batch_id INTEGER REFERENCES item_batch(id);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_return_item' AND column_name='batch_id') THEN
+        ALTER TABLE sales_return_item ADD COLUMN batch_id INTEGER REFERENCES item_batch(id);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_return_item' AND column_name='batch_id') THEN
+        ALTER TABLE purchase_return_item ADD COLUMN batch_id INTEGER REFERENCES item_batch(id);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='held_sale_item' AND column_name='batch_id') THEN
+        ALTER TABLE held_sale_item ADD COLUMN batch_id INTEGER REFERENCES item_batch(id);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='inventory_ledger' AND column_name='batch_id') THEN
+        ALTER TABLE inventory_ledger ADD COLUMN batch_id INTEGER REFERENCES item_batch(id);
+    END IF;
+
+    UPDATE item_batch ib
+    SET vendor_id = vendor_scope.vendor_id
+    FROM (
+        SELECT pi.item_id,
+               pi.batch_no,
+               pi.tenant_id,
+               MIN(p.vendor_id) AS vendor_id
+        FROM purchase_item pi
+        JOIN purchase_invoice p ON p.id = pi.purchase_id AND p.tenant_id = pi.tenant_id
+        WHERE p.vendor_id IS NOT NULL
+        GROUP BY pi.item_id, pi.batch_no, pi.tenant_id
+        HAVING COUNT(DISTINCT p.vendor_id) = 1
+    ) vendor_scope
+    WHERE ib.vendor_id IS NULL
+      AND ib.item_id = vendor_scope.item_id
+      AND ib.batch_no = vendor_scope.batch_no
+      AND ib.tenant_id = vendor_scope.tenant_id;
+
+    UPDATE purchase_item pi
+    SET batch_id = ib.id
+    FROM purchase_invoice p,
+         item_batch ib
+    WHERE pi.batch_id IS NULL
+      AND p.id = pi.purchase_id
+      AND p.tenant_id = pi.tenant_id
+      AND ib.item_id = pi.item_id
+      AND ib.batch_no = pi.batch_no
+      AND ib.tenant_id = pi.tenant_id
+      AND (
+          (ib.vendor_id IS NULL AND p.vendor_id IS NULL)
+          OR ib.vendor_id = p.vendor_id
+      );
+
+    UPDATE sales_item si
+    SET batch_id = ib.id
+    FROM item_batch ib
+    WHERE si.batch_id IS NULL
+      AND ib.item_id = si.item_id
+      AND ib.batch_no = si.batch_no
+      AND ib.tenant_id = si.tenant_id;
+
+    UPDATE held_sale_item hsi
+    SET batch_id = ib.id
+    FROM item_batch ib
+    WHERE hsi.batch_id IS NULL
+      AND ib.item_id = hsi.item_id
+      AND ib.batch_no = hsi.batch_no
+      AND ib.tenant_id = hsi.tenant_id;
+
+    UPDATE sales_return_item sri
+    SET batch_id = si.batch_id
+    FROM sales_item si
+    WHERE sri.batch_id IS NULL
+      AND sri.sales_item_id = si.id
+      AND sri.tenant_id = si.tenant_id;
+
+    UPDATE purchase_return_item pri
+    SET batch_id = pi.batch_id
+    FROM purchase_item pi
+    WHERE pri.batch_id IS NULL
+      AND pri.purchase_item_id = pi.id
+      AND pri.tenant_id = pi.tenant_id;
+
+    UPDATE inventory_ledger l
+    SET batch_id = ib.id
+    FROM item_batch ib
+    WHERE l.batch_id IS NULL
+      AND ib.item_id = l.item_id
+      AND COALESCE(ib.batch_no, '') = COALESCE(l.batch_no, '')
+      AND ib.tenant_id = l.tenant_id;
 
     -- Item unit ratio hardening
     UPDATE item SET ratio = 1.00 WHERE ratio IS NULL OR ratio <= 0;
@@ -1308,10 +1412,14 @@ BEGIN
         ALTER TABLE company_settings ADD COLUMN loyalty_value_per_point DECIMAL(10,2) DEFAULT 1.00;
     END IF;
 
-    -- Multi-tenant batch uniqueness
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='item_batch_item_id_batch_no_tenant_id_key') THEN
-        ALTER TABLE item_batch ADD CONSTRAINT item_batch_item_id_batch_no_tenant_id_key UNIQUE (item_id, batch_no, tenant_id);
-    END IF;
+    -- Vendor-aware batch uniqueness
+    ALTER TABLE item_batch DROP CONSTRAINT IF EXISTS item_batch_item_id_batch_no_tenant_id_key;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_item_batch_tenant_item_batch_vendor
+        ON item_batch (tenant_id, item_id, batch_no, vendor_id)
+        WHERE vendor_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_item_batch_tenant_item_batch_legacy
+        ON item_batch (tenant_id, item_id, batch_no)
+        WHERE vendor_id IS NULL;
 
     -- Speed up Dashboard and Analytics queries
     CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice (tenant_id, invoice_date);
@@ -1323,10 +1431,16 @@ BEGIN
     CREATE INDEX IF NOT EXISTS idx_sales_return_return_no_trgm ON sales_return USING gin (lower(return_no) gin_trgm_ops);
     CREATE INDEX IF NOT EXISTS idx_purchase_return_return_no_trgm ON purchase_return USING gin (lower(return_no) gin_trgm_ops);
     CREATE INDEX IF NOT EXISTS idx_item_batch_tenant_expiry ON item_batch (tenant_id, expiry_date);
+    CREATE INDEX IF NOT EXISTS idx_item_batch_tenant_vendor_item_expiry ON item_batch (tenant_id, vendor_id, item_id, expiry_date);
     CREATE INDEX IF NOT EXISTS idx_item_batch_positive_tenant_item_expiry ON item_batch (tenant_id, item_id, expiry_date)
         WHERE quantity > 0;
     CREATE INDEX IF NOT EXISTS idx_sales_item_tenant_sales ON sales_item (tenant_id, sales_id);
+    CREATE INDEX IF NOT EXISTS idx_sales_item_tenant_batch ON sales_item (tenant_id, batch_id);
     CREATE INDEX IF NOT EXISTS idx_sales_item_tenant_item ON sales_item (tenant_id, item_id);
+    CREATE INDEX IF NOT EXISTS idx_purchase_item_tenant_batch ON purchase_item (tenant_id, batch_id);
+    CREATE INDEX IF NOT EXISTS idx_sales_return_item_tenant_batch ON sales_return_item (tenant_id, batch_id);
+    CREATE INDEX IF NOT EXISTS idx_purchase_return_item_tenant_batch ON purchase_return_item (tenant_id, batch_id);
+    CREATE INDEX IF NOT EXISTS idx_inventory_ledger_tenant_batch ON inventory_ledger (tenant_id, batch_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item (tenant_id, is_active);
     CREATE INDEX IF NOT EXISTS idx_item_intelligence_cold_order
         ON item (

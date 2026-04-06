@@ -31,6 +31,7 @@ public class ReportsControllerTest extends BaseControllerTest {
     @Mock private ItemDAO itemDAO;
     @Mock private AnalyticsDAO analyticsDAO;
     @Mock private TaxReportDAO taxReportDAO;
+    @Mock private ExtendedReportDAO extendedReportDAO;
     @Mock private CompanySettingsDAO companySettingsDAO;
 
     @InjectMocks
@@ -47,6 +48,7 @@ public class ReportsControllerTest extends BaseControllerTest {
     private ToggleButton btnItemWise;
     private ToggleButton btnStockValue;
     private ToggleButton btnGstr2;
+    private ComboBox<String> extendedReportSelector;
 
     @BeforeEach
     public void setup() throws Exception {
@@ -59,6 +61,7 @@ public class ReportsControllerTest extends BaseControllerTest {
         injectMock("itemDAO", itemDAO);
         injectMock("analyticsDAO", analyticsDAO);
         injectMock("taxReportDAO", taxReportDAO);
+        injectMock("extendedReportDAO", extendedReportDAO);
         injectMock("companySettingsDAO", companySettingsDAO);
 
         // Load FXML with the pre-configured controller
@@ -75,6 +78,7 @@ public class ReportsControllerTest extends BaseControllerTest {
         btnItemWise = find("btnItemWise");
         btnStockValue = find("btnStockValue");
         btnGstr2 = find("btnGstr2");
+        extendedReportSelector = find("extendedReportSelector");
     }
 
     private void generateAndAwait() {
@@ -248,5 +252,54 @@ public class ReportsControllerTest extends BaseControllerTest {
         // Taxable: 1120 - 120 = 1000
         assertTrue(reportSummaryLabel.getText().contains("Taxable: Rs. 1000.00"));
         assertTrue(reportSummaryLabel.getText().contains("Tax: Rs. 120.00"));
+    }
+
+    @Test
+    public void testExtendedSalesSummaryReportGeneration() {
+        Map<String, Object> row = new HashMap<>();
+        row.put("report_date", LocalDate.of(2026, 3, 1));
+        row.put("invoice_count", 5);
+        row.put("gross_amount", new BigDecimal("5000.00"));
+        row.put("discount_amount", new BigDecimal("250.00"));
+        row.put("taxable_amount", new BigDecimal("4750.00"));
+        row.put("tax_amount", new BigDecimal("855.00"));
+        row.put("net_amount", new BigDecimal("5605.00"));
+
+        when(extendedReportDAO.getSalesSummary(any(), any())).thenReturn(List.of(row));
+
+        interact(() -> extendedReportSelector.setValue("Sales Summary"));
+        WaitForAsyncUtils.waitForFxEvents();
+        setDateRange(LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 31));
+        generateAndAwait();
+
+        assertEquals("01-03-2026", reportsTable.getItems().get(0).get(0));
+        assertEquals("5", reportsTable.getItems().get(0).get(1));
+        assertTrue(reportTitleLabel.getText().contains("Sales Summary"));
+        assertTrue(reportSummaryLabel.getText().contains("Rows: 1"));
+    }
+
+    @Test
+    public void testExtendedVendorwiseStockReportGeneration() {
+        Map<String, Object> row = new HashMap<>();
+        row.put("vendor_name", "Acme Pharma");
+        row.put("item_name", "Paracetamol");
+        row.put("batch_no", "B-21");
+        row.put("expiry_date", LocalDate.of(2026, 12, 31));
+        row.put("stock_qty", new BigDecimal("48"));
+        row.put("purchase_rate", new BigDecimal("8.50"));
+        row.put("mrp", new BigDecimal("12.00"));
+        row.put("cost_value", new BigDecimal("408.00"));
+        row.put("mrp_value", new BigDecimal("576.00"));
+
+        when(extendedReportDAO.getVendorwiseStock()).thenReturn(List.of(row));
+
+        interact(() -> extendedReportSelector.setValue("Vendorwise Stock"));
+        WaitForAsyncUtils.waitForFxEvents();
+        generateAndAwait();
+
+        assertEquals("Acme Pharma", reportsTable.getItems().get(0).get(0));
+        assertEquals("Paracetamol", reportsTable.getItems().get(0).get(1));
+        assertTrue(reportTitleLabel.getText().contains("Vendorwise Stock"));
+        assertTrue(reportSummaryLabel.getText().contains("Rows: 1"));
     }
 }

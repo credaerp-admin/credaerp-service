@@ -13,9 +13,11 @@ public class SaleItem {
     private int id;
     private int salesId;
     private int itemId;
+    private int batchId;
     private String itemName;
     private String genericName;
     private String manufacturerName;
+    private String vendorName;
     private String batchNo;
     private String hsnCode;
     private LocalDate expiryDate;

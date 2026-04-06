@@ -58,6 +58,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.concurrent.atomic.AtomicLong;
@@ -380,6 +381,16 @@ public class POSController implements Initializable {
         return batches.stream()
                 .filter(batch -> isBatchSellable(batch, today))
                 .toList();
+    }
+
+    private boolean sameBatchSelection(SaleItem saleItem, ItemBatch batch) {
+        if (saleItem == null || batch == null) {
+            return false;
+        }
+        if (saleItem.getBatchId() > 0 && batch.getId() > 0) {
+            return saleItem.getBatchId() == batch.getId();
+        }
+        return Objects.equals(saleItem.getBatchNo(), batch.getBatchNo());
     }
 
     private void handlePaymentToggle() {
@@ -858,7 +869,7 @@ public class POSController implements Initializable {
 
         Optional<SaleItem> existing = billItems.stream()
                 .filter(si -> si.getItemId() == item.getId() &&
-                        (batch == null || si.getBatchNo().equals(batch.getBatchNo())))
+                        (batch == null || sameBatchSelection(si, batch)))
                 .findFirst();
 
         if (existing.isPresent()) {
@@ -878,9 +889,11 @@ public class POSController implements Initializable {
         } else {
             SaleItem saleItem = new SaleItem();
             saleItem.setItemId(item.getId());
+            saleItem.setBatchId(batch != null ? batch.getId() : 0);
             saleItem.setItemName(item.getName());
             saleItem.setGenericName(item.getGenericName());
             saleItem.setManufacturerName(item.getManufacturerName());
+            saleItem.setVendorName(batch != null ? batch.getVendorName() : null);
             saleItem.setBatchNo(batch != null ? batch.getBatchNo() : "");
             saleItem.setHsnCode(item.getHsnCode());
             saleItem.setExpiryDate(batch != null ? batch.getExpiryDate() : null);
@@ -957,10 +970,13 @@ public class POSController implements Initializable {
                     BigDecimal tax = batch.getMrp().subtract(itemPrice);
                     BigDecimal cgst = tax.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
                     BigDecimal sgst = tax.subtract(cgst);
+                    String vendorLabel = batch.getVendorName() != null && !batch.getVendorName().isBlank()
+                            ? batch.getVendorName()
+                            : "Legacy/Unassigned";
 
                     setText(String.format(
-                            "Batch: %s | Exp: %s | Qty: %d | MRP: Rs. %,.2f | Price: Rs. %,.2f | CGST: Rs. %,.2f | SGST: Rs. %,.2f",
-                            batch.getBatchNo(), batch.getExpiryDate(), batch.getQuantity(),
+                            "Batch: %s | Vendor: %s | Exp: %s | Qty: %d | MRP: Rs. %,.2f | Price: Rs. %,.2f | CGST: Rs. %,.2f | SGST: Rs. %,.2f",
+                            batch.getBatchNo(), vendorLabel, batch.getExpiryDate(), batch.getQuantity(),
                             batch.getMrp(), itemPrice, cgst, sgst));
                 }
             }
@@ -2327,9 +2343,11 @@ public class POSController implements Initializable {
         clone.setId(item.getId());
         clone.setSalesId(item.getSalesId());
         clone.setItemId(item.getItemId());
+        clone.setBatchId(item.getBatchId());
         clone.setItemName(item.getItemName());
         clone.setGenericName(item.getGenericName());
         clone.setManufacturerName(item.getManufacturerName());
+        clone.setVendorName(item.getVendorName());
         clone.setBatchNo(item.getBatchNo());
         clone.setHsnCode(item.getHsnCode());
         clone.setExpiryDate(item.getExpiryDate());

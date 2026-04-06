@@ -303,6 +303,7 @@ public class SalesReturnController implements Initializable {
         copy.setId(si.getId());
         copy.setSalesId(si.getSalesId());
         copy.setItemId(si.getItemId());
+        copy.setBatchId(si.getBatchId());
         copy.setItemName(si.getItemName());
         copy.setBatchNo(si.getBatchNo());
         copy.setExpiryDate(si.getExpiryDate());
@@ -387,6 +388,7 @@ public class SalesReturnController implements Initializable {
         SaleReturnItem returnItem = new SaleReturnItem();
         returnItem.setSalesItemId(template.getId());
         returnItem.setItemId(template.getItemId());
+        returnItem.setBatchId(template.getBatchId());
         returnItem.setItemName(template.getItemName());
         returnItem.setBatchNo(template.getBatchNo());
         returnItem.setQuantity(quantity);

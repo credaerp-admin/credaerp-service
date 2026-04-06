@@ -13,6 +13,7 @@ public class PurchaseItem {
     private int id;
     private int purchaseId;
     private int itemId;
+    private int batchId;
     private String itemName;
     private String genericName;
     private String batchNo;
@@ -35,6 +36,8 @@ public class PurchaseItem {
     private int availableQuantity;
     private int eligibleFreeQty;
     private int physicalStock;
+    private int vendorId;
+    private String vendorName;
 
     public BigDecimal getUnitRatio() {
         return unitRatio != null && unitRatio.compareTo(BigDecimal.ZERO) > 0 ? unitRatio : BigDecimal.ONE;

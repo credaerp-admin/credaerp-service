@@ -36,9 +36,11 @@ public class ProductionMonitoringInitializer {
             
             String healthMsg = "Initial Application Health: " + health.status;
             logger.info(healthMsg);
-                String compMsg = "  - " + component.component + ": " + component.status + 
-                                " (" + component.utilizationPercent + "%)";
+            health.components.forEach(component -> {
+                String compMsg = "  - " + component.component + ": " + component.status
+                    + " (" + component.utilizationPercent + "%)";
                 logger.info(compMsg);
+            });
             
             // 4. Log configuration
             logger.info("Production Monitoring Configuration:");
@@ -139,4 +141,3 @@ public class ProductionMonitoringInitializer {
         }
     }
 }
-

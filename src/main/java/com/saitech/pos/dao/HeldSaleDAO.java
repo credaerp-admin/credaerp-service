@@ -75,37 +75,38 @@ public class HeldSaleDAO {
                 }
             }
 
-            String itemSql = "INSERT INTO held_sale_item (held_sale_id, item_id, item_name, generic_name, batch_no, hsn_code, expiry_date, quantity, " +
+            String itemSql = "INSERT INTO held_sale_item (held_sale_id, item_id, batch_id, item_name, generic_name, batch_no, hsn_code, expiry_date, quantity, " +
                     "loose_quantity, unit_ratio, is_loose, free_quantity, mrp, " +
                     "item_price, discount_percent, discount_amount, taxable_value, tax_percent, cgst_amount, sgst_amount, tax_amount, net_amount, purchase_rate, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             try (PreparedStatement psItem = conn.prepareStatement(itemSql)) {
                 for (SaleItem item : heldSale.getItems()) {
                     psItem.setInt(1, heldSaleId);
                     psItem.setInt(2, item.getItemId());
-                    psItem.setString(3, item.getItemName());
-                    psItem.setString(4, item.getGenericName());
-                    psItem.setString(5, item.getBatchNo());
-                    psItem.setString(6, item.getHsnCode());
-                    psItem.setDate(7, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
-                    psItem.setInt(8, item.getQuantity());
-                    psItem.setInt(9, item.getLooseQuantity());
-                    psItem.setBigDecimal(10, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
-                    psItem.setBoolean(11, item.isLoose());
-                    psItem.setInt(12, item.getFreeQuantity());
-                    psItem.setBigDecimal(13, zero(item.getMrp()));
-                    psItem.setBigDecimal(14, zero(item.getItemPrice()));
-                    psItem.setBigDecimal(15, zero(item.getDiscountPercent()));
-                    psItem.setBigDecimal(16, zero(item.getDiscountAmount()));
-                    psItem.setBigDecimal(17, zero(item.getTaxableValue()));
-                    psItem.setBigDecimal(18, zero(item.getTaxPercent()));
-                    psItem.setBigDecimal(19, zero(item.getCgstAmount()));
-                    psItem.setBigDecimal(20, zero(item.getSgstAmount()));
-                    psItem.setBigDecimal(21, zero(item.getTaxAmount()));
-                    psItem.setBigDecimal(22, zero(item.getNetAmount()));
-                    psItem.setBigDecimal(23, zero(item.getPurchaseRate()));
-                    psItem.setInt(24, tenantId);
+                    psItem.setObject(3, item.getBatchId() > 0 ? item.getBatchId() : null);
+                    psItem.setString(4, item.getItemName());
+                    psItem.setString(5, item.getGenericName());
+                    psItem.setString(6, item.getBatchNo());
+                    psItem.setString(7, item.getHsnCode());
+                    psItem.setDate(8, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
+                    psItem.setInt(9, item.getQuantity());
+                    psItem.setInt(10, item.getLooseQuantity());
+                    psItem.setBigDecimal(11, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
+                    psItem.setBoolean(12, item.isLoose());
+                    psItem.setInt(13, item.getFreeQuantity());
+                    psItem.setBigDecimal(14, zero(item.getMrp()));
+                    psItem.setBigDecimal(15, zero(item.getItemPrice()));
+                    psItem.setBigDecimal(16, zero(item.getDiscountPercent()));
+                    psItem.setBigDecimal(17, zero(item.getDiscountAmount()));
+                    psItem.setBigDecimal(18, zero(item.getTaxableValue()));
+                    psItem.setBigDecimal(19, zero(item.getTaxPercent()));
+                    psItem.setBigDecimal(20, zero(item.getCgstAmount()));
+                    psItem.setBigDecimal(21, zero(item.getSgstAmount()));
+                    psItem.setBigDecimal(22, zero(item.getTaxAmount()));
+                    psItem.setBigDecimal(23, zero(item.getNetAmount()));
+                    psItem.setBigDecimal(24, zero(item.getPurchaseRate()));
+                    psItem.setInt(25, tenantId);
                     psItem.addBatch();
                 }
                 psItem.executeBatch();
@@ -197,6 +198,7 @@ public class HeldSaleDAO {
                 while (rs.next()) {
                     SaleItem item = new SaleItem();
                     item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+                    item.setBatchId(JdbcUtil.safeGetInt(rs, "batch_id"));
                     item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
                     item.setGenericName(JdbcUtil.safeGetString(rs, "generic_name"));
                     item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));

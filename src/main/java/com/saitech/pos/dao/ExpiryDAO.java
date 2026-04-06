@@ -100,7 +100,8 @@ public class ExpiryDAO {
                     psReturn.setInt(11, tenantId);
                     psReturn.addBatch();
 
-                    com.saitech.pos.dao.InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "EXPIRY_RETURN", creditNoteNo, -item.getQuantity());
+                    com.saitech.pos.dao.InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchId(),
+                            item.getBatchNo(), "EXPIRY_RETURN", creditNoteNo, -item.getQuantity());
                     psLedger.addBatch();
                 }
 

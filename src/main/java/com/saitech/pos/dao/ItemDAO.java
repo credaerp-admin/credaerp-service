@@ -436,10 +436,11 @@ public class ItemDAO {
 
     public List<ItemBatch> getBatchesForItem(int itemId) {
         List<ItemBatch> batches = new ArrayList<>();
-        String sql = "SELECT ib.*, i.name as item_name FROM item_batch ib " +
+        String sql = "SELECT ib.*, i.name as item_name, v.name as vendor_name FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id " +
+                "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = ib.tenant_id " +
                 "WHERE ib.item_id = ? AND ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ? " +
-                "ORDER BY ib.expiry_date";
+                "ORDER BY ib.expiry_date, COALESCE(v.name, ''), ib.id";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -453,6 +454,8 @@ public class ItemDAO {
                     batch.setId(JdbcUtil.safeGetInt(rs, "id"));
                     batch.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
                     batch.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
+                    batch.setVendorId(JdbcUtil.safeGetInt(rs, "vendor_id"));
+                    batch.setVendorName(JdbcUtil.safeGetString(rs, "vendor_name"));
                     batch.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
                     batch.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));
                     batch.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
@@ -550,10 +553,11 @@ public class ItemDAO {
         List<ItemBatch> batches = new ArrayList<>();
         LocalDate expiryThreshold = LocalDate.now().plusDays(days);
 
-        StringBuilder sql = new StringBuilder("SELECT ib.*, i.name as item_name FROM item_batch ib " +
+        StringBuilder sql = new StringBuilder("SELECT ib.*, i.name as item_name, v.name as vendor_name FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id " +
+                "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = ib.tenant_id " +
                 "WHERE ib.expiry_date <= ? AND ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ? " +
-                "ORDER BY ib.expiry_date");
+                "ORDER BY ib.expiry_date, COALESCE(v.name, ''), ib.id");
         if (limit > 0) {
             sql.append(" LIMIT ?");
         }
@@ -573,6 +577,8 @@ public class ItemDAO {
                     batch.setId(JdbcUtil.safeGetInt(rs, "id"));
                     batch.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
                     batch.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
+                    batch.setVendorId(JdbcUtil.safeGetInt(rs, "vendor_id"));
+                    batch.setVendorName(JdbcUtil.safeGetString(rs, "vendor_name"));
                     batch.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
                     batch.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));
                     batch.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
@@ -627,7 +633,8 @@ public class ItemDAO {
                     psAudit.setInt(7, tenantId);
                     psAudit.addBatch();
 
-                    InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, batch.getItemId(), batch.getBatchNo(), "EXPIRY_WRITEOFF", "SYSTEM", -batch.getQuantity());
+                    InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, batch.getItemId(), batch.getId(),
+                            batch.getBatchNo(), "EXPIRY_WRITEOFF", "SYSTEM", -batch.getQuantity());
                     psLedger.addBatch();
                 }
 
@@ -770,7 +777,8 @@ public class ItemDAO {
                     psLog.setInt(10, tenantId);
                     psLog.addBatch();
 
-                    InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "ADJUSTMENT", reference, item.getDifference());
+                    InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchId(),
+                            item.getBatchNo(), "ADJUSTMENT", reference, item.getDifference());
                     psLedger.addBatch();
                 }
 

@@ -13,6 +13,8 @@ public class ItemBatch {
     private int id;
     private int itemId;
     private String itemName;
+    private int vendorId;
+    private String vendorName;
     private String batchNo;
     private LocalDate expiryDate;
     private int quantity;

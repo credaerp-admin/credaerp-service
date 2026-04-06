@@ -13,6 +13,7 @@ public class PurchaseReturnItem {
     private int returnId;
     private int purchaseItemId;
     private int itemId;
+    private int batchId;
     private String itemName;
     private String batchNo;
     private int quantity;

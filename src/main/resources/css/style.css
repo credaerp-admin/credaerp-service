@@ -719,15 +719,30 @@
 .reports-table .table-row-cell {
     -fx-background-color: white;
     -fx-border-color: transparent transparent #f1f5f9 transparent;
-    -fx-padding: 4 0;
+    -fx-cell-size: 36;
+    -fx-min-height: 36;
+    -fx-pref-height: 36;
+    -fx-max-height: 36;
+    -fx-padding: 0 0;
+}
+
+.reports-table .table-row-cell .table-cell {
+    -fx-padding: 4 8;
+    -fx-font-size: 12px;
+    -fx-alignment: CENTER_LEFT;
 }
 
 .reports-table .table-row-cell:hover {
-    -fx-background-color: #f8fbff;
+    -fx-background-color: #f0f5ff;
 }
 
 .reports-table .table-row-cell:selected {
-    -fx-background-color: #e0f2fe;
+    -fx-background-color: #dbeafe;
+    -fx-text-fill: #1e40af;
+}
+
+.reports-table .table-row-cell:selected .table-cell {
+    -fx-text-fill: #1e40af;
 }
 
 /* POS Layout Styles */
@@ -1855,26 +1870,25 @@
 }
 
 .report-pagination {
-    -fx-padding: 10;
+    -fx-padding: 0;
+    -fx-background-color: transparent;
 }
 
 .report-pagination .pagination-control {
     -fx-background-color: transparent;
+    -fx-padding: 0;
 }
 
-.reports-table {
-    -fx-border-width: 0;
+/* Navigation bar - the row of page number buttons */
+.report-pagination .control-box {
+    -fx-padding: 6 0 4 0;
+    -fx-spacing: 4;
 }
 
-.reports-table .column-header {
-    -fx-background-color: -t-bg-alt;
-    -fx-padding: 12 5;
-}
-
-.reports-table .column-header .label {
-    -fx-font-weight: 800;
-    -fx-text-fill: -t-text-muted;
-    -fx-font-size: 11px;
+/* Content area that holds the TableView - must fill all space above the nav bar */
+.report-pagination > .scroll-arrow-left,
+.report-pagination > .scroll-arrow-right {
+    -fx-padding: 0;
 }
 
 /* ===== DASHBOARD STYLES ===== */
