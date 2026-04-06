@@ -16,7 +16,6 @@ public class ProductionMonitoringInitializer {
      */
     public static void initializeMonitoring() {
         String initMsg = "Initializing Production Monitoring Systems...";
-        System.out.println(initMsg);  // Explicit console output
         logger.info(initMsg);
         
         try {
@@ -24,13 +23,11 @@ public class ProductionMonitoringInitializer {
             ResourceAuditor auditor = ResourceAuditor.getInstance();
             auditor.enableAuditing(60);
             String msg1 = "✓ Resource Auditor enabled (60 second interval)";
-            System.out.println(msg1);
             logger.info(msg1);
             
             // 2. Initialize Query Cache
             QueryResultCache cache = QueryResultCache.getInstance();
             String msg2 = "✓ Query Result Cache initialized";
-            System.out.println(msg2);
             logger.info(msg2);
             
             // 3. Get initial health status
@@ -38,39 +35,25 @@ public class ProductionMonitoringInitializer {
             ApplicationHealthMonitor.ApplicationHealth health = healthMonitor.getOverallHealth();
             
             String healthMsg = "Initial Application Health: " + health.status;
-            System.out.println(healthMsg);
             logger.info(healthMsg);
-            health.components.forEach(component -> {
                 String compMsg = "  - " + component.component + ": " + component.status + 
                                 " (" + component.utilizationPercent + "%)";
-                System.out.println(compMsg);
                 logger.info(compMsg);
-            });
             
             // 4. Log configuration
-            System.out.println("Production Monitoring Configuration:");
             logger.info("Production Monitoring Configuration:");
-            System.out.println("  - Connection Pool Warning Threshold: 80%");
             logger.info("  - Connection Pool Warning Threshold: 80%");
-            System.out.println("  - Connection Pool Critical Threshold: 95%");
             logger.info("  - Connection Pool Critical Threshold: 95%");
-            System.out.println("  - Memory Warning Threshold: 85%");
             logger.info("  - Memory Warning Threshold: 85%");
-            System.out.println("  - Query Slow Threshold: 200ms");
             logger.info("  - Query Slow Threshold: 200ms");
-            System.out.println("  - Resource Audit Interval: 60 seconds");
             logger.info("  - Resource Audit Interval: 60 seconds");
-            System.out.println("  - Query Cache TTL: 60 seconds");
             logger.info("  - Query Cache TTL: 60 seconds");
             
             String successMsg = "✅ Production Monitoring initialized successfully!";
-            System.out.println(successMsg);
             logger.info(successMsg);
             
         } catch (Exception e) {
             String errorMsg = "Failed to initialize production monitoring: " + e.getMessage();
-            System.out.println(errorMsg);
-            e.printStackTrace();
             logger.error(errorMsg, e);
             throw new RuntimeException("Production monitoring initialization failed", e);
         }

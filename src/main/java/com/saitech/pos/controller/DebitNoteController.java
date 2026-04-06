@@ -183,8 +183,8 @@ public class DebitNoteController {
 
         for (DebitItemWrapper item : tableItems) {
             if (item.getDebitQty() > 0) {
-                BigDecimal base = item.getRate().multiply(new BigDecimal(item.getDebitQty()));
-                BigDecimal tax = base.multiply(item.getTaxPercent()).divide(new BigDecimal(100), 2, RoundingMode.HALF_UP);
+                BigDecimal base = item.getRate().multiply(BigDecimal.valueOf(item.getDebitQty()));
+                BigDecimal tax = base.multiply(item.getTaxPercent()).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
                 totalBase = totalBase.add(base);
                 totalTax = totalTax.add(tax);
                 totalNet = totalNet.add(item.getDebitAmount());
@@ -366,9 +366,9 @@ public class DebitNoteController {
         }
 
         public void calculateDebitAmount() {
-            BigDecimal qty = new BigDecimal(debitQty);
+            BigDecimal qty = BigDecimal.valueOf(debitQty);
             BigDecimal baseAmount = rate.multiply(qty);
-            this.taxAmount = baseAmount.multiply(taxPercent).divide(new BigDecimal(100), 2, RoundingMode.HALF_UP);
+            this.taxAmount = baseAmount.multiply(taxPercent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
             this.debitAmount = baseAmount.add(this.taxAmount);
         }
 

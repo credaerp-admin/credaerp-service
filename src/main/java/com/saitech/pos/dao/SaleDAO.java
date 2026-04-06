@@ -411,7 +411,7 @@ public class SaleDAO {
         }
 
         int pointsPer100 = Math.max(settings.getLoyaltyPointsPer100(), 0);
-        int points = amount.divide(new BigDecimal(100), 0, RoundingMode.DOWN).intValue() * pointsPer100;
+        int points = amount.divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN).intValue() * pointsPer100;
         if (points <= 0) {
             return;
         }
@@ -1452,7 +1452,7 @@ public class SaleDAO {
             return;
         }
         int pointsPer100 = Math.max(settings.getLoyaltyPointsPer100(), 0);
-        int points = amount.divide(new BigDecimal(100), 0, RoundingMode.DOWN).intValue() * pointsPer100;
+        int points = amount.divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN).intValue() * pointsPer100;
         if (points <= 0) {
             return;
         }

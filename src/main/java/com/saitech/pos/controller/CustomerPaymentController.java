@@ -75,7 +75,7 @@ public class CustomerPaymentController implements Initializable {
         customerComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             pendingInvoiceRequestVersion.incrementAndGet();
             if (newVal != null) {
-                balanceLabel.setText("Outstanding: Rs. " + String.format("%.2f", defaultZero(newVal.getCreditBalance())));
+                balanceLabel.setText(String.format("Outstanding: Rs. %,.2f", defaultZero(newVal.getCreditBalance())));
                 syncCustomerEditorText(newVal.getName());
                 loadPendingInvoicesAsync(newVal.getId());
             } else {
@@ -310,7 +310,7 @@ public class CustomerPaymentController implements Initializable {
         invoiceComboBox.setConverter(new StringConverter<>() {
             @Override
             public String toString(SaleInvoice invoice) {
-                return invoice == null ? "" : String.format("%s (Bal: Rs. %.2f)",
+                return invoice == null ? "" : String.format("%s (Bal: Rs. %,.2f)",
                         invoice.getInvoiceNo(), defaultZero(invoice.getBalanceAmount()));
             }
 

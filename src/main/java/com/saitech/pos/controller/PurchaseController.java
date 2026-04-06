@@ -828,8 +828,10 @@ public class PurchaseController implements Initializable {
         if (selectedItem.getId() != pendingDefaultTaxItemId) {
             return;
         }
-        if (!isZeroOrBlank(cgstPercentField.getText()) || !isZeroOrBlank(sgstPercentField.getText())) {
-            return;
+        // Auto-fill taxes if master defines them
+        if (parseSafeBigDecimal(cgstPercentField.getText()).compareTo(BigDecimal.ZERO) > 0 || 
+            parseSafeBigDecimal(sgstPercentField.getText()).compareTo(BigDecimal.ZERO) > 0) {
+            taxModeComboBox.getSelectionModel().select("Inclusive");
         }
         applyTaxPercentageFields(defaultTax.getPercentage());
         pendingDefaultTaxItemId = null;
@@ -891,17 +893,6 @@ public class PurchaseController implements Initializable {
                     "Pcs cannot be less than the packed quantity (" + packedPieces + ") for the selected item.");
         }
         return enteredPieces - packedPieces;
-    }
-
-    private boolean isZeroOrBlank(String text) {
-        if (text == null || text.trim().isEmpty()) {
-            return true;
-        }
-        try {
-            return new BigDecimal(text.trim()).compareTo(BigDecimal.ZERO) == 0;
-        } catch (NumberFormatException ex) {
-            return false;
-        }
     }
 
     private void showItemSelectionDialog(java.util.List<Item> items) {
@@ -1068,28 +1059,28 @@ public class PurchaseController implements Initializable {
         if (item == null) return BigDecimal.ONE;
         BigDecimal ratio = item.getUnitRatio();
 
-        // High-Speed UX Smart Fallback: If Ratio is 1 (default), check if Net Content (e.g. "15 TABS")
-        // provides a useful multiplier for calculations to fix existing "1, 1" errors.
-        if (ratio.compareTo(BigDecimal.ONE) == 0 && item.getNetContent() != null && !item.getNetContent().isBlank()) {
-            try {
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+").matcher(item.getNetContent());
-                if (m.find()) {
-                    BigDecimal derived = new BigDecimal(m.group());
-                    if (derived.compareTo(BigDecimal.ZERO) > 0) {
-                        return derived;
+        // High-Speed UX Smart Fallback: If Ratio is 1 (default), check if Net Content (e.g. "15 TABS", "10's", "1x15")
+        // provides a useful multiplier for pharmaceutical pack sizes to fix "1, 1" errors.
+        if (ratio == null || ratio.compareTo(BigDecimal.ONE) == 0) {
+            String netContent = item.getNetContent();
+            if (netContent != null && !netContent.isBlank()) {
+                try {
+                    // Look for patterns like "15 TABS", "10'S", "PACK OF 10", "1x15"
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)").matcher(netContent.toUpperCase());
+                    if (m.find()) {
+                        BigDecimal derived = new BigDecimal(m.group(1));
+                        if (derived.compareTo(BigDecimal.ZERO) > 0) {
+                            logger.info("Auto-derived ratio {} from net content '{}' for item: {}", derived, netContent, item.getName());
+                            return derived;
+                        }
                     }
+                } catch (Exception e) {
+                    // fall through
                 }
-            } catch (Exception e) {
-                // fall through to standard return
             }
         }
 
-        if (ratio.compareTo(BigDecimal.ZERO) <= 0) {
-            if (item != null) {
-                logger.warn("Invalid unit ratio {} for item {} (ID: {}). Falling back to 1.", ratio, item.getName(), item.getId());
-            } else {
-                logger.warn("Invalid unit ratio encountered without an item context. Falling back to 1.");
-            }
+        if (ratio == null || ratio.compareTo(BigDecimal.ZERO) <= 0) {
             return BigDecimal.ONE;
         }
         return ratio;
@@ -1227,9 +1218,7 @@ public class PurchaseController implements Initializable {
         BigDecimal totalDiscount = BigDecimal.ZERO;
         
         for (PurchaseItem item : purchaseItems) {
-            // Net Amount = (MRP * Qty) - Discount
-            // We want subTotal as the sum of Base Rates * Qty
-            subTotal = subTotal.add(item.getPurchaseRate().multiply(new BigDecimal(item.getQuantity())));
+            subTotal = subTotal.add(item.getPurchaseRate().multiply(BigDecimal.valueOf(item.getQuantity())));
             totalTax = totalTax.add(item.getTaxAmount());
             totalDiscount = totalDiscount.add(item.getDiscountAmount() != null ? item.getDiscountAmount() : BigDecimal.ZERO);
         }
@@ -1239,10 +1228,10 @@ public class PurchaseController implements Initializable {
         BigDecimal netTotal = unroundedTotal.setScale(0, RoundingMode.HALF_UP);
         BigDecimal roundOff = netTotal.subtract(unroundedTotal);
 
-        subtotalLabel.setText("Rs. " + subTotal.setScale(2, RoundingMode.HALF_UP).toString());
-        taxLabel.setText("Rs. " + totalTax.setScale(2, RoundingMode.HALF_UP).toString());
-        if (roundOffLabel != null) roundOffLabel.setText(roundOff.setScale(2, RoundingMode.HALF_UP).toString());
-        netTotalLabel.setText("Rs. " + netTotal.setScale(0, RoundingMode.HALF_UP).toPlainString());
+        subtotalLabel.setText(String.format("Rs. %,.2f", subTotal));
+        taxLabel.setText(String.format("Rs. %,.2f", totalTax));
+        if (roundOffLabel != null) roundOffLabel.setText(String.format("%,.2f", roundOff));
+        netTotalLabel.setText(String.format("Rs. %,.2f", netTotal));
 
         calculateBalance();
     }
@@ -1270,7 +1259,7 @@ public class PurchaseController implements Initializable {
             BigDecimal netTotal = getNetTotal();
             BigDecimal paid = parseSafeBigDecimal(paidAmountField.getText());
             BigDecimal balance = netTotal.subtract(paid);
-            balanceAmountLabel.setText(String.format("Rs. %.2f", balance));
+            balanceAmountLabel.setText(String.format("Rs. %,.2f", balance));
         } catch (Exception e) {
             balanceAmountLabel.setText("Rs. 0.00");
         }
@@ -1332,15 +1321,15 @@ public class PurchaseController implements Initializable {
                 invoice.setOtherCharges(otherCharges);
                 invoice.setOtherChargesReason(ocReason);
 
-                BigDecimal baseTotal = invoiceItems.stream()
-                        .map(pi -> pi.getPurchaseRate().multiply(new BigDecimal(pi.getQuantity())))
-                        .reduce(BigDecimal.ZERO, BigDecimal::add);
-                BigDecimal totalDiscount = invoiceItems.stream()
-                        .map(pi -> pi.getDiscountAmount() != null ? pi.getDiscountAmount() : BigDecimal.ZERO)
-                        .reduce(BigDecimal.ZERO, BigDecimal::add);
-                BigDecimal totalTax = invoiceItems.stream()
-                        .map(PurchaseItem::getTaxAmount)
-                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                BigDecimal baseTotal = BigDecimal.ZERO;
+                BigDecimal totalTax = BigDecimal.ZERO;
+                BigDecimal totalDiscount = BigDecimal.ZERO;
+
+                for (PurchaseItem pi : invoiceItems) {
+                    baseTotal = baseTotal.add(pi.getPurchaseRate().multiply(new BigDecimal(pi.getQuantity())));
+                    totalTax = totalTax.add(pi.getTaxAmount());
+                    totalDiscount = totalDiscount.add(pi.getDiscountAmount() != null ? pi.getDiscountAmount() : BigDecimal.ZERO);
+                }
 
                 BigDecimal rawNetTotal = baseTotal.add(totalTax).add(otherCharges);
                 BigDecimal netTotal = rawNetTotal.setScale(0, RoundingMode.HALF_UP);

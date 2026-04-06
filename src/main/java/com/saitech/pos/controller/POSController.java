@@ -163,8 +163,6 @@ public class POSController implements Initializable {
     @FXML
     private Button resumeBillBtn;
 
-    // POS Detail Panel Components (Removed)
-
     private ObservableList<SaleItem> billItems = FXCollections.observableArrayList();
     private ItemDAO itemDAO = new ItemDAO();
     private CustomerDAO customerDAO = new CustomerDAO();
@@ -954,14 +952,14 @@ public class POSController implements Initializable {
                 } else {
                     BigDecimal taxRate = item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO;
                     BigDecimal onePlusTax = BigDecimal.ONE
-                            .add(taxRate.divide(new BigDecimal(100), 4, RoundingMode.HALF_UP));
+                            .add(taxRate.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP));
                     BigDecimal itemPrice = batch.getMrp().divide(onePlusTax, 2, RoundingMode.HALF_UP);
                     BigDecimal tax = batch.getMrp().subtract(itemPrice);
-                    BigDecimal cgst = tax.divide(new BigDecimal(2), 2, RoundingMode.HALF_UP);
+                    BigDecimal cgst = tax.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
                     BigDecimal sgst = tax.subtract(cgst);
 
                     setText(String.format(
-                            "Batch: %s | Exp: %s | Qty: %d | MRP: Rs. %.2f | Price: Rs. %.2f | CGST: Rs. %.2f | SGST: Rs. %.2f",
+                            "Batch: %s | Exp: %s | Qty: %d | MRP: Rs. %,.2f | Price: Rs. %,.2f | CGST: Rs. %,.2f | SGST: Rs. %,.2f",
                             batch.getBatchNo(), batch.getExpiryDate(), batch.getQuantity(),
                             batch.getMrp(), itemPrice, cgst, sgst));
                 }
@@ -1101,7 +1099,7 @@ public class POSController implements Initializable {
         cancelRedemption(); // Reset any redemption when customer changes
 
         if (customer.getCreditBalance() != null && customer.getCreditBalance().compareTo(BigDecimal.ZERO) > 0) {
-            customerOutstandingLabel.setText("Debt: Rs. " + String.format("%.2f", customer.getCreditBalance()));
+            customerOutstandingLabel.setText(String.format("Debt: Rs. %,.2f", customer.getCreditBalance()));
             customerOutstandingLabel.setVisible(true);
         } else {
             customerOutstandingLabel.setVisible(false);
@@ -1364,7 +1362,7 @@ public class POSController implements Initializable {
                 }
 
                 BigDecimal valuePerPoint = getLoyaltyValuePerPoint();
-                BigDecimal redemptionValue = valuePerPoint.multiply(new BigDecimal(pointsToRedeem));
+                BigDecimal redemptionValue = valuePerPoint.multiply(BigDecimal.valueOf(pointsToRedeem));
                 
                 // Cap redemption at bill net amount
                 BigDecimal currentNet = billItems.stream().map(SaleItem::getNetAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -1379,7 +1377,7 @@ public class POSController implements Initializable {
                 loyaltyStatusBox.setVisible(true);
                 loyaltyStatusBox.setManaged(true);
                 appliedLoyaltyPointsLabel.setText("Points Used: " + appliedLoyaltyPoints);
-                appliedLoyaltyValueLabel.setText("Deduction: Rs. " + String.format("%.2f", appliedLoyaltyAmountVal));
+                appliedLoyaltyValueLabel.setText(String.format("Deduction: Rs. %,.2f", appliedLoyaltyAmountVal));
 
                 updateTotals();
                 showAlert("Loyalty Points Applied: Rs. " + appliedLoyaltyAmountVal, Alert.AlertType.INFORMATION);

@@ -44,9 +44,10 @@ public class InventoryController implements Initializable {
     @FXML
     private TableColumn<Item, String> brandCol;
     @FXML
-    private TableColumn<Item, Double> mrpCol;
     @FXML
-    private TableColumn<Item, Double> rateCol;
+    private TableColumn<Item, BigDecimal> mrpCol;
+    @FXML
+    private TableColumn<Item, BigDecimal> rateCol;
     @FXML
     private TableColumn<Item, Integer> stockCol;
     @FXML
@@ -175,8 +176,33 @@ public class InventoryController implements Initializable {
         mfrCol.setCellValueFactory(new PropertyValueFactory<>("manufacturerName"));
         genericCol.setCellValueFactory(new PropertyValueFactory<>("genericName"));
         brandCol.setCellValueFactory(new PropertyValueFactory<>("brandName"));
+        
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
+        mrpCol.setCellFactory(column -> new TableCell<Item, BigDecimal>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    setText(String.format("Rs. %,.2f", item));
+                }
+            }
+        });
+
         rateCol.setCellValueFactory(new PropertyValueFactory<>("sellingRate"));
+        rateCol.setCellFactory(column -> new TableCell<Item, BigDecimal>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    setText(String.format("Rs. %,.2f", item));
+                }
+            }
+        });
+
         stockCol.setCellValueFactory(new PropertyValueFactory<>("currentStock"));
         stockCol.setCellFactory(column -> new TableCell<Item, Integer>() {
             @Override

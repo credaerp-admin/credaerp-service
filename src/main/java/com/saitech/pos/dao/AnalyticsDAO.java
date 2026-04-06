@@ -708,7 +708,7 @@ public class AnalyticsDAO {
                     BigDecimal ads = ads_pieces.divide(ratio, 4, RoundingMode.HALF_UP);
 
                     BigDecimal doc = ads.compareTo(BigDecimal.ZERO) > 0 ? 
-                                     stock.divide(ads, 1, RoundingMode.HALF_UP) : new BigDecimal(999);
+                                     stock.divide(ads, 1, RoundingMode.HALF_UP) : BigDecimal.valueOf(999);
                 
                     BigDecimal currentStockInPacks = stock.divide(ratio, 2, RoundingMode.HALF_UP);
                     
@@ -1218,7 +1218,7 @@ public class AnalyticsDAO {
         BigDecimal safeStock = stock != null ? stock : BigDecimal.ZERO;
         BigDecimal safeAds = ads != null ? ads : BigDecimal.ZERO;
         BigDecimal safeReorderLevel = reorderLevel != null ? reorderLevel : BigDecimal.ZERO;
-        BigDecimal safeDoc = doc != null ? doc : new BigDecimal(999);
+        BigDecimal safeDoc = doc != null ? doc : BigDecimal.valueOf(999);
 
         if (safeStock.compareTo(BigDecimal.ZERO) <= 0) {
             return "Out of Stock";
@@ -1226,13 +1226,13 @@ public class AnalyticsDAO {
         if (safeAds.compareTo(BigDecimal.ZERO) <= 0) {
             return safeStock.compareTo(safeReorderLevel) <= 0 && safeReorderLevel.compareTo(BigDecimal.ZERO) > 0 ? "High" : "No Movement";
         }
-        if (safeDoc.compareTo(new BigDecimal("3")) < 0) {
+        if (safeDoc.compareTo(BigDecimal.valueOf(3)) < 0) {
             return "CRITICAL";
         }
-        if (safeStock.compareTo(safeReorderLevel) <= 0 || safeDoc.compareTo(new BigDecimal("7")) < 0) {
+        if (safeStock.compareTo(safeReorderLevel) <= 0 || safeDoc.compareTo(BigDecimal.valueOf(7)) < 0) {
             return "High";
         }
-        if (safeDoc.compareTo(new BigDecimal("15")) < 0) {
+        if (safeDoc.compareTo(BigDecimal.valueOf(15)) < 0) {
             return "Medium";
         }
         return "Low";
@@ -1243,7 +1243,7 @@ public class AnalyticsDAO {
         BigDecimal safeAds = ads != null ? ads : BigDecimal.ZERO;
         BigDecimal safeReorderLevel = reorderLevel != null ? reorderLevel : BigDecimal.ZERO;
         BigDecimal demandTarget = safeAds.compareTo(BigDecimal.ZERO) > 0
-                ? safeAds.multiply(new BigDecimal(21)).setScale(0, RoundingMode.CEILING)
+                ? safeAds.multiply(BigDecimal.valueOf(21)).setScale(0, RoundingMode.CEILING)
                 : BigDecimal.ZERO;
         BigDecimal targetStock = demandTarget.max(safeReorderLevel);
         BigDecimal suggestion = targetStock.subtract(safeStock);

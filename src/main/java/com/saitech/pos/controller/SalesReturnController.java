@@ -464,7 +464,7 @@ public class SalesReturnController implements Initializable {
         BigDecimal total = returnItems.stream()
                 .map(SaleReturnItem::getNetAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        returnTotalLabel.setText("Rs. " + String.format("%.2f", total));
+        returnTotalLabel.setText(String.format("Rs. %,.2f", total));
     }
 
     public void loadInvoice(String invoiceNo) {

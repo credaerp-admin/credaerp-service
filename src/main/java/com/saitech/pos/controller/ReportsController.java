@@ -617,7 +617,7 @@ public class ReportsController implements Initializable {
                     reportTotals = totalsFuture.join();
                     
                     Platform.runLater(() -> {
-                        setReportSummaryText(String.format("Cash: Rs. %.2f | Card: Rs. %.2f | UPI: Rs. %.2f | Credit: Rs. %.2f | Total: Rs. %.2f | Invoices: %d",
+                        setReportSummaryText(String.format("Cash: Rs. %,.2f | Card: Rs. %,.2f | UPI: Rs. %,.2f | Credit: Rs. %,.2f | Total: Rs. %,.2f | Invoices: %d",
                             reportTotals.get("total_cash"), reportTotals.get("total_card"), 
                             reportTotals.get("total_upi"), reportTotals.get("total_credit"), 
                             reportTotals.get("total_net"), totalRecordsCount));
@@ -644,7 +644,7 @@ public class ReportsController implements Initializable {
                     totalRecordsCount = countFuture.join();
                     reportTotals = totalsFuture.join();
                     Platform.runLater(() -> setReportSummaryText(String.format(
-                            "Procurement Register | Invoices: %d | Gross: Rs. %.2f | Taxable: Rs. %.2f | Net Total: Rs. %.2f",
+                            "Procurement Register | Invoices: %d | Gross: Rs. %,.2f | Taxable: Rs. %,.2f | Net Total: Rs. %,.2f",
                             totalRecordsCount,
                             reportTotals.getOrDefault("total_gross", BigDecimal.ZERO),
                             reportTotals.getOrDefault("total_taxable", BigDecimal.ZERO),
@@ -665,7 +665,7 @@ public class ReportsController implements Initializable {
                             backgroundExecutor);
                     totalRecordsCount = countFuture.join();
                     Map<String, BigDecimal> summary = summaryFuture.join();
-                    Platform.runLater(() -> setReportSummaryText(String.format("Sales: Rs. %.2f | Procurement: Rs. %.2f | Gross Profit: Rs. %.2f | Discount: Rs. %.2f",
+                    Platform.runLater(() -> setReportSummaryText(String.format("Sales: Rs. %,.2f | Procurement: Rs. %,.2f | Gross Profit: Rs. %,.2f | Discount: Rs. %,.2f",
                         summary.getOrDefault("totalSales", BigDecimal.ZERO), 
                         summary.getOrDefault("totalPurchases", BigDecimal.ZERO), 
                         summary.getOrDefault("grossProfit", BigDecimal.ZERO), 
@@ -710,8 +710,8 @@ public class ReportsController implements Initializable {
             row.add(inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) : "-");
             row.add(inv.getCustomerName() != null ? inv.getCustomerName() : "Walk-in");
             row.add(inv.getPaymentSummary());
-            row.add(String.format("%.2f", inv.getTaxAmount() != null ? inv.getTaxAmount() : BigDecimal.ZERO));
-            row.add(String.format("%.2f", inv.getNetAmount() != null ? inv.getNetAmount() : BigDecimal.ZERO));
+            row.add(String.format("Rs. %,.2f", inv.getTaxAmount() != null ? inv.getTaxAmount() : BigDecimal.ZERO));
+            row.add(String.format("Rs. %,.2f", inv.getNetAmount() != null ? inv.getNetAmount() : BigDecimal.ZERO));
             data.add(row);
         }
         return data;
@@ -737,11 +737,11 @@ public class ReportsController implements Initializable {
             BigDecimal discAmt = inv.getDiscountAmount() != null ? inv.getDiscountAmount() : BigDecimal.ZERO;
             BigDecimal netAmt = inv.getNetAmount() != null ? inv.getNetAmount() : BigDecimal.ZERO;
 
-            row.add(String.format("%.2f", totAmt));
-            row.add(String.format("%.2f", taxbAmt));
-            row.add(String.format("%.2f", taxAmt));
-            row.add(String.format("%.2f", discAmt));
-            row.add(String.format("%.2f", netAmt));
+            row.add(String.format("Rs. %,.2f", totAmt));
+            row.add(String.format("Rs. %,.2f", taxbAmt));
+            row.add(String.format("Rs. %,.2f", taxAmt));
+            row.add(String.format("Rs. %,.2f", discAmt));
+            row.add(String.format("Rs. %,.2f", netAmt));
             row.add(inv.getPaymentSummary());
             row.add(inv.getCreatedByUsername() != null && !inv.getCreatedByUsername().isBlank()
                     ? inv.getCreatedByUsername()
@@ -776,7 +776,7 @@ public class ReportsController implements Initializable {
                 if (val instanceof LocalDateTime) {
                     row.add(((LocalDateTime) val).format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
                 } else if (val instanceof BigDecimal) {
-                    row.add(String.format("%.2f", (BigDecimal) val));
+                    row.add(String.format("Rs. %,.2f", (BigDecimal) val));
                 } else {
                     row.add(val != null ? val.toString() : "-");
                 }
@@ -906,8 +906,8 @@ public class ReportsController implements Initializable {
             row.add(String.valueOf(doc.get("visits")));
             BigDecimal revenue = doc.get("revenue") != null ? (BigDecimal) doc.get("revenue") : BigDecimal.ZERO;
             BigDecimal apv = doc.get("apv") != null ? (BigDecimal) doc.get("apv") : BigDecimal.ZERO;
-            row.add(String.format("%.2f", revenue));
-            row.add(String.format("%.2f", apv));
+            row.add(String.format("Rs. %,.2f", revenue));
+            row.add(String.format("Rs. %,.2f", apv));
             data.add(row);
             totalRevenue = totalRevenue.add(revenue);
         }
@@ -916,7 +916,7 @@ public class ReportsController implements Initializable {
         final BigDecimal fTotalRevenue = totalRevenue;
         javafx.application.Platform.runLater(() -> {
             setReportData(data);
-            setReportSummaryText(String.format("Doctors: %d | Total Revenue: Rs. %.2f", docCount, fTotalRevenue));
+            setReportSummaryText(String.format("Doctors: %d | Total Revenue: Rs. %,.2f", docCount, fTotalRevenue));
         });
     }
 
@@ -958,7 +958,7 @@ public class ReportsController implements Initializable {
             row.add(rec.get("customer").toString());
             row.add(rec.get("phone") != null ? rec.get("phone").toString() : "-");
             BigDecimal amount = (BigDecimal) rec.get("amount");
-            row.add(String.format("%.2f", amount));
+            row.add(String.format("Rs. %,.2f", amount));
             row.add(rec.get("status").toString());
             data.add(row);
             totalCredit = totalCredit.add(amount);
@@ -968,7 +968,7 @@ public class ReportsController implements Initializable {
         final BigDecimal fTotal = totalCredit;
         javafx.application.Platform.runLater(() -> {
             setReportData(data);
-            setReportSummaryText(String.format("Available Credit Notes: %d | Total Outstanding: Rs. %.2f", recordCount, fTotal));
+            setReportSummaryText(String.format("Available Credit Notes: %d | Total Outstanding: Rs. %,.2f", recordCount, fTotal));
         });
     }
 
@@ -999,10 +999,10 @@ public class ReportsController implements Initializable {
             row.add(batch.getBatchNo());
             row.add(String.valueOf(batch.getQuantity()));
             row.add(batch.getExpiryDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
-            row.add(String.format("%.2f", batch.getMrp()));
+            row.add(String.format("Rs. %,.2f", batch.getMrp()));
 
             BigDecimal value = batch.getMrp().multiply(new BigDecimal(batch.getQuantity()));
-            row.add(String.format("%.2f", value));
+            row.add(String.format("Rs. %,.2f", value));
 
             String status;
             if (batch.getExpiryDate().isBefore(LocalDate.now())) {
@@ -1027,7 +1027,7 @@ public class ReportsController implements Initializable {
 
         javafx.application.Platform.runLater(() -> {
             setReportData(data);
-            setReportSummaryText(String.format("Snapshot (next 90 days) | Expired: %d | Expiring Soon: %d | Value at Risk: Rs. %.2f",
+            setReportSummaryText(String.format("Snapshot (next 90 days) | Expired: %d | Expiring Soon: %d | Value at Risk: Rs. %,.2f",
                     expdCount, expgCount, tValue));
         });
     }
@@ -1945,7 +1945,7 @@ public class ReportsController implements Initializable {
         } else {
             amount = BigDecimal.ZERO;
         }
-        return String.format("%.2f", amount);
+        return String.format("Rs. %,.2f", amount);
     }
 
     private String formatQuantity(Object value) {

@@ -192,7 +192,7 @@ public class PurchaseReturnController {
         BigDecimal total = tableItems.stream()
                 .map(PurchaseItemWrapper::getNetAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        totalReturnAmountLabel.setText("Total Return: Rs. " + String.format("%.2f", total));
+        totalReturnAmountLabel.setText(String.format("Total Return: Rs. %,.2f", total));
     }
 
     @FXML

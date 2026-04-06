@@ -39,7 +39,7 @@ public class App extends Application {
     private final AtomicBoolean backupOnExitTriggered = new AtomicBoolean(false);
 
     static {
-        System.out.println(">>> [VITAL] App class is being loaded by: " + App.class.getClassLoader());
+        logger.debug("App class loaded by: {}", App.class.getClassLoader());
     }
 
     @Override
@@ -351,7 +351,7 @@ public class App extends Application {
             } catch (Exception e) {
                 logger.error("Error showing first branding setup screen", e);
             }
-            System.out.println("First boot branding setup wizard shown.");
+            logger.info("First boot branding setup wizard shown.");
         }
     }
 
