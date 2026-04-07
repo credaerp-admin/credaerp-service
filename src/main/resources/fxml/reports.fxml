@@ -4,11 +4,12 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<VBox spacing="10" styleClass="reports-page" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ReportsController">
+<!-- Root VBox with forced height -->
+<VBox spacing="10" styleClass="reports-page" minHeight="850.0" prefHeight="850.0" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ReportsController">
     <padding><Insets top="15" right="15" bottom="15" left="15"/></padding>
 
-    <!-- COMPACT HERO HEADER -->
-    <HBox spacing="12" alignment="CENTER_LEFT" styleClass="reports-hero">
+    <!-- COMPACT HERO HEADER - Rigid height -->
+    <HBox spacing="12" alignment="CENTER_LEFT" styleClass="reports-hero" minHeight="64.0" maxHeight="64.0" prefHeight="64.0">
         <VBox spacing="2" HBox.hgrow="ALWAYS">
             <HBox spacing="8" alignment="CENTER_LEFT">
                 <Label text="Reports &amp; Compliance" style="-fx-font-size: 16px; -fx-font-weight: 900; -fx-text-fill: -color-primary;" />
@@ -23,10 +24,10 @@
         </HBox>
     </HBox>
 
-    <!-- UNIFIED SELECTION TOOLBAR -->
-    <GridPane hgap="10" vgap="4" styleClass="report-workspace-card" style="-fx-background-color: white; -fx-padding: 12; -fx-background-radius: 4;">
+    <!-- UNIFIED SELECTION TOOLBAR - Rigid height -->
+    <GridPane hgap="10" vgap="4" styleClass="report-workspace-card" minHeight="84.0" maxHeight="84.0" prefHeight="84.0" style="-fx-background-color: white; -fx-padding: 12; -fx-background-radius: 4;">
         <columnConstraints>
-            <ColumnConstraints minWidth="100" prefWidth="110" />
+            <ColumnConstraints minWidth="120" prefWidth="160" />
             <ColumnConstraints hgrow="ALWAYS" minWidth="200" />
             <ColumnConstraints minWidth="120" />
             <ColumnConstraints minWidth="120" />
@@ -45,9 +46,9 @@
         <Button fx:id="generateReportBtn" text="GENERATE" onAction="#generateReport" styleClass="report-toolbar-button, report-toolbar-button-success" maxWidth="Infinity" prefHeight="32" GridPane.columnIndex="4" GridPane.rowIndex="1" />
     </GridPane>
 
-    <!-- DATA AREA -->
-    <VBox styleClass="report-workspace-card" spacing="8" VBox.vgrow="ALWAYS" style="-fx-background-color: white; -fx-background-radius: 4; -fx-padding: 10;">
-        <HBox alignment="CENTER_LEFT" spacing="12">
+    <!-- DATA AREA - Rigidly sized wrapper -->
+    <VBox styleClass="report-workspace-card" spacing="8" minHeight="650.0" prefHeight="650.0" style="-fx-background-color: white; -fx-background-radius: 4; -fx-padding: 10;">
+        <HBox alignment="CENTER_LEFT" spacing="12" minHeight="45.0" maxHeight="45.0" prefHeight="45.0">
             <VBox spacing="1">
                 <HBox spacing="8" alignment="CENTER_LEFT">
                     <Label fx:id="activeReportValueLabel" text="Loading..." style="-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: -color-primary;" />
@@ -70,10 +71,16 @@
             </VBox>
         </HBox>
         
-        <TableView fx:id="reportsTable" styleClass="reports-table" fixedCellSize="36">
-            <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/></columnResizePolicy>
-        </TableView>
+        <!-- SIBLING LAYOUT: Manual placement instead of dynamic injection into Pagination -->
+        <VBox spacing="0" minHeight="540.0" prefHeight="540.0">
+            <TableView fx:id="reportsTable" styleClass="reports-table" fixedCellSize="36.0" minHeight="450.0" maxHeight="450.0" prefHeight="450.0">
+                <placeholder><Label text="No records available for the selected period." /></placeholder>
+            </TableView>
 
+            <Pagination fx:id="pagination" maxPageIndicatorCount="7" styleClass="report-pagination" minHeight="56.0" maxHeight="56.0" prefHeight="56.0" />
+        </VBox>
+
+        <!-- Hidden Legacy Metadata -->
         <Label fx:id="reportHintLabel" visible="false" managed="false" />
         <Label fx:id="complianceValueLabel" visible="false" managed="false" />
         <Label fx:id="complianceNoteLabel" visible="false" managed="false" />
@@ -83,7 +90,5 @@
         <Label fx:id="toolbarReportSummaryLabel" visible="false" managed="false" />
         <Label fx:id="recordsValueLabel" visible="false" managed="false" />
         <Label fx:id="recordsCardValueLabel" visible="false" managed="false" />
-        
-        <Pagination fx:id="pagination" maxPageIndicatorCount="7" styleClass="report-pagination" VBox.vgrow="ALWAYS" minHeight="420"/>
     </VBox>
 </VBox>

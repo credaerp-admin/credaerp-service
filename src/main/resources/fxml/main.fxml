@@ -128,8 +128,8 @@
     
     <!-- Center Content Area -->
     <center>
-        <ScrollPane fitToHeight="false" fitToWidth="true" style="-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0; -fx-border-width: 0;">
-            <StackPane fx:id="contentArea" style="-fx-background-color: -t-bg;">
+        <ScrollPane fitToHeight="false" fitToWidth="true" vbarPolicy="ALWAYS" style="-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0; -fx-border-width: 0;">
+            <StackPane fx:id="contentArea" prefHeight="-1" prefWidth="-1" style="-fx-background-color: -t-bg;">
                 <padding><Insets top="0" right="0" bottom="0" left="0" /></padding>
             </StackPane>
         </ScrollPane>

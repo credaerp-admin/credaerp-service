@@ -187,6 +187,7 @@ public class ReportsController implements Initializable {
         // Enforce exactly 10 rows per page at a consistent height
         reportsTable.setFixedCellSize(REPORT_ROW_HEIGHT);
         reportsTable.setItems(currentData);
+        reportsTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         configureReportsViewport();
 
         initializeReportLibrary();
@@ -572,6 +573,7 @@ public class ReportsController implements Initializable {
 
     private void addColumn(String title, int index, int width) {
         TableColumn<ObservableList<String>, String> col = new TableColumn<>(title);
+        col.setMinWidth(width); // Used as base for CONSTRAINED_RESIZE_POLICY
         col.setPrefWidth(width);
         col.setCellValueFactory(param -> {
             ObservableList<String> rowData = param.getValue();
@@ -809,7 +811,12 @@ public class ReportsController implements Initializable {
             int toIndex = Math.min(fromIndex + ROWS_PER_PAGE, filteredData.size());
             currentData.setAll(filteredData.subList(fromIndex, toIndex));
         }
-        return reportsTable;
+        // SIBLING LAYOUT FIX: Pagination no longer snatches the table.
+        // We return a zero-sized region so pagination toolbar is visible but content area is empty.
+        javafx.scene.layout.Region spacer = new javafx.scene.layout.Region();
+        spacer.setPrefSize(0, 0);
+        spacer.setMaxSize(0, 0);
+        return spacer;
     }
 
     private void loadReportPageFromServer(int pageIdx) {
@@ -1082,15 +1089,22 @@ public class ReportsController implements Initializable {
     }
 
     private void configureReportsViewport() {
-        // Force rigid height to prevent squashing on small screens
-        double tableHeight = 440.0;
+        // Force absolute rigid heights for 10 visible records (36px * 10 + headers)
+        double tableHeight = 450.0;
         reportsTable.setMinHeight(tableHeight);
         reportsTable.setPrefHeight(tableHeight);
         reportsTable.setMaxHeight(tableHeight);
         
-        pagination.setMinHeight(REPORT_PAGINATION_HEIGHT);
-        pagination.setPrefHeight(REPORT_PAGINATION_HEIGHT);
-        pagination.setMaxHeight(REPORT_PAGINATION_HEIGHT);
+        // Pagination itself only needs space for the toolbar (approx 56px)
+        double paginationHeight = 56.0;
+        pagination.setMinHeight(paginationHeight);
+        pagination.setPrefHeight(paginationHeight);
+        pagination.setMaxHeight(paginationHeight);
+        
+        // --- DIAGNOSIS ---
+        System.out.println(">>> [ArogyaPOS DIAGNOSTIC] Reports Viewport Configured (Sibling Layout):");
+        System.out.println(">>> Table Height: " + reportsTable.getMinHeight() + " px | Visibility: " + reportsTable.isVisible());
+        System.out.println(">>> Pagination Page-Area: 0px (Managed by Sibling VBox)");
     }
 
     private void pinActiveReportFilters(LocalDate startDate, LocalDate endDate) {

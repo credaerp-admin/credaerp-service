@@ -1872,23 +1872,38 @@
 .report-pagination {
     -fx-padding: 0;
     -fx-background-color: transparent;
+    -fx-min-height: 56px !important;
+    -fx-pref-height: 56px !important;
+    -fx-max-height: 56px !important;
 }
 
-.report-pagination .pagination-control {
-    -fx-background-color: transparent;
-    -fx-padding: 0;
-}
-
-/* Navigation bar - the row of page number buttons */
-.report-pagination .control-box {
-    -fx-padding: 6 0 4 0;
-    -fx-spacing: 4;
-}
-
-/* Content area that holds the TableView - must fill all space above the nav bar */
+/* IMPORTANT: For sibling layout, the pagination's internal page area must be hidden */
 .report-pagination > .scroll-arrow-left,
 .report-pagination > .scroll-arrow-right {
     -fx-padding: 0;
+}
+
+.report-pagination > .pagination-control > .control-box {
+    -fx-padding: 10 0 0 0;
+}
+
+/* This is the area where the returned Node from pageFactory is shown. 
+   In Sibling mode, we return an empty region and set this height to 0. */
+.report-pagination > .page-area {
+    -fx-max-height: 0;
+    -fx-pref-height: 0;
+    -fx-min-height: 0;
+    -fx-padding: 0;
+}
+
+.reports-page {
+    -fx-min-height: 850px !important;
+}
+
+.reports-table {
+    -fx-min-height: 450px !important;
+    -fx-pref-height: 450px !important;
+    -fx-max-height: 450px !important;
 }
 
 /* ===== DASHBOARD STYLES ===== */
