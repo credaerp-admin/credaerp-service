@@ -82,7 +82,10 @@ public class POSController implements Initializable {
     @FXML
     private TableColumn<SaleItem, String> hsnCol;
     @FXML
+    private TableColumn<SaleItem, String> rackCol;
+    @FXML
     private TableColumn<SaleItem, String> batchCol;
+
     @FXML
     private TableColumn<SaleItem, LocalDate> expiryCol;
     @FXML
@@ -432,10 +435,18 @@ public class POSController implements Initializable {
             return new SimpleStringProperty(item.getItemName());
         });
         itemNameCol.setCellFactory(tc -> new TableCell<SaleItem, String>() {
-            private final Label label = new Label();
+            private final VBox container = new VBox(2);
+            private final Label brandLabel = new Label();
+            private final Label saltLabel = new Label();
             {
-                label.setWrapText(true);
-                label.prefWidthProperty().bind(tc.widthProperty().subtract(10));
+                brandLabel.setStyle("-fx-font-weight: 800; -fx-font-size: 13px; -fx-text-fill: -t-text-primary;");
+                saltLabel.setStyle("-fx-font-size: 11px; -fx-text-fill: -t-text-muted; -fx-font-style: italic;");
+                container.getChildren().addAll(brandLabel, saltLabel);
+                container.setPadding(new Insets(4, 0, 4, 0));
+                brandLabel.setWrapText(true);
+                saltLabel.setWrapText(true);
+                brandLabel.prefWidthProperty().bind(tc.widthProperty().subtract(15));
+                saltLabel.prefWidthProperty().bind(tc.widthProperty().subtract(15));
             }
             @Override
             protected void updateItem(String item, boolean empty) {
@@ -443,14 +454,20 @@ public class POSController implements Initializable {
                 if (empty || item == null) {
                     setGraphic(null);
                 } else {
-                    label.setText(item);
-                    setGraphic(label);
+                    SaleItem si = getTableView().getItems().get(getIndex());
+                    brandLabel.setText(si.getItemName());
+                    saltLabel.setText(si.getGenericName() != null ? si.getGenericName() : "N/A");
+                    setGraphic(container);
                 }
             }
         });
 
         hsnCol.setCellValueFactory(new PropertyValueFactory<>("hsnCode"));
         hsnCol.setStyle("-fx-alignment: CENTER;");
+
+        rackCol.setCellValueFactory(new PropertyValueFactory<>("rackName"));
+        rackCol.setStyle("-fx-alignment: CENTER; -fx-font-weight: bold; -fx-text-fill: -color-primary;");
+
         batchCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
         batchCol.setStyle("-fx-alignment: CENTER;");
         expiryCol.setCellValueFactory(new PropertyValueFactory<>("expiryDate"));
@@ -917,7 +934,9 @@ public class POSController implements Initializable {
             saleItem.setBatchId(batch != null ? batch.getId() : 0);
             saleItem.setItemName(item.getName());
             saleItem.setGenericName(item.getGenericName());
+            saleItem.setRackName(item.getRackName());
             saleItem.setManufacturerName(item.getManufacturerName());
+
             saleItem.setVendorName(batch != null ? batch.getVendorName() : null);
             saleItem.setBatchNo(batch != null ? batch.getBatchNo() : "");
             saleItem.setHsnCode(item.getHsnCode());

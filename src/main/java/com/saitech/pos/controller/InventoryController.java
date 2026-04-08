@@ -54,7 +54,10 @@ public class InventoryController implements Initializable {
     @FXML
     private TableColumn<Item, String> mfrCol;
     @FXML
+    private TableColumn<Item, String> rackCol;
+    @FXML
     private TableColumn<Item, Void> actionCol;
+
     @FXML
     private ComboBox<String> categoryCombo;
     @FXML
@@ -188,8 +191,9 @@ public class InventoryController implements Initializable {
                 nameLbl.setWrapText(true);
                 genericLbl.setStyle("-fx-font-size: 10px; -fx-text-fill: gray; -fx-font-style: italic;");
                 genericLbl.setWrapText(true);
-                vBox.setAlignment(Pos.CENTER_LEFT);
-                vBox.setPadding(new Insets(2, 5, 2, 5));
+                vBox.setAlignment(Pos.CENTER);
+                vBox.setPadding(new Insets(1, 5, 1, 5));
+
             }
             @Override
             protected void updateItem(String itemName, boolean empty) {
@@ -215,7 +219,12 @@ public class InventoryController implements Initializable {
 
         
         mfrCol.setCellValueFactory(new PropertyValueFactory<>("manufacturerName"));
-        mfrCol.setStyle("-fx-alignment: CENTER-LEFT;");
+        mfrCol.setStyle("-fx-alignment: CENTER;");
+
+
+        rackCol.setCellValueFactory(new PropertyValueFactory<>("rackName"));
+        rackCol.setStyle("-fx-alignment: CENTER;");
+
 
         
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));

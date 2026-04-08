@@ -10,7 +10,9 @@ import com.saitech.pos.dao.ScheduleDAO;
 import com.saitech.pos.dao.TaxDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.UnitDAO;
+import com.saitech.pos.dao.RackDAO;
 import com.saitech.pos.util.AppExecutor;
+
 import com.saitech.pos.util.MedicineHsnAutoFillUtil;
 import com.saitech.pos.util.MedicineAutoFillUtil;
 import com.saitech.pos.util.UiUtil;
@@ -23,6 +25,8 @@ import com.saitech.pos.model.Schedule;
 import com.saitech.pos.model.Tax;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.model.Unit;
+import com.saitech.pos.model.Rack;
+
 import com.saitech.pos.dao.HsnMasterDAO;
 import com.saitech.pos.dao.HsnMasterDAO.HsnCode;
 import javafx.application.Platform;
@@ -88,7 +92,10 @@ public class ItemFormController {
     @FXML
     private TextField markupField;
     @FXML
+    private ComboBox<Rack> rackComboBox;
+    @FXML
     private TextArea noteField;
+
 
     private ItemDAO itemDAO = new ItemDAO();
     private CategoryDAO categoryDAO = new CategoryDAO();
@@ -97,7 +104,9 @@ public class ItemFormController {
     private ScheduleDAO scheduleDAO = new ScheduleDAO();
     private TaxDAO taxDAO = new TaxDAO();
     private UnitDAO unitDAO = new UnitDAO();
+    private RackDAO rackDAO = new RackDAO();
     private MedicineMasterDAO medicineMasterDAO = new MedicineMasterDAO();
+
     private HsnMasterDAO hsnMasterDAO = new HsnMasterDAO();
 
     private Item currentItem;
@@ -368,38 +377,43 @@ public class ItemFormController {
                             unitDAO.ensureDefaultUnits();
                             return unitDAO.getAll();
                         }, BACKGROUND_EXECUTOR);
+                CompletableFuture<List<Rack>> racksFuture =
+                        CompletableFuture.supplyAsync(rackDAO::getAll, BACKGROUND_EXECUTOR);
+
                 categories = categoriesFuture.join();
                 taxes = taxesFuture.join();
                 schedules = schedulesFuture.join();
                 units = unitsFuture.join();
+                List<Rack> racks = racksFuture.join();
+
+                Platform.runLater(() -> {
+                    setMasterOptionsLoading(false);
+                    categoryComboBox.setItems(FXCollections.observableArrayList(categories));
+                    taxComboBox.setItems(FXCollections.observableArrayList(taxes));
+                    scheduleComboBox.setItems(FXCollections.observableArrayList(schedules));
+                    unitComboBox.setItems(FXCollections.observableArrayList(units));
+                    rackComboBox.setItems(FXCollections.observableArrayList(racks));
+
+                    if (defaultTax != null && taxComboBox.getValue() == null) {
+                        for (Tax t : taxComboBox.getItems()) {
+                            if (t.getId() == defaultTax.getId()) {
+                                taxComboBox.getSelectionModel().select(t);
+                                break;
+                            }
+                        }
+                    }
+
+                    if (currentItem != null) {
+                        selectCurrentItemValues();
+                    }
+                    restorePendingUnitSelection();
+                });
                 return null;
             }
 
             @Override
-            protected void succeeded() {
-                setMasterOptionsLoading(false);
-                categoryComboBox.setItems(FXCollections.observableArrayList(categories));
-                taxComboBox.setItems(FXCollections.observableArrayList(taxes));
-                scheduleComboBox.setItems(FXCollections.observableArrayList(schedules));
-                unitComboBox.setItems(FXCollections.observableArrayList(units));
+            protected void succeeded() {}
 
-                // Cache and pre-select the default tax configured in the tax master
-                defaultTax = taxDAO.getDefaultTax();
-                if (defaultTax != null && taxComboBox.getValue() == null) {
-                    for (Tax t : taxComboBox.getItems()) {
-                        if (t.getId() == defaultTax.getId()) {
-                            taxComboBox.getSelectionModel().select(t);
-                            break;
-                        }
-                    }
-                }
-
-                // Re-select current item values if we're in edit mode and loading finished after setItem
-                if (currentItem != null) {
-                    selectCurrentItemValues();
-                }
-                restorePendingUnitSelection();
-            }
 
             @Override
             protected void failed() {
@@ -442,6 +456,12 @@ public class ItemFormController {
             }
         });
 
+        rackComboBox.setConverter(new StringConverter<Rack>() {
+            @Override public String toString(Rack r) { return r == null ? "" : r.getName(); }
+            @Override public Rack fromString(String s) { return null; }
+        });
+
+
         setMasterOptionsLoading(true);
         AppExecutor.runTask(loadTask);
     }
@@ -459,7 +479,11 @@ public class ItemFormController {
         if (unitComboBox != null) {
             unitComboBox.setDisable(loading);
         }
+        if (rackComboBox != null) {
+            rackComboBox.setDisable(loading);
+        }
     }
+
 
     private void selectCurrentItemValues() {
         if (currentItem == null) return;
@@ -489,7 +513,14 @@ public class ItemFormController {
                 break;
             }
         }
+        for (Rack r : rackComboBox.getItems()) {
+            if (currentItem.getRackId() != null && r.getId() == currentItem.getRackId()) {
+                rackComboBox.getSelectionModel().select(r);
+                break;
+            }
+        }
     }
+
 
     public void setItem(Item item) {
         this.currentItem = item;
@@ -851,6 +882,15 @@ public class ItemFormController {
             } else {
                 currentItem.setUnitId(0);
             }
+            Rack rack = rackComboBox.getValue();
+            if (rack != null) {
+                currentItem.setRackId(rack.getId());
+                currentItem.setRackName(rack.getName());
+            } else {
+                currentItem.setRackId(null);
+                currentItem.setRackName(null);
+            }
+
 
             final Item itemToSave = currentItem;
             final String manufacturerName = manufacturerField.getText().trim().toUpperCase();

@@ -264,10 +264,11 @@
     -fx-border-radius: 14;
     -fx-border-color: -t-border;
     -fx-border-width: 1;
-    -fx-padding: 22;
+    -fx-padding: 14 22 22 22;
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.04), 10, 0, 0, 2);
     -fx-min-width: 180;
 }
+
 
 .kpi-card:hover {
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.08), 18, 0, 0, 4);
@@ -313,9 +314,10 @@
     -fx-border-radius: 14;
     -fx-border-color: -t-border;
     -fx-border-width: 1;
-    -fx-padding: 20;
+    -fx-padding: 12 20 20 20;
     -fx-effect: -t-shadow-sm;
 }
+
 
 .header-label {
     -fx-font-size: 22px;
@@ -783,8 +785,9 @@
     -fx-border-color: #f1f5f9;
     -fx-border-width: 1;
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.04), 8, 0, 0, 2);
-    -fx-padding: 15;
+    -fx-padding: 10 15 15 15;
 }
+
 
 .pos-glass-panel {
     -fx-background-color: rgba(255, 255, 255, 0.7);
@@ -1014,11 +1017,12 @@
 }
 
 .table-row-cell {
-    -fx-min-height: 42;
-    -fx-padding: 5 0;
+    -fx-min-height: 32;
+    -fx-padding: 2 0;
     -fx-border-color: transparent transparent -t-border-light transparent;
     -fx-border-width: 0 0 1 0;
 }
+
 
 .table-row-cell:odd {
     -fx-background-color: #ffffff;
@@ -1370,9 +1374,10 @@
 /* ===== DIALOGS & ALERTS ===== */
 .dialog-pane {
     -fx-background-color: -t-surface;
-    -fx-padding: 24;
+    -fx-padding: 15 24 24 24;
     -fx-background-radius: 14;
 }
+
 
 .dialog-pane>.button-bar>.container {
     -fx-padding: 15 0 0 0;

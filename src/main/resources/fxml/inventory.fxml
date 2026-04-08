@@ -9,8 +9,9 @@
     <TabPane fx:id="inventoryTabPane" tabClosingPolicy="UNAVAILABLE" VBox.vgrow="ALWAYS" styleClass="main-tabs">
         <!-- Inventory List Tab -->
         <Tab text="📦 Inventory List">
-            <VBox spacing="20">
-                <padding><Insets top="20" right="25" bottom="25" left="25"/></padding>
+            <VBox spacing="15">
+                <padding><Insets top="10" right="25" bottom="25" left="25"/></padding>
+
                 
                 <!-- Header Section -->
                 <HBox alignment="CENTER_LEFT" spacing="15">
@@ -42,13 +43,15 @@
                     <StackPane VBox.vgrow="ALWAYS">
                         <TableView fx:id="itemTable" styleClass="table-view">
                             <columns>
-                                <TableColumn fx:id="nameCol" text="Medicine Name" prefWidth="420" minWidth="280" />
-                                <TableColumn fx:id="hsnCol" text="HSN" prefWidth="130" maxWidth="150" minWidth="100" />
-                                <TableColumn fx:id="mfrCol" text="Mfr" prefWidth="220" maxWidth="250" minWidth="130" />
-                                <TableColumn fx:id="mrpCol" text="MRP" prefWidth="110" maxWidth="130" minWidth="95" />
-                                <TableColumn fx:id="stockCol" text="Stock" prefWidth="70" maxWidth="80" minWidth="60" />
-                                <TableColumn fx:id="reorderCol" text="Min" prefWidth="70" maxWidth="80" minWidth="60" />
+                                <TableColumn fx:id="nameCol" text="Medicine Name" prefWidth="380" minWidth="280" />
+                                <TableColumn fx:id="hsnCol" text="HSN" prefWidth="120" maxWidth="140" minWidth="100" />
+                                <TableColumn fx:id="mfrCol" text="Mfr" prefWidth="180" maxWidth="200" minWidth="120" />
+                                <TableColumn fx:id="rackCol" text="Rack" prefWidth="80" maxWidth="100" minWidth="60" />
+                                <TableColumn fx:id="mrpCol" text="MRP" prefWidth="100" maxWidth="120" minWidth="85" />
+                                <TableColumn fx:id="stockCol" text="Stock" prefWidth="65" maxWidth="75" minWidth="55" />
+                                <TableColumn fx:id="reorderCol" text="Min" prefWidth="65" maxWidth="75" minWidth="55" />
                                 <TableColumn fx:id="actionCol" text="Actions" prefWidth="120" maxWidth="140" minWidth="110" />
+
 
                             </columns>
                             <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>

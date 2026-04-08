@@ -40,6 +40,8 @@ public class SaleItem {
     private int availableQuantity;       // Sellable quantity in the selected batch at add time
     private boolean isPrescriptionRequired;  // Regulatory flag
     private String drugScheduleName;        // H, H1, X, G etc.
+    private String rackName;
+
 
     /**
      * Helper to get total pieces for stock deduction.

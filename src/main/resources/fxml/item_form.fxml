@@ -6,12 +6,12 @@
 
 <VBox spacing="20" styleClass="form-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.ItemFormController">
     <padding>
-        <Insets top="25" right="25" bottom="25" left="25"/>
+        <Insets top="15" right="25" bottom="25" left="25"/>
     </padding>
 
     <!-- Header Section -->
     <HBox spacing="10" alignment="CENTER_LEFT">
-        <VBox spacing="5" HBox.hgrow="ALWAYS">
+        <VBox spacing="2" HBox.hgrow="ALWAYS">
             <Label fx:id="titleLabel" text="Medicine Record Management" styleClass="header-label"/>
             <Label text="Configure item details, pricing, and regulatory schedules" styleClass="sub-header-label"/>
         </VBox>
@@ -19,7 +19,8 @@
     </HBox>
 
     <ScrollPane fitToWidth="true" styleClass="premium-scroll-pane" prefHeight="500">
-        <VBox spacing="20">
+        <VBox spacing="15">
+
             <!-- Basic Information Card -->
             <VBox spacing="15" styleClass="card">
                 <Label text="Basic Information" styleClass="card-title-small"/>
@@ -69,10 +70,16 @@
                         <TextField fx:id="brandField" promptText="Enter Brand" maxWidth="Infinity" styleClass="premium-text-field"/>
                     </VBox>
                     <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
+                         <Label text="Rack / Storage Location" styleClass="details-label"/>
+                         <ComboBox fx:id="rackComboBox" promptText="Select Rack" maxWidth="Infinity" styleClass="premium-combo"/>
+                    </VBox>
+
+                    <VBox spacing="5" GridPane.rowIndex="2">
                         <Label text="Barcode / SKU" styleClass="details-label"/>
                         <TextField fx:id="barcodeField" promptText="Scan barcode — or auto-generated on save" styleClass="premium-text-field"/>
                         <Label text="Auto-generated if left blank" style="-fx-font-size: 10px; -fx-text-fill: #94a3b8;"/>
                     </VBox>
+
                 </GridPane>
             </VBox>
 
@@ -96,7 +103,8 @@
                     </VBox>
                     <VBox spacing="5" GridPane.columnIndex="2">
                         <Label text="Reorder Level" styleClass="details-label"/>
-                        <TextField fx:id="reorderLevelField" text="10" styleClass="premium-text-field"/>
+                        <TextField fx:id="reorderLevelField" text="1" styleClass="premium-text-field"/>
+
                     </VBox>
                     
                     <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">

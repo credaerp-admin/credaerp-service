@@ -21,13 +21,15 @@ public class ItemDAO {
     private static final int SEARCH_RESULT_LIMIT = 20;
     private static final String ITEM_SELECT_FIELDS = "SELECT i.*, b.name as brand_name, c.name as category_name, " +
             "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, " +
-            "ds.name as drug_schedule_name ";
+            "ds.name as drug_schedule_name, r.name as rack_name ";
     private static final String ITEM_DETAIL_JOINS =
             "LEFT JOIN brand b ON i.brand_id = b.id AND b.tenant_id = i.tenant_id " +
             "LEFT JOIN category c ON i.category_id = c.id AND c.tenant_id = i.tenant_id " +
             "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id AND m.tenant_id = i.tenant_id " +
             "LEFT JOIN tax t ON i.tax_id = t.id AND t.tenant_id = i.tenant_id " +
-            "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id AND ds.tenant_id = i.tenant_id ";
+            "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id AND ds.tenant_id = i.tenant_id " +
+            "LEFT JOIN rack r ON i.rack_id = r.id AND r.tenant_id = i.tenant_id ";
+
     private static final String ITEM_MASTER_JOINS = "FROM item i " + ITEM_DETAIL_JOINS;
     private AuditDAO auditDAO = new AuditDAO();
 
@@ -290,8 +292,9 @@ public class ItemDAO {
 
         String sql = "INSERT INTO item (name, barcode, generic_name, hsn_code, brand_id, category_id, " +
                 "manufacturer_id, unit_id, tax_id, reorder_level, current_stock, mrp, purchase_rate, selling_rate, " +
-                "is_prescription_required, drug_schedule_id, ratio, is_loose_sale, net_content, markup_percentage, note, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "is_prescription_required, drug_schedule_id, ratio, is_loose_sale, net_content, markup_percentage, note, rack_id, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
 
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, item.getName());
@@ -315,7 +318,9 @@ public class ItemDAO {
             ps.setString(19, item.getNetContent());
             ps.setBigDecimal(20, item.getMarkupPercentage());
             ps.setString(21, item.getNote());
-            ps.setInt(22, TenantContext.getCurrentTenantId());
+            ps.setObject(22, item.getRackId() != null && item.getRackId() > 0 ? item.getRackId() : null);
+            ps.setInt(23, TenantContext.getCurrentTenantId());
+
 
             int affected = ps.executeUpdate();
             if (affected > 0) {
@@ -343,8 +348,9 @@ public class ItemDAO {
         String sql = "UPDATE item SET name=?, barcode=?, generic_name=?, hsn_code=?, brand_id=?, category_id=?, " +
                 "manufacturer_id=?, unit_id=?, tax_id=?, reorder_level=?, current_stock=?, mrp=?, " +
                 "purchase_rate=?, selling_rate=?, is_prescription_required=?, drug_schedule_id=?, " +
-                "ratio=?, is_loose_sale=?, net_content=?, markup_percentage=?, note=? " +
+                "ratio=?, is_loose_sale=?, net_content=?, markup_percentage=?, note=?, rack_id=? " +
                 "WHERE id=? AND tenant_id=?";
+
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, item.getName());
@@ -368,8 +374,10 @@ public class ItemDAO {
             ps.setString(19, item.getNetContent());
             ps.setBigDecimal(20, item.getMarkupPercentage());
             ps.setString(21, item.getNote());
-            ps.setInt(22, item.getId());
-            ps.setInt(23, TenantContext.getCurrentTenantId());
+            ps.setObject(22, item.getRackId() != null && item.getRackId() > 0 ? item.getRackId() : null);
+            ps.setInt(23, item.getId());
+            ps.setInt(24, TenantContext.getCurrentTenantId());
+
             // Audit for price changes before update
             BigDecimal oldMrp = null;
             BigDecimal oldSellingPrice = null;
@@ -541,7 +549,10 @@ public class ItemDAO {
         item.setPrescriptionRequired(rs.getBoolean("is_prescription_required"));
         item.setDrugScheduleId(JdbcUtil.safeGetInt(rs, "drug_schedule_id"));
         item.setDrugScheduleName(JdbcUtil.safeGetString(rs, "drug_schedule_name"));
+        item.setRackId(JdbcUtil.safeGetInt(rs, "rack_id"));
+        item.setRackName(JdbcUtil.safeGetString(rs, "rack_name"));
         item.setActive(rs.getBoolean("is_active"));
+
         return item;
     }
 
