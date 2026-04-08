@@ -16,7 +16,7 @@ import javafx.fxml.Initializable;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
-import javafx.beans.property.ReadOnlyObjectWrapper;
+import javafx.beans.property.SimpleStringProperty;
 
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
@@ -40,7 +40,7 @@ public class InventoryController implements Initializable {
     @FXML
     private TableView<Item> itemTable;
     @FXML
-    private TableColumn<Item, Item> nameCol;
+    private TableColumn<Item, String> nameCol;
 
     @FXML
     private TableColumn<Item, BigDecimal> mrpCol;
@@ -170,32 +170,43 @@ public class InventoryController implements Initializable {
         if (!itemTable.getStyleClass().contains("entry-ledger-table")) {
             itemTable.getStyleClass().add("entry-ledger-table");
         }
+        itemTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+
+        itemTable.setFixedCellSize(56);
         
         hsnCol.setCellValueFactory(new PropertyValueFactory<>("hsnCode"));
         hsnCol.setStyle("-fx-alignment: CENTER;");
         
-        nameCol.setCellValueFactory(cellData -> new ReadOnlyObjectWrapper<>(cellData.getValue()));
-        nameCol.setCellFactory(column -> new TableCell<Item, Item>() {
+        nameCol.setCellValueFactory(cellData ->
+                new SimpleStringProperty(cellData.getValue().getName() != null ? cellData.getValue().getName() : ""));
+        nameCol.setCellFactory(column -> new TableCell<Item, String>() {
             private final VBox vBox = new VBox(0);
             private final Label nameLbl = new Label();
             private final Label genericLbl = new Label();
             {
-                nameLbl.setStyle("-fx-font-weight: 800; -fx-font-size: 13px; -fx-text-fill: -t-primary;");
+                nameLbl.setStyle("-fx-font-weight: bold;");
                 nameLbl.setWrapText(true);
-                genericLbl.setStyle("-fx-font-size: 10px; -fx-text-fill: #64748b; -fx-font-style: italic; -fx-font-weight: 600;");
+                genericLbl.setStyle("-fx-font-size: 10px; -fx-text-fill: gray; -fx-font-style: italic;");
                 genericLbl.setWrapText(true);
-                vBox.getChildren().addAll(nameLbl, genericLbl);
                 vBox.setAlignment(Pos.CENTER_LEFT);
-                vBox.setPadding(new Insets(6, 8, 6, 8));
+                vBox.setPadding(new Insets(2, 5, 2, 5));
             }
             @Override
-            protected void updateItem(Item item, boolean empty) {
-                super.updateItem(item, empty);
-                if (empty || item == null) {
+            protected void updateItem(String itemName, boolean empty) {
+                super.updateItem(itemName, empty);
+                if (empty || getIndex() < 0 || getIndex() >= getTableView().getItems().size()) {
+                    setText(null);
                     setGraphic(null);
                 } else {
-                    nameLbl.setText(item.getName() != null ? item.getName().toUpperCase() : "");
-                    genericLbl.setText(item.getGenericName() != null ? item.getGenericName().toLowerCase() : "");
+                    Item item = getTableView().getItems().get(getIndex());
+                    nameLbl.setText(item.getName() != null ? item.getName() : "");
+                    String genericName = item.getGenericName() != null ? item.getGenericName().trim() : "";
+                    vBox.getChildren().setAll(nameLbl);
+                    if (!genericName.isEmpty()) {
+                        genericLbl.setText(genericName);
+                        vBox.getChildren().add(genericLbl);
+                    }
+                    setText(null);
                     setGraphic(vBox);
                 }
             }
@@ -217,7 +228,7 @@ public class InventoryController implements Initializable {
                 if (empty || item == null) {
                     setText(null);
                 } else {
-                    setText(String.format("Rs. %,.2f", item));
+                    setText(String.format("%,.2f", item));
                 }
             }
         });
