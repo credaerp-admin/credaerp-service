@@ -424,7 +424,7 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
         type(javafx.scene.input.KeyCode.ENTER);
         waitFor(1500);
         clearAndWrite("#batchField", "BT-" + purchaseInvoiceNo);
-        setDatePicker("#expiryDatePicker", LocalDate.now().plusYears(2));
+        setMonthYearField("#expiryField", LocalDate.now().plusYears(2));
         clearAndWrite("#qtyField", String.valueOf(qty));
         clearAndWrite("#rateField", rate);
         clearAndWrite("#mrpField", mrp);
@@ -435,7 +435,8 @@ public class UserManualCoverageE2ETest extends BaseE2ETest {
             waitForNode("#paidAmountField", 5000);
             clearAndWrite("#paidAmountField", paidAmount);
         }
-        scrollToAndClickOn("#savePurchaseBtn");
+        ensureVisible("#savePurchaseBtn");
+        fireButton("#savePurchaseBtn");
         dismissAlertIfPresent("OK", 10000);
         waitForTextContains("#netTotalLabel", "Rs. 0", 10000);
         waitForSecondaryWindowsToClose(3000);

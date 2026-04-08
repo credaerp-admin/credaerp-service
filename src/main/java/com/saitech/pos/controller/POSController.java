@@ -330,7 +330,14 @@ public class POSController implements Initializable {
                 });
             }
         });
+        
+        // Layout Pulse: Ensure terminal is fully expanded on initial load
+        Platform.runLater(() -> {
+            billTable.requestLayout();
+            searchField.requestFocus();
+        });
     }
+
 
 
 
@@ -413,6 +420,13 @@ public class POSController implements Initializable {
     }
 
     private void setupTableColumns() {
+        billTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        billTable.setFixedCellSize(56);
+
+        if (!billTable.getStyleClass().contains("entry-ledger-table")) {
+            billTable.getStyleClass().add("entry-ledger-table");
+        }
+
         itemNameCol.setCellValueFactory(cellData -> {
             SaleItem item = cellData.getValue();
             return new SimpleStringProperty(item.getItemName());
@@ -436,8 +450,11 @@ public class POSController implements Initializable {
         });
 
         hsnCol.setCellValueFactory(new PropertyValueFactory<>("hsnCode"));
+        hsnCol.setStyle("-fx-alignment: CENTER;");
         batchCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
+        batchCol.setStyle("-fx-alignment: CENTER;");
         expiryCol.setCellValueFactory(new PropertyValueFactory<>("expiryDate"));
+        expiryCol.setStyle("-fx-alignment: CENTER;");
         expiryCol.setCellFactory(column -> new TableCell<SaleItem, LocalDate>() {
             private final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM/yy");
             @Override
@@ -460,6 +477,7 @@ public class POSController implements Initializable {
         });
 
         qtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
+        qtyCol.setStyle("-fx-alignment: CENTER;");
         qtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
         qtyCol.setOnEditCommit(event -> {
             SaleItem item = event.getRowValue();
@@ -503,6 +521,7 @@ public class POSController implements Initializable {
 
         // Loose Qty Column (Pieces)
         looseQtyCol.setCellValueFactory(new PropertyValueFactory<>("looseQuantity"));
+        looseQtyCol.setStyle("-fx-alignment: CENTER;");
         looseQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
         looseQtyCol.setOnEditCommit(event -> {
             SaleItem item = event.getRowValue();
@@ -528,6 +547,7 @@ public class POSController implements Initializable {
 
         // MRP Column
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
+        mrpCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         mrpCol.setCellFactory(column -> new TableCell<SaleItem, BigDecimal>() {
             {
                 getStyleClass().add("numeric-cell");
@@ -546,6 +566,7 @@ public class POSController implements Initializable {
 
         // Item Price Column (Base price before tax)
         itemPriceCol.setCellValueFactory(new PropertyValueFactory<>("itemPrice"));
+        itemPriceCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         itemPriceCol.setCellFactory(column -> new TableCell<SaleItem, BigDecimal>() {
             {
                 getStyleClass().add("numeric-cell");
@@ -564,6 +585,7 @@ public class POSController implements Initializable {
 
         // Discount Column
         discountCol.setCellValueFactory(new PropertyValueFactory<>("discountPercent"));
+        discountCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         discountCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
         discountCol.setOnEditCommit(event -> {
             SaleItem item = event.getRowValue();
@@ -587,6 +609,7 @@ public class POSController implements Initializable {
 
         // CGST Column
         cgstCol.setCellValueFactory(new PropertyValueFactory<>("cgstAmount"));
+        cgstCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         cgstCol.setCellFactory(column -> new TableCell<SaleItem, BigDecimal>() {
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
@@ -601,6 +624,7 @@ public class POSController implements Initializable {
 
         // SGST Column
         sgstCol.setCellValueFactory(new PropertyValueFactory<>("sgstAmount"));
+        sgstCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         sgstCol.setCellFactory(column -> new TableCell<SaleItem, BigDecimal>() {
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
@@ -615,6 +639,7 @@ public class POSController implements Initializable {
 
         // Net Column
         netCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
+        netCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         netCol.setCellFactory(column -> new TableCell<SaleItem, BigDecimal>() {
             {
                 getStyleClass().add("numeric-cell");

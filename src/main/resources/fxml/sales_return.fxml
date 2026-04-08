@@ -44,7 +44,7 @@
                         <TableColumn fx:id="batchCol" text="Batch" prefWidth="80" />
                         <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="80" />
                         <TableColumn fx:id="qtyCol" text="Qty" prefWidth="50" />
-                        <TableColumn fx:id="freeQtyCol" text="Free" prefWidth="50" />
+                        <TableColumn fx:id="freeQtyCol" text="Free" prefWidth="50" visible="false" />
                         <TableColumn fx:id="mrpCol" text="MRP" prefWidth="70" />
                         <TableColumn fx:id="actionCol" text="Add" prefWidth="50" />
                     </columns>
@@ -57,8 +57,8 @@
 
             <!-- Central Action Column -->
             <VBox alignment="CENTER" spacing="15" prefWidth="150" minWidth="120">
-                <Button fx:id="addSelectedReturnItemBtn" text="Add Selected →" onAction="#handleAddSelectedItem"
-                        styleClass="action-button, success" prefWidth="130" style="-fx-font-weight: bold;" />
+                <Button fx:id="addSelectedReturnItemBtn" text="→" onAction="#handleAddSelectedItem"
+                        styleClass="action-button, success" prefWidth="70" style="-fx-font-weight: bold;" />
             </VBox>
 
             <!-- Return Items Section -->
@@ -72,7 +72,7 @@
                         <TableColumn fx:id="retItemNameCol" text="Item Name" prefWidth="150" />
                         <TableColumn fx:id="retBatchCol" text="Batch" prefWidth="80" />
                         <TableColumn fx:id="retQtyCol" text="Qty" prefWidth="50" />
-                        <TableColumn fx:id="retFreeQtyCol" text="Free" prefWidth="50" />
+                        <TableColumn fx:id="retFreeQtyCol" text="Free" prefWidth="50" visible="false" />
                         <TableColumn fx:id="retMrpCol" text="MRP" prefWidth="70" />
                         <TableColumn fx:id="retNetCol" text="Sub Total" prefWidth="80" />
                         <TableColumn fx:id="retActionCol" text="Remove" prefWidth="50" />

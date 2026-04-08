@@ -87,7 +87,7 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         type(KeyCode.ENTER);
         waitFor(1500);
         clearAndWrite("#batchField", "BT-" + suffix);
-        setDatePicker("#expiryDatePicker", LocalDate.now().plusYears(2));
+        setMonthYearField("#expiryField", LocalDate.now().plusYears(2));
         clearAndWrite("#qtyField", "100");
         clearAndWrite("#mrpField", "250.00");
         clearAndWrite("#vendorMrpDiscountField", "40");
@@ -104,7 +104,8 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         selectComboBoxStringValue("#paymentStatusComboBox", "Partial");
         waitForNode("#partialPaymentHBox", 5000);
         clearAndWrite("#paidAmountField", "5000");
-        scrollToAndClickOn("#savePurchaseBtn");
+        ensureVisible("#savePurchaseBtn");
+        fireButton("#savePurchaseBtn");
         dismissAlertIfPresent("OK", 10000);
         waitForTextContains("#netTotalLabel", "Rs. 0", 10000);
         waitForSecondaryWindowsToClose(3000);

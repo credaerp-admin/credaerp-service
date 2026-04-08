@@ -187,7 +187,7 @@ public class ReportsController implements Initializable {
         // Enforce exactly 10 rows per page at a consistent height
         reportsTable.setFixedCellSize(REPORT_ROW_HEIGHT);
         reportsTable.setItems(currentData);
-        reportsTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        reportsTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
         configureReportsViewport();
 
         initializeReportLibrary();
@@ -1089,22 +1089,14 @@ public class ReportsController implements Initializable {
     }
 
     private void configureReportsViewport() {
-        // Force absolute rigid heights for 10 visible records (36px * 10 + headers)
-        double tableHeight = 450.0;
+        double tableHeight = (REPORT_ROW_HEIGHT * ROWS_PER_PAGE) + REPORT_TABLE_HEADER_HEIGHT + REPORT_TABLE_EXTRA_HEIGHT;
         reportsTable.setMinHeight(tableHeight);
         reportsTable.setPrefHeight(tableHeight);
         reportsTable.setMaxHeight(tableHeight);
-        
-        // Pagination itself only needs space for the toolbar (approx 56px)
-        double paginationHeight = 56.0;
-        pagination.setMinHeight(paginationHeight);
-        pagination.setPrefHeight(paginationHeight);
-        pagination.setMaxHeight(paginationHeight);
-        
-        // --- DIAGNOSIS ---
-        System.out.println(">>> [ArogyaPOS DIAGNOSTIC] Reports Viewport Configured (Sibling Layout):");
-        System.out.println(">>> Table Height: " + reportsTable.getMinHeight() + " px | Visibility: " + reportsTable.isVisible());
-        System.out.println(">>> Pagination Page-Area: 0px (Managed by Sibling VBox)");
+
+        pagination.setMinHeight(REPORT_PAGINATION_HEIGHT);
+        pagination.setPrefHeight(REPORT_PAGINATION_HEIGHT);
+        pagination.setMaxHeight(REPORT_PAGINATION_HEIGHT);
     }
 
     private void pinActiveReportFilters(LocalDate startDate, LocalDate endDate) {

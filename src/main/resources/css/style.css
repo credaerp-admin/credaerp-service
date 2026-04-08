@@ -1051,6 +1051,22 @@
     -fx-alignment: CENTER_LEFT;
 }
 
+.entry-ledger-table .column-header {
+    -fx-size: 46;
+}
+
+.entry-ledger-table .table-row-cell {
+    -fx-min-height: 56;
+    -fx-pref-height: 56;
+    -fx-max-height: 56;
+    -fx-padding: 6 0;
+}
+
+.entry-ledger-table .table-cell {
+    -fx-padding: 0 12;
+    -fx-font-size: 13px;
+}
+
 .table-cell.numeric-cell {
     -fx-alignment: CENTER_RIGHT;
     -fx-font-family: 'Roboto Mono', 'Consolas', monospace;
@@ -1946,3 +1962,70 @@
     -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.15), 2, 0, 0, 1);
 }
 
+/* Final reports workspace overrides */
+.reports-page {
+    -fx-background-color: #f8fafc;
+}
+
+.reports-hero {
+    -fx-padding: 14 18;
+    -fx-background-color: white;
+    -fx-background-radius: 12;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 12;
+}
+
+.report-workspace-card {
+    -fx-background-color: white;
+    -fx-background-radius: 16;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 16;
+    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.04), 12, 0, 0, 2);
+}
+
+.reports-table {
+    -fx-background-color: white;
+    -fx-table-cell-border-color: transparent;
+    -fx-border-color: transparent;
+    -fx-min-height: 416px !important;
+    -fx-pref-height: 416px !important;
+    -fx-max-height: 416px !important;
+}
+
+.reports-table .table-row-cell {
+    -fx-cell-size: 36px;
+    -fx-min-height: 36px;
+    -fx-pref-height: 36px;
+    -fx-max-height: 36px;
+}
+
+.reports-table .table-row-cell .table-cell {
+    -fx-padding: 4 10;
+    -fx-alignment: CENTER_LEFT;
+}
+
+.reports-table .column-header-background,
+.reports-table .column-header,
+.reports-table .filler {
+    -fx-background-color: #f8fafc;
+}
+
+.reports-table .scroll-bar:horizontal {
+    -fx-opacity: 1;
+    -fx-pref-height: 12;
+    -fx-max-height: 12;
+}
+
+.reports-table .scroll-bar:vertical {
+    -fx-pref-width: 12;
+}
+
+.report-pagination {
+    -fx-padding: 8 0 0 0;
+    -fx-background-color: transparent;
+    -fx-min-height: 56px !important;
+    -fx-pref-height: 56px !important;
+    -fx-max-height: 56px !important;
+}

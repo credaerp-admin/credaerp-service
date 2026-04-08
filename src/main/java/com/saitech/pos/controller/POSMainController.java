@@ -9,6 +9,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.Tab;
 import javafx.geometry.Pos;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import org.slf4j.Logger;
@@ -43,15 +44,16 @@ public class POSMainController implements Initializable {
     private ReturnHistoryController modifyReturnTabPageController;
     private CustomerMasterController customerTabPageController;
     private final Map<Tab, Boolean> loadedTabs = new HashMap<>();
+    private boolean initialTabLoadScheduled;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         initializeTabPlaceholders();
-        // Defer the initial billing load so the POS shell renders immediately.
-        Platform.runLater(() -> ensureTabLoaded(billingTab));
+        scheduleInitialTabLoad();
 
         posTabPane.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> {
             ensureTabLoaded(newTab);
+            refreshTabLayout(newTab);
             if (newTab == modifyInvoiceTab && modifyInvoiceTabPageController != null) {
                 modifyInvoiceTabPageController.handleSearch();
             } else if (newTab == modifyReturnTab && modifyReturnTabPageController != null) {
@@ -77,6 +79,41 @@ public class POSMainController implements Initializable {
         setTabPlaceholder(customerTab, "Open to load customer master");
     }
 
+    private void scheduleInitialTabLoad() {
+        if (initialTabLoadScheduled) {
+            return;
+        }
+        initialTabLoadScheduled = true;
+        Runnable loader = () -> Platform.runLater(this::loadInitiallySelectedTabWhenReady);
+        posTabPane.sceneProperty().addListener((obs, oldScene, newScene) -> {
+            if (newScene != null) {
+                loader.run();
+            }
+        });
+        if (posTabPane.getScene() != null) {
+            loader.run();
+        }
+    }
+
+    private void loadInitiallySelectedTabWhenReady() {
+        if (posTabPane == null) {
+            return;
+        }
+        if (posTabPane.getWidth() <= 0 || posTabPane.getHeight() <= 0) {
+            Platform.runLater(this::loadInitiallySelectedTabWhenReady);
+            return;
+        }
+
+        Tab selectedTab = posTabPane.getSelectionModel().getSelectedItem();
+        if (selectedTab == null) {
+            selectedTab = billingTab;
+            posTabPane.getSelectionModel().select(billingTab);
+        }
+
+        ensureTabLoaded(selectedTab);
+        refreshTabLayout(selectedTab);
+    }
+
     private void ensureTabLoaded(Tab tab) {
         if (tab == null || Boolean.TRUE.equals(loadedTabs.get(tab))) {
             return;
@@ -94,6 +131,7 @@ public class POSMainController implements Initializable {
             tab.setContent(content);
             wireController(tab, loader.getController());
             loadedTabs.put(tab, true);
+            refreshTabLayout(tab);
         } catch (IOException e) {
             logger.error("Failed to lazy-load POS tab {}", tab.getText(), e);
         }
@@ -142,5 +180,28 @@ public class POSMainController implements Initializable {
         } else if (tab == customerTab && controller instanceof CustomerMasterController customerMasterController) {
             customerTabPageController = customerMasterController;
         }
+    }
+
+    private void refreshTabLayout(Tab tab) {
+        if (tab == null) {
+            return;
+        }
+        Parent content = (Parent) tab.getContent();
+        if (content == null) {
+            return;
+        }
+
+        Platform.runLater(() -> {
+            if (content instanceof Region region) {
+                region.setMinSize(Region.USE_COMPUTED_SIZE, Region.USE_COMPUTED_SIZE);
+                region.setPrefSize(Region.USE_COMPUTED_SIZE, Region.USE_COMPUTED_SIZE);
+                region.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+            }
+            content.applyCss();
+            content.requestLayout();
+            content.layout();
+            posTabPane.requestLayout();
+            posTabPane.layout();
+        });
     }
 }

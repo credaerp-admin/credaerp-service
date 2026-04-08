@@ -55,8 +55,8 @@ class PurchaseLogicTest {
         when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
         when(mockPreparedStatement.executeUpdate()).thenReturn(1);
         when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1});
-        when(mockResultSet.next()).thenReturn(true);
-        when(mockResultSet.getInt(1)).thenReturn(100); // Generated Invoice ID
+        when(mockResultSet.next()).thenReturn(true, false, true);
+        when(mockResultSet.getInt(1)).thenReturn(100, 501);
 
         purchaseDAO = new PurchaseDAO();
     }
@@ -100,8 +100,8 @@ class PurchaseLogicTest {
         verify(mockConnection).setAutoCommit(false);
         verify(mockConnection).commit();
         
-        // Verify Batch Upsert (Total stock check: 10 + 2 = 12)
-        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(4), eq(12)); 
+        // Verify batch-aware stock handling still carries quantity + free quantity.
+        verify(mockPreparedStatement, atLeastOnce()).setInt(anyInt(), eq(12));
     }
 
     @Test

@@ -300,20 +300,25 @@ public class ExtendedReportDAO {
 
     public List<Map<String, Object>> getFreeQuantitySummary(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> rows = new ArrayList<>();
-        String sql = "SELECT p.invoice_date AS report_date, p.invoice_no, COALESCE(v.name, 'Unknown') AS vendor_name, " +
-                "COALESCE(NULLIF(TRIM(pi.item_name), ''), i.name) AS item_name, " +
-                "COALESCE(pi.batch_no, '-') AS batch_no, " +
-                "SUM(COALESCE(pi.quantity, 0) + COALESCE(pi.loose_quantity, 0)) AS purchased_qty, " +
-                "SUM(COALESCE(pi.free_quantity, 0)) AS free_qty " +
-                "FROM purchase_item pi " +
-                "JOIN purchase_invoice p ON pi.purchase_id = p.id AND p.tenant_id = pi.tenant_id " +
-                "LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
-                "LEFT JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id " +
-                "WHERE p.invoice_date BETWEEN ? AND ? " +
-                "AND pi.tenant_id = ? AND p.tenant_id = ? " +
-                "AND COALESCE(pi.free_quantity, 0) > 0 " +
-                "GROUP BY p.invoice_date, p.invoice_no, v.name, COALESCE(NULLIF(TRIM(pi.item_name), ''), i.name), pi.batch_no " +
-                "ORDER BY report_date DESC, p.invoice_no DESC, 4 ASC";
+        String sql = "SELECT fq.report_date, fq.invoice_no, fq.vendor_name, fq.item_name, fq.batch_no, " +
+                "SUM(fq.purchased_qty) AS purchased_qty, " +
+                "SUM(fq.free_qty) AS free_qty " +
+                "FROM (" +
+                "   SELECT p.invoice_date AS report_date, p.invoice_no, COALESCE(v.name, 'Unknown') AS vendor_name, " +
+                "          COALESCE(NULLIF(TRIM(pi.item_name), ''), NULLIF(TRIM(i.name), ''), 'Unknown Item') AS item_name, " +
+                "          COALESCE(pi.batch_no, '-') AS batch_no, " +
+                "          COALESCE(pi.quantity, 0) + COALESCE(pi.loose_quantity, 0) AS purchased_qty, " +
+                "          COALESCE(pi.free_quantity, 0) AS free_qty " +
+                "   FROM purchase_item pi " +
+                "   JOIN purchase_invoice p ON pi.purchase_id = p.id AND p.tenant_id = pi.tenant_id " +
+                "   LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
+                "   LEFT JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id " +
+                "   WHERE p.invoice_date BETWEEN ? AND ? " +
+                "   AND pi.tenant_id = ? AND p.tenant_id = ? " +
+                "   AND COALESCE(pi.free_quantity, 0) > 0 " +
+                ") fq " +
+                "GROUP BY fq.report_date, fq.invoice_no, fq.vendor_name, fq.item_name, fq.batch_no " +
+                "ORDER BY fq.report_date DESC, fq.invoice_no DESC, fq.item_name ASC";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {

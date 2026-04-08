@@ -16,6 +16,8 @@ import static org.testfx.util.WaitForAsyncUtils.waitForFxEvents;
 import org.testfx.api.FxRobot;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -23,6 +25,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 public class PurchaseControllerTest extends BaseControllerTest {
+    private static final DateTimeFormatter EXPIRY_FORMATTER = DateTimeFormatter.ofPattern("MM/yy");
 
     @Mock
     private ItemDAO itemDAO;
@@ -90,7 +93,7 @@ public class PurchaseControllerTest extends BaseControllerTest {
         cgstField.setText("9"); // 9% CGST
         sgstField.setText("9"); // 9% SGST = 18% total tax on 900 = 162
         batchField.setText("B1");
-        ((javafx.scene.control.DatePicker)getField(controller, "expiryDatePicker")).setValue(java.time.LocalDate.now().plusMonths(6));
+        ((TextField)getField(controller, "expiryField")).setText(LocalDate.now().plusMonths(6).format(EXPIRY_FORMATTER));
         new FxRobot().interact(() -> taxModeComboBox.getSelectionModel().select("Exclusive"));
         // Expiry handled via DatePicker (can leave null for test logic if not validated strictly)
 
@@ -110,7 +113,7 @@ public class PurchaseControllerTest extends BaseControllerTest {
         
         // Check UI labels
         Label netTotalLabel = getField(controller, "netTotalLabel");
-        assertEquals("Rs. 1062", netTotalLabel.getText());
+        assertEquals("Rs. 1,062.00", netTotalLabel.getText());
     }
 
     @Test
@@ -135,7 +138,7 @@ public class PurchaseControllerTest extends BaseControllerTest {
         cgstField.setText("6");
         sgstField.setText("6");
         batchField.setText("B1");
-        ((javafx.scene.control.DatePicker) getField(controller, "expiryDatePicker")).setValue(java.time.LocalDate.now().plusMonths(6));
+        ((TextField) getField(controller, "expiryField")).setText(LocalDate.now().plusMonths(6).format(EXPIRY_FORMATTER));
         new FxRobot().interact(() -> taxModeComboBox.getSelectionModel().select("Inclusive"));
 
         new FxRobot().interact(controller::addPurchaseItem);

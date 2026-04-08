@@ -55,6 +55,7 @@ class ReturnEdgeCaseTest {
         when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
         when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
         when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockGeneratedKeys);
+        when(mockPreparedStatement.executeUpdate()).thenReturn(1);
         when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1}); // Single row success per item
         when(mockResultSet.next()).thenReturn(true);
         when(mockGeneratedKeys.next()).thenReturn(true);

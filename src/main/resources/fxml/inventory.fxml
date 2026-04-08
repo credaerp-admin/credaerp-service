@@ -42,17 +42,13 @@
                     <StackPane VBox.vgrow="ALWAYS">
                         <TableView fx:id="itemTable" styleClass="table-view">
                             <columns>
-                                <TableColumn fx:id="barcodeCol" text="Barcode" prefWidth="100" />
-                                <TableColumn fx:id="hsnCol" text="HSN" prefWidth="90" />
-                                <TableColumn fx:id="nameCol" text="Medicine Name" prefWidth="250" />
-                                <TableColumn fx:id="brandCol" text="Brand" prefWidth="120" />
-                                <TableColumn fx:id="mfrCol" text="Mfr/Brand" prefWidth="130" />
-                                <TableColumn fx:id="genericCol" text="Generic" prefWidth="180" />
-                                <TableColumn fx:id="mrpCol" text="MRP" prefWidth="90" />
-                                <TableColumn fx:id="rateCol" text="Sale" prefWidth="90" />
-                                <TableColumn fx:id="stockCol" text="Stock" prefWidth="80" />
-                                <TableColumn fx:id="reorderCol" text="Min" prefWidth="70" />
-                                <TableColumn fx:id="actionCol" text="Actions" prefWidth="120" />
+                                <TableColumn fx:id="hsnCol" text="HSN" prefWidth="80" maxWidth="100" minWidth="65" />
+                                <TableColumn fx:id="nameCol" text="Medicine Name" prefWidth="480" minWidth="280" />
+                                <TableColumn fx:id="mfrCol" text="Mfr" prefWidth="180" maxWidth="220" minWidth="120" />
+                                <TableColumn fx:id="mrpCol" text="MRP" prefWidth="120" maxWidth="140" minWidth="100" />
+                                <TableColumn fx:id="stockCol" text="Stock" prefWidth="75" maxWidth="85" minWidth="65" />
+                                <TableColumn fx:id="reorderCol" text="Min" prefWidth="75" maxWidth="85" minWidth="65" />
+                                <TableColumn fx:id="actionCol" text="Actions" prefWidth="120" maxWidth="140" minWidth="110" />
                             </columns>
                             <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
                         </TableView>

@@ -42,6 +42,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -53,6 +54,7 @@ import java.util.concurrent.TimeoutException;
 @ExtendWith(ApplicationExtension.class)
 public abstract class BaseE2ETest extends ApplicationTest {
     protected static final Logger logger = LoggerFactory.getLogger(BaseE2ETest.class);
+    private static final DateTimeFormatter MONTH_YEAR_FORMATTER = DateTimeFormatter.ofPattern("MM/yy");
 
     protected static final int E2E_TENANT_ID = 99;
     protected static final String E2E_USERNAME = "e2e_admin_t99";
@@ -356,10 +358,25 @@ public abstract class BaseE2ETest extends ApplicationTest {
     protected void scrollToAndClickOn(String query) {
         ensureVisible(query);
         Node node = findVisibleNode(query);
-        if (node != null) {
-            clickOn(node);
-        } else {
-            clickOn(query);
+        if (node instanceof ButtonBase button) {
+            interact(button::fire);
+            waitFor(250);
+            return;
+        }
+        try {
+            if (node != null) {
+                clickOn(node);
+            } else {
+                clickOn(query);
+            }
+        } catch (RuntimeException ex) {
+            Node fallback = node != null ? node : waitForNode(query, 5000);
+            if (fallback instanceof ButtonBase button) {
+                interact(button::fire);
+                waitFor(250);
+                return;
+            }
+            throw ex;
         }
     }
 
@@ -460,6 +477,10 @@ public abstract class BaseE2ETest extends ApplicationTest {
             }
             datePicker.setValue(value);
         });
+    }
+
+    protected void setMonthYearField(String query, LocalDate value) {
+        clearAndWrite(query, value.format(MONTH_YEAR_FORMATTER));
     }
 
     protected void selectTableRow(String query, int rowIndex) {

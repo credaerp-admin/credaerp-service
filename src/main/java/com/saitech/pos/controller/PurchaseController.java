@@ -39,6 +39,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URL;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
 import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.ArrayList;
@@ -49,6 +51,7 @@ public class PurchaseController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(PurchaseController.class);
     private static final int VENDOR_LOOKUP_LIMIT = 30;
     private static final int MIN_VENDOR_SEARCH_LENGTH = 2;
+    private static final DateTimeFormatter EXPIRY_MONTH_YEAR_FORMATTER = DateTimeFormatter.ofPattern("MM/yy");
 
     @FXML
     private ComboBox<Vendor> vendorComboBox;
@@ -96,7 +99,7 @@ public class PurchaseController implements Initializable {
     @FXML
     private TextField batchField;
     @FXML
-    private DatePicker expiryDatePicker;
+    private TextField expiryField;
     @FXML
     private TextField qtyField;
     @FXML
@@ -171,6 +174,7 @@ public class PurchaseController implements Initializable {
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
+        setupExpiryField();
         setupVendorComboBox();
         loadVendors();
         setupAutoCompletion();
@@ -389,6 +393,11 @@ public class PurchaseController implements Initializable {
 
     private void setupTable() {
         purchaseTable.setItems(purchaseItems);
+        purchaseTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        purchaseTable.setFixedCellSize(54);
+        if (!purchaseTable.getStyleClass().contains("entry-ledger-table")) {
+            purchaseTable.getStyleClass().add("entry-ledger-table");
+        }
 
         // Table Columns Mapping
         itemNameCol.setCellValueFactory(cellData ->
@@ -404,13 +413,15 @@ public class PurchaseController implements Initializable {
                     setGraphic(null);
                 } else {
                     PurchaseItem pi = getTableView().getItems().get(getIndex());
-                    VBox vBox = new VBox(2);
+                    VBox vBox = new VBox(1);
                     vBox.setAlignment(Pos.CENTER_LEFT);
                     vBox.setPadding(new Insets(2, 5, 2, 5));
                     Label nameLbl = new Label(pi.getItemName());
                     nameLbl.setStyle("-fx-font-weight: bold;");
+                    nameLbl.setWrapText(true);
                     Label genericLbl = new Label(pi.getGenericName());
                     genericLbl.setStyle("-fx-font-size: 10px; -fx-text-fill: gray; -fx-font-style: italic;");
+                    genericLbl.setWrapText(true);
                     
                     if (pi.getGenericName() != null && !pi.getGenericName().isEmpty()) {
                         vBox.getChildren().addAll(nameLbl, genericLbl);
@@ -422,22 +433,33 @@ public class PurchaseController implements Initializable {
             }
         });
 
+
         batchCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getBatchNo()));
+        batchCol.setStyle("-fx-alignment: CENTER;");
 
         expiryCol.setCellValueFactory(cellData ->
                 new SimpleStringProperty(cellData.getValue().getExpiryDate() != null ?
-                        cellData.getValue().getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : ""));
+                        formatExpiryMonthYear(cellData.getValue().getExpiryDate()) : ""));
+        expiryCol.setStyle("-fx-alignment: CENTER;");
 
         qtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
+        qtyCol.setStyle("-fx-alignment: CENTER;");
         looseQtyCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getTotalPieces()));
+        looseQtyCol.setStyle("-fx-alignment: CENTER;");
         freeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
+        freeQtyCol.setStyle("-fx-alignment: CENTER;");
         rateCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getPurchaseRate()));
+        rateCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         mrpCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getMrp()));
+        mrpCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         discCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getDiscountPercent()));
         discCol.setVisible(false); // Hide line discount column as per requirement
         cgstCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getCgstAmount()));
+        cgstCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         sgstCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getSgstAmount()));
+        sgstCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         netCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getNetAmount()));
+        netCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         netCol.setCellFactory(col -> new TableCell<>() {
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
@@ -468,6 +490,50 @@ public class PurchaseController implements Initializable {
                 setGraphic(empty ? null : deleteBtn);
             }
         });
+    }
+
+    private void setupExpiryField() {
+        if (expiryField == null) {
+            return;
+        }
+        expiryField.setTextFormatter(new TextFormatter<>(change -> {
+            String newText = change.getControlNewText();
+            if (newText == null || newText.isEmpty()) {
+                return change;
+            }
+            String digitsOnly = newText.replaceAll("[^0-9]", "");
+            if (digitsOnly.length() > 4) {
+                return null;
+            }
+            String formatted = digitsOnly.length() <= 2
+                    ? digitsOnly
+                    : digitsOnly.substring(0, 2) + "/" + digitsOnly.substring(2);
+            change.setRange(0, change.getControlText().length());
+            change.setText(formatted);
+            change.setCaretPosition(formatted.length());
+            change.setAnchor(formatted.length());
+            return change;
+        }));
+        expiryField.focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+            if (!isFocused) {
+                normalizeExpiryFieldDisplay();
+            }
+        });
+        expiryField.setOnAction(event -> {
+            normalizeExpiryFieldDisplay();
+            qtyField.requestFocus();
+        });
+    }
+
+    private void normalizeExpiryFieldDisplay() {
+        if (expiryField == null || expiryField.getText() == null || expiryField.getText().isBlank()) {
+            return;
+        }
+        try {
+            expiryField.setText(formatExpiryMonthYear(parseExpiryMonthYear(expiryField.getText())));
+        } catch (IllegalArgumentException ignored) {
+            // Preserve the typed value; validation alerts are shown only when saving the line item.
+        }
     }
 
     private void loadVendors() {
@@ -922,8 +988,8 @@ public class PurchaseController implements Initializable {
                 return;
             }
 
-            if (expiryDatePicker.getValue() == null) {
-                showAlert("Validation Error", "Please select expiry date");
+            if (expiryField.getText() == null || expiryField.getText().trim().isEmpty()) {
+                showAlert("Validation Error", "Please enter expiry in MM/YY format.");
                 return;
             }
 
@@ -948,7 +1014,7 @@ public class PurchaseController implements Initializable {
             }
             BigDecimal discountPercent = parseOptionalPercent(discountPercentField.getText(), "Discount percent");
 
-            LocalDate expiryDate = expiryDatePicker.getValue();
+            LocalDate expiryDate = parseExpiryMonthYear(expiryField.getText());
             LocalDate invoiceDate = invoiceDatePicker.getValue();
 
             if (expiryDate.isBefore(invoiceDate)) {
@@ -972,7 +1038,7 @@ public class PurchaseController implements Initializable {
             pi.setItemName(selectedItem.getName());
             pi.setGenericName(selectedItem.getGenericName());
             pi.setBatchNo(batchField.getText().trim());
-            pi.setExpiryDate(expiryDatePicker.getValue());
+            pi.setExpiryDate(expiryDate);
             pi.setQuantity(quantity);
             BigDecimal ratio = normalizeUnitRatio(selectedItem);
             pi.setUnitRatio(ratio);
@@ -1040,7 +1106,7 @@ public class PurchaseController implements Initializable {
             itemSearchInternalUpdate = false;
         }
         batchField.clear();
-        expiryDatePicker.setValue(null);
+        expiryField.clear();
         qtyField.clear();
         otherChargesField.clear();
         otherChargesReasonField.clear();
@@ -1150,6 +1216,35 @@ public class PurchaseController implements Initializable {
         return value;
     }
 
+    static LocalDate parseExpiryMonthYear(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            throw new IllegalArgumentException("Expiry must be entered in MM/YY format.");
+        }
+        String normalized = text.trim().replace('-', '/');
+        String[] parts = normalized.split("/");
+        if (parts.length != 2) {
+            throw new IllegalArgumentException("Expiry must be entered in MM/YY format.");
+        }
+        try {
+            int month = Integer.parseInt(parts[0]);
+            if (month < 1 || month > 12) {
+                throw new IllegalArgumentException("Expiry month must be between 01 and 12.");
+            }
+            String yearPart = parts[1].trim();
+            if (yearPart.length() != 2) {
+                throw new IllegalArgumentException("Expiry must be entered in MM/YY format.");
+            }
+            int year = 2000 + Integer.parseInt(yearPart);
+            return YearMonth.of(year, month).atEndOfMonth();
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Expiry must be entered in MM/YY format.");
+        }
+    }
+
+    static String formatExpiryMonthYear(LocalDate expiryDate) {
+        return expiryDate != null ? expiryDate.format(EXPIRY_MONTH_YEAR_FORMATTER) : "";
+    }
+
     static BigDecimal calculatePurchaseRateFromMrp(BigDecimal mrp, BigDecimal vendorDiscountPercent, BigDecimal taxPercent) {
         if (mrp == null || mrp.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("MRP must be greater than zero.");
@@ -1224,7 +1319,7 @@ public class PurchaseController implements Initializable {
         }
 
         BigDecimal otherCharges = parseSafeBigDecimal(otherChargesField.getText());
-        BigDecimal unroundedTotal = subTotal.add(totalTax).add(otherCharges);
+        BigDecimal unroundedTotal = subTotal.subtract(totalDiscount).add(totalTax).add(otherCharges);
         BigDecimal netTotal = unroundedTotal.setScale(0, RoundingMode.HALF_UP);
         BigDecimal roundOff = netTotal.subtract(unroundedTotal);
 
@@ -1331,7 +1426,7 @@ public class PurchaseController implements Initializable {
                     totalDiscount = totalDiscount.add(pi.getDiscountAmount() != null ? pi.getDiscountAmount() : BigDecimal.ZERO);
                 }
 
-                BigDecimal rawNetTotal = baseTotal.add(totalTax).add(otherCharges);
+                BigDecimal rawNetTotal = baseTotal.subtract(totalDiscount).add(totalTax).add(otherCharges);
                 BigDecimal netTotal = rawNetTotal.setScale(0, RoundingMode.HALF_UP);
                 BigDecimal roundOff = netTotal.subtract(rawNetTotal);
 
