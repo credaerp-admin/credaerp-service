@@ -42,23 +42,24 @@
                     <TableView fx:id="billTable" id="posBillTable" minHeight="500" styleClass="table-view" style="-fx-background-radius: 12 12 0 0;">
                         <placeholder><Label text="Scan Barcode or Search Items to start billing" style="-fx-text-fill: -t-text-muted; -fx-font-size: 14px;"/></placeholder>
                         <columns>
-                            <TableColumn fx:id="itemNameCol" text="Medicine / Item" prefWidth="380" minWidth="280" />
-                            <TableColumn fx:id="hsnCol" text="HSN" prefWidth="90" maxWidth="110" minWidth="80" visible="true" />
-                            <TableColumn fx:id="rackCol" text="Rack" prefWidth="80" maxWidth="100" minWidth="60" />
-                            <TableColumn fx:id="batchCol" text="Batch" prefWidth="110" minWidth="90" />
-                            <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="75" maxWidth="85" minWidth="70" />
-                            <TableColumn fx:id="qtyCol" text="Qty" prefWidth="60" maxWidth="65" minWidth="55" />
-                            <TableColumn fx:id="looseQtyCol" text="Pcs" prefWidth="60" maxWidth="65" minWidth="55" />
-                            <TableColumn fx:id="mrpCol" text="MRP" prefWidth="90" maxWidth="100" minWidth="80" />
+                            <TableColumn fx:id="itemNameCol" text="Medicine / Item" prefWidth="320" minWidth="220" />
+                            <TableColumn fx:id="hsnCol" text="HSN" prefWidth="94" maxWidth="108" minWidth="82" visible="true" />
+                            <TableColumn fx:id="rackCol" text="Rack" prefWidth="62" maxWidth="72" minWidth="48" />
+                            <TableColumn fx:id="batchCol" text="Batch" prefWidth="95" minWidth="72" />
+                            <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="68" maxWidth="76" minWidth="58" />
+                            <TableColumn fx:id="qtyCol" text="Qty" prefWidth="72" maxWidth="82" minWidth="64" />
+                            <TableColumn fx:id="looseQtyCol" text="Pcs" prefWidth="52" maxWidth="58" minWidth="46" />
+                            <TableColumn fx:id="mrpCol" text="MRP" prefWidth="82" maxWidth="92" minWidth="72" />
                             <TableColumn fx:id="itemPriceCol" text="Rate" prefWidth="0" maxWidth="0" minWidth="0" visible="false" />
-                            <TableColumn fx:id="discountCol" text="Disc%" prefWidth="65" maxWidth="70" minWidth="55" visible="true" />
-                            <TableColumn fx:id="cgstCol" text="CGST" prefWidth="65" maxWidth="70" minWidth="55" visible="true" />
-                            <TableColumn fx:id="sgstCol" text="SGST" prefWidth="65" maxWidth="70" minWidth="55" visible="true" />
-                            <TableColumn fx:id="netCol" text="Net Amount" prefWidth="120" maxWidth="140" minWidth="105" />
-                            <TableColumn fx:id="actionCol" text="×" prefWidth="48" maxWidth="48" minWidth="48" reorderable="false" resizable="false" />
+                            <TableColumn fx:id="discountCol" text="Disc%" prefWidth="74" maxWidth="84" minWidth="66" visible="true" />
+                            <TableColumn fx:id="cgstCol" text="CGST" prefWidth="58" maxWidth="64" minWidth="50" visible="true" />
+                            <TableColumn fx:id="sgstCol" text="SGST" prefWidth="58" maxWidth="64" minWidth="50" visible="true" />
+                            <TableColumn fx:id="netCol" text="Net Amount" prefWidth="110" maxWidth="120" minWidth="96" />
+                            <TableColumn fx:id="actionCol" text="X" prefWidth="42" maxWidth="42" minWidth="42" reorderable="false" resizable="false" />
 
                         </columns>
-                        <columnResizePolicy><TableView fx:constant="UNCONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
+                        <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
+
                     </TableView>
                 </VBox>
             </VBox>

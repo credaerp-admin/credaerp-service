@@ -9,6 +9,7 @@ import com.saitech.pos.util.CredentialPolicy;
 import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.util.UiUtil;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -240,8 +241,7 @@ public class LoginController implements Initializable {
             Stage stage = (Stage) loginButton.getScene().getWindow();
             if (stage == null) return;
             
-            Scene scene = new Scene(root);
-            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            Scene scene = UiUtil.createStyledScene(getClass(), root);
             stage.setScene(scene);
             stage.setMaximized(true);
             stage.show();

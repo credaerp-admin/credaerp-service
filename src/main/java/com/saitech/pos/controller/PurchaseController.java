@@ -15,10 +15,13 @@ import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
+import javafx.application.Platform;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
@@ -118,6 +121,8 @@ public class PurchaseController implements Initializable {
     private TextField sgstPercentField;
     @FXML
     private TextField looseQtyField;
+    @FXML
+    private Button addPurchaseItemBtn;
 
     @FXML
     public TableView<PurchaseItem> purchaseTable;
@@ -215,6 +220,7 @@ public class PurchaseController implements Initializable {
         // High-Speed UX: Enter key navigation
         qtyField.setOnAction(e -> discountPercentField.requestFocus());
         discountPercentField.setOnAction(e -> addPurchaseItem());
+        setupItemEntryKeyboardFlow();
 
         // Auto-calculate Pcs = Qty × Ratio whenever qty changes
         qtyField.textProperty().addListener((obs, oldVal, newVal) -> autoCalculatePcs());
@@ -224,6 +230,38 @@ public class PurchaseController implements Initializable {
 
         // Initialize with a new purchase
         newPurchase();
+    }
+
+    private void setupItemEntryKeyboardFlow() {
+        if (sgstPercentField != null) {
+            sgstPercentField.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+                if (event.getCode() == KeyCode.TAB && !event.isShiftDown()) {
+                    focusAddPurchaseButton();
+                    event.consume();
+                }
+            });
+            sgstPercentField.setOnAction(event -> focusAddPurchaseButton());
+        }
+
+        if (addPurchaseItemBtn != null) {
+            addPurchaseItemBtn.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+                if (event.getCode() == KeyCode.ENTER || event.getCode() == KeyCode.SPACE) {
+                    addPurchaseItem();
+                    event.consume();
+                }
+            });
+        }
+    }
+
+    private void focusAddPurchaseButton() {
+        if (addPurchaseItemBtn == null) {
+            return;
+        }
+        Platform.runLater(() -> {
+            addPurchaseItemBtn.requestFocus();
+            addPurchaseItemBtn.arm();
+            addPurchaseItemBtn.disarm();
+        });
     }
 
     private void autoCalculatePurchaseRate() {
@@ -393,7 +431,8 @@ public class PurchaseController implements Initializable {
 
     private void setupTable() {
         purchaseTable.setItems(purchaseItems);
-        purchaseTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        purchaseTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+
         purchaseTable.setFixedCellSize(50);
         if (!purchaseTable.getStyleClass().contains("entry-ledger-table")) {
             purchaseTable.getStyleClass().add("entry-ledger-table");
@@ -1118,7 +1157,10 @@ public class PurchaseController implements Initializable {
         cgstPercentField.clear();
         sgstPercentField.clear();
         selectedItem = null;
-        itemSearchField.requestFocus();
+        Platform.runLater(() -> {
+            itemSearchField.requestFocus();
+            itemSearchField.positionCaret(itemSearchField.getText() != null ? itemSearchField.getText().length() : 0);
+        });
     }
 
     private BigDecimal normalizeUnitRatio(Item item) {

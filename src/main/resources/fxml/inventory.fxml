@@ -9,8 +9,8 @@
     <TabPane fx:id="inventoryTabPane" tabClosingPolicy="UNAVAILABLE" VBox.vgrow="ALWAYS" styleClass="main-tabs">
         <!-- Inventory List Tab -->
         <Tab text="📦 Inventory List">
-            <VBox spacing="15">
-                <padding><Insets top="10" right="25" bottom="25" left="25"/></padding>
+            <VBox spacing="12">
+
 
                 
                 <!-- Header Section -->
@@ -54,7 +54,8 @@
 
 
                             </columns>
-                            <columnResizePolicy><TableView fx:constant="UNCONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
+                            <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
+
                         </TableView>
                         <ProgressIndicator fx:id="loadingIndicator" visible="false" maxHeight="50" maxWidth="50" />
                     </StackPane>

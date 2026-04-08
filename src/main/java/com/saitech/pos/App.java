@@ -10,6 +10,7 @@ import com.saitech.pos.util.BackupSettings;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.LicenseManager;
 import com.saitech.pos.util.ProductionMonitoringInitializer;
+import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.util.print.PdfExportRuntime;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
@@ -125,8 +126,7 @@ public class App extends Application {
         loginLoader.setClassLoader(getClass().getClassLoader());
         Parent root = loginLoader.load();
 
-        Scene scene = new Scene(root);
-        scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+        Scene scene = UiUtil.createStyledScene(getClass(), root);
 
         stage.setTitle(pharmacyName + " — Pharmacy Management System");
         stage.setScene(scene);
@@ -306,8 +306,7 @@ public class App extends Application {
             Stage licenseStage = new Stage();
             licenseStage.setTitle(pharmacyName + " — License Activation");
             licenseStage.initModality(Modality.APPLICATION_MODAL);
-            Scene scene = new Scene(root);
-            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            Scene scene = UiUtil.createStyledScene(getClass(), root);
             licenseStage.setScene(scene);
             licenseStage.setResizable(false);
             licenseStage.showAndWait();
@@ -348,8 +347,7 @@ public class App extends Application {
                 Stage setupStage = new Stage();
                 setupStage.setTitle("ArogyaPOS — Initial Setup");
                 setupStage.initModality(Modality.APPLICATION_MODAL);
-                Scene scene = new Scene(root);
-                scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+                Scene scene = UiUtil.createStyledScene(getClass(), root);
                 setupStage.setScene(scene);
                 setupStage.setResizable(false);
                 setupStage.showAndWait();

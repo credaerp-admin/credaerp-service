@@ -27,7 +27,7 @@
     -t-text-muted: #64748b;
 
     /* JavaFX Component Overrides */
-    -fx-selection-bar-text: -t-text-primary;
+    -fx-selection-bar-text: white;
     -fx-accent: -t-primary;
 
     /* Borders */
@@ -739,12 +739,20 @@
 }
 
 .reports-table .table-row-cell:selected {
-    -fx-background-color: #dbeafe;
-    -fx-text-fill: #1e40af;
+    -fx-background-color: -t-primary;
+    -fx-text-fill: white;
 }
 
 .reports-table .table-row-cell:selected .table-cell {
-    -fx-text-fill: #1e40af;
+    -fx-text-fill: white;
+}
+
+.reports-table .table-row-cell:selected .label {
+    -fx-text-fill: white;
+}
+
+.reports-table .table-row-cell:selected .text {
+    -fx-fill: white;
 }
 
 /* POS Layout Styles */
@@ -1049,6 +1057,10 @@
     -fx-text-fill: white;
 }
 
+.table-row-cell:selected .text {
+    -fx-fill: white;
+}
+
 .table-view .table-cell {
     -fx-padding: 0 10;
     -fx-font-size: 14px;
@@ -1069,6 +1081,40 @@
 .entry-ledger-table .table-cell {
     -fx-padding: 0 10;
     -fx-font-size: 13px;
+}
+
+.entry-ledger-table .ledger-item-name {
+    -fx-font-weight: 800;
+    -fx-font-size: 13px;
+    -fx-text-fill: -t-text-primary;
+}
+
+.entry-ledger-table .ledger-item-salt {
+    -fx-font-size: 11px;
+    -fx-font-style: italic;
+    -fx-text-fill: -t-text-muted;
+}
+
+.entry-ledger-table .table-row-cell:selected .ledger-item-name,
+.entry-ledger-table .table-row-cell:selected .ledger-item-salt {
+    -fx-text-fill: white;
+}
+
+.table-inline-editor {
+    -fx-background-color: #ffffff;
+    -fx-background-insets: 0;
+    -fx-background-radius: 6;
+    -fx-border-color: -t-primary;
+    -fx-border-width: 1;
+    -fx-border-radius: 6;
+    -fx-padding: 2 4;
+    -fx-font-size: 14px;
+    -fx-font-weight: 800;
+    -fx-text-fill: -t-text-primary;
+}
+
+.table-inline-editor:focused {
+    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.18), 8, 0, 0, 0);
 }
 
 .table-cell.numeric-cell {
@@ -1672,15 +1718,23 @@
 }
 
 .list-cell:filled:selected {
-    -fx-background-color: -t-primary-light;
-    -fx-text-fill: -t-primary-dark;
+    -fx-background-color: -t-primary;
+    -fx-text-fill: white;
     -fx-font-weight: 700;
 }
 
 .list-cell:filled:selected:focused {
-    -fx-background-color: -t-primary-light;
-    -fx-text-fill: -t-primary-dark;
+    -fx-background-color: -t-primary;
+    -fx-text-fill: white;
     -fx-font-weight: 700;
+}
+
+.list-cell:filled:selected .label {
+    -fx-text-fill: white;
+}
+
+.list-cell:filled:selected .text {
+    -fx-fill: white;
 }
 
 /* ===== QUICK ACTION BUTTONS ===== */

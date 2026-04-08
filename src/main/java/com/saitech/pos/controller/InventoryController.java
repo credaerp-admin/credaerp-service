@@ -173,8 +173,9 @@ public class InventoryController implements Initializable {
         if (!itemTable.getStyleClass().contains("entry-ledger-table")) {
             itemTable.getStyleClass().add("entry-ledger-table");
         }
-        itemTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        itemTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         itemTable.setFixedCellSize(50);
+
         
         hsnCol.setCellValueFactory(new PropertyValueFactory<>("hsnCode"));
         hsnCol.setStyle("-fx-alignment: CENTER;");
@@ -186,9 +187,9 @@ public class InventoryController implements Initializable {
             private final Label nameLbl = new Label();
             private final Label genericLbl = new Label();
             {
-                nameLbl.setStyle("-fx-font-weight: bold;");
+                nameLbl.getStyleClass().add("ledger-item-name");
                 nameLbl.setWrapText(true);
-                genericLbl.setStyle("-fx-font-size: 10px; -fx-text-fill: gray; -fx-font-style: italic;");
+                genericLbl.getStyleClass().add("ledger-item-salt");
                 genericLbl.setWrapText(true);
                 vBox.setAlignment(Pos.CENTER_LEFT);
                 vBox.setPadding(new Insets(0, 5, 0, 5));
@@ -222,7 +223,36 @@ public class InventoryController implements Initializable {
 
 
         rackCol.setCellValueFactory(new PropertyValueFactory<>("rackName"));
-        rackCol.setStyle("-fx-alignment: CENTER;");
+        rackCol.setCellFactory(column -> new TableCell<Item, String>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setText(null);
+                    setStyle("");
+                } else {
+                    setText(item != null && !item.isBlank() ? item : "-");
+                    applyRackCellStyle();
+                }
+            }
+
+            @Override
+            public void updateSelected(boolean selected) {
+                super.updateSelected(selected);
+                if (!isEmpty()) {
+                    applyRackCellStyle();
+                }
+            }
+
+            private void applyRackCellStyle() {
+                setAlignment(Pos.CENTER);
+                if (isSelected()) {
+                    setStyle("-fx-text-fill: white; -fx-font-weight: 700;");
+                } else {
+                    setStyle("-fx-text-fill: -color-primary; -fx-font-weight: 700;");
+                }
+            }
+        });
 
 
         
@@ -251,19 +281,65 @@ public class InventoryController implements Initializable {
                     setStyle("");
                 } else {
                     setText(item.toString());
-                    setAlignment(Pos.CENTER);
-                    Item rowItem = getTableView().getItems().get(getIndex());
-                    if (item <= rowItem.getReorderLevel()) {
-                        setStyle("-fx-text-fill: #E11D48; -fx-font-weight: 800;"); // Vibrant Rose Red
-                    } else {
-                        setStyle("-fx-text-fill: #059669; -fx-font-weight: 800;"); // Vibrant Emerald Green
-                    }
+                    applyStockCellStyle(item);
+                }
+            }
+
+            @Override
+            public void updateSelected(boolean selected) {
+                super.updateSelected(selected);
+                if (!isEmpty() && getItem() != null) {
+                    applyStockCellStyle(getItem());
+                }
+            }
+
+            private void applyStockCellStyle(Integer stockQty) {
+                setAlignment(Pos.CENTER);
+                if (isSelected()) {
+                    setStyle("-fx-text-fill: white; -fx-font-weight: 800;");
+                    return;
+                }
+                Item rowItem = getTableRow() != null ? getTableRow().getItem() : null;
+                int reorderLevel = rowItem != null ? rowItem.getReorderLevel() : 0;
+                if (stockQty <= reorderLevel) {
+                    setStyle("-fx-text-fill: #E11D48; -fx-font-weight: 800;");
+                } else {
+                    setStyle("-fx-text-fill: #059669; -fx-font-weight: 800;");
                 }
             }
         });
 
         reorderCol.setCellValueFactory(new PropertyValueFactory<>("reorderLevel"));
-        reorderCol.setStyle("-fx-alignment: CENTER; -fx-text-fill: #64748b; -fx-font-weight: 600;");
+        reorderCol.setCellFactory(column -> new TableCell<Item, Integer>() {
+            @Override
+            protected void updateItem(Integer item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    setStyle("");
+                } else {
+                    setText(item.toString());
+                    applyReorderCellStyle();
+                }
+            }
+
+            @Override
+            public void updateSelected(boolean selected) {
+                super.updateSelected(selected);
+                if (!isEmpty()) {
+                    applyReorderCellStyle();
+                }
+            }
+
+            private void applyReorderCellStyle() {
+                setAlignment(Pos.CENTER);
+                if (isSelected()) {
+                    setStyle("-fx-text-fill: white; -fx-font-weight: 600;");
+                } else {
+                    setStyle("-fx-text-fill: #64748b; -fx-font-weight: 600;");
+                }
+            }
+        });
         stockCol.setStyle("-fx-alignment: CENTER;");
 
 

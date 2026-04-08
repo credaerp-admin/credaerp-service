@@ -4,6 +4,7 @@ import com.saitech.pos.dao.DrugScheduleDAO;
 import com.saitech.pos.dao.CustomerDAO;
 import com.saitech.pos.dao.DoctorDAO;
 import com.saitech.pos.dao.HeldSaleDAO;
+import com.saitech.pos.dao.HsnMasterDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.AppExecutor;
@@ -43,7 +44,6 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
-import javafx.util.converter.BigDecimalStringConverter;
 import javafx.util.converter.IntegerStringConverter;
 import org.controlsfx.control.textfield.TextFields;
 import javafx.geometry.Insets;
@@ -423,7 +423,8 @@ public class POSController implements Initializable {
     }
 
     private void setupTableColumns() {
-        billTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        billTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+
         billTable.setFixedCellSize(50);
 
         if (!billTable.getStyleClass().contains("entry-ledger-table")) {
@@ -439,8 +440,8 @@ public class POSController implements Initializable {
             private final Label brandLabel = new Label();
             private final Label saltLabel = new Label();
             {
-                brandLabel.setStyle("-fx-font-weight: 800; -fx-font-size: 13px; -fx-text-fill: -t-text-primary;");
-                saltLabel.setStyle("-fx-font-size: 11px; -fx-text-fill: -t-text-muted; -fx-font-style: italic;");
+                brandLabel.getStyleClass().add("ledger-item-name");
+                saltLabel.getStyleClass().add("ledger-item-salt");
                 container.setAlignment(Pos.CENTER_LEFT);
                 container.setPadding(new Insets(0, 0, 0, 0));
                 brandLabel.setWrapText(true);
@@ -453,6 +454,7 @@ public class POSController implements Initializable {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setGraphic(null);
+                    setText(null);
                 } else {
                     SaleItem si = getTableView().getItems().get(getIndex());
                     brandLabel.setText(si.getItemName());
@@ -469,6 +471,20 @@ public class POSController implements Initializable {
 
         hsnCol.setCellValueFactory(new PropertyValueFactory<>("hsnCode"));
         hsnCol.setStyle("-fx-alignment: CENTER;");
+        hsnCol.setCellFactory(column -> new TableCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setText(null);
+                    setGraphic(null);
+                    return;
+                }
+                String normalizedHsn = HsnMasterDAO.normalizeHsnCode(item);
+                setText(normalizedHsn.isBlank() ? "-" : normalizedHsn);
+                setGraphic(null);
+            }
+        });
 
         rackCol.setCellValueFactory(new PropertyValueFactory<>("rackName"));
         rackCol.setStyle("-fx-alignment: CENTER; -fx-font-weight: bold; -fx-text-fill: -color-primary;");
@@ -500,7 +516,7 @@ public class POSController implements Initializable {
 
         qtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
         qtyCol.setStyle("-fx-alignment: CENTER;");
-        qtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
+        qtyCol.setCellFactory(column -> createIntegerEntryEditCell());
         qtyCol.setOnEditCommit(event -> {
             SaleItem item = event.getRowValue();
             Integer newQtyValue = event.getNewValue();
@@ -608,7 +624,7 @@ public class POSController implements Initializable {
         // Discount Column
         discountCol.setCellValueFactory(new PropertyValueFactory<>("discountPercent"));
         discountCol.setStyle("-fx-alignment: CENTER-RIGHT;");
-        discountCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+        discountCol.setCellFactory(column -> createDiscountEntryEditCell());
         discountCol.setOnEditCommit(event -> {
             SaleItem item = event.getRowValue();
             BigDecimal discount = event.getNewValue();
@@ -679,10 +695,10 @@ public class POSController implements Initializable {
         });
 
         actionCol.setCellFactory(param -> new TableCell<SaleItem, Void>() {
-            private final Button removeBtn = new Button("✖");
+            private final Button removeBtn = new Button("X");
             {
                 removeBtn.setStyle(
-                        "-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand; -fx-padding: 3 8;");
+                        "-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-weight: 900; -fx-cursor: hand; -fx-padding: 2 8;");
                 removeBtn.setOnAction(event -> {
                     SaleItem item = getTableView().getItems().get(getIndex());
                     billItems.remove(item);
@@ -2670,6 +2686,174 @@ public class POSController implements Initializable {
         });
     }
 
+    private TableCell<SaleItem, Integer> createIntegerEntryEditCell() {
+        return new TableCell<>() {
+            private final TextField editor = createInlineCellEditor(Pos.CENTER);
+
+            {
+                setPadding(new Insets(1, 2, 1, 2));
+                editor.prefWidthProperty().bind(widthProperty().subtract(4));
+                editor.setOnAction(event -> commitEditorValue());
+                editor.focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+                    if (!isFocused && isEditing()) {
+                        commitEditorValue();
+                    }
+                });
+                editor.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+                    if (event.getCode() == KeyCode.ESCAPE) {
+                        cancelEdit();
+                        event.consume();
+                    }
+                });
+            }
+
+            @Override
+            public void startEdit() {
+                if (isEmpty()) {
+                    return;
+                }
+                super.startEdit();
+                editor.setText(getItem() != null ? String.valueOf(getItem()) : "0");
+                setText(null);
+                setGraphic(editor);
+                setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+                Platform.runLater(() -> {
+                    editor.requestFocus();
+                    editor.positionCaret(editor.getText() != null ? editor.getText().length() : 0);
+                    editor.deselect();
+                });
+            }
+
+            @Override
+            public void cancelEdit() {
+                super.cancelEdit();
+                setGraphic(null);
+                setText(getItem() != null ? String.valueOf(getItem()) : "0");
+                setContentDisplay(ContentDisplay.TEXT_ONLY);
+            }
+
+            @Override
+            protected void updateItem(Integer item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setText(null);
+                    setGraphic(null);
+                } else if (isEditing()) {
+                    editor.setText(item != null ? String.valueOf(item) : "0");
+                    setText(null);
+                    setGraphic(editor);
+                    setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+                } else {
+                    setText(item != null ? String.valueOf(item) : "0");
+                    setGraphic(null);
+                    setContentDisplay(ContentDisplay.TEXT_ONLY);
+                }
+            }
+
+            private void commitEditorValue() {
+                try {
+                    Integer value = new IntegerStringConverter().fromString(editor.getText() != null ? editor.getText().trim() : "0");
+                    commitEdit(value != null ? value : 0);
+                } catch (Exception e) {
+                    cancelEdit();
+                }
+            }
+        };
+    }
+
+    private TableCell<SaleItem, BigDecimal> createDiscountEntryEditCell() {
+        return new TableCell<>() {
+            private final TextField editor = createInlineCellEditor(Pos.CENTER_RIGHT);
+
+            {
+                setPadding(new Insets(1, 2, 1, 2));
+                editor.prefWidthProperty().bind(widthProperty().subtract(4));
+                editor.setOnAction(event -> commitEditorValue());
+                editor.focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+                    if (!isFocused && isEditing()) {
+                        commitEditorValue();
+                    }
+                });
+                editor.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+                    if (event.getCode() == KeyCode.ESCAPE) {
+                        cancelEdit();
+                        event.consume();
+                    }
+                });
+            }
+
+            @Override
+            public void startEdit() {
+                if (isEmpty()) {
+                    return;
+                }
+                super.startEdit();
+                editor.setText(formatDiscountValue(getItem()));
+                setText(null);
+                setGraphic(editor);
+                setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+                Platform.runLater(() -> {
+                    editor.requestFocus();
+                    editor.positionCaret(editor.getText() != null ? editor.getText().length() : 0);
+                    editor.deselect();
+                });
+            }
+
+            @Override
+            public void cancelEdit() {
+                super.cancelEdit();
+                setGraphic(null);
+                setText(formatDiscountValue(getItem()));
+                setContentDisplay(ContentDisplay.TEXT_ONLY);
+            }
+
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setText(null);
+                    setGraphic(null);
+                } else if (isEditing()) {
+                    editor.setText(formatDiscountValue(item));
+                    setText(null);
+                    setGraphic(editor);
+                    setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+                } else {
+                    setText(formatDiscountValue(item));
+                    setGraphic(null);
+                    setContentDisplay(ContentDisplay.TEXT_ONLY);
+                }
+            }
+
+            private void commitEditorValue() {
+                try {
+                    String rawText = editor.getText() != null ? editor.getText().trim() : "";
+                    BigDecimal value = rawText.isEmpty() ? BigDecimal.ZERO : new BigDecimal(rawText);
+                    commitEdit(value);
+                } catch (Exception e) {
+                    cancelEdit();
+                }
+            }
+        };
+    }
+
+    private TextField createInlineCellEditor(Pos alignment) {
+        TextField editor = new TextField();
+        editor.getStyleClass().add("table-inline-editor");
+        editor.setAlignment(alignment);
+        editor.setPrefColumnCount(4);
+        editor.setMinWidth(0);
+        editor.setMaxWidth(Double.MAX_VALUE);
+        return editor;
+    }
+
+    private String formatDiscountValue(BigDecimal value) {
+        if (value == null || value.compareTo(BigDecimal.ZERO) == 0) {
+            return "0";
+        }
+        return value.stripTrailingZeros().toPlainString();
+    }
+
     private void focusBillCellForEditing(SaleItem item, TableColumn<SaleItem, ?> column) {
         if (item == null || column == null || billTable == null) {
             return;
@@ -2681,15 +2865,18 @@ public class POSController implements Initializable {
             }
             billTable.scrollTo(rowIndex);
             billTable.requestFocus();
-            billTable.getSelectionModel().clearAndSelect(rowIndex, column);
+            billTable.getSelectionModel().clearSelection();
             billTable.getFocusModel().focus(rowIndex, column);
             billTable.edit(rowIndex, column);
             Platform.runLater(() -> {
+                billTable.getSelectionModel().clearSelection();
+                billTable.getFocusModel().focus(rowIndex, column);
                 billTable.edit(rowIndex, column);
                 Node editor = billTable.lookup(".text-field");
                 if (editor instanceof TextField textField) {
                     textField.requestFocus();
-                    textField.selectAll();
+                    textField.positionCaret(textField.getText() != null ? textField.getText().length() : 0);
+                    textField.deselect();
                 }
             });
         });

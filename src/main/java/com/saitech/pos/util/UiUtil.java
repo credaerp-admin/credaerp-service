@@ -3,7 +3,19 @@ package com.saitech.pos.util;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonBase;
+import javafx.scene.control.ComboBoxBase;
 import javafx.scene.control.DialogPane;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
+import javafx.scene.control.Spinner;
+import javafx.scene.control.TableRow;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextInputControl;
+import javafx.scene.control.ChoiceBox;
+import javafx.scene.Node;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.Window;
@@ -15,18 +27,14 @@ import java.net.URL;
 public final class UiUtil {
     private static final Logger logger = LoggerFactory.getLogger(UiUtil.class);
     private static final String APP_STYLESHEET = "/css/style.css";
+    private static final String SELECTION_BEHAVIOR_KEY = UiUtil.class.getName() + ".selectionBehaviorInstalled";
 
     private UiUtil() {
     }
 
     public static Scene createStyledScene(Class<?> resourceClass, Parent root) {
         Scene scene = new Scene(root);
-        String stylesheet = resolveStylesheet(resourceClass);
-        if (stylesheet != null
-                && !scene.getStylesheets().contains(stylesheet)
-                && !root.getStylesheets().contains(stylesheet)) {
-            scene.getStylesheets().add(stylesheet);
-        }
+        applyAppStyles(resourceClass, scene);
         return scene;
     }
 
@@ -39,6 +47,7 @@ public final class UiUtil {
         if (stylesheet != null && !scene.getStylesheets().contains(stylesheet)) {
             scene.getStylesheets().add(stylesheet);
         }
+        installSelectionBehavior(scene);
     }
 
     public static void styleAlert(Class<?> resourceClass, Alert alert) {
@@ -93,5 +102,111 @@ public final class UiUtil {
             return null;
         }
         return stylesheetUrl.toExternalForm();
+    }
+
+    private static void installSelectionBehavior(Scene scene) {
+        if (scene == null || Boolean.TRUE.equals(scene.getProperties().get(SELECTION_BEHAVIOR_KEY))) {
+            return;
+        }
+        scene.getProperties().put(SELECTION_BEHAVIOR_KEY, Boolean.TRUE);
+        scene.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
+            if (event.isConsumed() || event.getButton() != MouseButton.PRIMARY) {
+                return;
+            }
+
+            Node target = event.getPickResult() != null ? event.getPickResult().getIntersectedNode() : null;
+            if (isInteractiveTarget(target)) {
+                return;
+            }
+
+            TableRow<?> tableRow = findAncestor(target, TableRow.class);
+            if (tableRow != null && !tableRow.isEmpty()) {
+                return;
+            }
+
+            ListCell<?> listCell = findAncestor(target, ListCell.class);
+            if (listCell != null && !listCell.isEmpty()) {
+                return;
+            }
+
+            TableView<?> clickedTableView = findAncestor(target, TableView.class);
+            if (clickedTableView != null) {
+                clearTableSelection(clickedTableView);
+                return;
+            }
+
+            ListView<?> clickedListView = findAncestor(target, ListView.class);
+            if (clickedListView != null) {
+                clearListSelection(clickedListView);
+                return;
+            }
+
+            clearSelectionControls(scene.getRoot());
+        });
+    }
+
+    private static boolean isInteractiveTarget(Node target) {
+        Node current = target;
+        while (current != null) {
+            if (current instanceof ButtonBase
+                    || current instanceof TextInputControl
+                    || current instanceof ComboBoxBase<?>
+                    || current instanceof ChoiceBox<?>
+                    || current instanceof Spinner<?>) {
+                return true;
+            }
+            if (current instanceof TableRow<?> || current instanceof ListCell<?> || current instanceof TableView<?> || current instanceof ListView<?>) {
+                return false;
+            }
+            current = current.getParent();
+        }
+        return false;
+    }
+
+    private static <T> T findAncestor(Node node, Class<T> type) {
+        Node current = node;
+        while (current != null) {
+            if (type.isInstance(current)) {
+                return type.cast(current);
+            }
+            current = current.getParent();
+        }
+        return null;
+    }
+
+    private static void clearSelectionControls(Node node) {
+        if (node == null) {
+            return;
+        }
+        if (node instanceof TableView<?> tableView) {
+            clearTableSelection(tableView);
+        } else if (node instanceof ListView<?> listView) {
+            clearListSelection(listView);
+        }
+        if (node instanceof Parent parent) {
+            for (Node child : parent.getChildrenUnmodifiable()) {
+                clearSelectionControls(child);
+            }
+        }
+    }
+
+    private static void clearTableSelection(TableView<?> tableView) {
+        if (tableView == null || tableView.getSelectionModel() == null) {
+            return;
+        }
+        tableView.getSelectionModel().clearSelection();
+        if (tableView.getFocusModel() != null) {
+            tableView.getFocusModel().focus(-1);
+        }
+    }
+
+    private static void clearListSelection(ListView<?> listView) {
+        if (listView == null || listView.getSelectionModel() == null) {
+            return;
+        }
+        listView.getSelectionModel().clearSelection();
+        if (listView.getFocusModel() != null) {
+            listView.getFocusModel().focus(-1);
+        }
     }
 }
