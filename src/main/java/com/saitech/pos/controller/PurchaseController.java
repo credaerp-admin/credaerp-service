@@ -393,8 +393,8 @@ public class PurchaseController implements Initializable {
 
     private void setupTable() {
         purchaseTable.setItems(purchaseItems);
-        purchaseTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-        purchaseTable.setFixedCellSize(54);
+        purchaseTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        purchaseTable.setFixedCellSize(50);
         if (!purchaseTable.getStyleClass().contains("entry-ledger-table")) {
             purchaseTable.getStyleClass().add("entry-ledger-table");
         }
@@ -415,7 +415,7 @@ public class PurchaseController implements Initializable {
                     PurchaseItem pi = getTableView().getItems().get(getIndex());
                     VBox vBox = new VBox(1);
                     vBox.setAlignment(Pos.CENTER_LEFT);
-                    vBox.setPadding(new Insets(2, 5, 2, 5));
+                    vBox.setPadding(new Insets(0, 5, 0, 5));
                     Label nameLbl = new Label(pi.getItemName());
                     nameLbl.setStyle("-fx-font-weight: bold;");
                     nameLbl.setWrapText(true);

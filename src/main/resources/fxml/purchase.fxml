@@ -167,7 +167,7 @@
                                 <TableColumn fx:id="netCol" text="Total" prefWidth="130" maxWidth="150" minWidth="105" />
                                 <TableColumn fx:id="actionCol" text="×" prefWidth="48" maxWidth="48" minWidth="35" reorderable="false" resizable="false" />
                             </columns>
-                            <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
+                            <columnResizePolicy><TableView fx:constant="UNCONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
                         </TableView>
                     </VBox>
 

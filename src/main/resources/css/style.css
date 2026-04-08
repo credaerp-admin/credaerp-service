@@ -1060,14 +1060,14 @@
 }
 
 .entry-ledger-table .table-row-cell {
-    -fx-min-height: 56;
-    -fx-pref-height: 56;
-    -fx-max-height: 56;
-    -fx-padding: 6 0;
+    -fx-min-height: 50;
+    -fx-pref-height: 50;
+    -fx-max-height: 50;
+    -fx-padding: 0;
 }
 
 .entry-ledger-table .table-cell {
-    -fx-padding: 0 12;
+    -fx-padding: 0 10;
     -fx-font-size: 13px;
 }
 

@@ -423,8 +423,8 @@ public class POSController implements Initializable {
     }
 
     private void setupTableColumns() {
-        billTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-        billTable.setFixedCellSize(56);
+        billTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        billTable.setFixedCellSize(50);
 
         if (!billTable.getStyleClass().contains("entry-ledger-table")) {
             billTable.getStyleClass().add("entry-ledger-table");
@@ -435,14 +435,14 @@ public class POSController implements Initializable {
             return new SimpleStringProperty(item.getItemName());
         });
         itemNameCol.setCellFactory(tc -> new TableCell<SaleItem, String>() {
-            private final VBox container = new VBox(2);
+            private final VBox container = new VBox(1);
             private final Label brandLabel = new Label();
             private final Label saltLabel = new Label();
             {
                 brandLabel.setStyle("-fx-font-weight: 800; -fx-font-size: 13px; -fx-text-fill: -t-text-primary;");
                 saltLabel.setStyle("-fx-font-size: 11px; -fx-text-fill: -t-text-muted; -fx-font-style: italic;");
-                container.getChildren().addAll(brandLabel, saltLabel);
-                container.setPadding(new Insets(4, 0, 4, 0));
+                container.setAlignment(Pos.CENTER_LEFT);
+                container.setPadding(new Insets(0, 0, 0, 0));
                 brandLabel.setWrapText(true);
                 saltLabel.setWrapText(true);
                 brandLabel.prefWidthProperty().bind(tc.widthProperty().subtract(15));
@@ -456,7 +456,12 @@ public class POSController implements Initializable {
                 } else {
                     SaleItem si = getTableView().getItems().get(getIndex());
                     brandLabel.setText(si.getItemName());
-                    saltLabel.setText(si.getGenericName() != null ? si.getGenericName() : "N/A");
+                    String genericName = si.getGenericName() != null ? si.getGenericName().trim() : "";
+                    container.getChildren().setAll(brandLabel);
+                    if (!genericName.isEmpty()) {
+                        saltLabel.setText(genericName);
+                        container.getChildren().add(saltLabel);
+                    }
                     setGraphic(container);
                 }
             }

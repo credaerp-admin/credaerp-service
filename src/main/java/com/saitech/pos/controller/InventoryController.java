@@ -173,9 +173,8 @@ public class InventoryController implements Initializable {
         if (!itemTable.getStyleClass().contains("entry-ledger-table")) {
             itemTable.getStyleClass().add("entry-ledger-table");
         }
-        itemTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-
-        itemTable.setFixedCellSize(56);
+        itemTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        itemTable.setFixedCellSize(50);
         
         hsnCol.setCellValueFactory(new PropertyValueFactory<>("hsnCode"));
         hsnCol.setStyle("-fx-alignment: CENTER;");
@@ -183,7 +182,7 @@ public class InventoryController implements Initializable {
         nameCol.setCellValueFactory(cellData ->
                 new SimpleStringProperty(cellData.getValue().getName() != null ? cellData.getValue().getName() : ""));
         nameCol.setCellFactory(column -> new TableCell<Item, String>() {
-            private final VBox vBox = new VBox(0);
+            private final VBox vBox = new VBox(1);
             private final Label nameLbl = new Label();
             private final Label genericLbl = new Label();
             {
@@ -191,8 +190,8 @@ public class InventoryController implements Initializable {
                 nameLbl.setWrapText(true);
                 genericLbl.setStyle("-fx-font-size: 10px; -fx-text-fill: gray; -fx-font-style: italic;");
                 genericLbl.setWrapText(true);
-                vBox.setAlignment(Pos.CENTER);
-                vBox.setPadding(new Insets(1, 5, 1, 5));
+                vBox.setAlignment(Pos.CENTER_LEFT);
+                vBox.setPadding(new Insets(0, 5, 0, 5));
 
             }
             @Override

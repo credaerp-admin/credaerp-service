@@ -54,7 +54,7 @@
 
 
                             </columns>
-                            <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
+                            <columnResizePolicy><TableView fx:constant="UNCONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
                         </TableView>
                         <ProgressIndicator fx:id="loadingIndicator" visible="false" maxHeight="50" maxWidth="50" />
                     </StackPane>
