@@ -54,10 +54,6 @@ public class PurchaseDAO {
         }
 
         normalizePaymentFields(invoice);
-
-        PreparedStatement psInvoice = null;
-        PreparedStatement psItem = null;
-        PreparedStatement psUpdateMaster = null;
         int invoiceId = 0;
 
         try {
@@ -72,30 +68,31 @@ public class PurchaseDAO {
             }
             invoice.setInvoiceNo(invNo);
 
-            psInvoice = conn.prepareStatement(sqlInvoice, Statement.RETURN_GENERATED_KEYS);
-            psInvoice.setString(1, invNo);
-            psInvoice.setObject(2, invoice.getVendorId() > 0 ? invoice.getVendorId() : null);
-            psInvoice.setDate(3, Date.valueOf(invoice.getInvoiceDate()));
-            psInvoice.setBigDecimal(4, invoice.getTotalAmount());
-            psInvoice.setBigDecimal(5, invoice.getTaxAmount());
-            psInvoice.setBigDecimal(6, invoice.getDiscountPercent() != null ? invoice.getDiscountPercent() : BigDecimal.ZERO);
-            psInvoice.setBigDecimal(7, invoice.getDiscountAmount() != null ? invoice.getDiscountAmount() : BigDecimal.ZERO);
-            psInvoice.setBigDecimal(8, invoice.getOtherCharges() != null ? invoice.getOtherCharges() : BigDecimal.ZERO);
-            psInvoice.setString(9, invoice.getOtherChargesReason());
-            psInvoice.setBigDecimal(10, invoice.getNetAmount());
-            psInvoice.setBigDecimal(11, invoice.getRoundOff() != null ? invoice.getRoundOff() : BigDecimal.ZERO);
-            psInvoice.setString(12, invoice.getPaymentMode());
-            psInvoice.setString(13, invoice.getPaymentStatus());
-            psInvoice.setBigDecimal(14, invoice.getPaidAmount() != null ? invoice.getPaidAmount() : BigDecimal.ZERO);
-            psInvoice.setBigDecimal(15, invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : BigDecimal.ZERO);
-            psInvoice.setString(16, invoice.getNotes());
-            psInvoice.setInt(17, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
-            psInvoice.setInt(18, TenantContext.getCurrentTenantId());
-            psInvoice.executeUpdate();
+            try (PreparedStatement psInvoice = conn.prepareStatement(sqlInvoice, Statement.RETURN_GENERATED_KEYS)) {
+                psInvoice.setString(1, invNo);
+                psInvoice.setObject(2, invoice.getVendorId() > 0 ? invoice.getVendorId() : null);
+                psInvoice.setDate(3, Date.valueOf(invoice.getInvoiceDate()));
+                psInvoice.setBigDecimal(4, invoice.getTotalAmount());
+                psInvoice.setBigDecimal(5, invoice.getTaxAmount());
+                psInvoice.setBigDecimal(6, invoice.getDiscountPercent() != null ? invoice.getDiscountPercent() : BigDecimal.ZERO);
+                psInvoice.setBigDecimal(7, invoice.getDiscountAmount() != null ? invoice.getDiscountAmount() : BigDecimal.ZERO);
+                psInvoice.setBigDecimal(8, invoice.getOtherCharges() != null ? invoice.getOtherCharges() : BigDecimal.ZERO);
+                psInvoice.setString(9, invoice.getOtherChargesReason());
+                psInvoice.setBigDecimal(10, invoice.getNetAmount());
+                psInvoice.setBigDecimal(11, invoice.getRoundOff() != null ? invoice.getRoundOff() : BigDecimal.ZERO);
+                psInvoice.setString(12, invoice.getPaymentMode());
+                psInvoice.setString(13, invoice.getPaymentStatus());
+                psInvoice.setBigDecimal(14, invoice.getPaidAmount() != null ? invoice.getPaidAmount() : BigDecimal.ZERO);
+                psInvoice.setBigDecimal(15, invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : BigDecimal.ZERO);
+                psInvoice.setString(16, invoice.getNotes());
+                psInvoice.setInt(17, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
+                psInvoice.setInt(18, TenantContext.getCurrentTenantId());
+                psInvoice.executeUpdate();
 
-            try (ResultSet rs = psInvoice.getGeneratedKeys()) {
-                if (rs.next()) {
-                    invoiceId = rs.getInt(1);
+                try (ResultSet rs = psInvoice.getGeneratedKeys()) {
+                    if (rs.next()) {
+                        invoiceId = rs.getInt(1);
+                    }
                 }
             }
 
@@ -103,72 +100,71 @@ public class PurchaseDAO {
             String sqlItem = "INSERT INTO purchase_item (purchase_id, item_id, batch_id, item_name, batch_no, expiry_date, quantity, " +
                     "loose_quantity, free_quantity, unit_ratio, rate, purchase_rate, mrp, tax_percent, cgst_amount, sgst_amount, tax_amount, net_amount, discount_percent, discount_amount, tenant_id) " +
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-            psItem = conn.prepareStatement(sqlItem);
 
             // Update item master stock total
             String sqlUpdateMasterStock = "UPDATE item SET current_stock = current_stock + ?, purchase_rate = ?, mrp = ? WHERE id = ? AND tenant_id = ?";
-            psUpdateMaster = conn.prepareStatement(sqlUpdateMasterStock);
-            PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
-            int tenantId = TenantContext.getCurrentTenantId();
-            Integer vendorId = invoice.getVendorId() > 0 ? invoice.getVendorId() : null;
+            try (PreparedStatement psItem = conn.prepareStatement(sqlItem);
+                 PreparedStatement psUpdateMaster = conn.prepareStatement(sqlUpdateMasterStock);
+                 PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
+                int tenantId = TenantContext.getCurrentTenantId();
+                Integer vendorId = invoice.getVendorId() > 0 ? invoice.getVendorId() : null;
 
-            for (PurchaseItem item : invoice.getItems()) {
-                if (item.getItemId() <= 0
-                        || item.getBatchNo() == null || item.getBatchNo().trim().isEmpty()
-                        || item.getExpiryDate() == null
-                        || item.getQuantity() <= 0
-                        || item.getFreeQuantity() < 0
-                        || zero(item.getPurchaseRate()).compareTo(BigDecimal.ZERO) <= 0
-                        || zero(item.getMrp()).compareTo(BigDecimal.ZERO) < 0
-                        || zero(item.getDiscountPercent()).compareTo(BigDecimal.ZERO) < 0
-                        || zero(item.getDiscountPercent()).compareTo(new BigDecimal("100")) > 0
-                        || zero(item.getTaxPercent()).compareTo(BigDecimal.ZERO) < 0) {
-                    logger.warn("Validation failed: invalid purchase item payload for invoice {}", invoice.getInvoiceNo());
-                    return 0;
+                for (PurchaseItem item : invoice.getItems()) {
+                    if (item.getItemId() <= 0
+                            || item.getBatchNo() == null || item.getBatchNo().trim().isEmpty()
+                            || item.getExpiryDate() == null
+                            || item.getQuantity() <= 0
+                            || item.getFreeQuantity() < 0
+                            || zero(item.getPurchaseRate()).compareTo(BigDecimal.ZERO) <= 0
+                            || zero(item.getMrp()).compareTo(BigDecimal.ZERO) < 0
+                            || zero(item.getDiscountPercent()).compareTo(BigDecimal.ZERO) < 0
+                            || zero(item.getDiscountPercent()).compareTo(new BigDecimal("100")) > 0
+                            || zero(item.getTaxPercent()).compareTo(BigDecimal.ZERO) < 0) {
+                        logger.warn("Validation failed: invalid purchase item payload for invoice {}", invoice.getInvoiceNo());
+                        return 0;
+                    }
+
+                    int totalStockPieces = item.getTotalPieces();
+                    BigDecimal batchRate = effectiveBatchRate(item);
+                    int batchId = upsertItemBatch(conn, item, vendorId, tenantId, totalStockPieces, batchRate);
+                    item.setBatchId(batchId);
+                    item.setVendorId(vendorId != null ? vendorId : 0);
+
+                    psItem.setInt(1, invoiceId);
+                    psItem.setInt(2, item.getItemId());
+                    psItem.setInt(3, batchId);
+                    psItem.setString(4, item.getItemName());
+                    psItem.setString(5, item.getBatchNo());
+                    psItem.setDate(6, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
+                    psItem.setInt(7, item.getQuantity());
+                    psItem.setInt(8, item.getLooseQuantity());
+                    psItem.setInt(9, item.getFreeQuantity());
+                    psItem.setBigDecimal(10, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
+                    psItem.setBigDecimal(11, zero(item.getPurchaseRate()));
+                    psItem.setBigDecimal(12, zero(item.getPurchaseRate()));
+                    psItem.setBigDecimal(13, zero(item.getMrp()));
+                    psItem.setBigDecimal(14, zero(item.getTaxPercent()));
+                    psItem.setBigDecimal(15, zero(item.getCgstAmount()));
+                    psItem.setBigDecimal(16, zero(item.getSgstAmount()));
+                    psItem.setBigDecimal(17, zero(item.getTaxAmount()));
+                    psItem.setBigDecimal(18, zero(item.getNetAmount()));
+                    psItem.setBigDecimal(19, zero(item.getDiscountPercent()));
+                    psItem.setBigDecimal(20, zero(item.getDiscountAmount()));
+                    psItem.setInt(21, tenantId);
+                    psItem.executeUpdate();
+
+                    psUpdateMaster.setInt(1, totalStockPieces);
+                    psUpdateMaster.setBigDecimal(2, batchRate);
+                    psUpdateMaster.setBigDecimal(3, zero(item.getMrp()));
+                    psUpdateMaster.setInt(4, item.getItemId());
+                    psUpdateMaster.setInt(5, tenantId);
+                    ensureUpdateSucceeded(psUpdateMaster.executeUpdate(), "purchase item stock update");
+
+                    InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), batchId,
+                            item.getBatchNo(), "PURCHASE", invoice.getInvoiceNo(), totalStockPieces);
+                    psLedger.executeUpdate();
                 }
-
-                int totalStockPieces = item.getTotalPieces();
-                BigDecimal batchRate = effectiveBatchRate(item);
-                int batchId = upsertItemBatch(conn, item, vendorId, tenantId, totalStockPieces, batchRate);
-                item.setBatchId(batchId);
-                item.setVendorId(vendorId != null ? vendorId : 0);
-
-                psItem.setInt(1, invoiceId);
-                psItem.setInt(2, item.getItemId());
-                psItem.setInt(3, batchId);
-                psItem.setString(4, item.getItemName());
-                psItem.setString(5, item.getBatchNo());
-                psItem.setDate(6, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
-                psItem.setInt(7, item.getQuantity());
-                psItem.setInt(8, item.getLooseQuantity());
-                psItem.setInt(9, item.getFreeQuantity());
-                psItem.setBigDecimal(10, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
-                psItem.setBigDecimal(11, zero(item.getPurchaseRate()));
-                psItem.setBigDecimal(12, zero(item.getPurchaseRate()));
-                psItem.setBigDecimal(13, zero(item.getMrp()));
-                psItem.setBigDecimal(14, zero(item.getTaxPercent()));
-                psItem.setBigDecimal(15, zero(item.getCgstAmount()));
-                psItem.setBigDecimal(16, zero(item.getSgstAmount()));
-                psItem.setBigDecimal(17, zero(item.getTaxAmount()));
-                psItem.setBigDecimal(18, zero(item.getNetAmount()));
-                psItem.setBigDecimal(19, zero(item.getDiscountPercent()));
-                psItem.setBigDecimal(20, zero(item.getDiscountAmount()));
-                psItem.setInt(21, tenantId);
-                psItem.executeUpdate();
-
-                psUpdateMaster.setInt(1, totalStockPieces);
-                psUpdateMaster.setBigDecimal(2, batchRate);
-                psUpdateMaster.setBigDecimal(3, zero(item.getMrp()));
-                psUpdateMaster.setInt(4, item.getItemId());
-                psUpdateMaster.setInt(5, tenantId);
-                ensureUpdateSucceeded(psUpdateMaster.executeUpdate(), "purchase item stock update");
-
-                InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), batchId,
-                        item.getBatchNo(), "PURCHASE", invoice.getInvoiceNo(), totalStockPieces);
-                psLedger.executeUpdate();
             }
-
-            psLedger.close();
 
             if (invoice.getVendorId() > 0) {
                 if (!vendorDAO.syncOutstandingBalance(conn, invoice.getVendorId())) {
@@ -183,10 +179,6 @@ public class PurchaseDAO {
         } catch (SQLException e) {
             logger.error("Error saving purchase invoice", e);
             throw e;
-        } finally {
-            if (psInvoice != null) try { psInvoice.close(); } catch (SQLException e) {}
-            if (psItem != null) try { psItem.close(); } catch (SQLException e) {}
-            if (psUpdateMaster != null) try { psUpdateMaster.close(); } catch (SQLException e) {}
         }
     }
 

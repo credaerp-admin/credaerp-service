@@ -134,7 +134,7 @@ public class ProductionMonitoringInitializer {
         
         try {
             ResourceAuditor.getInstance().disableAuditing();
-            QueryResultCache.getInstance().clearAll();
+            QueryResultCache.getInstance().shutdown();
             logger.info("✓ Production Monitoring shut down successfully");
         } catch (Exception e) {
             logger.error("Error during monitoring shutdown", e);

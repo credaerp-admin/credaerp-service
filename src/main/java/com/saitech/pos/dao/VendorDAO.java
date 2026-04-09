@@ -52,9 +52,10 @@ public class VendorDAO {
             ps.setString(4, "%" + query + "%");
             ps.setInt(5, TenantContext.getCurrentTenantId());
             ps.setInt(6, limit);
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                vendors.add(mapResultSetToVendor(rs));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    vendors.add(mapResultSetToVendor(rs));
+                }
             }
         } catch (SQLException e) {
             logger.error("Database error in VendorDAO", e);
@@ -129,9 +130,10 @@ public class VendorDAO {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, id);
             ps.setInt(2, TenantContext.getCurrentTenantId());
-            ResultSet rs = ps.executeQuery();
-            if (rs.next()) {
-                return mapResultSetToVendor(rs);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToVendor(rs);
+                }
             }
         } catch (SQLException e) {
             logger.error("Database error in VendorDAO", e);
@@ -165,8 +167,11 @@ public class VendorDAO {
 
             int affected = ps.executeUpdate();
             if (affected > 0) {
-                ResultSet keys = ps.getGeneratedKeys();
-                if (keys.next()) vendor.setId(keys.getInt(1));
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    if (keys.next()) {
+                        vendor.setId(keys.getInt(1));
+                    }
+                }
                 return true;
             }
         } catch (SQLException e) {

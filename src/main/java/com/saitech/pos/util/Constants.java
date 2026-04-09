@@ -55,11 +55,23 @@ public class Constants {
     }
 
     private static int getIntProperty(String key, int defaultValue) {
-        return Integer.parseInt(getProperty(key, String.valueOf(defaultValue)));
+        String raw = getProperty(key, String.valueOf(defaultValue));
+        try {
+            return Integer.parseInt(raw);
+        } catch (NumberFormatException e) {
+            logger.warn("Invalid integer config for '{}': '{}'. Using default: {}", key, raw, defaultValue);
+            return defaultValue;
+        }
     }
 
     private static long getLongProperty(String key, long defaultValue) {
-        return Long.parseLong(getProperty(key, String.valueOf(defaultValue)));
+        String raw = getProperty(key, String.valueOf(defaultValue));
+        try {
+            return Long.parseLong(raw);
+        } catch (NumberFormatException e) {
+            logger.warn("Invalid long config for '{}': '{}'. Using default: {}", key, raw, defaultValue);
+            return defaultValue;
+        }
     }
 
     private static String inferDriver(String jdbcUrl) {
@@ -77,7 +89,7 @@ public class Constants {
     // Database Settings (from config.properties)
     public static final String DB_URL = getProperty("db.url", "jdbc:postgresql://localhost:5432/pos_db");
     public static final String DB_USER = getProperty("db.user", "postgres");
-    public static final String DB_PASSWORD = getProperty("db.password", "postgres");
+    public static final String DB_PASSWORD = getProperty("db.password", "");
     public static final String DB_DRIVER = getProperty("db.driver", inferDriver(DB_URL));
     public static final int DB_POOL_MAX_SIZE = getIntProperty("db.pool.maxSize", 10);
     public static final int DB_POOL_MIN_IDLE = getIntProperty("db.pool.minIdle", 2);

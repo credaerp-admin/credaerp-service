@@ -87,10 +87,11 @@ public class HsnMasterDAO {
             }
 
             if (populateIfEmpty) {
-                ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM hsn_master");
-                if (rs.next() && rs.getInt(1) == 0) {
-                    logger.info("HSN Master table is empty. Populating data from local JSON resources...");
-                    populateDataFromResources(conn);
+                try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM hsn_master")) {
+                    if (rs.next() && rs.getInt(1) == 0) {
+                        logger.info("HSN Master table is empty. Populating data from local JSON resources...");
+                        populateDataFromResources(conn);
+                    }
                 }
             }
         }
@@ -191,19 +192,20 @@ public class HsnMasterDAO {
             String pattern = "%" + (numericSearch ? normalizedDigits : trimmedQuery) + "%";
             ps.setString(1, pattern);
 
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                String normalizedCode = normalizeHsnCode(rs.getString("hsn_code"));
-                if (!isReportableHsnCode(normalizedCode)) {
-                    continue;
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String normalizedCode = normalizeHsnCode(rs.getString("hsn_code"));
+                    if (!isReportableHsnCode(normalizedCode)) {
+                        continue;
+                    }
+                    HsnCode hsn = new HsnCode();
+                    hsn.setHsn(normalizedCode);
+                    hsn.setDescription(rs.getString("description"));
+                    hsn.setCgst(rs.getDouble("cgst"));
+                    hsn.setSgst(rs.getDouble("sgst"));
+                    hsn.setIgst(rs.getDouble("igst"));
+                    results.add(hsn);
                 }
-                HsnCode hsn = new HsnCode();
-                hsn.setHsn(normalizedCode);
-                hsn.setDescription(rs.getString("description"));
-                hsn.setCgst(rs.getDouble("cgst"));
-                hsn.setSgst(rs.getDouble("sgst"));
-                hsn.setIgst(rs.getDouble("igst"));
-                results.add(hsn);
             }
         } catch (SQLException e) {
             logger.error("Error searching HSN Master with query: {}", query, e);
@@ -305,15 +307,16 @@ public class HsnMasterDAO {
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, normalizedCode);
-            ResultSet rs = ps.executeQuery();
-            if (rs.next()) {
-                HsnCode hsn = new HsnCode();
-                hsn.setHsn(normalizeHsnCode(rs.getString("hsn_code")));
-                hsn.setDescription(rs.getString("description"));
-                hsn.setCgst(rs.getDouble("cgst"));
-                hsn.setSgst(rs.getDouble("sgst"));
-                hsn.setIgst(rs.getDouble("igst"));
-                return hsn;
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    HsnCode hsn = new HsnCode();
+                    hsn.setHsn(normalizeHsnCode(rs.getString("hsn_code")));
+                    hsn.setDescription(rs.getString("description"));
+                    hsn.setCgst(rs.getDouble("cgst"));
+                    hsn.setSgst(rs.getDouble("sgst"));
+                    hsn.setIgst(rs.getDouble("igst"));
+                    return hsn;
+                }
             }
         } catch (SQLException e) {
             logger.error("Error finding HSN code {}", normalizedCode, e);

@@ -2038,7 +2038,7 @@ public class POSController implements Initializable {
         setUIBusy(true);
         Task<HeldSaleResumeContext> resumeTask = new Task<>() {
             @Override
-            protected HeldSaleResumeContext call() {
+            protected HeldSaleResumeContext call() throws Exception {
                 HeldSale heldSale = heldSaleDAO.resumeHeldSale(heldSaleId);
                 if (heldSale == null) {
                     return null;

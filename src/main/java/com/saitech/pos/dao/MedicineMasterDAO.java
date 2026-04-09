@@ -38,24 +38,25 @@ public class MedicineMasterDAO {
             ps.setString(1, pattern);
             ps.setString(2, pattern);
 
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                MedicineMaster mm = new MedicineMaster();
-                Map<String, Integer> columns = resultSetColumns(rs);
-                mm.setId(rs.getInt("id"));
-                mm.setBrandName(rs.getString("brand_name"));
-                mm.setGenericName(rs.getString("generic_name"));
-                mm.setHsnCode(rs.getString("hsn_code"));
-                mm.setCategoryName(rs.getString("category_name"));
-                mm.setManufacturerName(rs.getString("manufacturer_name"));
-                mm.setDrugSchedule(rs.getString("drug_schedule"));
-                mm.setPackSizeLabel(getOptionalString(rs, columns, "pack_size_label"));
-                mm.setUnitName(getOptionalString(rs, columns, "unit_name"));
-                mm.setUnitSymbol(getOptionalString(rs, columns, "unit_symbol"));
-                mm.setMrp(getOptionalBigDecimal(rs, columns, "mrp"));
-                mm.setRatio(getOptionalBigDecimal(rs, columns, "ratio"));
-                mm.setNetContent(getOptionalString(rs, columns, "net_content"));
-                results.add(mm);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    MedicineMaster mm = new MedicineMaster();
+                    Map<String, Integer> columns = resultSetColumns(rs);
+                    mm.setId(rs.getInt("id"));
+                    mm.setBrandName(rs.getString("brand_name"));
+                    mm.setGenericName(rs.getString("generic_name"));
+                    mm.setHsnCode(rs.getString("hsn_code"));
+                    mm.setCategoryName(rs.getString("category_name"));
+                    mm.setManufacturerName(rs.getString("manufacturer_name"));
+                    mm.setDrugSchedule(rs.getString("drug_schedule"));
+                    mm.setPackSizeLabel(getOptionalString(rs, columns, "pack_size_label"));
+                    mm.setUnitName(getOptionalString(rs, columns, "unit_name"));
+                    mm.setUnitSymbol(getOptionalString(rs, columns, "unit_symbol"));
+                    mm.setMrp(getOptionalBigDecimal(rs, columns, "mrp"));
+                    mm.setRatio(getOptionalBigDecimal(rs, columns, "ratio"));
+                    mm.setNetContent(getOptionalString(rs, columns, "net_content"));
+                    results.add(mm);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error searching medicine master with query: {}", query, e);

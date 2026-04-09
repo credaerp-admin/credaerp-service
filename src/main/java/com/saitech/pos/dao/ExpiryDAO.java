@@ -52,10 +52,10 @@ public class ExpiryDAO {
 
 
     public boolean processExpiryReturn(int vendorId, String creditNoteNo, String remarks, int userId, List<ExpiryItem> items) {
-        Connection conn = null;
-        try {
-            conn = DatabaseUtil.getConnection();
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
+            try {
 
             String sqlBatch = "UPDATE item_batch SET quantity = quantity - ? WHERE id = ? AND tenant_id = ? AND quantity >= ?";
             String sqlItem = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
@@ -113,16 +113,15 @@ public class ExpiryDAO {
 
             conn.commit();
             return true;
-        } catch (SQLException e) {
-            if (conn != null) {
+            } catch (SQLException e) {
                 try { conn.rollback(); } catch (SQLException ex) { logger.error("Rollback failed", ex); }
+                throw e;
+            } finally {
+                try { conn.setAutoCommit(previousAutoCommit); } catch (SQLException ex) { logger.warn("Could not restore auto-commit after expiry return", ex); }
             }
+        } catch (SQLException e) {
             logger.error("Error processing expiry return", e);
             return false;
-        } finally {
-            if (conn != null) {
-                try { conn.setAutoCommit(true); conn.close(); } catch (SQLException e) {}
-            }
         }
     }
 

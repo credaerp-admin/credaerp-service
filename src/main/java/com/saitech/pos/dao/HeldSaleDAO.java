@@ -34,10 +34,10 @@ public class HeldSaleDAO {
             throw new IllegalArgumentException("Cannot hold an empty bill.");
         }
 
-        Connection conn = null;
-        try {
-            conn = DatabaseUtil.getConnection();
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
+            try {
 
             int tenantId = TenantContext.getCurrentTenantId();
             String holdNo = heldSale.getHoldNo();
@@ -118,12 +118,24 @@ public class HeldSaleDAO {
             heldSale.setId(heldSaleId);
             heldSale.setHoldNo(holdNo);
             return holdNo;
+            } catch (SQLException e) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ex) {
+                    logger.warn("Rollback failed for held sale", ex);
+                }
+                logger.error("Error saving held sale", e);
+                throw new IllegalStateException("Could not hold the current bill.", e);
+            } finally {
+                try {
+                    conn.setAutoCommit(previousAutoCommit);
+                } catch (SQLException ex) {
+                    logger.warn("Could not restore auto-commit after saveHeldSale", ex);
+                }
+            }
         } catch (SQLException e) {
-            rollbackQuietly(conn);
             logger.error("Error saving held sale", e);
             throw new IllegalStateException("Could not hold the current bill.", e);
-        } finally {
-            closeQuietly(conn);
         }
     }
 
@@ -145,10 +157,10 @@ public class HeldSaleDAO {
     }
 
     public HeldSale resumeHeldSale(int heldSaleId) {
-        Connection conn = null;
-        try {
-            conn = DatabaseUtil.getConnection();
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
+            try {
 
             HeldSale heldSale = getHeldSaleById(conn, heldSaleId);
             if (heldSale == null) {
@@ -165,12 +177,24 @@ public class HeldSaleDAO {
 
             conn.commit();
             return heldSale;
+            } catch (SQLException e) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ex) {
+                    logger.warn("Rollback failed for held sale resume {}", heldSaleId, ex);
+                }
+                logger.error("Error resuming held sale {}", heldSaleId, e);
+                throw new IllegalStateException("Could not resume the selected held bill.", e);
+            } finally {
+                try {
+                    conn.setAutoCommit(previousAutoCommit);
+                } catch (SQLException ex) {
+                    logger.warn("Could not restore auto-commit after resumeHeldSale", ex);
+                }
+            }
         } catch (SQLException e) {
-            rollbackQuietly(conn);
             logger.error("Error resuming held sale {}", heldSaleId, e);
             throw new IllegalStateException("Could not resume the selected held bill.", e);
-        } finally {
-            closeQuietly(conn);
         }
     }
 
@@ -190,9 +214,10 @@ public class HeldSaleDAO {
             return null;
         }
 
-        String itemSql = "SELECT * FROM held_sale_item WHERE held_sale_id = ? ORDER BY id";
+        String itemSql = "SELECT * FROM held_sale_item WHERE held_sale_id = ? AND tenant_id = ? ORDER BY id";
         try (PreparedStatement ps = conn.prepareStatement(itemSql)) {
             ps.setInt(1, heldSaleId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 List<SaleItem> items = new ArrayList<>();
                 while (rs.next()) {
@@ -300,25 +325,5 @@ public class HeldSaleDAO {
 
 
 
-    private void rollbackQuietly(Connection conn) {
-        if (conn == null) {
-            return;
-        }
-        try {
-            conn.rollback();
-        } catch (SQLException e) {
-            logger.warn("Rollback failed for held sale", e);
-        }
-    }
-
-    private void closeQuietly(Connection conn) {
-        if (conn == null) {
-            return;
-        }
-        try {
-            conn.close();
-        } catch (SQLException e) {
-            logger.warn("Error closing held sale connection", e);
-        }
-    }
+    // Transaction and connection lifecycle are handled by try-with-resources.
 }

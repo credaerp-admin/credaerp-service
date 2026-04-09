@@ -604,75 +604,63 @@ public class ItemDAO {
         return batches;
     }
     public boolean removeExpiredStock(List<ItemBatch> expiredBatches, int userId) {
-        Connection conn = null;
-        try {
-            conn = DatabaseUtil.getConnection();
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
+            try {
+                String sqlUpdateBatch = "UPDATE item_batch SET quantity = 0 WHERE id = ? AND tenant_id = ?";
+                String sqlUpdateMaster = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
+                String sqlAudit = "INSERT INTO stock_adjustment_log (batch_id, item_id, old_quantity, new_quantity, difference, reason, adjusted_by, tenant_id) " +
+                        "VALUES (?, ?, ?, 0, ?, ?, ?, ?)";
 
-            String sqlUpdateBatch = "UPDATE item_batch SET quantity = 0 WHERE id = ? AND tenant_id = ?";
-            String sqlUpdateMaster = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
-            String sqlAudit = "INSERT INTO stock_adjustment_log (batch_id, item_id, old_quantity, new_quantity, difference, reason, adjusted_by, tenant_id) " +
-                    "VALUES (?, ?, ?, 0, ?, ?, ?, ?)";
+                try (PreparedStatement psBatch = conn.prepareStatement(sqlUpdateBatch);
+                     PreparedStatement psMaster = conn.prepareStatement(sqlUpdateMaster);
+                     PreparedStatement psAudit = conn.prepareStatement(sqlAudit);
+                     PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
 
-            try (PreparedStatement psBatch = conn.prepareStatement(sqlUpdateBatch);
-                 PreparedStatement psMaster = conn.prepareStatement(sqlUpdateMaster);
-                 PreparedStatement psAudit = conn.prepareStatement(sqlAudit)) {
+                    int tenantId = TenantContext.getCurrentTenantId();
+                    for (ItemBatch batch : expiredBatches) {
+                        psBatch.setInt(1, batch.getId());
+                        psBatch.setInt(2, tenantId);
+                        psBatch.addBatch();
 
-                int tenantId = TenantContext.getCurrentTenantId();
-                PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
+                        psMaster.setInt(1, batch.getQuantity());
+                        psMaster.setInt(2, batch.getItemId());
+                        psMaster.setInt(3, tenantId);
+                        psMaster.setInt(4, batch.getQuantity());
+                        psMaster.addBatch();
 
-                for (ItemBatch batch : expiredBatches) {
-                    // 1. Update batch
-                    psBatch.setInt(1, batch.getId());
-                    psBatch.setInt(2, tenantId);
-                    psBatch.addBatch();
+                        psAudit.setInt(1, batch.getId());
+                        psAudit.setInt(2, batch.getItemId());
+                        psAudit.setInt(3, batch.getQuantity());
+                        psAudit.setInt(4, -batch.getQuantity());
+                        psAudit.setString(5, "Auto-removal of expired stock");
+                        psAudit.setInt(6, userId);
+                        psAudit.setInt(7, tenantId);
+                        psAudit.addBatch();
 
-                    // 2. Update master
-                    psMaster.setInt(1, batch.getQuantity());
-                    psMaster.setInt(2, batch.getItemId());
-                    psMaster.setInt(3, tenantId);
-                    psMaster.setInt(4, batch.getQuantity());
-                    psMaster.addBatch();
+                        InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, batch.getItemId(), batch.getId(),
+                                batch.getBatchNo(), "EXPIRY_WRITEOFF", "SYSTEM", -batch.getQuantity());
+                        psLedger.addBatch();
+                    }
 
-                    // 3. Audit log
-                    psAudit.setInt(1, batch.getId());
-                    psAudit.setInt(2, batch.getItemId());
-                    psAudit.setInt(3, batch.getQuantity());
-                    psAudit.setInt(4, -batch.getQuantity());
-                    psAudit.setString(5, "Auto-removal of expired stock");
-                    psAudit.setInt(6, userId);
-                    psAudit.setInt(7, tenantId);
-                    psAudit.addBatch();
-
-                    InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, batch.getItemId(), batch.getId(),
-                            batch.getBatchNo(), "EXPIRY_WRITEOFF", "SYSTEM", -batch.getQuantity());
-                    psLedger.addBatch();
+                    ensureUpdatesApplied(psBatch.executeBatch(), "expired batch write-down");
+                    ensureUpdatesApplied(psMaster.executeBatch(), "expired master stock write-down");
+                    ensureUpdatesApplied(psAudit.executeBatch(), "expired stock audit log");
+                    psLedger.executeBatch();
                 }
 
-                ensureUpdatesApplied(psBatch.executeBatch(), "expired batch write-down");
-                ensureUpdatesApplied(psMaster.executeBatch(), "expired master stock write-down");
-                ensureUpdatesApplied(psAudit.executeBatch(), "expired stock audit log");
-                psLedger.executeBatch();
-                psLedger.close();
-            }
-
-            conn.commit();
-            return true;
-        } catch (SQLException e) {
-            if (conn != null) {
+                conn.commit();
+                return true;
+            } catch (SQLException e) {
                 try { conn.rollback(); } catch (SQLException ex) { logger.error("Rollback failed", ex); }
+                throw e;
+            } finally {
+                try { conn.setAutoCommit(previousAutoCommit); } catch (SQLException ex) { logger.warn("Could not restore auto-commit after expired stock removal", ex); }
             }
+        } catch (SQLException e) {
             logger.error("Error removing expired stock", e);
             return false;
-        } finally {
-            if (conn != null) {
-                try {
-                    if (conn != null) {
-                        conn.setAutoCommit(true);
-                        conn.close();
-                    }
-                } catch (SQLException e) {}
-            }
         }
     }
     public List<com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem> getAllBatchesForAdjustment() {
@@ -740,10 +728,10 @@ public class ItemDAO {
                 return false;
             }
         }
-        Connection conn = null;
-        try {
-            conn = DatabaseUtil.getConnection();
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
+            try {
 
             String sqlBatch = "UPDATE item_batch SET quantity = quantity + ? WHERE id = ? AND tenant_id = ? AND quantity + ? >= 0";
             String sqlItem = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ? AND current_stock + ? >= 0";
@@ -805,16 +793,15 @@ public class ItemDAO {
 
             conn.commit();
             return true;
-        } catch (SQLException e) {
-            if (conn != null) {
+            } catch (SQLException e) {
                 try { conn.rollback(); } catch (SQLException ex) { logger.error("Rollback failed", ex); }
+                throw e;
+            } finally {
+                try { conn.setAutoCommit(previousAutoCommit); } catch (SQLException ex) { logger.warn("Could not restore auto-commit after stock adjustment", ex); }
             }
+        } catch (SQLException e) {
             logger.error("Error saving stock adjustments", e);
             return false;
-        } finally {
-            if (conn != null) {
-                try { conn.setAutoCommit(true); conn.close(); } catch (SQLException e) {}
-            }
         }
     }
 

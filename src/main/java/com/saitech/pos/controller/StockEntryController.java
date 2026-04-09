@@ -11,6 +11,8 @@ import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
 import com.saitech.pos.util.DatabaseUtil;
@@ -23,6 +25,7 @@ import java.util.List;
 import java.util.Optional;
 
 public class StockEntryController {
+    private static final Logger logger = LoggerFactory.getLogger(StockEntryController.class);
 
     @FXML
     private TextField itemSearchField;
@@ -289,110 +292,123 @@ public class StockEntryController {
                 StringBuilder errors = new StringBuilder();
 
                 try (Connection conn = DatabaseUtil.getConnection()) {
+                    boolean previousAutoCommit = conn.getAutoCommit();
                     conn.setAutoCommit(false);
-                    try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(selectedFile))) {
-                        String line;
-                        // Skip header if present
-                        line = br.readLine();
-                        if (line != null && line.toLowerCase().contains("item")) {
-                            line = br.readLine(); // Read first data line
-                        }
-
-                    while (line != null) {
-                        if (line.trim().isEmpty()) {
+                    try {
+                        try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(selectedFile))) {
+                            String line;
+                            // Skip header if present
                             line = br.readLine();
-                            continue;
-                        }
-                        try {
-                            String[] data = splitCsvLine(line);
-                            if (data.length >= 6) {
-                                // Parse CSV: ItemCode/Barcode, BatchNo, ExpiryDate, Quantity, PurchaseRate, MRP, SellingRate
-                                String itemCode = data[0].trim();
-                                String batchNo = data[1].trim();
-                                LocalDate expiryDate = LocalDate.parse(data[2].trim(), DateTimeFormatter.ofPattern("dd-MM-yyyy"));
-                                int quantity = Integer.parseInt(data[3].trim());
-                                BigDecimal purchaseRate = new BigDecimal(data[4].trim());
-                                BigDecimal mrp = new BigDecimal(data[5].trim());
-                                BigDecimal sellingRate = data.length > 6 ? new BigDecimal(data[6].trim()) : BigDecimal.ZERO;
-
-                                // Find item
-                                Item item = resolveBulkImportItem(
-                                        itemCode,
-                                        itemDAO.findByBarcode(itemCode),
-                                        itemDAO.searchItems(itemCode)
-                                );
-
-                                if (item != null) {
-                                    if (expiryDate.isBefore(LocalDate.now())) {
-                                        throw new IllegalArgumentException("Expiry date cannot be in the past.");
-                                    }
-                                    if (purchaseRate.compareTo(BigDecimal.ZERO) <= 0) {
-                                        throw new IllegalArgumentException("Purchase Rate must be greater than zero.");
-                                    }
-                                    if (mrp.compareTo(BigDecimal.ZERO) <= 0) {
-                                        throw new IllegalArgumentException("MRP must be greater than zero.");
-                                    }
-                                    if (sellingRate.compareTo(BigDecimal.ZERO) <= 0) {
-                                        throw new IllegalArgumentException("Selling Rate must be greater than zero.");
-                                    }
-                                    if (sellingRate.compareTo(mrp) > 0) {
-                                        throw new IllegalArgumentException("Selling Rate cannot exceed MRP.");
-                                    }
-
-                                    // Create purchase invoice
-                                    com.saitech.pos.model.PurchaseInvoice invoice = new com.saitech.pos.model.PurchaseInvoice();
-                                    invoice.setInvoiceNo("OPEN-IMP-" + System.currentTimeMillis());
-                                    invoice.setVendorId(0);
-                                    invoice.setVendorName(null);
-                                    invoice.setInvoiceDate(LocalDate.now());
-                                    invoice.setPaymentMode("Opening Stock");
-                                    invoice.setPaymentStatus("Paid");
-                                    invoice.setNotes("Opening stock bulk import / manual inward without vendor invoice");
-                                    
-                                    com.saitech.pos.model.PurchaseItem pItem = new com.saitech.pos.model.PurchaseItem();
-                                    pItem.setItemId(item.getId());
-                                    pItem.setItemName(item.getName());
-                                    pItem.setBatchNo(batchNo);
-                                    pItem.setExpiryDate(expiryDate);
-                                    pItem.setQuantity(quantity);
-                                    pItem.setPurchaseRate(purchaseRate);
-                                    pItem.setMrp(mrp);
-                                    pItem.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
-                                    invoice.setItems(java.util.List.of(pItem));
-
-                                    invoice.setTotalAmount(purchaseRate.multiply(new BigDecimal(quantity)));
-                                    invoice.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
-
-                                    if (purchaseDAO.savePurchase(conn, invoice) > 0) {
-                                        if (sellingRate.compareTo(BigDecimal.ZERO) > 0) {
-                                            item.setSellingRate(sellingRate);
-                                            itemDAO.saveItem(conn, item);
-                                        }
-                                        successCount++;
-                                    } else {
-                                        errorCount++;
-                                        errors.append("Failed to save item: ").append(itemCode).append("\n");
-                                    }
-                                } else {
-                                    errorCount++;
-                                    errors.append("Item not found with an exact barcode/name match: ").append(itemCode).append("\n");
-                                }
+                            if (line != null && line.toLowerCase().contains("item")) {
+                                line = br.readLine(); // Read first data line
                             }
-                        } catch (Exception e) {
-                            errorCount++;
-                            errors.append("Error processing line: ").append(line).append(" - ").append(e.getMessage()).append("\n");
+
+                            while (line != null) {
+                                if (line.trim().isEmpty()) {
+                                    line = br.readLine();
+                                    continue;
+                                }
+                                try {
+                                    String[] data = splitCsvLine(line);
+                                    if (data.length >= 6) {
+                                        // Parse CSV: ItemCode/Barcode, BatchNo, ExpiryDate, Quantity, PurchaseRate, MRP, SellingRate
+                                        String itemCode = data[0].trim();
+                                        String batchNo = data[1].trim();
+                                        LocalDate expiryDate = LocalDate.parse(data[2].trim(), DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+                                        int quantity = Integer.parseInt(data[3].trim());
+                                        BigDecimal purchaseRate = new BigDecimal(data[4].trim());
+                                        BigDecimal mrp = new BigDecimal(data[5].trim());
+                                        BigDecimal sellingRate = data.length > 6 ? new BigDecimal(data[6].trim()) : BigDecimal.ZERO;
+
+                                        // Find item
+                                        Item item = resolveBulkImportItem(
+                                                itemCode,
+                                                itemDAO.findByBarcode(itemCode),
+                                                itemDAO.searchItems(itemCode)
+                                        );
+
+                                        if (item != null) {
+                                            if (expiryDate.isBefore(LocalDate.now())) {
+                                                throw new IllegalArgumentException("Expiry date cannot be in the past.");
+                                            }
+                                            if (purchaseRate.compareTo(BigDecimal.ZERO) <= 0) {
+                                                throw new IllegalArgumentException("Purchase Rate must be greater than zero.");
+                                            }
+                                            if (mrp.compareTo(BigDecimal.ZERO) <= 0) {
+                                                throw new IllegalArgumentException("MRP must be greater than zero.");
+                                            }
+                                            if (sellingRate.compareTo(BigDecimal.ZERO) <= 0) {
+                                                throw new IllegalArgumentException("Selling Rate must be greater than zero.");
+                                            }
+                                            if (sellingRate.compareTo(mrp) > 0) {
+                                                throw new IllegalArgumentException("Selling Rate cannot exceed MRP.");
+                                            }
+
+                                            // Create purchase invoice
+                                            com.saitech.pos.model.PurchaseInvoice invoice = new com.saitech.pos.model.PurchaseInvoice();
+                                            invoice.setInvoiceNo("OPEN-IMP-" + System.currentTimeMillis());
+                                            invoice.setVendorId(0);
+                                            invoice.setVendorName(null);
+                                            invoice.setInvoiceDate(LocalDate.now());
+                                            invoice.setPaymentMode("Opening Stock");
+                                            invoice.setPaymentStatus("Paid");
+                                            invoice.setNotes("Opening stock bulk import / manual inward without vendor invoice");
+
+                                            com.saitech.pos.model.PurchaseItem pItem = new com.saitech.pos.model.PurchaseItem();
+                                            pItem.setItemId(item.getId());
+                                            pItem.setItemName(item.getName());
+                                            pItem.setBatchNo(batchNo);
+                                            pItem.setExpiryDate(expiryDate);
+                                            pItem.setQuantity(quantity);
+                                            pItem.setPurchaseRate(purchaseRate);
+                                            pItem.setMrp(mrp);
+                                            pItem.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
+                                            invoice.setItems(java.util.List.of(pItem));
+
+                                            invoice.setTotalAmount(purchaseRate.multiply(new BigDecimal(quantity)));
+                                            invoice.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
+
+                                            if (purchaseDAO.savePurchase(conn, invoice) > 0) {
+                                                if (sellingRate.compareTo(BigDecimal.ZERO) > 0) {
+                                                    item.setSellingRate(sellingRate);
+                                                    itemDAO.saveItem(conn, item);
+                                                }
+                                                successCount++;
+                                            } else {
+                                                errorCount++;
+                                                errors.append("Failed to save item: ").append(itemCode).append("\n");
+                                            }
+                                        } else {
+                                            errorCount++;
+                                            errors.append("Item not found with an exact barcode/name match: ").append(itemCode).append("\n");
+                                        }
+                                    }
+                                } catch (Exception e) {
+                                    errorCount++;
+                                    errors.append("Error processing line: ").append(line).append(" - ").append(e.getMessage()).append("\n");
+                                }
+                                line = br.readLine();
+                            }
                         }
-                        line = br.readLine();
+                        conn.commit();
+                    } catch (Exception e) {
+                        try {
+                            conn.rollback();
+                        } catch (Exception ex) {
+                            logger.error("Bulk upload rollback failed", ex);
+                        }
+                        logger.error("Bulk upload transaction failed", e);
+                        throw e;
+                    } finally {
+                        try {
+                            conn.setAutoCommit(previousAutoCommit);
+                        } catch (Exception e) {
+                            logger.warn("Could not restore auto-commit after bulk upload", e);
+                        }
                     }
+                } catch (Exception e) {
+                    throw e;
                 }
-                conn.commit();
-            } catch (Exception e) {
-                // logger.error("Bulk upload transaction failed", e); // Assuming logger is available
-                if (e instanceof java.sql.SQLException) {
-                    System.err.println("SQL Error during bulk upload: " + e.getMessage());
-                }
-                throw e;
-            }
 
                 String resultMsg = String.format("Bulk upload completed.\nSuccessful: %d\nFailed: %d", successCount, errorCount);
                 if (errorCount > 0) {

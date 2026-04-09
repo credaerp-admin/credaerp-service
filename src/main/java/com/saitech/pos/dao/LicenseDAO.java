@@ -28,7 +28,8 @@ public class LicenseDAO {
             // FALLBACK: On bootstrap, TenantContext might be 0. 
             // If no license found for tenant_id=0, check if ANY license exists.
             if (tenantId == 0) {
-                String fallbackSql = "SELECT * FROM license_info ORDER BY id DESC LIMIT 1";
+                // Prefer a real tenant if present (avoid tenant 0 if seeded accidentally)
+                String fallbackSql = "SELECT * FROM license_info WHERE tenant_id <> 0 ORDER BY id DESC LIMIT 1";
                 try (PreparedStatement fps = conn.prepareStatement(fallbackSql);
                      ResultSet frs = fps.executeQuery()) {
                     if (frs.next()) {
@@ -78,36 +79,53 @@ public class LicenseDAO {
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement deletePs = conn.prepareStatement(deleteSql)) {
+                    deletePs.setInt(1, TenantContext.getCurrentTenantId());
+                    deletePs.executeUpdate();
+                }
 
-            try (PreparedStatement deletePs = conn.prepareStatement(deleteSql)) {
-                deletePs.setInt(1, TenantContext.getCurrentTenantId());
-                deletePs.executeUpdate();
-            }
+                try (PreparedStatement ps = conn.prepareStatement(insertSql, Statement.RETURN_GENERATED_KEYS)) {
+                    ps.setString(1, license.getLicenseKey());
+                    ps.setString(2, license.getPharmacyName());
+                    ps.setDate(3, license.getActivationDate() != null ?
+                            Date.valueOf(license.getActivationDate()) : Date.valueOf(java.time.LocalDate.now()));
+                    ps.setDate(4, Date.valueOf(license.getExpiryDate()));
+                    ps.setString(5, license.getHardwareFingerprint());
+                    ps.setString(6, license.getLicenseType());
+                    ps.setInt(7, license.getMaxUsers());
+                    ps.setTimestamp(8, Timestamp.valueOf(
+                            license.getLastValidatedAt() != null ? license.getLastValidatedAt() : LocalDateTime.now()));
+                    ps.setInt(9, TenantContext.getCurrentTenantId());
 
-            try (PreparedStatement ps = conn.prepareStatement(insertSql, Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, license.getLicenseKey());
-                ps.setString(2, license.getPharmacyName());
-                ps.setDate(3, license.getActivationDate() != null ? 
-                    Date.valueOf(license.getActivationDate()) : Date.valueOf(java.time.LocalDate.now()));
-                ps.setDate(4, Date.valueOf(license.getExpiryDate()));
-                ps.setString(5, license.getHardwareFingerprint());
-                ps.setString(6, license.getLicenseType());
-                ps.setInt(7, license.getMaxUsers());
-                ps.setTimestamp(8, Timestamp.valueOf(
-                    license.getLastValidatedAt() != null ? license.getLastValidatedAt() : LocalDateTime.now()));
-                ps.setInt(9, TenantContext.getCurrentTenantId());
+                    ps.executeUpdate();
+                    try (ResultSet keys = ps.getGeneratedKeys()) {
+                        if (keys.next()) {
+                            license.setId(keys.getInt(1));
+                        }
+                    }
+                }
 
-                ps.executeUpdate();
-                ResultSet keys = ps.getGeneratedKeys();
-                if (keys.next()) {
-                    license.setId(keys.getInt(1));
+                conn.commit();
+                logger.info("License saved successfully for '{}'", license.getPharmacyName());
+                return true;
+            } catch (SQLException e) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ex) {
+                    logger.warn("Rollback failed while saving license", ex);
+                }
+                logger.error("Error saving license", e);
+                return false;
+            } finally {
+                try {
+                    conn.setAutoCommit(previousAutoCommit);
+                } catch (SQLException ex) {
+                    logger.warn("Could not restore auto-commit after saveLicense", ex);
                 }
             }
-
-            conn.commit();
-            logger.info("License saved successfully for '{}'", license.getPharmacyName());
-            return true;
         } catch (SQLException e) {
             logger.error("Error saving license", e);
             return false;

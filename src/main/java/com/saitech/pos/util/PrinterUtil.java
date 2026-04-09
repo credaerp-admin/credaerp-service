@@ -35,6 +35,10 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -53,6 +57,14 @@ public class PrinterUtil {
     private static final double EXPORT_PAGE_PADDING = 12.0;
     private static final String APP_CSS_PATH = "/css/style.css";
     private static final float PDF_PAGE_WIDTH = PDRectangle.A4.getWidth();
+    private static final ScheduledExecutorService TMP_DELETER = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "TmpPdfDeleter");
+            t.setDaemon(true);
+            return t;
+        }
+    });
 
     // ─── Settings ─────────────────────────────────────────────────────────
 
@@ -719,11 +731,12 @@ public class PrinterUtil {
 
     private static void deleteTmp(File f) {
         if (f != null) {
-            try {
-                // Delay deletion slightly so Desktop.open() has time to read it
-                Thread.sleep(8_000);
-                Files.deleteIfExists(f.toPath());
-            } catch (Exception ignored) {}
+            TMP_DELETER.schedule(() -> {
+                try {
+                    Files.deleteIfExists(f.toPath());
+                } catch (Exception ignored) {
+                }
+            }, 8, TimeUnit.SECONDS);
         }
     }
 }

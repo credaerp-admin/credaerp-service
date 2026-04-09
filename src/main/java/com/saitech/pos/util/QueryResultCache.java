@@ -5,10 +5,12 @@ import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Query Result Cache - Caches frequently accessed dashboard queries
@@ -22,13 +24,19 @@ public class QueryResultCache {
     // Cache configuration
     private static final int CACHE_TTL_SECONDS = 60; // 1 minute default TTL
     private static final int CLEANUP_INTERVAL_SECONDS = 30; // Cleanup every 30 seconds
+    // Guardrail: prevent unbounded growth under high key cardinality (keeps UI stable over years)
+    private static final int MAX_ENTRIES = 5000;
     
     private final ConcurrentHashMap<String, CacheEntry<?>> cache = new ConcurrentHashMap<>();
+    private final AtomicLong totalGets = new AtomicLong();
+    private final AtomicLong totalHits = new AtomicLong();
     private final ScheduledExecutorService cleanupExecutor = new ScheduledThreadPoolExecutor(1, r -> {
         Thread t = new Thread(r, "QueryCacheCleanup");
         t.setDaemon(true);
         return t;
     });
+
+    private volatile boolean shutdown;
     
     private QueryResultCache() {
         startCleanupTask();
@@ -43,6 +51,7 @@ public class QueryResultCache {
      */
     @SuppressWarnings("unchecked")
     public <T> T get(String key) {
+        totalGets.incrementAndGet();
         CacheEntry<?> entry = cache.get(key);
         
         if (entry == null) {
@@ -54,7 +63,7 @@ public class QueryResultCache {
             return null;
         }
         
-        entry.incrementAccessCount();
+        totalHits.incrementAndGet();
         return (T) entry.value;
     }
     
@@ -70,7 +79,8 @@ public class QueryResultCache {
      */
     public <T> void put(String key, T value, int ttlSeconds) {
         cache.put(key, new CacheEntry<>(value, ttlSeconds));
-        logger.debug("Cache HIT (key: {}): Cached for {} seconds", key, ttlSeconds);
+        enforceMaxSize();
+        logger.debug("Cache PUT (key: {}): Cached for {} seconds", key, ttlSeconds);
     }
     
     /**
@@ -96,24 +106,26 @@ public class QueryResultCache {
         cache.clear();
         logger.info("All cache cleared");
     }
+
+    /**
+     * Stop the background cleanup thread (call on app shutdown).
+     */
+    public void shutdown() {
+        shutdown = true;
+        cleanupExecutor.shutdownNow();
+        cache.clear();
+        logger.info("Query result cache shut down");
+    }
     
     /**
      * Get cache statistics
      */
     public CacheStats getStats() {
-        long totalAccesses = 0;
-        long totalHits = 0;
-        int entryCount = 0;
-        
-        for (CacheEntry<?> entry : cache.values()) {
-            totalAccesses += entry.accessCount;
-            totalHits += entry.accessCount > 0 ? 1 : 0;
-            entryCount++;
-        }
-        
-        double hitRate = totalAccesses > 0 ? (totalHits * 100.0) / totalAccesses : 0;
-        
-        return new CacheStats(entryCount, totalAccesses, totalHits, hitRate);
+        long gets = totalGets.get();
+        long hits = totalHits.get();
+        int entryCount = cache.size();
+        double hitRate = gets > 0 ? (hits * 100.0) / gets : 0;
+        return new CacheStats(entryCount, gets, hits, hitRate);
     }
     
     /**
@@ -132,12 +144,50 @@ public class QueryResultCache {
      * Remove all expired entries
      */
     private void performCleanup() {
+        if (shutdown) {
+            return;
+        }
         int beforeSize = cache.size();
         cache.entrySet().removeIf(entry -> entry.getValue().isExpired());
         int afterSize = cache.size();
         
         if (beforeSize != afterSize) {
             logger.debug("Cache cleanup: {} entries removed", beforeSize - afterSize);
+        }
+        if (afterSize > MAX_ENTRIES) {
+            // Keep memory stable under load spikes
+            enforceMaxSize();
+        }
+    }
+
+    /**
+     * Ensure the cache does not grow without bound.
+     * Strategy: remove expired first (cheap), then random evictions.
+     */
+    private void enforceMaxSize() {
+        int size = cache.size();
+        if (size <= MAX_ENTRIES) {
+            return;
+        }
+
+        cache.entrySet().removeIf(entry -> entry.getValue().isExpired());
+        size = cache.size();
+        if (size <= MAX_ENTRIES) {
+            return;
+        }
+
+        int targetRemovals = size - MAX_ENTRIES;
+        int removed = 0;
+        // Random eviction avoids heavy bookkeeping (good for UI performance)
+        Object[] keys = cache.keySet().toArray();
+        while (removed < targetRemovals && keys.length > 0) {
+            String victim = (String) keys[ThreadLocalRandom.current().nextInt(keys.length)];
+            if (victim != null && cache.remove(victim) != null) {
+                removed++;
+            }
+        }
+        if (removed > 0) {
+            logger.warn("Query cache size exceeded limit. Evicted {} entries (max={}).", removed, MAX_ENTRIES);
         }
     }
     
@@ -147,22 +197,16 @@ public class QueryResultCache {
         T value;
         long createdTime;
         long ttlSeconds;
-        long accessCount;
         
         CacheEntry(T value, long ttlSeconds) {
             this.value = value;
             this.ttlSeconds = ttlSeconds;
             this.createdTime = System.currentTimeMillis();
-            this.accessCount = 0;
         }
         
         boolean isExpired() {
             long elapsedSeconds = (System.currentTimeMillis() - createdTime) / 1000;
             return elapsedSeconds > ttlSeconds;
-        }
-        
-        void incrementAccessCount() {
-            accessCount++;
         }
     }
     

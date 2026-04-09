@@ -263,7 +263,7 @@ CREATE TABLE IF NOT EXISTS item (
     rack_id INTEGER REFERENCES rack(id),
     item_group_id INTEGER REFERENCES item_group(id),
     reorder_level INTEGER DEFAULT 10,
-    current_stock INTEGER DEFAULT 0,
+    current_stock INTEGER DEFAULT 0 CHECK (current_stock >= 0),
     mrp DECIMAL(10,2) NOT NULL,
     purchase_rate DECIMAL(10,2) NOT NULL,
     selling_rate DECIMAL(10,2) NOT NULL,
@@ -284,7 +284,7 @@ CREATE TABLE IF NOT EXISTS item_batch (
     item_id INTEGER REFERENCES item(id) NOT NULL,
     batch_no VARCHAR(100) NOT NULL,
     expiry_date DATE NOT NULL,
-    quantity INTEGER NOT NULL DEFAULT 0,
+    quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
     purchase_rate DECIMAL(10,2) NOT NULL,
     mrp DECIMAL(10,2) NOT NULL,
     vendor_id INTEGER REFERENCES vendor(id),
@@ -1396,6 +1396,21 @@ BEGIN
     ALTER TABLE item ALTER COLUMN ratio SET NOT NULL;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='item_ratio_positive') THEN
         ALTER TABLE item ADD CONSTRAINT item_ratio_positive CHECK (ratio > 0);
+    END IF;
+
+    -- Inventory non-negative stock hardening (prevents negative stock corruption)
+    -- For existing databases, first normalize any legacy negative values to 0 so constraints can be applied safely.
+    UPDATE item SET current_stock = GREATEST(COALESCE(current_stock, 0), 0) WHERE current_stock IS NULL OR current_stock < 0;
+    UPDATE item_batch SET quantity = GREATEST(COALESCE(quantity, 0), 0) WHERE quantity IS NULL OR quantity < 0;
+    ALTER TABLE item ALTER COLUMN current_stock SET DEFAULT 0;
+    ALTER TABLE item ALTER COLUMN current_stock SET NOT NULL;
+    ALTER TABLE item_batch ALTER COLUMN quantity SET DEFAULT 0;
+    ALTER TABLE item_batch ALTER COLUMN quantity SET NOT NULL;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='item_current_stock_nonnegative') THEN
+        ALTER TABLE item ADD CONSTRAINT item_current_stock_nonnegative CHECK (current_stock >= 0);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='item_batch_quantity_nonnegative') THEN
+        ALTER TABLE item_batch ADD CONSTRAINT item_batch_quantity_nonnegative CHECK (quantity >= 0);
     END IF;
 
     -- Company settings loyalty configuration

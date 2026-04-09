@@ -1,6 +1,7 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.util.ApplicationHealthMonitor;
+import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.LocalHealthReportExporter;
 import com.saitech.pos.util.ProductionMonitoringInitializer;
 import javafx.application.Platform;
@@ -14,6 +15,11 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.net.URL;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import java.util.ResourceBundle;
 
 /**
@@ -22,6 +28,7 @@ import java.util.ResourceBundle;
  */
 public class HealthDiagnosticsController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(HealthDiagnosticsController.class);
+    private static final long AUTO_REFRESH_SECONDS = 30L;
     
     @FXML
     private Label overallStatusLabel;
@@ -45,6 +52,8 @@ public class HealthDiagnosticsController implements Initializable {
     private Label reportCountLabel;
     
     private Stage stage;
+    private volatile ScheduledExecutorService autoRefreshScheduler;
+    private volatile ScheduledFuture<?> autoRefreshFuture;
     
     @Override
     public void initialize(URL location, ResourceBundle resources) {
@@ -67,7 +76,7 @@ public class HealthDiagnosticsController implements Initializable {
      * Refresh health information and display
      */
     private void refreshHealthInfo() {
-        new Thread(() -> {
+        AppExecutor.execute(() -> {
             try {
                 ApplicationHealthMonitor monitor = ApplicationHealthMonitor.getInstance();
                 ApplicationHealthMonitor.ApplicationHealth health = monitor.getOverallHealth();
@@ -132,14 +141,14 @@ public class HealthDiagnosticsController implements Initializable {
             } catch (Exception e) {
                 logger.error("Error refreshing health info", e);
             }
-        }).start();
+        });
     }
     
     /**
      * Export current health snapshot
      */
     private void exportCurrentHealth() {
-        new Thread(() -> {
+        AppExecutor.execute(() -> {
             try {
                 String filename = LocalHealthReportExporter.exportHealthReport();
                 Platform.runLater(() -> {
@@ -155,14 +164,14 @@ public class HealthDiagnosticsController implements Initializable {
             } catch (Exception e) {
                 logger.error("Error exporting health", e);
             }
-        }).start();
+        });
     }
     
     /**
      * Export comprehensive daily report
      */
     private void exportDailyReport() {
-        new Thread(() -> {
+        AppExecutor.execute(() -> {
             try {
                 String filename = LocalHealthReportExporter.exportDailyReport();
                 Platform.runLater(() -> {
@@ -178,14 +187,14 @@ public class HealthDiagnosticsController implements Initializable {
             } catch (Exception e) {
                 logger.error("Error exporting daily report", e);
             }
-        }).start();
+        });
     }
     
     /**
      * Open reports directory in file explorer
      */
     private void openReportsDirectory() {
-        new Thread(() -> {
+        AppExecutor.execute(() -> {
             try {
                 LocalHealthReportExporter.openReportsDirectory();
                 showAlert(Alert.AlertType.INFORMATION, "Directory Opened",
@@ -196,7 +205,7 @@ public class HealthDiagnosticsController implements Initializable {
                 showAlert(Alert.AlertType.ERROR, "Error",
                     "Could not open reports directory:\n" + e.getMessage());
             }
-        }).start();
+        });
     }
     
     /**
@@ -231,22 +240,47 @@ public class HealthDiagnosticsController implements Initializable {
      * Start auto-refresh every 30 seconds
      */
     private void startAutoRefresh() {
-        Thread autoRefreshThread = new Thread(() -> {
-            while (true) {
-                try {
-                    Thread.sleep(30000); // 30 seconds
-                    Platform.runLater(this::refreshHealthInfo);
-                } catch (InterruptedException e) {
-                    break;
+        if (autoRefreshScheduler == null) {
+            synchronized (this) {
+                if (autoRefreshScheduler == null) {
+                    ThreadFactory tf = r -> {
+                        Thread t = new Thread(r, "HealthAutoRefresh");
+                        t.setDaemon(true);
+                        return t;
+                    };
+                    autoRefreshScheduler = Executors.newSingleThreadScheduledExecutor(tf);
                 }
             }
-        });
-        autoRefreshThread.setDaemon(true);
-        autoRefreshThread.start();
+        }
+        if (autoRefreshFuture == null || autoRefreshFuture.isCancelled() || autoRefreshFuture.isDone()) {
+            autoRefreshFuture = autoRefreshScheduler.scheduleAtFixedRate(() -> {
+                try {
+                    refreshHealthInfo();
+                } catch (Exception e) {
+                    logger.warn("Auto-refresh failed", e);
+                }
+            }, AUTO_REFRESH_SECONDS, AUTO_REFRESH_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    private void stopAutoRefresh() {
+        ScheduledFuture<?> future = autoRefreshFuture;
+        autoRefreshFuture = null;
+        if (future != null) {
+            future.cancel(true);
+        }
+        ScheduledExecutorService scheduler = autoRefreshScheduler;
+        autoRefreshScheduler = null;
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+        }
     }
     
     public void setStage(Stage stage) {
         this.stage = stage;
+        if (this.stage != null) {
+            this.stage.setOnHidden(e -> stopAutoRefresh());
+        }
     }
 }
 

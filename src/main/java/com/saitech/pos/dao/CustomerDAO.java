@@ -48,9 +48,10 @@ public class CustomerDAO {
             ps.setString(3, "%" + query + "%");
             ps.setInt(4, TenantContext.getCurrentTenantId());
             ps.setInt(5, limit);
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                customers.add(mapResultSetToCustomer(rs));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    customers.add(mapResultSetToCustomer(rs));
+                }
             }
         } catch (SQLException e) {
             logger.error("Database error in CustomerDAO", e);
@@ -122,9 +123,10 @@ public class CustomerDAO {
                 PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, id);
             ps.setInt(2, TenantContext.getCurrentTenantId());
-            ResultSet rs = ps.executeQuery();
-            if (rs.next()) {
-                return mapResultSetToCustomer(rs);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToCustomer(rs);
+                }
             }
         } catch (SQLException e) {
             logger.error("Database error in CustomerDAO", e);
@@ -139,9 +141,10 @@ public class CustomerDAO {
                 PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, phone);
             ps.setInt(2, TenantContext.getCurrentTenantId());
-            ResultSet rs = ps.executeQuery();
-            if (rs.next()) {
-                return mapResultSetToCustomer(rs);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToCustomer(rs);
+                }
             }
         } catch (SQLException e) {
             logger.error("Database error in CustomerDAO", e);
@@ -178,9 +181,11 @@ public class CustomerDAO {
 
             int affected = ps.executeUpdate();
             if (affected > 0) {
-                ResultSet keys = ps.getGeneratedKeys();
-                if (keys.next())
-                    customer.setId(keys.getInt(1));
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    if (keys.next()) {
+                        customer.setId(keys.getInt(1));
+                    }
+                }
                 return true;
             }
         } catch (SQLException e) {

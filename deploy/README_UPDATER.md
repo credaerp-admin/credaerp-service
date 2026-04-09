@@ -35,6 +35,19 @@ The install and update flow does not:
 | Windows | `%USERPROFILE%\\ArogyaPOS` |
 | macOS | `~/ArogyaPOS` |
 
+External config file (this is what the app reads first):
+
+| Platform | Config Path |
+| --- | --- |
+| Windows | `%USERPROFILE%\\ArogyaPOS\\config.properties` |
+| macOS | `~/ArogyaPOS/config.properties` |
+
+Important rules:
+
+- do not embed real database passwords inside the shipped release bundle
+- set `db.password` on the client machine in `config.properties`
+- installers and launchers will create `config.properties` from template if missing, but will not overwrite an existing one
+
 Desktop launchers created by the installer:
 
 - `ArogyaPOS`

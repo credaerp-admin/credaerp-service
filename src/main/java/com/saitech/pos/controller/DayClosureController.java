@@ -55,7 +55,9 @@ public class DayClosureController implements Initializable {
                     calculateTotalExpected();
                     calculateDifference();
                 }
-            } catch (Exception ex) {}
+            } catch (Exception ex) {
+                logger.debug("Ignoring invalid opening balance input while typing: '{}'", newVal);
+            }
         });
         
         loadCurrentClosure();

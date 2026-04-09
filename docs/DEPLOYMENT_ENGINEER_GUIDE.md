@@ -61,7 +61,7 @@ Before install, confirm:
 - Java 17 runtime is present
 - PostgreSQL is installed and reachable
 - `pg_dump`, `pg_restore`, and `psql` are available
-- correct database credentials are ready
+- correct database credentials are ready (and will be stored on the client machine in `config.properties`)
 - the user has write access to their home directory
 - printer driver is installed if the site uses physical printing
 
@@ -73,6 +73,19 @@ Before install, confirm:
 | macOS | `~/ArogyaPOS` |
 
 The installer also creates desktop launchers for app start and update.
+
+## 6.1 External Config (Mandatory For Prod)
+
+The app reads database settings from an external config file first:
+
+- Windows: `%USERPROFILE%\\ArogyaPOS\\config.properties`
+- macOS: `~/ArogyaPOS/config.properties`
+
+Before first launch, ensure:
+
+- `db.url` is correct for the local PostgreSQL instance
+- `db.user` is correct
+- `db.password` is set (templates ship with a blank password so production credentials are not embedded in the release bundle)
 
 ## 7. New Client Installation
 
