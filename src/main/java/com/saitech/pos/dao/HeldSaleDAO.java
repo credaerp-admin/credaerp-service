@@ -256,6 +256,24 @@ public class HeldSaleDAO {
         return heldSale;
     }
 
+    /**
+     * Cleans up held sales older than 24 hours.
+     * Due to ON DELETE CASCADE, this automatically clears held_sale_items and held_sale_payments.
+     * Note: Held sales do NOT reserve inventory in ArogyaPOS, so no stock ledger release is necessary.
+     */
+    public void cleanupExpiredHeldSales() {
+        String sql = "DELETE FROM held_sale WHERE held_at < CURRENT_TIMESTAMP - INTERVAL '24 hours'";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int deleted = ps.executeUpdate();
+            if (deleted > 0) {
+                logger.info("Cleaned up {} expired held sales older than 24 hours.", deleted);
+            }
+        } catch (SQLException e) {
+            logger.error("Error cleaning up expired held sales", e);
+        }
+    }
+
     private void saveHeldSalePayments(Connection conn, int heldSaleId, List<SalePayment> payments, int tenantId) throws SQLException {
         if (payments == null || payments.isEmpty()) {
             return;

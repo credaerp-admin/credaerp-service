@@ -9,6 +9,7 @@ import com.saitech.pos.model.Customer;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.PrinterUtil;
 import com.saitech.pos.util.SessionManager;
 import javafx.animation.PauseTransition;
 import javafx.collections.FXCollections;
@@ -342,9 +343,22 @@ public class AdvanceOrderFormController implements Initializable {
             @Override protected void succeeded() {
                 String orderNo = getValue();
                 if (orderNo != null) {
-                    AlertUtil.showInfo("Order Saved",
+                    boolean print = AlertUtil.showConfirm("Order Saved",
                             "Advance Order " + orderNo + " has been created successfully.\n" +
-                            "Out-of-stock items have been automatically added to the procurement queue.");
+                            "Out-of-stock items have been automatically added to the procurement queue.\n\n" +
+                            "Would you like to print the order receipt now?", "Print Receipt");
+                    
+                    if (print) {
+                        AppExecutor.runTask(new javafx.concurrent.Task<AdvanceOrder>() {
+                            @Override protected AdvanceOrder call() {
+                                return advanceOrderDAO.getAdvanceOrderByNo(orderNo);
+                            }
+                            @Override protected void succeeded() {
+                                if (getValue() != null) PrinterUtil.printAdvanceOrder(getValue());
+                            }
+                        });
+                    }
+                    
                     if (onSaved != null) onSaved.run();
                     closeForm();
                 } else {

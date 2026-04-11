@@ -321,6 +321,31 @@ public class AdvanceOrderDAO {
         }
     }
 
+    public AdvanceOrder getAdvanceOrderByNo(String orderNo) {
+        if (orderNo == null || orderNo.isBlank()) return null;
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            AdvanceOrder order = null;
+            String sql = "SELECT ao.*, u.username AS created_by_username FROM advance_order ao " +
+                    "LEFT JOIN app_user u ON ao.created_by = u.id AND u.tenant_id = ao.tenant_id " +
+                    "WHERE ao.order_no = ? AND ao.tenant_id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, orderNo);
+                ps.setInt(2, TenantContext.getCurrentTenantId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        order = mapHeader(rs);
+                    }
+                }
+            }
+            if (order == null) return null;
+            order.setItems(getItemsForOrder(conn, order.getId()));
+            return order;
+        } catch (SQLException e) {
+            logger.error("Error fetching advance order by no {}", orderNo, e);
+            return null;
+        }
+    }
+
     /** Counts orders by status for dashboard KPI stats. */
     public int countByStatus(String status) {
         String sql = "SELECT COUNT(*) FROM advance_order WHERE tenant_id = ? AND status = ?";
@@ -404,6 +429,14 @@ public class AdvanceOrderDAO {
                 clearOutstandingShortagesForOrder(conn, orderId, tenantId);
                 updateOrderStatus(conn, orderId, STATUS_CANCELLED, tenantId);
 
+                // Auto-refund any advance payment upon cancellation
+                String refundSql = "UPDATE advance_order SET refund_date = CURRENT_TIMESTAMP WHERE id = ? AND advance_amount_paid > 0 AND tenant_id = ?";
+                try (PreparedStatement ps = conn.prepareStatement(refundSql)) {
+                    ps.setInt(1, orderId);
+                    ps.setInt(2, tenantId);
+                    ps.executeUpdate();
+                }
+
                 String cancelItemsSql = "UPDATE advance_order_item SET item_status = 'CANCELLED' " +
                         "WHERE advance_order_id = ? AND item_status NOT IN ('CONVERTED') AND tenant_id = ?";
                 try (PreparedStatement ps = conn.prepareStatement(cancelItemsSql)) {
@@ -457,6 +490,34 @@ public class AdvanceOrderDAO {
         } catch (SQLException e) {
             logger.error("Connection error expiring order", e);
             return false;
+        }
+    }
+
+    /**
+     * Automatically cancels unpaid advance orders older than 3 days.
+     * Orders with advance_amount_paid > 0 are deliberately ignored.
+     */
+    public void autoCancelUnpaidOrders() {
+        String query = "SELECT id FROM advance_order WHERE status IN ('PENDING', 'READY_FOR_PICKUP') " +
+                "AND (advance_amount_paid IS NULL OR advance_amount_paid <= 0) " +
+                "AND created_at < CURRENT_TIMESTAMP - INTERVAL '3 days'";
+        List<Integer> idsToCancel = new ArrayList<>();
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(query);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                idsToCancel.add(rs.getInt("id"));
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching unpaid orders for auto-cancellation", e);
+            return;
+        }
+
+        for (Integer id : idsToCancel) {
+            boolean success = cancelOrder(id, "System Auto-Cancel: 3-day timeout without advance payment");
+            if (success) {
+                logger.info("Auto-cancelled unpaid advance order ID: {}", id);
+            }
         }
     }
 

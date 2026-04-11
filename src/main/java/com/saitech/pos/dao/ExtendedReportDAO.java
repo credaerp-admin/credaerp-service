@@ -519,7 +519,10 @@ public class ExtendedReportDAO {
                 "COALESCE(pi.invoice_no, '-') AS purchase_invoice_no, " +
                 "COALESCE(si.invoice_no, '-') AS sale_invoice_no, " +
                 "COALESCE(aoi.item_status, 'PENDING') AS item_status, " +
-                "COALESCE(ao.status, 'PENDING') AS order_status " +
+                "COALESCE(ao.status, 'PENDING') AS order_status, " +
+                "COALESCE(ao.advance_amount_paid, 0) AS advance_amount_paid, " +
+                "COALESCE(ao.estimated_total_amount, 0) AS estimated_total_amount, " +
+                "ao.payment_mode " +
                 "FROM advance_order_item aoi " +
                 "JOIN advance_order ao ON aoi.advance_order_id = ao.id AND ao.tenant_id = aoi.tenant_id " +
                 "LEFT JOIN item i ON aoi.item_id = i.id AND i.tenant_id = aoi.tenant_id " +
@@ -557,6 +560,9 @@ public class ExtendedReportDAO {
                     row.put("sale_invoice_no", JdbcUtil.safeGetString(rs, "sale_invoice_no"));
                     row.put("item_status", JdbcUtil.safeGetString(rs, "item_status"));
                     row.put("order_status", JdbcUtil.safeGetString(rs, "order_status"));
+                    row.put("advance_amount_paid", JdbcUtil.safeGetBigDecimal(rs, "advance_amount_paid"));
+                    row.put("estimated_total", JdbcUtil.safeGetBigDecimal(rs, "estimated_total_amount"));
+                    row.put("payment_mode", JdbcUtil.safeGetString(rs, "payment_mode"));
                     rows.add(row);
                 }
             }

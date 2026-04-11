@@ -80,6 +80,17 @@ public class MainController implements Initializable {
         applyRoleBasedAccess();
         showDashboard();
 
+        // Background cleanup tasks (Held sales, uncollected Advance Orders, and Archive rotations)
+        AppExecutor.runTask(new javafx.concurrent.Task<Void>() {
+            @Override protected Void call() {
+                new com.saitech.pos.dao.HeldSaleDAO().cleanupExpiredHeldSales();
+                new com.saitech.pos.dao.AdvanceOrderDAO().autoCancelUnpaidOrders();
+                com.saitech.pos.dao.InventoryLedgerDAO.archiveOldData();
+                new com.saitech.pos.dao.AuditDAO().archiveOldData();
+                return null;
+            }
+        });
+
         // Refresh quick stats every 60 seconds + check session
         sessionTimeline = new Timeline(new KeyFrame(Duration.minutes(1), e -> {
             updateQuickStats();

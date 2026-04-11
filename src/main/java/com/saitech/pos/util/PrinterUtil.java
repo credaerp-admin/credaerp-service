@@ -221,6 +221,31 @@ public class PrinterUtil {
     }
 
     // ═══════════════════════════════════════════════════════════════════════
+    //  Advance Order
+    // ═══════════════════════════════════════════════════════════════════════
+
+    public static void printAdvanceOrder(AdvanceOrder order) {
+        CompanySettings cs = getSettings();
+        TransactionPrintDocument doc = AdvanceOrderPrintLayout.document(order, cs);
+        String jobName = "Advance_Order" + (order != null ? "_" + order.getOrderNo() : "");
+        printTransactionDoc(doc, cs, jobName,
+                () -> AdvanceOrderPrintLayout.buildPages(order, cs), null);
+    }
+
+    public static Node createAdvanceOrderContent(AdvanceOrder order) {
+        CompanySettings cs = getSettings();
+        return AdvanceOrderPrintLayout.build(order, cs);
+    }
+
+    public static void exportAdvanceOrderToPdf(AdvanceOrder order, Consumer<Boolean> onComplete) {
+        CompanySettings cs = getSettings();
+        exportTransactionToPdf(
+                AdvanceOrderPrintLayout.document(order, cs),
+                () -> AdvanceOrderPrintLayout.buildPages(order, cs),
+                onComplete);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
     //  Reports
     // ═══════════════════════════════════════════════════════════════════════
 

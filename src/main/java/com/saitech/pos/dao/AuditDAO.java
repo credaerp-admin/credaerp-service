@@ -234,4 +234,38 @@ public class AuditDAO {
         }
         return 0;
     }
+
+    /**
+     * Safely migrates audit_log rows older than 3 years to the archive table.
+     * Keeps the primary audit_log table lean and high-performing.
+     */
+    public void archiveOldData() {
+        String insertSql = "INSERT INTO audit_log_archive " +
+                "SELECT id, table_name, record_id, action, old_values, new_values, description, " +
+                "user_id, username, ip_address, tenant_id, created_at " +
+                "FROM audit_log WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '3 years'";
+        String deleteSql = "DELETE FROM audit_log WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '3 years'";
+
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean prev = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try (PreparedStatement insertPs = conn.prepareStatement(insertSql);
+                 PreparedStatement deletePs = conn.prepareStatement(deleteSql)) {
+                
+                int archived = insertPs.executeUpdate();
+                if (archived > 0) {
+                    deletePs.executeUpdate();
+                    logger.info("Successfully archived {} audit log rows older than 3 years.", archived);
+                }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                logger.error("Error during audit log archiving via transaction", e);
+            } finally {
+                conn.setAutoCommit(prev);
+            }
+        } catch (SQLException e) {
+            logger.error("Connection error during audit log archiving", e);
+        }
+    }
 }

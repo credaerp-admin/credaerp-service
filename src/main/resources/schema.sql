@@ -653,6 +653,22 @@ CREATE TABLE IF NOT EXISTS audit_log (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Audit Log Archive
+CREATE TABLE IF NOT EXISTS audit_log_archive (
+    id BIGINT PRIMARY KEY,
+    table_name VARCHAR(100) NOT NULL,
+    record_id INTEGER,
+    action VARCHAR(20) NOT NULL,
+    old_values JSONB,
+    new_values JSONB,
+    description TEXT,
+    user_id INTEGER,
+    username VARCHAR(50),
+    ip_address VARCHAR(50),
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP
+);
+
 -- Strict Stock Ledger for tracking all inventory movements
 CREATE TABLE IF NOT EXISTS inventory_ledger (
     id BIGSERIAL PRIMARY KEY,
@@ -665,6 +681,19 @@ CREATE TABLE IF NOT EXISTS inventory_ledger (
     user_id INTEGER REFERENCES app_user(id),
     tenant_id INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS inventory_ledger_archive (
+    id BIGINT PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES item(id),
+    batch_id INTEGER REFERENCES item_batch(id),
+    batch_no VARCHAR(100),
+    transaction_type VARCHAR(50) NOT NULL,
+    reference_no VARCHAR(100),
+    quantity_change INTEGER NOT NULL,
+    user_id INTEGER REFERENCES app_user(id),
+    tenant_id INTEGER DEFAULT 1,
+    created_at TIMESTAMP
 );
 
 -- Day Closure / Shift Reconciliation
@@ -1522,6 +1551,10 @@ BEGIN
 
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='advance_order' AND column_name='estimated_total_amount') THEN
         ALTER TABLE advance_order ADD COLUMN estimated_total_amount DECIMAL(12,2) DEFAULT 0;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='advance_order' AND column_name='refund_date') THEN
+        ALTER TABLE advance_order ADD COLUMN refund_date TIMESTAMP;
     END IF;
 
     IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='advance_order_item') THEN

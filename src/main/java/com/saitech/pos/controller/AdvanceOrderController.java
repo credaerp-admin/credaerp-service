@@ -16,6 +16,7 @@ import com.saitech.pos.util.AdvanceOrderWorkflowUtil;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.PosWorkflowContext;
+import com.saitech.pos.util.PrinterUtil;
 import com.saitech.pos.util.SessionManager;
 import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleStringProperty;
@@ -223,17 +224,23 @@ public class AdvanceOrderController implements Initializable {
                     readyBtn.setDisable("READY_FOR_PICKUP".equals(o.getStatus()) ||
                             "STOCK_AVAILABLE".equals(o.getStatus()));
 
+                    Button printBtn = smallBtn("🖨️", "-fx-background-color:#f1f5f9; -fx-text-fill:#334155;");
+                    printBtn.setOnAction(e -> handlePrint(o));
+
                     Button cancelBtn = smallBtn("❌", "-fx-background-color:#fef2f2; -fx-text-fill:#ef4444;");
                     cancelBtn.setOnAction(e -> handleCancel(o));
 
                     Button expireBtn = smallBtn("⏰", "-fx-background-color:#f1f5f9; -fx-text-fill:#64748b;");
                     expireBtn.setOnAction(e -> handleExpire(o));
 
-                    hb.getChildren().addAll(readyBtn, cancelBtn, expireBtn);
+                    hb.getChildren().addAll(readyBtn, printBtn, cancelBtn, expireBtn);
                 } else {
+                    Button printBtn = smallBtn("🖨️", "-fx-background-color:#f1f5f9; -fx-text-fill:#334155;");
+                    printBtn.setOnAction(e -> handlePrint(o));
+
                     Label done = new Label(o.getStatusDisplay());
                     done.setStyle("-fx-font-size:11px; -fx-text-fill:#64748b;");
-                    hb.getChildren().add(done);
+                    hb.getChildren().addAll(done, printBtn);
                 }
             }
 
@@ -375,9 +382,14 @@ public class AdvanceOrderController implements Initializable {
     }
 
     private void handleCancel(AdvanceOrder order) {
+        String refundMode = "Cash".equalsIgnoreCase(order.getPaymentMode()) ? "CASH" : "UPI";
+        String extraMsg = (order.getAdvanceAmountPaid() != null && order.getAdvanceAmountPaid().compareTo(java.math.BigDecimal.ZERO) > 0)
+                ? "This will automatically document and process a " + refundMode + " REFUND of Rs. " + order.getAdvanceAmountPaid() + " today.\n\n"
+                : "";
+
         boolean confirmed = AlertUtil.showConfirm("Cancel Order",
                 "Cancel advance order " + order.getOrderNo() + "?",
-                "Reserved stock will be released. This action cannot be undone.");
+                extraMsg + "Reserved stock will be released. This action cannot be undone.");
         if (!confirmed) return;
 
         AppExecutor.runTask(new javafx.concurrent.Task<Boolean>() {
@@ -416,6 +428,25 @@ public class AdvanceOrderController implements Initializable {
             }
             @Override protected void failed() {
                 AlertUtil.showError("Error", "Could not expire order: " + getException().getMessage());
+            }
+        });
+    }
+
+    private void handlePrint(AdvanceOrder order) {
+        AppExecutor.runTask(new javafx.concurrent.Task<AdvanceOrder>() {
+            @Override protected AdvanceOrder call() {
+                return advanceOrderDAO.getAdvanceOrderById(order.getId());
+            }
+            @Override protected void succeeded() {
+                AdvanceOrder fullOrder = getValue();
+                if (fullOrder != null) {
+                    PrinterUtil.printAdvanceOrder(fullOrder);
+                } else {
+                    AlertUtil.showError("Print Error", "Could not load order details for printing.");
+                }
+            }
+            @Override protected void failed() {
+                AlertUtil.showError("Error", "Print job failed: " + getException().getMessage());
             }
         });
     }
@@ -674,10 +705,6 @@ public class AdvanceOrderController implements Initializable {
                 : "Cash";
         payments.add(new SalePayment(advanceMode, appliedAdvance, null, null, null));
 
-        BigDecimal remainingAmount = totalAmount.subtract(appliedAdvance);
-        if (remainingAmount.compareTo(BigDecimal.ZERO) > 0) {
-            payments.add(new SalePayment("Cash", remainingAmount, null, null, null));
-        }
         return payments;
     }
 

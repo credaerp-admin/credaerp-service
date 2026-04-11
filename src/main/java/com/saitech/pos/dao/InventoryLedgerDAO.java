@@ -49,4 +49,34 @@ public class InventoryLedgerDAO {
         }
         ps.setInt(paramStartIndex, TenantContext.getCurrentTenantId());
     }
+
+    /**
+     * Safely migrates inventory_ledger rows older than 5 years to the archive table to preserve dashboard performance.
+     */
+    public static void archiveOldData() {
+        String insertSql = "INSERT INTO inventory_ledger_archive SELECT * FROM inventory_ledger WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '5 years'";
+        String deleteSql = "DELETE FROM inventory_ledger WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '5 years'";
+
+        try (Connection conn = com.saitech.pos.util.DatabaseUtil.getConnection()) {
+            boolean prev = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try (PreparedStatement insertPs = conn.prepareStatement(insertSql);
+                 PreparedStatement deletePs = conn.prepareStatement(deleteSql)) {
+                 
+                int archived = insertPs.executeUpdate();
+                if (archived > 0) {
+                    deletePs.executeUpdate();
+                    logger.info("Successfully archived {} inventory ledger rows older than 5 years.", archived);
+                }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                logger.error("Error during inventory ledger archiving via transaction", e);
+            } finally {
+                conn.setAutoCommit(prev);
+            }
+        } catch (SQLException e) {
+            logger.error("Connection error during inventory ledger archiving", e);
+        }
+    }
 }

@@ -53,6 +53,7 @@ public class AdvanceOrder {
     private String createdByUsername;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private LocalDateTime refundDate;
 
     // ── Items (eager-loaded when needed) ─────────────────────────────────
     private List<AdvanceOrderItem> items = new ArrayList<>();
