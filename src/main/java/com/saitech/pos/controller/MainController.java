@@ -342,6 +342,12 @@ public class MainController implements Initializable {
     }
 
     @FXML
+    private void showAdvanceOrders() {
+        SessionManager.touchSession();
+        loadView("advance_orders.fxml");
+    }
+
+    @FXML
     private void showCustomers() {
         SessionManager.touchSession();
         loadView("customer.fxml");
@@ -551,7 +557,7 @@ public class MainController implements Initializable {
 
     /**
      * Register global keyboard shortcuts on the scene.
-     * F1=POS, F2=Procurement, F5=Customers, F8=Reports, F9=Inventory, Ctrl+L=Logout
+     * F1=POS, F2=Procurement, F3=Advance Orders, F5=Customers, F8=Reports, F9=Inventory, Ctrl+L=Logout
      */
     private void registerGlobalShortcuts() {
         if (contentArea.getScene() == null) return;
@@ -577,6 +583,10 @@ public class MainController implements Initializable {
                     showReports();
                     event.consume();
                     break;
+                case F3:
+                    showAdvanceOrders();
+                    event.consume();
+                    break;
                 case F9:
                     showInventory();
                     event.consume();
@@ -591,6 +601,6 @@ public class MainController implements Initializable {
                     break;
             }
         });
-        logger.info("Global keyboard shortcuts registered (F1-F9, Ctrl+L)");
+        logger.info("Global keyboard shortcuts registered (F1-F9, Ctrl+L, F3)");
     }
 }

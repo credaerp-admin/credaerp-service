@@ -187,7 +187,8 @@ public class ReportsController implements Initializable {
         // Enforce exactly 10 rows per page at a consistent height
         reportsTable.setFixedCellSize(REPORT_ROW_HEIGHT);
         reportsTable.setItems(currentData);
-        reportsTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        // Fill the available horizontal space (better UX than leaving empty right-side gaps)
+        reportsTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         configureReportsViewport();
 
         initializeReportLibrary();
@@ -330,6 +331,9 @@ public class ReportsController implements Initializable {
             }),
             new ExtendedReportMeta("purchaseOrderAdjustment", "Purchase Order Adjustment", "Open and fulfilled shortage-driven purchase order adjustments.", "Use this to reconcile ordered shortages against actual inward receipts.", "Operations workspace", "Procurement control", "Built from the shortage and PO fulfillment workflow.", false, new ReportColumn[]{
                 new ReportColumn("Order Ref", "order_ref", 130, ColumnType.TEXT), new ReportColumn("Date", "report_date", 110, ColumnType.DATE), new ReportColumn("Item", "item_name", 220, ColumnType.TEXT), new ReportColumn("Vendor", "vendor_name", 180, ColumnType.TEXT), new ReportColumn("Requested", "requested_qty", 90, ColumnType.QTY), new ReportColumn("Fulfilled", "fulfilled_qty", 90, ColumnType.QTY), new ReportColumn("Pending", "pending_qty", 90, ColumnType.QTY), new ReportColumn("Status", "status", 110, ColumnType.TEXT), new ReportColumn("Purchase Invoice", "purchase_invoice_no", 130, ColumnType.TEXT)
+            }),
+            new ExtendedReportMeta("advanceOrderFulfillment", "Advance Order Fulfillment", "Advance-order procurement and conversion trail including receipt batches, expiry, and sale linkage.", "Use this to audit whether ordered medicine was procured, reserved, and finally billed against the customer order.", "Operations workspace", "Advance-order control", "Built from advance orders, shortage procurement, inward receipts, and final converted sales.", false, new ReportColumn[]{
+                new ReportColumn("Order No", "order_no", 130, ColumnType.TEXT), new ReportColumn("Date", "report_date", 110, ColumnType.DATE), new ReportColumn("Customer", "customer_name", 180, ColumnType.TEXT), new ReportColumn("Item", "item_name", 220, ColumnType.TEXT), new ReportColumn("Vendor", "vendor_name", 180, ColumnType.TEXT), new ReportColumn("Ordered", "ordered_qty", 90, ColumnType.QTY), new ReportColumn("Reserved", "reserved_qty", 90, ColumnType.QTY), new ReportColumn("Received", "received_qty", 90, ColumnType.QTY), new ReportColumn("Batch", "batch_no", 120, ColumnType.TEXT), new ReportColumn("Expiry", "expiry_date", 110, ColumnType.DATE), new ReportColumn("Purchase Invoice", "purchase_invoice_no", 130, ColumnType.TEXT), new ReportColumn("Sale Invoice", "sale_invoice_no", 120, ColumnType.TEXT), new ReportColumn("Item Status", "item_status", 120, ColumnType.TEXT), new ReportColumn("Order Status", "order_status", 120, ColumnType.TEXT)
             }),
             new ExtendedReportMeta("taxIntegrity", "Tax Integrity", "Self-audit report to find tax drift, invoice mismatch, and missing tax maintenance.", "Run monthly before statutory review and accountant handoff.", "Compliance workspace", "Tax control", "Highlights data integrity issues; not a statutory filing output.", false, new ReportColumn[]{
                 new ReportColumn("Issue Type", "issue_type", 160, ColumnType.TEXT), new ReportColumn("Reference", "reference_no", 130, ColumnType.TEXT), new ReportColumn("Date", "issue_date", 110, ColumnType.DATE), new ReportColumn("Detail", "detail", 320, ColumnType.TEXT), new ReportColumn("Expected", "expected_value", 110, ColumnType.AMOUNT), new ReportColumn("Actual", "actual_value", 110, ColumnType.AMOUNT)
@@ -518,6 +522,7 @@ public class ReportsController implements Initializable {
             case "vendorwiseStock" -> extendedReportDAO.getVendorwiseStock();
             case "vendorWiseExpiryIssue" -> extendedReportDAO.getVendorWiseExpiryIssue(sDate, eDate);
             case "purchaseOrderAdjustment" -> extendedReportDAO.getPurchaseOrderAdjustments(sDate, eDate);
+            case "advanceOrderFulfillment" -> extendedReportDAO.getAdvanceOrderFulfillmentReport(sDate, eDate);
             case "stockRegister" -> extendedReportDAO.getStockRegister(sDate, eDate);
             case "customerLedger" -> extendedReportDAO.getCustomerLedger(sDate, eDate);
             case "vendorLedger" -> extendedReportDAO.getVendorLedger(sDate, eDate);

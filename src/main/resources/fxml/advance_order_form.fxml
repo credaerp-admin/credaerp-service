@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="0" prefWidth="780" prefHeight="600"
+      style="-fx-background-color: #f8fafc;"
+      xmlns="http://javafx.com/javafx/17"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="com.saitech.pos.controller.AdvanceOrderFormController">
+
+    <!-- ══ MODAL HEADER ════════════════════════════════════════════ -->
+    <HBox alignment="CENTER_LEFT" spacing="12"
+          style="-fx-background-color: linear-gradient(to right, #1066c2, #0f766e);
+                 -fx-padding: 18 24;">
+        <Label text="📋" style="-fx-font-size:22px;"/>
+        <VBox spacing="2">
+            <Label fx:id="titleLabel" text="New Advance Order"
+                   style="-fx-font-size:16px; -fx-font-weight:800; -fx-text-fill:white;"/>
+            <Label text="Register customer's future medicine request"
+                   style="-fx-font-size:12px; -fx-text-fill:rgba(255,255,255,0.80);"/>
+        </VBox>
+    </HBox>
+
+    <!-- ══ FORM BODY ════════════════════════════════════════════════ -->
+    <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS"
+                style="-fx-background-color:transparent; -fx-background:transparent; -fx-border-width:0;">
+        <VBox spacing="16" style="-fx-padding: 20 24;">
+
+            <!-- ─ Customer Info Section ─ -->
+            <VBox spacing="10"
+                  style="-fx-background-color: white; -fx-background-radius:12; -fx-padding:16;
+                         -fx-border-color:-t-border; -fx-border-width:1; -fx-border-radius:12;
+                         -fx-effect:dropshadow(gaussian,rgba(0,0,0,0.04),8,0,0,2);">
+                <HBox alignment="CENTER_LEFT" spacing="8">
+                    <Label text="👤" style="-fx-font-size:16px;"/>
+                    <Label text="Customer Information"
+                           style="-fx-font-size:13px; -fx-font-weight:800; -fx-text-fill:#0f172a;"/>
+                </HBox>
+
+                <GridPane hgap="12" vgap="10">
+                    <columnConstraints>
+                        <ColumnConstraints hgrow="ALWAYS" percentWidth="50"/>
+                        <ColumnConstraints hgrow="ALWAYS" percentWidth="50"/>
+                    </columnConstraints>
+
+                    <VBox spacing="4" GridPane.columnIndex="0" GridPane.rowIndex="0">
+                        <Label text="Search Existing Customer" style="-fx-font-size:11px; -fx-font-weight:700; -fx-text-fill:#64748b;"/>
+                        <ComboBox fx:id="customerCombo" maxWidth="Infinity"
+                                  promptText="Type name or phone to search..."/>
+                    </VBox>
+
+                    <VBox spacing="4" GridPane.columnIndex="1" GridPane.rowIndex="0">
+                        <Label text="Customer Name *" style="-fx-font-size:11px; -fx-font-weight:700; -fx-text-fill:#64748b;"/>
+                        <TextField fx:id="customerNameField" promptText="Full customer name" maxWidth="Infinity"/>
+                    </VBox>
+
+                    <VBox spacing="4" GridPane.columnIndex="0" GridPane.rowIndex="1">
+                        <Label text="Phone Number" style="-fx-font-size:11px; -fx-font-weight:700; -fx-text-fill:#64748b;"/>
+                        <TextField fx:id="customerPhoneField" promptText="Mobile / WhatsApp number" maxWidth="Infinity"/>
+                    </VBox>
+
+                    <VBox spacing="4" GridPane.columnIndex="1" GridPane.rowIndex="1">
+                        <Label text="Required By Date" style="-fx-font-size:11px; -fx-font-weight:700; -fx-text-fill:#64748b;"/>
+                        <DatePicker fx:id="requiredByDatePicker" maxWidth="Infinity"/>
+                    </VBox>
+                </GridPane>
+            </VBox>
+
+            <!-- ─ Prescription Section ─ -->
+            <VBox spacing="10"
+                  style="-fx-background-color: white; -fx-background-radius:12; -fx-padding:16;
+                         -fx-border-color:-t-border; -fx-border-width:1; -fx-border-radius:12;
+                         -fx-effect:dropshadow(gaussian,rgba(0,0,0,0.04),8,0,0,2);">
+                <HBox alignment="CENTER_LEFT" spacing="8">
+                    <Label text="🩺" style="-fx-font-size:16px;"/>
+                    <Label text="Prescription Details (Optional)"
+                           style="-fx-font-size:13px; -fx-font-weight:800; -fx-text-fill:#0f172a;"/>
+                </HBox>
+                <GridPane hgap="12" vgap="10">
+                    <columnConstraints>
+                        <ColumnConstraints hgrow="ALWAYS" percentWidth="50"/>
+                        <ColumnConstraints hgrow="ALWAYS" percentWidth="50"/>
+                    </columnConstraints>
+                    <VBox spacing="4" GridPane.columnIndex="0" GridPane.rowIndex="0">
+                        <Label text="Doctor Name" style="-fx-font-size:11px; -fx-font-weight:700; -fx-text-fill:#64748b;"/>
+                        <TextField fx:id="doctorNameField" promptText="Prescribing doctor" maxWidth="Infinity"/>
+                    </VBox>
+                    <VBox spacing="4" GridPane.columnIndex="1" GridPane.rowIndex="0">
+                        <Label text="Prescription No." style="-fx-font-size:11px; -fx-font-weight:700; -fx-text-fill:#64748b;"/>
+                        <TextField fx:id="prescriptionNoField" promptText="Rx / Prescription reference" maxWidth="Infinity"/>
+                    </VBox>
+                </GridPane>
+            </VBox>
+
+            <!-- ─ Medicine Rows Section ─ -->
+            <VBox spacing="10"
+                  style="-fx-background-color: white; -fx-background-radius:12; -fx-padding:16;
+                         -fx-border-color:-t-border; -fx-border-width:1; -fx-border-radius:12;
+                         -fx-effect:dropshadow(gaussian,rgba(0,0,0,0.04),8,0,0,2);">
+                <HBox alignment="CENTER_LEFT" spacing="8">
+                    <Label text="💊" style="-fx-font-size:16px;"/>
+                    <Label text="Medicines Ordered *"
+                           style="-fx-font-size:13px; -fx-font-weight:800; -fx-text-fill:#0f172a;"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Label text="🟢 In Stock  🟠 Low Stock  🔴 Needs Procurement"
+                           style="-fx-font-size:10px; -fx-text-fill:#64748b; -fx-font-weight:600;"/>
+                </HBox>
+
+                <!-- Column Headers -->
+                <HBox spacing="8" style="-fx-padding:4 0 2 0;">
+                    <Label text="#" prefWidth="22" style="-fx-font-size:11px; -fx-font-weight:800; -fx-text-fill:#94a3b8;"/>
+                    <Label text="Medicine Name / Generic" prefWidth="320" style="-fx-font-size:11px; -fx-font-weight:800; -fx-text-fill:#94a3b8;"/>
+                    <Label text="Qty" prefWidth="60" style="-fx-font-size:11px; -fx-font-weight:800; -fx-text-fill:#94a3b8;"/>
+                    <Label text="Stock Status" prefWidth="160" style="-fx-font-size:11px; -fx-font-weight:800; -fx-text-fill:#94a3b8;"/>
+                </HBox>
+
+                <Separator/>
+
+                <!-- Dynamic medicine rows inserted here by controller -->
+                <VBox fx:id="medicineRowsContainer" spacing="4"/>
+
+                <Button fx:id="addRowBtn" text="＋ Add Another Medicine" onAction="#handleAddRow"
+                        style="-fx-background-color: #eff6ff; -fx-text-fill: #1066c2;
+                               -fx-font-weight: 800; -fx-font-size: 12px; -fx-padding: 8 16;
+                               -fx-background-radius: 8; -fx-border-color: #bfdbfe;
+                               -fx-border-radius: 8; -fx-border-width:1; -fx-cursor: hand;"/>
+            </VBox>
+
+            <!-- ─ Advance Payment Section ─ -->
+            <VBox spacing="10"
+                  style="-fx-background-color: white; -fx-background-radius:12; -fx-padding:16;
+                         -fx-border-color:-t-border; -fx-border-width:1; -fx-border-radius:12;
+                         -fx-effect:dropshadow(gaussian,rgba(0,0,0,0.04),8,0,0,2);">
+                <HBox alignment="CENTER_LEFT" spacing="8">
+                    <Label text="💰" style="-fx-font-size:16px;"/>
+                    <Label text="Advance Payment (Optional)"
+                           style="-fx-font-size:13px; -fx-font-weight:800; -fx-text-fill:#0f172a;"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Label text="Estimated Bill Total:" style="-fx-font-size:12px; -fx-font-weight:700; -fx-text-fill:#64748b;"/>
+                    <Label fx:id="estimatedTotalLabel" text="Rs. 0.00" style="-fx-font-size:14px; -fx-font-weight:800; -fx-text-fill:#0f172a;"/>
+                </HBox>
+                <GridPane hgap="12" vgap="10">
+                    <columnConstraints>
+                        <ColumnConstraints hgrow="ALWAYS" percentWidth="50"/>
+                        <ColumnConstraints hgrow="ALWAYS" percentWidth="50"/>
+                    </columnConstraints>
+                    <VBox spacing="4" GridPane.columnIndex="0" GridPane.rowIndex="0">
+                        <Label text="Advance Amount (Rs.)" style="-fx-font-size:11px; -fx-font-weight:700; -fx-text-fill:#64748b;"/>
+                        <TextField fx:id="advanceAmountField" promptText="0.00" maxWidth="Infinity"/>
+                    </VBox>
+                    <VBox spacing="4" GridPane.columnIndex="1" GridPane.rowIndex="0">
+                        <Label text="Payment Mode" style="-fx-font-size:11px; -fx-font-weight:700; -fx-text-fill:#64748b;"/>
+                        <ComboBox fx:id="paymentModeCombo" maxWidth="Infinity"/>
+                    </VBox>
+                </GridPane>
+                <VBox spacing="4">
+                    <Label text="Notes / Special Instructions" style="-fx-font-size:11px; -fx-font-weight:700; -fx-text-fill:#64748b;"/>
+                    <TextArea fx:id="notesArea" promptText="Any special instructions, alternative brands, etc."
+                              prefRowCount="2" maxWidth="Infinity"
+                              style="-fx-background-radius:8; -fx-border-radius:8;"/>
+                </VBox>
+            </VBox>
+
+        </VBox>
+    </ScrollPane>
+
+    <!-- ══ FOOTER ACTIONS ═══════════════════════════════════════════ -->
+    <HBox alignment="CENTER_RIGHT" spacing="12"
+          style="-fx-background-color: white; -fx-padding: 14 24;
+                 -fx-border-color: -t-border; -fx-border-width: 1 0 0 0;">
+        <Label fx:id="statusLabel" text="" visible="false"
+               style="-fx-font-size:12px; -fx-font-weight:700;"/>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Button fx:id="cancelFormBtn" text="Cancel" onAction="#handleCancel"
+                style="-fx-background-color: white; -fx-border-color: -t-border; -fx-border-width:1;
+                       -fx-border-radius:8; -fx-background-radius:8; -fx-font-weight:700;
+                       -fx-padding:9 22; -fx-cursor:hand;"/>
+        <Button fx:id="saveBtn" text="✔ Save Advance Order" onAction="#handleSave"
+                style="-fx-background-color: linear-gradient(to right, #1066c2, #0f766e);
+                       -fx-text-fill: white; -fx-font-weight: 800; -fx-font-size: 13px;
+                       -fx-padding: 9 22; -fx-background-radius: 8; -fx-cursor: hand;
+                       -fx-effect: dropshadow(gaussian,rgba(16,102,194,0.25),10,0,0,3);"/>
+    </HBox>
+
+</VBox>

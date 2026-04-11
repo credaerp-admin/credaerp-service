@@ -11,7 +11,9 @@ import org.mockito.MockedStatic;
 
 import java.math.BigDecimal;
 import java.sql.*;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -152,5 +154,52 @@ class ItemDAOTest {
         assertTrue(success);
         assertEquals(BigDecimal.ONE, item.getRatio());
         verify(mockPreparedStatement).setBigDecimal(17, BigDecimal.ONE);
+    }
+
+    @Test
+    void applyReservedQuantityToBatchesRemovesReservedStockFifo() {
+        ItemBatch first = new ItemBatch();
+        first.setId(1);
+        first.setBatchNo("A");
+        first.setExpiryDate(LocalDate.of(2026, 6, 30));
+        first.setQuantity(3);
+
+        ItemBatch second = new ItemBatch();
+        second.setId(2);
+        second.setBatchNo("B");
+        second.setExpiryDate(LocalDate.of(2026, 7, 31));
+        second.setQuantity(4);
+
+        List<ItemBatch> adjusted = ItemDAO.applyReservedQuantityToBatches(List.of(first, second), 5);
+
+        assertEquals(1, adjusted.size());
+        assertEquals("B", adjusted.get(0).getBatchNo());
+        assertEquals(2, adjusted.get(0).getQuantity());
+    }
+
+    @Test
+    void applyReservedQuantityToBatchesHonorsExactBatchReservationsBeforeFifo() {
+        ItemBatch first = new ItemBatch();
+        first.setId(10);
+        first.setBatchNo("EARLY");
+        first.setExpiryDate(LocalDate.of(2026, 5, 31));
+        first.setQuantity(5);
+
+        ItemBatch second = new ItemBatch();
+        second.setId(20);
+        second.setBatchNo("ORDERED");
+        second.setExpiryDate(LocalDate.of(2026, 8, 31));
+        second.setQuantity(4);
+
+        List<ItemBatch> adjusted = ItemDAO.applyReservedQuantityToBatches(
+                List.of(first, second),
+                Map.of(20, 3),
+                4);
+
+        assertEquals(2, adjusted.size());
+        assertEquals("EARLY", adjusted.get(0).getBatchNo());
+        assertEquals(4, adjusted.get(0).getQuantity());
+        assertEquals("ORDERED", adjusted.get(1).getBatchNo());
+        assertEquals(1, adjusted.get(1).getQuantity());
     }
 }

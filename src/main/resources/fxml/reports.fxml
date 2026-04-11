@@ -68,7 +68,7 @@
         </HBox>
 
         <VBox spacing="0" VBox.vgrow="ALWAYS">
-            <TableView fx:id="reportsTable" styleClass="reports-table" fixedCellSize="36.0" minHeight="416.0" prefHeight="416.0" maxHeight="416.0" VBox.vgrow="ALWAYS">
+            <TableView fx:id="reportsTable" maxWidth="Infinity" styleClass="reports-table" fixedCellSize="36.0" minHeight="416.0" prefHeight="416.0" maxHeight="416.0" VBox.vgrow="ALWAYS">
                 <placeholder><Label text="No records available for the selected period." /></placeholder>
             </TableView>
 

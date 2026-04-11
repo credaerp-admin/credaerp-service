@@ -1491,4 +1491,101 @@ BEGIN
     CREATE INDEX IF NOT EXISTS idx_vendor_phone_trgm ON vendor USING gin (phone gin_trgm_ops);
     CREATE INDEX IF NOT EXISTS idx_vendor_email_trgm ON vendor USING gin (email gin_trgm_ops);
 
+    -- ======================================================
+    -- ADVANCE ORDERS MODULE
+    -- ======================================================
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='advance_order') THEN
+        CREATE TABLE advance_order (
+            id SERIAL PRIMARY KEY,
+            order_no VARCHAR(50) NOT NULL,
+            customer_id INTEGER REFERENCES customer(id),
+            customer_name VARCHAR(255) NOT NULL,
+            customer_phone VARCHAR(30),
+            doctor_name VARCHAR(150),
+            prescription_no VARCHAR(100),
+            required_by_date DATE,
+            notes TEXT,
+            status VARCHAR(40) DEFAULT 'PENDING',
+            -- Status values: PENDING | STOCK_AVAILABLE | PROCUREMENT_NEEDED
+            -- AWAITING_PROCUREMENT | PARTIALLY_READY | READY_FOR_PICKUP
+            -- CONVERTED | PARTIALLY_CONVERTED | CANCELLED | EXPIRED
+            advance_amount_paid DECIMAL(12,2) DEFAULT 0,
+            payment_mode VARCHAR(50),
+            converted_sale_id INTEGER REFERENCES sales_invoice(id),
+            created_by INTEGER REFERENCES app_user(id),
+            tenant_id INTEGER DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE UNIQUE INDEX uq_advance_order_tenant_order_no ON advance_order(tenant_id, order_no);
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='advance_order' AND column_name='estimated_total_amount') THEN
+        ALTER TABLE advance_order ADD COLUMN estimated_total_amount DECIMAL(12,2) DEFAULT 0;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='advance_order_item') THEN
+        CREATE TABLE advance_order_item (
+            id SERIAL PRIMARY KEY,
+            advance_order_id INTEGER REFERENCES advance_order(id) ON DELETE CASCADE,
+            item_id INTEGER REFERENCES item(id),
+            item_name VARCHAR(255) NOT NULL,
+            generic_name VARCHAR(500),
+            quantity INTEGER NOT NULL DEFAULT 1,
+            reserved_quantity INTEGER DEFAULT 0,
+            procured_quantity INTEGER DEFAULT 0,
+            unit_mrp DECIMAL(10,2) DEFAULT 0,
+            item_status VARCHAR(40) DEFAULT 'PENDING',
+            -- Item Status: PENDING | IN_STOCK | RESERVED | PROCUREMENT_NEEDED
+            -- AWAITING_PROCUREMENT | PROCURED | CONVERTED | CANCELLED
+            shortage_id INTEGER REFERENCES shortage(id),
+            notes TEXT,
+            tenant_id INTEGER DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='advance_order_item_receipt') THEN
+        CREATE TABLE advance_order_item_receipt (
+            id BIGSERIAL PRIMARY KEY,
+            advance_order_id INTEGER REFERENCES advance_order(id) ON DELETE CASCADE,
+            advance_order_item_id INTEGER REFERENCES advance_order_item(id) ON DELETE CASCADE,
+            shortage_id INTEGER REFERENCES shortage(id),
+            purchase_invoice_id INTEGER REFERENCES purchase_invoice(id),
+            batch_id INTEGER REFERENCES item_batch(id),
+            batch_no VARCHAR(100),
+            expiry_date DATE,
+            quantity_received INTEGER NOT NULL DEFAULT 0,
+            vendor_id INTEGER REFERENCES vendor(id),
+            tenant_id INTEGER DEFAULT 1,
+            received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='advance_order_activity_log') THEN
+        CREATE TABLE advance_order_activity_log (
+            id BIGSERIAL PRIMARY KEY,
+            advance_order_id INTEGER REFERENCES advance_order(id) ON DELETE CASCADE,
+            action VARCHAR(50) NOT NULL,
+            description TEXT,
+            performed_by INTEGER REFERENCES app_user(id),
+            tenant_id INTEGER DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+    END IF;
+
+    -- Indexes for Advance Orders
+    CREATE INDEX IF NOT EXISTS idx_advance_order_tenant_status ON advance_order(tenant_id, status);
+    CREATE INDEX IF NOT EXISTS idx_advance_order_tenant_customer ON advance_order(tenant_id, customer_id);
+    CREATE INDEX IF NOT EXISTS idx_advance_order_tenant_created ON advance_order(tenant_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_advance_order_item_order ON advance_order_item(advance_order_id);
+    CREATE INDEX IF NOT EXISTS idx_advance_order_item_tenant_item ON advance_order_item(tenant_id, item_id);
+    CREATE INDEX IF NOT EXISTS idx_advance_order_receipt_order ON advance_order_item_receipt(advance_order_id);
+    CREATE INDEX IF NOT EXISTS idx_advance_order_receipt_item ON advance_order_item_receipt(advance_order_item_id);
+    CREATE INDEX IF NOT EXISTS idx_advance_order_receipt_invoice ON advance_order_item_receipt(purchase_invoice_id);
+    CREATE INDEX IF NOT EXISTS idx_advance_order_receipt_tenant_received ON advance_order_item_receipt(tenant_id, received_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_advance_order_log_order ON advance_order_activity_log(advance_order_id);
+    CREATE INDEX IF NOT EXISTS idx_advance_order_log_tenant ON advance_order_activity_log(tenant_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_advance_order_name_trgm ON advance_order USING gin (customer_name gin_trgm_ops);
+
 END $$;

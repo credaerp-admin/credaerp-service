@@ -153,6 +153,16 @@ public class DashboardDAO {
                 stats.setGrossProfit(BigDecimal.ZERO);
             }
 
+            // Advance Orders stats
+            try {
+                AdvanceOrderDAO aoDAO = new AdvanceOrderDAO();
+                int[] aoStats = aoDAO.getAdvanceOrderStats();
+                stats.setAdvanceOrdersActive(aoStats[0]);
+                stats.setAdvanceOrdersReady(aoStats[1]);
+            } catch (Exception e) {
+                logger.warn("Could not fetch advance order stats for dashboard", e);
+            }
+
         } catch (SQLException e) {
             logger.error("Error retrieving dashboard stats", e);
         }

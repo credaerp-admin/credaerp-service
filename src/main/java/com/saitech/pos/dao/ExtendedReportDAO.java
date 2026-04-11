@@ -504,6 +504,68 @@ public class ExtendedReportDAO {
         return rows;
     }
 
+    public List<Map<String, Object>> getAdvanceOrderFulfillmentReport(LocalDate startDate, LocalDate endDate) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql = "SELECT ao.order_no, " +
+                "COALESCE(aor.received_at::date, DATE(ao.created_at)) AS report_date, " +
+                "COALESCE(NULLIF(TRIM(ao.customer_name), ''), 'Walk-in') AS customer_name, " +
+                "COALESCE(NULLIF(TRIM(aoi.item_name), ''), i.name, 'Unknown Item') AS item_name, " +
+                "COALESCE(v.name, 'No Vendor') AS vendor_name, " +
+                "COALESCE(aoi.quantity, 0) AS ordered_qty, " +
+                "COALESCE(aoi.reserved_quantity, 0) AS reserved_qty, " +
+                "COALESCE(aor.quantity_received, 0) AS received_qty, " +
+                "COALESCE(aor.batch_no, '-') AS batch_no, " +
+                "aor.expiry_date, " +
+                "COALESCE(pi.invoice_no, '-') AS purchase_invoice_no, " +
+                "COALESCE(si.invoice_no, '-') AS sale_invoice_no, " +
+                "COALESCE(aoi.item_status, 'PENDING') AS item_status, " +
+                "COALESCE(ao.status, 'PENDING') AS order_status " +
+                "FROM advance_order_item aoi " +
+                "JOIN advance_order ao ON aoi.advance_order_id = ao.id AND ao.tenant_id = aoi.tenant_id " +
+                "LEFT JOIN item i ON aoi.item_id = i.id AND i.tenant_id = aoi.tenant_id " +
+                "LEFT JOIN shortage s ON aoi.shortage_id = s.id AND s.tenant_id = aoi.tenant_id " +
+                "LEFT JOIN advance_order_item_receipt aor ON aor.advance_order_item_id = aoi.id AND aor.tenant_id = aoi.tenant_id " +
+                "LEFT JOIN vendor v ON COALESCE(aor.vendor_id, s.vendor_id) = v.id AND v.tenant_id = aoi.tenant_id " +
+                "LEFT JOIN purchase_invoice pi ON aor.purchase_invoice_id = pi.id AND pi.tenant_id = aoi.tenant_id " +
+                "LEFT JOIN sales_invoice si ON ao.converted_sale_id = si.id AND si.tenant_id = ao.tenant_id " +
+                "WHERE COALESCE(aor.received_at, ao.created_at) BETWEEN ? AND ? " +
+                "AND aoi.tenant_id = ? AND ao.tenant_id = ? " +
+                "ORDER BY report_date DESC, ao.order_no DESC, item_name ASC, batch_no ASC";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setTimestamp(1, Timestamp.valueOf(startDate.atStartOfDay()));
+            ps.setTimestamp(2, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
+            ps.setInt(3, tenantId);
+            ps.setInt(4, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("order_no", JdbcUtil.safeGetString(rs, "order_no"));
+                    row.put("report_date", JdbcUtil.safeGetLocalDate(rs, "report_date"));
+                    row.put("customer_name", JdbcUtil.safeGetString(rs, "customer_name"));
+                    row.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
+                    row.put("vendor_name", JdbcUtil.safeGetString(rs, "vendor_name"));
+                    row.put("ordered_qty", JdbcUtil.safeGetBigDecimal(rs, "ordered_qty"));
+                    row.put("reserved_qty", JdbcUtil.safeGetBigDecimal(rs, "reserved_qty"));
+                    row.put("received_qty", JdbcUtil.safeGetBigDecimal(rs, "received_qty"));
+                    row.put("batch_no", JdbcUtil.safeGetString(rs, "batch_no"));
+                    java.sql.Date expiryDate = rs.getDate("expiry_date");
+                    row.put("expiry_date", expiryDate != null ? expiryDate.toLocalDate() : null);
+                    row.put("purchase_invoice_no", JdbcUtil.safeGetString(rs, "purchase_invoice_no"));
+                    row.put("sale_invoice_no", JdbcUtil.safeGetString(rs, "sale_invoice_no"));
+                    row.put("item_status", JdbcUtil.safeGetString(rs, "item_status"));
+                    row.put("order_status", JdbcUtil.safeGetString(rs, "order_status"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating advance order fulfillment report", e);
+        }
+        return rows;
+    }
+
     public List<Map<String, Object>> getScheduleHRegister(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> rows = new ArrayList<>();
         String sql = "SELECT DATE(sinv.invoice_date) AS report_date, sinv.invoice_no, i.name AS item_name, " +

@@ -25,6 +25,7 @@ public class PurchaseDAO {
     private AuditDAO auditDAO = new AuditDAO();
     private VendorDAO vendorDAO = new VendorDAO();
     private ShortageDAO shortageDAO = new ShortageDAO();
+    private AdvanceOrderDAO advanceOrderDAO = new AdvanceOrderDAO();
 
     public int savePurchase(PurchaseInvoice invoice) {
         try (Connection conn = DatabaseUtil.getConnection()) {
@@ -166,12 +167,14 @@ public class PurchaseDAO {
                 }
             }
 
+            List<ShortageDAO.FulfillmentAllocation> allocations = List.of();
             if (invoice.getVendorId() > 0) {
                 if (!vendorDAO.syncOutstandingBalance(conn, invoice.getVendorId())) {
                     throw new SQLException("Unable to sync vendor outstanding balance for vendor " + invoice.getVendorId());
                 }
-                shortageDAO.fulfillShortagesFromPurchase(conn, invoice.getVendorId(), invoiceId, invoice.getItems());
+                allocations = shortageDAO.fulfillShortagesFromPurchase(conn, invoice.getVendorId(), invoiceId, invoice.getItems());
             }
+            advanceOrderDAO.syncFromProcurementReceipts(conn, invoiceId, allocations);
 
             auditDAO.log(conn, "purchase_invoice", invoiceId, "INSERT",
                     "Purchase invoice " + invoice.getInvoiceNo() + " entered for Rs. " + invoice.getNetAmount());

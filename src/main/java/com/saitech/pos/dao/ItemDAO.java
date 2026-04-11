@@ -11,8 +11,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -476,6 +478,165 @@ public class ItemDAO {
             logger.error("Error retrieving batches for item: {}", itemId, e);
         }
         return batches;
+    }
+
+    public List<ItemBatch> getBatchesForSale(int itemId) {
+        return getBatchesForSale(itemId, null);
+    }
+
+    public List<ItemBatch> getBatchesForSale(int itemId, Integer excludedAdvanceOrderId) {
+        List<ItemBatch> rawBatches = getBatchesForItem(itemId);
+        if (rawBatches.isEmpty()) {
+            return rawBatches;
+        }
+        Map<Integer, Integer> exactBatchReservations = getActiveBatchReservations(itemId, excludedAdvanceOrderId);
+        int reservedQuantity = getActiveReservedQuantity(itemId, excludedAdvanceOrderId);
+        return applyReservedQuantityToBatches(rawBatches, exactBatchReservations, reservedQuantity);
+    }
+
+    static List<ItemBatch> applyReservedQuantityToBatches(List<ItemBatch> rawBatches, int reservedQuantity) {
+        return applyReservedQuantityToBatches(rawBatches, Collections.emptyMap(), reservedQuantity);
+    }
+
+    static List<ItemBatch> applyReservedQuantityToBatches(List<ItemBatch> rawBatches,
+                                                          Map<Integer, Integer> exactBatchReservations,
+                                                          int reservedQuantity) {
+        if (rawBatches == null || rawBatches.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        int exactReservedApplied = 0;
+        List<ItemBatch> exactAdjusted = new ArrayList<>();
+        for (ItemBatch batch : rawBatches) {
+            if (batch == null) {
+                continue;
+            }
+            int originalQty = Math.max(0, batch.getQuantity());
+            int exactReservedQty = 0;
+            if (exactBatchReservations != null && batch.getId() > 0) {
+                exactReservedQty = Math.max(0, exactBatchReservations.getOrDefault(batch.getId(), 0));
+            }
+            int appliedExactQty = Math.min(originalQty, exactReservedQty);
+            exactReservedApplied += appliedExactQty;
+            int availableQty = originalQty - appliedExactQty;
+            if (availableQty <= 0) {
+                continue;
+            }
+            exactAdjusted.add(copyBatchWithQuantity(batch, availableQty));
+        }
+
+        int remainingReserved = Math.max(0, reservedQuantity);
+        remainingReserved = Math.max(0, remainingReserved - exactReservedApplied);
+        List<ItemBatch> adjusted = new ArrayList<>();
+        for (ItemBatch batch : exactAdjusted) {
+            if (batch == null) {
+                continue;
+            }
+            int originalQty = Math.max(0, batch.getQuantity());
+            int availableQty = originalQty;
+            if (remainingReserved > 0) {
+                int consumed = Math.min(remainingReserved, originalQty);
+                availableQty -= consumed;
+                remainingReserved -= consumed;
+            }
+            if (availableQty <= 0) {
+                continue;
+            }
+            adjusted.add(copyBatchWithQuantity(batch, availableQty));
+        }
+        return adjusted;
+    }
+
+    private Map<Integer, Integer> getActiveBatchReservations(int itemId, Integer excludedAdvanceOrderId) {
+        if (itemId <= 0) {
+            return Collections.emptyMap();
+        }
+
+        StringBuilder sql = new StringBuilder(
+                "SELECT aor.batch_id, COALESCE(SUM(aor.quantity_received), 0) AS reserved_qty " +
+                "FROM advance_order_item_receipt aor " +
+                "JOIN advance_order_item aoi ON aor.advance_order_item_id = aoi.id AND aoi.tenant_id = aor.tenant_id " +
+                "JOIN advance_order ao ON ao.id = aoi.advance_order_id AND ao.tenant_id = aor.tenant_id " +
+                "WHERE aoi.item_id = ? AND aor.tenant_id = ? " +
+                "AND aor.batch_id IS NOT NULL " +
+                "AND aoi.item_status NOT IN ('CANCELLED', 'CONVERTED') " +
+                "AND ao.status NOT IN ('CANCELLED','EXPIRED','CONVERTED')");
+        if (excludedAdvanceOrderId != null && excludedAdvanceOrderId > 0) {
+            sql.append(" AND ao.id <> ?");
+        }
+        sql.append(" GROUP BY aor.batch_id");
+
+        Map<Integer, Integer> reservations = new LinkedHashMap<>();
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int paramIndex = 1;
+            ps.setInt(paramIndex++, itemId);
+            ps.setInt(paramIndex++, TenantContext.getCurrentTenantId());
+            if (excludedAdvanceOrderId != null && excludedAdvanceOrderId > 0) {
+                ps.setInt(paramIndex, excludedAdvanceOrderId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int batchId = rs.getInt("batch_id");
+                    if (batchId <= 0) {
+                        continue;
+                    }
+                    reservations.put(batchId, Math.max(0, rs.getInt("reserved_qty")));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error calculating exact batch reservations for item {}", itemId, e);
+        }
+        return reservations;
+    }
+
+    private int getActiveReservedQuantity(int itemId, Integer excludedAdvanceOrderId) {
+        if (itemId <= 0) {
+            return 0;
+        }
+        StringBuilder sql = new StringBuilder(
+                "SELECT COALESCE(SUM(GREATEST(COALESCE(aoi.reserved_quantity, 0), COALESCE(aoi.procured_quantity, 0))), 0) AS reserved_qty " +
+                "FROM advance_order_item aoi " +
+                "JOIN advance_order ao ON ao.id = aoi.advance_order_id AND ao.tenant_id = aoi.tenant_id " +
+                "WHERE aoi.item_id = ? AND aoi.tenant_id = ? " +
+                "AND ao.status NOT IN ('CANCELLED','EXPIRED','CONVERTED')");
+        if (excludedAdvanceOrderId != null && excludedAdvanceOrderId > 0) {
+            sql.append(" AND ao.id <> ?");
+        }
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int paramIndex = 1;
+            ps.setInt(paramIndex++, itemId);
+            ps.setInt(paramIndex++, TenantContext.getCurrentTenantId());
+            if (excludedAdvanceOrderId != null && excludedAdvanceOrderId > 0) {
+                ps.setInt(paramIndex, excludedAdvanceOrderId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Math.max(0, rs.getInt("reserved_qty"));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error calculating reserved quantity for item {}", itemId, e);
+        }
+        return 0;
+    }
+
+    private static ItemBatch copyBatchWithQuantity(ItemBatch source, int quantity) {
+        ItemBatch copy = new ItemBatch();
+        copy.setId(source.getId());
+        copy.setItemId(source.getItemId());
+        copy.setItemName(source.getItemName());
+        copy.setVendorId(source.getVendorId());
+        copy.setVendorName(source.getVendorName());
+        copy.setBatchNo(source.getBatchNo());
+        copy.setExpiryDate(source.getExpiryDate());
+        copy.setQuantity(quantity);
+        copy.setPurchaseRate(source.getPurchaseRate());
+        copy.setMrp(source.getMrp());
+        copy.setCreatedAt(source.getCreatedAt());
+        return copy;
     }
 
     public boolean updateStock(int itemId, int quantity, boolean isAddition) {

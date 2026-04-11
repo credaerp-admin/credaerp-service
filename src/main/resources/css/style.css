@@ -2088,3 +2088,55 @@
     -fx-pref-height: 56px !important;
     -fx-max-height: 56px !important;
 }
+
+/* ===== ADVANCE ORDERS STATUS BADGES ===== */
+.ao-status-pending {
+    -fx-background-color: #fef9c3;
+    -fx-text-fill: #854d0e;
+    -fx-border-color: #fde047;
+    -fx-border-width: 1;
+    -fx-border-radius: 999;
+}
+.ao-status-ready {
+    -fx-background-color: #dcfce7;
+    -fx-text-fill: #166534;
+    -fx-border-color: #86efac;
+    -fx-border-width: 1;
+    -fx-border-radius: 999;
+}
+.ao-status-procurement {
+    -fx-background-color: #fee2e2;
+    -fx-text-fill: #991b1b;
+    -fx-border-color: #fca5a5;
+    -fx-border-width: 1;
+    -fx-border-radius: 999;
+}
+.ao-status-partial {
+    -fx-background-color: #ffedd5;
+    -fx-text-fill: #9a3412;
+    -fx-border-color: #fdba74;
+    -fx-border-width: 1;
+    -fx-border-radius: 999;
+}
+.ao-status-converted {
+    -fx-background-color: #f1f5f9;
+    -fx-text-fill: #334155;
+    -fx-border-color: #cbd5e1;
+    -fx-border-width: 1;
+    -fx-border-radius: 999;
+}
+.ao-status-cancelled {
+    -fx-background-color: #fce7f3;
+    -fx-text-fill: #9d174d;
+    -fx-border-color: #f9a8d4;
+    -fx-border-width: 1;
+    -fx-border-radius: 999;
+    -fx-strikethrough: true;
+}
+.ao-status-expired {
+    -fx-background-color: #e5e7eb;
+    -fx-text-fill: #374151;
+    -fx-border-color: #9ca3af;
+    -fx-border-width: 1;
+    -fx-border-radius: 999;
+}

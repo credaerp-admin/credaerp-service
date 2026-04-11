@@ -73,6 +73,10 @@
                     <graphic><Label text="💳" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
     
+                <Button fx:id="advanceOrderNavBtn" text="Advance Orders" onAction="#showAdvanceOrders" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                    <graphic><Label text="📋" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                </Button>
+    
                 <Button fx:id="inventoryNavBtn" text="Inventory" onAction="#showInventory" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="📦" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
@@ -147,7 +151,7 @@
             <Region HBox.hgrow="ALWAYS" />
             <Label fx:id="licenseStatusLabel" style="-fx-font-weight: 700; -fx-font-size: 11px;" />
             <Separator orientation="VERTICAL" prefHeight="14" />
-            <Label text="F1=POS | F2=Procurement | F5=Customers | F8=Reports | F9=Inventory | Ctrl+L=Logout" style="-fx-text-fill: -t-text-muted; -fx-font-size: 10px;" />
+            <Label text="F1=POS | F2=Procurement | F3=Advance Orders | F5=Customers | F8=Reports | F9=Inventory | Ctrl+L=Logout" style="-fx-text-fill: -t-text-muted; -fx-font-size: 10px;" />
             <Separator orientation="VERTICAL" prefHeight="14" />
             <Label text="v2.1.0-PRO" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px; -fx-font-weight: 600;" />
         </HBox>

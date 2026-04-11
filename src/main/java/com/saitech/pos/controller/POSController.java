@@ -1,6 +1,7 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.DrugScheduleDAO;
+import com.saitech.pos.dao.AdvanceOrderDAO;
 import com.saitech.pos.dao.CustomerDAO;
 import com.saitech.pos.dao.DoctorDAO;
 import com.saitech.pos.dao.HeldSaleDAO;
@@ -23,6 +24,8 @@ import com.saitech.pos.util.PrinterUtil;
 import com.saitech.pos.util.SalePaymentUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.UiUtil;
+import com.saitech.pos.util.AdvanceOrderWorkflowUtil;
+import com.saitech.pos.util.PosWorkflowContext;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
@@ -175,6 +178,7 @@ public class POSController implements Initializable {
     private AnalyticsDAO analyticsDAO = new AnalyticsDAO();
     private com.saitech.pos.dao.CompanySettingsDAO companySettingsDAO = new com.saitech.pos.dao.CompanySettingsDAO();
     private HeldSaleDAO heldSaleDAO = new HeldSaleDAO();
+    private AdvanceOrderDAO advanceOrderDAO = new AdvanceOrderDAO();
     private DrugScheduleDAO scheduleDAO = new DrugScheduleDAO();
     private com.saitech.pos.dao.DayClosureDAO dayClosureDAO = new com.saitech.pos.dao.DayClosureDAO();
     private com.saitech.pos.dao.ShortageDAO shortageDAO = new com.saitech.pos.dao.ShortageDAO();
@@ -201,8 +205,11 @@ public class POSController implements Initializable {
     private boolean loyaltyEnabledCache = false;
     private CompanySettings loyaltySettingsCache = new CompanySettings();
     private final AtomicLong creditNoteLookupRequestVersion = new AtomicLong();
+    private Integer activeAdvanceOrderId;
+    private String activeAdvanceOrderNo;
 
     private record HeldSaleResumeContext(HeldSale heldSale, Customer customer, SaleReturn creditNote) {}
+    private record SaveBillResult(SaleInvoice invoice, String warningMessage) {}
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -338,6 +345,7 @@ public class POSController implements Initializable {
         Platform.runLater(() -> {
             billTable.requestLayout();
             searchField.requestFocus();
+            autoResumePendingHeldSale();
         });
     }
 
@@ -349,7 +357,7 @@ public class POSController implements Initializable {
             Task<List<ItemBatch>> loadBatchesTask = new Task<>() {
                 @Override
                 protected List<ItemBatch> call() throws Exception {
-                    return itemDAO.getBatchesForItem(item.getId());
+                    return itemDAO.getBatchesForSale(item.getId(), activeAdvanceOrderId);
                 }
 
                 @Override
@@ -1760,9 +1768,12 @@ public class POSController implements Initializable {
         final BigDecimal appliedCredit = appliedCreditSnapshot;
         final BigDecimal appliedLoyalty = appliedLoyaltySnapshot;
 
-        Task<SaleInvoice> saveTask = new Task<>() {
+        final Integer advanceOrderIdSnapshot = activeAdvanceOrderId;
+        final String advanceOrderNoSnapshot = activeAdvanceOrderNo;
+
+        Task<SaveBillResult> saveTask = new Task<>() {
             @Override
-            protected SaleInvoice call() throws Exception {
+            protected SaveBillResult call() throws Exception {
                 SaleInvoice invoice = new SaleInvoice();
                 invoice.setInvoiceDate(LocalDateTime.now());
                 invoice.setCustomerId(customerSnapshot.getId());
@@ -1825,21 +1836,28 @@ public class POSController implements Initializable {
                     // Analytics refresh is now handled hourly by DashboardController
                 }
                 if (invoiceId <= 0) {
-                    return null;
+                    return new SaveBillResult(null, null);
                 }
                 if (invoice.getReissuedCreditNoteNo() != null && !invoice.getReissuedCreditNoteNo().isBlank()
                         && invoice.getReissuedCreditNote() == null) {
                     invoice.setReissuedCreditNote(saleDAO.getCreditNoteByNo(invoice.getReissuedCreditNoteNo()));
                 }
-                return invoice;
+                String warningMessage = finalizeAdvanceOrderConversion(
+                        advanceOrderIdSnapshot,
+                        advanceOrderNoSnapshot,
+                        invoiceId);
+                return new SaveBillResult(invoice, warningMessage);
             }
 
             @Override
             protected void succeeded() {
                 setUIBusy(false);
-                SaleInvoice savedInvoice = getValue();
+                SaveBillResult result = getValue();
+                SaleInvoice savedInvoice = result != null ? result.invoice() : null;
                 if (savedInvoice != null && savedInvoice.getId() > 0) {
-                    if (savedInvoice.getReissuedCreditNoteNo() != null && !savedInvoice.getReissuedCreditNoteNo().isBlank()
+                    if (result != null && result.warningMessage() != null && !result.warningMessage().isBlank()) {
+                        showAlert(result.warningMessage(), Alert.AlertType.WARNING);
+                    } else if (savedInvoice.getReissuedCreditNoteNo() != null && !savedInvoice.getReissuedCreditNoteNo().isBlank()
                             && savedInvoice.getReissuedCreditAmount() != null
                             && savedInvoice.getReissuedCreditAmount().compareTo(BigDecimal.ZERO) > 0) {
                         showAlert("Bill saved. Remaining credit of Rs. " + savedInvoice.getReissuedCreditAmount() +
@@ -2248,7 +2266,7 @@ public class POSController implements Initializable {
         heldSale.setAppliedCreditAmount(appliedCreditAmountVal != null ? appliedCreditAmountVal : BigDecimal.ZERO);
         heldSale.setItemCount(billItems.size());
         heldSale.setTotalAmount(calculateCurrentNetTotal());
-        heldSale.setNotes("Held from POS terminal");
+        heldSale.setNotes(buildHeldSaleNotes());
         heldSale.setCreatedBy(SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0);
         heldSale.setHeldAt(LocalDateTime.now());
         heldSale.setItems(cloneSaleItems(billItems));
@@ -2319,6 +2337,7 @@ public class POSController implements Initializable {
         HeldSale heldSale = context.heldSale();
         resetBillState();
         billItems.setAll(cloneSaleItems(heldSale.getItems()));
+        rememberAdvanceOrderReference(heldSale.getNotes());
 
         if (heldSale.getCustomerId() > 0) {
             Customer customer = context.customer();
@@ -2533,6 +2552,8 @@ public class POSController implements Initializable {
         appliedCreditNote = null;
         appliedCreditAmountVal = BigDecimal.ZERO;
         configuredPayments.clear();
+        activeAdvanceOrderId = null;
+        activeAdvanceOrderNo = null;
         if (customerInfoBox != null) {
             customerInfoBox.setVisible(false);
             customerInfoBox.setManaged(false);
@@ -2558,6 +2579,46 @@ public class POSController implements Initializable {
             customerOutstandingLabel.setVisible(false);
         }
         restorePaymentMode("Cash");
+    }
+
+    private void autoResumePendingHeldSale() {
+        Integer pendingHeldSaleId = PosWorkflowContext.consumePendingHeldSaleId();
+        if (pendingHeldSaleId != null && pendingHeldSaleId > 0) {
+            resumeHeldBill(pendingHeldSaleId);
+        }
+    }
+
+    private String buildHeldSaleNotes() {
+        if (activeAdvanceOrderId != null && activeAdvanceOrderId > 0
+                && activeAdvanceOrderNo != null && !activeAdvanceOrderNo.isBlank()) {
+            return AdvanceOrderWorkflowUtil.formatHoldNotes(activeAdvanceOrderId, activeAdvanceOrderNo);
+        }
+        if (activeAdvanceOrderNo != null && !activeAdvanceOrderNo.isBlank()) {
+            return "Advance Order: " + activeAdvanceOrderNo;
+        }
+        return "Held from POS terminal";
+    }
+
+    private void rememberAdvanceOrderReference(String notes) {
+        AdvanceOrderWorkflowUtil.AdvanceOrderReference reference = AdvanceOrderWorkflowUtil.extractReference(notes);
+        activeAdvanceOrderId = reference.orderId();
+        activeAdvanceOrderNo = reference.orderNo();
+    }
+
+    private String finalizeAdvanceOrderConversion(Integer orderId, String orderNo, int invoiceId) {
+        if (invoiceId <= 0) {
+            return null;
+        }
+        boolean hasOrderId = orderId != null && orderId > 0;
+        boolean hasOrderNo = orderNo != null && !orderNo.isBlank();
+        if (!hasOrderId && !hasOrderNo) {
+            return null;
+        }
+        boolean converted = advanceOrderDAO.markConvertedByReference(orderId, orderNo, invoiceId);
+        if (converted) {
+            return null;
+        }
+        return "Bill saved, but the linked advance order could not be marked as converted automatically. Verify it in Advance Orders.";
     }
 
     @FXML
@@ -2598,7 +2659,7 @@ public class POSController implements Initializable {
             if (result.isPresent() && result.get() == ButtonType.OK) {
                 Item selectedItem = controller.getSelectedItem();
                 if (selectedItem != null) {
-                    List<ItemBatch> batches = itemDAO.getBatchesForItem(selectedItem.getId());
+                    List<ItemBatch> batches = itemDAO.getBatchesForSale(selectedItem.getId(), activeAdvanceOrderId);
                     List<ItemBatch> sellableBatches = filterSellableBatches(batches, LocalDate.now());
                     if (sellableBatches.isEmpty()) {
                         if (batches.isEmpty()) {
