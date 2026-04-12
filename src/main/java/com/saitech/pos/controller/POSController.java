@@ -207,6 +207,7 @@ public class POSController implements Initializable {
     private final AtomicLong creditNoteLookupRequestVersion = new AtomicLong();
     private Integer activeAdvanceOrderId;
     private String activeAdvanceOrderNo;
+    private BigDecimal activeAdvanceAmountPaid = BigDecimal.ZERO;
 
     private record HeldSaleResumeContext(HeldSale heldSale, Customer customer, SaleReturn creditNote) {}
     private record SaveBillResult(SaleInvoice invoice, String warningMessage) {}
@@ -1770,6 +1771,7 @@ public class POSController implements Initializable {
 
         final Integer advanceOrderIdSnapshot = activeAdvanceOrderId;
         final String advanceOrderNoSnapshot = activeAdvanceOrderNo;
+        final BigDecimal advancePaidSnapshot = activeAdvanceAmountPaid;
 
         Task<SaveBillResult> saveTask = new Task<>() {
             @Override
@@ -1817,10 +1819,12 @@ public class POSController implements Initializable {
                 invoice.setSgstAmount(totalSgst);
                 invoice.setTaxAmount(totalTaxAmount);
                 
-                BigDecimal rawNet = netAmountBeforeCredit.subtract(appliedCredit).subtract(appliedLoyalty);
+                BigDecimal rawNet = netAmountBeforeCredit.subtract(appliedCredit).subtract(appliedLoyalty).subtract(advancePaidSnapshot);
                 BigDecimal roundedNet = rawNet.setScale(0, RoundingMode.HALF_UP);
                 invoice.setNetAmount(roundedNet);
                 invoice.setRoundOff(roundedNet.subtract(rawNet));
+                invoice.setAdvanceOrderNo(advanceOrderNoSnapshot);
+                invoice.setAppliedAdvanceAmount(advancePaidSnapshot);
                 invoice.setPaymentMode(SalePaymentUtil.summaryMode(paymentSnapshot, paymentModeSnapshot));
                 invoice.setPaymentStatus(SalePaymentUtil.determinePaymentStatus(paymentSnapshot, invoice.getNetAmount()));
                 invoice.setNotes("Generated from POS Terminal"
@@ -2603,6 +2607,11 @@ public class POSController implements Initializable {
         AdvanceOrderWorkflowUtil.AdvanceOrderReference reference = AdvanceOrderWorkflowUtil.extractReference(notes);
         activeAdvanceOrderId = reference.orderId();
         activeAdvanceOrderNo = reference.orderNo();
+        if (activeAdvanceOrderId != null && activeAdvanceOrderId > 0) {
+            activeAdvanceAmountPaid = advanceOrderDAO.getPaidAmountById(activeAdvanceOrderId);
+        } else {
+            activeAdvanceAmountPaid = BigDecimal.ZERO;
+        }
     }
 
     private String finalizeAdvanceOrderConversion(Integer orderId, String orderNo, int invoiceId) {

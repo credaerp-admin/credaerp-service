@@ -24,6 +24,8 @@ public class SaleReturn {
     private BigDecimal netAmount = BigDecimal.ZERO;
     private BigDecimal roundOff = BigDecimal.ZERO;
     private BigDecimal redeemableAmount = BigDecimal.ZERO;
+    private String refundMode; // CASH, CREDIT_NOTE, UPI
+    private BigDecimal refundAmount = BigDecimal.ZERO;
     private String creditStatus;
     private String reason;
     private int createdBy;

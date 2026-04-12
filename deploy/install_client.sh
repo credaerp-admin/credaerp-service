@@ -59,31 +59,11 @@ if [[ -f "$DEPLOY_DIR/config.template.properties" && ! -f "$INSTALL_DIR/config.p
     install -m 0644 "$DEPLOY_DIR/config.template.properties" "$INSTALL_DIR/config.properties"
 fi
 
-if [[ -d "$DOC_SOURCE_DIR" ]]; then
+# Install only the client user guide
+if [[ -f "$DOC_SOURCE_DIR/PHARMACY_CLIENT_USER_GUIDE.md" ]]; then
     install -m 0644 "$DOC_SOURCE_DIR/PHARMACY_CLIENT_USER_GUIDE.md" "$INSTALL_DIR/docs/PHARMACY_CLIENT_USER_GUIDE.md"
-    if [[ -f "$DOC_SOURCE_DIR/DEPLOYMENT_ENGINEER_GUIDE.md" ]]; then
-        install -m 0644 "$DOC_SOURCE_DIR/DEPLOYMENT_ENGINEER_GUIDE.md" "$INSTALL_DIR/docs/DEPLOYMENT_ENGINEER_GUIDE.md"
-    fi
-    if [[ -f "$DOC_SOURCE_DIR/AROGYA_POS_PITCH_DECK.md" ]]; then
-        install -m 0644 "$DOC_SOURCE_DIR/AROGYA_POS_PITCH_DECK.md" "$INSTALL_DIR/docs/AROGYA_POS_PITCH_DECK.md"
-    fi
 fi
-if [[ -f "$DOC_SOURCE_DIR/CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md" ]]; then
-    install -m 0644 "$DOC_SOURCE_DIR/CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md" "$INSTALL_DIR/docs/CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md"
-fi
-if [[ -f "$DOC_SOURCE_DIR/README.md" ]]; then
-    install -m 0644 "$DOC_SOURCE_DIR/README.md" "$INSTALL_DIR/docs/README.md"
-fi
-if [[ -f "$DOC_SOURCE_DIR/README_UPDATER.md" ]]; then
-    install -m 0644 "$DOC_SOURCE_DIR/README_UPDATER.md" "$INSTALL_DIR/docs/README_UPDATER.md"
-elif [[ -f "$DEPLOY_DIR/README_UPDATER.md" ]]; then
-    install -m 0644 "$DEPLOY_DIR/README_UPDATER.md" "$INSTALL_DIR/docs/README_UPDATER.md"
-fi
-if [[ -f "$DOC_SOURCE_DIR/README_BACKUP_GUIDE.md" ]]; then
-    install -m 0644 "$DOC_SOURCE_DIR/README_BACKUP_GUIDE.md" "$INSTALL_DIR/docs/README_BACKUP_GUIDE.md"
-elif [[ -f "$DEPLOY_DIR/README_BACKUP_GUIDE.md" ]]; then
-    install -m 0644 "$DEPLOY_DIR/README_BACKUP_GUIDE.md" "$INSTALL_DIR/docs/README_BACKUP_GUIDE.md"
-fi
+
 if [[ -f "$ASSET_SOURCE_DIR/arogyapos_icon.png" ]]; then
     mkdir -p "$INSTALL_DIR/assets"
     install -m 0644 "$ASSET_SOURCE_DIR/arogyapos_icon.png" "$INSTALL_DIR/assets/arogyapos_icon.png"

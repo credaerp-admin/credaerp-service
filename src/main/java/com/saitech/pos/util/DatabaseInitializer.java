@@ -79,6 +79,12 @@ public class DatabaseInitializer {
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice (tenant_id, invoice_date DESC)");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date DESC)");
 
+            // 4. Update sales_return schema for credit note and refund support
+            addColumnIfNotExists(stmt, "sales_return", "redeemable_amount", "DECIMAL(12,2) DEFAULT 0");
+            addColumnIfNotExists(stmt, "sales_return", "refund_mode", "VARCHAR(50)");
+            addColumnIfNotExists(stmt, "sales_return", "refund_amount", "DECIMAL(12,2) DEFAULT 0");
+            addColumnIfNotExists(stmt, "sales_return", "credit_status", "VARCHAR(20) DEFAULT 'Available'");
+
             logger.info("Schema migration checks and performance indexing completed.");
         } catch (Exception e) {
             logger.error("Error during schema migrations", e);

@@ -30,15 +30,38 @@ public class DayClosureDAO {
         return false;
     }
 
+    /**
+     * Finds the oldest unclosed shift from a previous date.
+     */
+    public DayClosure findStaleShift() {
+        String sql = "SELECT * FROM day_closure WHERE closure_date < CURRENT_DATE AND status = 'OPEN' AND tenant_id = ? ORDER BY closure_date ASC LIMIT 1";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    DayClosure closure = new DayClosure();
+                    populateClosureFromResultSet(rs, closure);
+                    return closure;
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error finding stale shift", e);
+        }
+        return null;
+    }
+
     public DayClosure generateClosureSummary(LocalDate date) {
         // 1. Check if there is an active (OPEN) shift for today
         String activeSql = "SELECT * FROM day_closure WHERE closure_date = ? AND status = 'OPEN' AND tenant_id = ? ORDER BY opened_at DESC LIMIT 1";
         DayClosure closure = new DayClosure();
-        closure.setClosureDate(date);
+        LocalDate effectiveDate = date != null ? date : LocalDate.now();
+        closure.setClosureDate(effectiveDate);
+        closure.setOpenedAt(effectiveDate.atStartOfDay());
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(activeSql)) {
-            ps.setDate(1, Date.valueOf(date));
+            ps.setDate(1, Date.valueOf(effectiveDate));
             ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
@@ -47,7 +70,7 @@ public class DayClosureDAO {
                     // No active shift, check if there was a closed one today
                     String lastClosedSql = "SELECT * FROM day_closure WHERE closure_date = ? AND tenant_id = ? ORDER BY closed_at DESC LIMIT 1";
                     try (PreparedStatement ps2 = conn.prepareStatement(lastClosedSql)) {
-                        ps2.setDate(1, Date.valueOf(date));
+                        ps2.setDate(1, Date.valueOf(effectiveDate));
                         ps2.setInt(2, TenantContext.getCurrentTenantId());
                         try (ResultSet rs2 = ps2.executeQuery()) {
                             if (rs2.next()) {
@@ -70,7 +93,8 @@ public class DayClosureDAO {
 
         // If we reach here, we are working on an OPEN shift or a NEW shift
         // Use opened_at for reconciliation, or today 00:00:00 if new
-        Timestamp startTime = Timestamp.valueOf(closure.getOpenedAt());
+        LocalDateTime openedAt = closure.getOpenedAt() != null ? closure.getOpenedAt() : effectiveDate.atStartOfDay();
+        Timestamp startTime = Timestamp.valueOf(openedAt);
         Timestamp endTime = Timestamp.valueOf(LocalDateTime.now());
 
         // 2. Fetch expected totals
@@ -102,6 +126,11 @@ public class DayClosureDAO {
                 "WHERE si.invoice_date >= ? AND si.invoice_date <= ? " +
                 "AND si.tenant_id = ? AND ao.advance_amount_paid > 0 AND (si.status IS NULL OR si.status != 'Cancelled') " +
                 "UNION ALL " +
+                "SELECT COALESCE(refund_mode, 'Cash') as payment_mode, -refund_amount AS amount " +
+                "FROM sales_return " +
+                "WHERE return_date >= ? AND return_date <= ? " +
+                "AND tenant_id = ? AND refund_amount > 0 AND refund_mode != 'CREDIT_NOTE' " +
+                "UNION ALL " +
                 "SELECT CASE WHEN payment_mode = 'Cash' THEN 'Cash' ELSE 'UPI' END AS payment_mode, -advance_amount_paid AS amount " +
                 "FROM advance_order " +
                 "WHERE refund_date >= ? AND refund_date <= ? " +
@@ -126,6 +155,9 @@ public class DayClosureDAO {
             ps.setTimestamp(13, startTime);
             ps.setTimestamp(14, endTime);
             ps.setInt(15, tenantId);
+            ps.setTimestamp(16, startTime);
+            ps.setTimestamp(17, endTime);
+            ps.setInt(18, tenantId);
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -138,23 +170,6 @@ public class DayClosureDAO {
             }
         } catch (SQLException e) {
             logger.error("Error fetching payments for shift", e);
-        }
-
-        // Refunds
-        String returnSql = "SELECT COALESCE(SUM(net_amount), 0) as total_return " +
-                "FROM sales_return WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?";
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(returnSql)) {
-            ps.setTimestamp(1, startTime);
-            ps.setTimestamp(2, endTime);
-            ps.setInt(3, TenantContext.getCurrentTenantId());
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    systemCash = systemCash.subtract(JdbcUtil.safeGetBigDecimal(rs, "total_return"));
-                }
-            }
-        } catch (SQLException e) {
-            logger.error("Error fetching returns for shift", e);
         }
 
         closure.setSystemCash(systemCash);

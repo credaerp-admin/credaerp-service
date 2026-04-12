@@ -442,6 +442,8 @@ CREATE TABLE IF NOT EXISTS sales_return (
     round_off DECIMAL(12,2) DEFAULT 0,
     reason TEXT,
     redeemable_amount DECIMAL(12,2),
+    refund_mode VARCHAR(50), -- CASH, CREDIT_NOTE, UPI
+    refund_amount DECIMAL(12,2),
     credit_status VARCHAR(20) DEFAULT 'Available',
     created_by INTEGER REFERENCES app_user(id),
     tenant_id INTEGER DEFAULT 1,
@@ -713,6 +715,14 @@ CREATE TABLE IF NOT EXISTS day_closure (
     tenant_id INTEGER DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_day_closure_tenant_date ON day_closure(tenant_id, closure_date);
+
+-- PERFORMANCE INDEXES (Audit Hardening)
+CREATE INDEX IF NOT EXISTS idx_item_search_trgm ON item USING gin (name gin_trgm_ops, generic_name gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item(tenant_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_sales_invoice_date_tenant ON sales_invoice(invoice_date, tenant_id);
+CREATE INDEX IF NOT EXISTS idx_sales_payment_mode_date ON sales_invoice_payment(payment_mode, created_at, tenant_id);
+CREATE INDEX IF NOT EXISTS idx_inventory_ledger_item_date ON inventory_ledger(item_id, created_at, tenant_id);
+CREATE INDEX IF NOT EXISTS idx_audit_log_record_table ON audit_log(table_name, record_id, tenant_id);
 
 -- Narcotics Register (Schedule X Tracking)
 CREATE TABLE IF NOT EXISTS narcotics_register (
@@ -1454,6 +1464,35 @@ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='loyalty_value_per_point') THEN
         ALTER TABLE company_settings ADD COLUMN loyalty_value_per_point DECIMAL(10,2) DEFAULT 1.00;
+    END IF;
+
+    -- PED (Payment Electronic Device) configuration
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='ped_enabled') THEN
+        ALTER TABLE company_settings ADD COLUMN ped_enabled BOOLEAN DEFAULT false;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='ped_provider') THEN
+        ALTER TABLE company_settings ADD COLUMN ped_provider VARCHAR(100);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='ped_connection_mode') THEN
+        ALTER TABLE company_settings ADD COLUMN ped_connection_mode VARCHAR(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='ped_ip_address') THEN
+        ALTER TABLE company_settings ADD COLUMN ped_ip_address VARCHAR(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='ped_config') THEN
+        ALTER TABLE company_settings ADD COLUMN ped_config TEXT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='phonepe_merchant_id') THEN
+        ALTER TABLE company_settings ADD COLUMN phonepe_merchant_id VARCHAR(100);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='phonepe_terminal_id') THEN
+        ALTER TABLE company_settings ADD COLUMN phonepe_terminal_id VARCHAR(100);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='phonepe_salt_key') THEN
+        ALTER TABLE company_settings ADD COLUMN phonepe_salt_key VARCHAR(255);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='phonepe_salt_index') THEN
+        ALTER TABLE company_settings ADD COLUMN phonepe_salt_index INTEGER DEFAULT 0;
     END IF;
 
     -- Vendor-aware batch uniqueness

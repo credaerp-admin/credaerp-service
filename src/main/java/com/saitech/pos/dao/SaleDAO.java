@@ -1040,8 +1040,8 @@ public class SaleDAO {
         }
 
         String sqlReturn = "INSERT INTO sales_return (return_no, sales_id, return_date, total_amount, tax_amount, " +
-                "cgst_amount, sgst_amount, net_amount, round_off, redeemable_amount, credit_status, reason, created_by, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "cgst_amount, sgst_amount, net_amount, round_off, redeemable_amount, refund_mode, refund_amount, credit_status, reason, created_by, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         String sqlItem = "INSERT INTO sales_return_item (return_id, sales_item_id, item_id, batch_id, batch_no, quantity, loose_quantity, free_quantity, unit_ratio, rate, price, discount_amount, taxable_value, tax_percent, tax_amount, cgst_amount, sgst_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         String sqlItemStock = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ?";
@@ -1056,9 +1056,16 @@ public class SaleDAO {
 
             BigDecimal outstandingBeforeReturn = SalePaymentUtil.zero(saleContext.balanceAmount());
             BigDecimal adjustedAgainstReceivable = sr.getNetAmount().min(outstandingBeforeReturn);
-            BigDecimal redeemableAmount = sr.getNetAmount().subtract(adjustedAgainstReceivable).max(BigDecimal.ZERO);
+            BigDecimal netAvailableForRefund = sr.getNetAmount().subtract(adjustedAgainstReceivable).max(BigDecimal.ZERO);
+            
+            // Logic Hardening: If immediate refund requested (Cash/UPI), the credit note is automatically 'Adjusted' (Consumed)
+            String refundMode = sr.getRefundMode() != null ? sr.getRefundMode() : "CREDIT_NOTE";
+            BigDecimal redeemableAmount = "CREDIT_NOTE".equalsIgnoreCase(refundMode) ? netAvailableForRefund : BigDecimal.ZERO;
+            BigDecimal actualRefundAmount = "CREDIT_NOTE".equalsIgnoreCase(refundMode) ? BigDecimal.ZERO : netAvailableForRefund;
+            
             String creditStatus = redeemableAmount.compareTo(BigDecimal.ZERO) > 0 ? "Available" : "Adjusted";
             sr.setRedeemableAmount(redeemableAmount);
+            sr.setRefundAmount(actualRefundAmount);
             sr.setCreditStatus(creditStatus);
 
             // Generate professional sequential return number if it's the default format
@@ -1079,10 +1086,12 @@ public class SaleDAO {
                 psReturn.setBigDecimal(8, sr.getNetAmount());
                 psReturn.setBigDecimal(9, sr.getRoundOff() != null ? sr.getRoundOff() : BigDecimal.ZERO);
                 psReturn.setBigDecimal(10, redeemableAmount);
-                psReturn.setString(11, creditStatus);
-                psReturn.setString(12, sr.getReason());
-                psReturn.setInt(13, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
-                psReturn.setInt(14, TenantContext.getCurrentTenantId());
+                psReturn.setString(11, refundMode);
+                psReturn.setBigDecimal(12, actualRefundAmount);
+                psReturn.setString(13, creditStatus);
+                psReturn.setString(14, sr.getReason());
+                psReturn.setInt(15, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
+                psReturn.setInt(16, TenantContext.getCurrentTenantId());
                 psReturn.executeUpdate();
 
                 int returnId = 0;

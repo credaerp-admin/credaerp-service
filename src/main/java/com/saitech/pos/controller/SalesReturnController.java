@@ -72,6 +72,8 @@ public class SalesReturnController implements Initializable {
     @FXML
     private Label returnTotalLabel;
     @FXML
+    private ComboBox<String> refundModeCombo;
+    @FXML
     private TextArea reasonField;
     @FXML
     private ProgressIndicator returnProgress;
@@ -138,6 +140,14 @@ public class SalesReturnController implements Initializable {
         addRemoveButtonToTable();
         enableRowDoubleClickAdd();
         bindSelectionActions();
+        setupRefundModes();
+    }
+
+    private void setupRefundModes() {
+        if (refundModeCombo != null) {
+            refundModeCombo.setItems(FXCollections.observableArrayList("CREDIT_NOTE", "CASH", "UPI"));
+            refundModeCombo.setValue("CREDIT_NOTE");
+        }
     }
 
     private void bindSelectionActions() {
@@ -604,6 +614,7 @@ public class SalesReturnController implements Initializable {
         String returnNo = "RET-" + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         sr.setReturnNo(returnNo);
         sr.setReason(reasonField.getText().trim());
+        sr.setRefundMode(refundModeCombo != null ? refundModeCombo.getValue() : "CREDIT_NOTE");
         sr.setItems(new ArrayList<>(returnItems));
         
         BigDecimal totalAmount = returnItems.stream()

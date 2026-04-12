@@ -44,21 +44,8 @@ if exist "%DEPLOY_DIR%config.template.properties" if not exist "%INSTALL_DIR%\co
     copy /Y "%DEPLOY_DIR%config.template.properties" "%INSTALL_DIR%\config.properties" >nul
 )
 
+rem Install only the client user guide
 if exist "%DOC_SOURCE_DIR%PHARMACY_CLIENT_USER_GUIDE.md" copy /Y "%DOC_SOURCE_DIR%PHARMACY_CLIENT_USER_GUIDE.md" "%INSTALL_DIR%\docs\PHARMACY_CLIENT_USER_GUIDE.md" >nul
-if exist "%DOC_SOURCE_DIR%DEPLOYMENT_ENGINEER_GUIDE.md" copy /Y "%DOC_SOURCE_DIR%DEPLOYMENT_ENGINEER_GUIDE.md" "%INSTALL_DIR%\docs\DEPLOYMENT_ENGINEER_GUIDE.md" >nul
-if exist "%DOC_SOURCE_DIR%AROGYA_POS_PITCH_DECK.md" copy /Y "%DOC_SOURCE_DIR%AROGYA_POS_PITCH_DECK.md" "%INSTALL_DIR%\docs\AROGYA_POS_PITCH_DECK.md" >nul
-if exist "%DOC_SOURCE_DIR%CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md" copy /Y "%DOC_SOURCE_DIR%CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md" "%INSTALL_DIR%\docs\CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md" >nul
-if exist "%DOC_SOURCE_DIR%README.md" copy /Y "%DOC_SOURCE_DIR%README.md" "%INSTALL_DIR%\docs\README.md" >nul
-if exist "%DOC_SOURCE_DIR%README_UPDATER.md" (
-    copy /Y "%DOC_SOURCE_DIR%README_UPDATER.md" "%INSTALL_DIR%\docs\README_UPDATER.md" >nul
-) else if exist "%DEPLOY_DIR%README_UPDATER.md" (
-    copy /Y "%DEPLOY_DIR%README_UPDATER.md" "%INSTALL_DIR%\docs\README_UPDATER.md" >nul
-)
-if exist "%DOC_SOURCE_DIR%README_BACKUP_GUIDE.md" (
-    copy /Y "%DOC_SOURCE_DIR%README_BACKUP_GUIDE.md" "%INSTALL_DIR%\docs\README_BACKUP_GUIDE.md" >nul
-) else if exist "%DEPLOY_DIR%README_BACKUP_GUIDE.md" (
-    copy /Y "%DEPLOY_DIR%README_BACKUP_GUIDE.md" "%INSTALL_DIR%\docs\README_BACKUP_GUIDE.md" >nul
-)
 
 if exist "%ASSET_SOURCE_DIR%arogyapos_icon.png" (
     if not exist "%INSTALL_DIR%\assets" mkdir "%INSTALL_DIR%\assets"

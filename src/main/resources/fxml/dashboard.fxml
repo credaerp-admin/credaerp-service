@@ -17,12 +17,12 @@
             <Label text="Last updated: Real-time" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
         </HBox>
 
-        <!-- Quick Actions -->
+        <!-- Quick Actions - All buttons use consistent styleClass -->
         <HBox spacing="16" alignment="CENTER_LEFT" style="-fx-padding: 0 0 10 0;">
-            <Button text="🛒 New Sale" onAction="#handleQuickSale" styleClass="action-button" prefWidth="180"/>
-            <Button text="📥 Procurement" onAction="#handlePurchaseClick" styleClass="action-button" prefWidth="180"/>
-            <Button text="📦 Add Medicine" onAction="#handleQuickItem" styleClass="action-button" prefWidth="180"/>
-            <Button text="👥 Add Patient" onAction="#handleCustomersClick" styleClass="action-button" prefWidth="180"/>
+            <Button text="🛒 New Sale" onAction="#handleQuickSale" styleClass="action-button" prefWidth="180" minHeight="40"/>
+            <Button text="📥 Procurement" onAction="#handlePurchaseClick" styleClass="action-button" prefWidth="180" minHeight="40"/>
+            <Button text="📦 Add Medicine" onAction="#handleQuickItem" styleClass="action-button" prefWidth="180" minHeight="40"/>
+            <Button text="👥 Add Patient" onAction="#handleCustomersClick" styleClass="action-button" prefWidth="180" minHeight="40"/>
         </HBox>
 
         <!-- Row 1: Primary Financials -->
@@ -56,21 +56,21 @@
             </VBox>
 
             <!-- Profit Card -->
-            <VBox styleClass="kpi-card, kpi-card-accent-green" HBox.hgrow="ALWAYS" minWidth="200" style="-fx-background-color: -t-success-light;">
+            <VBox styleClass="kpi-card, kpi-card-accent-green" HBox.hgrow="ALWAYS" minWidth="200" style="-fx-background-color: #f0fdf4;">
                 <HBox alignment="CENTER_LEFT" spacing="14">
                     <VBox alignment="CENTER" styleClass="kpi-icon-box">
                         <Label text="📈" style="-fx-font-size: 22px;" />
                     </VBox>
                     <VBox spacing="2" HBox.hgrow="ALWAYS">
                         <Label text="EST. GROSS PROFIT" styleClass="kpi-title" style="-fx-text-fill: #065f46;" wrapText="true" />
-                        <Label fx:id="profitLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-font-size: 22px; -fx-text-fill: -t-success;" wrapText="true" />
+                        <Label fx:id="profitLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-font-size: 22px; -fx-text-fill: #22c55e;" wrapText="true" />
                         <Label text="Current month" styleClass="kpi-subtitle" style="-fx-text-fill: #065f46;" wrapText="true" />
                     </VBox>
                 </HBox>
             </VBox>
 
             <!-- NEW: Held Sales Card -->
-            <VBox fx:id="heldSalesCard" onMouseClicked="#handleQuickSale" styleClass="kpi-card" HBox.hgrow="ALWAYS" minWidth="200" style="-fx-cursor: hand; -fx-border-color: #8b5cf6 transparent -t-border -t-border; -fx-border-width: 3 1 1 1;">
+            <VBox fx:id="heldSalesCard" onMouseClicked="#handleQuickSale" styleClass="kpi-card" HBox.hgrow="ALWAYS" minWidth="200" style="-fx-cursor: hand; -fx-border-color: #8b5cf6 transparent #e5e7eb #e5e7eb; -fx-border-width: 3 1 1 1;">
                 <HBox alignment="CENTER_LEFT" spacing="14">
                     <VBox alignment="CENTER" style="-fx-background-color: #ede9fe; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 48; -fx-min-height: 48;">
                         <Label text="⏸️" style="-fx-font-size: 22px;" />
@@ -92,7 +92,7 @@
             <!-- Inventory Card - Blue Accent -->
             <VBox fx:id="inventoryCard" onMouseClicked="#handleInventoryClick" styleClass="kpi-card, kpi-card-accent-blue" HBox.hgrow="ALWAYS" minWidth="200" style="-fx-cursor: hand;">
                 <HBox alignment="CENTER_LEFT" spacing="14">
-                    <VBox alignment="CENTER" style="-fx-background-color: -t-info-light; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
+                    <VBox alignment="CENTER" style="-fx-background-color: #e0f2fe; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
                         <Label text="📦" style="-fx-font-size: 18px;" />
                     </VBox>
                     <VBox spacing="2" HBox.hgrow="ALWAYS">
@@ -106,25 +106,25 @@
             <!-- Month Sale Card -->
             <VBox fx:id="monthSaleCard" onMouseClicked="#handleSalesClick" styleClass="kpi-card" HBox.hgrow="ALWAYS" minWidth="200" style="-fx-cursor: hand;">
                 <HBox alignment="CENTER_LEFT" spacing="14">
-                    <VBox alignment="CENTER" style="-fx-background-color: -t-info-light; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
+                    <VBox alignment="CENTER" style="-fx-background-color: #e0f2fe; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
                         <Label text="📊" style="-fx-font-size: 18px;" />
                     </VBox>
                     <VBox spacing="2" HBox.hgrow="ALWAYS">
                         <Label text="MONTHLY SALE" styleClass="kpi-title" wrapText="true" />
-                        <Label fx:id="monthSaleLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-font-size: 22px;" wrapText="true" />
+                        <Label fx:id="monthSaleLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-font-size: 22px;" wrapText="true" maxWidth="250" />
                     </VBox>
                 </HBox>
             </VBox>
 
             <!-- Expiry Alert Card - Red Accent -->
-            <VBox fx:id="expiryCard" onMouseClicked="#handleExpiryClick" styleClass="kpi-card, kpi-card-accent-red" HBox.hgrow="ALWAYS" minWidth="200" style="-fx-background-color: -t-danger-light; -fx-cursor: hand;">
+            <VBox fx:id="expiryCard" onMouseClicked="#handleExpiryClick" styleClass="kpi-card, kpi-card-accent-red" HBox.hgrow="ALWAYS" minWidth="200" style="-fx-background-color: #fef2f2; -fx-cursor: hand;">
                 <HBox alignment="CENTER_LEFT" spacing="14">
-                    <VBox alignment="CENTER" style="-fx-background-color: -t-surface; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
+                    <VBox alignment="CENTER" style="-fx-background-color: #fecaca; -fx-background-radius: 10; -fx-padding: 10; -fx-min-width: 44; -fx-min-height: 44;">
                         <Label text="⚠️" style="-fx-font-size: 18px;" />
                     </VBox>
                     <VBox spacing="2" HBox.hgrow="ALWAYS">
-                        <Label text="EXPIRY ALERT" styleClass="kpi-title" style="-fx-text-fill: -t-danger;" wrapText="true" />
-                        <Label fx:id="expiryLabel" text="0 Items" styleClass="kpi-value" style="-fx-font-size: 22px; -fx-text-fill: -t-danger;" wrapText="true" />
+                        <Label text="EXPIRY ALERT" styleClass="kpi-title" style="-fx-text-fill: #991b1b;" wrapText="true" />
+                        <Label fx:id="expiryLabel" text="0 Items" styleClass="kpi-value" style="-fx-font-size: 22px; -fx-text-fill: #dc2626;" wrapText="true" />
                         <Label text="Expiring soon" styleClass="kpi-subtitle" style="-fx-text-fill: #b91c1c;" wrapText="true" />
                     </VBox>
                 </HBox>

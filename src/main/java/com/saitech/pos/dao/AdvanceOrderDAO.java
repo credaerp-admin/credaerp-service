@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -564,6 +565,12 @@ public class AdvanceOrderDAO {
         if (linksByShortageId.isEmpty()) {
             return;
         }
+        Set<Integer> affectedOrderIds = new LinkedHashSet<>();
+        for (OrderItemProcurementLink link : linksByShortageId.values()) {
+            if (link != null && link.orderId() > 0) {
+                affectedOrderIds.add(link.orderId());
+            }
+        }
 
         String insertSql = "INSERT INTO advance_order_item_receipt " +
                 "(advance_order_id, advance_order_item_id, shortage_id, purchase_invoice_id, batch_id, batch_no, " +
@@ -599,6 +606,7 @@ public class AdvanceOrderDAO {
         }
 
         syncFromProcurement(conn, tenantId);
+        recomputeEstimatedTotals(conn, tenantId, affectedOrderIds);
     }
 
     /**
@@ -881,6 +889,136 @@ public class AdvanceOrderDAO {
             if (newStatus != null) {
                 updateOrderStatus(conn, oid, newStatus, tenantId);
             }
+        }
+    }
+
+    private void recomputeEstimatedTotals(Connection conn, int tenantId, Collection<Integer> orderIds) throws SQLException {
+        if (orderIds == null || orderIds.isEmpty()) {
+            return;
+        }
+
+        List<AdvanceOrder> ordersToUpdate = new ArrayList<>();
+        for (Integer orderId : orderIds) {
+            if (orderId == null || orderId <= 0) {
+                continue;
+            }
+            List<AdvanceOrderItem> items = getItemsForOrder(conn, orderId);
+            Map<Integer, BigDecimal> batchMrpById = loadBatchMrpById(conn, items, tenantId);
+            BigDecimal orderTotal = BigDecimal.ZERO;
+            for (AdvanceOrderItem item : items) {
+                if (item == null || item.getQuantity() <= 0) {
+                    continue;
+                }
+                BigDecimal fallbackMrp = item.getUnitMrp() != null ? item.getUnitMrp() : BigDecimal.ZERO;
+                BigDecimal receivedValue = BigDecimal.ZERO;
+                int receivedQty = 0;
+                if (item.getProcurementReceipts() != null) {
+                    for (AdvanceOrderProcurementReceipt receipt : item.getProcurementReceipts()) {
+                        if (receipt == null || receipt.getQuantityReceived() <= 0) {
+                            continue;
+                        }
+                        BigDecimal batchMrp = receipt.getBatchId() != null && receipt.getBatchId() > 0
+                                ? batchMrpById.getOrDefault(receipt.getBatchId(), fallbackMrp)
+                                : fallbackMrp;
+                        receivedValue = receivedValue.add(batchMrp.multiply(BigDecimal.valueOf(receipt.getQuantityReceived())));
+                        receivedQty += receipt.getQuantityReceived();
+                    }
+                }
+                int effectiveReceivedQty = Math.min(item.getQuantity(), Math.max(0, receivedQty));
+                int remainingQty = Math.max(0, item.getQuantity() - effectiveReceivedQty);
+                BigDecimal lineTotal = receivedValue.add(fallbackMrp.multiply(BigDecimal.valueOf(remainingQty)));
+                BigDecimal effectiveUnitMrp = item.getQuantity() > 0
+                        ? lineTotal.divide(BigDecimal.valueOf(item.getQuantity()), 2, RoundingMode.HALF_UP)
+                        : fallbackMrp;
+                item.setUnitMrp(effectiveUnitMrp);
+                orderTotal = orderTotal.add(lineTotal);
+            }
+
+            updateOrderItemUnitMrp(conn, items, tenantId);
+            AdvanceOrder order = new AdvanceOrder();
+            order.setId(orderId);
+            order.setEstimatedTotalAmount(orderTotal.setScale(2, RoundingMode.HALF_UP));
+            ordersToUpdate.add(order);
+        }
+
+        updateOrderEstimatedTotals(conn, tenantId, ordersToUpdate);
+    }
+
+    private Map<Integer, BigDecimal> loadBatchMrpById(Connection conn,
+                                                      List<AdvanceOrderItem> items,
+                                                      int tenantId) throws SQLException {
+        Set<Integer> batchIds = new LinkedHashSet<>();
+        for (AdvanceOrderItem item : items) {
+            if (item == null || item.getProcurementReceipts() == null) {
+                continue;
+            }
+            for (AdvanceOrderProcurementReceipt receipt : item.getProcurementReceipts()) {
+                if (receipt != null && receipt.getBatchId() != null && receipt.getBatchId() > 0) {
+                    batchIds.add(receipt.getBatchId());
+                }
+            }
+        }
+        if (batchIds.isEmpty()) {
+            return Map.of();
+        }
+
+        String sql = "SELECT id, mrp FROM item_batch WHERE tenant_id = ? AND id IN (" + buildPlaceholders(batchIds.size()) + ")";
+        Map<Integer, BigDecimal> mrpByBatchId = new LinkedHashMap<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            int paramIndex = 1;
+            ps.setInt(paramIndex++, tenantId);
+            for (Integer batchId : batchIds) {
+                ps.setInt(paramIndex++, batchId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    mrpByBatchId.put(JdbcUtil.safeGetInt(rs, "id"), JdbcUtil.safeGetBigDecimal(rs, "mrp"));
+                }
+            }
+        }
+        return mrpByBatchId;
+    }
+
+    private void updateOrderItemUnitMrp(Connection conn, List<AdvanceOrderItem> items, int tenantId) throws SQLException {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        String sql = "UPDATE advance_order_item SET unit_mrp = ? WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (AdvanceOrderItem item : items) {
+                if (item == null || item.getId() <= 0) {
+                    continue;
+                }
+                ps.setBigDecimal(1, item.getUnitMrp() != null ? item.getUnitMrp() : BigDecimal.ZERO);
+                ps.setInt(2, item.getId());
+                ps.setInt(3, tenantId);
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    private void updateOrderEstimatedTotals(Connection conn,
+                                            int tenantId,
+                                            List<AdvanceOrder> orders) throws SQLException {
+        if (orders == null || orders.isEmpty()) {
+            return;
+        }
+        String sql = "UPDATE advance_order SET estimated_total_amount = ?, updated_at = NOW() " +
+                "WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (AdvanceOrder order : orders) {
+                if (order == null || order.getId() <= 0) {
+                    continue;
+                }
+                ps.setBigDecimal(1, order.getEstimatedTotalAmount() != null
+                        ? order.getEstimatedTotalAmount()
+                        : BigDecimal.ZERO);
+                ps.setInt(2, order.getId());
+                ps.setInt(3, tenantId);
+                ps.addBatch();
+            }
+            ps.executeBatch();
         }
     }
 
@@ -1228,5 +1366,20 @@ public class AdvanceOrderDAO {
     }
 
     private record OrderItemProcurementLink(int orderId, int orderItemId) {
+    }
+
+    public BigDecimal getPaidAmountById(int orderId) {
+        String sql = "SELECT COALESCE(advance_amount_paid, 0) FROM advance_order WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, orderId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getBigDecimal(1) : BigDecimal.ZERO;
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching payment amount for advance order {}", orderId, e);
+            return BigDecimal.ZERO;
+        }
     }
 }

@@ -18,8 +18,8 @@ public class LicenseGeneratorUtil {
     private static final String PRIVATE_KEY_ENV = "AROGYAPOS_LICENSE_PRIVATE_KEY";
 
     public static void main(String[] args) throws Exception {
-        String pharmacyName = "Bose Meds Pharmacy";
-        String hardwareFingerprint = "9c0c523db9d4dcfe4b77633edb80221d";
+        String pharmacyName = "Arogya Pharmacy";
+        String hardwareFingerprint = "a3fd5b6dbd2d13b218c176a34937a219";
         LocalDate expiryDate = LocalDate.now().plusYears(1);
         String licenseType = "PREMIUM";
         int maxUsers = 5;

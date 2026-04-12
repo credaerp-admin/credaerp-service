@@ -40,6 +40,8 @@ public class SaleInvoice {
     private BigDecimal reissuedCreditAmount = BigDecimal.ZERO;
     private int loyaltyPointsRedeemed;
     private BigDecimal loyaltyAmountRedeemed = BigDecimal.ZERO;
+    private String advanceOrderNo;
+    private BigDecimal appliedAdvanceAmount = BigDecimal.ZERO;
     private int createdBy;
     private String createdByUsername;
     private String createdAt;

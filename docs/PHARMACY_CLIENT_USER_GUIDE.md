@@ -1,308 +1,445 @@
-# ArogyaPOS Pharmacy Client User Guide
+# ArogyaPOS — Pharmacy Operations Guide
 
-Operational handbook for pharmacy owners, pharmacists, cashiers, purchase staff, and managers.
+**Your complete guide to running ArogyaPOS for daily pharmacy operations.**
 
-## 1. Quick Start
+---
 
-### Daily Use In One View
+## Quick Start — What Can I Do With ArogyaPOS?
 
-| If You Want To... | Use This Part Of ArogyaPOS |
+| I Want To... | Where To Go |
 | --- | --- |
-| bill a customer quickly | POS Terminal |
-| pause and continue a bill later | Hold Bill / Resume Bill |
-| record a customer payment later | Customer Payment |
-| add purchase stock correctly | Purchase Entry |
-| handle vendor return or debit note | Purchase Return / Debit Note |
-| fix physical stock mismatch | Stock Adjustment |
-| review expiry risk | Dashboard, Expiry Register, Expiry Issue |
-| check reorder need | Shortage Queue, Inventory Intelligence |
-| print GST and compliance reports | Reports and Compliance |
-| verify backup status | Database Settings, Dashboard, Support & Diagnostics |
+| Bill a customer | POS Terminal |
+| Pause a bill and serve someone else | Hold Bill → Resume Bill |
+| Accept split payment (cash + UPI) | Split Payment in POS |
+| Record a customer's pending dues | Customer Payment |
+| Add new stock from vendor invoice | Procurement → Purchase Entry |
+| Return damaged stock to vendor | Procurement → Purchase Return |
+| Fix a physical stock mismatch | Inventory → Stock Adjustment |
+| Check medicines expiring soon | Dashboard alerts, Expiry Register |
+| Know what to reorder | Shortage Queue, Inventory Intelligence |
+| Print GST and compliance reports | Reports & Compliance |
+| Check backup health | Dashboard, Database Settings, Support & Diagnostics |
 
-### Daily Launch
+---
 
-Use the desktop launcher created by the installer:
+## 1. Launching The App
 
-- Windows: `ArogyaPOS`
-- macOS: `ArogyaPOS.command`
+Use the desktop shortcut created during installation:
 
-On a brand-new installation, the very first launch can take longer once while the app loads the offline medicine library and HSN library into the local system database.
+- **Windows:** double-click `ArogyaPOS` on desktop
+- **macOS:** double-click `ArogyaPOS.command` on desktop
 
-### Daily Closing
+On a brand-new installation, the very first launch takes 3–5 minutes while the app loads the offline medicine and HSN libraries. Do not close the app during this time.
 
-Before leaving the store:
+---
 
-1. review major warnings on the dashboard
-2. confirm pending dues or vendor issues if relevant
-3. confirm backup status is healthy
-4. if a manual backup was required that day, confirm it completed
-
-## 2. What Problems The System Solves
-
-| Common Pharmacy Headache | What ArogyaPOS Does |
-| --- | --- |
-| customer queue breaks when one bill is interrupted | hold/resume billing |
-| shelf stock and software stock do not match | purchase-linked stock, sales return flow, stock adjustment |
-| staff forgets what to reorder | reorder level, shortage queue, intelligence |
-| expiring stock is noticed too late | expiry alerts, expiry register, expiry issue |
-| vendor balance is unclear | purchase, vendor payment, debit note, purchase return |
-| GST or drug register is stressful at review time | reports, compliance, audit logs |
-| printer failure stops documentation | print plus PDF fallback |
-| password or license issue blocks work | in-app recovery on the same machine |
-
-## 3. Who Should Use Which Module
-
-- Owner or Admin: settings, users, reports, compliance, backup, diagnostics
-- Cashier: POS billing, customer return, customer payment
-- Pharmacist: batch verification, loose quantity handling, expiry attention
-- Purchase Staff: purchase entry, shortage conversion, vendor payment, vendor return
-- Manager or Auditor: day book, sales and purchase registers, audit logs, stock and profitability review
-
-## 4. First-Time Setup Before Go-Live
+## 2. First-Time Setup (Do This Before Going Live)
 
 ### Company Profile
 
-1. Open `Settings > Company Profile`.
-2. Fill pharmacy name, address, GSTIN, drug license, phone, and invoice header details.
-3. Verify the same values on print or PDF output.
+1. Open `Settings > Company Profile`
+2. Enter pharmacy name, address, GSTIN, drug license number, FSSAI, phone number
+3. Save — these details will appear on every invoice and receipt
 
-### Printer Settings
+### Printer
 
-1. Open `Settings > Printer Settings`.
-2. Refresh available printers.
-3. Select the correct printer and paper size.
-4. Run test print.
-5. If there is no printer, verify PDF fallback works properly.
+1. Open `Settings > Printer Settings`
+2. Click Refresh to detect printers
+3. Select the correct printer and paper size (thermal 80mm or A4)
+4. Run Test Print to confirm
+5. If no printer is available, the app automatically saves invoices as PDF
 
-### Users
+### User Accounts
 
-1. Open `Settings > User Management`.
-2. Create separate accounts for owner, cashier, and pharmacist.
-3. Keep the admin password private.
-4. Use strong passwords for all live users.
+1. Open `Settings > User Management`
+2. Create accounts for each role:
+   - **Admin** — full access to everything
+   - **Cashier** — POS billing and customer operations
+   - **Pharmacist** — can verify batches, handle Schedule H1, loose dispensing
+   - **Purchase Staff** — procurement entry, vendor payments, shortage
+3. Keep the admin password private and secure
 
-### Masters
+### Tax Setup
 
-Before live billing, verify:
-
-- tax slabs
-- categories
-- brands
-- manufacturers
-- units
-- schedules
-- doctors if required
-- vendors
-- customers
+1. Open `Inventory > Tax Setup`
+2. Verify GST slabs are correct (0%, 5%, 12%, 18%, 28%)
+3. Add or edit slabs as needed for your product mix
 
 ### Backup
 
-1. Open `Settings > Database Settings`.
-2. Enable automatic backup and choose the daily time.
-3. Confirm both `Last Backup` and `Next Backup` are visible.
-4. Keep the backup folder synced to Google Drive or another off-site location if possible.
+1. Open `Settings > Database Settings`
+2. Enable Automatic Backup
+3. Choose a daily time when the system is usually on
+4. Confirm both `Last Backup` and `Next Backup` are visible
+5. Sync the backup folder to Google Drive or another cloud service if possible
 
-### HSN
+---
 
-- HSN entry is manual in item master.
-- If the vendor bill already contains the correct `6-digit` or `8-digit` HSN, enter that exact number.
-- If the exact HSN is not yet known, keep it blank and maintain it later from the supplier bill or GST reference.
+## 3. Daily Opening Routine
 
-## 5. Recommended Opening Routine
+Start each day with this checklist:
 
-Start the day with this checklist:
+- [ ] Log in and review dashboard warnings (expiry alerts, backup status)
+- [ ] Confirm printer is available (or PDF fallback works)
+- [ ] Check Shortage Queue for items to reorder
+- [ ] Check Expiry Register for near-expiry stock
+- [ ] Verify backup is not overdue
 
-1. log in and review dashboard warnings
-2. confirm printer is available or PDF fallback works
-3. check shortage queue and expiry attention items
-4. verify backup is not overdue
-5. confirm the counter machine is not low on disk space
+---
 
-## 6. POS Billing
+## 4. POS Billing
 
-### Normal Billing
+### Normal Sale
 
-1. Open `POS Terminal`.
-2. Scan barcode or search medicine by name.
-3. Verify batch, expiry, quantity, rate, and tax.
-4. Add customer only if required.
-5. Save and print or export.
+1. Open **POS Terminal**
+2. Scan barcode or search medicine by name
+3. Verify batch, expiry, quantity, rate, and tax
+4. Add customer if needed (for dues tracking or loyalty)
+5. Click Save — invoice prints automatically (or PDF saves)
 
-### Hold and Resume Bill
+### Loose / Sub-Unit Dispensing
 
-Use this when a customer pauses or delays payment:
+If the item is sold in strips of 10 but the customer wants only 5 tablets:
 
-1. add items normally
-2. click `Hold Bill`
-3. continue serving other customers
-4. use `Resume Bill` when the customer returns
+1. Add the item
+2. Enter 5 as loose quantity
+3. System calculates price as `(MRP / 10) × 5`
+4. Stock adjusts in base units automatically
+
+### Hold And Resume Bill
+
+When a customer pauses or another customer needs priority:
+
+1. Add items as normal
+2. Click **Hold Bill** — items are saved and cleared from screen
+3. Serve the next customer
+4. Click **Resume Bill** — select the held bill — all items reappear
 
 ### Split Payment
 
-Use when payment comes from more than one mode:
+When payment comes from multiple modes:
 
-1. finalize items
-2. choose split payment
-3. enter amount under cash, UPI, card, or other supported modes
-4. save only when the full bill amount is allocated
+1. Finalize items
+2. Choose **Split Payment**
+3. Enter amount under each mode (Cash, UPI, Card, etc.)
+4. Save only when the full bill amount is allocated
+5. Receipt shows each payment mode separately
 
 ### Customer Dues
 
-1. select the customer while billing
-2. collect full or partial amount
-3. save the due correctly
-4. later record recovery from `Customer Payment`
+1. Select the customer during billing
+2. If full amount is not collected, the balance is recorded as a due
+3. Later, go to **POS > Customer Payment** to record recovery
 
-## 7. Customer Return
+### Schedule H1 / Narcotic Drugs
 
-Always use the return module, not stock adjustment, for a real customer return.
+When adding a Schedule H1 or narcotic drug:
 
-1. Open `POS > Sales Return`.
-2. Search the original invoice.
-3. Select the correct item and return quantity.
-4. Enter the reason.
-5. Save the return.
+1. System will immediately prompt for Doctor Name, Registration Number, and Patient details
+2. This popup cannot be bypassed — you must enter the details
+3. The bill cannot be saved without this information
+4. This data appears in the H1 Register and Narcotics Register for compliance
 
-This keeps stock, return history, customer accounts, and credit note logic aligned.
+---
 
-## 8. Inventory Operations
+## 5. Customer Returns
+
+**Always use the return module — never use Stock Adjustment for a real customer return.**
+
+1. Open **POS > Sales Return**
+2. Search the original invoice
+3. Select the item and return quantity
+4. Enter the reason
+5. Choose refund mode: Cash Refund, Credit Note, or Adjust Against Dues
+6. Save
+
+This keeps stock, return history, customer accounts, and credit notes aligned.
+
+### Credit Note Usage
+
+If a customer was given a Credit Note (e.g., CN-001 for ₹500):
+
+1. On the customer's next purchase, apply the Credit Note
+2. If the new bill is less than the credit amount, a new Credit Note is auto-issued for the remainder
+3. Check Credit Note history in **POS > Credit Note History**
+
+---
+
+## 6. Inventory Operations
 
 ### Item Master
 
-Use item master to maintain:
+Maintain medicine details:
+- Name, generic name, barcode, category, brand, manufacturer
+- Tax slab, HSN code, schedule, prescription requirement
+- Pack size / unit ratio, reorder level, rack location
 
-- barcode
-- medicine name
-- generic name
-- tax
-- reorder level
-- ratio or pack size
-- schedule and prescription requirement
-- optional manual HSN
-
-Do not use item master to add live stock from a purchase. Use purchase entry or stock entry for that.
+**Do not** use Item Master to add live stock. Use Purchase Entry or Stock Entry for that.
 
 ### Stock Entry
 
 Use for:
-
-- opening stock
-- controlled correction during migration
-- approved stock addition outside normal purchase flow
+- Opening stock (during initial setup or migration)
+- Approved stock correction outside normal purchase flow
 
 ### Stock Adjustment
 
 Use only for:
+- Physical count mismatch
+- Breakage, spillage, or damage
+- Always enter a clear reason — this is audited
 
-- physical count mismatch
-- breakage
-- controlled operational correction
+### Expiry Management
 
-Always enter a clear reason.
+- **Dashboard alerts** — early attention for near-expiry items
+- **Expiry Register** — full review of batch-wise expiry dates
+- **Expiry Issue** — remove unsellable expired stock from active inventory
 
-### Expiry Handling
+### Shortage And Reorder
 
-Use:
+- **Shortage Queue** — items below reorder level, ready for vendor assignment
+- **Convert to PO** — generates a Purchase Order for the mapped vendor
+- **Inventory Intelligence** — stock-out risk, days-of-cover, reorder prioritization
 
-- dashboard alerts for early attention
-- expiry register for review
-- expiry issue for removing unsellable stock from active availability
+---
 
-### Shortage and Reorder
-
-Use shortage queue to:
-
-- identify low stock
-- assign vendor
-- convert requirement into purchase action
-
-### Inventory Intelligence
-
-Use this for:
-
-- stock-out risk review
-- days-of-cover review
-- reorder suggestion prioritization
-
-## 9. Procurement and Vendor Work
+## 7. Procurement And Vendor Work
 
 ### Purchase Entry
 
-Use purchase entry for real inward stock from supplier bills.
+Use for real inward stock from supplier bills:
 
-Best practice:
-
-1. select vendor
-2. enter invoice details exactly
-3. verify item, batch, expiry, quantity, free quantity, and tax
-4. save only after line values match the vendor bill
+1. Select Vendor
+2. Enter invoice number and date exactly as on vendor bill
+3. Add each item: batch, expiry, quantity, free quantity, rate, tax
+4. Verify line totals match the vendor bill
+5. Apply overall invoice discount if any
+6. Set partial payment if not paying in full
+7. Save
 
 ### Receive Against Purchase Order
 
-Use this if shortage or planning was already converted into a PO. It keeps operational history cleaner.
+If you previously created a PO from Shortage Queue:
+1. Open the pending PO
+2. Mark items as received with actual quantities
+3. This keeps operational history cleaner
 
 ### Vendor Payment
 
-Use vendor payment to record settlement instead of keeping it informal outside the system.
+Record vendor payments in the system instead of keeping them informal:
+1. Go to **Procurement > Vendor Payment**
+2. Select vendor, enter amount and payment mode
+3. System allocates against oldest invoices first
 
-### Purchase Return and Debit Note
+### Purchase Return / Debit Note
 
-Use these when stock goes back to vendor or vendor liability changes because of damaged, expired, or disputed items.
+For returning damaged, expired, or disputed stock to vendor:
+1. Open **Procurement > Purchase Return**
+2. Search the original purchase invoice
+3. Select items and return quantities
+4. Save — generates a Debit Note automatically
+5. Vendor liability reduces by the debit note value
 
-## 10. Reports and Compliance
+---
 
-### Daily or Frequent Review
+## 8. Reports And Compliance
 
-- Day Book
-- Sales Register
-- Procurement Register
-- Shortage and expiry views
-- Customer and vendor balance views
+### Daily / Frequent Reports
 
-### Compliance and Inspection
+| Report | Purpose |
+| --- | --- |
+| Day Book | All transactions for the day |
+| Sales Register | Detailed sales with breakdowns |
+| Procurement Register | Purchase history |
+| Stock Valuation | Current inventory value |
+| Movement Analysis | Fast/slow moving items |
+| Profitability | Gross profit analysis |
 
-- GSTR-1
-- HSN Summary
-- H1 Register
-- Narcotics Register
-- Audit Logs
+### Compliance Reports
 
-Use these from the dedicated Reports and Compliance screens rather than manual spreadsheet work.
+| Report | Purpose |
+| --- | --- |
+| GSTR-1 | Outward supply summary for GST filing |
+| HSN Summary | HSN-wise tax breakup |
+| H1 Register | Schedule H1 drug dispensing log |
+| Narcotics Register | Controlled substance dispensing log |
+| Audit Logs | Who changed what and when |
+| Tax Summary | Period-wise tax collection summary |
 
-## 11. Backup, Recovery, and Safety
+Use these from the Reports and Compliance screens instead of manual spreadsheets.
+
+---
+
+## 9. Day Closure / Shift Handoff
+
+1. Open **Day Closure Summary** while the shift is still open
+2. Verify expected totals match actual transactions
+3. Enter actual cash counted
+4. If there's a mismatch, enter a remark (e.g., "Drawer mismatch")
+5. Close Shift
+6. POS locks — no new invoices until a new shift is started
+
+---
+
+## 10. Backup And Recovery
 
 ### Backup Rules
 
-- automatic backup should remain enabled
-- overdue backup warning should never be ignored
-- off-site sync is strongly recommended
+- Automatic backup should **always** remain enabled
+- If you see "Backup Overdue" on the dashboard — handle it immediately
+- Off-site cloud sync (Google Drive, OneDrive) is strongly recommended
+- Before any update, confirm a recent backup exists
 
-### Password Recovery
+### Where To Check Backup Health
 
-If login is blocked and site policy allows it, use `Recover Admin Access` from the login screen.
+- **Dashboard** — warning indicator if backup is overdue
+- **Settings > Database Settings** — `Last Backup`, `Next Backup`
+- **Support & Diagnostics** — backup state in system health
 
-### License Recovery
+### If Backup Fails
 
-If the same machine needs license recovery, use `Copy Installed Key` or `Export Installed Key` from the license screen.
+1. Open Database Settings
+2. Run a manual backup
+3. Check that the backup folder exists and is writable
+4. Check that disk space is sufficient
+5. Call your engineer if it keeps failing
 
-## 12. What Staff Should Never Do
+---
 
-- do not delete app files from the install folder
-- do not manually edit PostgreSQL files
-- do not use stock adjustment instead of real sales return or purchase return
-- do not run updates during peak billing hours unless instructed
-- do not share the admin password casually
-- do not ignore repeated backup warnings
+## 11. Printing And PDF
 
-## 13. When To Call The Engineer Or Vendor
+- **Thermal printing** — 80mm receipts for counter transactions
+- **A4 printing** — for detailed reports and compliance documents
+- **PDF fallback** — if no printer is available, invoices auto-save as PDF
+- Both physical print and PDF include: pharmacy name, address, DL No, FSSAI, GSTIN, disclaimers
 
-Ask for help if:
+---
 
-- the app does not open
-- printer is missing from the operating system itself
-- backup keeps failing
-- reports appear structurally wrong
-- the machine was replaced and license must be moved
-- there is any doubt before a major update
+## 12. What Staff Should NEVER Do
 
-For issue handling, also use the [Client Troubleshooting and Resolution Guide](CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md).
+- ❌ Delete app files from the install folder
+- ❌ Manually edit PostgreSQL database files
+- ❌ Use Stock Adjustment instead of Sales Return or Purchase Return
+- ❌ Run updates during peak billing hours without planning
+- ❌ Share the admin password casually
+- ❌ Ignore repeated backup warnings
+- ❌ Click print/export buttons repeatedly when the system is processing
+
+---
+
+## 13. When To Call Your Engineer
+
+Call for help if:
+
+- The app does not open at all
+- Printer is missing from the operating system
+- Backup keeps failing after basic checks
+- Reports appear structurally wrong (not just a date filter issue)
+- The machine was replaced and a new license is needed
+- **You forgot the admin password** — your engineer will recover it for you
+- **License needs to be activated or recovered** — your engineer handles this
+- There is any doubt before a major update
+- The database needs to be restored from backup
+
+---
+
+## 14. Frequently Asked Questions
+
+**Q: What if I accidentally close the app during a sale?**
+A: Reopen the app and check for held bills. Unsaved transactions are not committed — you may need to re-enter the current bill.
+
+**Q: Can I change a sale after it's submitted?**
+A: No. Create a **Sales Return** to reverse it, then create a corrected new sale.
+
+**Q: How do I know if backup is working?**
+A: Check `Settings > Database Settings` — `Last Backup` should show today or yesterday's date. The dashboard will also warn you if backup is overdue.
+
+**Q: What if the system crashes during a sale?**
+A: Your data is safe. Reopen the app and continue. Committed transactions are in the database. The current unsaved bill may need to be re-entered.
+
+**Q: Can I access old sales from previous months?**
+A: Yes. Go to Reports and set the date range to any past period.
+
+**Q: What if I forget the admin password?**
+A: Contact your engineer. They will recover or reset it for you. This is intentionally an engineer-only operation for security.
+
+**Q: What if there's a license problem?**
+A: Contact your engineer. License generation, activation support, and recovery are handled by your engineer only. You can view your license status in the app, and the login screen has a `Recover Admin Access` button for basic self-service.
+
+**Q: Can multiple pharmacies share the same system?**
+A: No. Each pharmacy has its own installation, database, and license.
+
+**Q: Is data backed up to the cloud automatically?**
+A: ArogyaPOS saves backups locally. For cloud protection, set up Google Drive or similar to sync your backup folder — your engineer can help configure this.
+
+**Q: Can multiple users use the system at the same time?**
+A: This is a single-counter system designed for one active user at a time.
+
+**Q: What happens during a power cut?**
+A: Already-saved transactions are safe in the database. The current unsaved bill is lost and needs to be re-entered when power returns. Consider using a UPS.
+
+**Q: How do I reprint an old receipt?**
+A: Go to **Reports > Sales Register** or **POS > Invoice History**, find the invoice, and click Print.
+
+---
+
+## 15. Best Practices
+
+### Security
+- ✅ Never share login credentials between staff
+- ✅ Log out when leaving the counter unattended
+- ✅ Use strong passwords (mix of letters, numbers, symbols)
+- ✅ Keep backup drive in a safe, secure location
+
+### Data Accuracy
+- ✅ Verify medicine name, batch, and quantity before adding to a sale
+- ✅ Match purchase entry exactly to the vendor's physical invoice
+- ✅ Enter customer phone number accurately for dues tracking
+- ✅ Use the correct module: Sales Return for customer returns, Purchase Return for vendor returns, Stock Adjustment only for physical mismatches
+
+### Daily Discipline
+- ✅ Review dashboard alerts at the start of each day
+- ✅ Process Day Closure / shift handoff at end of day
+- ✅ Reconcile cash drawer against Day Closure summary
+- ✅ Never ignore backup overdue warnings
+- ✅ Review shortage queue and expiry register regularly
+
+### Efficiency
+- ✅ Use barcode scanning for faster billing
+- ✅ Use Hold/Resume to serve multiple customers without losing work
+- ✅ Use customer quick-lookup by phone number
+- ✅ Review low-stock alerts and shortage queue daily
+- ✅ Keep the system updated when your engineer provides patches
+
+### Professionalism
+- ✅ Always provide a receipt (print or PDF) to every customer
+- ✅ Keep the receipt printer clean and stocked with paper
+- ✅ If the printer fails, use PDF fallback — never skip documentation
+- ✅ For Schedule H1 drugs, always complete the prescription details fully
+
+---
+
+## 16. Important Contacts
+
+**For Technical Support:** Contact your installation engineer.
+
+Your engineer manages:
+- System installation and updates
+- License activation and recovery
+- Admin credential recovery (if you forget your password)
+- Database backup restoration
+- Emergency system recovery
+
+**Keep your engineer's contact information accessible at all times.**
+
+---
+
+## 17. Daily Closing Routine
+
+Before leaving the store:
+
+- [ ] Process Day Closure — reconcile cash
+- [ ] Review dashboard for any unresolved warnings
+- [ ] Confirm backup ran today (check Database Settings)
+- [ ] Ensure pending vendor dues or customer issues are noted
+- [ ] Shut down the app properly (do not just power off the machine)

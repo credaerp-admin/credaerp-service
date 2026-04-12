@@ -64,12 +64,8 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         clearAndWrite("#sellingRateField", "250.00");
         clearAndWrite("#reorderLevelField", "10");
         waitFor(1500);
-        clickOn("#categoryComboBox");
-        type(KeyCode.DOWN);
-        type(KeyCode.ENTER);
-        clickOn("#taxComboBox");
-        type(KeyCode.DOWN);
-        type(KeyCode.ENTER);
+        selectComboBoxStringValue("#categoryComboBox", E2E_CATEGORY);
+        selectFirstComboBoxItem("#taxComboBox");
         clickOn("#saveButton");
         waitFor(2000);
         waitForNode("#itemTable", 10000);
@@ -175,38 +171,6 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         assertEquals(purchaseInvoiceNet.subtract(new BigDecimal("6000.00")).setScale(2), vendorBalance.setScale(2));
     }
 
-    private String latestSalesInvoiceNo() throws Exception {
-        return querySingleString(
-                "SELECT invoice_no FROM sales_invoice WHERE tenant_id = ? ORDER BY id DESC LIMIT 1");
-    }
-
-    private void createCustomer(String customerName, String phone) {
-        openCustomerMaster();
-        waitForNode("#newCustomerBtn", 10000);
-        clickOn("#newCustomerBtn");
-        waitForNode("#nameField", 10000);
-        clearAndWrite("#nameField", customerName);
-        clearAndWrite("#phoneField", phone);
-        clearAndWrite("#emailField", "patient." + phone + "@example.com");
-        clearAndWrite("#doctorNameField", "Dr. Sen");
-        clearAndWrite("#addressField", "Palasia, Indore");
-        clearAndWrite("#pincodeField", "452001");
-        fireButton("#customerFormSaveBtn");
-        waitForSecondaryWindowsToClose(5000);
-        waitForNode("#customerTable", 10000);
-        clearAndWrite("#searchField", customerName);
-        waitFor(800);
-        waitForNode(customerName, 10000);
-    }
-
-    private void openCustomerMaster() {
-        openCustomerMasterScreen();
-    }
-
-    private void selectCustomerInPos(String customerName) {
-        selectCustomerFromPosDialog(customerName);
-    }
-
     private String buildPhone(String seed) {
         String digits = seed.length() > 10 ? seed.substring(seed.length() - 10) : seed;
         return ("9" + digits).substring(0, 10);
@@ -216,11 +180,6 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         AtomicReference<String> value = new AtomicReference<>();
         interact(() -> value.set(lookup(query).queryAs(TextInputControl.class).getText()));
         return value.get();
-    }
-
-    private String latestSalesReturnNo() throws Exception {
-        return querySingleString(
-                "SELECT return_no FROM sales_return WHERE tenant_id = ? ORDER BY id DESC LIMIT 1");
     }
 
     private BigDecimal vendorOutstanding(String vendorName) throws Exception {
@@ -254,13 +213,4 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
                 invoiceNo, E2E_TENANT_ID);
     }
 
-    private String querySingleString(String sql) throws Exception {
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, E2E_TENANT_ID);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getString(1) : null;
-            }
-        }
-    }
 }

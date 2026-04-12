@@ -49,7 +49,11 @@ public class DashboardController implements Initializable {
     @FXML
     private Label inventoryQtyLabel, todaySaleLabel, todayPurchaseLabel, expiryLabel;
     @FXML
-    private Label monthSaleLabel, customersLabel, vendorsLabel, profitLabel, valueAtRiskLabel;
+    private Label monthSaleLabel, profitLabel, valueAtRiskLabel;
+    // NOTE: customersLabel and vendorsLabel removed - not defined in dashboard.fxml
+    // These metrics are shown in the top bar area or can be added later if needed
+    // @FXML
+    // private Label customersLabel, vendorsLabel;
 
     @FXML
     private AreaChart<String, Number> salesChart;
@@ -244,14 +248,6 @@ public class DashboardController implements Initializable {
 
         monthSaleLabel.setText(String.format("Rs. %,.2f",
                 stats.getMonthSale() != null ? stats.getMonthSale() : java.math.BigDecimal.ZERO));
-        
-        // Update customers and vendors labels if they exist (may be null if moved to top bar)
-        if (customersLabel != null) {
-            customersLabel.setText(String.valueOf(stats.getTotalCustomers()));
-        }
-        if (vendorsLabel != null) {
-            vendorsLabel.setText(String.valueOf(stats.getTotalVendors()));
-        }
         
         profitLabel.setText(String.format("Rs. %,.2f",
                 stats.getGrossProfit() != null ? stats.getGrossProfit() : java.math.BigDecimal.ZERO));

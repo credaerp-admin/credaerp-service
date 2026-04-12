@@ -12,6 +12,14 @@
         <configuration>
           <source>17</source>
           <target>17</target>
+          <encoding>${project.build.sourceEncoding}</encoding>
+        </configuration>
+      </plugin>
+      <plugin>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.2.5</version>
+        <configuration>
+          <argLine>@{argLine} -Djdk.attach.allowAttachSelf=true -XX:+StartAttachListener -Dfile.encoding=${project.build.sourceEncoding}</argLine>
         </configuration>
       </plugin>
       <plugin>
@@ -151,10 +159,12 @@
     </dependency>
   </dependencies>
   <properties>
-    <maven.compiler.target>17</maven.compiler.target>
-    <slf4j.version>1.7.36</slf4j.version>
     <maven.compiler.source>17</maven.compiler.source>
-    <javafx.version>17.0.6</javafx.version>
-    <logback.version>1.2.11</logback.version>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    <maven.compiler.target>17</maven.compiler.target>
+    <slf4j.version>2.0.9</slf4j.version>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <javafx.version>21.0.1</javafx.version>
+    <logback.version>1.4.12</logback.version>
   </properties>
 </project>

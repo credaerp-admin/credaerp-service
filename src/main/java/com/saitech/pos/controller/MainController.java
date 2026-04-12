@@ -282,23 +282,34 @@ public class MainController implements Initializable {
         statsTask.setOnSucceeded(e -> {
             DashboardStats stats = statsTask.getValue();
             if (stats != null) {
-                inventoryLabel.setText("📦 Stock: " + stats.getTotalItems() + "/" + stats.getLowStockItems());
-                saleLabel.setText("💰 Today: Rs. " + String.format("%,.0f", stats.getTodaySale()));
-                purchaseLabel.setText("📥 Procurement: Rs. " + String.format("%,.0f", stats.getTodayPurchase()));
-                expiryLabel.setText("⚠️ Expiring: " + stats.getExpiringSoonItems());
+                if (inventoryLabel != null) {
+                    inventoryLabel.setText("📦 Stock: " + stats.getTotalItems() + "/" + stats.getLowStockItems());
+                }
+                if (saleLabel != null) {
+                    saleLabel.setText("💰 Today: Rs. " + String.format("%,.0f", stats.getTodaySale()));
+                }
+                if (purchaseLabel != null) {
+                    purchaseLabel.setText("📥 Procurement: Rs. " + String.format("%,.0f", stats.getTodayPurchase()));
+                }
+                if (expiryLabel != null) {
+                    expiryLabel.setText("⚠️ Expiring: " + stats.getExpiringSoonItems());
+                }
                 
-                // Update top bar metrics if they exist (may be null if not in FXML)
-                if (customersLabel != null) {
-                    customersLabel.setText("👥 Customers: " + stats.getTotalCustomers());
-                }
-                if (vendorsLabel != null) {
-                    vendorsLabel.setText("🏭 Vendors: " + stats.getTotalVendors());
-                }
+                // NOTE: customersLabel and vendorsLabel have been removed from this controller
+                // as they are not defined in main.fxml. If you want to display them,
+                // add them to main.fxml first and then uncomment below:
+                // if (customersLabel != null) {
+                //     customersLabel.setText("👥 Customers: " + stats.getTotalCustomers());
+                // }
+                // if (vendorsLabel != null) {
+                //     vendorsLabel.setText("🏭 Vendors: " + stats.getTotalVendors());
+                // }
             }
         });
 
         statsTask.setOnFailed(e -> {
-            logger.warn("Error refreshing quick stats: {}", statsTask.getException().getMessage());
+            logger.warn("Error refreshing quick stats: {}", statsTask.getException() != null ? 
+                    statsTask.getException().getMessage() : "Unknown error");
         });
 
         AppExecutor.runTask(statsTask);

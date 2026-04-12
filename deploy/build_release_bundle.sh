@@ -89,14 +89,13 @@ install -m 0755 "$ROOT_DIR/deploy/update_arogya.command" "$DIST_DIR/update_arogy
 install -m 0644 "$ROOT_DIR/deploy/update_arogya.bat" "$DIST_DIR/update_arogya.bat"
 install -m 0644 "$ROOT_DIR/deploy/config.template.properties" "$DIST_DIR/config.template.properties"
 install -m 0644 "$ROOT_DIR/README.md" "$DIST_DIR/README.md"
-install -m 0644 "$ROOT_DIR/docs/README.md" "$DIST_DIR/docs/README.md"
+
+# Ship only the client user guide — no engineer guide, no test suite, no scattered docs
 install -m 0644 "$ROOT_DIR/docs/PHARMACY_CLIENT_USER_GUIDE.md" "$DIST_DIR/docs/PHARMACY_CLIENT_USER_GUIDE.md"
-install -m 0644 "$ROOT_DIR/docs/AROGYA_POS_PITCH_DECK.md" "$DIST_DIR/docs/AROGYA_POS_PITCH_DECK.md"
-install -m 0644 "$ROOT_DIR/docs/DEPLOYMENT_ENGINEER_GUIDE.md" "$DIST_DIR/docs/DEPLOYMENT_ENGINEER_GUIDE.md"
-install -m 0644 "$ROOT_DIR/docs/CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md" "$DIST_DIR/docs/CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md"
-install -m 0644 "$ROOT_DIR/deploy/README_UPDATER.md" "$DIST_DIR/docs/README_UPDATER.md"
-install -m 0644 "$ROOT_DIR/deploy/README_BACKUP_GUIDE.md" "$DIST_DIR/docs/README_BACKUP_GUIDE.md"
-install -m 0644 "$ROOT_DIR/assets/arogyapos_icon.png" "$DIST_DIR/assets/arogyapos_icon.png"
+
+if [[ -f "$ROOT_DIR/assets/arogyapos_icon.png" ]]; then
+    install -m 0644 "$ROOT_DIR/assets/arogyapos_icon.png" "$DIST_DIR/assets/arogyapos_icon.png"
+fi
 
 (
     cd "$ROOT_DIR/dist"

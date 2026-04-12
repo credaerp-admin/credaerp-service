@@ -54,7 +54,10 @@ public class InventoryLedgerDAO {
      * Safely migrates inventory_ledger rows older than 5 years to the archive table to preserve dashboard performance.
      */
     public static void archiveOldData() {
-        String insertSql = "INSERT INTO inventory_ledger_archive SELECT * FROM inventory_ledger WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '5 years'";
+        String columns = "id, item_id, batch_id, batch_no, transaction_type, reference_no, quantity_change, user_id, tenant_id, created_at";
+        String insertSql = "INSERT INTO inventory_ledger_archive (" + columns + ") " +
+                          "SELECT " + columns + " FROM inventory_ledger " +
+                          "WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '5 years'";
         String deleteSql = "DELETE FROM inventory_ledger WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '5 years'";
 
         try (Connection conn = com.saitech.pos.util.DatabaseUtil.getConnection()) {

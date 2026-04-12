@@ -76,14 +76,11 @@ copy /Y "%ROOT_DIR%\deploy\update_arogya.sh" "%DIST_DIR%\update_arogya.sh" >nul
 copy /Y "%ROOT_DIR%\deploy\update_arogya.command" "%DIST_DIR%\update_arogya.command" >nul
 copy /Y "%ROOT_DIR%\deploy\config.template.properties" "%DIST_DIR%\config.template.properties" >nul
 copy /Y "%ROOT_DIR%\README.md" "%DIST_DIR%\README.md" >nul
-copy /Y "%ROOT_DIR%\docs\README.md" "%DIST_DIR%\docs\README.md" >nul
+
+rem Ship only the client user guide
 copy /Y "%ROOT_DIR%\docs\PHARMACY_CLIENT_USER_GUIDE.md" "%DIST_DIR%\docs\PHARMACY_CLIENT_USER_GUIDE.md" >nul
-copy /Y "%ROOT_DIR%\docs\AROGYA_POS_PITCH_DECK.md" "%DIST_DIR%\docs\AROGYA_POS_PITCH_DECK.md" >nul
-copy /Y "%ROOT_DIR%\docs\DEPLOYMENT_ENGINEER_GUIDE.md" "%DIST_DIR%\docs\DEPLOYMENT_ENGINEER_GUIDE.md" >nul
-copy /Y "%ROOT_DIR%\docs\CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md" "%DIST_DIR%\docs\CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md" >nul
-copy /Y "%ROOT_DIR%\deploy\README_UPDATER.md" "%DIST_DIR%\docs\README_UPDATER.md" >nul
-copy /Y "%ROOT_DIR%\deploy\README_BACKUP_GUIDE.md" "%DIST_DIR%\docs\README_BACKUP_GUIDE.md" >nul
-copy /Y "%ROOT_DIR%\assets\arogyapos_icon.png" "%DIST_DIR%\assets\arogyapos_icon.png" >nul
+
+if exist "%ROOT_DIR%\assets\arogyapos_icon.png" copy /Y "%ROOT_DIR%\assets\arogyapos_icon.png" "%DIST_DIR%\assets\arogyapos_icon.png" >nul
 
 powershell -NoProfile -Command "Compress-Archive -Path '%DIST_DIR%\*' -DestinationPath '%ZIP_PATH%' -Force"
 

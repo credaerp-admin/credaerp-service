@@ -21,6 +21,8 @@ import javafx.stage.Modality;
 import javafx.stage.Stage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ch.qos.logback.classic.LoggerContext;
+import ch.qos.logback.core.util.StatusPrinter;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -40,7 +42,20 @@ public class App extends Application {
     private final AtomicBoolean backupOnExitTriggered = new AtomicBoolean(false);
 
     static {
-        logger.debug("App class loaded by: {}", App.class.getClassLoader());
+        // Initialize logging system
+        Logger loggerInit = LoggerFactory.getLogger("com.saitech.pos");
+        
+        // Print any logback configuration errors (optional, for diagnostics)
+        if (loggerInit instanceof ch.qos.logback.classic.Logger) {
+            LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+            if (context.getStatusManager().getCount() > 0) {
+                System.err.println(">>> [DIAGNOSTIC] Logback configuration issues detected:");
+                StatusPrinter.printInCaseOfErrorsOrWarnings(context);
+            }
+        }
+        
+        loggerInit.debug("App class is being loaded by: {}", App.class.getClassLoader());
+        System.out.println(">>> [VITAL] App class is being loaded by: " + App.class.getClassLoader());
     }
 
     @Override
@@ -85,11 +100,6 @@ public class App extends Application {
         CompanySettings cs = settingsDAO.getSettings();
         String pharmacyName = cs != null && cs.getPharmacyName() != null ?
             cs.getPharmacyName() : "ArogyaPOS Pharmacy";
-
-        // Run dynamic admin credential setup if this is the first boot
-        if (!testMode) {
-            com.saitech.pos.util.FirstBootSetup.runFirstBootCheck();
-        }
 
         // ===== LICENSE VALIDATION =====
         if (!testMode && !LicenseManager.isLicenseValid()) {
