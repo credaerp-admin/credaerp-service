@@ -48,6 +48,9 @@ public class DatabaseInitializer {
                 new MedicineMasterDAO().initializeMasterData();
                 new HsnMasterDAO().initializeMasterData();
 
+                // Check for external updates (Single-click sync support)
+                checkForMedicineUpdates();
+
                 initialized.set(true);
                 logger.info("Database initialization and migrations completed successfully.");
             } catch (Exception e) {
@@ -106,6 +109,32 @@ public class DatabaseInitializer {
                 stmt.execute(alterSql);
                 logger.info("Successfully added column {} to table {}", column, table);
             }
+        }
+    }
+
+    private static void checkForMedicineUpdates() {
+        try {
+            java.io.File updatesDir = new java.io.File("updates");
+            if (!updatesDir.exists()) {
+                return;
+            }
+
+            java.io.File updateFile = new java.io.File(updatesDir, "medicines_update.csv");
+            if (updateFile.exists() && updateFile.isFile()) {
+                logger.info("Detected pending medicine update file: {}", updateFile.getAbsolutePath());
+                new MedicineMasterDAO().importUpdateFile(updateFile);
+                
+                // Rename to mark as applied
+                String timestamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss").format(new java.util.Date());
+                java.io.File archivedFile = new java.io.File(updatesDir, "medicines_update_applied_" + timestamp + ".csv");
+                if (updateFile.renameTo(archivedFile)) {
+                    logger.info("Medicine update applied and archived to: {}", archivedFile.getName());
+                } else {
+                    logger.warn("Applied medicine update but failed to rename file for archiving.");
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Error during background medicine update check", e);
         }
     }
 

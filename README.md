@@ -14,46 +14,55 @@ Local pharmacy operations software for single-counter deployment with billing, i
 | Compliance | GSTR-1, HSN summary, H1, narcotics, audit logs |
 | Settings and Safety | printer setup, company profile, automatic backup, diagnostics, recovery |
 
-## Deployment Model
-
-- Single-counter local desktop deployment
-- Local PostgreSQL database
-- Desktop-launcher startup
-- One-click install and one-click update
-- Application code replacement without touching live data
-
 ## Documentation
 
 | Document | Audience | Purpose |
 | --- | --- | --- |
 | [Engineer Guide](docs/DEPLOYMENT_ENGINEER_GUIDE.md) | Developer / Deployment Engineer | Build, install, update, license, admin recovery, troubleshooting |
-| [Client Guide](docs/PHARMACY_CLIENT_USER_GUIDE.md) | Pharmacy Owner / Staff | Modules, daily workflow, FAQs, best practices |
+| [Client Guide](docs/PHARMACY_CLIENT_USER_GUIDE.md) | Pharmacy Owner / Staff | All modules, daily workflow, FAQs, best practices |
 | [Test Suite](manual_test_suite.md) | QA / Testing Team | 15-module certification test plan with sign-off matrix |
 
 ## Quick Start
 
-### Build Release Bundle
+### Build and Deploy
+
 ```bash
 mvn clean package -DskipTests
-./deploy/build_release_bundle.sh       # macOS/Linux
-deploy\build_release_bundle.bat        # Windows
+
+# Lean bundle (installer downloads Java/PostgreSQL if missing)
+./deploy/build_release_bundle.sh
+
+# Full bundle (Java + PostgreSQL included, zero internet needed at client)
+./deploy/build_release_bundle.sh --with-runtime
 ```
 
-### Install On Client
+### Install On Client (One Click)
+
 ```
-Windows:  install_client.bat
-macOS:    install_client.command
+Windows:  double-click install_client.bat
+macOS:    double-click install_client.command
 ```
+
+The installer automatically:
+- Detects or installs Java 17
+- Detects or installs PostgreSQL
+- Creates the database
+- Sets environment variables
+- Creates desktop shortcuts
+- Installs the application
 
 ### Update Existing Client
+
 ```
-Windows:  place ArogyaPOS_update.jar → run "Update ArogyaPOS"
-macOS:    place ArogyaPOS_update.jar → run "Update ArogyaPOS.command"
+1. Send new ArogyaPOS_update.jar to client
+2. Client places it in the install folder
+3. Windows: run "Update ArogyaPOS" shortcut
+   macOS:   run "Update ArogyaPOS.command"
 ```
 
 ## Developer-Only Operations
 
-License generation, license recovery, and admin credential recovery are handled by the developer only. These tools are intentionally stripped from the client bundle.
+License generation, license recovery, and admin credential recovery are handled by the developer only. These tools are stripped from the client bundle.
 
 ```bash
 # Generate license
@@ -70,6 +79,7 @@ java -cp target/test-classes:target/classes com.saitech.pos.util.LicenseGenerato
 See [Engineer Guide](docs/DEPLOYMENT_ENGINEER_GUIDE.md) for full details.
 
 ## Run Tests
+
 ```bash
 mvn test                              # all tests
 mvn clean test jacoco:report          # with coverage

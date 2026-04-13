@@ -1,4 +1,4 @@
-# ArogyaPOS — Engineer Deployment & Operations Guide
+# ArogyaPOS - Engineer Deployment and Operations Guide
 
 **The single reference for building, installing, updating, and supporting ArogyaPOS at client sites.**
 
@@ -22,37 +22,70 @@
 ### Client Bundle Contains
 
 - `ArogyaPOS.jar` (with offline medicine master and HSN data baked in)
-- `install_client.bat` / `install_client.command` (one-click installer)
+- `install_client.bat` / `install_client.command` (one-click self-contained installer)
 - `update_arogya.bat` / `update_arogya.command` (one-click updater)
-- `start.bat` / `start.sh` (app launcher)
+- `start.bat` / `start.sh` (app launcher - auto-starts bundled Java/PostgreSQL)
 - `config.template.properties`
 - `docs/PHARMACY_CLIENT_USER_GUIDE.md`
+- `runtime/` (optional: bundled Java JRE + PostgreSQL for zero-download install)
 
 ### Developer-Only (NEVER shipped to client)
 
-- `LicenseGeneratorUtil.class` — stripped from client JAR automatically
-- `AdminRecoveryUtil.class` — stripped from client JAR automatically
-- `LicenseRecoveryUtil.class` — stripped from client JAR automatically
-- `AdminResetTool.class` — stripped from client JAR automatically
-- `LicenseRecoveryTool.class` — stripped from client JAR automatically
-- `SupportTenantResolver.class` — stripped from client JAR automatically
-- `recover-license.sh` / `recover-license.bat` — workspace only
-- `reset-admin.sh` / `reset-admin.bat` — workspace only
-- `scripts/setup_license_keys.sh` / `.bat` — workspace only
-- RSA private key — secured with you only
+- `LicenseGeneratorUtil.class` - stripped from client JAR automatically
+- `AdminRecoveryUtil.class` - stripped from client JAR automatically
+- `LicenseRecoveryUtil.class` - stripped from client JAR automatically
+- `AdminResetTool.class` - stripped from client JAR automatically
+- `LicenseRecoveryTool.class` - stripped from client JAR automatically
+- `SupportTenantResolver.class` - stripped from client JAR automatically
+- `recover-license.sh` / `recover-license.bat` - workspace only
+- `reset-admin.sh` / `reset-admin.bat` - workspace only
+- `scripts/setup_license_keys.sh` / `.bat` - workspace only
+- RSA private key - secured with you only
 
 ---
 
-## 3. Machine Prerequisites
+## 3. Two Bundle Modes
 
-Before arriving at a client site, confirm:
+### Lean Bundle (default)
 
-- Java 17 runtime installed
-- PostgreSQL 12+ installed and running
-- `pg_dump`, `pg_restore`, `psql` available on PATH
-- Database credentials ready
-- User has write access to their home directory
-- Printer driver installed (if physical printing needed)
+```bash
+./deploy/build_release_bundle.sh
+```
+
+- Smaller zip (~30-50 MB)
+- Installer auto-detects Java and PostgreSQL on client machine
+- If missing, downloads Java 17 from Adoptium and installs PostgreSQL via Homebrew (Mac) or prompts for download (Windows)
+- Best for: clients with internet access during setup
+
+### Full Bundle (self-contained, zero-download)
+
+```bash
+./deploy/build_release_bundle.sh --with-runtime
+```
+
+- Larger zip (~200-300 MB, includes Java JRE + PostgreSQL binaries)
+- Client needs ZERO internet. Everything installs from the zip.
+- Best for: offline client sites, rural pharmacies, controlled environments
+
+### Pre-staging Runtimes For Full Bundle
+
+Place runtimes in `deploy/runtime/` before building:
+
+```
+deploy/runtime/
+  java/          <- extracted JRE folder (bin/java must exist)
+  jre.tar.gz     <- OR compressed JRE (macOS)
+  jre.zip        <- OR compressed JRE (Windows)
+  pgsql/         <- extracted PostgreSQL folder (bin/psql must exist)
+  pgsql.tar.gz   <- OR compressed PostgreSQL (macOS)
+  pgsql.zip      <- OR compressed PostgreSQL (Windows)
+```
+
+Download sources:
+- Java JRE: https://adoptium.net/temurin/releases/?version=17
+- PostgreSQL binaries: https://www.enterprisedb.com/download-postgresql-binaries
+
+If runtimes are not pre-staged, the build script downloads them automatically (requires internet on your build machine).
 
 ---
 
@@ -62,8 +95,13 @@ Before arriving at a client site, confirm:
 
 ```bash
 cd /path/to/ArogyaPOS
-mvn clean package -DskipTests          # build JAR
-./deploy/build_release_bundle.sh       # package bundle
+mvn clean package -DskipTests
+
+# Lean bundle (client downloads runtimes if missing)
+./deploy/build_release_bundle.sh
+
+# OR Full bundle (everything included, zero internet needed at client)
+./deploy/build_release_bundle.sh --with-runtime
 ```
 
 ### Windows
@@ -71,93 +109,74 @@ mvn clean package -DskipTests          # build JAR
 ```batch
 cd \path\to\ArogyaPOS
 mvn clean package -DskipTests
+
+rem Lean bundle
 deploy\build_release_bundle.bat
+
+rem OR Full bundle
+deploy\build_release_bundle.bat --with-runtime
 ```
 
-Output: `dist/ArogyaPOS-Release-YYYYMMDD-HHMMSS.zip`
+Output: `dist/ArogyaPOS-Release-YYYYMMDD-HHMMSS.zip` or `dist/ArogyaPOS-FullBundle-YYYYMMDD-HHMMSS.zip`
 
 The build script automatically:
 - Injects offline seed data (medicine master + HSN) into the JAR
 - Strips all developer-only classes from the JAR
-- Copies installers, updaters, launchers, config template, and client docs
+- Copies installers, updaters, launchers, config template, and client guide
+- Optionally bundles Java JRE and PostgreSQL binaries
 - Creates a ready-to-ship zip
 
 **Rule:** Always ship from the generated `dist/` bundle. Never send raw workspace files.
 
 ---
 
-## 5. New Client Installation
+## 5. New Client Installation (One Click)
 
-### Step 1 — Create The Database
+### What The Installer Does Automatically
 
-```bash
-psql -U postgres
-CREATE DATABASE pos_db;
-\q
-```
+The installer (`install_client.bat` / `install_client.command`) is fully self-contained:
 
-### Step 2 — Transfer And Install
+1. **Detects or installs Java 17** - checks system, then bundled, then downloads
+2. **Detects or installs PostgreSQL** - checks system, then bundled, then Homebrew/download
+3. **Initializes the database cluster** (if using bundled PostgreSQL)
+4. **Starts PostgreSQL** (if using bundled PostgreSQL)
+5. **Creates the `pos_db` database**
+6. **Installs all application files** to the standard folder
+7. **Sets environment variables** (JAVA_HOME, PATH) for the current user
+8. **Creates desktop shortcuts** for app launch and update
 
-Send the release zip to the client machine.
+### The Engineer's Steps
 
-**Windows:**
-1. Extract the zip
-2. Double-click `install_client.bat`
-3. Desktop shortcuts are created automatically
+1. Send the release zip to the client machine (USB, email, file share)
+2. Client extracts the zip
+3. **Windows:** double-click `install_client.bat`
+4. **macOS:** double-click `install_client.command`
+5. Wait for "INSTALLATION COMPLETE" message
+6. That's it. Launch from desktop shortcut.
 
-**macOS:**
-1. Extract the zip
-2. Double-click `install_client.command`
-3. Desktop launchers are created automatically
+### Post-Install: Configure Database Connection
 
-### Step 3 — Configure Database Connection
-
-Edit the config file created by the installer:
+The installer creates a config file automatically. If the client uses a custom PostgreSQL setup, edit:
 
 | Platform | Config Path |
 | --- | --- |
 | Windows | `%USERPROFILE%\ArogyaPOS\config.properties` |
 | macOS | `~/ArogyaPOS/config.properties` |
 
-Set these values:
+Default values work for standard local PostgreSQL with trust auth:
 ```properties
 db.url=jdbc:postgresql://localhost:5432/pos_db
 db.user=postgres
-db.password=<client's PostgreSQL password>
+db.password=
 ```
 
-**Important:** The template ships with a blank `db.password`. You must set it before first launch.
+### First Launch
 
-### Step 4 — First Launch
-
-Launch from the desktop shortcut. On a brand-new site:
+On a brand-new site:
 - The app auto-creates all database tables
 - Imports the bundled offline medicine master (~60,000+ medicines)
 - Imports HSN code library
-- **This first launch takes 3–5 minutes. Do not force-close.**
-
-### Step 5 — Generate And Activate License
-
-See [Section 7: License Workflow](#7-license-workflow) below.
-
-### Step 6 — Complete Go-Live Configuration
-
-With the client present:
-
-1. **Company Profile** — pharmacy name, address, GSTIN, drug license, FSSAI, phone
-2. **Printer Settings** — select printer, set paper size, run test print
-3. **User Accounts** — create admin, cashier, pharmacist accounts
-4. **Tax Masters** — verify GST slabs
-5. **Backup** — enable auto backup, choose daily time, set backup path
-6. **Verify** — confirm `Last Backup` and `Next Backup` are visible in Database Settings
-
-### Step 7 — Apply Performance Indexes (Recommended)
-
-```bash
-psql -U postgres -d pos_db -f src/main/resources/performance_indexes.sql
-```
-
-Critical for fast search performance on inventory, sales, procurement, and reports.
+- **This first launch takes 3-5 minutes. Do not force-close.**
 
 ---
 
@@ -167,6 +186,13 @@ Critical for fast search performance on inventory, sales, procurement, and repor
 | --- | --- | --- | --- |
 | Windows | `%USERPROFILE%\ArogyaPOS` | `%USERPROFILE%\ArogyaPOS\config.properties` | `ArogyaPOS.lnk`, `Update ArogyaPOS.lnk` |
 | macOS | `~/ArogyaPOS` | `~/ArogyaPOS/config.properties` | `ArogyaPOS.command`, `Update ArogyaPOS.command` |
+
+Bundled runtimes (if installed): `~/ArogyaPOS/runtime/java/` and `~/ArogyaPOS/runtime/pgsql/`
+
+The app launcher (`start.sh` / `start.bat`) automatically:
+- Uses bundled Java if present, otherwise system Java
+- Starts bundled PostgreSQL if present, otherwise expects system PostgreSQL
+- Ensures config.properties exists
 
 ---
 
@@ -179,12 +205,12 @@ Critical for fast search performance on inventory, sales, procurement, and repor
 scripts\setup_license_keys.bat         # Windows
 ```
 
-- Store the private key securely (password manager, encrypted file — NEVER in git)
+- Store the private key securely (password manager, encrypted file - NEVER in git)
 - The public key is embedded in `LicenseManager.java`
 
 ### Generate License For A Client
 
-1. Client launches app → license screen shows **Hardware Fingerprint**
+1. Client launches app - license screen shows **Hardware Fingerprint**
 2. Client sends you the fingerprint string
 3. On your development machine:
 
@@ -196,7 +222,7 @@ java -cp target/test-classes:target/classes \
 ```
 
 4. Send the generated license key to the client (email, WhatsApp, etc.)
-5. Client enters it in the app: **License → Activate License → Paste → Activate**
+5. Client enters it in the app: **License > Activate License > Paste > Activate**
 
 ### License Recovery (If Client Needs It Later)
 
@@ -207,7 +233,7 @@ On your engineering workspace (NOT on client machine):
 recover-license.bat        # Windows
 ```
 
-This connects to the client's database and retrieves or re-injects the license. It requires database connectivity to the client's PostgreSQL instance.
+This connects to the client's database and retrieves or re-injects the license.
 
 **This script is blocked from running on the installed client bundle by design.**
 
@@ -217,11 +243,11 @@ This connects to the client's database and retrieves or re-injects the license. 
 
 If a client forgets their admin password, **you** handle it:
 
-### Option A — In-App Recovery (Client Can Try First)
+### Option A - In-App Recovery (Client Can Try First)
 
 The login screen has a `Recover Admin Access` button. If site policy allows self-recovery, the client can use this.
 
-### Option B — Developer Recovery (You Do This)
+### Option B - Developer Recovery (You Do This)
 
 On your engineering workspace with database access to the client:
 
@@ -267,12 +293,33 @@ This resets the admin password directly in the database. Provide the temporary p
 
 If the new build causes issues:
 1. Stop the app
-2. Rename `ArogyaPOS_backup.jar` → `ArogyaPOS.jar`
+2. Rename `ArogyaPOS_backup.jar` to `ArogyaPOS.jar`
 3. Restart
 
 ---
 
-## 10. Backup Discipline
+## 10. Go-Live Configuration Checklist
+
+With the client present, complete:
+
+1. **Company Profile** - pharmacy name, address, GSTIN, drug license, FSSAI, phone
+2. **Printer Settings** - select printer, set paper size, run test print
+3. **User Accounts** - create admin, cashier, pharmacist accounts
+4. **Tax Masters** - verify GST slabs
+5. **Backup** - enable auto backup, choose daily time, set backup path
+6. **Verify** - confirm `Last Backup` and `Next Backup` are visible in Database Settings
+
+### Apply Performance Indexes (Recommended)
+
+```bash
+psql -U postgres -d pos_db -f src/main/resources/performance_indexes.sql
+```
+
+Critical for fast search performance on inventory, sales, procurement, and reports.
+
+---
+
+## 11. Backup Discipline
 
 ### Setup (Mandatory For Every Client)
 
@@ -284,31 +331,17 @@ If the new build causes issues:
 
 ### Off-Site Protection (Strongly Recommended)
 
-Install Google Drive for Desktop (or similar) and sync the backup folder. This protects against disk failure, theft, ransomware, fire.
-
-### Backup Health Verification
-
-Check these regularly:
-- Dashboard backup warning state
-- Database Settings `Last Backup` / `Next Backup`
-- Support & Diagnostics backup state
-- Backup folder contains recent files
-
-### If Backup Is Overdue
-
-- If machine was off at scheduled time: app attempts catch-up on next launch
-- If still overdue: run manual backup, check folder permissions, check disk space, verify `pg_dump` is available
+Install Google Drive for Desktop (or similar) and sync the backup folder.
 
 ### Machine Replacement Recovery
 
 1. Install ArogyaPOS on replacement machine
-2. Install PostgreSQL
-3. Restore database from latest backup
-4. Re-issue license for new hardware fingerprint if needed
+2. Restore database from latest backup
+3. Re-issue license for new hardware fingerprint if needed
 
 ---
 
-## 11. Post-Install Smoke Test
+## 12. Post-Install Smoke Test
 
 **Minimum sign-off before leaving the site:**
 
@@ -327,7 +360,7 @@ Check these regularly:
 
 ---
 
-## 12. Troubleshooting
+## 13. Troubleshooting
 
 ### App Does Not Open
 
@@ -342,21 +375,18 @@ Check these regularly:
 1. Verify PostgreSQL service is running
 2. Verify credentials in `config.properties`
 3. Test: `psql -U postgres -d pos_db -h localhost`
-4. Check firewall if remote
 
 ### Printer Not Printing
 
 1. Confirm printer is powered and connected
 2. In app: `Settings > Printer Settings > Refresh > Test Print`
 3. Confirm OS driver is installed
-4. Verify thermal vs A4 paper size setting
 
 ### System Feels Slow
 
-1. Apply performance indexes (Section 5, Step 7)
+1. Apply performance indexes (Section 10)
 2. Confirm PostgreSQL is local and healthy
 3. Check RAM and disk space
-4. Identify the exact slow screen for targeted diagnosis
 
 ### Update Did Not Apply
 
@@ -367,7 +397,7 @@ Check these regularly:
 
 ---
 
-## 13. What NEVER To Do
+## 14. What NEVER To Do
 
 - Do not manually replace PostgreSQL data files
 - Do not delete the install folder during routine updates
@@ -378,7 +408,7 @@ Check these regularly:
 
 ---
 
-## 14. Handover Checklist
+## 15. Handover Checklist
 
 Before leaving the client site, ensure:
 
@@ -388,18 +418,21 @@ Before leaving the client site, ensure:
 - [ ] Printer is configured (or PDF fallback confirmed)
 - [ ] Client knows how to use PDF fallback
 - [ ] Client has your contact information
-- [ ] Client has a copy of `PHARMACY_CLIENT_USER_GUIDE.md` (installed in `docs/`)
+- [ ] Client has `PHARMACY_CLIENT_USER_GUIDE.md` (installed in `docs/`)
 - [ ] Company profile, users, and tax masters are configured
 - [ ] At least one successful invoice was printed/saved
 - [ ] License is activated
 
 ---
 
-## 15. Quick Reference — Common Developer Commands
+## 16. Quick Reference - Common Developer Commands
 
 ```bash
-# Build release bundle
+# Build lean release bundle
 mvn clean package -DskipTests && ./deploy/build_release_bundle.sh
+
+# Build full self-contained bundle (includes Java + PostgreSQL)
+mvn clean package -DskipTests && ./deploy/build_release_bundle.sh --with-runtime
 
 # Generate license for client
 export AROGYAPOS_LICENSE_PRIVATE_KEY="<key>"

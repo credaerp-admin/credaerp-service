@@ -132,10 +132,11 @@ public class HsnMasterDAO {
             boolean originalAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
             try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
+                java.util.Set<String> seenHsn = new java.util.HashSet<>();
                 int count = 0;
                 for (JsonNode node : rootArray) {
                     String hsn = normalizeHsnCode(node.path("hsn").asText());
-                    if (!isReportableHsnCode(hsn)) continue;
+                    if (!isReportableHsnCode(hsn) || !seenHsn.add(hsn)) continue;
 
                     ps.setString(1, hsn);
                     ps.setString(2, node.path("description").asText());

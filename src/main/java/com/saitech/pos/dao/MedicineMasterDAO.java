@@ -20,12 +20,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import com.saitech.pos.util.MedicineAutoFillUtil;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MedicineMasterDAO {
     private static final Logger logger = LoggerFactory.getLogger(MedicineMasterDAO.class);
     private static final AtomicBoolean populationInProgress = new AtomicBoolean(false);
-    private static final String RESOURCE_PATH = "/data/medicine_master_seed.csv";
+    private static final String RESOURCE_PATH = "/data/medicines.csv";
     private static final int IMPORT_BATCH_SIZE = 2500;
 
     public List<MedicineMaster> search(String query) {
@@ -68,12 +69,30 @@ public class MedicineMasterDAO {
         try (Connection conn = DatabaseUtil.getConnection()) {
             ensureSchema(conn);
             if (isEmpty(conn)) {
+                logger.info("Medicine master is empty. Starting initial population from resources...");
                 populateDataFromResources(conn);
             }
             ensureIndexes(conn);
             logger.info("Medicine master schema and reference data are ready.");
         } catch (Exception e) {
             logger.error("Error initializing medicine master data", e);
+        }
+    }
+
+    /**
+     * Public entry point to import an external update file (e.g. from sync script).
+     */
+    public void importUpdateFile(java.io.File file) {
+        if (file == null || !file.exists()) {
+            logger.warn("Update file not found: {}", file != null ? file.getAbsolutePath() : "null");
+            return;
+        }
+        logger.info("Importing external medicine update from: {}", file.getAbsolutePath());
+        try (Connection conn = DatabaseUtil.getConnection();
+             java.io.InputStream in = new java.io.FileInputStream(file)) {
+            populateDataFromInputStream(conn, in, file.getName());
+        } catch (Exception e) {
+            logger.error("Failed to import external update file: {}", file.getAbsolutePath(), e);
         }
     }
 
@@ -127,8 +146,20 @@ public class MedicineMasterDAO {
     }
 
     private void populateDataFromResources(Connection conn) {
+        try (InputStream in = getClass().getResourceAsStream(RESOURCE_PATH)) {
+            if (in == null) {
+                logger.error("Could not find {} in classpath. Medicine master cannot be seeded automatically.", RESOURCE_PATH);
+                return;
+            }
+            populateDataFromInputStream(conn, in, RESOURCE_PATH);
+        } catch (Exception e) {
+            logger.error("Failed to seed medicine master from {}", RESOURCE_PATH, e);
+        }
+    }
+
+    private void populateDataFromInputStream(Connection conn, InputStream in, String sourceName) {
         if (!populationInProgress.compareAndSet(false, true)) {
-            logger.info("Medicine master population is already in progress. Skipping duplicate request.");
+            logger.info("Medicine master population is already in progress. Skipping duplicate request for {}.", sourceName);
             return;
         }
 
@@ -148,13 +179,9 @@ public class MedicineMasterDAO {
                 "ratio = COALESCE(EXCLUDED.ratio, medicine_master.ratio), " +
                 "net_content = COALESCE(EXCLUDED.net_content, medicine_master.net_content)";
 
-        try (InputStream in = getClass().getResourceAsStream(RESOURCE_PATH)) {
-            if (in == null) {
-                logger.error("Could not find {} in classpath. Medicine master cannot be seeded automatically.", RESOURCE_PATH);
-                return;
-            }
-
-            boolean originalAutoCommit = conn.getAutoCommit();
+        boolean originalAutoCommit = false;
+        try {
+            originalAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(in));
                  PreparedStatement ps = conn.prepareStatement(insertSql)) {
@@ -165,6 +192,7 @@ public class MedicineMasterDAO {
                     return;
                 }
                 Map<String, Integer> headerIndexes = buildHeaderIndex(splitCsvLine(headerLine));
+                java.util.Set<String> seenBrands = new java.util.HashSet<>();
 
                 int imported = 0;
                 String line;
@@ -173,22 +201,45 @@ public class MedicineMasterDAO {
                         continue;
                     }
                     String[] parts = splitCsvLine(line);
-                    String brandName = normalize(parts, resolveIndex(headerIndexes, "brand_name"), 255);
-                    if (brandName == null || brandName.isBlank()) {
+                    String isDiscontinued = read(parts, resolveIndex(headerIndexes, "is_discontinued"));
+                    if (isDiscontinued != null && isDiscontinued.equalsIgnoreCase("true")) {
                         continue;
                     }
 
-                    String genericName = normalize(parts, resolveIndex(headerIndexes, "generic_name"), 500);
-                    String hsnCode = HsnMasterDAO.normalizeHsnCode(read(parts, resolveIndex(headerIndexes, "hsn_code")));
+                    String brandName = normalize(parts, resolveIndex(headerIndexes, "brand_name"), 255);
+                    if (brandName == null || brandName.isBlank() || !seenBrands.add(brandName)) {
+                        continue;
+                    }
+
+                    String comp1 = read(parts, resolveIndex(headerIndexes, "generic_name1"));
+                    String comp2 = read(parts, resolveIndex(headerIndexes, "generic_name2"));
+                    String genericNameStr = (comp1 == null ? "" : comp1.trim());
+                    if (comp2 != null && !comp2.trim().isEmpty() && !comp2.trim().equalsIgnoreCase("null")) {
+                        genericNameStr += " + " + comp2.trim();
+                    }
+                    String genericName = genericNameStr.length() > 500 ? genericNameStr.substring(0, 500) : genericNameStr;
+
+                    String hsnCode = null; // Explicitly null as medicines.csv doesn't natively carry it
                     String categoryName = normalize(parts, resolveIndex(headerIndexes, "category_name"), 100);
                     String manufacturerName = normalize(parts, resolveIndex(headerIndexes, "manufacturer_name"), 255);
-                    String drugSchedule = normalize(parts, resolveIndex(headerIndexes, "drug_schedule"), 50);
+                    String drugSchedule = "H"; // Default
                     String packSizeLabel = normalize(parts, resolveIndex(headerIndexes, "pack_size_label"), 100);
-                    String unitName = normalize(parts, resolveIndex(headerIndexes, "unit_name"), 50);
-                    String unitSymbol = normalize(parts, resolveIndex(headerIndexes, "unit_symbol"), 10);
-                    BigDecimal mrp = parseDecimal(read(parts, resolveIndex(headerIndexes, "mrp")));
-                    BigDecimal ratio = parseDecimal(read(parts, resolveIndex(headerIndexes, "ratio")));
-                    String netContent = normalize(parts, resolveIndex(headerIndexes, "net_content"), 100);
+
+                    // Agressively resolve missing unit characteristics upfront via Semantic Analysis
+                    String netContent = MedicineAutoFillUtil.chooseNetContent(null, packSizeLabel);
+                    MedicineAutoFillUtil.UnitSuggestion unitSuggestion = MedicineAutoFillUtil.suggestUnit(
+                            null, null, packSizeLabel, brandName, genericName, netContent);
+                    String unitName = unitSuggestion != null ? unitSuggestion.unitName() : null;
+                    String unitSymbol = unitSuggestion != null ? unitSuggestion.unitSymbol() : null;
+                    
+                    BigDecimal ratio = MedicineAutoFillUtil.suggestRatio(packSizeLabel, unitSuggestion);
+                    if (ratio == null || ratio.compareTo(BigDecimal.ZERO) <= 0) {
+                        ratio = BigDecimal.ONE;
+                    }
+                    
+                    String priceStr = read(parts, resolveIndex(headerIndexes, "mrp"));
+                    if (priceStr != null) priceStr = priceStr.replace(",", "");
+                    BigDecimal mrp = parseDecimal(priceStr);
 
                     ps.setString(1, brandName);
                     ps.setString(2, genericName);
@@ -213,7 +264,7 @@ public class MedicineMasterDAO {
 
                 ps.executeBatch();
                 conn.commit();
-                logger.info("Medicine master seeded successfully from {} with {} rows queued.", RESOURCE_PATH, imported);
+                logger.info("Medicine master seeded successfully from {} with {} rows queued.", sourceName, imported);
             } catch (Exception e) {
                 conn.rollback();
                 throw e;
@@ -221,7 +272,7 @@ public class MedicineMasterDAO {
                 conn.setAutoCommit(originalAutoCommit);
             }
         } catch (Exception e) {
-            logger.error("Failed to seed medicine master from {}", RESOURCE_PATH, e);
+            logger.error("Failed to seed medicine master from {}", sourceName, e);
         } finally {
             populationInProgress.set(false);
         }
@@ -257,18 +308,28 @@ public class MedicineMasterDAO {
     private Map<String, Integer> buildHeaderIndex(String[] headerColumns) {
         Map<String, Integer> headerIndexes = new HashMap<>();
         for (int i = 0; i < headerColumns.length; i++) {
-            String normalized = headerColumns[i] == null ? "" : headerColumns[i].trim().toLowerCase(Locale.ENGLISH);
-            if (!normalized.isEmpty()) {
-                headerIndexes.put(normalized, i);
+            String raw = headerColumns[i] == null ? "" : headerColumns[i].trim().toLowerCase(Locale.ENGLISH);
+            if (raw.isEmpty()) continue;
+            
+            if (raw.contains("name") && !raw.contains("manufacturer")) {
+                headerIndexes.put("brand_name", i);
+            } else if (raw.contains("price")) {
+                headerIndexes.put("mrp", i);
+            } else if (raw.equals("short_composition1")) {
+                headerIndexes.put("generic_name1", i);
+            } else if (raw.equals("short_composition2")) {
+                headerIndexes.put("generic_name2", i);
+            } else if (raw.equals("type")) {
+                headerIndexes.put("category_name", i);
+            } else if (raw.equals("manufacturer_name")) {
+                headerIndexes.put("manufacturer_name", i);
+            } else if (raw.equals("pack_size_label")) {
+                headerIndexes.put("pack_size_label", i);
+            } else if (raw.equalsIgnoreCase("is_discontinued")) {
+                headerIndexes.put("is_discontinued", i);
+            } else {
+                headerIndexes.put(raw, i); // fallback for any others
             }
-        }
-        if (!headerIndexes.containsKey("brand_name") && headerColumns.length >= 6) {
-            headerIndexes.put("brand_name", 0);
-            headerIndexes.put("generic_name", 1);
-            headerIndexes.put("hsn_code", 2);
-            headerIndexes.put("category_name", 3);
-            headerIndexes.put("manufacturer_name", 4);
-            headerIndexes.put("drug_schedule", 5);
         }
         return headerIndexes;
     }

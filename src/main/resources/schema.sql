@@ -712,6 +712,8 @@ CREATE TABLE IF NOT EXISTS day_closure (
     actual_cash_counted DECIMAL(12,2) DEFAULT 0,
     cash_short_excess DECIMAL(12,2) DEFAULT 0,
     notes TEXT,
+    status VARCHAR(20) DEFAULT 'Closed',
+    opened_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     tenant_id INTEGER DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_day_closure_tenant_date ON day_closure(tenant_id, closure_date);
@@ -1106,6 +1108,14 @@ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='narcotics_register' AND column_name='void_reason') THEN
         ALTER TABLE narcotics_register ADD COLUMN void_reason TEXT;
+    END IF;
+
+    -- Day Closure missing status and opened_at
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='day_closure' AND column_name='status') THEN
+        ALTER TABLE day_closure ADD COLUMN status VARCHAR(20) DEFAULT 'Closed';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='day_closure' AND column_name='opened_at') THEN
+        ALTER TABLE day_closure ADD COLUMN opened_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='h1_dispensing_register') THEN
         CREATE TABLE h1_dispensing_register (

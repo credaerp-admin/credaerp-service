@@ -47,12 +47,12 @@ public class LicenseManager {
     
     // RSA Public Key for verification. This can be safely public.
     private static final String RSA_PUBLIC_KEY = 
-        "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7/QtEQCCEBdnBIybJJ668e+oamOnvs++" +
-        "62Ruf3MDiiNeR3+EutSpW6tONya0crl8MbZZqoyV1tkFzZUOij8PCQCGTyZMBKXJ5Vk83MjHbrNn" +
-        "cql+++i91t+IJlK2QKLzZzRiHaY2Jv70QYZza5qFV7ZAVpEnz0hLSJcH17xOzvEnha5Ad4MWKId1" +
-        "mYDxxaGMD7nMYXksHKw+813+lHcmvcW8HYs2h5K0bMLOeFPvHml2WP/XcmAsJNk1xB2AH0+wkSc0" +
-        "JNsmnspl5VYmUjVAeSD3As74RBRbQSaQouQpAeYK6+WecsgyUmKdjovQ0bX/lKdhpPqBH1RWc/aB" +
-        "7pbF+wIDAQAB";
+        "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkkfC99qHyNZ/6b/Bex3+1fnE0Lj7AloT" +
+        "82ZjvP3oPeIXUMY7iWKBVDfTx/anowszKOmhCDSmPv1YPTIjXluOyrXbxsvyDCmFrKiHLad0vGFO" +
+        "JUwjC70Gf+lc5DOlsUWMOhauHIDiLiJRFNDVHiEjv/Xc2mpJK1/QP1ImCP4AtjqTrOP/H2zvRKkS" +
+        "/hEB8x1JsBlKqaEsTGukjYaifdIvJv9ywjrvFOGYRsPp+pIbK6iAP1eKpv7g3Vbpk6x/2vxENacj" +
+        "vnMUPerpDCkgsai4X3bx4QrRcyJQm/H3d/gYtGIV8N+42W7N3+MFt/g14/F5yTVRoowOcDsUAiSG" +
+        "1S2AIwIDAQAB";
 
     private static final int CLOCK_TAMPER_TOLERANCE_HOURS = 48;
     private static final int PROCESS_TIMEOUT_SECONDS = 3;
