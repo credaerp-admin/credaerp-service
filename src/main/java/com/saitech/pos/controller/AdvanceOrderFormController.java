@@ -99,10 +99,22 @@ public class AdvanceOrderFormController implements Initializable {
                 return c == null ? "" : c.getName() + (c.getPhone() != null && !c.getPhone().isBlank()
                         ? " • " + c.getPhone() : "");
             }
-            @Override public Customer fromString(String s) { return null; }
+            @Override public Customer fromString(String s) {
+                if (s == null || s.trim().isEmpty()) return null;
+                for (Customer c : customerOptions) {
+                    if (toString(c).equals(s)) {
+                        return c;
+                    }
+                }
+                return null;
+            }
         });
 
         customerCombo.getEditor().textProperty().addListener((obs, o, n) -> {
+            Customer current = customerCombo.getValue();
+            if (current != null && customerCombo.getConverter().toString(current).equals(n)) {
+                return; // Prevent searching if the text change is just the combobox auto-filling the selected item
+            }
             customerSearchDebounce.setOnFinished(e -> searchCustomers(n));
             customerSearchDebounce.playFromStart();
         });
@@ -182,6 +194,51 @@ public class AdvanceOrderFormController implements Initializable {
         estimatedTotalLabel.setText("Rs. " + String.format("%,.2f", total));
     }
 
+    static String formatItemDisplayText(Item item) {
+        if (item == null) {
+            return "";
+        }
+        String name = item.getName() != null ? item.getName().trim() : "";
+        String genericName = item.getGenericName() != null ? item.getGenericName().trim() : "";
+        return genericName.isEmpty() ? name : name + " (" + genericName + ")";
+    }
+
+    static Item findItemMatch(List<Item> items, String text) {
+        if (items == null || items.isEmpty() || text == null || text.trim().isEmpty()) {
+            return null;
+        }
+
+        String trimmed = text.trim();
+        String needle = trimmed.toLowerCase(java.util.Locale.ROOT);
+        Item prefixMatch = null;
+
+        for (Item item : items) {
+            if (item == null) {
+                continue;
+            }
+            String name = item.getName() != null ? item.getName().trim() : "";
+            String genericName = item.getGenericName() != null ? item.getGenericName().trim() : "";
+            String barcode = item.getBarcode() != null ? item.getBarcode().trim() : "";
+            String display = formatItemDisplayText(item);
+
+            if (display.equalsIgnoreCase(trimmed)
+                    || name.equalsIgnoreCase(trimmed)
+                    || (!barcode.isEmpty() && barcode.equalsIgnoreCase(trimmed))) {
+                return item;
+            }
+
+            if (prefixMatch == null
+                    && (display.toLowerCase(java.util.Locale.ROOT).startsWith(needle)
+                    || name.toLowerCase(java.util.Locale.ROOT).startsWith(needle)
+                    || (!genericName.isEmpty() && genericName.toLowerCase(java.util.Locale.ROOT).startsWith(needle))
+                    || (!barcode.isEmpty() && barcode.toLowerCase(java.util.Locale.ROOT).startsWith(needle)))) {
+                prefixMatch = item;
+            }
+        }
+
+        return prefixMatch;
+    }
+
     /**
      * Inner class representing one medicine line in the form.
      */
@@ -194,6 +251,9 @@ public class AdvanceOrderFormController implements Initializable {
         private final ObservableList<Item> itemOptions = FXCollections.observableArrayList();
         private final PauseTransition itemDebounce = new PauseTransition(Duration.millis(300));
         private Item selectedItem;
+        private boolean isUpdatingSelection = false;
+        private String lastSearchQuery = "";
+        private javafx.concurrent.Task<List<Item>> currentSearchTask;
 
         MedicineRow(int index) { this.index = index; }
 
@@ -216,22 +276,76 @@ public class AdvanceOrderFormController implements Initializable {
             medicineCombo.setPromptText("Search medicine name or barcode...");
             medicineCombo.setConverter(new StringConverter<>() {
                 @Override public String toString(Item i) {
-                    return i == null ? "" : i.getName() +
-                            (i.getGenericName() != null && !i.getGenericName().isBlank()
-                                    ? " (" + i.getGenericName() + ")" : "");
+                    return formatItemDisplayText(i);
                 }
-                @Override public Item fromString(String s) { return null; }
+                @Override public Item fromString(String s) {
+                    return findItemMatch(itemOptions, s);
+                }
+            });
+            medicineCombo.setCellFactory(listView -> new ListCell<>() {
+                @Override
+                protected void updateItem(Item item, boolean empty) {
+                    super.updateItem(item, empty);
+                    setText(empty || item == null ? null : formatItemDisplayText(item));
+                }
             });
 
             medicineCombo.getEditor().textProperty().addListener((obs, o, n) -> {
-                itemDebounce.setOnFinished(e -> searchItems(n));
-                itemDebounce.playFromStart();
+                if (isUpdatingSelection) return;
+
+                String trimmed = n == null ? "" : n.trim();
+                if (selectedItem != null && formatItemDisplayText(selectedItem).equalsIgnoreCase(trimmed)) {
+                    return;
+                }
+                if (selectedItem != null) {
+                    medicineCombo.getSelectionModel().clearSelection();
+                }
+                if (trimmed.isEmpty()) {
+                    itemOptions.clear();
+                    lastSearchQuery = "";
+                } else {
+                    itemDebounce.setOnFinished(e -> searchItems(trimmed));
+                    itemDebounce.playFromStart();
+                }
+            });
+
+            medicineCombo.getEditor().focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+                if (isFocused) {
+                    return;
+                }
+                String typedText = medicineCombo.getEditor().getText();
+                Item current = medicineCombo.getValue();
+                if (typedText == null || typedText.trim().isEmpty()) {
+                    medicineCombo.setValue(null);
+                    syncEditorText("");
+                    return;
+                }
+                if (current != null && formatItemDisplayText(current).equalsIgnoreCase(typedText.trim())) {
+                    return;
+                }
+
+                Item match = findItemMatch(itemOptions, typedText);
+                if (match != null) {
+                    medicineCombo.setValue(match);
+                    syncEditorText(formatItemDisplayText(match));
+                } else if (current != null) {
+                    syncEditorText(formatItemDisplayText(current));
+                }
             });
 
             medicineCombo.valueProperty().addListener((obs, o, n) -> {
-                selectedItem = n;
-                checkStockForRow(n);
-                updateEstimatedTotal();
+                isUpdatingSelection = true;
+                try {
+                    selectedItem = n;
+                    if (n != null && !itemOptions.contains(n)) {
+                        itemOptions.add(0, n);
+                    }
+                    syncEditorText(formatItemDisplayText(n));
+                    checkStockForRow(n);
+                    updateEstimatedTotal();
+                } finally {
+                    isUpdatingSelection = false;
+                }
             });
 
             // Quantity field
@@ -261,20 +375,48 @@ public class AdvanceOrderFormController implements Initializable {
             return container;
         }
 
+        private void syncEditorText(String text) {
+            if (medicineCombo == null) {
+                return;
+            }
+            isUpdatingSelection = true;
+            try {
+                medicineCombo.getEditor().setText(text != null ? text : "");
+            } finally {
+                isUpdatingSelection = false;
+            }
+        }
+
         private void searchItems(String query) {
-            if (query == null || query.length() < 2) return;
-            AppExecutor.runTask(new javafx.concurrent.Task<List<Item>>() {
+            String q = (query == null) ? "" : query.trim().toLowerCase();
+            if (q.length() < 2 || q.equals(lastSearchQuery)) return;
+            
+            lastSearchQuery = q;
+            if (currentSearchTask != null && currentSearchTask.isRunning()) {
+                currentSearchTask.cancel();
+            }
+
+            currentSearchTask = new javafx.concurrent.Task<List<Item>>() {
                 @Override protected List<Item> call() {
                     return itemDAO.searchItems(query);
                 }
                 @Override protected void succeeded() {
-                    Item sel = medicineCombo.getValue();
-                    itemOptions.setAll(getValue() != null ? getValue() : List.of());
-                    if (sel != null && !itemOptions.contains(sel)) itemOptions.add(0, sel);
-                    if (!medicineCombo.isShowing() && medicineCombo.getEditor().isFocused())
+                    if (isCancelled()) return;
+                    List<Item> results = getValue() != null ? getValue() : new ArrayList<>();
+                    
+                    // Only update if the results are actually different to reduce blinking
+                    if (!results.equals(itemOptions)) {
+                        Item sel = medicineCombo.getValue();
+                        itemOptions.setAll(results);
+                        if (sel != null && !itemOptions.contains(sel)) itemOptions.add(0, sel);
+                    }
+
+                    if (!medicineCombo.isShowing() && medicineCombo.getEditor().isFocused() && !itemOptions.isEmpty()) {
                         medicineCombo.show();
+                    }
                 }
-            });
+            };
+            AppExecutor.runTask(currentSearchTask);
         }
 
         private void checkStockForRow(Item item) {

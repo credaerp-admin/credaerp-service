@@ -1194,56 +1194,69 @@
 }
 
 /* ===== COMBO BOX ===== */
-.combo-box {
+.combo-box, .t-combo-box {
     -fx-background-color: #ffffff;
-    -fx-background-radius: 8;
+    -fx-background-radius: 10;
     -fx-border-color: -t-border;
-    -fx-border-radius: 8;
-    -fx-border-width: 1;
-    -fx-padding: 4 8;
-    -fx-font-size: 14px;
-    -fx-cursor: hand;
-}
-
-.combo-box:focused {
-    -fx-border-color: -t-primary;
-    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.15), 8, 0, 0, 0);
-}
-
-.combo-box .list-cell {
-    -fx-text-fill: -t-text-primary;
+    -fx-border-radius: 10;
+    -fx-border-width: 1.5;
+    -fx-padding: 2 6;
     -fx-font-size: 13px;
-    -fx-padding: 6 10;
+    -fx-cursor: hand;
+    -fx-transition: all 0.2s ease;
+}
+
+.t-combo-box:hover {
+    -fx-border-color: #cbd5e1;
+    -fx-background-color: #fdfdfd;
+}
+
+.t-combo-box:focused {
+    -fx-border-color: -t-primary;
+    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.15), 10, 0, 0, 0);
+}
+
+.rich-combo-cell {
+    -fx-padding: 4 10;
+}
+
+.rich-combo-cell .title-label {
+    -fx-font-weight: 700;
+    -fx-font-size: 13px;
+    -fx-text-fill: -t-text-primary;
+}
+
+.rich-combo-cell .desc-label {
+    -fx-font-size: 10.5px;
+    -fx-text-fill: -t-text-muted;
 }
 
 .combo-box-popup .list-view {
     -fx-background-color: white;
     -fx-border-color: -t-border;
-    -fx-border-radius: 8;
-    -fx-background-radius: 8;
+    -fx-border-radius: 12;
+    -fx-background-radius: 12;
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.12), 15, 0, 0, 4);
+    -fx-padding: 5;
 }
 
 .combo-box-popup .list-view .list-cell {
-    -fx-padding: 8 12;
+    -fx-text-fill: -t-text-primary;
+    -fx-padding: 10 14;
+    -fx-background-color: transparent;
+    -fx-background-radius: 8;
 }
 
 .combo-box-popup .list-view .list-cell:hover {
     -fx-background-color: #f0f4ff;
+    -fx-text-fill: -t-primary;
 }
 
 .combo-box-popup .list-view .list-cell:filled:selected {
     -fx-background-color: -t-primary-light;
-    -fx-text-fill: -t-text-primary;
+    -fx-text-fill: -t-primary;
+    -fx-font-weight: 800;
 }
-
-.premium-combo {
-    -fx-background-color: #ffffff;
-    -fx-background-radius: 8;
-    -fx-border-color: -t-border;
-    -fx-border-radius: 8;
-    -fx-border-width: 1;
-    -fx-padding: 4 8;
     -fx-font-size: 14px;
     -fx-cursor: hand;
 }

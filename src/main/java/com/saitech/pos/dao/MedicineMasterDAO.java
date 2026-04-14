@@ -195,76 +195,84 @@ public class MedicineMasterDAO {
                 java.util.Set<String> seenBrands = new java.util.HashSet<>();
 
                 int imported = 0;
+                int failed = 0;
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (line.trim().isEmpty()) {
                         continue;
                     }
-                    String[] parts = splitCsvLine(line);
-                    String isDiscontinued = read(parts, resolveIndex(headerIndexes, "is_discontinued"));
-                    if (isDiscontinued != null && isDiscontinued.equalsIgnoreCase("true")) {
-                        continue;
-                    }
 
-                    String brandName = normalize(parts, resolveIndex(headerIndexes, "brand_name"), 255);
-                    if (brandName == null || brandName.isBlank() || !seenBrands.add(brandName)) {
-                        continue;
-                    }
+                    try {
+                        String[] parts = splitCsvLine(line);
+                        String isDiscontinued = read(parts, resolveIndex(headerIndexes, "is_discontinued"));
+                        if (isDiscontinued != null && isDiscontinued.equalsIgnoreCase("true")) {
+                            continue;
+                        }
 
-                    String comp1 = read(parts, resolveIndex(headerIndexes, "generic_name1"));
-                    String comp2 = read(parts, resolveIndex(headerIndexes, "generic_name2"));
-                    String genericNameStr = (comp1 == null ? "" : comp1.trim());
-                    if (comp2 != null && !comp2.trim().isEmpty() && !comp2.trim().equalsIgnoreCase("null")) {
-                        genericNameStr += " + " + comp2.trim();
-                    }
-                    String genericName = genericNameStr.length() > 500 ? genericNameStr.substring(0, 500) : genericNameStr;
+                        String brandName = normalize(parts, resolveIndex(headerIndexes, "brand_name"), 255);
+                        if (brandName == null || brandName.isBlank() || !seenBrands.add(brandName)) {
+                            continue;
+                        }
 
-                    String hsnCode = null; // Explicitly null as medicines.csv doesn't natively carry it
-                    String categoryName = normalize(parts, resolveIndex(headerIndexes, "category_name"), 100);
-                    String manufacturerName = normalize(parts, resolveIndex(headerIndexes, "manufacturer_name"), 255);
-                    String drugSchedule = "H"; // Default
-                    String packSizeLabel = normalize(parts, resolveIndex(headerIndexes, "pack_size_label"), 100);
+                        String comp1 = read(parts, resolveIndex(headerIndexes, "generic_name1"));
+                        String comp2 = read(parts, resolveIndex(headerIndexes, "generic_name2"));
+                        String genericNameStr = (comp1 == null ? "" : comp1.trim());
+                        if (comp2 != null && !comp2.trim().isEmpty() && !comp2.trim().equalsIgnoreCase("null")) {
+                            genericNameStr += " + " + comp2.trim();
+                        }
+                        String genericName = genericNameStr.length() > 500 ? genericNameStr.substring(0, 500) : genericNameStr;
 
-                    // Agressively resolve missing unit characteristics upfront via Semantic Analysis
-                    String netContent = MedicineAutoFillUtil.chooseNetContent(null, packSizeLabel);
-                    MedicineAutoFillUtil.UnitSuggestion unitSuggestion = MedicineAutoFillUtil.suggestUnit(
-                            null, null, packSizeLabel, brandName, genericName, netContent);
-                    String unitName = unitSuggestion != null ? unitSuggestion.unitName() : null;
-                    String unitSymbol = unitSuggestion != null ? unitSuggestion.unitSymbol() : null;
-                    
-                    BigDecimal ratio = MedicineAutoFillUtil.suggestRatio(packSizeLabel, unitSuggestion);
-                    if (ratio == null || ratio.compareTo(BigDecimal.ZERO) <= 0) {
-                        ratio = BigDecimal.ONE;
-                    }
-                    
-                    String priceStr = read(parts, resolveIndex(headerIndexes, "mrp"));
-                    if (priceStr != null) priceStr = priceStr.replace(",", "");
-                    BigDecimal mrp = parseDecimal(priceStr);
+                        String hsnCode = null; // Explicitly null as medicines.csv doesn't natively carry it
+                        String categoryName = normalize(parts, resolveIndex(headerIndexes, "category_name"), 100);
+                        String manufacturerName = normalize(parts, resolveIndex(headerIndexes, "manufacturer_name"), 255);
+                        String drugSchedule = "H"; // Default
+                        String packSizeLabel = normalize(parts, resolveIndex(headerIndexes, "pack_size_label"), 100);
 
-                    ps.setString(1, brandName);
-                    ps.setString(2, genericName);
-                    ps.setString(3, hsnCode.isBlank() ? null : hsnCode);
-                    ps.setString(4, categoryName);
-                    ps.setString(5, manufacturerName);
-                    ps.setString(6, drugSchedule == null || drugSchedule.isBlank() ? "H" : drugSchedule);
-                    ps.setString(7, packSizeLabel);
-                    ps.setString(8, unitName);
-                    ps.setString(9, unitSymbol);
-                    ps.setBigDecimal(10, mrp);
-                    ps.setBigDecimal(11, ratio);
-                    ps.setString(12, netContent);
-                    ps.addBatch();
-                    imported++;
+                        // Agressively resolve missing unit characteristics upfront via Semantic Analysis
+                        String netContent = MedicineAutoFillUtil.chooseNetContent(null, packSizeLabel);
+                        MedicineAutoFillUtil.UnitSuggestion unitSuggestion = MedicineAutoFillUtil.suggestUnit(
+                                null, null, packSizeLabel, brandName, genericName, netContent);
+                        String unitName = unitSuggestion != null ? unitSuggestion.unitName() : null;
+                        String unitSymbol = unitSuggestion != null ? unitSuggestion.unitSymbol() : null;
+                        
+                        BigDecimal ratio = MedicineAutoFillUtil.suggestRatio(packSizeLabel, unitSuggestion);
+                        if (ratio == null || ratio.compareTo(BigDecimal.ZERO) <= 0) {
+                            ratio = BigDecimal.ONE;
+                        }
+                        
+                        String priceStr = read(parts, resolveIndex(headerIndexes, "mrp"));
+                        if (priceStr != null) priceStr = priceStr.replace(",", "");
+                        BigDecimal mrp = parseDecimal(priceStr);
 
-                    if (imported % IMPORT_BATCH_SIZE == 0) {
-                        ps.executeBatch();
-                        logger.info("Seeded {} medicine master rows...", imported);
+                        ps.setString(1, brandName);
+                        ps.setString(2, genericName);
+                        ps.setString(3, hsnCode == null || hsnCode.isBlank() ? null : hsnCode);
+                        ps.setString(4, categoryName);
+                        ps.setString(5, manufacturerName);
+                        ps.setString(6, drugSchedule == null || drugSchedule.isBlank() ? "H" : drugSchedule);
+                        ps.setString(7, packSizeLabel);
+                        ps.setString(8, unitName);
+                        ps.setString(9, unitSymbol);
+                        ps.setBigDecimal(10, mrp);
+                        ps.setBigDecimal(11, ratio);
+                        ps.setString(12, netContent);
+                        ps.addBatch();
+                        imported++;
+
+                        if (imported % IMPORT_BATCH_SIZE == 0) {
+                            ps.executeBatch();
+                        }
+                    } catch (Throwable t) {
+                        failed++;
+                        if (failed <= 10) { // Log first few errors in detail
+                            logger.warn("Skipping malformed CSV line: [{}]. Error: {}", line, t.getMessage());
+                        }
                     }
                 }
 
                 ps.executeBatch();
                 conn.commit();
-                logger.info("Medicine master seeded successfully from {} with {} rows queued.", sourceName, imported);
+                logger.info("Medicine master seed completed: {} imported, {} failed rows skipped.", imported, failed);
             } catch (Exception e) {
                 conn.rollback();
                 throw e;
@@ -311,24 +319,17 @@ public class MedicineMasterDAO {
             String raw = headerColumns[i] == null ? "" : headerColumns[i].trim().toLowerCase(Locale.ENGLISH);
             if (raw.isEmpty()) continue;
             
-            if (raw.contains("name") && !raw.contains("manufacturer")) {
-                headerIndexes.put("brand_name", i);
-            } else if (raw.contains("price")) {
-                headerIndexes.put("mrp", i);
-            } else if (raw.equals("short_composition1")) {
-                headerIndexes.put("generic_name1", i);
-            } else if (raw.equals("short_composition2")) {
-                headerIndexes.put("generic_name2", i);
-            } else if (raw.equals("type")) {
-                headerIndexes.put("category_name", i);
-            } else if (raw.equals("manufacturer_name")) {
-                headerIndexes.put("manufacturer_name", i);
-            } else if (raw.equals("pack_size_label")) {
-                headerIndexes.put("pack_size_label", i);
-            } else if (raw.equalsIgnoreCase("is_discontinued")) {
-                headerIndexes.put("is_discontinued", i);
-            } else {
-                headerIndexes.put(raw, i); // fallback for any others
+            // Map common CSV variation patterns to our canonical keys using modern switch
+            switch (raw) {
+                case String s when s.contains("name") && !s.contains("manufacturer") -> headerIndexes.put("brand_name", i);
+                case String s when s.contains("price") -> headerIndexes.put("mrp", i);
+                case "short_composition1", "generic_name1" -> headerIndexes.put("generic_name1", i);
+                case "short_composition2", "generic_name2" -> headerIndexes.put("generic_name2", i);
+                case "type", "category" -> headerIndexes.put("category_name", i);
+                case "manufacturer_name", "mfr_name" -> headerIndexes.put("manufacturer_name", i);
+                case "pack_size_label" -> headerIndexes.put("pack_size_label", i);
+                case "is_discontinued" -> headerIndexes.put("is_discontinued", i);
+                default -> headerIndexes.put(raw, i);
             }
         }
         return headerIndexes;

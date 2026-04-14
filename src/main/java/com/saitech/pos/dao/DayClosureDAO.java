@@ -17,7 +17,7 @@ public class DayClosureDAO {
     private static final Logger logger = LoggerFactory.getLogger(DayClosureDAO.class);
 
     public boolean hasActiveShift() {
-        String sql = "SELECT 1 FROM day_closure WHERE closure_date = CURRENT_DATE AND status = 'OPEN' AND tenant_id = ? LIMIT 1";
+        String sql = "SELECT 1 FROM day_closure WHERE status = 'OPEN' AND tenant_id = ? LIMIT 1";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
@@ -34,6 +34,8 @@ public class DayClosureDAO {
      * Finds the oldest unclosed shift from a previous date.
      */
     public DayClosure findStaleShift() {
+        // A shift is stale if it was started on a previous day and is still OPEN.
+        // This is used for reconciliation guidance in the management UI.
         String sql = "SELECT * FROM day_closure WHERE closure_date < CURRENT_DATE AND status = 'OPEN' AND tenant_id = ? ORDER BY closure_date ASC LIMIT 1";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {

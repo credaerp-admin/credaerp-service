@@ -9,9 +9,9 @@ import java.sql.*;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ForkJoinPool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.saitech.pos.util.AppExecutor;
 
 /**
  * Audit Trail DAO — logs all critical operations for regulatory compliance.
@@ -19,7 +19,7 @@ import org.slf4j.LoggerFactory;
  */
 public class AuditDAO {
     private static final Logger logger = LoggerFactory.getLogger(AuditDAO.class);
-    private static final Executor DEFAULT_EXECUTOR = ForkJoinPool.commonPool();
+    private static final Executor DEFAULT_EXECUTOR = AppExecutor::execute;
     private static Executor executor = DEFAULT_EXECUTOR;
 
     /**
@@ -35,7 +35,7 @@ public class AuditDAO {
         
         Executor effectiveExecutor = executor != null ? executor : DEFAULT_EXECUTOR;
 
-        java.util.concurrent.CompletableFuture.runAsync(() -> {
+        effectiveExecutor.execute(() -> {
             try (Connection conn = DatabaseUtil.getConnection()) {
                 String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id) " +
                              "VALUES (?, ?, ?, ?, ?, ?, ?)";
@@ -60,7 +60,7 @@ public class AuditDAO {
             } catch (SQLException e) {
                 logger.error("Async audit log error for table {}: {}", tableName, e.getMessage());
             }
-        }, effectiveExecutor);
+        });
     }
 
     public void log(Connection conn, String tableName, int recordId, String action, String description) {

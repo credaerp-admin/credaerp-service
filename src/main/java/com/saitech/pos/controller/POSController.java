@@ -348,6 +348,23 @@ public class POSController implements Initializable {
             searchField.requestFocus();
             autoResumePendingHeldSale();
         });
+
+        // Auto-resume queued held sales when POS tab becomes visible (e.g. after Advance Order conversion)
+        billTable.visibleProperty().addListener((obs, wasVisible, isNowVisible) -> {
+            if (Boolean.TRUE.equals(isNowVisible)) {
+                Platform.runLater(this::autoResumePendingHeldSale);
+            }
+        });
+        // Also listen for parent visibility changes (tab switching)
+        billTable.parentProperty().addListener((obs, oldParent, newParent) -> {
+            if (newParent != null) {
+                newParent.visibleProperty().addListener((o2, was2, now2) -> {
+                    if (Boolean.TRUE.equals(now2)) {
+                        Platform.runLater(this::autoResumePendingHeldSale);
+                    }
+                });
+            }
+        });
     }
 
 
@@ -523,72 +540,65 @@ public class POSController implements Initializable {
             }
         });
 
+        // Qty Column (Strips/Packs)
         qtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
         qtyCol.setStyle("-fx-alignment: CENTER;");
         qtyCol.setCellFactory(column -> createIntegerEntryEditCell());
         qtyCol.setOnEditCommit(event -> {
             SaleItem item = event.getRowValue();
             Integer newQtyValue = event.getNewValue();
-            int newQty = newQtyValue != null ? newQtyValue : event.getOldValue();
+            int newQty = newQtyValue != null ? newQtyValue : 0;
             if (newQty < 0) newQty = 0;
-            boolean retryQuantityFocus = guidedEditItem == item;
-            boolean moveToDiscountFocus = false;
             
-            int totalPieces = newQty * item.getUnitRatio().intValue() + item.getLooseQuantity() + item.getFreeQuantity();
-            if (totalPieces <= 0) {
+            // When Qty (Strips) changes, we update the internal state
+            // and keep looseQuantity as 0 for clean strips if precisely edited
+            item.setQuantity(newQty);
+            item.setLooseQuantity(0); // Reset loose bits when specifically changing full strips
+            
+            int totalPieces = item.getTotalPieces();
+            if (totalPieces <= 0 && item.getFreeQuantity() <= 0) {
                 billItems.remove(item);
-                if (guidedEditItem == item) {
-                    guidedEditItem = null;
-                    retryQuantityFocus = false;
-                }
             } else if (exceedsAvailableQuantity(totalPieces, item.getAvailableQuantity())) {
                 item.setQuantity(event.getOldValue());
-                showAlert("Cannot bill more than available batch stock pieces (" + item.getAvailableQuantity()
-                        + ") including free items and pieces.", Alert.AlertType.WARNING);
-                billTable.refresh();
+                showAlert("Cannot bill more than available batch stock pieces (" + item.getAvailableQuantity() + ")", Alert.AlertType.WARNING);
             } else {
-                item.setQuantity(newQty);
                 recalculateItemTaxes(item);
-                billTable.refresh();
                 updateTotals();
-                if (guidedEditItem == item) {
-                    guidedEditItem = null;
-                    retryQuantityFocus = false;
-                    moveToDiscountFocus = true;
-                }
             }
-            if (moveToDiscountFocus) {
-                focusBillCellForEditing(item, discountCol);
-            } else if (retryQuantityFocus) {
-                focusBillCellForEditing(item, qtyCol);
-            } else {
-                rearmBarcodeScanner(false);
-            }
+            billTable.refresh();
+            rearmBarcodeScanner(false);
         });
 
-        // Loose Qty Column (Pieces)
-        looseQtyCol.setCellValueFactory(new PropertyValueFactory<>("looseQuantity"));
-        looseQtyCol.setStyle("-fx-alignment: CENTER;");
+        // Pcs Column (Total Pieces) - Mapped to total count for user visibility
+        looseQtyCol.setCellValueFactory(cellData -> {
+            SaleItem item = cellData.getValue();
+            return new javafx.beans.property.SimpleIntegerProperty(item.getTotalPieces()).asObject();
+        });
+        looseQtyCol.setStyle("-fx-alignment: CENTER; -fx-font-weight: bold; -fx-text-fill: -t-primary;");
         looseQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
         looseQtyCol.setOnEditCommit(event -> {
             SaleItem item = event.getRowValue();
-            Integer newLooseValue = event.getNewValue();
-            int newLoose = newLooseValue != null ? newLooseValue : 0;
-            if (newLoose < 0) newLoose = 0;
+            Integer newTotalPcsValue = event.getNewValue();
+            int newTotalPcs = newTotalPcsValue != null ? newTotalPcsValue : 0;
+            if (newTotalPcs < 0) newTotalPcs = 0;
 
-            int totalPieces = item.getQuantity() * item.getUnitRatio().intValue() + newLoose + item.getFreeQuantity();
-            if (totalPieces <= 0) {
+            if (newTotalPcs <= 0 && item.getFreeQuantity() <= 0) {
                 billItems.remove(item);
-            } else if (exceedsAvailableQuantity(totalPieces, item.getAvailableQuantity())) {
-                item.setLooseQuantity(event.getOldValue());
+            } else if (exceedsAvailableQuantity(newTotalPcs, item.getAvailableQuantity())) {
                 showAlert("Cannot bill more than available batch stock pieces (" + item.getAvailableQuantity() + ")", Alert.AlertType.WARNING);
-                billTable.refresh();
             } else {
-                item.setLooseQuantity(newLoose);
+                // Bi-directional sync: Update Qty based on total pieces
+                BigDecimal ratio = item.getUnitRatio();
+                int strips = (int) (newTotalPcs / ratio.doubleValue());
+                int pieces = (int) (newTotalPcs % ratio.doubleValue());
+                
+                item.setQuantity(strips);
+                item.setLooseQuantity(pieces);
+                
                 recalculateItemTaxes(item);
-                billTable.refresh();
                 updateTotals();
             }
+            billTable.refresh();
             rearmBarcodeScanner(false);
         });
 
@@ -973,7 +983,7 @@ public class POSController implements Initializable {
             saleItem.setExpiryDate(batch != null ? batch.getExpiryDate() : null);
             saleItem.setQuantity(1);
             saleItem.setLooseQuantity(0);
-            saleItem.setUnitRatio(item.getUnitRatio());
+            saleItem.setUnitRatio(item.getStockMultiplier());
             saleItem.setMrp(batch != null ? batch.getMrp() : item.getMrp());
             saleItem.setPurchaseRate(batch != null ? batch.getPurchaseRate() : item.getPurchaseRate());
             saleItem.setAvailableQuantity(batch != null ? batch.getQuantity() : Integer.MAX_VALUE);
@@ -1819,10 +1829,9 @@ public class POSController implements Initializable {
                 invoice.setSgstAmount(totalSgst);
                 invoice.setTaxAmount(totalTaxAmount);
                 
-                BigDecimal rawNet = netAmountBeforeCredit.subtract(appliedCredit).subtract(appliedLoyalty).subtract(advancePaidSnapshot);
-                BigDecimal roundedNet = rawNet.setScale(0, RoundingMode.HALF_UP);
+                BigDecimal roundedNet = computeInvoiceNetAmount(netAmountBeforeCredit, appliedCredit, appliedLoyalty);
                 invoice.setNetAmount(roundedNet);
-                invoice.setRoundOff(roundedNet.subtract(rawNet));
+                invoice.setRoundOff(roundedNet.subtract(netAmountBeforeCredit.subtract(appliedCredit).subtract(appliedLoyalty)));
                 invoice.setAdvanceOrderNo(advanceOrderNoSnapshot);
                 invoice.setAppliedAdvanceAmount(advancePaidSnapshot);
                 invoice.setPaymentMode(SalePaymentUtil.summaryMode(paymentSnapshot, paymentModeSnapshot));
@@ -2352,6 +2361,12 @@ public class POSController implements Initializable {
                 customer.setPhone(heldSale.getCustomerPhone());
             }
             setSelectedCustomer(customer);
+        } else if (heldSale.getCustomerName() != null && !heldSale.getCustomerName().isBlank()) {
+            Customer walkInWithDetails = new Customer();
+            walkInWithDetails.setId(0);
+            walkInWithDetails.setName(heldSale.getCustomerName());
+            walkInWithDetails.setPhone(heldSale.getCustomerPhone());
+            setSelectedCustomer(walkInWithDetails);
         }
 
         if (doctorNameField != null) {
@@ -2479,7 +2494,14 @@ public class POSController implements Initializable {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal appliedCredit = appliedCreditAmountVal != null ? appliedCreditAmountVal : BigDecimal.ZERO;
         BigDecimal appliedLoyalty = appliedLoyaltyAmountVal != null ? appliedLoyaltyAmountVal : BigDecimal.ZERO;
-        BigDecimal rawNet = grossTotal.subtract(appliedCredit).subtract(appliedLoyalty).max(BigDecimal.ZERO);
+        return computeInvoiceNetAmount(grossTotal, appliedCredit, appliedLoyalty);
+    }
+
+    static BigDecimal computeInvoiceNetAmount(BigDecimal grossTotal, BigDecimal appliedCredit, BigDecimal appliedLoyalty) {
+        BigDecimal rawNet = SalePaymentUtil.zero(grossTotal)
+                .subtract(SalePaymentUtil.zero(appliedCredit))
+                .subtract(SalePaymentUtil.zero(appliedLoyalty))
+                .max(BigDecimal.ZERO);
         return rawNet.setScale(0, RoundingMode.HALF_UP);
     }
 
@@ -2558,6 +2580,7 @@ public class POSController implements Initializable {
         configuredPayments.clear();
         activeAdvanceOrderId = null;
         activeAdvanceOrderNo = null;
+        activeAdvanceAmountPaid = BigDecimal.ZERO;
         if (customerInfoBox != null) {
             customerInfoBox.setVisible(false);
             customerInfoBox.setManaged(false);

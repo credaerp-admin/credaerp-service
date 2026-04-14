@@ -23,13 +23,13 @@
             <columns>
                 <TableColumn fx:id="idCol" text="ID" prefWidth="50" />
                 <TableColumn fx:id="nameCol" text="Patient Name" prefWidth="180" />
-                <TableColumn fx:id="phoneCol" text="Contact No" prefWidth="110" />
+                <TableColumn fx:id="phoneCol" text="Contact No" prefWidth="140" />
                 <TableColumn fx:id="emailCol" text="Email" prefWidth="150" />
                 <TableColumn fx:id="gstCol" text="GSTIN" prefWidth="120" />
                 <TableColumn fx:id="creditCol" text="Credit" prefWidth="110" />
                 <TableColumn fx:id="addressCol" text="Address" prefWidth="150" />
                 <TableColumn fx:id="doctorCol" text="Doctor" prefWidth="110" />
-                <TableColumn fx:id="dateCol" text="Registered" prefWidth="120" />
+                <TableColumn fx:id="dateCol" text="Registered" prefWidth="160" />
                 <TableColumn fx:id="actionCol" text="Actions" prefWidth="150" />
             </columns>
             <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>

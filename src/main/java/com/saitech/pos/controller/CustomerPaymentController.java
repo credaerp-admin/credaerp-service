@@ -291,13 +291,16 @@ public class CustomerPaymentController implements Initializable {
                     customerComboBox.setValue(null);
                     return;
                 }
-                if (current != null && current.getName().equalsIgnoreCase(text)) {
+                if (current != null && current.getName().equalsIgnoreCase(text.trim())) {
                     return;
                 }
 
                 Customer match = findCustomerMatch(customerComboBox.getItems(), text);
                 if (match != null) {
                     selectCustomer(match);
+                } else if (current != null) {
+                    // Stability Fix: Revert text to current selection instead of clearing
+                    syncCustomerEditorText(current.getName());
                 } else {
                     customerComboBox.setValue(null);
                     syncCustomerEditorText("");

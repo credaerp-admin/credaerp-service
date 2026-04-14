@@ -31,7 +31,7 @@
     <Separator style="-fx-opacity: 0.1;" />
  
     <!-- Original & Return Items Side-by-Side -->
-    <HBox spacing="20" VBox.vgrow="ALWAYS" alignment="TOP_CENTER">
+    <HBox spacing="10" VBox.vgrow="ALWAYS" alignment="TOP_CENTER">
             <!-- Original Items Section -->
             <VBox spacing="10" HBox.hgrow="ALWAYS">
                 <Label text="Original Invoice Items" styleClass="section-header"/>
@@ -54,11 +54,11 @@
                     <Pagination fx:id="originalPagination" maxPageIndicatorCount="5" pageCount="1" />
                 </VBox>
             </VBox>
-
+            
             <!-- Central Action Column -->
-            <VBox alignment="CENTER" spacing="15" prefWidth="150" minWidth="120">
+            <VBox alignment="CENTER" spacing="15" prefWidth="50" minWidth="40">
                 <Button fx:id="addSelectedReturnItemBtn" text="→" onAction="#handleAddSelectedItem"
-                        styleClass="action-button, success" prefWidth="70" style="-fx-font-weight: bold;" />
+                        styleClass="action-button, success" prefWidth="35" style="-fx-font-weight: bold;" />
             </VBox>
 
             <!-- Return Items Section -->

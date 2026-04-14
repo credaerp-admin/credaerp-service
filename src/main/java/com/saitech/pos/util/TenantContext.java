@@ -1,30 +1,45 @@
 package com.saitech.pos.util;
 
 /**
- * Thread-local tenant context for multi-tenant data isolation.
- * Each deployment defaults to tenant_id = 1.
- * Set at login time and read by all DAOs.
+ * Scoped tenant context for multi-tenant data isolation.
+ * Uses Java 25 ScopedValue for superior performance and memory efficiency 
+ * in background tasks, with a stable fallback for the main UI session.
  */
 public class TenantContext {
-    private static final ThreadLocal<Integer> currentTenantId = ThreadLocal.withInitial(() -> 1);
+    /**
+     * The scoped value for the current tenant ID (used primarily by background threads).
+     */
+    public static final ScopedValue<Integer> TENANT_ID = ScopedValue.newInstance();
 
     /**
-     * Set the current tenant ID (typically at login or application startup)
+     * The session-wide tenant ID (fallback for the UI thread).
      */
-    public static void setCurrentTenantId(int tenantId) {
-        currentTenantId.set(tenantId);
+    private static volatile int sessionTenantId = 1;
+
+    /**
+     * Set the session-wide tenant ID (typically at login).
+     */
+    public static void setSessionTenantId(int tenantId) {
+        sessionTenantId = tenantId > 0 ? tenantId : 1;
     }
 
     /**
-     * Get the current tenant ID
+     * Backward-compatible alias retained for older tests and utilities.
+     */
+    public static void setCurrentTenantId(int tenantId) {
+        setSessionTenantId(tenantId);
+    }
+
+    /**
+     * Get the current tenant ID.
+     * Priorities: ScopedValue (High) > Session ID (Default)
      */
     public static int getCurrentTenantId() {
-        return currentTenantId.get();
+        return TENANT_ID.isBound() ? TENANT_ID.get() : sessionTenantId;
     }
 
     /**
      * Get the SQL WHERE clause fragment for tenant filtering.
-     * Use this to append to queries: WHERE ... AND tenant_id = ?
      */
     public static String getTenantFilter() {
         return " AND tenant_id = " + getCurrentTenantId();
@@ -32,16 +47,22 @@ public class TenantContext {
 
     /**
      * Get the SQL WHERE clause fragment for tenant filtering (as first condition).
-     * Use this when there's no preceding WHERE condition: WHERE tenant_id = ?
      */
     public static String getTenantWhereClause() {
         return " WHERE tenant_id = " + getCurrentTenantId();
     }
 
     /**
-     * Clear the tenant context (call on logout)
+     * Helper to run a task with a specific tenant context bound as a ScopedValue.
+     */
+    public static void runWithTenant(int tenantId, Runnable task) {
+        ScopedValue.where(TENANT_ID, tenantId).run(task);
+    }
+
+    /**
+     * Clear the session context (call on logout).
      */
     public static void clear() {
-        currentTenantId.remove();
+        sessionTenantId = 1;
     }
 }

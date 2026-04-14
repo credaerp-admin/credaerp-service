@@ -60,41 +60,9 @@ public final class MedicineAutoFillUtil {
     }
 
     public static BigDecimal suggestRatio(String packSizeLabel, UnitSuggestion unitSuggestion) {
-        if (!hasText(packSizeLabel)) {
-            return null;
-        }
-        String normalized = upper(packSizeLabel);
-
-        Matcher containerMatcher = CONTAINER_PATTERN.matcher(normalized);
-        if (containerMatcher.find()) {
-            String qty = containerMatcher.group(2);
-            if (hasText(qty)) {
-                try {
-                    return new BigDecimal(qty);
-                } catch (Exception e) {
-                    return BigDecimal.ONE;
-                }
-            }
-            return BigDecimal.ONE;
-        }
-
-        Matcher multipackMatcher = MULTIPACK_PATTERN.matcher(normalized);
-        if (multipackMatcher.find()) {
-            BigDecimal left = new BigDecimal(multipackMatcher.group(1));
-            BigDecimal right = new BigDecimal(multipackMatcher.group(2));
-            return left.multiply(right);
-        }
-
-        Matcher simpleQuantityMatcher = SIMPLE_QUANTITY_PATTERN.matcher(normalized);
-        if (simpleQuantityMatcher.find()) {
-            String quantity = simpleQuantityMatcher.group(1);
-            String unit = simpleQuantityMatcher.group(2);
-            if (unitSuggestion == null || matchesUnit(unitSuggestion, unit)) {
-                return new BigDecimal(quantity);
-            }
-        }
-
-        return null;
+        // As per user requirement, Ratio (Pack Size) should almost always be 1 now, 
+        // with the stocking multiplier being extracted from Net Content.
+        return BigDecimal.ONE;
     }
 
     public static String chooseNetContent(String explicitNetContent, String packSizeLabel) {

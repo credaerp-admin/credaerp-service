@@ -6,8 +6,13 @@ import org.slf4j.LoggerFactory;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.File;
 import java.sql.Connection;
 import java.sql.Statement;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
 import java.util.stream.Collectors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import com.saitech.pos.dao.MedicineMasterDAO;
@@ -16,6 +21,8 @@ import com.saitech.pos.dao.HsnMasterDAO;
 public class DatabaseInitializer {
     private static final Logger logger = LoggerFactory.getLogger(DatabaseInitializer.class);
     private static final AtomicBoolean initialized = new AtomicBoolean(false);
+    private static final String APP_HOME_DIR = "ArogyaPOS";
+    private static final String UPDATE_FILE_NAME = "medicines_update.csv";
 
     public static void initialize() {
         if (initialized.get() && DatabaseUtil.isConnectionHealthy()) {
@@ -114,19 +121,14 @@ public class DatabaseInitializer {
 
     private static void checkForMedicineUpdates() {
         try {
-            java.io.File updatesDir = new java.io.File("updates");
-            if (!updatesDir.exists()) {
-                return;
-            }
-
-            java.io.File updateFile = new java.io.File(updatesDir, "medicines_update.csv");
-            if (updateFile.exists() && updateFile.isFile()) {
+            File updateFile = findPendingMedicineUpdate();
+            if (updateFile != null) {
                 logger.info("Detected pending medicine update file: {}", updateFile.getAbsolutePath());
                 new MedicineMasterDAO().importUpdateFile(updateFile);
-                
-                // Rename to mark as applied
-                String timestamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss").format(new java.util.Date());
-                java.io.File archivedFile = new java.io.File(updatesDir, "medicines_update_applied_" + timestamp + ".csv");
+
+                File updatesDir = updateFile.getParentFile();
+                String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
+                File archivedFile = new File(updatesDir, "medicines_update_applied_" + timestamp + ".csv");
                 if (updateFile.renameTo(archivedFile)) {
                     logger.info("Medicine update applied and archived to: {}", archivedFile.getName());
                 } else {
@@ -136,6 +138,30 @@ public class DatabaseInitializer {
         } catch (Exception e) {
             logger.error("Error during background medicine update check", e);
         }
+    }
+
+    private static File findPendingMedicineUpdate() {
+        List<File> candidateDirs = new ArrayList<>();
+        File appHomeUpdates = new File(new File(System.getProperty("user.home"), APP_HOME_DIR), "updates");
+        candidateDirs.add(appHomeUpdates);
+
+        File legacyUpdates = new File("updates");
+        if (!legacyUpdates.getAbsolutePath().equals(appHomeUpdates.getAbsolutePath())) {
+            candidateDirs.add(legacyUpdates);
+        }
+
+        for (File dir : candidateDirs) {
+            if (!dir.exists() || !dir.isDirectory()) {
+                continue;
+            }
+
+            File preferredFile = new File(dir, UPDATE_FILE_NAME);
+            if (preferredFile.exists() && preferredFile.isFile()) {
+                return preferredFile;
+            }
+        }
+
+        return null;
     }
 
     private static String readSchema() {

@@ -28,19 +28,40 @@ public class PurchaseDAO {
     private AdvanceOrderDAO advanceOrderDAO = new AdvanceOrderDAO();
 
     public int savePurchase(PurchaseInvoice invoice) {
-        try (Connection conn = DatabaseUtil.getConnection()) {
+        Connection conn = null;
+        boolean originalAutoCommit = true;
+        try {
+            conn = DatabaseUtil.getConnection();
+            originalAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
+            
             int invoiceId = savePurchase(conn, invoice);
             if (invoiceId > 0) {
                 conn.commit();
-                // Analytics refresh is now handled hourly by DashboardController
+                return invoiceId;
             } else {
                 conn.rollback();
+                return 0;
             }
-            return invoiceId;
-        } catch (SQLException e) {
-            logger.error("Error saving purchase invoice", e);
+        } catch (Throwable t) {
+            logger.error("Critical error saving purchase invoice", t);
+            if (conn != null) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ex) {
+                    logger.error("Rollback failed", ex);
+                }
+            }
             return 0;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.setAutoCommit(originalAutoCommit);
+                    conn.close();
+                } catch (SQLException ex) {
+                    logger.error("Clean up failed", ex);
+                }
+            }
         }
     }
 

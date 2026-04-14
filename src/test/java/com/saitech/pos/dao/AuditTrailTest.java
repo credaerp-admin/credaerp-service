@@ -13,7 +13,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Types;
-import java.util.concurrent.ForkJoinPool;
 
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
@@ -48,7 +47,7 @@ class AuditTrailTest {
 
     @AfterEach
     void tearDown() {
-        AuditDAO.setExecutor(ForkJoinPool.commonPool());
+        AuditDAO.setExecutor(null);
         mockedDatabaseUtil.close();
         mockedTenantContext.close();
         mockedSessionManager.close();

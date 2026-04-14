@@ -164,6 +164,9 @@ public class ExpiryIssueController {
                 Vendor match = findVendorMatch(vendorCombo.getItems(), text);
                 if (match != null) {
                     selectVendor(match);
+                } else if (current != null) {
+                    // Stability Fix: Revert text to current selection instead of clearing
+                    syncVendorEditorText(current.getName());
                 } else {
                     vendorCombo.setValue(null);
                     syncVendorEditorText("");

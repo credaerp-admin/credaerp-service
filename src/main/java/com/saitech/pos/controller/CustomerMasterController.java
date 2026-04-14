@@ -111,6 +111,34 @@ public class CustomerMasterController implements Initializable {
         addressCol.setCellValueFactory(new PropertyValueFactory<>("address"));
         doctorCol.setCellValueFactory(new PropertyValueFactory<>("doctorName"));
         dateCol.setCellValueFactory(new PropertyValueFactory<>("createdAt"));
+        dateCol.setCellFactory(column -> new TableCell<Customer, String>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    try {
+                        // Handle ISO 8601 (T) or standard SQL space formats
+                        String cleanDate = item.split("[ T]")[0]; 
+                        // Convert yyyy-MM-dd to dd-MMM-yyyy for better readability
+                        String[] parts = cleanDate.split("-");
+                        if (parts.length == 3) {
+                            String year = parts[0];
+                            String month = parts[1];
+                            String day = parts[2];
+                            String[] months = {"", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+                            int m = Integer.parseInt(month);
+                            setText(day + "-" + months[m] + "-" + year);
+                        } else {
+                            setText(cleanDate);
+                        }
+                    } catch (Exception e) {
+                        setText(item);
+                    }
+                }
+            }
+        });
 
         // Custom formatting for Credit Balance
         creditCol.setCellFactory(column -> new TableCell<Customer, java.math.BigDecimal>() {

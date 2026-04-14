@@ -171,7 +171,7 @@ public class SessionManager {
 
     private static void applyTenant(int tenantId) {
         int normalizedTenantId = tenantId > 0 ? tenantId : 1;
-        TenantContext.setCurrentTenantId(normalizedTenantId);
+        TenantContext.setSessionTenantId(normalizedTenantId);
     }
 
     private static User copyUser(User user) {

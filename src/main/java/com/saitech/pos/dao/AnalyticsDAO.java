@@ -1037,20 +1037,22 @@ public class AnalyticsDAO {
 
     public List<Map<String, Object>> getOutstandingCreditNotes() {
         List<Map<String, Object>> notes = new ArrayList<>();
-        String sql = "SELECT sr.return_no, sr.return_date, c.name as customer, c.phone, sr.redeemable_amount, sr.credit_status " +
+        // High Visibility: Show ALL credit notes (Returns) so audit trails are complete.
+        // We now use LEFT JOIN to ensure returns from Walk-in customers (id=0) also appear.
+        String sql = "SELECT sr.return_no, sr.return_date, COALESCE(c.name, 'Walk-in') as customer, " +
+                     "COALESCE(c.phone, '-') as phone, sr.net_amount as total_amount, " +
+                     "sr.redeemable_amount, sr.credit_status " +
                      "FROM sales_return sr " +
-                     "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
-                     "JOIN customer c ON si.customer_id = c.id AND c.tenant_id = si.tenant_id " +
-                     "WHERE sr.redeemable_amount > 0 AND sr.credit_status = 'Available' " +
-                     "AND sr.tenant_id = ? AND si.tenant_id = ? AND c.tenant_id = ? " +
+                     "LEFT JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                     "LEFT JOIN customer c ON si.customer_id = c.id AND c.tenant_id = si.tenant_id " +
+                     "WHERE sr.refund_mode = 'CREDIT_NOTE' " +
+                     "AND sr.tenant_id = ? " +
                      "ORDER BY sr.return_date DESC";
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();
             ps.setInt(1, tenantId);
-            ps.setInt(2, tenantId);
-            ps.setInt(3, tenantId);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
                 Map<String, Object> map = new HashMap<>();
@@ -1058,6 +1060,7 @@ public class AnalyticsDAO {
                 map.put("date", JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
                 map.put("customer", JdbcUtil.safeGetString(rs, "customer"));
                 map.put("phone", JdbcUtil.safeGetString(rs, "phone"));
+                map.put("total_amount", JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
                 map.put("amount", JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount"));
                 map.put("status", JdbcUtil.safeGetString(rs, "credit_status"));
                 notes.add(map);

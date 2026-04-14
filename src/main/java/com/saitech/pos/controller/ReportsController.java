@@ -99,7 +99,13 @@ public class ReportsController implements Initializable {
     @FXML
     private TableView<ObservableList<String>> reportsTable;
     @FXML
-    private Pagination pagination;
+    private HBox pagination;
+    @FXML
+    private Label paginationLabel;
+    @FXML
+    private Button prevPageBtn;
+    @FXML
+    private Button nextPageBtn;
 
     // --- Pagination Constants ---
     private static final int ROWS_PER_PAGE = 10;
@@ -130,6 +136,7 @@ public class ReportsController implements Initializable {
     private LocalDateTime endDateTime;
     private boolean activeReportFiltersPinned;
     private int totalRecordsCount = 0;
+    private int currentPage = 0;
     private Map<String, BigDecimal> reportTotals = new HashMap<>();
     private final AtomicLong serverPageRequestVersion = new AtomicLong();
     private boolean reportGenerated = false;
@@ -195,8 +202,6 @@ public class ReportsController implements Initializable {
         setupSelectors();
         setupSearchFilter();
 
-        pagination.setPageFactory(this::createPage);
-
         // Default entry point
         loadDefaultCategory();
     }
@@ -209,12 +214,60 @@ public class ReportsController implements Initializable {
             }
         });
 
+        // Modern dual-line cell rendering for better readability in dropdown list
+        reportSelector.setCellFactory(lv -> new ReportListCell());
+        
+        // IMPORTANT: Use a standard, simple cell for the button itself to keep the UI compact
+        reportSelector.setButtonCell(new ListCell<ReportDefinition>() {
+            @Override
+            protected void updateItem(ReportDefinition item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    setText(item.title()); // Only show the title on the button
+                }
+            }
+        });
+
         reportSelector.valueProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
                 activeReport = newVal;
                 switchReportView();
             }
         });
+    }
+
+    /**
+     * Custom cell for the reports dropdown to show Title and Description together.
+     */
+    private class ReportListCell extends ListCell<ReportDefinition> {
+        private final VBox container = new VBox(1);
+        private final Label titleLabel = new Label();
+        private final Label descLabel = new Label();
+
+        public ReportListCell() {
+            titleLabel.getStyleClass().add("title-label");
+            descLabel.getStyleClass().add("desc-label");
+            descLabel.setWrapText(true);
+            descLabel.setMaxWidth(400); // Prevent extremely long lines in popup
+            container.getChildren().addAll(titleLabel, descLabel);
+            container.getStyleClass().add("rich-combo-cell");
+        }
+
+        @Override
+        protected void updateItem(ReportDefinition item, boolean empty) {
+            super.updateItem(item, empty);
+            if (empty || item == null) {
+                setGraphic(null);
+                setText(null);
+            } else {
+                titleLabel.setText(item.title());
+                descLabel.setText(item.description());
+                setGraphic(container);
+                setText(null);
+            }
+        }
     }
 
     private void updateReportSelectorOptions(String category) {
@@ -333,7 +386,7 @@ public class ReportsController implements Initializable {
                 new ReportColumn("Order Ref", "order_ref", 130, ColumnType.TEXT), new ReportColumn("Date", "report_date", 110, ColumnType.DATE), new ReportColumn("Item", "item_name", 220, ColumnType.TEXT), new ReportColumn("Vendor", "vendor_name", 180, ColumnType.TEXT), new ReportColumn("Requested", "requested_qty", 90, ColumnType.QTY), new ReportColumn("Fulfilled", "fulfilled_qty", 90, ColumnType.QTY), new ReportColumn("Pending", "pending_qty", 90, ColumnType.QTY), new ReportColumn("Status", "status", 110, ColumnType.TEXT), new ReportColumn("Purchase Invoice", "purchase_invoice_no", 130, ColumnType.TEXT)
             }),
             new ExtendedReportMeta("advanceOrderFulfillment", "Advance Order Fulfillment", "Advance-order procurement and conversion trail including receipt batches, expiry, and sale linkage.", "Use this to audit whether ordered medicine was procured, reserved, and finally billed against the customer order.", "Operations workspace", "Advance-order control", "Built from advance orders, shortage procurement, inward receipts, and final converted sales.", false, new ReportColumn[]{
-                new ReportColumn("Order No", "order_no", 130, ColumnType.TEXT), new ReportColumn("Date", "report_date", 110, ColumnType.DATE), new ReportColumn("Customer", "customer_name", 180, ColumnType.TEXT), new ReportColumn("Item", "item_name", 220, ColumnType.TEXT), new ReportColumn("Vendor", "vendor_name", 180, ColumnType.TEXT), new ReportColumn("Ordered", "ordered_qty", 90, ColumnType.QTY), new ReportColumn("Reserved", "reserved_qty", 90, ColumnType.QTY), new ReportColumn("Received", "received_qty", 90, ColumnType.QTY), new ReportColumn("Batch", "batch_no", 120, ColumnType.TEXT), new ReportColumn("Expiry", "expiry_date", 110, ColumnType.DATE), new ReportColumn("Purchase Invoice", "purchase_invoice_no", 130, ColumnType.TEXT), new ReportColumn("Sale Invoice", "sale_invoice_no", 120, ColumnType.TEXT), new ReportColumn("Item Status", "item_status", 120, ColumnType.TEXT), new ReportColumn("Order Status", "order_status", 120, ColumnType.TEXT)
+                new ReportColumn("Order No", "order_no", 120, ColumnType.TEXT), new ReportColumn("Date", "report_date", 100, ColumnType.DATE), new ReportColumn("Customer", "customer_name", 160, ColumnType.TEXT), new ReportColumn("Item", "item_name", 200, ColumnType.TEXT), new ReportColumn("Vendor", "vendor_name", 160, ColumnType.TEXT), new ReportColumn("Ordered", "ordered_qty", 80, ColumnType.QTY), new ReportColumn("Reserved", "reserved_qty", 80, ColumnType.QTY), new ReportColumn("Received", "received_qty", 80, ColumnType.QTY), new ReportColumn("Batch", "batch_no", 100, ColumnType.TEXT), new ReportColumn("Expiry", "expiry_date", 100, ColumnType.DATE), new ReportColumn("Purchase Invoice", "purchase_invoice_no", 125, ColumnType.TEXT), new ReportColumn("Sale Invoice", "sale_invoice_no", 115, ColumnType.TEXT), new ReportColumn("Item Status", "item_status", 110, ColumnType.TEXT), new ReportColumn("Order Status", "order_status", 110, ColumnType.TEXT)
             }),
             new ExtendedReportMeta("taxIntegrity", "Tax Integrity", "Self-audit report to find tax drift, invoice mismatch, and missing tax maintenance.", "Run monthly before statutory review and accountant handoff.", "Compliance workspace", "Tax control", "Highlights data integrity issues; not a statutory filing output.", false, new ReportColumn[]{
                 new ReportColumn("Issue Type", "issue_type", 160, ColumnType.TEXT), new ReportColumn("Reference", "reference_no", 130, ColumnType.TEXT), new ReportColumn("Date", "issue_date", 110, ColumnType.DATE), new ReportColumn("Detail", "detail", 320, ColumnType.TEXT), new ReportColumn("Expected", "expected_value", 110, ColumnType.AMOUNT), new ReportColumn("Actual", "actual_value", 110, ColumnType.AMOUNT)
@@ -412,24 +465,24 @@ public class ReportsController implements Initializable {
 
     private void setupStandardReportColumns(String id) {
         switch (id) {
-            case "DAY_BOOK": setupDayBookColumns(); break;
-            case "GSTR1": setupGstColumns(); break;
-            case "SALES_REGISTER": setupSalesColumns(); break;
-            case "EXPIRY_MONITORING": setupExpiryColumns(); break;
-            case "HSN_SUMMARY": setupHsnColumns(); break;
-            case "PURCHASE_REGISTER": setupPurchaseColumns(); break;
-            case "PROFIT_LOSS": setupProfitLossColumns(); break;
-            case "MOVEMENT_ANALYSIS": setupMovementColumns(); break;
-            case "DOCTOR_INSIGHTS": setupDoctorColumns(); break;
-            case "SCHEDULE_H1": setupH1Columns(); break;
-            case "NARCOTICS_REGISTER": setupNarcoticsColumns(); break;
-            case "ITEM_PERFORMANCE": setupItemWiseColumns(); break;
-            case "STOCK_VALUATION": setupStockValueColumns(); break;
-            case "GSTR2": setupGstr2Columns(); break;
-            case "TAX_SUMMARY": setupTaxSummaryColumns(); break;
-            case "RETURNS_REGISTER": setupReturnsColumns(); break;
-            case "CREDIT_NOTES": setupCreditNoteColumns(); break;
-            case "REORDER_ALERTS": setupReorderColumns(); break;
+            case "DAY_BOOK" -> setupDayBookColumns();
+            case "GSTR1" -> setupGstr1Columns();
+            case "SALES_REGISTER" -> setupSalesColumns();
+            case "EXPIRY_MONITORING" -> setupInventoryColumns();
+            case "HSN_SUMMARY" -> setupHsnColumns();
+            case "PURCHASE_REGISTER" -> setupPurchaseColumns();
+            case "PROFIT_LOSS" -> setupProfitLossColumns();
+            case "MOVEMENT_ANALYSIS" -> setupMovementColumns();
+            case "DOCTOR_INSIGHTS" -> setupDoctorColumns();
+            case "SCHEDULE_H1" -> setupH1Columns();
+            case "NARCOTICS_REGISTER" -> setupNarcoticsColumns();
+            case "ITEM_PERFORMANCE" -> setupItemWiseColumns();
+            case "STOCK_VALUATION" -> setupStockValueColumns();
+            case "GSTR2" -> setupGstr2Columns();
+            case "TAX_SUMMARY" -> setupTaxSummaryColumns();
+            case "RETURNS_REGISTER" -> setupReturnColumns();
+            case "CREDIT_NOTES" -> setupCreditNoteColumns();
+            case "REORDER_ALERTS" -> setupReorderColumns();
         }
     }
 
@@ -462,6 +515,7 @@ public class ReportsController implements Initializable {
         javafx.concurrent.Task<Void> reportTask = new javafx.concurrent.Task<>() {
             @Override
             protected Void call() throws Exception {
+                currentPage = 0;
                 if (activeReport.isExtended()) {
                     generateExtendedReport(activeReport.extendedMeta(), startDate, endDate, startDT, endDT);
                 } else if (isPaginatedReport(activeReport)) {
@@ -475,13 +529,8 @@ public class ReportsController implements Initializable {
             @Override
             protected void succeeded() {
                 setUIBusy(false);
-                if (isPaginatedReport(activeReport)) {
-                    refreshPaginationForServerSide();
-                } else {
-                    forceTableRefresh();
-                }
+                renderCurrentPage();
                 reportsTable.setVisible(true);
-                pagination.setVisible(true);
             }
 
             @Override
@@ -497,14 +546,14 @@ public class ReportsController implements Initializable {
 
     private void generateStandardReport(String id, LocalDate startDate, LocalDate endDate, LocalDateTime startDT, LocalDateTime endDT) {
         switch (id) {
-            case "EXPIRY_MONITORING": generateExpiryReport(); break;
-            case "DOCTOR_INSIGHTS": generateDoctorReport(startDate, endDate); break;
-            case "ITEM_PERFORMANCE": generateItemWiseReport(startDT, endDT); break;
-            case "STOCK_VALUATION": generateStockValueReport(); break;
-            case "GSTR2": generateGstr2Report(startDT, endDT); break;
-            case "TAX_SUMMARY": generateTaxSummaryReport(startDate, endDate); break;
-            case "CREDIT_NOTES": generateCreditNoteReport(); break;
-            case "REORDER_ALERTS": generateReorderReport(); break;
+            case "EXPIRY_MONITORING" -> generateExpiryReport();
+            case "DOCTOR_INSIGHTS" -> generateDoctorReport(startDate, endDate);
+            case "ITEM_PERFORMANCE" -> generateItemWiseReport(startDT, endDT);
+            case "STOCK_VALUATION" -> generateStockValueReport();
+            case "GSTR2" -> generateGstr2Report(startDT, endDT);
+            case "TAX_SUMMARY" -> generateTaxSummaryReport(startDate, endDate);
+            case "CREDIT_NOTES" -> generateCreditNoteReport();
+            case "REORDER_ALERTS" -> generateReorderReport();
         }
     }
 
@@ -577,29 +626,43 @@ public class ReportsController implements Initializable {
     // --- Column Helpers ---
 
     private void addColumn(String title, int index, int width) {
+        addColumn(title, index, width, ColumnType.TEXT);
+    }
+
+    private void addColumn(String title, int index, int width, ColumnType type) {
         TableColumn<ObservableList<String>, String> col = new TableColumn<>(title);
-        col.setMinWidth(width); // Used as base for CONSTRAINED_RESIZE_POLICY
+        col.setMinWidth(width);
         col.setPrefWidth(width);
         col.setCellValueFactory(param -> {
             ObservableList<String> rowData = param.getValue();
             return new SimpleStringProperty((rowData != null && rowData.size() > index) ? rowData.get(index) : "");
         });
         
-        if (isBadgeColumn(title)) {
-            col.setCellFactory(column -> new TableCell<>() {
-                @Override
-                protected void updateItem(String item, boolean empty) {
-                    super.updateItem(item, empty);
-                    if (empty || item == null) {
-                        setText(null);
-                        setStyle("");
-                    } else {
-                        setText(item);
+        col.setCellFactory(column -> new TableCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    setStyle("");
+                } else {
+                    setText(item);
+                    if (isBadgeColumn(title)) {
                         setStyle(resolveBadgeStyle(item));
+                        setAlignment(javafx.geometry.Pos.CENTER);
+                    } else {
+                        setStyle("");
+                        if (type == ColumnType.AMOUNT || type == ColumnType.QTY || type == ColumnType.INTEGER) {
+                            setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
+                        } else if (type == ColumnType.DATE || type == ColumnType.DATETIME) {
+                            setAlignment(javafx.geometry.Pos.CENTER);
+                        } else {
+                            setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+                        }
                     }
                 }
-            });
-        }
+            }
+        });
         reportsTable.getColumns().add(col);
     }
 
@@ -618,64 +681,72 @@ public class ReportsController implements Initializable {
     // --- Standard Column Setups ---
 
     private void setupDayBookColumns() {
-        addColumn("Invoice No", 0, 120); addColumn("Date/Time", 1, 140); addColumn("Customer", 2, 150); addColumn("PayMode", 3, 100); addColumn("Tax", 4, 90); addColumn("Total", 5, 120);
+        addColumn("Invoice No", 0, 120); addColumn("Date/Time", 1, 140, ColumnType.DATETIME); addColumn("Customer", 2, 150); addColumn("PayMode", 3, 100); addColumn("Tax", 4, 90, ColumnType.AMOUNT); addColumn("Total", 5, 120, ColumnType.AMOUNT);
     }
-    private void setupGstColumns() {
-        addColumn("Inv No", 0, 110); addColumn("Date", 1, 90); addColumn("GSTIN", 2, 120); addColumn("Taxable", 3, 100); addColumn("Rate%", 4, 70); addColumn("CGST", 5, 80); addColumn("SGST", 6, 80); addColumn("Net", 7, 110);
+    private void setupGstr1Columns() {
+        addColumn("Inv No", 0, 110); addColumn("Date", 1, 90, ColumnType.DATE); addColumn("GSTIN", 2, 120); addColumn("Taxable", 3, 100, ColumnType.AMOUNT); addColumn("Rate%", 4, 70, ColumnType.INTEGER); addColumn("CGST", 5, 80, ColumnType.AMOUNT); addColumn("SGST", 6, 80, ColumnType.AMOUNT); addColumn("Net", 7, 110, ColumnType.AMOUNT);
     }
     private void setupSalesColumns() {
-        addColumn("Inv No", 0, 110); addColumn("Date", 1, 90); addColumn("Customer", 2, 130); addColumn("Phone", 3, 100); addColumn("Doctor", 4, 110); addColumn("Gross", 5, 90); addColumn("Disc", 6, 80); addColumn("Net", 7, 100);
+        addColumn("Inv No", 0, 110); addColumn("Date", 1, 90, ColumnType.DATE); addColumn("Customer", 2, 130); addColumn("Phone", 3, 100); addColumn("Doctor", 4, 110); addColumn("Gross", 5, 90, ColumnType.AMOUNT); addColumn("Disc", 6, 80, ColumnType.AMOUNT); addColumn("Net", 7, 100, ColumnType.AMOUNT);
     }
-    private void setupExpiryColumns() {
-        addColumn("Med Name", 0, 200); addColumn("Batch", 1, 100); addColumn("Qty", 2, 60); addColumn("Expiry", 3, 90); addColumn("Value", 4, 100); addColumn("Status", 5, 100);
+    private void setupInventoryColumns() {
+        addColumn("Med Name", 0, 200); addColumn("Batch", 1, 100); addColumn("Qty", 2, 60, ColumnType.QTY); addColumn("Expiry", 3, 90, ColumnType.DATE); addColumn("Value", 4, 100, ColumnType.AMOUNT); addColumn("Status", 5, 100);
     }
     private void setupHsnColumns() {
-        addColumn("HSN", 0, 90); addColumn("Description", 1, 200); addColumn("Qty", 2, 70); addColumn("Taxable", 3, 100); addColumn("Tax", 4, 90); addColumn("Total", 5, 110);
+        addColumn("HSN", 0, 90); addColumn("Description", 1, 200); addColumn("Qty", 2, 70, ColumnType.QTY); addColumn("Taxable", 3, 100, ColumnType.AMOUNT); addColumn("Tax", 4, 90, ColumnType.AMOUNT); addColumn("Total", 5, 110, ColumnType.AMOUNT);
     }
     private void setupPurchaseColumns() {
-        addColumn("Inv No", 0, 110); addColumn("Vendor", 1, 150); addColumn("Date", 2, 90); addColumn("Gross", 3, 100); addColumn("Tax", 4, 90); addColumn("Net", 5, 110);
+        addColumn("Inv No", 0, 110); addColumn("Vendor", 1, 150); addColumn("Date", 2, 90, ColumnType.DATE); addColumn("Gross", 3, 100, ColumnType.AMOUNT); addColumn("Tax", 4, 90, ColumnType.AMOUNT); addColumn("Net", 5, 110, ColumnType.AMOUNT);
     }
     private void setupProfitLossColumns() {
-        addColumn("Ref", 0, 120); addColumn("Type", 1, 80); addColumn("Date", 2, 100); addColumn("Rev", 3, 100); addColumn("Cost", 4, 100); addColumn("Profit", 5, 100);
+        addColumn("Ref", 0, 120); addColumn("Type", 1, 80); addColumn("Date", 2, 100, ColumnType.DATE); addColumn("Rev", 3, 100, ColumnType.AMOUNT); addColumn("Cost", 4, 100, ColumnType.AMOUNT); addColumn("Profit", 5, 100, ColumnType.AMOUNT);
     }
     private void setupMovementColumns() {
-        addColumn("Med Name", 0, 200); addColumn("Stock", 1, 80); addColumn("Sold", 2, 80); addColumn("AvgDaily", 3, 90); addColumn("Status", 4, 100);
+        addColumn("Med Name", 0, 200); addColumn("Stock", 1, 80, ColumnType.QTY); addColumn("Sold", 2, 80, ColumnType.QTY); addColumn("AvgDaily", 3, 90, ColumnType.QTY); addColumn("Status", 4, 100);
     }
     private void setupDoctorColumns() {
-        addColumn("Doctor", 0, 200); addColumn("RxCount", 1, 80); addColumn("Revenue", 2, 110); addColumn("AvgRxVal", 3, 110);
+        addColumn("Doctor", 0, 200); addColumn("RxCount", 1, 80, ColumnType.INTEGER); addColumn("Revenue", 2, 110, ColumnType.AMOUNT); addColumn("AvgRxVal", 3, 110, ColumnType.AMOUNT);
     }
     private void setupH1Columns() {
-        addColumn("Date", 0, 90); addColumn("Med", 1, 180); addColumn("Batch", 2, 90); addColumn("Patient", 3, 130); addColumn("Doctor", 4, 130); addColumn("Qty", 5, 50);
+        addColumn("Date", 0, 90, ColumnType.DATETIME); addColumn("Med", 1, 180); addColumn("Batch", 2, 90); addColumn("Patient", 3, 130); addColumn("Doctor", 4, 130); addColumn("Qty", 5, 50, ColumnType.QTY);
     }
     private void setupNarcoticsColumns() {
-        addColumn("Date", 0, 90); addColumn("Med", 1, 180); addColumn("Qty", 2, 50); addColumn("Patient", 3, 130); addColumn("Doctor", 4, 130); addColumn("RegNo", 5, 100);
+        addColumn("Date", 0, 90, ColumnType.DATETIME); addColumn("Med", 1, 180); addColumn("Qty", 2, 50, ColumnType.QTY); addColumn("Patient", 3, 130); addColumn("Doctor", 4, 130); addColumn("RegNo", 5, 100);
     }
     private void setupItemWiseColumns() {
-        addColumn("Item Name", 0, 220); addColumn("Qty", 1, 80); addColumn("AvgRate", 2, 90); addColumn("Sales", 3, 110); addColumn("Tax", 4, 90);
+        addColumn("Item Name", 0, 220); addColumn("Qty", 1, 80, ColumnType.QTY); addColumn("AvgRate", 2, 90, ColumnType.AMOUNT); addColumn("Sales", 3, 110, ColumnType.AMOUNT); addColumn("Tax", 4, 90, ColumnType.AMOUNT);
     }
     private void setupStockValueColumns() {
-        addColumn("Item Name", 0, 220); addColumn("Stock", 1, 80); addColumn("Rate", 2, 90); addColumn("Value(Cost)", 3, 120); addColumn("Value(MRP)", 4, 120);
+        addColumn("Item Name", 0, 220); addColumn("Stock", 1, 80, ColumnType.QTY); addColumn("Rate", 2, 90, ColumnType.AMOUNT); addColumn("Value(Cost)", 3, 120, ColumnType.AMOUNT); addColumn("Value(MRP)", 4, 120, ColumnType.AMOUNT);
     }
     private void setupGstr2Columns() {
-        addColumn("Inv No", 0, 110); addColumn("Vendor", 1, 150); addColumn("Taxable", 2, 100); addColumn("Tax", 3, 90); addColumn("Total", 4, 110);
+        addColumn("Inv No", 0, 110); addColumn("Vendor", 1, 150); addColumn("Taxable", 2, 100, ColumnType.AMOUNT); addColumn("Tax", 3, 90, ColumnType.AMOUNT); addColumn("Total", 4, 110, ColumnType.AMOUNT);
     }
     private void setupTaxSummaryColumns() {
-        addColumn("Slab%", 0, 100); addColumn("Taxable", 1, 150); addColumn("Tax Amt", 2, 150); addColumn("Total", 3, 150);
+        addColumn("Slab%", 0, 100, ColumnType.INTEGER); addColumn("Taxable", 1, 150, ColumnType.AMOUNT); addColumn("Tax Amt", 2, 150, ColumnType.AMOUNT); addColumn("Total", 3, 150, ColumnType.AMOUNT);
     }
-    private void setupReturnsColumns() {
-        addColumn("Ret No", 0, 120); addColumn("Date", 1, 90); addColumn("Type", 2, 80); addColumn("Amount", 3, 110); addColumn("Reason", 4, 200);
+    private void setupReturnColumns() {
+        addColumn("Ret No", 0, 120); addColumn("Date", 1, 90, ColumnType.DATE); addColumn("Type", 2, 80); addColumn("Amount", 3, 110, ColumnType.AMOUNT); addColumn("Reason", 4, 200);
+    }
+    private void setupReturnHistoryColumns() {
+        addColumn("Ret No", 0, 120); addColumn("Customer", 1, 180); addColumn("Amt", 2, 100, ColumnType.AMOUNT); addColumn("Status", 3, 100);
     }
     private void setupCreditNoteColumns() {
-        addColumn("Ret No", 0, 120); addColumn("Customer", 1, 180); addColumn("Amt", 2, 100); addColumn("Status", 3, 100);
+        addColumn("Ret No", 0, 130); 
+        addColumn("Date", 1, 100, ColumnType.DATE);
+        addColumn("Customer", 2, 160); 
+        addColumn("Total Amt", 3, 110, ColumnType.AMOUNT); 
+        addColumn("Available", 4, 110, ColumnType.AMOUNT); 
+        addColumn("Status", 5, 100);
     }
     private void setupReorderColumns() {
-        addColumn("Med Name", 0, 250); addColumn("Stock", 1, 100); addColumn("Min Level", 2, 100);
+        addColumn("Med Name", 0, 250); addColumn("Stock", 1, 100, ColumnType.QTY); addColumn("Min Level", 2, 100, ColumnType.QTY);
     }
 
     private void setupExtendedReportColumns(ExtendedReportMeta meta) {
         for (int i = 0; i < meta.columns().length; i++) {
             ReportColumn c = meta.columns()[i];
-            addColumn(c.title(), i, c.width());
+            addColumn(c.title(), i, c.width(), c.type());
         }
     }
 
@@ -692,7 +763,11 @@ public class ReportsController implements Initializable {
             row.add(formatAmount(d.get("apv")));
             data.add(row);
         }
-        Platform.runLater(() -> masterData.setAll(data));
+        Platform.runLater(() -> {
+            masterData.setAll(data);
+            filteredData.setAll(data);
+            setReportSummaryText("Doctor Insights | Records: " + data.size());
+        });
     }
 
     private void generateItemWiseReport(LocalDateTime sDT, LocalDateTime eDT) {
@@ -707,7 +782,11 @@ public class ReportsController implements Initializable {
             row.add(formatAmount(i.get("total_tax")));
             data.add(row);
         }
-        Platform.runLater(() -> masterData.setAll(data));
+        Platform.runLater(() -> {
+            masterData.setAll(data);
+            filteredData.setAll(data);
+            setReportSummaryText("Item Performance | Records: " + data.size());
+        });
     }
 
     private void generateStockValueReport() {
@@ -765,7 +844,11 @@ public class ReportsController implements Initializable {
             row.add(formatAmount(i.getTaxAmount())); row.add(formatAmount(i.getNetAmount()));
             data.add(row);
         }
-        Platform.runLater(() -> masterData.setAll(data));
+        Platform.runLater(() -> {
+            masterData.setAll(data);
+            filteredData.setAll(data);
+            setReportSummaryText("GSTR-2 Summary | Invoices: " + data.size());
+        });
     }
 
     private void generateTaxSummaryReport(LocalDate s, LocalDate e) {
@@ -779,7 +862,11 @@ public class ReportsController implements Initializable {
             row.add(formatAmount(r.get("total")));
             data.add(row);
         }
-        Platform.runLater(() -> masterData.setAll(data));
+        Platform.runLater(() -> {
+            masterData.setAll(data);
+            filteredData.setAll(data);
+            setReportSummaryText("Tax Summary | Slabs: " + data.size());
+        });
     }
 
     private void generateCreditNoteReport() {
@@ -787,11 +874,19 @@ public class ReportsController implements Initializable {
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
         for (Map<String, Object> r : recs) {
             ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(r.get("return_no").toString()); row.add(r.get("customer").toString());
-            row.add(formatAmount(r.get("amount"))); row.add(r.get("status").toString());
+            row.add(r.get("return_no").toString());
+            row.add(formatD(r.get("date")));
+            row.add(r.get("customer").toString());
+            row.add(formatAmount(r.get("total_amount")));
+            row.add(formatAmount(r.get("amount")));
+            row.add(r.get("status").toString());
             data.add(row);
         }
-        Platform.runLater(() -> masterData.setAll(data));
+        Platform.runLater(() -> {
+            masterData.setAll(data);
+            filteredData.setAll(data);
+            setReportSummaryText("Credit Note History | Total Records: " + data.size());
+        });
     }
 
     private void generateReorderReport() {
@@ -802,26 +897,59 @@ public class ReportsController implements Initializable {
             row.add((String) i.get("name")); row.add(i.get("stock").toString()); row.add(i.get("reorder_level").toString());
             data.add(row);
         }
-        Platform.runLater(() -> masterData.setAll(data));
+        Platform.runLater(() -> {
+            masterData.setAll(data);
+            filteredData.setAll(data);
+            setReportSummaryText("Reorder Alerts | Items: " + data.size());
+        });
     }
 
     // --- Pagination Logic ---
 
-    private Node createPage(int pageIndex) {
-        if (!reportGenerated) return new Label("Generate a report to view data.");
+    @FXML
+    public void handlePreviousPage(javafx.event.ActionEvent event) {
+        if (currentPage > 0) {
+            currentPage--;
+            renderCurrentPage();
+        }
+    }
+
+    @FXML
+    public void handleNextPage(javafx.event.ActionEvent event) {
+        int maxPage = (int) Math.ceil((double) totalCountForPagination() / ROWS_PER_PAGE) - 1;
+        if (currentPage < maxPage) {
+            currentPage++;
+            renderCurrentPage();
+        }
+    }
+
+    private void renderCurrentPage() {
+        if (!reportGenerated) return;
         if (isPaginatedReport(activeReport)) {
-            loadReportPageFromServer(pageIndex);
+            loadReportPageFromServer(currentPage);
         } else {
-            int fromIndex = pageIndex * ROWS_PER_PAGE;
+            int fromIndex = currentPage * ROWS_PER_PAGE;
             int toIndex = Math.min(fromIndex + ROWS_PER_PAGE, filteredData.size());
             currentData.setAll(filteredData.subList(fromIndex, toIndex));
+            updatePaginationUI();
         }
-        // SIBLING LAYOUT FIX: Pagination no longer snatches the table.
-        // We return a zero-sized region so pagination toolbar is visible but content area is empty.
-        javafx.scene.layout.Region spacer = new javafx.scene.layout.Region();
-        spacer.setPrefSize(0, 0);
-        spacer.setMaxSize(0, 0);
-        return spacer;
+    }
+
+    private int totalCountForPagination() {
+        return isPaginatedReport(activeReport) ? totalRecordsCount : filteredData.size();
+    }
+
+    private void updatePaginationUI() {
+        int total = totalCountForPagination();
+        int from = total == 0 ? 0 : (currentPage * ROWS_PER_PAGE) + 1;
+        int to = Math.min((currentPage + 1) * ROWS_PER_PAGE, total);
+        
+        Platform.runLater(() -> {
+            paginationLabel.setText(String.format("Showing %d-%d of %d items", from, to, total));
+            prevPageBtn.setDisable(currentPage == 0);
+            int maxPage = (int) Math.ceil((double) total / ROWS_PER_PAGE) - 1;
+            nextPageBtn.setDisable(currentPage >= maxPage || total == 0);
+        });
     }
 
     private void loadReportPageFromServer(int pageIdx) {
@@ -854,24 +982,14 @@ public class ReportsController implements Initializable {
             @Override
             protected void succeeded() {
                 if (currentVersion == serverPageRequestVersion.get()) {
-                    masterData.setAll(getValue());
-                    applyCurrentPageFilter();
-                    updateRecordMetrics(totalRecordsCount);
+                    currentData.setAll(getValue());
+                    updatePaginationUI();
                 }
             }
         };
         AppExecutor.runTask(pageTask);
     }
 
-    private void refreshPaginationForServerSide() {
-        currentData.clear();
-        filteredData.clear();
-        masterData.clear();
-        int pageCount = (int) Math.ceil((double) totalRecordsCount / ROWS_PER_PAGE);
-        pagination.setPageCount(Math.max(1, pageCount));
-        pagination.setCurrentPageIndex(0);
-        loadReportPageFromServer(0);
-    }
 
     // --- Mapper Helpers ---
 
@@ -991,21 +1109,14 @@ public class ReportsController implements Initializable {
 
     private void setupSearchFilter() {
         searchField.textProperty().addListener((obs, oldV, newV) -> {
-            if (activeReport == null) {
-                return;
-            }
+            currentPage = 0;
             if (newV == null || newV.isEmpty()) {
                 filteredData.setAll(masterData);
             } else {
                 String term = newV.toLowerCase();
                 filteredData.setAll(masterData.stream().filter(row -> row.stream().anyMatch(cell -> cell != null && cell.toLowerCase().contains(term))).collect(Collectors.toList()));
             }
-            if (isPaginatedReport(activeReport)) {
-                currentData.setAll(filteredData);
-                updateRecordMetrics(totalRecordsCount);
-            } else {
-                refreshLocalPagination();
-            }
+            renderCurrentPage();
         });
     }
 
@@ -1017,11 +1128,8 @@ public class ReportsController implements Initializable {
     }
 
     private void refreshLocalPagination() {
-        int pageCount = (int) Math.ceil((double) filteredData.size() / ROWS_PER_PAGE);
-        pagination.setPageCount(Math.max(1, pageCount));
-        pagination.setCurrentPageIndex(0);
-        currentData.setAll(filteredData.subList(0, Math.min(ROWS_PER_PAGE, filteredData.size())));
-        reportsTable.setItems(currentData);
+        currentPage = 0;
+        renderCurrentPage();
         updateRecordMetrics(filteredData.size());
     }
 
@@ -1040,7 +1148,7 @@ public class ReportsController implements Initializable {
     private void setUIBusy(boolean busy) {
         if (generateReportBtn != null) {
             generateReportBtn.setDisable(busy);
-            generateReportBtn.setText(busy ? "..." : "Generate Report");
+            generateReportBtn.setText(busy ? "..." : "GENERATE");
         }
         if (categorySelector != null) categorySelector.setDisable(busy);
         if (reportSelector != null) reportSelector.setDisable(busy);
@@ -1098,10 +1206,6 @@ public class ReportsController implements Initializable {
         reportsTable.setMinHeight(tableHeight);
         reportsTable.setPrefHeight(tableHeight);
         reportsTable.setMaxHeight(tableHeight);
-
-        pagination.setMinHeight(REPORT_PAGINATION_HEIGHT);
-        pagination.setPrefHeight(REPORT_PAGINATION_HEIGHT);
-        pagination.setMaxHeight(REPORT_PAGINATION_HEIGHT);
     }
 
     private void pinActiveReportFilters(LocalDate startDate, LocalDate endDate) {

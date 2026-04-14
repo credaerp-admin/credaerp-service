@@ -14,7 +14,7 @@ TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 SEED_RESOURCE_ROOT="$ROOT_DIR/src/main/resources"
 SEED_RESOURCES=(
     "data/hsn.json"
-    "data/medicine_master_seed.csv"
+    "data/medicines.csv"
 )
 SANITIZE_ENTRIES=(
     "com/saitech/pos/util/LicenseGeneratorUtil.class"
@@ -98,17 +98,15 @@ install -m 0644 "$APP_JAR_SRC" "$DIST_DIR/ArogyaPOS.jar"
 inject_seed_resources "$DIST_DIR/ArogyaPOS.jar"
 zip -qd "$DIST_DIR/ArogyaPOS.jar" "${SANITIZE_ENTRIES[@]}" >/dev/null 2>&1 || true
 
-install -m 0755 "$ROOT_DIR/deploy/install_client.sh" "$DIST_DIR/install_client.sh"
-install -m 0755 "$ROOT_DIR/deploy/install_client.command" "$DIST_DIR/install_client.command"
-install -m 0644 "$ROOT_DIR/deploy/install_client.bat" "$DIST_DIR/install_client.bat"
-install -m 0755 "$ROOT_DIR/deploy/update_arogya.sh" "$DIST_DIR/update_arogya.sh"
-install -m 0755 "$ROOT_DIR/deploy/update_arogya.command" "$DIST_DIR/update_arogya.command"
-install -m 0644 "$ROOT_DIR/deploy/update_arogya.bat" "$DIST_DIR/update_arogya.bat"
+install -m 0755 "$ROOT_DIR/deploy/ArogyaPOS.command" "$DIST_DIR/ArogyaPOS.command"
+install -m 0644 "$ROOT_DIR/deploy/ArogyaPOS.bat" "$DIST_DIR/ArogyaPOS.bat"
 install -m 0644 "$ROOT_DIR/deploy/config.template.properties" "$DIST_DIR/config.template.properties"
-install -m 0644 "$ROOT_DIR/start.sh" "$DIST_DIR/start.sh"
-install -m 0644 "$ROOT_DIR/start.bat" "$DIST_DIR/start.bat"
 install -m 0644 "$ROOT_DIR/README.md" "$DIST_DIR/README.md"
 install -m 0644 "$ROOT_DIR/docs/PHARMACY_CLIENT_USER_GUIDE.md" "$DIST_DIR/docs/PHARMACY_CLIENT_USER_GUIDE.md"
+
+if [[ -f "$ROOT_DIR/deploy/medicines_update.csv" ]]; then
+    install -m 0644 "$ROOT_DIR/deploy/medicines_update.csv" "$DIST_DIR/medicines_update.csv"
+fi
 
 if [[ -f "$ROOT_DIR/assets/arogyapos_icon.png" ]]; then
     install -m 0644 "$ROOT_DIR/assets/arogyapos_icon.png" "$DIST_DIR/assets/arogyapos_icon.png"
@@ -133,19 +131,19 @@ if [[ "$BUNDLE_RUNTIME" == "true" ]]; then
         echo "  Copying bundled Java archive..."
         cp "$RUNTIME_SRC/jre.tar.gz" "$RUNTIME_STAGING/jre.tar.gz"
     else
-        echo "  Downloading Java 17 JRE (Adoptium Temurin)..."
+        echo "  Downloading Java 25 JRE (Adoptium Temurin)..."
         ARCH="$(uname -m)"
         if [[ "$ARCH" == "arm64" || "$ARCH" == "aarch64" ]]; then
-            JRE_URL="https://api.adoptium.net/v3/binary/latest/17/ga/mac/aarch64/jre/hotspot/normal/eclipse"
+            JRE_URL="https://api.adoptium.net/v3/binary/latest/25/ga/mac/aarch64/jre/hotspot/normal/eclipse"
         else
-            JRE_URL="https://api.adoptium.net/v3/binary/latest/17/ga/mac/x64/jre/hotspot/normal/eclipse"
+            JRE_URL="https://api.adoptium.net/v3/binary/latest/25/ga/mac/x64/jre/hotspot/normal/eclipse"
         fi
         curl -fsSL "$JRE_URL" -o "$RUNTIME_STAGING/jre.tar.gz"
         echo "  Java JRE downloaded."
 
         # Also download Windows JRE for cross-platform bundle
-        echo "  Downloading Windows Java 17 JRE..."
-        WIN_JRE_URL="https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jre/hotspot/normal/eclipse"
+        echo "  Downloading Windows Java 25 JRE..."
+        WIN_JRE_URL="https://api.adoptium.net/v3/binary/latest/25/ga/windows/x64/jre/hotspot/normal/eclipse"
         curl -fsSL "$WIN_JRE_URL" -o "$RUNTIME_STAGING/jre.zip"
         echo "  Windows Java JRE downloaded."
     fi
@@ -183,11 +181,12 @@ echo "  Zip   : $ZIP_PATH"
 if [[ "$BUNDLE_RUNTIME" == "true" ]]; then
     echo "  Type  : FULL BUNDLE (includes runtimes)"
 else
-    echo "  Type  : LEAN (installer downloads runtimes if needed)"
+    echo "  Type  : LEAN (client machine must already provide Java 25 and PostgreSQL)"
 fi
 echo ""
 echo "Next steps:"
 echo "  1. Send the zip to the client or deployment engineer"
-echo "  2. Client runs install_client.bat (Windows) or install_client.command (macOS)"
-echo "  3. Everything else is automatic"
+echo "  2. Client extracts the zip"
+echo "  3. Client runs ArogyaPOS.bat (Windows) or ArogyaPOS.command (macOS)"
+echo "  4. Everything else is automatic"
 echo "============================================"

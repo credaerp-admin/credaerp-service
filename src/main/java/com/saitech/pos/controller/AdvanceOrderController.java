@@ -193,7 +193,7 @@ public class AdvanceOrderController implements Initializable {
         });
 
         colActions.setCellFactory(col -> new TableCell<>() {
-            private final HBox box = buildActionBox();
+            private final VBox box = buildActionBox();
 
             @Override protected void updateItem(Void item, boolean empty) {
                 super.updateItem(item, empty);
@@ -205,49 +205,55 @@ public class AdvanceOrderController implements Initializable {
                 }
             }
 
-            private HBox buildActionBox() {
-                HBox hb = new HBox(4);
-                hb.setAlignment(Pos.CENTER);
-                return hb;
+            private VBox buildActionBox() {
+                VBox vb = new VBox(5); // Stacked vertically with comfortable spacing
+                vb.setAlignment(Pos.CENTER);
+                return vb;
             }
 
-            private void updateActions(AdvanceOrder o, HBox hb) {
-                hb.getChildren().clear();
+            private void updateActions(AdvanceOrder o, VBox vb) {
+                vb.getChildren().clear();
                 if (o.isActive()) {
                     if (o.isReadyForConversion()) {
-                        Button convertBtn = smallBtn("🛒 Convert", "-fx-background-color:#10b981; -fx-text-fill:white;");
+                        Button convertBtn = smallBtn("🛒 Convert", "-fx-background-color:#10b981; -fx-text-fill:white;", "Convert to POS Bill");
                         convertBtn.setOnAction(e -> handleConvertToSale(o));
-                        hb.getChildren().add(convertBtn);
+                        vb.getChildren().add(convertBtn);
                     }
-                    Button readyBtn = smallBtn("✅ Ready", "-fx-background-color:#1066c2; -fx-text-fill:white;");
+                    Button readyBtn = smallBtn("✅ Ready", "-fx-background-color:#1066c2; -fx-text-fill:white;", "Mark as Ready for Pickup");
                     readyBtn.setOnAction(e -> handleMarkReady(o));
-                    readyBtn.setDisable("READY_FOR_PICKUP".equals(o.getStatus()) ||
-                            "STOCK_AVAILABLE".equals(o.getStatus()));
+                    readyBtn.setDisable(!AdvanceOrderDAO.STATUS_STOCK_AVAILABLE.equals(o.getStatus()));
 
-                    Button printBtn = smallBtn("🖨️", "-fx-background-color:#f1f5f9; -fx-text-fill:#334155;");
+                    Button printBtn = smallBtn("🖨️ Print", "-fx-background-color:#f1f5f9; -fx-text-fill:#334155; -fx-border-color:#cbd5e1; -fx-border-radius:8;", "Print Advance Order Copy");
                     printBtn.setOnAction(e -> handlePrint(o));
 
-                    Button cancelBtn = smallBtn("❌", "-fx-background-color:#fef2f2; -fx-text-fill:#ef4444;");
+                    Button cancelBtn = smallBtn("❌ Cancel", "-fx-background-color:#fef2f2; -fx-text-fill:#ef4444; -fx-border-color:#fecaca; -fx-border-radius:8;", "Cancel Order");
                     cancelBtn.setOnAction(e -> handleCancel(o));
 
-                    Button expireBtn = smallBtn("⏰", "-fx-background-color:#f1f5f9; -fx-text-fill:#64748b;");
+                    Button expireBtn = smallBtn("⏰ Expire", "-fx-background-color:#f1f5f9; -fx-text-fill:#64748b; -fx-border-color:#cbd5e1; -fx-border-radius:8;", "Mark as Expired");
                     expireBtn.setOnAction(e -> handleExpire(o));
 
-                    hb.getChildren().addAll(readyBtn, printBtn, cancelBtn, expireBtn);
+                    vb.getChildren().addAll(readyBtn, printBtn, cancelBtn, expireBtn);
                 } else {
-                    Button printBtn = smallBtn("🖨️", "-fx-background-color:#f1f5f9; -fx-text-fill:#334155;");
+                    Button printBtn = smallBtn("🖨️ Print", "-fx-background-color:#f1f5f9; -fx-text-fill:#334155; -fx-border-color:#cbd5e1; -fx-border-radius:8;", "Print Order Copy");
                     printBtn.setOnAction(e -> handlePrint(o));
 
                     Label done = new Label(o.getStatusDisplay());
-                    done.setStyle("-fx-font-size:11px; -fx-text-fill:#64748b;");
-                    hb.getChildren().addAll(done, printBtn);
+                    done.setStyle("-fx-font-size:11px; -fx-text-fill:#64748b; -fx-font-weight:600;");
+                    vb.getChildren().addAll(done, printBtn);
                 }
             }
 
-            private Button smallBtn(String text, String style) {
+            private Button smallBtn(String text, String style, String tooltip) {
                 Button b = new Button(text);
-                b.setStyle(style + " -fx-font-size:11px; -fx-font-weight:700; -fx-padding:4 8; " +
-                        "-fx-background-radius:6; -fx-cursor:hand;");
+                b.setStyle(style + " -fx-font-size:12px; -fx-font-weight:700; -fx-padding:6 10; " +
+                        "-fx-background-radius:8; -fx-cursor:hand; -fx-pref-width: 90px;"); // Added fixed width so they align well vertically
+                if (tooltip != null) b.setTooltip(new Tooltip(tooltip));
+                
+                // Add hover effect via listeners (since we are using inline styles)
+                String baseStyle = b.getStyle();
+                b.setOnMouseEntered(e -> b.setStyle(baseStyle + " -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.15), 4, 0, 0, 2); -fx-opacity: 0.9;"));
+                b.setOnMouseExited(e -> b.setStyle(baseStyle));
+                
                 return b;
             }
         });
@@ -642,7 +648,7 @@ public class AdvanceOrderController implements Initializable {
         saleItem.setExpiryDate(batch.getExpiryDate());
         saleItem.setQuantity(quantity);
         saleItem.setLooseQuantity(0);
-        saleItem.setUnitRatio(item.getUnitRatio());
+        saleItem.setUnitRatio(item.getStockMultiplier()); // Use getStockMultiplier() to match direct POS path (accounts for netContent e.g. 15 TABS)
         saleItem.setMrp(batch.getMrp() != null
                 ? batch.getMrp()
                 : (item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO));

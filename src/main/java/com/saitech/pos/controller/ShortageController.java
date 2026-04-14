@@ -292,17 +292,26 @@ public class ShortageController implements Initializable {
             }
 
             Vendor match = findVendorMatch(options, text);
-            editorInternalUpdate = true;
-            try {
-                comboBox.setValue(match);
-                syncEditorText(match != null ? match.getName() : "");
-            } finally {
-                editorInternalUpdate = false;
-            }
-
             if (match != null) {
+                editorInternalUpdate = true;
+                try {
+                    comboBox.setValue(match);
+                    syncEditorText(match.getName());
+                } finally {
+                    editorInternalUpdate = false;
+                }
                 shortageVendorMap.put(shortage, match);
+            } else if (current != null) {
+                // Stability Fix: Revert text to current selection instead of clearing
+                syncEditorText(current.getName());
             } else {
+                editorInternalUpdate = true;
+                try {
+                    comboBox.setValue(null);
+                    syncEditorText("");
+                } finally {
+                    editorInternalUpdate = false;
+                }
                 shortageVendorMap.remove(shortage);
             }
         }

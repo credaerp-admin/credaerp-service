@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -170,6 +171,8 @@ class SaleDAOTest {
         assertTrue(saleDAO.getTodaySales(12).isEmpty());
         verify(mockPreparedStatement).setInt(1, 1);
         verify(mockPreparedStatement).setInt(2, 12);
+        verify(mockConnection).prepareStatement(argThat(sql ->
+                sql != null && sql.contains("s.status IS NULL OR s.status != 'Cancelled'")));
     }
 
     @Test

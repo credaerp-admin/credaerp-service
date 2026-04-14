@@ -40,7 +40,7 @@ public final class DataPortabilityUtil {
 
         try {
             DatabaseInitializer.initialize();
-            TenantContext.setCurrentTenantId(1);
+            TenantContext.setSessionTenantId(1);
             if ("export".equals(action)) {
                 exportData(filePath);
             } else if ("import".equals(action)) {

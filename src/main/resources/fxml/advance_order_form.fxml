@@ -31,7 +31,7 @@
             <!-- ─ Customer Info Section ─ -->
             <VBox spacing="10"
                   style="-fx-background-color: white; -fx-background-radius:12; -fx-padding:16;
-                         -fx-border-color:-t-border; -fx-border-width:1; -fx-border-radius:12;
+                         -fx-border-color:#e2e8f0; -fx-border-width:1; -fx-border-radius:12;
                          -fx-effect:dropshadow(gaussian,rgba(0,0,0,0.04),8,0,0,2);">
                 <HBox alignment="CENTER_LEFT" spacing="8">
                     <Label text="👤" style="-fx-font-size:16px;"/>
@@ -71,7 +71,7 @@
             <!-- ─ Prescription Section ─ -->
             <VBox spacing="10"
                   style="-fx-background-color: white; -fx-background-radius:12; -fx-padding:16;
-                         -fx-border-color:-t-border; -fx-border-width:1; -fx-border-radius:12;
+                         -fx-border-color:#e2e8f0; -fx-border-width:1; -fx-border-radius:12;
                          -fx-effect:dropshadow(gaussian,rgba(0,0,0,0.04),8,0,0,2);">
                 <HBox alignment="CENTER_LEFT" spacing="8">
                     <Label text="🩺" style="-fx-font-size:16px;"/>
@@ -97,7 +97,7 @@
             <!-- ─ Medicine Rows Section ─ -->
             <VBox spacing="10"
                   style="-fx-background-color: white; -fx-background-radius:12; -fx-padding:16;
-                         -fx-border-color:-t-border; -fx-border-width:1; -fx-border-radius:12;
+                         -fx-border-color:#e2e8f0; -fx-border-width:1; -fx-border-radius:12;
                          -fx-effect:dropshadow(gaussian,rgba(0,0,0,0.04),8,0,0,2);">
                 <HBox alignment="CENTER_LEFT" spacing="8">
                     <Label text="💊" style="-fx-font-size:16px;"/>
@@ -131,7 +131,7 @@
             <!-- ─ Advance Payment Section ─ -->
             <VBox spacing="10"
                   style="-fx-background-color: white; -fx-background-radius:12; -fx-padding:16;
-                         -fx-border-color:-t-border; -fx-border-width:1; -fx-border-radius:12;
+                         -fx-border-color:#e2e8f0; -fx-border-width:1; -fx-border-radius:12;
                          -fx-effect:dropshadow(gaussian,rgba(0,0,0,0.04),8,0,0,2);">
                 <HBox alignment="CENTER_LEFT" spacing="8">
                     <Label text="💰" style="-fx-font-size:16px;"/>
@@ -169,12 +169,12 @@
     <!-- ══ FOOTER ACTIONS ═══════════════════════════════════════════ -->
     <HBox alignment="CENTER_RIGHT" spacing="12"
           style="-fx-background-color: white; -fx-padding: 14 24;
-                 -fx-border-color: -t-border; -fx-border-width: 1 0 0 0;">
+                 -fx-border-color: #e2e8f0; -fx-border-width: 1 0 0 0;">
         <Label fx:id="statusLabel" text="" visible="false"
                style="-fx-font-size:12px; -fx-font-weight:700;"/>
         <Region HBox.hgrow="ALWAYS"/>
         <Button fx:id="cancelFormBtn" text="Cancel" onAction="#handleCancel"
-                style="-fx-background-color: white; -fx-border-color: -t-border; -fx-border-width:1;
+                style="-fx-background-color: white; -fx-border-color: #e2e8f0; -fx-border-width:1;
                        -fx-border-radius:8; -fx-background-radius:8; -fx-font-weight:700;
                        -fx-padding:9 22; -fx-cursor:hand;"/>
         <Button fx:id="saveBtn" text="✔ Save Advance Order" onAction="#handleSave"

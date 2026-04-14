@@ -25,6 +25,16 @@ class AdvanceOrderDAOTest {
     }
 
     @Test
+    void expandStatusFilterIncludesPendingLifecycleStatuses() {
+        assertEquals(
+                List.of(
+                        AdvanceOrderDAO.STATUS_PENDING,
+                        AdvanceOrderDAO.STATUS_STOCK_AVAILABLE
+                ),
+                AdvanceOrderDAO.expandStatusFilter(AdvanceOrderDAO.STATUS_PENDING));
+    }
+
+    @Test
     void createAdvanceOrderRejectsItemWithoutCatalogReference() {
         AdvanceOrder order = new AdvanceOrder();
         AdvanceOrderItem item = new AdvanceOrderItem();

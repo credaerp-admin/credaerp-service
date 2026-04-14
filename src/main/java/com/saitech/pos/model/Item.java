@@ -46,4 +46,53 @@ public class Item {
     public BigDecimal getUnitRatio() {
         return ratio != null && ratio.compareTo(BigDecimal.ZERO) > 0 ? ratio : BigDecimal.ONE;
     }
+
+    /**
+     * User-centric Multiplier Logic:
+     * Dolo (Ratio 1, Net Content 15 TABS) -> Multiplier 15
+     * Syrup (Ratio 1, Net Content 100 ML) -> Multiplier 1
+     */
+    public BigDecimal getStockMultiplier() {
+        BigDecimal baseRatio = getUnitRatio();
+        if (netContent == null || netContent.isBlank()) {
+            return baseRatio;
+        }
+
+        String upperContent = netContent.toUpperCase(java.util.Locale.ENGLISH);
+        
+        // Multiplier should be 1 for liquids/powders unless explicitly marked as multiple containers
+        if (upperContent.contains("ML") || upperContent.contains(" L") || 
+            upperContent.contains("GM") || upperContent.contains("KG")) {
+            return baseRatio;
+        }
+
+        // Try to match formats like "1x15 TABS" or "10 * 15" where the second number is the content
+        java.util.regex.Matcher m1 = java.util.regex.Pattern.compile("(?:\\d+\\s*[xX*]\\s*)(\\d+(?:\\.\\d+)?)").matcher(upperContent);
+        if (m1.find()) {
+            try { return baseRatio.multiply(new BigDecimal(m1.group(1))); } catch (Exception e) {}
+        }
+
+        // Try to match formats where the number is right before TAB/CAP/PC/PILL (e.g., "15 TABS")
+        java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(TAB|CAP|PC|PILL|SUPP|VAG)").matcher(upperContent);
+        if (m2.find()) {
+            try { return baseRatio.multiply(new BigDecimal(m2.group(1))); } catch (Exception e) {}
+        }
+
+        // Fallback to the first number, but try to be smart if the first number is 1 (e.g., "1 Strip of 15")
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)").matcher(upperContent);
+        if (matcher.find()) {
+            try {
+                BigDecimal firstMatch = new BigDecimal(matcher.group(1));
+                if (firstMatch.compareTo(BigDecimal.ONE) == 0 && matcher.find()) {
+                    // If the first number is 1 and there is a second number, it's likely the pack size
+                    return baseRatio.multiply(new BigDecimal(matcher.group(1)));
+                }
+                return baseRatio.multiply(firstMatch);
+            } catch (Exception e) {
+                return baseRatio;
+            }
+        }
+
+        return baseRatio;
+    }
 }

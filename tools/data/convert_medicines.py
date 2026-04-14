@@ -2,7 +2,7 @@ import csv
 
 def convert_seed():
     in_file = 'tools/data/medicines.csv'
-    out_file = 'src/main/resources/data/medicine_master_seed.csv'
+    out_file = 'src/main/resources/data/medicines.csv'
 
     with open(in_file, 'r', encoding='utf-8') as f_in, \
          open(out_file, 'w', encoding='utf-8', newline='') as f_out:

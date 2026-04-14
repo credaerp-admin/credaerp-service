@@ -724,18 +724,29 @@ public class PurchaseController implements Initializable {
             if (!isFocused) {
                 String text = vendorComboBox.getEditor().getText();
                 Vendor current = vendorComboBox.getValue();
+                
+                // If text is empty, clear the selection
                 if (text == null || text.trim().isEmpty()) {
                     vendorComboBox.setValue(null);
                     syncVendorEditorText("");
                     return;
                 }
+                
+                // If matches current selection, perfect
                 if (current != null && current.getName() != null && current.getName().equalsIgnoreCase(text.trim())) {
                     return;
                 }
+                
+                // Try to find a new match
                 Vendor match = findVendorMatch(vendorComboBox.getItems(), text);
                 if (match != null) {
                     selectVendor(match);
+                } else if (current != null) {
+                    // Critical Fix: If we already have a selection, and user clicks away without a clear match,
+                    // revert text to the selected vendor's name instead of clearing the whole selection.
+                    syncVendorEditorText(current.getName());
                 } else {
+                    // No match and no prior selection
                     vendorComboBox.setValue(null);
                     syncVendorEditorText("");
                 }
@@ -893,10 +904,11 @@ public class PurchaseController implements Initializable {
             mrpField.setText(item.getMrp() != null ? item.getMrp().toPlainString() : "0.00");
             setRateFieldValue(item.getPurchaseRate() != null ? item.getPurchaseRate().toPlainString() : "0.00", false);
 
-            // Fetch and display ratio (pieces per unit)
-            BigDecimal ratio = normalizeUnitRatio(item);
+            // Fetch and display multiplier (pieces per unit)
+            // As per user requirement, we use getStockMultiplier() which considers Ratio and Net Content
+            BigDecimal multiplier = item.getStockMultiplier();
             if (itemRatioLabel != null) {
-                itemRatioLabel.setText("Pack Size: " + ratio.stripTrailingZeros().toPlainString());
+                itemRatioLabel.setText("Multi: " + multiplier.stripTrailingZeros().toPlainString());
             }
 
             // High-Speed UX: Default quantity to 1 for immediate calculation
@@ -972,8 +984,8 @@ public class PurchaseController implements Initializable {
             if (qty < 0) {
                 return;
             }
-            BigDecimal ratio = normalizeUnitRatio(selectedItem);
-            int pcs = calculatePackedPieces(qty, ratio);
+            BigDecimal multiplier = selectedItem.getStockMultiplier();
+            int pcs = calculatePackedPieces(qty, multiplier);
             looseQtyField.setText(pcs == 0 ? "" : String.valueOf(pcs));
         } catch (NumberFormatException e) {
             // User is still typing — do not interrupt
@@ -1079,9 +1091,10 @@ public class PurchaseController implements Initializable {
             pi.setBatchNo(batchField.getText().trim());
             pi.setExpiryDate(expiryDate);
             pi.setQuantity(quantity);
-            BigDecimal ratio = normalizeUnitRatio(selectedItem);
-            pi.setUnitRatio(ratio);
-            pi.setLooseQuantity(resolveAdditionalLoosePieces(quantity, ratio));
+            // Multiplier logic: Use the calculated multiplier (considering net content) as the unit ratio for this purchase
+            BigDecimal multiplier = selectedItem.getStockMultiplier();
+            pi.setUnitRatio(multiplier);
+            pi.setLooseQuantity(resolveAdditionalLoosePieces(quantity, multiplier));
             pi.setFreeQuantity(freeQuantity);
             pi.setMrp(mrp);
             pi.setTaxPercent(cgstPct.add(sgstPct));
@@ -1094,7 +1107,7 @@ public class PurchaseController implements Initializable {
 
             // Calculation: base = (qty + (loose / ratio)) × effectiveRate
             BigDecimal effectiveQty = new BigDecimal(pi.getQuantity()).add(
-                new BigDecimal(pi.getLooseQuantity()).divide(ratio, 4, RoundingMode.HALF_UP)
+                new BigDecimal(pi.getLooseQuantity()).divide(pi.getUnitRatio(), 4, RoundingMode.HALF_UP)
             );
             BigDecimal baseAmount = pi.getPurchaseRate().multiply(effectiveQty);
             
@@ -1163,36 +1176,7 @@ public class PurchaseController implements Initializable {
         });
     }
 
-    private BigDecimal normalizeUnitRatio(Item item) {
-        if (item == null) return BigDecimal.ONE;
-        BigDecimal ratio = item.getUnitRatio();
 
-        // High-Speed UX Smart Fallback: If Ratio is 1 (default), check if Net Content (e.g. "15 TABS", "10's", "1x15")
-        // provides a useful multiplier for pharmaceutical pack sizes to fix "1, 1" errors.
-        if (ratio == null || ratio.compareTo(BigDecimal.ONE) == 0) {
-            String netContent = item.getNetContent();
-            if (netContent != null && !netContent.isBlank()) {
-                try {
-                    // Look for patterns like "15 TABS", "10'S", "PACK OF 10", "1x15"
-                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)").matcher(netContent.toUpperCase());
-                    if (m.find()) {
-                        BigDecimal derived = new BigDecimal(m.group(1));
-                        if (derived.compareTo(BigDecimal.ZERO) > 0) {
-                            logger.info("Auto-derived ratio {} from net content '{}' for item: {}", derived, netContent, item.getName());
-                            return derived;
-                        }
-                    }
-                } catch (Exception e) {
-                    // fall through
-                }
-            }
-        }
-
-        if (ratio == null || ratio.compareTo(BigDecimal.ZERO) <= 0) {
-            return BigDecimal.ONE;
-        }
-        return ratio;
-    }
 
 
 

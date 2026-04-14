@@ -207,15 +207,19 @@ public class VendorPaymentController implements Initializable {
                 Vendor current = vendorComboBox.getValue();
                 if (text == null || text.trim().isEmpty()) {
                     vendorComboBox.setValue(null);
+                    syncVendorEditorText("");
                     return;
                 }
-                if (current != null && current.getName().equalsIgnoreCase(text)) {
+                if (current != null && current.getName().equalsIgnoreCase(text.trim())) {
                     return;
                 }
 
                 Vendor match = findVendorMatch(vendorComboBox.getItems(), text);
                 if (match != null) {
                     selectVendor(match);
+                } else if (current != null) {
+                    // Stability Fix: Revert text to current selection instead of clearing
+                    syncVendorEditorText(current.getName());
                 } else {
                     vendorComboBox.setValue(null);
                     syncVendorEditorText("");

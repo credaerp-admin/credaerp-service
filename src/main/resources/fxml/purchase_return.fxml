@@ -29,7 +29,7 @@
             <Label text="Search Purchase Invoice" styleClass="card-title"/>
             <HBox spacing="10">
                 <TextField fx:id="invoiceSearchField" promptText="Enter Invoice No..." HBox.hgrow="ALWAYS" onAction="#handleSearchInvoice"/>
-                <Button text="🔍 Search" onAction="#handleSearchInvoice" styleClass="search-button"/>
+                <Button text="🔍" onAction="#handleSearchInvoice" styleClass="search-button"/>
             </HBox>
             
             <Separator/>

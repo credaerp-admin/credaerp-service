@@ -104,9 +104,8 @@ public class AdvanceOrder {
                 !status.equals("CONVERTED");
     }
 
-    /** True when items can now be handed to the customer. */
+    /** True only after the pharmacist has explicitly marked the order as Ready for Pickup. */
     public boolean isReadyForConversion() {
-        return "READY_FOR_PICKUP".equals(status) ||
-               "STOCK_AVAILABLE".equals(status);
+        return "READY_FOR_PICKUP".equals(status);
     }
 }

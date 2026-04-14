@@ -2,7 +2,6 @@ package com.saitech.pos.util;
 
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleItem;
-import javafx.embed.swing.JFXPanel;
 import javafx.scene.Node;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -15,7 +14,7 @@ public class PrinterUtilTest {
     
     @BeforeAll
     public static void setup() {
-        new JFXPanel(); // Init JFX
+        JavaFxTestBootstrap.initToolkit();
     }
 
     @Test

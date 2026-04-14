@@ -165,7 +165,14 @@ public class DashboardController implements Initializable {
                 CompletableFuture<List<ItemBatch>> expiringBatchesFuture =
                         CompletableFuture.supplyAsync(() -> itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT), BACKGROUND_EXECUTOR);
 
-                CompletableFuture.allOf(statsFuture, topItemsFuture, topDoctorsFuture, riskValueFuture, todaySalesFuture, expiringBatchesFuture).join();
+                CompletableFuture.allOf(
+                        statsFuture,
+                        topItemsFuture,
+                        topDoctorsFuture,
+                        riskValueFuture,
+                        todaySalesFuture,
+                        expiringBatchesFuture
+                ).join();
 
                 DashboardData data = new DashboardData();
                 data.stats = statsFuture.join();

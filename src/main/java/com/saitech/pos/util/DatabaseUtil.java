@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,6 +22,7 @@ public class DatabaseUtil {
 
     private static final int MAX_RETRY_ATTEMPTS = 3;
     private static final long RETRY_BASE_DELAY_MS = 500;
+    private static final ReentrantLock poolLock = new ReentrantLock();
 
     @FunctionalInterface
     interface DataSourceFactory {
@@ -34,7 +36,8 @@ public class DatabaseUtil {
 
     private static HikariDataSource getOrCreateDataSource() throws SQLException {
         if (dataSource == null || dataSource.isClosed()) {
-            synchronized (DatabaseUtil.class) {
+            poolLock.lock();
+            try {
                 if (dataSource == null || dataSource.isClosed()) {
                     HikariConfig config = new HikariConfig();
                     int maxPoolSize = Math.max(2, Constants.DB_POOL_MAX_SIZE);
@@ -67,6 +70,8 @@ public class DatabaseUtil {
                             Constants.DB_URL, Constants.DB_DRIVER);
                     dataSource = createDataSource(config);
                 }
+            } finally {
+                poolLock.unlock();
             }
         }
         return dataSource;
@@ -98,9 +103,12 @@ public class DatabaseUtil {
 
     public static void closePool() {
         HikariDataSource currentDataSource;
-        synchronized (DatabaseUtil.class) {
+        poolLock.lock();
+        try {
             currentDataSource = dataSource;
             dataSource = null;
+        } finally {
+            poolLock.unlock();
         }
         if (currentDataSource != null && !currentDataSource.isClosed()) {
             logger.info("Closing HikariCP connection pool");
@@ -163,9 +171,12 @@ public class DatabaseUtil {
     }
 
     static void setDataSourceFactoryForTest(DataSourceFactory factory) {
-        synchronized (DatabaseUtil.class) {
+        poolLock.lock();
+        try {
             closePool();
             dataSourceFactory = factory != null ? factory : DEFAULT_DATA_SOURCE_FACTORY;
+        } finally {
+            poolLock.unlock();
         }
     }
 

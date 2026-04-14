@@ -13,7 +13,7 @@ set "ROOT_DIR=%~dp0.."
 for %%I in ("%ROOT_DIR%") do set "ROOT_DIR=%%~fI"
 set "SEED_RESOURCE_ROOT=%ROOT_DIR%\src\main\resources"
 set "SEED_HSN=%SEED_RESOURCE_ROOT%\data\hsn.json"
-set "SEED_MEDICINE=%SEED_RESOURCE_ROOT%\data\medicine_master_seed.csv"
+set "SEED_MEDICINE=%SEED_RESOURCE_ROOT%\data\medicines.csv"
 
 set "BUNDLE_RUNTIME=0"
 if "%~1"=="--with-runtime" set "BUNDLE_RUNTIME=1"
@@ -74,9 +74,9 @@ if errorlevel 1 (
     echo [ERROR] Packaged JAR is missing data/hsn.json
     exit /b 1
 )
-jar tf "%DIST_DIR%\ArogyaPOS.jar" | findstr /x /c:"data/medicine_master_seed.csv" >nul
+jar tf "%DIST_DIR%\ArogyaPOS.jar" | findstr /x /c:"data/medicines.csv" >nul
 if errorlevel 1 (
-    echo [ERROR] Packaged JAR is missing data/medicine_master_seed.csv
+    echo [ERROR] Packaged JAR is missing data/medicines.csv
     exit /b 1
 )
 
@@ -89,18 +89,13 @@ powershell -NoProfile -Command ^
   "foreach($entryName in $entries){ $entry=$zip.GetEntry($entryName); if($entry){ $entry.Delete() } }; " ^
   "$zip.Dispose()"
 
-copy /Y "%ROOT_DIR%\start.bat" "%DIST_DIR%\start.bat" >nul
-copy /Y "%ROOT_DIR%\start.sh" "%DIST_DIR%\start.sh" >nul
-copy /Y "%ROOT_DIR%\deploy\install_client.bat" "%DIST_DIR%\install_client.bat" >nul
-copy /Y "%ROOT_DIR%\deploy\install_client.sh" "%DIST_DIR%\install_client.sh" >nul
-if exist "%ROOT_DIR%\deploy\install_client.command" copy /Y "%ROOT_DIR%\deploy\install_client.command" "%DIST_DIR%\install_client.command" >nul
-copy /Y "%ROOT_DIR%\deploy\update_arogya.bat" "%DIST_DIR%\update_arogya.bat" >nul
-copy /Y "%ROOT_DIR%\deploy\update_arogya.sh" "%DIST_DIR%\update_arogya.sh" >nul
-if exist "%ROOT_DIR%\deploy\update_arogya.command" copy /Y "%ROOT_DIR%\deploy\update_arogya.command" "%DIST_DIR%\update_arogya.command" >nul
+copy /Y "%ROOT_DIR%\deploy\ArogyaPOS.bat" "%DIST_DIR%\ArogyaPOS.bat" >nul
+copy /Y "%ROOT_DIR%\deploy\ArogyaPOS.command" "%DIST_DIR%\ArogyaPOS.command" >nul
 copy /Y "%ROOT_DIR%\deploy\config.template.properties" "%DIST_DIR%\config.template.properties" >nul
 copy /Y "%ROOT_DIR%\README.md" "%DIST_DIR%\README.md" >nul
 copy /Y "%ROOT_DIR%\docs\PHARMACY_CLIENT_USER_GUIDE.md" "%DIST_DIR%\docs\PHARMACY_CLIENT_USER_GUIDE.md" >nul
 if exist "%ROOT_DIR%\assets\arogyapos_icon.png" copy /Y "%ROOT_DIR%\assets\arogyapos_icon.png" "%DIST_DIR%\assets\arogyapos_icon.png" >nul
+if exist "%ROOT_DIR%\deploy\medicines_update.csv" copy /Y "%ROOT_DIR%\deploy\medicines_update.csv" "%DIST_DIR%\medicines_update.csv" >nul
 
 :: ---- Bundle runtimes if requested ----
 if "%BUNDLE_RUNTIME%"=="1" (
@@ -117,8 +112,8 @@ if "%BUNDLE_RUNTIME%"=="1" (
         echo   Copying bundled Java archive...
         copy /Y "%ROOT_DIR%\deploy\runtime\jre.zip" "%DIST_DIR%\runtime\jre.zip" >nul
     ) else (
-        echo   Downloading Windows Java 17 JRE ^(Adoptium Temurin^)...
-        powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri 'https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jre/hotspot/normal/eclipse' -OutFile '%DIST_DIR%\runtime\jre.zip'"
+        echo   Downloading Windows Java 25 JRE ^(Adoptium Temurin^)...
+        powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri 'https://api.adoptium.net/v3/binary/latest/25/ga/windows/x64/jre/hotspot/normal/eclipse' -OutFile '%DIST_DIR%\runtime\jre.zip'"
         if exist "%DIST_DIR%\runtime\jre.zip" (
             echo   Java JRE downloaded.
         ) else (
@@ -152,12 +147,13 @@ echo   Zip   : %ZIP_PATH%
 if "%BUNDLE_RUNTIME%"=="1" (
     echo   Type  : FULL BUNDLE ^(includes runtimes^)
 ) else (
-    echo   Type  : LEAN ^(installer downloads runtimes if needed^)
+    echo   Type  : LEAN ^(client machine must already provide Java 25 and PostgreSQL^)
 )
 echo.
 echo Next steps:
 echo   1. Send the zip to the client or deployment engineer
-echo   2. Client runs install_client.bat ^(Windows^) or install_client.command ^(macOS^)
-echo   3. Everything else is automatic
+echo   2. Client extracts the zip
+echo   3. Client runs ArogyaPOS.bat ^(Windows^) or ArogyaPOS.command ^(macOS^)
+echo   4. Everything else is automatic
 echo ============================================
 pause

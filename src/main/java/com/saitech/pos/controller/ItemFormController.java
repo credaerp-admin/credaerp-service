@@ -31,6 +31,8 @@ import com.saitech.pos.dao.HsnMasterDAO;
 import com.saitech.pos.dao.HsnMasterDAO.HsnCode;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import lombok.Getter;
 import org.controlsfx.control.textfield.AutoCompletionBinding;
 import org.controlsfx.control.textfield.TextFields;
@@ -127,6 +129,15 @@ public class ItemFormController {
             ratioField.setText("1");
         }
         updateHsnStatusLabel("Maintain the exact 6/8-digit HSN from the vendor bill or GST search.", false);
+
+        if (taxComboBox != null) {
+            taxComboBox.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+                if (event.getCode() == KeyCode.ENTER && !taxComboBox.isShowing()) {
+                    taxComboBox.show();
+                    event.consume();
+                }
+            });
+        }
     }
 
     private void setupInputListeners() {
@@ -385,6 +396,16 @@ public class ItemFormController {
                 schedules = schedulesFuture.join();
                 units = unitsFuture.join();
                 List<Rack> racks = racksFuture.join();
+
+                // Identiy default tax for auto-population
+                if (taxes != null) {
+                    for (Tax t : taxes) {
+                        if (t.isDefault()) {
+                            defaultTax = t;
+                            break;
+                        }
+                    }
+                }
 
                 Platform.runLater(() -> {
                     setMasterOptionsLoading(false);

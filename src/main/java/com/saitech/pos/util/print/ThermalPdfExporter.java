@@ -147,10 +147,10 @@ public final class ThermalPdfExporter {
         float[] ws = colWidths();
         for (List<String> row : doc.rows()) {
             // Column 0 = medicine + details, Column 1/2 = prices, Column 6 = net amount
-            String itemDetail = row.size() > 0 ? row.get(0) : "-";
+            String itemDetail = !row.isEmpty() ? row.get(0) : "-";
             String qty        = row.size() > 2 ? row.get(2) : "";
             String rate       = row.size() > 3 ? row.get(3) : "-";   // MRP/Rate cell
-            String net        = row.size() > 0 ? row.get(row.size() - 1) : "-"; // Net (last col)
+            String net        = !row.isEmpty() ? row.get(row.size() - 1) : "-"; // Net (last col)
 
             // Combine item name + qty for first column
             String col0 = itemDetail.split("\n")[0]; // just item name
@@ -230,7 +230,7 @@ public final class ThermalPdfExporter {
             h += lh(SMALL_SZ) + 4f; // header
             float[] ws = colWidths();
             for (List<String> row : doc.rows()) {
-                String col0 = (row.size() > 0 ? row.get(0).split("\n")[0] : "-")
+                String col0 = (!row.isEmpty() ? row.get(0).split("\n")[0] : "-")
                         + (row.size() > 2 ? "\n" + row.get(2).split("\n")[0] : "");
                 h += wrapText(col0, f.body, SMALL_SZ, ws[0] - 2f).size() * lh(SMALL_SZ) + 1f;
             }
@@ -304,7 +304,7 @@ public final class ThermalPdfExporter {
                         .getStringWidth(d) / 1000f * SMALL_SZ;
                 if (w <= CONTENT_W) break;
                 d = d.substring(0, d.length() - 1).trim();
-            } catch (Exception e) { break; }
+            } catch (Exception _) { break; }
         }
         cs.showText(d);
         cs.endText();
@@ -334,7 +334,7 @@ public final class ThermalPdfExporter {
 
     private static float tw(PDFont font, float sz, String t) throws IOException {
         try { return font.getStringWidth(san(nul(t, ""))) / 1000f * sz; }
-        catch (Exception e) { return t.length() * sz * 0.45f; }
+        catch (Exception _) { return t.length() * sz * 0.45f; }
     }
 
     private static float lh(float sz) { return sz + LINE_GAP; }

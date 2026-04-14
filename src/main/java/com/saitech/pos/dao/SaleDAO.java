@@ -64,13 +64,15 @@ public class SaleDAO {
         invoice.setBalanceAmount(balanceAmount);
 
         int invoiceId = 0;
-
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            boolean previousAutoCommit = conn.getAutoCommit();
+        Connection conn = null;
+        boolean previousAutoCommit = true;
+        try {
+            conn = DatabaseUtil.getConnection();
+            previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
-            try {
-                // Generate invoice number
-                String invoiceNo = generateInvoiceNo();
+            
+            // Generate invoice number
+            String invoiceNo = generateInvoiceNo();
 
             // Insert invoice with all required fields (16 parameters)
             String sqlInvoice = "INSERT INTO sales_invoice (" +
@@ -99,14 +101,15 @@ public class SaleDAO {
                 psInvoice.setBigDecimal(paramIndex++, invoice.getNetAmount() != null ? invoice.getNetAmount() : BigDecimal.ZERO);
                 psInvoice.setString(paramIndex++, invoice.getPaymentMode());
                 psInvoice.setString(paramIndex++, invoice.getPaymentStatus());
-                psInvoice.setString(paramIndex++, invoice.getStatus() != null ? invoice.getStatus() : "Active");
+                psInvoice.setString(paramIndex++, invoice.getStatus());
                 psInvoice.setString(paramIndex++, invoice.getNotes());
                 psInvoice.setInt(paramIndex++, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
+                
                 psInvoice.setString(paramIndex++, invoice.getAppliedCreditNoteNo());
                 psInvoice.setBigDecimal(paramIndex++, invoice.getAppliedCreditAmount() != null ? invoice.getAppliedCreditAmount() : BigDecimal.ZERO);
                 psInvoice.setString(paramIndex++, invoice.getReissuedCreditNoteNo());
                 psInvoice.setBigDecimal(paramIndex++, invoice.getReissuedCreditAmount() != null ? invoice.getReissuedCreditAmount() : BigDecimal.ZERO);
-
+                
                 psInvoice.setInt(paramIndex++, invoice.getLoyaltyPointsRedeemed());
                 psInvoice.setBigDecimal(paramIndex++, invoice.getLoyaltyAmountRedeemed() != null ? invoice.getLoyaltyAmountRedeemed() : BigDecimal.ZERO);
 
@@ -143,6 +146,7 @@ public class SaleDAO {
                             ? item.getBatchId()
                             : resolveCurrentBatchId(conn, item.getItemId(), item.getBatchNo(), tenantId);
                     item.setBatchId(batchId);
+
                     int paramIndex = 1;
                     psItem.setInt(paramIndex++, invoiceId);
                     psItem.setInt(paramIndex++, item.getItemId());
@@ -152,13 +156,10 @@ public class SaleDAO {
                     psItem.setDate(paramIndex++, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
                     psItem.setInt(paramIndex++, item.getQuantity());
                     psItem.setInt(paramIndex++, item.getLooseQuantity());
-                    psItem.setBigDecimal(paramIndex++, item.getUnitRatio());
-
-                    // Set rate (use selling price - for now use itemPrice as rate)
+                    psItem.setBigDecimal(paramIndex++, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
                     BigDecimal rate = item.getItemPrice() != null ? item.getItemPrice() :
                             (item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO);
                     psItem.setBigDecimal(paramIndex++, rate);
-
                     psItem.setBigDecimal(paramIndex++, item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO);
                     psItem.setBigDecimal(paramIndex++, item.getItemPrice() != null ? item.getItemPrice() : BigDecimal.ZERO);
                     psItem.setBigDecimal(paramIndex++, item.getDiscountPercent() != null ? item.getDiscountPercent() : BigDecimal.ZERO);
@@ -217,35 +218,36 @@ public class SaleDAO {
                 }
             }
 
-                conn.commit();
-                invoice.setId(invoiceId);
-                invoice.setInvoiceNo(invoiceNo);
+            conn.commit();
+            invoice.setId(invoiceId);
+            invoice.setInvoiceNo(invoiceNo);
 
-                // Audit trail for regulatory compliance
-                auditDAO.log("sales_invoice", invoiceId, "INSERT",
-                        "Sale invoice " + invoiceNo + " created for Rs. " + invoice.getNetAmount() +
-                        " | Customer: " + (invoice.getCustomerName() != null ? invoice.getCustomerName() : "Walk-in"));
+            // Audit trail for regulatory compliance
+            auditDAO.log("sales_invoice", invoiceId, "INSERT",
+                    "Sale invoice " + invoiceNo + " created for Rs. " + invoice.getNetAmount() +
+                    " | Customer: " + (invoice.getCustomerName() != null ? invoice.getCustomerName() : "Walk-in"));
 
-                return invoiceId;
-            } catch (SQLException e) {
+            return invoiceId;
+        } catch (Throwable t) {
+            logger.error("Critical error saving sale invoice", t);
+            if (conn != null) {
                 try {
                     conn.rollback();
-                } catch (SQLException ex) {
-                    logger.error("Error during rollback in saveSale", ex);
-                }
-                throw e;
-            } finally {
-                try {
-                    conn.setAutoCommit(previousAutoCommit);
-                } catch (SQLException e) {
-                    logger.warn("Could not restore auto-commit after saveSale", e);
+                } catch (SQLException _) {
+                    logger.error("Error during rollback in saveSale");
                 }
             }
-        } catch (SQLException e) {
-            logger.error("Error saving sale invoice", e);
             return 0;
-        }
-    }
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.setAutoCommit(previousAutoCommit);
+                    conn.close();
+                } catch (SQLException _) {
+                    logger.warn("Could not restore auto-commit or close connection after saveSale");
+                }
+            }
+        }    }
 
     private void updateItemStock(Connection conn, List<SaleItem> items) throws SQLException {
         String sql = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
@@ -524,6 +526,7 @@ public class SaleDAO {
                 "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
                 "LEFT JOIN app_user u ON s.created_by = u.id AND u.tenant_id = s.tenant_id " +
                 "WHERE s.invoice_date >= CURRENT_DATE AND s.invoice_date < CURRENT_DATE + INTERVAL '1 day' AND s.tenant_id = ? " +
+                "AND (s.status IS NULL OR s.status != 'Cancelled') " +
                 "ORDER BY s.invoice_date DESC");
         if (limit > 0) {
             sql.append(" LIMIT ?");

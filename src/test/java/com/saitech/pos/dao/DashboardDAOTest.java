@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 import java.sql.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -66,5 +67,21 @@ class DashboardDAOTest {
         // The mock will return same values for different queries in this simplified mock
         // but it tests the basic flow.
         assertTrue(stats.getTotalItems() >= 0);
+    }
+
+    @Test
+    void testDashboardQueriesNetReturnsAndRespectCancelledAndFinancialImpact() throws SQLException {
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(false);
+
+        dashboardDAO.getDashboardStats();
+
+        verify(mockConnection, atLeastOnce()).prepareStatement(argThat(sql ->
+                sql != null
+                        && sql.contains("sales_return")
+                        && sql.contains("(si.status IS NULL OR si.status != 'Cancelled')")
+                        && sql.contains("purchase_return")
+                        && sql.contains("financial_impact_applied")));
     }
 }

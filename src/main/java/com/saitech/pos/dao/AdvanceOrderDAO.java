@@ -254,6 +254,9 @@ public class AdvanceOrderDAO {
                     orders.add(mapHeader(rs));
                 }
             }
+            if (!orders.isEmpty()) {
+                loadItemsForOrders(conn, orders);
+            }
         } catch (SQLException e) {
             logger.error("Error listing advance orders", e);
         }
@@ -397,6 +400,23 @@ public class AdvanceOrderDAO {
             conn.setAutoCommit(false);
             try {
                 int tenantId = TenantContext.getCurrentTenantId();
+                String currentStatus = getOrderStatus(conn, orderId, tenantId);
+                if (currentStatus == null) {
+                    logger.warn("Cannot mark order {} as ready: order not found for tenant {}", orderId, tenantId);
+                    return false;
+                }
+                if (STATUS_READY_FOR_PICKUP.equals(currentStatus)) {
+                    conn.commit();
+                    return true;
+                }
+                if (STATUS_CONVERTED.equals(currentStatus) || STATUS_CANCELLED.equals(currentStatus) || STATUS_EXPIRED.equals(currentStatus)) {
+                    logger.warn("Cannot mark order {} as ready from terminal status {}", orderId, currentStatus);
+                    return false;
+                }
+                if (!canMarkReadyForPickup(conn, orderId, tenantId)) {
+                    logger.warn("Cannot mark order {} as ready: one or more items are not yet fully available.", orderId);
+                    return false;
+                }
                 updateOrderStatus(conn, orderId, STATUS_READY_FOR_PICKUP, tenantId);
                 logActivity(conn, orderId, "MARKED_READY",
                         "Order manually marked as Ready for Pickup.", userId, tenantId);
@@ -499,7 +519,7 @@ public class AdvanceOrderDAO {
      * Orders with advance_amount_paid > 0 are deliberately ignored.
      */
     public void autoCancelUnpaidOrders() {
-        String query = "SELECT id FROM advance_order WHERE status IN ('PENDING', 'READY_FOR_PICKUP') " +
+        String query = "SELECT id FROM advance_order WHERE status IN ('PENDING', 'STOCK_AVAILABLE', 'READY_FOR_PICKUP') " +
                 "AND (advance_amount_paid IS NULL OR advance_amount_paid <= 0) " +
                 "AND created_at < CURRENT_TIMESTAMP - INTERVAL '3 days'";
         List<Integer> idsToCancel = new ArrayList<>();
@@ -818,6 +838,39 @@ public class AdvanceOrderDAO {
         }
     }
 
+    private String getOrderStatus(Connection conn, int orderId, int tenantId) throws SQLException {
+        String sql = "SELECT status FROM advance_order WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, orderId);
+            ps.setInt(2, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getString(1);
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean canMarkReadyForPickup(Connection conn, int orderId, int tenantId) throws SQLException {
+        String sql = "SELECT " +
+                "COALESCE(SUM(CASE WHEN item_status NOT IN ('CANCELLED', 'CONVERTED') THEN 1 ELSE 0 END), 0) AS active_item_count, " +
+                "COALESCE(SUM(CASE WHEN item_status IN ('IN_STOCK', 'RESERVED', 'PROCURED') THEN 1 ELSE 0 END), 0) AS ready_item_count " +
+                "FROM advance_order_item WHERE advance_order_id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, orderId);
+            ps.setInt(2, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return false;
+                }
+                int activeItems = rs.getInt("active_item_count");
+                int readyItems = rs.getInt("ready_item_count");
+                return activeItems > 0 && activeItems == readyItems;
+            }
+        }
+    }
+
     private void releaseReservations(Connection conn, int orderId, int tenantId) throws SQLException {
         String sql = "UPDATE advance_order_item SET reserved_quantity = 0 " +
                 "WHERE advance_order_id = ? AND tenant_id = ?";
@@ -1042,6 +1095,12 @@ public class AdvanceOrderDAO {
         if (statusFilter == null || statusFilter.isBlank() || "ALL".equalsIgnoreCase(statusFilter)) {
             return List.of();
         }
+        if (STATUS_PENDING.equalsIgnoreCase(statusFilter)) {
+            return List.of(
+                    STATUS_PENDING,
+                    STATUS_STOCK_AVAILABLE
+            );
+        }
         if ("PROCUREMENT".equalsIgnoreCase(statusFilter)) {
             return List.of(
                     STATUS_PROCUREMENT_NEEDED,
@@ -1145,6 +1204,54 @@ public class AdvanceOrderDAO {
         }
         loadReceiptsForItems(conn, items);
         return items;
+    }
+
+    private void loadItemsForOrders(Connection conn, List<AdvanceOrder> orders) throws SQLException {
+        if (orders == null || orders.isEmpty()) {
+            return;
+        }
+
+        Map<Integer, AdvanceOrder> ordersById = new LinkedHashMap<>();
+        List<Integer> orderIds = new ArrayList<>();
+        for (AdvanceOrder o : orders) {
+            if (o == null || o.getId() <= 0) {
+                continue;
+            }
+            o.setItems(new ArrayList<>());
+            ordersById.put(o.getId(), o);
+            orderIds.add(o.getId());
+        }
+        if (orderIds.isEmpty()) {
+            return;
+        }
+
+        String sql = "SELECT aoi.*, i.current_stock AS live_stock " +
+                "FROM advance_order_item aoi " +
+                "LEFT JOIN item i ON aoi.item_id = i.id AND i.tenant_id = aoi.tenant_id " +
+                "WHERE aoi.advance_order_id IN (" + buildPlaceholders(orderIds.size()) + ") " +
+                "ORDER BY aoi.advance_order_id, aoi.id";
+
+        List<AdvanceOrderItem> allItems = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            int paramIndex = 1;
+            for (Integer orderId : orderIds) {
+                ps.setInt(paramIndex++, orderId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    AdvanceOrderItem item = mapItem(rs);
+                    allItems.add(item);
+                    AdvanceOrder order = ordersById.get(item.getAdvanceOrderId());
+                    if (order != null) {
+                        order.getItems().add(item);
+                    }
+                }
+            }
+        }
+
+        if (!allItems.isEmpty()) {
+            loadReceiptsForItems(conn, allItems);
+        }
     }
 
     private void loadReceiptsForItems(Connection conn, List<AdvanceOrderItem> items) throws SQLException {
