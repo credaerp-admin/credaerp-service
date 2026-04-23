@@ -17,12 +17,14 @@ import java.util.stream.Collectors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import com.saitech.pos.dao.MedicineMasterDAO;
 import com.saitech.pos.dao.HsnMasterDAO;
+import com.saitech.pos.util.MedicineCatalogSyncService;
 
 public class DatabaseInitializer {
     private static final Logger logger = LoggerFactory.getLogger(DatabaseInitializer.class);
     private static final AtomicBoolean initialized = new AtomicBoolean(false);
     private static final String APP_HOME_DIR = "ArogyaPOS";
     private static final String UPDATE_FILE_NAME = "medicines_update.csv";
+    private static final MedicineCatalogSyncService medicineCatalogSyncService = new MedicineCatalogSyncService();
 
     public static void initialize() {
         if (initialized.get() && DatabaseUtil.isConnectionHealthy()) {
@@ -43,20 +45,26 @@ public class DatabaseInitializer {
                     throw new IllegalStateException("Could not read schema.sql from resources");
                 }
 
-                try (Statement stmt = conn.createStatement()) {
-                    // PostgreSQL driver can execute multiple statements at once
-                    stmt.execute(schema);
-                }
+                // Execute schema with proper statement splitting
+                executeSchema(conn, schema);
 
-                // Ensure schema is up to date with migrations
+                // Ensure schema is up to date with migrations - this is critical!
                 applyMigrations(conn);
 
-                // Initialize Master Data schemas and offline datasets
-                new MedicineMasterDAO().initializeMasterData();
-                new HsnMasterDAO().initializeMasterData();
+                // OPTIMIZATION: Move heavy data initialization to a background thread to prevent UI freezing
+                new Thread(() -> {
+                    try {
+                        logger.info("Background task: Starting master data initialization...");
+                        new MedicineMasterDAO().initializeMasterData();
+                        new HsnMasterDAO().initializeMasterData();
 
-                // Check for external updates (Single-click sync support)
-                checkForMedicineUpdates();
+                        // Check for external updates (Single-click sync support)
+                        checkForMedicineUpdates(false);
+                        logger.info("Background task: Master data initialization completed.");
+                    } catch (Exception e) {
+                        logger.error("Error in background data initialization", e);
+                    }
+                }, "Database-Data-Init-Thread").start();
 
                 initialized.set(true);
                 logger.info("Database initialization and migrations completed successfully.");
@@ -71,6 +79,11 @@ public class DatabaseInitializer {
     private static void applyMigrations(Connection conn) {
         logger.info("Ensuring database schema is up to date (running migrations)...");
         try (Statement stmt = conn.createStatement()) {
+            // 0. CRITICAL: Ensure filing_period columns exist in sales_invoice and purchase_invoice
+            // This is critical for GST compliance and must be present before any queries
+            addColumnIfNotExists(stmt, "sales_invoice", "filing_period", "VARCHAR(7)");
+            addColumnIfNotExists(stmt, "purchase_invoice", "filing_period", "VARCHAR(7)");
+
             // 1. Add loyalty columns to sales_invoice if they don't exist
             addColumnIfNotExists(stmt, "sales_invoice", "loyalty_points_redeemed", "INTEGER DEFAULT 0");
             addColumnIfNotExists(stmt, "sales_invoice", "loyalty_amount_redeemed", "DECIMAL(12,2) DEFAULT 0");
@@ -119,12 +132,48 @@ public class DatabaseInitializer {
         }
     }
 
-    private static void checkForMedicineUpdates() {
+    private static void executeSchema(Connection conn, String schema) {
+        logger.info("Executing database schema initialization...");
+        try (Statement stmt = conn.createStatement()) {
+            // Split schema into individual statements by semicolon
+            // Handle DO blocks and other complex statements
+            String[] statements = schema.split(";");
+            
+            for (String statement : statements) {
+                String trimmed = statement.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                
+                try {
+                    // Re-add semicolon for DO blocks and ensure proper termination
+                    if (trimmed.startsWith("DO") || trimmed.contains("BEGIN")) {
+                        trimmed = trimmed + ";";
+                    }
+                    
+                    stmt.execute(trimmed);
+                    logger.debug("Executed schema statement successfully");
+                } catch (Exception e) {
+                    // Log but don't fail on individual statement errors
+                    // Some statements might fail if already exists
+                    logger.debug("Schema statement execution result: {}", e.getMessage());
+                }
+            }
+            logger.info("Schema initialization completed.");
+        } catch (Exception e) {
+            logger.error("Error executing database schema", e);
+            throw new RuntimeException("Failed to execute database schema", e);
+        }
+    }
+
+    public static void checkForMedicineUpdates(boolean forced) {
         try {
+            medicineCatalogSyncService.stageRemoteUpdate(forced);
             File updateFile = findPendingMedicineUpdate();
             if (updateFile != null) {
                 logger.info("Detected pending medicine update file: {}", updateFile.getAbsolutePath());
                 new MedicineMasterDAO().importUpdateFile(updateFile);
+                medicineCatalogSyncService.markApplied(updateFile);
 
                 File updatesDir = updateFile.getParentFile();
                 String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
@@ -134,9 +183,14 @@ public class DatabaseInitializer {
                 } else {
                     logger.warn("Applied medicine update but failed to rename file for archiving.");
                 }
+            } else if (forced) {
+                logger.info("Forced sync complete: No new medicine updates found at source.");
             }
         } catch (Exception e) {
-            logger.error("Error during background medicine update check", e);
+            logger.error("Error during medicine update check (forced={}): {}", forced, e.getMessage());
+            if (forced) {
+                throw new RuntimeException("Medicine sync failed: " + e.getMessage(), e);
+            }
         }
     }
 

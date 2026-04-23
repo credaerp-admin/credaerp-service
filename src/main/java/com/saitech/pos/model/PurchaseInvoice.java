@@ -13,9 +13,13 @@ import java.util.List;
 public class PurchaseInvoice {
     private int id;
     private String invoiceNo;
+    private String vendorInvoiceNo;
     private int vendorId;
     private String vendorName;
     private LocalDate invoiceDate;
+    private String placeOfSupplyStateCode;
+    private boolean reverseCharge;
+    private String filingPeriod;
     private BigDecimal totalAmount = BigDecimal.ZERO;
     private BigDecimal discountPercent = BigDecimal.ZERO;
     private BigDecimal discountAmount = BigDecimal.ZERO;

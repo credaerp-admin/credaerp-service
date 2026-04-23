@@ -21,6 +21,11 @@
     </VBox>
 
     <VBox spacing="5">
+        <Label text="Supply Category *" style="-fx-font-weight: bold;" />
+        <ComboBox fx:id="taxTypeComboBox" />
+    </VBox>
+
+    <VBox spacing="5">
         <Label text="Description" />
         <TextArea fx:id="descriptionArea" promptText="Enter tax description" prefRowCount="3" />
     </VBox>

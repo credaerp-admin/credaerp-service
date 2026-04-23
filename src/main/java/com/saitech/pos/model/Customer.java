@@ -10,12 +10,15 @@ import lombok.NoArgsConstructor;
 public class Customer {
     private int id;
     private String name;
+    private String legalName;
     private String phone;
     private String email;
     private String address;
     private String pincode;
     private String doctorName;
     private String gstNo;
+    private String stateCode;
+    private String gstRegistrationType;
     private java.math.BigDecimal creditBalance;
     private int loyaltyPoints;
     private java.math.BigDecimal currentBalance;

@@ -36,6 +36,7 @@ public class ApplicationHealthMonitor {
     
     private final AtomicLong totalQueries = new AtomicLong(0);
     private final AtomicLong slowQueries = new AtomicLong(0);
+    private final AtomicLong totalTransactions = new AtomicLong(0);
     private final AtomicLong transactionFailures = new AtomicLong(0);
     private final AtomicLong lastMemoryCheckTime = new AtomicLong(System.currentTimeMillis());
     
@@ -67,9 +68,17 @@ public class ApplicationHealthMonitor {
     }
     
     /**
+     * Record successful transaction.
+     */
+    public void recordTransactionSuccess() {
+        totalTransactions.incrementAndGet();
+    }
+
+    /**
      * Record transaction failure for monitoring
      */
     public void recordTransactionFailure(String type, String details) {
+        totalTransactions.incrementAndGet();
         transactionFailures.incrementAndGet();
         logger.error("TRANSACTION FAILURE [{}]: {}", type, details);
     }
@@ -164,6 +173,7 @@ public class ApplicationHealthMonitor {
             statuses,
             totalQueries.get(),
             slowQueries.get(),
+            totalTransactions.get(),
             transactionFailures.get()
         );
     }
@@ -197,6 +207,7 @@ public class ApplicationHealthMonitor {
     public void resetDailyMetrics() {
         totalQueries.set(0);
         slowQueries.set(0);
+        totalTransactions.set(0);
         transactionFailures.set(0);
         queryExecutionTimes.clear();
         logger.info("Daily monitoring metrics reset");
@@ -236,15 +247,17 @@ public class ApplicationHealthMonitor {
         public List<HealthStatus> components;
         public long totalQueries;
         public long slowQueries;
+        public long totalTransactions;
         public long transactionFailures;
         
         public ApplicationHealth(String status, LocalDateTime timestamp, List<HealthStatus> components,
-                               long totalQueries, long slowQueries, long transactionFailures) {
+                               long totalQueries, long slowQueries, long totalTransactions, long transactionFailures) {
             this.status = status;
             this.timestamp = timestamp;
             this.components = components;
             this.totalQueries = totalQueries;
             this.slowQueries = slowQueries;
+            this.totalTransactions = totalTransactions;
             this.transactionFailures = transactionFailures;
         }
     }
@@ -263,4 +276,3 @@ public class ApplicationHealthMonitor {
         }
     }
 }
-

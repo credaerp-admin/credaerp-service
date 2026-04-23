@@ -105,6 +105,7 @@ public class ProductionMonitoringInitializer {
         
         System.out.println();
         System.out.println("Transactions:");
+        System.out.printf("  Total: %d%n", health.totalTransactions);
         System.out.printf("  Failures: %d%n", health.transactionFailures);
         
         System.out.println("=".repeat(60) + "\n");

@@ -21,6 +21,21 @@ public class LicenseInfo {
     private int maxUsers;
     private LocalDateTime lastValidatedAt;
 
+    public LicensePlan getPlan() {
+        return LicensePlan.fromLicenseType(licenseType);
+    }
+
+    public String getPlanDisplayName() {
+        return getPlan().getDisplayName();
+    }
+
+    public boolean hasFeature(LicenseFeature feature) {
+        if (feature == null) {
+            return false;
+        }
+        return getPlan().includes(feature.getMinimumPlan());
+    }
+
     /**
      * Check if the license is currently valid (not expired and fingerprint matches)
      */

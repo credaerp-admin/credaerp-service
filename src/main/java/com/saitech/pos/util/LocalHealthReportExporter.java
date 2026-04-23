@@ -214,6 +214,7 @@ public class LocalHealthReportExporter {
         sb.append(String.format("  Avg Execution Time: %d ms\n", queryStats.avgExecutionTimeMs));
         
         sb.append("\nTRANSACTIONS:\n");
+        sb.append(String.format("  Total: %d\n", health.totalTransactions));
         sb.append(String.format("  Failures: %d\n", health.transactionFailures));
         
         return sb.toString();
@@ -255,4 +256,3 @@ public class LocalHealthReportExporter {
         return sb.toString();
     }
 }
-

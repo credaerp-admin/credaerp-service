@@ -24,6 +24,7 @@ public class Item {
     private int taxId;
     private String taxName;
     private BigDecimal taxPercentage;
+    private String taxType;
     private int reorderLevel;
     private int currentStock;
     private BigDecimal mrp;

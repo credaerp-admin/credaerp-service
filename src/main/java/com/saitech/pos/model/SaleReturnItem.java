@@ -25,6 +25,7 @@ public class SaleReturnItem {
     private BigDecimal discountAmount = BigDecimal.ZERO;
     private BigDecimal taxableValue = BigDecimal.ZERO;
     private BigDecimal taxPercent = BigDecimal.ZERO;
+    private String gstSupplyCategory = "TAXABLE";
     private BigDecimal taxAmount = BigDecimal.ZERO;
     private BigDecimal cgstAmount = BigDecimal.ZERO;
     private BigDecimal sgstAmount = BigDecimal.ZERO;

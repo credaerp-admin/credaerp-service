@@ -142,8 +142,12 @@ public class ResourceAuditor {
             long currentTime = System.currentTimeMillis();
             
             openResources.forEach((id, handle) -> {
-                // Check if resource has been open for more than 30 seconds (likely leak)
-                if (currentTime - handle.createdTime > 30000) {
+                // Determine threshold based on resource type
+                // ResultSets might legitimately stay open longer during heavy exports or reports
+                long leakThreshold = "ResultSet".equals(handle.resourceType) ? 60000 : 30000;
+                
+                // Check if resource has been open for more than threshold (likely leak)
+                if (currentTime - handle.createdTime > leakThreshold) {
                     leakedResources.add(handle);
                 }
             });
@@ -156,7 +160,7 @@ public class ResourceAuditor {
                 );
                 leakReports.add(report);
                 
-                logger.warn("Resource Leak Detected: {} unclosed resources found (open > 30 seconds)",
+                logger.warn("Resource Leak Detected: {} unclosed resources found (open > threshold)",
                     leakedResources.size());
                 
                 leakedResources.forEach(resource -> {
@@ -212,16 +216,28 @@ public class ResourceAuditor {
                 return "Unknown";
             }
             
-            // Find first stack element not in util or java packages
+            // Find first stack element not in framework, util, or proxy packages
             for (StackTraceElement element : stackTrace) {
-                if (!element.getClassName().startsWith("java.") && 
-                    !element.getClassName().startsWith("com.zaxxer")) {
-                    return element.getClassName() + "." + element.getMethodName() + 
-                           ":" + element.getLineNumber();
+                String className = element.getClassName();
+                if (!className.startsWith("java.") && 
+                    !className.startsWith("javax.") &&
+                    !className.startsWith("com.zaxxer") &&
+                    !className.startsWith("org.postgresql") &&
+                    !className.startsWith("com.sun.proxy") &&
+                    !className.startsWith("jdk.proxy") &&
+                    !className.equals("com.saitech.pos.util.ResourceAuditor") &&
+                    !className.equals("com.saitech.pos.util.MonitoringJdbc") &&
+                    !className.equals("com.saitech.pos.util.DatabaseUtil") &&
+                    !className.equals("com.saitech.pos.util.MonitoringJdbc$ConnectionHandler") &&
+                    !className.equals("com.saitech.pos.util.MonitoringJdbc$StatementHandler") &&
+                    !className.equals("com.saitech.pos.util.MonitoringJdbc$ResultSetHandler") &&
+                    !className.equals("com.saitech.pos.util.JdbcUtil")) {
+                    return className + "." + element.getMethodName() + ":" + element.getLineNumber();
                 }
             }
             
-            return stackTrace[stackTrace.length - 1].toString();
+            // If all matched our exclusion list, just return the first element
+            return stackTrace[0].toString();
         }
     }
     

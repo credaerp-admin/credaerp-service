@@ -2,7 +2,9 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseItem;
+import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
@@ -76,13 +78,14 @@ public class PurchaseDAO {
         }
 
         normalizePaymentFields(invoice);
+        applyComplianceDefaults(invoice);
         int invoiceId = 0;
 
         try {
             // Insert Purchase Invoice
-            String sqlInvoice = "INSERT INTO purchase_invoice (invoice_no, vendor_id, invoice_date, total_amount, " +
+            String sqlInvoice = "INSERT INTO purchase_invoice (invoice_no, vendor_invoice_no, vendor_id, invoice_date, place_of_supply_state_code, is_reverse_charge, filing_period, total_amount, " +
                     "tax_amount, discount_percent, discount_amount, other_charges, other_charges_reason, net_amount, round_off, payment_mode, payment_status, paid_amount, balance_amount, notes, created_by, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             String invNo = invoice.getInvoiceNo();
             if (invNo == null || invNo.trim().isEmpty()) {
@@ -92,23 +95,27 @@ public class PurchaseDAO {
 
             try (PreparedStatement psInvoice = conn.prepareStatement(sqlInvoice, Statement.RETURN_GENERATED_KEYS)) {
                 psInvoice.setString(1, invNo);
-                psInvoice.setObject(2, invoice.getVendorId() > 0 ? invoice.getVendorId() : null);
-                psInvoice.setDate(3, Date.valueOf(invoice.getInvoiceDate()));
-                psInvoice.setBigDecimal(4, invoice.getTotalAmount());
-                psInvoice.setBigDecimal(5, invoice.getTaxAmount());
-                psInvoice.setBigDecimal(6, invoice.getDiscountPercent() != null ? invoice.getDiscountPercent() : BigDecimal.ZERO);
-                psInvoice.setBigDecimal(7, invoice.getDiscountAmount() != null ? invoice.getDiscountAmount() : BigDecimal.ZERO);
-                psInvoice.setBigDecimal(8, invoice.getOtherCharges() != null ? invoice.getOtherCharges() : BigDecimal.ZERO);
-                psInvoice.setString(9, invoice.getOtherChargesReason());
-                psInvoice.setBigDecimal(10, invoice.getNetAmount());
-                psInvoice.setBigDecimal(11, invoice.getRoundOff() != null ? invoice.getRoundOff() : BigDecimal.ZERO);
-                psInvoice.setString(12, invoice.getPaymentMode());
-                psInvoice.setString(13, invoice.getPaymentStatus());
-                psInvoice.setBigDecimal(14, invoice.getPaidAmount() != null ? invoice.getPaidAmount() : BigDecimal.ZERO);
-                psInvoice.setBigDecimal(15, invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : BigDecimal.ZERO);
-                psInvoice.setString(16, invoice.getNotes());
-                psInvoice.setInt(17, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
-                psInvoice.setInt(18, TenantContext.getCurrentTenantId());
+                psInvoice.setString(2, invoice.getVendorInvoiceNo());
+                psInvoice.setObject(3, invoice.getVendorId() > 0 ? invoice.getVendorId() : null);
+                psInvoice.setDate(4, Date.valueOf(invoice.getInvoiceDate()));
+                psInvoice.setString(5, invoice.getPlaceOfSupplyStateCode());
+                psInvoice.setBoolean(6, invoice.isReverseCharge());
+                psInvoice.setString(7, invoice.getFilingPeriod());
+                psInvoice.setBigDecimal(8, invoice.getTotalAmount());
+                psInvoice.setBigDecimal(9, invoice.getTaxAmount());
+                psInvoice.setBigDecimal(10, invoice.getDiscountPercent() != null ? invoice.getDiscountPercent() : BigDecimal.ZERO);
+                psInvoice.setBigDecimal(11, invoice.getDiscountAmount() != null ? invoice.getDiscountAmount() : BigDecimal.ZERO);
+                psInvoice.setBigDecimal(12, invoice.getOtherCharges() != null ? invoice.getOtherCharges() : BigDecimal.ZERO);
+                psInvoice.setString(13, invoice.getOtherChargesReason());
+                psInvoice.setBigDecimal(14, invoice.getNetAmount());
+                psInvoice.setBigDecimal(15, invoice.getRoundOff() != null ? invoice.getRoundOff() : BigDecimal.ZERO);
+                psInvoice.setString(16, invoice.getPaymentMode());
+                psInvoice.setString(17, invoice.getPaymentStatus());
+                psInvoice.setBigDecimal(18, invoice.getPaidAmount() != null ? invoice.getPaidAmount() : BigDecimal.ZERO);
+                psInvoice.setBigDecimal(19, invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : BigDecimal.ZERO);
+                psInvoice.setString(20, invoice.getNotes());
+                psInvoice.setInt(21, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
+                psInvoice.setInt(22, TenantContext.getCurrentTenantId());
                 psInvoice.executeUpdate();
 
                 try (ResultSet rs = psInvoice.getGeneratedKeys()) {
@@ -353,9 +360,13 @@ public class PurchaseDAO {
         PurchaseInvoice invoice = new PurchaseInvoice();
         invoice.setId(JdbcUtil.safeGetInt(rs, "id"));
         invoice.setInvoiceNo(JdbcUtil.safeGetString(rs, "invoice_no"));
+        invoice.setVendorInvoiceNo(JdbcUtil.safeGetString(rs, "vendor_invoice_no"));
         invoice.setVendorId(JdbcUtil.safeGetInt(rs, "vendor_id"));
         invoice.setVendorName(JdbcUtil.safeGetString(rs, "vendor_name"));
         invoice.setInvoiceDate(JdbcUtil.safeGetLocalDate(rs, "invoice_date"));
+        invoice.setPlaceOfSupplyStateCode(JdbcUtil.safeGetString(rs, "place_of_supply_state_code"));
+        invoice.setReverseCharge(JdbcUtil.safeGetBoolean(rs, "is_reverse_charge"));
+        invoice.setFilingPeriod(JdbcUtil.safeGetString(rs, "filing_period"));
         invoice.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
         invoice.setDiscountPercent(JdbcUtil.safeGetBigDecimal(rs, "discount_percent"));
         invoice.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
@@ -371,6 +382,25 @@ public class PurchaseDAO {
         invoice.setNotes(JdbcUtil.safeGetString(rs, "notes"));
         invoice.setItemCount(JdbcUtil.safeGetInt(rs, "item_count"));
         return invoice;
+    }
+
+    private void applyComplianceDefaults(PurchaseInvoice invoice) {
+        String vendorInvoiceNo = GstComplianceUtil.trimToEmpty(invoice.getVendorInvoiceNo());
+        if (vendorInvoiceNo.isEmpty()) {
+            vendorInvoiceNo = GstComplianceUtil.trimToEmpty(invoice.getInvoiceNo());
+        }
+        invoice.setVendorInvoiceNo(vendorInvoiceNo);
+        invoice.setFilingPeriod(GstComplianceUtil.deriveFilingPeriod(invoice.getInvoiceDate()));
+        if (invoice.getVendorId() > 0) {
+            Vendor vendor = vendorDAO.getVendorById(invoice.getVendorId());
+            if (vendor != null) {
+                invoice.setPlaceOfSupplyStateCode(GstComplianceUtil.resolvePlaceOfSupplyStateCode(
+                        invoice.getPlaceOfSupplyStateCode(),
+                        vendor.getGstNo(),
+                        vendor.getStateCode()
+                ));
+            }
+        }
     }
 
     private List<PurchaseItem> getItemsForPurchaseInvoice(Connection conn, int invoiceId) throws SQLException {

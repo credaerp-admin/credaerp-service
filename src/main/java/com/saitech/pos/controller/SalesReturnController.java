@@ -324,6 +324,7 @@ public class SalesReturnController implements Initializable {
         copy.setDiscountAmount(si.getDiscountAmount());
         copy.setTaxableValue(si.getTaxableValue());
         copy.setTaxPercent(si.getTaxPercent());
+        copy.setGstSupplyCategory(si.getGstSupplyCategory());
         copy.setCgstAmount(si.getCgstAmount());
         copy.setSgstAmount(si.getSgstAmount());
         copy.setTaxAmount(si.getTaxAmount());
@@ -406,6 +407,7 @@ public class SalesReturnController implements Initializable {
         
         returnItem.setMrp(zero(template.getMrp()));
         returnItem.setTaxPercent(zero(template.getTaxPercent()));
+        returnItem.setGstSupplyCategory(template.getGstSupplyCategory());
         // Proportional split logic with robust fallback
         if (zero(template.getNetAmount()).compareTo(BigDecimal.ZERO) > 0) {
             // PROPORTIONAL MODE: Exact scaling from original invoice totals (preserves historical precision)

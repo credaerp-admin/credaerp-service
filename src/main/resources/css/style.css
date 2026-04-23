@@ -462,7 +462,6 @@
     -fx-font-size: 10px;
     -fx-font-weight: 800;
     -fx-background-radius: 6;
-    -fx-text-transform: uppercase;
 }
 
 .report-badge {
@@ -783,8 +782,6 @@
     -fx-font-size: 10px;
     -fx-font-weight: 800;
     -fx-text-fill: -color-text-muted;
-    -fx-text-transform: uppercase;
-    -fx-letter-spacing: 0.5px;
 }
 
 .pos-summary-card {
@@ -1193,27 +1190,129 @@
     -fx-font-size: 14px;
 }
 
-/* ===== COMBO BOX ===== */
-.combo-box, .t-combo-box {
+/* ===== DROPDOWN CONTROLS ===== */
+.combo-box,
+.choice-box,
+.date-picker,
+.t-combo-box,
+.simple-combo-box,
+.premium-combo {
     -fx-background-color: #ffffff;
+    -fx-background-insets: 0;
     -fx-background-radius: 10;
     -fx-border-color: -t-border;
+    -fx-border-insets: 0;
     -fx-border-radius: 10;
     -fx-border-width: 1.5;
     -fx-padding: 2 6;
     -fx-font-size: 13px;
+    -fx-text-fill: -t-text-primary;
     -fx-cursor: hand;
-    -fx-transition: all 0.2s ease;
 }
 
-.t-combo-box:hover {
+.combo-box:hover,
+.choice-box:hover,
+.date-picker:hover,
+.t-combo-box:hover,
+.simple-combo-box:hover,
+.premium-combo:hover {
     -fx-border-color: #cbd5e1;
     -fx-background-color: #fdfdfd;
 }
 
-.t-combo-box:focused {
+.combo-box:focused,
+.combo-box:showing,
+.choice-box:focused,
+.choice-box:showing,
+.date-picker:focused,
+.date-picker:showing,
+.t-combo-box:focused,
+.t-combo-box:showing,
+.simple-combo-box:focused,
+.simple-combo-box:showing,
+.premium-combo:focused,
+.premium-combo:showing {
     -fx-border-color: -t-primary;
     -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.15), 10, 0, 0, 0);
+}
+
+.combo-box:disabled,
+.choice-box:disabled,
+.date-picker:disabled,
+.t-combo-box:disabled,
+.simple-combo-box:disabled,
+.premium-combo:disabled {
+    -fx-background-color: #f8fafc;
+    -fx-border-color: #e2e8f0;
+    -fx-opacity: 0.95;
+}
+
+.combo-box > .list-cell,
+.t-combo-box > .list-cell,
+.simple-combo-box > .list-cell,
+.premium-combo > .list-cell,
+.combo-box:editable > .text-field,
+.t-combo-box:editable > .text-field,
+.simple-combo-box:editable > .text-field,
+.premium-combo:editable > .text-field,
+.date-picker > .text-field,
+.choice-box > .label {
+    -fx-background-color: transparent;
+    -fx-text-fill: -t-text-primary;
+    -fx-padding: 6 8;
+}
+
+.combo-box > .list-cell:filled:selected,
+.combo-box > .list-cell:filled:selected:focused,
+.t-combo-box > .list-cell:filled:selected,
+.t-combo-box > .list-cell:filled:selected:focused,
+.simple-combo-box > .list-cell:filled:selected,
+.simple-combo-box > .list-cell:filled:selected:focused,
+.premium-combo > .list-cell:filled:selected,
+.premium-combo > .list-cell:filled:selected:focused {
+    -fx-background-color: transparent;
+    -fx-text-fill: -t-text-primary;
+}
+
+.combo-box .arrow-button,
+.t-combo-box .arrow-button,
+.simple-combo-box .arrow-button,
+.premium-combo .arrow-button,
+.choice-box > .open-button,
+.date-picker > .arrow-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 8;
+    -fx-padding: 4 8 4 10;
+}
+
+.combo-box .arrow,
+.t-combo-box .arrow,
+.simple-combo-box .arrow,
+.premium-combo .arrow,
+.choice-box > .open-button > .arrow,
+.date-picker > .arrow-button > .arrow {
+    -fx-background-color: -t-text-muted;
+}
+
+.combo-box:hover .arrow,
+.combo-box:focused .arrow,
+.combo-box:showing .arrow,
+.t-combo-box:hover .arrow,
+.t-combo-box:focused .arrow,
+.t-combo-box:showing .arrow,
+.simple-combo-box:hover .arrow,
+.simple-combo-box:focused .arrow,
+.simple-combo-box:showing .arrow,
+.premium-combo:hover .arrow,
+.premium-combo:focused .arrow,
+.premium-combo:showing .arrow,
+.choice-box:hover > .open-button > .arrow,
+.choice-box:focused > .open-button > .arrow,
+.choice-box:showing > .open-button > .arrow,
+.date-picker:hover > .arrow-button > .arrow,
+.date-picker:focused > .arrow-button > .arrow,
+.date-picker:showing > .arrow-button > .arrow {
+    -fx-background-color: -t-primary;
 }
 
 .rich-combo-cell {
@@ -1248,34 +1347,37 @@
 }
 
 .combo-box-popup .list-view .list-cell:hover {
-    -fx-background-color: #f0f4ff;
-    -fx-text-fill: -t-primary;
+    -fx-background-color: #eff6ff;
+    -fx-text-fill: -t-text-primary;
 }
 
-.combo-box-popup .list-view .list-cell:filled:selected {
-    -fx-background-color: -t-primary-light;
-    -fx-text-fill: -t-primary;
-    -fx-font-weight: 800;
-}
-    -fx-font-size: 14px;
+.combo-box-popup .list-view .list-cell:filled:selected,
+.combo-box-popup .list-view .list-cell:filled:selected:hover {
+    -fx-background-color: -t-primary;
+    -fx-text-fill: white;
+    -fx-font-weight: 700;
     -fx-cursor: hand;
 }
 
+.combo-box-popup .list-view .list-cell:filled:selected .label,
+.combo-box-popup .list-view .list-cell:filled:selected .text,
+.combo-box-popup .list-view .list-cell:filled:selected .title-label {
+    -fx-text-fill: white;
+    -fx-fill: white;
+}
+
+.combo-box-popup .list-view .list-cell:filled:selected .desc-label {
+    -fx-text-fill: rgba(255, 255, 255, 0.82);
+}
+
+/* Keep selected value readable in closed state */
+.simple-combo-box .list-cell {
+    -fx-text-fill: -t-text-primary;
+    -fx-background-color: transparent;
+}
+
 /* ===== DATE PICKER ===== */
-.date-picker {
-    -fx-background-color: #ffffff;
-    -fx-background-radius: 8;
-    -fx-border-color: -t-border;
-    -fx-border-radius: 8;
-    -fx-border-width: 1;
-    -fx-font-size: 14px;
-}
-
-.date-picker:focused {
-    -fx-border-color: -t-primary;
-}
-
-.date-picker .text-field {
+.date-picker > .text-field {
     -fx-border-width: 0;
     -fx-background-color: transparent;
 }
@@ -1286,6 +1388,37 @@
     -fx-border-radius: 10;
     -fx-background-radius: 10;
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.12), 15, 0, 0, 4);
+}
+
+.date-picker-popup > .month-year-pane {
+    -fx-background-color: #f8fafc;
+    -fx-border-color: transparent transparent -t-border transparent;
+}
+
+.date-picker-popup > .month-year-pane .label {
+    -fx-text-fill: -t-text-primary;
+    -fx-font-weight: 700;
+}
+
+.date-picker-popup .day-cell {
+    -fx-background-color: transparent;
+    -fx-background-radius: 8;
+    -fx-text-fill: -t-text-primary;
+}
+
+.date-picker-popup .day-cell:hover {
+    -fx-background-color: #eff6ff;
+    -fx-text-fill: -t-primary;
+}
+
+.date-picker-popup .day-cell:selected {
+    -fx-background-color: -t-primary;
+    -fx-text-fill: white;
+}
+
+.date-picker-popup .today {
+    -fx-border-color: -t-primary;
+    -fx-border-radius: 8;
 }
 
 /* ===== TAB PANE ===== */
@@ -1719,35 +1852,56 @@
     -fx-border-radius: 8;
 }
 
-.list-cell {
+.list-view .list-cell {
     -fx-padding: 10 14;
     -fx-font-size: 13px;
     -fx-text-fill: -t-text-primary;
 }
 
-.list-cell:filled:hover {
+.list-view .list-cell:filled:hover {
     -fx-background-color: #f0f4ff;
     -fx-text-fill: -t-text-primary;
 }
 
-.list-cell:filled:selected {
+.list-view .list-cell:filled:selected {
     -fx-background-color: -t-primary;
     -fx-text-fill: white;
     -fx-font-weight: 700;
 }
 
-.list-cell:filled:selected:focused {
+.list-view .list-cell:filled:selected:focused {
     -fx-background-color: -t-primary;
     -fx-text-fill: white;
     -fx-font-weight: 700;
 }
 
-.list-cell:filled:selected .label {
+.list-view .list-cell:filled:selected .label {
     -fx-text-fill: white;
 }
 
-.list-cell:filled:selected .text {
+.list-view .list-cell:filled:selected .text {
     -fx-fill: white;
+}
+
+/* ComboBox button cells also use ListCell; keep them dark in the closed state. */
+.combo-box-base > .list-cell,
+.combo-box-base > .list-cell:filled,
+.combo-box-base > .list-cell:filled:selected,
+.combo-box-base > .list-cell:filled:selected:focused {
+    -fx-background-color: transparent;
+    -fx-text-fill: -t-text-primary;
+}
+
+.combo-box-base > .list-cell > .label,
+.combo-box-base > .list-cell:filled:selected > .label,
+.combo-box-base > .list-cell:filled:selected:focused > .label {
+    -fx-text-fill: -t-text-primary;
+}
+
+.combo-box-base > .list-cell > .text,
+.combo-box-base > .list-cell:filled:selected > .text,
+.combo-box-base > .list-cell:filled:selected:focused > .text {
+    -fx-fill: -t-text-primary;
 }
 
 /* ===== QUICK ACTION BUTTONS ===== */
@@ -1853,7 +2007,6 @@
     -fx-padding: 10 15;
     -fx-background-radius: 8;
     -fx-cursor: hand;
-    -fx-transition: all 0.2s ease;
 }
 
 .report-nav-item:hover {

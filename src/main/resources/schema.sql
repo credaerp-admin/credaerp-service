@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS tax (
     id SERIAL PRIMARY KEY,
     name VARCHAR(50) NOT NULL,
     percentage DECIMAL(5,2) NOT NULL,
+    tax_type VARCHAR(20) DEFAULT 'TAXABLE',
     is_default BOOLEAN DEFAULT false,
     description TEXT,
     is_active BOOLEAN DEFAULT true,
@@ -210,12 +211,15 @@ CREATE TABLE IF NOT EXISTS app_user (
 CREATE TABLE IF NOT EXISTS customer (
     id SERIAL PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
+    legal_name VARCHAR(150),
     phone VARCHAR(20),
     email VARCHAR(100),
     address TEXT,
     pincode VARCHAR(10),
     doctor_name VARCHAR(150),
     gst_no VARCHAR(50),
+    state_code VARCHAR(2),
+    gst_registration_type VARCHAR(30) DEFAULT 'UNREGISTERED',
     credit_limit DECIMAL(10,2) DEFAULT 0,
     credit_balance DECIMAL(10,2) DEFAULT 0.00,
     current_balance DECIMAL(10,2) DEFAULT 0,
@@ -229,11 +233,14 @@ CREATE TABLE IF NOT EXISTS customer (
 CREATE TABLE IF NOT EXISTS vendor (
     id SERIAL PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
+    legal_name VARCHAR(150),
     contact_person VARCHAR(100),
     phone VARCHAR(20) NOT NULL,
     email VARCHAR(100),
     address TEXT,
     gst_no VARCHAR(50),
+    state_code VARCHAR(2),
+    gst_registration_type VARCHAR(30) DEFAULT 'UNREGISTERED',
     registration_no VARCHAR(50),
     opening_balance DECIMAL(12,2) DEFAULT 0,
     outstanding_balance DECIMAL(12,2) DEFAULT 0,
@@ -304,6 +311,11 @@ CREATE TABLE IF NOT EXISTS sales_invoice (
     doctor_id INTEGER REFERENCES doctor(id),
     doctor_name VARCHAR(150),
     invoice_date TIMESTAMP NOT NULL,
+    document_type VARCHAR(30) DEFAULT 'INV',
+    supply_type VARCHAR(30) DEFAULT 'B2C',
+    place_of_supply_state_code VARCHAR(2),
+    is_reverse_charge BOOLEAN DEFAULT FALSE,
+    filing_period VARCHAR(7),
     total_amount DECIMAL(12,2) NOT NULL,
     discount_percent DECIMAL(5,2) DEFAULT 0,
     discount_amount DECIMAL(10,2) DEFAULT 0,
@@ -365,6 +377,7 @@ CREATE TABLE IF NOT EXISTS sales_item (
     discount_percent DECIMAL(5,2) DEFAULT 0,
     discount_amount DECIMAL(10,2) DEFAULT 0,
     tax_percent DECIMAL(5,2) DEFAULT 0,
+    gst_supply_category VARCHAR(20) DEFAULT 'TAXABLE',
     taxable_value DECIMAL(10,2) DEFAULT 0,
     tax_amount DECIMAL(10,2) DEFAULT 0,
     cgst_amount DECIMAL(10,2) DEFAULT 0,
@@ -378,8 +391,12 @@ CREATE TABLE IF NOT EXISTS sales_item (
 CREATE TABLE IF NOT EXISTS purchase_invoice (
     id SERIAL PRIMARY KEY,
     invoice_no VARCHAR(50) NOT NULL,
+    vendor_invoice_no VARCHAR(50),
     vendor_id INTEGER REFERENCES vendor(id),
     invoice_date DATE NOT NULL,
+    place_of_supply_state_code VARCHAR(2),
+    is_reverse_charge BOOLEAN DEFAULT FALSE,
+    filing_period VARCHAR(7),
     total_amount DECIMAL(12,2) NOT NULL,
     discount_percent DECIMAL(5,2) DEFAULT 0,
     discount_amount DECIMAL(10,2) DEFAULT 0,
@@ -467,6 +484,7 @@ CREATE TABLE IF NOT EXISTS sales_return_item (
     discount_amount DECIMAL(10,2) DEFAULT 0,
     taxable_value DECIMAL(10,2) DEFAULT 0,
     tax_percent DECIMAL(5,2) DEFAULT 0,
+    gst_supply_category VARCHAR(20) DEFAULT 'TAXABLE',
     tax_amount DECIMAL(10,2) DEFAULT 0,
     cgst_amount DECIMAL(10,2) DEFAULT 0,
     sgst_amount DECIMAL(10,2) DEFAULT 0,
@@ -895,7 +913,124 @@ CREATE TABLE IF NOT EXISTS financial_year_closure_item (
 );
 
 -- ======================================================
--- 9. VIEWS & INDEXES
+-- 9. GST PORTAL IMPORT FOUNDATION
+-- ======================================================
+
+CREATE TABLE IF NOT EXISTS gst_filing_period (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    financial_year VARCHAR(10),
+    tax_period VARCHAR(7) NOT NULL,
+    return_frequency VARCHAR(20) DEFAULT 'MONTHLY',
+    gstr1_status VARCHAR(20) DEFAULT 'OPEN',
+    gstr3b_status VARCHAR(20) DEFAULT 'OPEN',
+    portal_2b_imported_at TIMESTAMP,
+    ims_imported_at TIMESTAMP,
+    snapshot_locked BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_gst_filing_period_tenant_period UNIQUE (tenant_id, tax_period)
+);
+
+CREATE TABLE IF NOT EXISTS gst_portal_import_batch (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    tax_period VARCHAR(7) NOT NULL,
+    import_type VARCHAR(30) NOT NULL,
+    source_filename VARCHAR(255),
+    source_checksum VARCHAR(128),
+    status VARCHAR(20) DEFAULT 'PROCESSING',
+    total_rows INTEGER DEFAULT 0,
+    imported_rows INTEGER DEFAULT 0,
+    error_rows INTEGER DEFAULT 0,
+    error_message TEXT,
+    imported_by INTEGER REFERENCES app_user(id),
+    started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    completed_at TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS gst_portal_purchase_doc (
+    id BIGSERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    batch_id INTEGER REFERENCES gst_portal_import_batch(id) ON DELETE CASCADE,
+    tax_period VARCHAR(7) NOT NULL,
+    source_type VARCHAR(20) NOT NULL,
+    portal_section VARCHAR(30),
+    supplier_gstin VARCHAR(20),
+    supplier_name VARCHAR(255),
+    document_type VARCHAR(20),
+    document_number VARCHAR(100),
+    document_date DATE,
+    pos_state_code VARCHAR(5),
+    is_reverse_charge BOOLEAN DEFAULT FALSE,
+    taxable_value DECIMAL(14,2) DEFAULT 0,
+    cgst_amount DECIMAL(14,2) DEFAULT 0,
+    sgst_amount DECIMAL(14,2) DEFAULT 0,
+    igst_amount DECIMAL(14,2) DEFAULT 0,
+    cess_amount DECIMAL(14,2) DEFAULT 0,
+    total_tax DECIMAL(14,2) DEFAULT 0,
+    total_value DECIMAL(14,2) DEFAULT 0,
+    itc_availability VARCHAR(30),
+    ims_action VARCHAR(20),
+    raw_payload TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS gst_reconciliation_result (
+    id BIGSERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    tax_period VARCHAR(7) NOT NULL,
+    recon_type VARCHAR(20) NOT NULL,
+    purchase_invoice_id INTEGER REFERENCES purchase_invoice(id),
+    sales_invoice_id INTEGER REFERENCES sales_invoice(id),
+    portal_purchase_doc_id BIGINT REFERENCES gst_portal_purchase_doc(id),
+    match_key VARCHAR(255),
+    status VARCHAR(30) NOT NULL,
+    reason_code VARCHAR(50),
+    taxable_diff DECIMAL(14,2) DEFAULT 0,
+    tax_diff DECIMAL(14,2) DEFAULT 0,
+    invoice_value_diff DECIMAL(14,2) DEFAULT 0,
+    action_required VARCHAR(50),
+    reviewed_by INTEGER REFERENCES app_user(id),
+    reviewed_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS gst_reconciliation_action (
+    id BIGSERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    reconciliation_result_id BIGINT REFERENCES gst_reconciliation_result(id) ON DELETE CASCADE,
+    action_type VARCHAR(50) NOT NULL,
+    action_note TEXT,
+    action_by INTEGER REFERENCES app_user(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS gst_filing_snapshot (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    tax_period VARCHAR(7) NOT NULL,
+    snapshot_type VARCHAR(20) NOT NULL,
+    payload JSONB NOT NULL,
+    generated_by INTEGER REFERENCES app_user(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Manual rows for GSTR-1 amendments / special cases when books data needs explicit corrections.
+-- Stored as JSON so we can roundtrip exact Offline Tool / accountant templates without hard-coding every column.
+CREATE TABLE IF NOT EXISTS gst_gstr1_manual_row (
+    id BIGSERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    tax_period VARCHAR(7) NOT NULL,
+    section VARCHAR(20) NOT NULL,
+    source VARCHAR(30) DEFAULT 'MANUAL_IMPORT',
+    payload JSONB NOT NULL,
+    imported_by INTEGER REFERENCES app_user(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ======================================================
+-- 10. VIEWS & INDEXES
 -- ======================================================
 
 CREATE OR REPLACE VIEW v_sales_profit AS
@@ -957,12 +1092,22 @@ CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant ON sales_invoice(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_date ON sales_invoice(invoice_date);
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice(tenant_id, invoice_date DESC);
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_invoice_no ON sales_invoice(tenant_id, invoice_no);
+CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_filing_period ON sales_invoice(tenant_id, filing_period);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_invoice_tenant_invoice_no ON sales_invoice(tenant_id, invoice_no);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant ON purchase_invoice(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_date ON purchase_invoice(invoice_date);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice(tenant_id, invoice_date DESC);
 CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_invoice_no ON purchase_invoice(tenant_id, invoice_no);
+CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_filing_period ON purchase_invoice(tenant_id, filing_period);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_purchase_invoice_tenant_invoice_no ON purchase_invoice(tenant_id, invoice_no);
+CREATE INDEX IF NOT EXISTS idx_gst_filing_period_tenant_period ON gst_filing_period(tenant_id, tax_period);
+CREATE INDEX IF NOT EXISTS idx_gst_portal_import_batch_tenant_period ON gst_portal_import_batch(tenant_id, tax_period, import_type, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_gst_portal_purchase_doc_tenant_period ON gst_portal_purchase_doc(tenant_id, tax_period, source_type);
+CREATE INDEX IF NOT EXISTS idx_gst_portal_purchase_doc_match_key ON gst_portal_purchase_doc(tenant_id, tax_period, supplier_gstin, document_number);
+CREATE INDEX IF NOT EXISTS idx_gst_reconciliation_result_tenant_period_type ON gst_reconciliation_result(tenant_id, tax_period, recon_type);
+CREATE INDEX IF NOT EXISTS idx_gst_reconciliation_action_tenant_result ON gst_reconciliation_action(tenant_id, reconciliation_result_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_gst_filing_snapshot_tenant_period_type ON gst_filing_snapshot(tenant_id, tax_period, snapshot_type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_gst_gstr1_manual_row_tenant_period_section_created ON gst_gstr1_manual_row(tenant_id, tax_period, section, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sales_item_sales_tenant ON sales_item(sales_id, tenant_id);
 CREATE INDEX IF NOT EXISTS idx_sales_invoice_payment_invoice_tenant ON sales_invoice_payment(sales_invoice_id, tenant_id, line_no);
 CREATE INDEX IF NOT EXISTS idx_purchase_item_purchase_tenant ON purchase_item(purchase_id, tenant_id);
@@ -1058,6 +1203,204 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='company_settings' AND column_name='fssai_no') THEN
         ALTER TABLE company_settings ADD COLUMN fssai_no VARCHAR(50);
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='tax' AND column_name='tax_type') THEN
+        ALTER TABLE tax ADD COLUMN tax_type VARCHAR(20) DEFAULT 'TAXABLE';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_item' AND column_name='gst_supply_category') THEN
+        ALTER TABLE sales_item ADD COLUMN gst_supply_category VARCHAR(20) DEFAULT 'TAXABLE';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_return_item' AND column_name='gst_supply_category') THEN
+        ALTER TABLE sales_return_item ADD COLUMN gst_supply_category VARCHAR(20) DEFAULT 'TAXABLE';
+    END IF;
+
+    -- GST compliance master data fields
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='customer' AND column_name='legal_name') THEN
+        ALTER TABLE customer ADD COLUMN legal_name VARCHAR(150);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='customer' AND column_name='state_code') THEN
+        ALTER TABLE customer ADD COLUMN state_code VARCHAR(2);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='customer' AND column_name='gst_registration_type') THEN
+        ALTER TABLE customer ADD COLUMN gst_registration_type VARCHAR(30) DEFAULT 'UNREGISTERED';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vendor' AND column_name='legal_name') THEN
+        ALTER TABLE vendor ADD COLUMN legal_name VARCHAR(150);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vendor' AND column_name='state_code') THEN
+        ALTER TABLE vendor ADD COLUMN state_code VARCHAR(2);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vendor' AND column_name='gst_registration_type') THEN
+        ALTER TABLE vendor ADD COLUMN gst_registration_type VARCHAR(30) DEFAULT 'UNREGISTERED';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='document_type') THEN
+        ALTER TABLE sales_invoice ADD COLUMN document_type VARCHAR(30) DEFAULT 'INV';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='supply_type') THEN
+        ALTER TABLE sales_invoice ADD COLUMN supply_type VARCHAR(30) DEFAULT 'B2C';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='place_of_supply_state_code') THEN
+        ALTER TABLE sales_invoice ADD COLUMN place_of_supply_state_code VARCHAR(2);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='is_reverse_charge') THEN
+        ALTER TABLE sales_invoice ADD COLUMN is_reverse_charge BOOLEAN DEFAULT FALSE;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_invoice' AND column_name='filing_period') THEN
+        ALTER TABLE sales_invoice ADD COLUMN filing_period VARCHAR(7);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice' AND column_name='vendor_invoice_no') THEN
+        ALTER TABLE purchase_invoice ADD COLUMN vendor_invoice_no VARCHAR(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice' AND column_name='place_of_supply_state_code') THEN
+        ALTER TABLE purchase_invoice ADD COLUMN place_of_supply_state_code VARCHAR(2);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice' AND column_name='is_reverse_charge') THEN
+        ALTER TABLE purchase_invoice ADD COLUMN is_reverse_charge BOOLEAN DEFAULT FALSE;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice' AND column_name='filing_period') THEN
+        ALTER TABLE purchase_invoice ADD COLUMN filing_period VARCHAR(7);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='gst_filing_period') THEN
+        CREATE TABLE gst_filing_period (
+            id SERIAL PRIMARY KEY,
+            tenant_id INTEGER NOT NULL DEFAULT 1,
+            financial_year VARCHAR(10),
+            tax_period VARCHAR(7) NOT NULL,
+            return_frequency VARCHAR(20) DEFAULT 'MONTHLY',
+            gstr1_status VARCHAR(20) DEFAULT 'OPEN',
+            gstr3b_status VARCHAR(20) DEFAULT 'OPEN',
+            portal_2b_imported_at TIMESTAMP,
+            ims_imported_at TIMESTAMP,
+            snapshot_locked BOOLEAN DEFAULT FALSE,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='gst_portal_import_batch') THEN
+        CREATE TABLE gst_portal_import_batch (
+            id SERIAL PRIMARY KEY,
+            tenant_id INTEGER NOT NULL DEFAULT 1,
+            tax_period VARCHAR(7) NOT NULL,
+            import_type VARCHAR(30) NOT NULL,
+            source_filename VARCHAR(255),
+            source_checksum VARCHAR(128),
+            status VARCHAR(20) DEFAULT 'PROCESSING',
+            total_rows INTEGER DEFAULT 0,
+            imported_rows INTEGER DEFAULT 0,
+            error_rows INTEGER DEFAULT 0,
+            error_message TEXT,
+            imported_by INTEGER REFERENCES app_user(id),
+            started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            completed_at TIMESTAMP
+        );
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='gst_portal_purchase_doc') THEN
+        CREATE TABLE gst_portal_purchase_doc (
+            id BIGSERIAL PRIMARY KEY,
+            tenant_id INTEGER NOT NULL DEFAULT 1,
+            batch_id INTEGER REFERENCES gst_portal_import_batch(id) ON DELETE CASCADE,
+            tax_period VARCHAR(7) NOT NULL,
+            source_type VARCHAR(20) NOT NULL,
+            portal_section VARCHAR(30),
+            supplier_gstin VARCHAR(20),
+            supplier_name VARCHAR(255),
+            document_type VARCHAR(20),
+            document_number VARCHAR(100),
+            document_date DATE,
+            pos_state_code VARCHAR(5),
+            is_reverse_charge BOOLEAN DEFAULT FALSE,
+            taxable_value DECIMAL(14,2) DEFAULT 0,
+            cgst_amount DECIMAL(14,2) DEFAULT 0,
+            sgst_amount DECIMAL(14,2) DEFAULT 0,
+            igst_amount DECIMAL(14,2) DEFAULT 0,
+            cess_amount DECIMAL(14,2) DEFAULT 0,
+            total_tax DECIMAL(14,2) DEFAULT 0,
+            total_value DECIMAL(14,2) DEFAULT 0,
+            itc_availability VARCHAR(30),
+            ims_action VARCHAR(20),
+            raw_payload TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='gst_portal_purchase_doc' AND column_name='ims_action') THEN
+        ALTER TABLE gst_portal_purchase_doc ADD COLUMN ims_action VARCHAR(20);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='gst_reconciliation_result') THEN
+        CREATE TABLE gst_reconciliation_result (
+            id BIGSERIAL PRIMARY KEY,
+            tenant_id INTEGER NOT NULL DEFAULT 1,
+            tax_period VARCHAR(7) NOT NULL,
+            recon_type VARCHAR(20) NOT NULL,
+            purchase_invoice_id INTEGER REFERENCES purchase_invoice(id),
+            sales_invoice_id INTEGER REFERENCES sales_invoice(id),
+            portal_purchase_doc_id BIGINT REFERENCES gst_portal_purchase_doc(id),
+            match_key VARCHAR(255),
+            status VARCHAR(30) NOT NULL,
+            reason_code VARCHAR(50),
+            taxable_diff DECIMAL(14,2) DEFAULT 0,
+            tax_diff DECIMAL(14,2) DEFAULT 0,
+            invoice_value_diff DECIMAL(14,2) DEFAULT 0,
+            action_required VARCHAR(50),
+            reviewed_by INTEGER REFERENCES app_user(id),
+            reviewed_at TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='gst_reconciliation_action') THEN
+        CREATE TABLE gst_reconciliation_action (
+            id BIGSERIAL PRIMARY KEY,
+            tenant_id INTEGER NOT NULL DEFAULT 1,
+            reconciliation_result_id BIGINT REFERENCES gst_reconciliation_result(id) ON DELETE CASCADE,
+            action_type VARCHAR(50) NOT NULL,
+            action_note TEXT,
+            action_by INTEGER REFERENCES app_user(id),
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+    END IF;
+	    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='gst_filing_snapshot') THEN
+	        CREATE TABLE gst_filing_snapshot (
+	            id SERIAL PRIMARY KEY,
+	            tenant_id INTEGER NOT NULL DEFAULT 1,
+	            tax_period VARCHAR(7) NOT NULL,
+	            snapshot_type VARCHAR(20) NOT NULL,
+	            payload JSONB NOT NULL,
+	            generated_by INTEGER REFERENCES app_user(id),
+	            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	        );
+	    END IF;
+	    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='gst_filed_return') THEN
+	        CREATE TABLE gst_filed_return (
+	            id BIGSERIAL PRIMARY KEY,
+	            tenant_id INTEGER NOT NULL DEFAULT 1,
+	            tax_period VARCHAR(7) NOT NULL,
+	            return_type VARCHAR(20) NOT NULL,
+	            arn VARCHAR(64),
+	            filed_at TIMESTAMP,
+	            status VARCHAR(30),
+	            payload JSONB NOT NULL,
+	            imported_by INTEGER REFERENCES app_user(id),
+	            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	        );
+	    END IF;
+	    CREATE INDEX IF NOT EXISTS idx_gst_filed_return_tenant_period_type_created
+	        ON gst_filed_return(tenant_id, tax_period, return_type, created_at DESC);
+	    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='gst_gstr1_manual_row') THEN
+	        CREATE TABLE gst_gstr1_manual_row (
+	            id BIGSERIAL PRIMARY KEY,
+	            tenant_id INTEGER NOT NULL DEFAULT 1,
+	            tax_period VARCHAR(7) NOT NULL,
+	            section VARCHAR(30) NOT NULL,
+	            payload JSONB NOT NULL,
+	            imported_by INTEGER REFERENCES app_user(id),
+	            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	        );
+	    END IF;
+	    CREATE INDEX IF NOT EXISTS idx_gst_gstr1_manual_row_tenant_period_section_created
+	        ON gst_gstr1_manual_row(tenant_id, tax_period, section, created_at DESC);
+	    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='uq_gst_filing_period_tenant_period') THEN
+	        ALTER TABLE gst_filing_period ADD CONSTRAINT uq_gst_filing_period_tenant_period UNIQUE (tenant_id, tax_period);
+	    END IF;
+    CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_filing_period ON sales_invoice(tenant_id, filing_period);
+    CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_filing_period ON purchase_invoice(tenant_id, filing_period);
 
     -- Increase column lengths for medicine data
     ALTER TABLE brand ALTER COLUMN name TYPE VARCHAR(255);
@@ -1517,6 +1860,13 @@ BEGIN
     -- Speed up Dashboard and Analytics queries
     CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice (tenant_id, invoice_date);
     CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date);
+    CREATE INDEX IF NOT EXISTS idx_gst_filing_period_tenant_period ON gst_filing_period (tenant_id, tax_period);
+    CREATE INDEX IF NOT EXISTS idx_gst_portal_import_batch_tenant_period ON gst_portal_import_batch (tenant_id, tax_period, import_type, started_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_gst_portal_purchase_doc_tenant_period ON gst_portal_purchase_doc (tenant_id, tax_period, source_type);
+    CREATE INDEX IF NOT EXISTS idx_gst_portal_purchase_doc_match_key ON gst_portal_purchase_doc (tenant_id, tax_period, supplier_gstin, document_number);
+    CREATE INDEX IF NOT EXISTS idx_gst_reconciliation_result_tenant_period_type ON gst_reconciliation_result (tenant_id, tax_period, recon_type);
+    CREATE INDEX IF NOT EXISTS idx_gst_reconciliation_action_tenant_result ON gst_reconciliation_action (tenant_id, reconciliation_result_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_gst_filing_snapshot_tenant_period_type ON gst_filing_snapshot (tenant_id, tax_period, snapshot_type, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_date ON sales_return (tenant_id, return_date);
     CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_sales ON sales_return (tenant_id, sales_id);
     CREATE INDEX IF NOT EXISTS idx_sales_invoice_invoice_no_trgm ON sales_invoice USING gin (lower(invoice_no) gin_trgm_ops);

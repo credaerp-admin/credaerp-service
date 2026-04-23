@@ -32,7 +32,7 @@
                                  <Region HBox.hgrow="ALWAYS" />
                                  <Button onAction="#handleNewVendor" style="-fx-background-color: transparent; -fx-text-fill: -t-primary; -fx-padding: 0; -fx-cursor: hand; -fx-font-size: 10px; -fx-font-weight: 800;" text="+ NEW VENDOR" />
                              </HBox>
-                             <ComboBox fx:id="vendorComboBox" maxWidth="Infinity" promptText="Select Vendor" prefHeight="35" style="-fx-background-radius: 8;" />
+                             <ComboBox fx:id="vendorComboBox" maxWidth="Infinity" promptText="Select Vendor" prefHeight="35" styleClass="premium-combo" />
                         </VBox>
 
                         <VBox spacing="8" prefWidth="180">
@@ -47,12 +47,12 @@
                         
                         <VBox spacing="8" prefWidth="150">
                             <Label text="PAYMENT MODE" styleClass="pos-kpi-label" />
-                            <ComboBox fx:id="paymentModeComboBox" maxWidth="Infinity" prefHeight="35" style="-fx-background-radius: 8;" />
+                            <ComboBox fx:id="paymentModeComboBox" maxWidth="Infinity" prefHeight="35" styleClass="premium-combo" />
                         </VBox>
                         
                         <VBox spacing="8" prefWidth="150">
                             <Label text="STATUS" styleClass="pos-kpi-label" />
-                            <ComboBox fx:id="paymentStatusComboBox" maxWidth="Infinity" prefHeight="35" style="-fx-background-radius: 8;" />
+                            <ComboBox fx:id="paymentStatusComboBox" maxWidth="Infinity" prefHeight="35" styleClass="premium-combo" />
                         </VBox>
                     </HBox>
 

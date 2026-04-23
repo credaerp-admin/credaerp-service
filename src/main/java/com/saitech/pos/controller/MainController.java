@@ -4,6 +4,7 @@ import com.saitech.pos.dao.AuditDAO;
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.DashboardDAO;
 import com.saitech.pos.model.CompanySettings;
+import com.saitech.pos.model.LicenseFeature;
 import com.saitech.pos.model.DashboardStats;
 import com.saitech.pos.model.LicenseInfo;
 import com.saitech.pos.util.AlertUtil;
@@ -25,6 +26,7 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
@@ -58,6 +60,12 @@ public class MainController implements Initializable {
     @FXML private StackPane contentArea;
     @FXML private VBox navMenu;
     @FXML private ToggleButton trainingModeToggle;
+    @FXML private Button advanceOrderNavBtn;
+    @FXML private Button reportsNavBtn;
+    @FXML private Button clinicalNavBtn;
+    @FXML private Button intelligenceNavBtn;
+    @FXML private Button eodNavBtn;
+    @FXML private Button supportNavBtn;
 
     private DashboardDAO dashboardDAO = new DashboardDAO();
     private AuditDAO auditDAO = new AuditDAO();
@@ -184,8 +192,7 @@ public class MainController implements Initializable {
                 licenseStatusLabel.setText("⌛ RENEW SOON: " + days + " DAYS");
                 licenseStatusLabel.setStyle("-fx-text-fill: -t-warning;");
             } else {
-                // Only show detailed status if it's "safe" but keep it professional
-                licenseStatusLabel.setText("✅ Licensed to: " + license.getPharmacyName());
+                licenseStatusLabel.setText("✅ " + license.getPlanDisplayName() + " Plan • " + license.getPharmacyName());
                 licenseStatusLabel.setStyle("-fx-text-fill: -color-primary;");
             }
         });
@@ -252,6 +259,8 @@ public class MainController implements Initializable {
                 }
             }
         });
+
+        applyLicenseBasedAccess();
     }
 
     private void checkSessionTimeout() {
@@ -342,18 +351,27 @@ public class MainController implements Initializable {
     @FXML
     private void showReports() {
         SessionManager.touchSession();
+        if (!requireFeature(LicenseFeature.ADVANCED_REPORTS)) {
+            return;
+        }
         loadView("reports.fxml");
     }
 
     @FXML
     private void showClinical() {
         SessionManager.touchSession();
+        if (!requireFeature(LicenseFeature.CLINICAL_ANALYTICS)) {
+            return;
+        }
         loadView("clinical.fxml");
     }
 
     @FXML
     private void showIntelligence() {
         SessionManager.touchSession();
+        if (!requireFeature(LicenseFeature.STOCK_FORECASTING)) {
+            return;
+        }
         loadView("inventory_intelligence.fxml");
     }
 
@@ -366,6 +384,9 @@ public class MainController implements Initializable {
     @FXML
     private void showAdvanceOrders() {
         SessionManager.touchSession();
+        if (!requireFeature(LicenseFeature.ADVANCE_ORDERS)) {
+            return;
+        }
         loadView("advance_orders.fxml");
     }
 
@@ -378,12 +399,18 @@ public class MainController implements Initializable {
     @FXML
     private void showSupport() {
         SessionManager.touchSession();
+        if (!requireFeature(LicenseFeature.SUPPORT_DIAGNOSTICS)) {
+            return;
+        }
         loadView("support_diagnostics.fxml");
     }
 
     @FXML
     private void showDayClosure() {
         SessionManager.touchSession();
+        if (!requireFeature(LicenseFeature.DAY_CLOSURE)) {
+            return;
+        }
         loadView("day_closure.fxml");
     }
 
@@ -426,6 +453,38 @@ public class MainController implements Initializable {
         } catch (IOException e) {
             logger.error("Error loading FXML view: {}", fxml, e);
         }
+    }
+
+    private void applyLicenseBasedAccess() {
+        applyFeatureLock(advanceOrderNavBtn, LicenseFeature.ADVANCE_ORDERS);
+        applyFeatureLock(reportsNavBtn, LicenseFeature.ADVANCED_REPORTS);
+        applyFeatureLock(eodNavBtn, LicenseFeature.DAY_CLOSURE);
+        applyFeatureLock(supportNavBtn, LicenseFeature.SUPPORT_DIAGNOSTICS);
+        applyFeatureLock(clinicalNavBtn, LicenseFeature.CLINICAL_ANALYTICS);
+        applyFeatureLock(intelligenceNavBtn, LicenseFeature.STOCK_FORECASTING);
+    }
+
+    private void applyFeatureLock(Button button, LicenseFeature feature) {
+        if (button == null || feature == null) {
+            return;
+        }
+        if (!LicenseManager.hasFeature(feature)) {
+            button.setDisable(true);
+            button.setOpacity(0.6);
+            button.setTooltip(new javafx.scene.control.Tooltip(
+                    feature.getDisplayName() + " is available in " + feature.getMinimumPlan().getDisplayName() + " plan and above."));
+        }
+    }
+
+    private boolean requireFeature(LicenseFeature feature) {
+        if (feature == null || LicenseManager.hasFeature(feature)) {
+            return true;
+        }
+        AlertUtil.showInfo(
+                "Upgrade Required",
+                feature.getDisplayName() + " requires " + feature.getMinimumPlan().getDisplayName()
+                        + " plan. Please upgrade your license to unlock this module.");
+        return false;
     }
 
     @FXML
@@ -588,39 +647,27 @@ public class MainController implements Initializable {
             if (isLoggedOut) return;
             SessionManager.touchSession();
 
-            switch (event.getCode()) {
-                case F1:
-                    showPOS();
-                    event.consume();
-                    break;
-                case F2:
-                    showPurchase();
-                    event.consume();
-                    break;
-                case F5:
-                    showCustomers();
-                    event.consume();
-                    break;
-                case F8:
-                    showReports();
-                    event.consume();
-                    break;
-                case F3:
-                    showAdvanceOrders();
-                    event.consume();
-                    break;
-                case F9:
-                    showInventory();
-                    event.consume();
-                    break;
-                case L:
-                    if (event.isControlDown()) {
-                        logout();
-                        event.consume();
-                    }
-                    break;
-                default:
-                    break;
+            if (event.getCode() == KeyCode.F1) {
+                showPOS();
+                event.consume();
+            } else if (event.getCode() == KeyCode.F2) {
+                showPurchase();
+                event.consume();
+            } else if (event.getCode() == KeyCode.F5) {
+                showCustomers();
+                event.consume();
+            } else if (event.getCode() == KeyCode.F8) {
+                showReports();
+                event.consume();
+            } else if (event.getCode() == KeyCode.F3) {
+                showAdvanceOrders();
+                event.consume();
+            } else if (event.getCode() == KeyCode.F9) {
+                showInventory();
+                event.consume();
+            } else if (event.getCode() == KeyCode.L && event.isControlDown()) {
+                logout();
+                event.consume();
             }
         });
         logger.info("Global keyboard shortcuts registered (F1-F9, Ctrl+L, F3)");

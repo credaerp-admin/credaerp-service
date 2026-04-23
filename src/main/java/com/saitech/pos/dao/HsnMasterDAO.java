@@ -184,8 +184,8 @@ public class HsnMasterDAO {
         boolean numericSearch = !normalizedDigits.isEmpty();
         String sql = numericSearch
                 ? "SELECT * FROM hsn_master " +
-                  "WHERE regexp_replace(COALESCE(hsn_code, ''), '[^0-9]', '', 'g') LIKE ? " +
-                  "ORDER BY LENGTH(regexp_replace(COALESCE(hsn_code, ''), '[^0-9]', '', 'g')), hsn_code LIMIT 50"
+                  "WHERE hsn_code LIKE ? " +
+                  "ORDER BY LENGTH(hsn_code), hsn_code LIMIT 50"
                 : "SELECT * FROM hsn_master WHERE description ILIKE ? ORDER BY hsn_code LIMIT 50";
 
         try (Connection conn = DatabaseUtil.getConnection();

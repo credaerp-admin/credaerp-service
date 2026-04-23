@@ -1,6 +1,7 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.model.CompanySettings;
+import com.saitech.pos.model.Customer;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleItem;
 import com.saitech.pos.model.SalePayment;
@@ -8,6 +9,7 @@ import com.saitech.pos.model.SaleReturn;
 import com.saitech.pos.model.SaleReturnItem;
 import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SalePaymentUtil;
 import com.saitech.pos.util.SessionManager;
@@ -62,6 +64,7 @@ public class SaleDAO {
         invoice.setPaymentStatus(SalePaymentUtil.determinePaymentStatus(normalizedPayments, netAmount));
         invoice.setPaidAmount(paidAmount);
         invoice.setBalanceAmount(balanceAmount);
+        applyComplianceDefaults(invoice);
 
         int invoiceId = 0;
         Connection conn = null;
@@ -74,9 +77,8 @@ public class SaleDAO {
             // Generate invoice number
             String invoiceNo = generateInvoiceNo();
 
-            // Insert invoice with all required fields (16 parameters)
             String sqlInvoice = "INSERT INTO sales_invoice (" +
-                    "invoice_no, customer_id, doctor_name, invoice_date, " +
+                    "invoice_no, customer_id, doctor_name, invoice_date, document_type, supply_type, place_of_supply_state_code, is_reverse_charge, filing_period, " +
                     "total_amount, discount_amount, taxable_amount, " +
                     "cgst_amount, sgst_amount, tax_amount, net_amount, " +
                     "payment_mode, payment_status, status, notes, created_by, " +
@@ -84,7 +86,7 @@ public class SaleDAO {
                     "loyalty_points_redeemed, loyalty_amount_redeemed, " +
                     "paid_amount, balance_amount, " +
                     "transaction_id, terminal_id, payment_response, round_off, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             try (PreparedStatement psInvoice = conn.prepareStatement(sqlInvoice, Statement.RETURN_GENERATED_KEYS)) {
                 int paramIndex = 1;
@@ -92,6 +94,11 @@ public class SaleDAO {
                 psInvoice.setObject(paramIndex++, invoice.getCustomerId() > 0 ? invoice.getCustomerId() : null);
                 psInvoice.setString(paramIndex++, invoice.getDoctorName());
                 psInvoice.setTimestamp(paramIndex++, Timestamp.valueOf(invoice.getInvoiceDate()));
+                psInvoice.setString(paramIndex++, invoice.getDocumentType());
+                psInvoice.setString(paramIndex++, invoice.getSupplyType());
+                psInvoice.setString(paramIndex++, invoice.getPlaceOfSupplyStateCode());
+                psInvoice.setBoolean(paramIndex++, invoice.isReverseCharge());
+                psInvoice.setString(paramIndex++, invoice.getFilingPeriod());
                 psInvoice.setBigDecimal(paramIndex++, invoice.getTotalAmount() != null ? invoice.getTotalAmount() : BigDecimal.ZERO);
                 psInvoice.setBigDecimal(paramIndex++, invoice.getDiscountAmount() != null ? invoice.getDiscountAmount() : BigDecimal.ZERO);
                 psInvoice.setBigDecimal(paramIndex++, invoice.getTaxableAmount() != null ? invoice.getTaxableAmount() : BigDecimal.ZERO);
@@ -134,8 +141,8 @@ public class SaleDAO {
             String sqlItem = "INSERT INTO sales_item (" +
                     "sales_id, item_id, batch_id, batch_no, hsn_code, expiry_date, quantity, loose_quantity, unit_ratio, " +
                     "rate, mrp, item_price, discount_percent, discount_amount, taxable_value, " +
-                    "tax_percent, cgst_amount, sgst_amount, tax_amount, net_amount, purchase_rate, free_quantity, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "tax_percent, gst_supply_category, cgst_amount, sgst_amount, tax_amount, net_amount, purchase_rate, free_quantity, tenant_id) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             try (PreparedStatement psItem = conn.prepareStatement(sqlItem);
                  PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
@@ -166,6 +173,7 @@ public class SaleDAO {
                     psItem.setBigDecimal(paramIndex++, item.getDiscountAmount() != null ? item.getDiscountAmount() : BigDecimal.ZERO);
                     psItem.setBigDecimal(paramIndex++, item.getTaxableValue() != null ? item.getTaxableValue() : BigDecimal.ZERO);
                     psItem.setBigDecimal(paramIndex++, item.getTaxPercent() != null ? item.getTaxPercent() : BigDecimal.ZERO);
+                    psItem.setString(paramIndex++, GstComplianceUtil.resolveSupplyCategory(item.getGstSupplyCategory()));
                     psItem.setBigDecimal(paramIndex++, item.getCgstAmount() != null ? item.getCgstAmount() : BigDecimal.ZERO);
                     psItem.setBigDecimal(paramIndex++, item.getSgstAmount() != null ? item.getSgstAmount() : BigDecimal.ZERO);
                     psItem.setBigDecimal(paramIndex++, item.getTaxAmount() != null ? item.getTaxAmount() : BigDecimal.ZERO);
@@ -635,6 +643,7 @@ public class SaleDAO {
                     item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
                     item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
                     item.setTaxPercent(JdbcUtil.safeGetBigDecimal(rs, "tax_percent"));
+                    item.setGstSupplyCategory(GstComplianceUtil.resolveSupplyCategory(JdbcUtil.safeGetString(rs, "gst_supply_category")));
                     item.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
                     item.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
                     item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
@@ -680,6 +689,11 @@ public class SaleDAO {
         invoice.setCustomerGstin(JdbcUtil.safeGetString(rs, "customer_gstin"));
         invoice.setDoctorName(JdbcUtil.safeGetString(rs, "doctor_name"));
         invoice.setInvoiceDate(JdbcUtil.safeGetLocalDateTime(rs, "invoice_date"));
+        invoice.setDocumentType(JdbcUtil.safeGetString(rs, "document_type"));
+        invoice.setSupplyType(JdbcUtil.safeGetString(rs, "supply_type"));
+        invoice.setPlaceOfSupplyStateCode(JdbcUtil.safeGetString(rs, "place_of_supply_state_code"));
+        invoice.setReverseCharge(JdbcUtil.safeGetBoolean(rs, "is_reverse_charge"));
+        invoice.setFilingPeriod(JdbcUtil.safeGetString(rs, "filing_period"));
         invoice.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
         invoice.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
         invoice.setTaxableAmount(JdbcUtil.safeGetBigDecimal(rs, "taxable_amount"));
@@ -711,6 +725,28 @@ public class SaleDAO {
         invoice.setPaymentResponse(JdbcUtil.safeGetString(rs, "payment_response"));
         invoice.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
         return invoice;
+    }
+
+    private void applyComplianceDefaults(SaleInvoice invoice) {
+        CompanySettings settings = new CompanySettingsDAO().getSettings();
+        String companyStateCode = settings != null ? settings.getStateCode() : "";
+        String customerStateCode = "";
+        if (invoice.getCustomerId() > 0) {
+            Customer customer = new CustomerDAO().getCustomerById(invoice.getCustomerId());
+            if (customer != null) {
+                customerStateCode = customer.getStateCode();
+            }
+        }
+        invoice.setDocumentType(GstComplianceUtil.trimToEmpty(invoice.getDocumentType()).isEmpty() ? "INV" : invoice.getDocumentType());
+        invoice.setSupplyType(GstComplianceUtil.trimToEmpty(invoice.getSupplyType()).isEmpty()
+                ? GstComplianceUtil.deriveSupplyType(invoice.getCustomerGstin())
+                : invoice.getSupplyType());
+        invoice.setPlaceOfSupplyStateCode(GstComplianceUtil.resolvePlaceOfSupplyStateCode(
+                invoice.getPlaceOfSupplyStateCode(),
+                invoice.getCustomerGstin(),
+                customerStateCode.isBlank() ? companyStateCode : customerStateCode
+        ));
+        invoice.setFilingPeriod(GstComplianceUtil.deriveFilingPeriod(invoice.getInvoiceDate()));
     }
 
     public boolean cancelInvoice(int invoiceId, String reason) {
@@ -1046,7 +1082,7 @@ public class SaleDAO {
                 "cgst_amount, sgst_amount, net_amount, round_off, redeemable_amount, refund_mode, refund_amount, credit_status, reason, created_by, tenant_id) " +
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-        String sqlItem = "INSERT INTO sales_return_item (return_id, sales_item_id, item_id, batch_id, batch_no, quantity, loose_quantity, free_quantity, unit_ratio, rate, price, discount_amount, taxable_value, tax_percent, tax_amount, cgst_amount, sgst_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sqlItem = "INSERT INTO sales_return_item (return_id, sales_item_id, item_id, batch_id, batch_no, quantity, loose_quantity, free_quantity, unit_ratio, rate, price, discount_amount, taxable_value, tax_percent, gst_supply_category, tax_amount, cgst_amount, sgst_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         String sqlItemStock = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection()) {
@@ -1136,11 +1172,12 @@ public class SaleDAO {
                         psItem.setBigDecimal(12, item.getDiscountAmount());
                         psItem.setBigDecimal(13, item.getTaxableValue());
                         psItem.setBigDecimal(14, item.getTaxPercent());
-                        psItem.setBigDecimal(15, item.getTaxAmount());
-                        psItem.setBigDecimal(16, item.getCgstAmount());
-                        psItem.setBigDecimal(17, item.getSgstAmount());
-                        psItem.setBigDecimal(18, item.getNetAmount());
-                        psItem.setInt(19, tenantId);
+                        psItem.setString(15, GstComplianceUtil.resolveSupplyCategory(item.getGstSupplyCategory()));
+                        psItem.setBigDecimal(16, item.getTaxAmount());
+                        psItem.setBigDecimal(17, item.getCgstAmount());
+                        psItem.setBigDecimal(18, item.getSgstAmount());
+                        psItem.setBigDecimal(19, item.getNetAmount());
+                        psItem.setInt(20, tenantId);
                         psItem.executeUpdate();
 
                         int totalPiecesToRestore = item.getTotalPieces();
@@ -1215,6 +1252,7 @@ public class SaleDAO {
                     item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
                     item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
                     item.setTaxPercent(JdbcUtil.safeGetBigDecimal(rs, "tax_percent"));
+                    item.setGstSupplyCategory(GstComplianceUtil.resolveSupplyCategory(JdbcUtil.safeGetString(rs, "gst_supply_category")));
                     item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
                     item.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
                     item.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));

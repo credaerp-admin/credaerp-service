@@ -3,6 +3,7 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.*;
 import com.saitech.pos.model.*;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.DatabaseInitializer;
 import com.saitech.pos.util.UiUtil;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -103,6 +104,9 @@ public class InventoryController implements Initializable {
     }
 
     private void setupFilters() {
+        configureSimpleFilterCombo(categoryCombo, "All Categories");
+        configureSimpleFilterCombo(statusCombo, "All Status");
+
         // Populate Categories asynchronously
         categoryCombo.setPlaceholder(new Label("Loading..."));
         
@@ -167,6 +171,44 @@ public class InventoryController implements Initializable {
                 applyFilters();
             }
         });
+    }
+
+    private void configureSimpleFilterCombo(ComboBox<String> comboBox, String fallbackText) {
+        comboBox.setButtonCell(createSimpleFilterCell(fallbackText));
+        comboBox.setCellFactory(cb -> createSimpleFilterCell(fallbackText));
+    }
+
+    private ListCell<String> createSimpleFilterCell(String fallbackText) {
+        return new ListCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setText(null);
+                    setStyle("");
+                    return;
+                }
+
+                setText(item != null ? item : fallbackText);
+                applySimpleCellStyle(isSelected());
+            }
+
+            @Override
+            public void updateSelected(boolean selected) {
+                super.updateSelected(selected);
+                if (!isEmpty()) {
+                    applySimpleCellStyle(selected);
+                }
+            }
+
+            private void applySimpleCellStyle(boolean selected) {
+                if (selected) {
+                    setStyle("-fx-background-color: #ffffff; -fx-text-fill: -t-text-primary; -fx-font-weight: 600;");
+                } else {
+                    setStyle("-fx-background-color: transparent; -fx-text-fill: -t-text-primary;");
+                }
+            }
+        };
     }
 
     private void setupTable() {
@@ -751,6 +793,44 @@ public class InventoryController implements Initializable {
             });
 
             AppExecutor.runTask(importTask);
+        }
+    }
+
+    @FXML
+    private void syncMedicineMaster() {
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+        confirm.setTitle("Medicine Catalog Sync");
+        confirm.setHeaderText("Sync with Remote Medicine Database?");
+        confirm.setContentText("ArogyaPOS will download and import the latest medicine master data (rare and common) from the cloud. This may take a minute depending on your internet speed.");
+        
+        Optional<ButtonType> result = confirm.showAndWait();
+        if (result.isPresent() && result.get() == ButtonType.OK) {
+            loadingIndicator.setVisible(true);
+            itemTable.setOpacity(0.5);
+
+            javafx.concurrent.Task<Void> syncTask = new javafx.concurrent.Task<>() {
+                @Override
+                protected Void call() throws Exception {
+                    DatabaseInitializer.checkForMedicineUpdates(true);
+                    return null;
+                }
+            };
+
+            syncTask.setOnSucceeded(e -> {
+                loadingIndicator.setVisible(false);
+                itemTable.setOpacity(1.0);
+                showInfo("Sync Complete", "Medicine catalog has been successfully updated with the latest cloud data.");
+                refreshList();
+            });
+
+            syncTask.setOnFailed(e -> {
+                loadingIndicator.setVisible(false);
+                itemTable.setOpacity(1.0);
+                logger.error("Medicine sync failed", syncTask.getException());
+                showError("Sync Failed", "Could not synchronize medicine catalog: " + syncTask.getException().getMessage());
+            });
+
+            AppExecutor.runTask(syncTask);
         }
     }
 

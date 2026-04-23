@@ -77,6 +77,28 @@ When the medicine list changes:
 3. Open the same `ArogyaPOS` launcher.
 4. On startup the app imports the update and archives it as `medicines_update_applied_*.csv`.
 
+### Automatic Remote Updates (optional)
+
+If you host a trusted CSV URL, ArogyaPOS can auto-sync updates:
+
+1. Open external config:
+   - Windows: `%USERPROFILE%\ArogyaPOS\config.properties`
+   - macOS: `~/ArogyaPOS/config.properties`
+2. Set:
+   - `app.medicine.update.auto.enabled=true`
+   - `app.medicine.update.url=<direct CSV URL>`
+   - optional interval/timeouts:
+     - `app.medicine.update.check.interval.hours=24`
+     - `app.medicine.update.connect.timeout.ms=8000`
+     - `app.medicine.update.read.timeout.ms=20000`
+3. Launch ArogyaPOS normally.
+
+The app checks the remote source on interval, stages `medicines_update.csv` in `~/ArogyaPOS/updates`, imports it on startup, and archives applied files.
+
+Recommended public source (India market dataset):
+
+- `https://raw.githubusercontent.com/junioralive/Indian-Medicine-Dataset/main/DATA/updated_indian_medicine_data.csv`
+
 HSN data is not sourced from CSV anymore. The active offline source is `src/main/resources/data/hsn.json`.
 
 ## Support Tools

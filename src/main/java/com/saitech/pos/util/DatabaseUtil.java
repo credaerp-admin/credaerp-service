@@ -9,6 +9,7 @@ import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,6 +24,7 @@ public class DatabaseUtil {
     private static final int MAX_RETRY_ATTEMPTS = 3;
     private static final long RETRY_BASE_DELAY_MS = 500;
     private static final ReentrantLock poolLock = new ReentrantLock();
+    private static final AtomicBoolean indexesInitialized = new AtomicBoolean(false);
 
     @FunctionalInterface
     interface DataSourceFactory {
@@ -69,6 +71,11 @@ public class DatabaseUtil {
                     logger.info("Initializing HikariCP connection pool for database: {} (driver: {})",
                             Constants.DB_URL, Constants.DB_DRIVER);
                     dataSource = createDataSource(config);
+
+                    // Ensure critical indexes are created as soon as the pool is ready
+                    if (isPostgresUrl(Constants.DB_URL)) {
+                        initializeIndexes();
+                    }
                 }
             } finally {
                 poolLock.unlock();
@@ -81,7 +88,8 @@ public class DatabaseUtil {
         SQLException lastException = null;
         for (int attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
             try {
-                return getOrCreateDataSource().getConnection();
+                Connection rawConnection = getOrCreateDataSource().getConnection();
+                return MonitoringJdbc.wrapConnection(rawConnection);
             } catch (SQLException e) {
                 lastException = e;
                 if (attempt < MAX_RETRY_ATTEMPTS) {
@@ -144,14 +152,46 @@ public class DatabaseUtil {
         return 0;
     }
 
+    public static void initializeIndexes() {
+        if (!indexesInitialized.compareAndSet(false, true)) {
+            return;
+        }
+
+        logger.info("Ensuring critical database performance indexes exist...");
+        try (Connection conn = getConnection();
+             Statement stmt = conn.createStatement()) {
+            
+            // held_sale cleanup optimization
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_held_sale_held_at ON held_sale (held_at)");
+            
+            // Dashboard stats optimizations
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice (tenant_id, invoice_date)");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_date ON sales_return (tenant_id, return_date)");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date)");
+            
+            // Item list and count optimizations
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item (tenant_id, is_active)");
+            
+            // Medicine Master lookups
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_btree ON medicine_master (brand_name)");
+            
+            logger.info("Database performance indexes initialized successfully.");
+        } catch (SQLException e) {
+            logger.error("Error initializing database indexes", e);
+            // Reset flag on failure so we can retry later if needed
+            indexesInitialized.set(false);
+        }
+    }
+
     public static String getLastBackupTime() {
-        String sql = "SELECT MAX(created_at) as last_backup FROM backup_history WHERE status = 'SUCCESS'";
+        // OPTIMIZATION: Use LIMIT 1 with ORDER BY instead of MAX() for better index usage
+        String sql = "SELECT created_at as last_backup FROM backup_history WHERE status = 'SUCCESS' ORDER BY created_at DESC LIMIT 1";
         try (Connection conn = getConnection();
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             if (rs.next()) {
                 LocalDateTime lastBackup = JdbcUtil.safeGetLocalDateTime(rs, "last_backup");
-                return lastBackup.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"));
+                return lastBackup != null ? lastBackup.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) : null;
             }
         } catch (SQLException e) {
             // Table might not exist yet, return null

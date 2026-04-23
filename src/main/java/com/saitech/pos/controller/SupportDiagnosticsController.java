@@ -92,7 +92,13 @@ public class SupportDiagnosticsController implements Initializable {
 
     private void refreshHealthStatus() {
         try {
-            ApplicationHealthMonitor.ApplicationHealth health = healthMonitor.getOverallHealth();
+            QueryResultCache cache = QueryResultCache.getInstance();
+            final String cacheKey = "support_diagnostics_health_snapshot";
+            ApplicationHealthMonitor.ApplicationHealth health = cache.get(cacheKey);
+            if (health == null) {
+                health = healthMonitor.getOverallHealth();
+                cache.put(cacheKey, health, 15);
+            }
             
             // Update overall status
             String statusText = "Overall Status: " + health.status;
@@ -123,7 +129,7 @@ public class SupportDiagnosticsController implements Initializable {
             addDetailRow("Avg Execution Time", queryStats.avgExecutionTimeMs + " ms");
 
             // Add cache stats
-            QueryResultCache.CacheStats cacheStats = QueryResultCache.getInstance().getStats();
+            QueryResultCache.CacheStats cacheStats = cache.getStats();
             addSectionHeader("Cache Performance");
             addDetailRow("Cache Entries", String.valueOf(cacheStats.entryCount));
             addDetailRow("Hit Rate", String.format("%.1f%%", cacheStats.hitRatePercent));
@@ -138,6 +144,7 @@ public class SupportDiagnosticsController implements Initializable {
 
             // Add transaction stats
             addSectionHeader("Transaction Statistics");
+            addDetailRow("Total Transactions", String.valueOf(health.totalTransactions));
             addDetailRow("Transaction Failures", String.valueOf(health.transactionFailures));
 
             if (refreshHealthBtn != null) {
@@ -281,6 +288,7 @@ public class SupportDiagnosticsController implements Initializable {
             report.append(String.format("  Leak Reports: %d\n", auditReport.totalLeakReportCount));
 
             report.append("\nTransactions:\n");
+            report.append(String.format("  Total: %d\n", health.totalTransactions));
             report.append(String.format("  Failures: %d\n", health.transactionFailures));
 
             report.append("============================================================\n");

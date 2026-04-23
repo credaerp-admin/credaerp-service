@@ -773,8 +773,11 @@ public class PurchaseController implements Initializable {
             if (itemSearchInternalUpdate || selectedItem == null) {
                 return;
             }
+            if (!itemSearchField.isFocused()) {
+                return;
+            }
             String currentText = newText == null ? "" : newText.trim();
-            if (!currentText.equalsIgnoreCase(buildSelectedItemDisplay(selectedItem))) {
+            if (!isSelectedItemDisplayText(currentText, selectedItem)) {
                 selectedItem = null;
             }
         });
@@ -1030,6 +1033,9 @@ public class PurchaseController implements Initializable {
         }
         try {
             if (selectedItem == null) {
+                recoverSelectedItemFromSearchText();
+            }
+            if (selectedItem == null) {
                 showAlert("Validation Error", "Please select an item first. Type and select from the dropdown.");
                 return;
             }
@@ -1174,6 +1180,52 @@ public class PurchaseController implements Initializable {
             itemSearchField.requestFocus();
             itemSearchField.positionCaret(itemSearchField.getText() != null ? itemSearchField.getText().length() : 0);
         });
+    }
+
+    private boolean isSelectedItemDisplayText(String typedText, Item item) {
+        if (item == null) {
+            return false;
+        }
+        String expected = buildSelectedItemDisplay(item);
+        return normalizeSearchText(typedText).equals(normalizeSearchText(expected));
+    }
+
+    private String normalizeSearchText(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.trim().replaceAll("\\s+", " ").toLowerCase();
+    }
+
+    private void recoverSelectedItemFromSearchText() {
+        String input = itemSearchField == null ? null : itemSearchField.getText();
+        if (input == null || input.trim().isEmpty()) {
+            return;
+        }
+
+        String trimmedInput = input.trim();
+        Item resolvedItem = null;
+        if (trimmedInput.contains("(") && trimmedInput.endsWith(")")) {
+            String barcode = trimmedInput.substring(trimmedInput.lastIndexOf("(") + 1, trimmedInput.length() - 1).trim();
+            if (!barcode.isEmpty()) {
+                resolvedItem = itemDAO.findByBarcode(barcode);
+            }
+        }
+        if (resolvedItem == null) {
+            resolvedItem = itemDAO.findByBarcode(trimmedInput);
+        }
+        if (resolvedItem == null) {
+            List<Item> candidates = itemDAO.searchItems(trimmedInput);
+            for (Item candidate : candidates) {
+                if (isSelectedItemDisplayText(trimmedInput, candidate)) {
+                    resolvedItem = candidate;
+                    break;
+                }
+            }
+        }
+        if (resolvedItem != null) {
+            selectedItem = resolvedItem;
+        }
     }
 
 
@@ -1425,6 +1477,10 @@ public class PurchaseController implements Initializable {
             showAlert("Audit Requirement", "Please provide a reason for 'Other Charges' for audit logging.");
             return;
         }
+        if (invoiceDate == null) {
+            showAlert("Validation Error", "Please select the vendor invoice date.");
+            return;
+        }
 
         setUIBusy(true);
 
@@ -1433,6 +1489,7 @@ public class PurchaseController implements Initializable {
             protected Integer call() throws Exception {
                 com.saitech.pos.model.PurchaseInvoice invoice = new com.saitech.pos.model.PurchaseInvoice();
                 invoice.setInvoiceNo(invoiceNo);
+                invoice.setVendorInvoiceNo(invoiceNo);
                 invoice.setInvoiceDate(invoiceDate);
                 invoice.setPaymentMode(paymentMode);
                 invoice.setPaymentStatus(paymentStatus);

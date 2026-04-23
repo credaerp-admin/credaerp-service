@@ -20,7 +20,9 @@ public class UnitDAO extends BaseDAO<Unit> {
             createDefaultUnit("BOX", "BOX", "BOX", "Box based packing unit", false, true),
             createDefaultUnit("STRIP", "STRIP", "STRIP", "Strip based packing unit", false, true),
             createDefaultUnit("BOTTLE", "BOTTLE", "BTL", "Bottle based packing unit", false, true),
-            createDefaultUnit("VIAL", "VIAL", "VIAL", "Vial based packing unit", false, true)
+            createDefaultUnit("VIAL", "VIAL", "VIAL", "Vial based packing unit", false, true),
+            createDefaultUnit("CAP", "CAPSULE", "CAP", "Capsule based sale unit", true, false),
+            createDefaultUnit("TAB", "TABLET", "TAB", "Tablet based sale unit", true, false)
     );
 
     @Override

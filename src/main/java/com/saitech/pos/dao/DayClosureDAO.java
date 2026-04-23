@@ -85,8 +85,8 @@ public class DayClosureDAO {
                             }
                         }
                     }
-                    // No records at all for today? Initialize with yesterday's last cash if possible
-                    closure.setOpeningBalance(getLatestClosureActualCash());
+                    // No records for the effective date? Carry forward from the latest prior CLOSED shift.
+                    closure.setOpeningBalance(getLatestClosureActualCashOnOrBefore(effectiveDate));
                 }
             }
         } catch (SQLException e) {
@@ -199,11 +199,17 @@ public class DayClosureDAO {
     }
 
     public BigDecimal getLatestClosureActualCash() {
+        return getLatestClosureActualCashOnOrBefore(LocalDate.now());
+    }
+
+    public BigDecimal getLatestClosureActualCashOnOrBefore(LocalDate date) {
+        LocalDate targetDate = date != null ? date : LocalDate.now();
         String sql = "SELECT actual_cash_counted FROM day_closure WHERE tenant_id = ? " +
-                     "AND status = 'CLOSED' ORDER BY closure_date DESC, id DESC LIMIT 1";
+                     "AND status = 'CLOSED' AND closure_date <= ? ORDER BY closure_date DESC, id DESC LIMIT 1";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setDate(2, Date.valueOf(targetDate));
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     return JdbcUtil.safeGetBigDecimal(rs, "actual_cash_counted");

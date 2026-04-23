@@ -20,6 +20,11 @@ public class SaleInvoice {
     private String customerPhone;
     private String customerAddress;
     private String customerGstin;
+    private String documentType;
+    private String supplyType;
+    private String placeOfSupplyStateCode;
+    private boolean reverseCharge;
+    private String filingPeriod;
     private LocalDateTime invoiceDate;
     private BigDecimal totalAmount = BigDecimal.ZERO;        // Total MRP
     private BigDecimal discountAmount = BigDecimal.ZERO;     // Total discount

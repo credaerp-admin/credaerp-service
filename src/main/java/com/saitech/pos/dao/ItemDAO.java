@@ -3,6 +3,7 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.model.ItemBatch;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 
@@ -22,7 +23,7 @@ public class ItemDAO {
     private static final Logger logger = LoggerFactory.getLogger(ItemDAO.class);
     private static final int SEARCH_RESULT_LIMIT = 20;
     private static final String ITEM_SELECT_FIELDS = "SELECT i.*, b.name as brand_name, c.name as category_name, " +
-            "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, " +
+            "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, t.tax_type as tax_type, " +
             "ds.name as drug_schedule_name, r.name as rack_name ";
     private static final String ITEM_DETAIL_JOINS =
             "LEFT JOIN brand b ON i.brand_id = b.id AND b.tenant_id = i.tenant_id " +
@@ -697,6 +698,7 @@ public class ItemDAO {
         item.setTaxId(JdbcUtil.safeGetInt(rs, "tax_id"));
         item.setTaxName(JdbcUtil.safeGetString(rs, "tax_name"));
         item.setTaxPercentage(JdbcUtil.safeGetBigDecimal(rs, "tax_percentage"));
+        item.setTaxType(GstComplianceUtil.resolveSupplyCategory(JdbcUtil.safeGetString(rs, "tax_type")));
         item.setReorderLevel(JdbcUtil.safeGetInt(rs, "reorder_level"));
         item.setCurrentStock(JdbcUtil.safeGetInt(rs, "current_stock"));
         item.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));

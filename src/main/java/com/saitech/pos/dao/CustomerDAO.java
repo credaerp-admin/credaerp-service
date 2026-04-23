@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.Customer;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 
@@ -165,19 +166,26 @@ public class CustomerDAO {
             logger.warn("Validation failed: Customer name cannot be null or empty.");
             return false;
         }
+        String normalizedGstin = GstComplianceUtil.normalizeGstin(customer.getGstNo());
+        String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(customer.getStateCode(), normalizedGstin, "");
+        String registrationType = GstComplianceUtil.resolveRegistrationType(customer.getGstRegistrationType(), normalizedGstin);
         
-        String sql = "INSERT INTO customer (name, phone, email, address, pincode, doctor_name, gst_no, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO customer (name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, customer.getName());
-            ps.setString(2, customer.getPhone());
-            ps.setString(3, customer.getEmail());
-            ps.setString(4, customer.getAddress());
-            ps.setString(5, customer.getPincode());
-            ps.setString(6, customer.getDoctorName());
-            ps.setString(7, customer.getGstNo());
-            ps.setInt(8, TenantContext.getCurrentTenantId());
+            ps.setString(2, GstComplianceUtil.resolveLegalName(customer.getLegalName(), customer.getName()));
+            ps.setString(3, customer.getPhone());
+            ps.setString(4, customer.getEmail());
+            ps.setString(5, customer.getAddress());
+            ps.setString(6, customer.getPincode());
+            ps.setString(7, customer.getDoctorName());
+            ps.setString(8, normalizedGstin);
+            ps.setString(9, stateCode);
+            ps.setString(10, registrationType);
+            ps.setInt(11, TenantContext.getCurrentTenantId());
 
             int affected = ps.executeUpdate();
             if (affected > 0) {
@@ -199,20 +207,27 @@ public class CustomerDAO {
             logger.warn("Validation failed for update: Customer ID > 0 and name are required.");
             return false;
         }
+        String normalizedGstin = GstComplianceUtil.normalizeGstin(customer.getGstNo());
+        String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(customer.getStateCode(), normalizedGstin, "");
+        String registrationType = GstComplianceUtil.resolveRegistrationType(customer.getGstRegistrationType(), normalizedGstin);
 
-        String sql = "UPDATE customer SET name=?, phone=?, email=?, address=?, pincode=?, doctor_name=?, gst_no=? WHERE id=? AND tenant_id=?";
+        String sql = "UPDATE customer SET name=?, legal_name=?, phone=?, email=?, address=?, pincode=?, doctor_name=?, gst_no=?, state_code=?, gst_registration_type=? " +
+                "WHERE id=? AND tenant_id=?";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, customer.getName());
-            ps.setString(2, customer.getPhone());
-            ps.setString(3, customer.getEmail());
-            ps.setString(4, customer.getAddress());
-            ps.setString(5, customer.getPincode());
-            ps.setString(6, customer.getDoctorName());
-            ps.setString(7, customer.getGstNo());
-            ps.setInt(8, customer.getId());
-            ps.setInt(9, TenantContext.getCurrentTenantId());
+            ps.setString(2, GstComplianceUtil.resolveLegalName(customer.getLegalName(), customer.getName()));
+            ps.setString(3, customer.getPhone());
+            ps.setString(4, customer.getEmail());
+            ps.setString(5, customer.getAddress());
+            ps.setString(6, customer.getPincode());
+            ps.setString(7, customer.getDoctorName());
+            ps.setString(8, normalizedGstin);
+            ps.setString(9, stateCode);
+            ps.setString(10, registrationType);
+            ps.setInt(11, customer.getId());
+            ps.setInt(12, TenantContext.getCurrentTenantId());
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
             logger.error("Database error in CustomerDAO", e);
@@ -290,12 +305,15 @@ public class CustomerDAO {
         Customer customer = new Customer();
         customer.setId(JdbcUtil.safeGetInt(rs, "id"));
         customer.setName(JdbcUtil.safeGetString(rs, "name"));
+        customer.setLegalName(JdbcUtil.safeGetString(rs, "legal_name"));
         customer.setPhone(JdbcUtil.safeGetString(rs, "phone"));
         customer.setEmail(JdbcUtil.safeGetString(rs, "email"));
         customer.setAddress(JdbcUtil.safeGetString(rs, "address"));
         customer.setPincode(JdbcUtil.safeGetString(rs, "pincode"));
         customer.setDoctorName(JdbcUtil.safeGetString(rs, "doctor_name"));
         customer.setGstNo(JdbcUtil.safeGetString(rs, "gst_no"));
+        customer.setStateCode(JdbcUtil.safeGetString(rs, "state_code"));
+        customer.setGstRegistrationType(JdbcUtil.safeGetString(rs, "gst_registration_type"));
         customer.setCreditBalance(JdbcUtil.safeGetBigDecimal(rs, "credit_balance"));
         customer.setLoyaltyPoints(JdbcUtil.safeGetInt(rs, "loyalty_points"));
         customer.setCurrentBalance(JdbcUtil.safeGetBigDecimal(rs, "current_balance"));

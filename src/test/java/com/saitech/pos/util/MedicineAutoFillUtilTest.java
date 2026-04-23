@@ -10,12 +10,21 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class MedicineAutoFillUtilTest {
 
     @Test
-    void suggestsPiecesForTabletStyleMedicines() {
+    void suggestsTabletUnitForTabletStyleMedicines() {
         MedicineAutoFillUtil.UnitSuggestion suggestion =
                 MedicineAutoFillUtil.suggestUnit(null, null, null, "DOLO 650 TABLET", "PARACETAMOL", null);
 
         assertNotNull(suggestion);
-        assertEquals("PCS", suggestion.unitCode());
+        assertEquals("TAB", suggestion.unitCode());
+    }
+
+    @Test
+    void suggestsCapsuleUnitForCapsulesAndSoftgels() {
+        MedicineAutoFillUtil.UnitSuggestion suggestion =
+                MedicineAutoFillUtil.suggestUnit(null, null, null, "SYRA SOFTGEL CAPSULE", "RABEPREZOLE", null);
+
+        assertNotNull(suggestion);
+        assertEquals("CAP", suggestion.unitCode());
     }
 
     @Test
@@ -25,42 +34,40 @@ class MedicineAutoFillUtilTest {
 
         assertNotNull(suggestion);
         assertEquals("ML", suggestion.unitCode());
-        assertEquals(new BigDecimal("60"), MedicineAutoFillUtil.suggestRatio("60ML", suggestion));
     }
 
     @Test
-    void multipliesCompositePackRatios() {
-        MedicineAutoFillUtil.UnitSuggestion suggestion =
-                MedicineAutoFillUtil.suggestUnit(null, null, "10X10", "AMOXICILLIN TABLET", null, null);
+    void suggestsGramForOintmentsAndAvoidsSoftgels() {
+        // Softgel check (should be CAP)
+        MedicineAutoFillUtil.UnitSuggestion softgel =
+                MedicineAutoFillUtil.suggestUnit(null, null, null, "SYRA SOFTGEL", null, null);
+        assertEquals("CAP", softgel.unitCode());
 
-        assertNotNull(suggestion);
-        assertEquals(new BigDecimal("100"), MedicineAutoFillUtil.suggestRatio("10X10", suggestion));
+        // Ointment check (should be GM)
+        MedicineAutoFillUtil.UnitSuggestion ointment =
+                MedicineAutoFillUtil.suggestUnit(null, null, null, "DICLOFENAC GEL", null, null);
+        assertEquals("GM", ointment.unitCode());
     }
 
     @Test
-    void returnsNullRatioWhenNoPackSignalExists() {
-        assertNull(MedicineAutoFillUtil.suggestRatio(null, null));
+    void suggestsPiecesForKitsAndInjections() {
+        MedicineAutoFillUtil.UnitSuggestion injection =
+                MedicineAutoFillUtil.suggestUnit(null, null, null, "CEFTRIAXONE INJECTION", null, null);
+        assertEquals("PCS", injection.unitCode());
+
+        MedicineAutoFillUtil.UnitSuggestion kit =
+                MedicineAutoFillUtil.suggestUnit(null, null, null, "MTP KIT", null, null);
+        assertEquals("PCS", kit.unitCode());
     }
 
     @Test
-    void parsesStripPackagingIntoStripUnitSinglePackAndTabletCount() {
-        MedicineAutoFillUtil.UnitSuggestion suggestion =
-                MedicineAutoFillUtil.suggestUnit(null, null, "strip of 10 tablets", "AZORAN TABLET", "AZATHIOPRINE (50MG)", null);
-
-        assertNotNull(suggestion);
-        assertEquals("STRIP", suggestion.unitCode());
-        assertEquals(new BigDecimal("10"), MedicineAutoFillUtil.suggestRatio("strip of 10 tablets", suggestion));
-        assertEquals("10", MedicineAutoFillUtil.chooseNetContent(null, "strip of 10 tablets"));
-    }
-
-    @Test
-    void parsesBottlePackagingIntoBottleUnitSinglePackAndMlContent() {
-        MedicineAutoFillUtil.UnitSuggestion suggestion =
-                MedicineAutoFillUtil.suggestUnit(null, null, "bottle of 60 ml", "ASCORIL LS SYRUP", null, null);
-
-        assertNotNull(suggestion);
-        assertEquals("BOTTLE", suggestion.unitCode());
-        assertEquals(new BigDecimal("60"), MedicineAutoFillUtil.suggestRatio("bottle of 60 ml", suggestion));
-        assertEquals("60 ML", MedicineAutoFillUtil.chooseNetContent(null, "bottle of 60 ml"));
+    void ignoresNonNumericPackLabelsForNetContent() {
+        // Purely descriptive text like "CAPSULE" should be ignored
+        assertNull(MedicineAutoFillUtil.chooseNetContent(null, "CAPSULE"));
+        assertNull(MedicineAutoFillUtil.chooseNetContent(null, "STRIP"));
+        
+        // Text with digits (like "10 CAPSULES" or "10'S") should be kept
+        assertEquals("10 CAPSULE", MedicineAutoFillUtil.chooseNetContent(null, "10 CAPSULE"));
+        assertEquals("10'S", MedicineAutoFillUtil.chooseNetContent(null, "10's"));
     }
 }

@@ -26,6 +26,237 @@ import java.util.Objects;
 public class ExtendedReportDAO {
     private static final Logger logger = LoggerFactory.getLogger(ExtendedReportDAO.class);
 
+    public List<Map<String, Object>> getGstr3bTieOutReport(LocalDate startDate, LocalDate endDate) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql = "WITH period AS (" +
+                "  SELECT ?::date AS start_date, ?::date AS end_date, ?::int AS tenant_id, ?::text AS tax_period" +
+                "), outward_books AS (" +
+                "  SELECT COALESCE(SUM(COALESCE(si.taxable_value, 0)), 0) AS taxable_value, " +
+                "         COALESCE(SUM(COALESCE(si.tax_amount, 0)), 0) AS tax_amount " +
+                "  FROM sales_item si " +
+                "  JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
+                "  JOIN period p ON TRUE " +
+                "  WHERE sinv.invoice_date BETWEEN p.start_date AND (p.end_date + INTERVAL '1 day' - INTERVAL '1 second') " +
+                "    AND si.tenant_id = p.tenant_id " +
+                "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled')" +
+                "), inward_books AS (" +
+                "  SELECT COALESCE(SUM(COALESCE(pi.net_amount, 0) - COALESCE(pi.tax_amount, 0)), 0) AS taxable_value, " +
+                "         COALESCE(SUM(COALESCE(pi.tax_amount, 0)), 0) AS tax_amount " +
+                "  FROM purchase_item pi " +
+                "  JOIN purchase_invoice pinv ON pi.purchase_id = pinv.id AND pinv.tenant_id = pi.tenant_id " +
+                "  JOIN period p ON TRUE " +
+                "  WHERE pinv.invoice_date BETWEEN p.start_date AND (p.end_date + INTERVAL '1 day' - INTERVAL '1 second') " +
+                "    AND pi.tenant_id = p.tenant_id" +
+                "), portal_2b AS (" +
+                "  SELECT COALESCE(SUM(COALESCE(pd.taxable_value, 0)), 0) AS taxable_value, " +
+                "         COALESCE(SUM(COALESCE(pd.total_tax, 0)), 0) AS tax_amount " +
+                "  FROM gst_portal_purchase_doc pd " +
+                "  JOIN period p ON TRUE " +
+                "  WHERE pd.tenant_id = p.tenant_id AND pd.source_type = 'GSTR2B' AND pd.tax_period = p.tax_period" +
+                "), portal_ims_pending AS (" +
+                "  SELECT COUNT(*) AS pending_count " +
+                "  FROM gst_portal_purchase_doc pd " +
+                "  JOIN period p ON TRUE " +
+                "  WHERE pd.tenant_id = p.tenant_id AND pd.source_type = 'IMS' AND pd.tax_period = p.tax_period " +
+                "    AND UPPER(COALESCE(pd.ims_action, '')) = 'PENDING'" +
+                ") " +
+                "SELECT * FROM (" +
+                "  SELECT 'Outward taxable (Books)' AS metric, ob.taxable_value AS books_value, NULL::numeric AS portal_value, NULL::numeric AS delta, " +
+                "         'Based on sales item taxable value for the selected month.' AS note " +
+                "  FROM outward_books ob " +
+                "  UNION ALL " +
+                "  SELECT 'Outward tax (Books)' AS metric, ob.tax_amount AS books_value, NULL::numeric AS portal_value, NULL::numeric AS delta, " +
+                "         'Based on sales item tax for the selected month.' AS note " +
+                "  FROM outward_books ob " +
+                "  UNION ALL " +
+                "  SELECT 'Inward taxable (Books)' AS metric, ib.taxable_value AS books_value, NULL::numeric AS portal_value, NULL::numeric AS delta, " +
+                "         'Based on purchase item taxable (net minus tax) for the selected month.' AS note " +
+                "  FROM inward_books ib " +
+                "  UNION ALL " +
+                "  SELECT 'Inward tax (Books)' AS metric, ib.tax_amount AS books_value, NULL::numeric AS portal_value, NULL::numeric AS delta, " +
+                "         'Based on purchase item tax for the selected month.' AS note " +
+                "  FROM inward_books ib " +
+                "  UNION ALL " +
+                "  SELECT 'Inward taxable (Portal 2B)' AS metric, NULL::numeric AS books_value, p2b.taxable_value AS portal_value, NULL::numeric AS delta, " +
+                "         'Based on imported GSTR-2B portal taxable value for the tax period.' AS note " +
+                "  FROM portal_2b p2b " +
+                "  UNION ALL " +
+                "  SELECT 'Inward tax (Portal 2B)' AS metric, NULL::numeric AS books_value, p2b.tax_amount AS portal_value, NULL::numeric AS delta, " +
+                "         'Based on imported GSTR-2B portal tax for the tax period.' AS note " +
+                "  FROM portal_2b p2b " +
+                "  UNION ALL " +
+                "  SELECT 'Books vs Portal 2B tax delta' AS metric, ib.tax_amount AS books_value, p2b.tax_amount AS portal_value, " +
+                "         (COALESCE(ib.tax_amount, 0) - COALESCE(p2b.tax_amount, 0)) AS delta, " +
+                "         'Positive means books tax is higher than portal 2B for the selected period.' AS note " +
+                "  FROM inward_books ib CROSS JOIN portal_2b p2b " +
+                "  UNION ALL " +
+                "  SELECT 'IMS pending invoices' AS metric, NULL::numeric AS books_value, NULL::numeric AS portal_value, NULL::numeric AS delta, " +
+                "         ('Pending: ' || p.pending_count::text || ' invoices in IMS for the tax period.') AS note " +
+                "  FROM portal_ims_pending p" +
+                ") t";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            String taxPeriod = startDate.withDayOfMonth(1).toString().substring(0, 7);
+            int idx = 1;
+            ps.setObject(idx++, startDate);
+            ps.setObject(idx++, endDate);
+            ps.setInt(idx++, tenantId);
+            ps.setString(idx++, taxPeriod);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("metric", JdbcUtil.safeGetString(rs, "metric"));
+                    row.put("books_value", JdbcUtil.safeGetBigDecimal(rs, "books_value"));
+                    row.put("portal_value", JdbcUtil.safeGetBigDecimal(rs, "portal_value"));
+                    row.put("delta", JdbcUtil.safeGetBigDecimal(rs, "delta"));
+                    row.put("note", JdbcUtil.safeGetString(rs, "note"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating GSTR-3B tie-out report", e);
+        }
+        return rows;
+    }
+
+    /**
+     * Draft GSTR-3B figures computed from books, plus limited portal reference values where available.
+     * This is a working paper export for accountants, not a statutory JSON generator.
+     */
+    public List<Map<String, Object>> getGstr3bDraftBooksReport(LocalDate startDate, LocalDate endDate) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql = "WITH period AS (" +
+                "  SELECT ?::date AS start_date, ?::date AS end_date, ?::int AS tenant_id, ?::text AS tax_period" +
+                "), outward_taxable AS (" +
+                "  SELECT COALESCE(SUM(COALESCE(si.taxable_value, 0)), 0) AS taxable_value, " +
+                "         COALESCE(SUM(COALESCE(si.tax_amount, 0) - COALESCE(si.cgst_amount, 0) - COALESCE(si.sgst_amount, 0)), 0) AS igst, " +
+                "         COALESCE(SUM(COALESCE(si.cgst_amount, 0)), 0) AS cgst, " +
+                "         COALESCE(SUM(COALESCE(si.sgst_amount, 0)), 0) AS sgst, " +
+                "         COALESCE(SUM(COALESCE(si.tax_amount, 0)), 0) AS total_tax " +
+                "  FROM sales_item si " +
+                "  JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
+                "  JOIN period p ON TRUE " +
+                "  WHERE sinv.invoice_date BETWEEN p.start_date AND (p.end_date + INTERVAL '1 day' - INTERVAL '1 second') " +
+                "    AND si.tenant_id = p.tenant_id " +
+                "    AND (sinv.status IS NULL OR sinv.status <> 'Cancelled') " +
+                "    AND UPPER(COALESCE(si.gst_supply_category, 'TAXABLE')) = 'TAXABLE'" +
+                "), outward_non_taxable AS (" +
+                "  SELECT UPPER(COALESCE(si.gst_supply_category, '')) AS supply_category, " +
+                "         COALESCE(SUM(COALESCE(si.taxable_value, 0)), 0) AS taxable_value, " +
+                "         COALESCE(SUM(COALESCE(si.net_amount, 0)), 0) AS total_value " +
+                "  FROM sales_item si " +
+                "  JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
+                "  JOIN period p ON TRUE " +
+                "  WHERE sinv.invoice_date BETWEEN p.start_date AND (p.end_date + INTERVAL '1 day' - INTERVAL '1 second') " +
+                "    AND si.tenant_id = p.tenant_id " +
+                "    AND (sinv.status IS NULL OR sinv.status <> 'Cancelled') " +
+                "    AND UPPER(COALESCE(si.gst_supply_category, 'TAXABLE')) <> 'TAXABLE' " +
+                "  GROUP BY UPPER(COALESCE(si.gst_supply_category, ''))" +
+                "), inward_itc_registered AS (" +
+                "  SELECT COALESCE(SUM(COALESCE(pi.net_amount, 0) - COALESCE(pi.tax_amount, 0)), 0) AS taxable_value, " +
+                "         COALESCE(SUM(COALESCE(pi.tax_amount, 0) - COALESCE(pi.cgst_amount, 0) - COALESCE(pi.sgst_amount, 0)), 0) AS igst, " +
+                "         COALESCE(SUM(COALESCE(pi.cgst_amount, 0)), 0) AS cgst, " +
+                "         COALESCE(SUM(COALESCE(pi.sgst_amount, 0)), 0) AS sgst, " +
+                "         COALESCE(SUM(COALESCE(pi.tax_amount, 0)), 0) AS total_tax " +
+                "  FROM purchase_item pi " +
+                "  JOIN purchase_invoice pinv ON pi.purchase_id = pinv.id AND pinv.tenant_id = pi.tenant_id " +
+                "  LEFT JOIN vendor v ON pinv.vendor_id = v.id AND v.tenant_id = pinv.tenant_id " +
+                "  JOIN period p ON TRUE " +
+                "  WHERE pinv.invoice_date BETWEEN p.start_date AND p.end_date " +
+                "    AND pi.tenant_id = p.tenant_id " +
+                "    AND COALESCE(pinv.is_reverse_charge, FALSE) = FALSE " +
+                "    AND COALESCE(NULLIF(TRIM(COALESCE(v.gst_no, '')), ''), '') <> ''" +
+                "), inward_rcm AS (" +
+                "  SELECT COALESCE(SUM(COALESCE(pi.net_amount, 0) - COALESCE(pi.tax_amount, 0)), 0) AS taxable_value, " +
+                "         COALESCE(SUM(COALESCE(pi.tax_amount, 0) - COALESCE(pi.cgst_amount, 0) - COALESCE(pi.sgst_amount, 0)), 0) AS igst, " +
+                "         COALESCE(SUM(COALESCE(pi.cgst_amount, 0)), 0) AS cgst, " +
+                "         COALESCE(SUM(COALESCE(pi.sgst_amount, 0)), 0) AS sgst, " +
+                "         COALESCE(SUM(COALESCE(pi.tax_amount, 0)), 0) AS total_tax " +
+                "  FROM purchase_item pi " +
+                "  JOIN purchase_invoice pinv ON pi.purchase_id = pinv.id AND pinv.tenant_id = pi.tenant_id " +
+                "  JOIN period p ON TRUE " +
+                "  WHERE pinv.invoice_date BETWEEN p.start_date AND p.end_date " +
+                "    AND pi.tenant_id = p.tenant_id " +
+                "    AND COALESCE(pinv.is_reverse_charge, FALSE) = TRUE" +
+                "), portal_2b AS (" +
+                "  SELECT COALESCE(SUM(COALESCE(pd.taxable_value, 0)), 0) AS taxable_value, " +
+                "         COALESCE(SUM(COALESCE(pd.total_tax, 0)), 0) AS total_tax " +
+                "  FROM gst_portal_purchase_doc pd " +
+                "  JOIN period p ON TRUE " +
+                "  WHERE pd.tenant_id = p.tenant_id AND pd.source_type = 'GSTR2B' AND pd.tax_period = p.tax_period" +
+                "), ims_pending AS (" +
+                "  SELECT COUNT(*) AS pending_count " +
+                "  FROM gst_portal_purchase_doc pd " +
+                "  JOIN period p ON TRUE " +
+                "  WHERE pd.tenant_id = p.tenant_id AND pd.source_type = 'IMS' AND pd.tax_period = p.tax_period " +
+                "    AND UPPER(COALESCE(pd.ims_action, '')) = 'PENDING'" +
+                ") " +
+                "SELECT * FROM (" +
+                "  SELECT '3.1(a)' AS table_code, 'Outward taxable supplies' AS metric, ot.taxable_value, ot.igst, ot.cgst, ot.sgst, ot.total_tax, " +
+                "         'Derived from sales items marked TAXABLE (excluding cancelled invoices).' AS note " +
+                "  FROM outward_taxable ot " +
+                "  UNION ALL " +
+                "  SELECT '3.1(c)' AS table_code, 'Outward nil rated supplies' AS metric, ont.taxable_value, 0::numeric AS igst, 0::numeric AS cgst, 0::numeric AS sgst, 0::numeric AS total_tax, " +
+                "         'Derived from sales items marked NIL_RATED.' AS note " +
+                "  FROM outward_non_taxable ont WHERE ont.supply_category = 'NIL_RATED' " +
+                "  UNION ALL " +
+                "  SELECT '3.1(c)' AS table_code, 'Outward exempt supplies' AS metric, ont.taxable_value, 0::numeric AS igst, 0::numeric AS cgst, 0::numeric AS sgst, 0::numeric AS total_tax, " +
+                "         'Derived from sales items marked EXEMPT.' AS note " +
+                "  FROM outward_non_taxable ont WHERE ont.supply_category = 'EXEMPT' " +
+                "  UNION ALL " +
+                "  SELECT '3.1(c)' AS table_code, 'Outward non-GST supplies' AS metric, ont.taxable_value, 0::numeric AS igst, 0::numeric AS cgst, 0::numeric AS sgst, 0::numeric AS total_tax, " +
+                "         'Derived from sales items marked NON_GST.' AS note " +
+                "  FROM outward_non_taxable ont WHERE ont.supply_category = 'NON_GST' " +
+                "  UNION ALL " +
+                "  SELECT '3.1(d)' AS table_code, 'Inward supplies liable to RCM (tax)' AS metric, ir.taxable_value, ir.igst, ir.cgst, ir.sgst, ir.total_tax, " +
+                "         'Derived from purchase invoices flagged Reverse Charge.' AS note " +
+                "  FROM inward_rcm ir " +
+                "  UNION ALL " +
+                "  SELECT '4(A)' AS table_code, 'ITC available (registered inward, non-RCM)' AS metric, ii.taxable_value, ii.igst, ii.cgst, ii.sgst, ii.total_tax, " +
+                "         'Derived from purchase items where vendor GSTIN exists and invoice is not RCM.' AS note " +
+                "  FROM inward_itc_registered ii " +
+                "  UNION ALL " +
+                "  SELECT 'Ref' AS table_code, 'Portal GSTR-2B inward tax (total)' AS metric, p2b.taxable_value, 0::numeric AS igst, 0::numeric AS cgst, 0::numeric AS sgst, p2b.total_tax, " +
+                "         'Reference only: portal 2B does not provide CGST/SGST split in the imported JSON. Use the tie-out report for delta.' AS note " +
+                "  FROM portal_2b p2b " +
+                "  UNION ALL " +
+                "  SELECT 'Ref' AS table_code, 'IMS pending invoices (count)' AS metric, NULL::numeric AS taxable_value, NULL::numeric AS igst, NULL::numeric AS cgst, NULL::numeric AS sgst, NULL::numeric AS total_tax, " +
+                "         ('Pending in IMS: ' || p.pending_count::text) AS note " +
+                "  FROM ims_pending p" +
+                ") t";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            String taxPeriod = startDate.withDayOfMonth(1).toString().substring(0, 7);
+            int idx = 1;
+            ps.setObject(idx++, startDate);
+            ps.setObject(idx++, endDate);
+            ps.setInt(idx++, tenantId);
+            ps.setString(idx, taxPeriod);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("table_code", JdbcUtil.safeGetString(rs, "table_code"));
+                    row.put("metric", JdbcUtil.safeGetString(rs, "metric"));
+                    row.put("taxable_value", JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
+                    row.put("igst", JdbcUtil.safeGetBigDecimal(rs, "igst"));
+                    row.put("cgst", JdbcUtil.safeGetBigDecimal(rs, "cgst"));
+                    row.put("sgst", JdbcUtil.safeGetBigDecimal(rs, "sgst"));
+                    row.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
+                    row.put("note", JdbcUtil.safeGetString(rs, "note"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating GSTR-3B draft (books) report", e);
+        }
+        return rows;
+    }
+
     public List<Map<String, Object>> getSalesSummary(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> rows = new ArrayList<>();
         String sql = "SELECT DATE(invoice_date) AS report_date, " +
@@ -696,6 +927,308 @@ public class ExtendedReportDAO {
             }
         } catch (SQLException e) {
             logger.error("Error generating tax integrity report", e);
+        }
+        return rows;
+    }
+
+    public List<Map<String, Object>> getPurchaseReconciliationReport(LocalDate startDate, LocalDate endDate) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql = "WITH line_summary AS (" +
+                "  SELECT p.id AS purchase_id, " +
+                "    COALESCE(SUM(COALESCE(pi.net_amount, 0) - COALESCE(pi.tax_amount, 0)), 0) AS taxable_value, " +
+                "    COALESCE(SUM(COALESCE(pi.tax_amount, 0)), 0) AS line_tax_amount, " +
+                "    COALESCE(SUM(COALESCE(pi.net_amount, 0)), 0) AS line_total_amount, " +
+                "    COUNT(*) FILTER (" +
+                "      WHERE ABS(ROUND((((COALESCE(pi.net_amount, 0) - COALESCE(pi.tax_amount, 0)) * COALESCE(pi.tax_percent, 0)) / 100.0)::numeric, 2) - COALESCE(pi.tax_amount, 0)) > 0.50" +
+                "    ) AS line_tax_issue_count " +
+                "  FROM purchase_invoice p " +
+                "  JOIN purchase_item pi ON pi.purchase_id = p.id AND pi.tenant_id = p.tenant_id " +
+                "  WHERE p.invoice_date BETWEEN ? AND ? " +
+                "    AND p.tenant_id = ? AND pi.tenant_id = ? " +
+                "  GROUP BY p.id" +
+                "), duplicate_docs AS (" +
+                "  SELECT COALESCE(NULLIF(UPPER(TRIM(v.gst_no)), ''), 'NO_GSTIN') AS vendor_gstin_key, " +
+                "    COALESCE(NULLIF(REGEXP_REPLACE(UPPER(TRIM(COALESCE(p.vendor_invoice_no, p.invoice_no))), '[^A-Z0-9]', '', 'g'), ''), 'NO_VENDOR_INV') AS supplier_invoice_key, " +
+                "    COUNT(*) AS duplicate_count " +
+                "  FROM purchase_invoice p " +
+                "  LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
+                "  WHERE p.invoice_date BETWEEN ? AND ? " +
+                "    AND p.tenant_id = ? " +
+                "  GROUP BY COALESCE(NULLIF(UPPER(TRIM(v.gst_no)), ''), 'NO_GSTIN'), " +
+                "    COALESCE(NULLIF(REGEXP_REPLACE(UPPER(TRIM(COALESCE(p.vendor_invoice_no, p.invoice_no))), '[^A-Z0-9]', '', 'g'), ''), 'NO_VENDOR_INV') " +
+                "  HAVING COUNT(*) > 1" +
+                "), portal_docs AS (" +
+                "  SELECT pd.id, pd.tax_period, COALESCE(NULLIF(pd.portal_section, ''), 'GSTR2B') AS portal_section, " +
+                "    COALESCE(NULLIF(pd.supplier_name, ''), 'Portal Supplier') AS supplier_name, " +
+                "    COALESCE(NULLIF(pd.supplier_gstin, ''), '') AS supplier_gstin, " +
+                "    COALESCE(NULLIF(pd.document_number, ''), '') AS document_number, pd.document_date, " +
+                "    COALESCE(NULLIF(pd.pos_state_code, ''), '') AS pos_state_code, COALESCE(pd.is_reverse_charge, FALSE) AS reverse_charge, " +
+                "    COALESCE(pd.taxable_value, 0) AS taxable_value, COALESCE(pd.total_tax, 0) AS total_tax, COALESCE(pd.total_value, 0) AS total_value, " +
+                "    COALESCE(NULLIF(UPPER(TRIM(pd.supplier_gstin)), ''), 'NO_GSTIN') AS supplier_gstin_key, " +
+                "    COALESCE(NULLIF(REGEXP_REPLACE(UPPER(TRIM(pd.document_number)), '[^A-Z0-9]', '', 'g'), ''), 'NO_SUPPLIER_INV') AS supplier_invoice_key " +
+                "  FROM gst_portal_purchase_doc pd " +
+                "  WHERE pd.tenant_id = ? " +
+                "    AND pd.source_type = 'GSTR2B' " +
+                "    AND pd.tax_period BETWEEN ? AND ?" +
+                "), ims_override AS (" +
+                "  SELECT DISTINCT ON (r.portal_purchase_doc_id) r.portal_purchase_doc_id, COALESCE(NULLIF(r.reason_code, ''), '') AS override_bucket " +
+                "  FROM gst_reconciliation_result r " +
+                "  WHERE r.tenant_id = ? AND r.tax_period BETWEEN ? AND ? AND r.recon_type = 'PURCHASE_IMS' AND r.portal_purchase_doc_id IS NOT NULL " +
+                "  ORDER BY r.portal_purchase_doc_id, r.created_at DESC" +
+                "), ims_docs AS (" +
+                "  SELECT pd.id, pd.tax_period, COALESCE(NULLIF(pd.portal_section, ''), 'IMS') AS portal_section, " +
+                "    COALESCE(NULLIF(pd.supplier_name, ''), 'Portal Supplier') AS supplier_name, " +
+                "    COALESCE(NULLIF(pd.supplier_gstin, ''), '') AS supplier_gstin, " +
+                "    COALESCE(NULLIF(pd.document_number, ''), '') AS document_number, pd.document_date, " +
+                "    COALESCE(NULLIF(pd.pos_state_code, ''), '') AS pos_state_code, COALESCE(pd.is_reverse_charge, FALSE) AS reverse_charge, " +
+                "    COALESCE(pd.taxable_value, 0) AS taxable_value, COALESCE(pd.total_tax, 0) AS total_tax, COALESCE(pd.total_value, 0) AS total_value, " +
+                "    CASE " +
+                "      WHEN UPPER(COALESCE(io.override_bucket, '')) LIKE 'IMS:%' THEN UPPER(TRIM(SUBSTRING(io.override_bucket FROM 5))) " +
+                "      ELSE UPPER(COALESCE(NULLIF(pd.ims_action, ''), '')) END AS effective_ims_action, " +
+                "    COALESCE(NULLIF(UPPER(TRIM(pd.supplier_gstin)), ''), 'NO_GSTIN') AS supplier_gstin_key, " +
+                "    COALESCE(NULLIF(REGEXP_REPLACE(UPPER(TRIM(pd.document_number)), '[^A-Z0-9]', '', 'g'), ''), 'NO_SUPPLIER_INV') AS supplier_invoice_key " +
+                "  FROM gst_portal_purchase_doc pd " +
+                "  LEFT JOIN ims_override io ON io.portal_purchase_doc_id = pd.id " +
+                "  WHERE pd.tenant_id = ? " +
+                "    AND pd.source_type = 'IMS' " +
+                "    AND pd.tax_period BETWEEN ? AND ?" +
+                "), portal_available AS (" +
+                "  SELECT EXISTS(SELECT 1 FROM portal_docs) AS has_portal_docs" +
+                "), ims_available AS (" +
+                "  SELECT EXISTS(SELECT 1 FROM ims_docs) AS has_ims_docs" +
+                "), purchase_override AS (" +
+                "  SELECT DISTINCT ON (r.purchase_invoice_id) r.id AS override_id, r.purchase_invoice_id, r.status AS override_status, " +
+                "    COALESCE(NULLIF(r.reason_code, ''), '') AS override_bucket, COALESCE(NULLIF(r.action_required, ''), '') AS override_action_required " +
+                "  FROM gst_reconciliation_result r " +
+                "  WHERE r.tenant_id = ? AND r.tax_period BETWEEN ? AND ? AND r.recon_type = 'PURCHASE_2B' AND r.purchase_invoice_id IS NOT NULL " +
+                "  ORDER BY r.purchase_invoice_id, r.created_at DESC" +
+                "), portal_override AS (" +
+                "  SELECT DISTINCT ON (r.portal_purchase_doc_id) r.id AS override_id, r.portal_purchase_doc_id, r.status AS override_status, " +
+                "    COALESCE(NULLIF(r.reason_code, ''), '') AS override_bucket, COALESCE(NULLIF(r.action_required, ''), '') AS override_action_required " +
+                "  FROM gst_reconciliation_result r " +
+                "  WHERE r.tenant_id = ? AND r.tax_period BETWEEN ? AND ? AND r.recon_type = 'PURCHASE_2B' AND r.portal_purchase_doc_id IS NOT NULL " +
+                "  ORDER BY r.portal_purchase_doc_id, r.created_at DESC" +
+                "), override_action AS (" +
+                "  SELECT DISTINCT ON (a.reconciliation_result_id) a.reconciliation_result_id, a.action_type, a.action_note " +
+                "  FROM gst_reconciliation_action a " +
+                "  WHERE a.tenant_id = ? " +
+                "  ORDER BY a.reconciliation_result_id, a.created_at DESC" +
+                "), books_reconciliation AS (" +
+                "  SELECT p.id AS purchase_id, p.invoice_no AS books_invoice_no, COALESCE(p.vendor_invoice_no, p.invoice_no) AS supplier_invoice_no, " +
+                "    DATE(p.invoice_date) AS invoice_date, COALESCE(v.name, 'Unknown Vendor') AS vendor_name, " +
+                "    COALESCE(NULLIF(v.gst_no, ''), '') AS vendor_gstin, COALESCE(NULLIF(p.place_of_supply_state_code, ''), '') AS pos_state_code, " +
+                "    COALESCE(NULLIF(p.filing_period, ''), TO_CHAR(p.invoice_date, 'YYYY-MM')) AS filing_period, COALESCE(p.is_reverse_charge, FALSE) AS reverse_charge, " +
+                "    COALESCE(ls.taxable_value, 0) AS taxable_value, COALESCE(p.tax_amount, 0) AS header_tax_amount, COALESCE(p.net_amount, 0) AS header_total_amount, " +
+                "    COALESCE(ls.line_tax_amount, 0) AS line_tax_amount, COALESCE(ls.line_total_amount, 0) AS line_total_amount, " +
+                "    COALESCE(ls.line_tax_issue_count, 0) AS line_tax_issue_count, " +
+                "    COALESCE(NULLIF(UPPER(TRIM(v.gst_no)), ''), 'NO_GSTIN') AS vendor_gstin_key, " +
+                "    COALESCE(NULLIF(REGEXP_REPLACE(UPPER(TRIM(COALESCE(p.vendor_invoice_no, p.invoice_no))), '[^A-Z0-9]', '', 'g'), ''), 'NO_VENDOR_INV') AS supplier_invoice_key, " +
+                "    (COALESCE(NULLIF(UPPER(TRIM(v.gst_no)), ''), 'NO_GSTIN') || '|' || COALESCE(NULLIF(REGEXP_REPLACE(UPPER(TRIM(COALESCE(p.vendor_invoice_no, p.invoice_no))), '[^A-Z0-9]', '', 'g'), ''), 'NO_VENDOR_INV') || '|' || COALESCE(NULLIF(p.filing_period, ''), TO_CHAR(p.invoice_date, 'YYYY-MM'))) AS match_key, " +
+                "    CASE " +
+                "      WHEN COALESCE(NULLIF(v.gst_no, ''), '') = '' THEN 'Missing Supplier GSTIN' " +
+                "      WHEN COALESCE(NULLIF(TRIM(COALESCE(p.vendor_invoice_no, p.invoice_no)), ''), '') = '' THEN 'Missing Supplier Invoice' " +
+                "      WHEN dd.duplicate_count IS NOT NULL THEN 'Possible Duplicate Booking' " +
+                "      WHEN COALESCE(NULLIF(p.filing_period, ''), TO_CHAR(p.invoice_date, 'YYYY-MM')) <> TO_CHAR(p.invoice_date, 'YYYY-MM') THEN 'Filing Period Review' " +
+                "      WHEN ABS(COALESCE(ls.line_total_amount, 0) - COALESCE(p.net_amount, 0)) > 1 THEN 'Header Net Mismatch' " +
+                "      WHEN ABS(COALESCE(ls.line_tax_amount, 0) - COALESCE(p.tax_amount, 0)) > 1 THEN 'Header Tax Mismatch' " +
+                "      WHEN COALESCE(ls.line_tax_issue_count, 0) > 0 THEN 'Line Tax Mismatch' " +
+                "      WHEN COALESCE(NULLIF(p.place_of_supply_state_code, ''), '') = '' THEN 'Place of Supply Review' " +
+                "      WHEN COALESCE(p.is_reverse_charge, FALSE) THEN 'Reverse Charge Review' " +
+                "      ELSE 'Books Ready' " +
+                "    END AS books_bucket, " +
+                "    CASE " +
+                "      WHEN COALESCE(NULLIF(v.gst_no, ''), '') = '' THEN 'Collect supplier GSTIN and update vendor master before matching with GSTR-2B.' " +
+                "      WHEN COALESCE(NULLIF(TRIM(COALESCE(p.vendor_invoice_no, p.invoice_no)), ''), '') = '' THEN 'Update supplier invoice number exactly as vendor document for portal match.' " +
+                "      WHEN dd.duplicate_count IS NOT NULL THEN 'Verify duplicate booking against vendor GSTIN and supplier invoice number.' " +
+                "      WHEN COALESCE(NULLIF(p.filing_period, ''), TO_CHAR(p.invoice_date, 'YYYY-MM')) <> TO_CHAR(p.invoice_date, 'YYYY-MM') THEN 'Correct tax period so the invoice appears in the right monthly reconciliation bucket.' " +
+                "      WHEN ABS(COALESCE(ls.line_total_amount, 0) - COALESCE(p.net_amount, 0)) > 1 THEN 'Reconcile purchase header total with item lines before accountant handoff.' " +
+                "      WHEN ABS(COALESCE(ls.line_tax_amount, 0) - COALESCE(p.tax_amount, 0)) > 1 THEN 'Reconcile purchase header tax with item-wise tax before claiming ITC.' " +
+                "      WHEN COALESCE(ls.line_tax_issue_count, 0) > 0 THEN 'Check item-wise tax calculation, tax percent, and landed cost assumptions.' " +
+                "      WHEN COALESCE(NULLIF(p.place_of_supply_state_code, ''), '') = '' THEN 'Update place of supply for deterministic inward matching and ITC review.' " +
+                "      WHEN COALESCE(p.is_reverse_charge, FALSE) THEN 'Review reverse charge separately because it is not a regular GSTR-2B ITC claim.' " +
+                "      ELSE 'Books are ready for supplier-side and GSTR-2B reconciliation.' " +
+                "    END AS books_action " +
+                "  FROM purchase_invoice p " +
+                "  LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
+                "  LEFT JOIN line_summary ls ON ls.purchase_id = p.id " +
+                "  LEFT JOIN duplicate_docs dd ON dd.vendor_gstin_key = COALESCE(NULLIF(UPPER(TRIM(v.gst_no)), ''), 'NO_GSTIN') " +
+                "    AND dd.supplier_invoice_key = COALESCE(NULLIF(REGEXP_REPLACE(UPPER(TRIM(COALESCE(p.vendor_invoice_no, p.invoice_no))), '[^A-Z0-9]', '', 'g'), ''), 'NO_VENDOR_INV') " +
+                "  WHERE p.invoice_date BETWEEN ? AND ? " +
+                "    AND p.tenant_id = ?" +
+                "), ranked_portal_matches AS (" +
+                "  SELECT br.purchase_id, pd.id AS portal_doc_id, pd.taxable_value AS portal_taxable_value, pd.total_tax AS portal_tax_amount, pd.total_value AS portal_total_value, " +
+                "    ROW_NUMBER() OVER (PARTITION BY br.purchase_id ORDER BY ABS(COALESCE(pd.total_tax, 0) - COALESCE(br.header_tax_amount, 0)), ABS(COALESCE(pd.taxable_value, 0) - COALESCE(br.taxable_value, 0)), pd.document_date DESC NULLS LAST, pd.id DESC) AS rn " +
+                "  FROM books_reconciliation br " +
+                "  JOIN portal_docs pd ON pd.tax_period = br.filing_period " +
+                "    AND pd.supplier_gstin_key = br.vendor_gstin_key " +
+                "    AND pd.supplier_invoice_key = br.supplier_invoice_key" +
+                "), matched_portal AS (" +
+                "  SELECT purchase_id, portal_doc_id, portal_taxable_value, portal_tax_amount, portal_total_value " +
+                "  FROM ranked_portal_matches WHERE rn = 1" +
+                "), ranked_ims_matches AS (" +
+                "  SELECT br.purchase_id, id.effective_ims_action AS ims_action, " +
+                "    ROW_NUMBER() OVER (PARTITION BY br.purchase_id ORDER BY id.document_date DESC NULLS LAST, id.id DESC) AS rn " +
+                "  FROM books_reconciliation br " +
+                "  JOIN ims_docs id ON id.tax_period = br.filing_period " +
+                "    AND id.supplier_gstin_key = br.vendor_gstin_key " +
+                "    AND id.supplier_invoice_key = br.supplier_invoice_key" +
+                "), matched_ims AS (" +
+                "  SELECT purchase_id, ims_action FROM ranked_ims_matches WHERE rn = 1" +
+                "), books_result AS (" +
+                "  SELECT br.purchase_id, mp.portal_doc_id, br.match_key, " +
+                "    CASE " +
+                "      WHEN br.books_bucket = 'Reverse Charge Review' THEN 'RCM' " +
+                "      WHEN br.books_bucket <> 'Books Ready' THEN 'REVIEW' " +
+                "      WHEN ia.has_ims_docs AND COALESCE(mi.ims_action, '') <> '' AND UPPER(mi.ims_action) <> 'ACCEPTED' THEN 'REVIEW' " +
+                "      WHEN ia.has_ims_docs AND COALESCE(mi.ims_action, '') = '' THEN 'REVIEW' " +
+                "      WHEN NOT pa.has_portal_docs THEN 'READY' " +
+                "      WHEN mp.portal_doc_id IS NULL THEN 'REVIEW' " +
+                "      WHEN ABS(COALESCE(mp.portal_taxable_value, 0) - COALESCE(br.taxable_value, 0)) > 1 THEN 'REVIEW' " +
+                "      WHEN ABS(COALESCE(mp.portal_tax_amount, 0) - COALESCE(br.header_tax_amount, 0)) > 1 THEN 'REVIEW' " +
+                "      WHEN ABS(COALESCE(mp.portal_total_value, 0) - COALESCE(br.header_total_amount, 0)) > 1 THEN 'REVIEW' " +
+                "      ELSE 'READY' END AS status, " +
+                "    CASE " +
+                "      WHEN br.books_bucket <> 'Books Ready' THEN br.books_bucket " +
+                "      WHEN ia.has_ims_docs AND COALESCE(mi.ims_action, '') = '' THEN 'IMS Action Review' " +
+                "      WHEN ia.has_ims_docs AND UPPER(mi.ims_action) = 'PENDING' THEN 'Pending in IMS' " +
+                "      WHEN ia.has_ims_docs AND UPPER(mi.ims_action) = 'REJECTED' THEN 'Rejected in IMS' " +
+                "      WHEN ia.has_ims_docs AND UPPER(mi.ims_action) = 'NOT_ELIGIBLE' THEN 'Not Eligible in IMS' " +
+                "      WHEN NOT pa.has_portal_docs THEN 'Books Ready' " +
+                "      WHEN mp.portal_doc_id IS NULL THEN 'Missing on Portal' " +
+                "      WHEN ABS(COALESCE(mp.portal_taxable_value, 0) - COALESCE(br.taxable_value, 0)) > 1 THEN 'Portal Taxable Mismatch' " +
+                "      WHEN ABS(COALESCE(mp.portal_tax_amount, 0) - COALESCE(br.header_tax_amount, 0)) > 1 THEN 'Portal Tax Mismatch' " +
+                "      WHEN ABS(COALESCE(mp.portal_total_value, 0) - COALESCE(br.header_total_amount, 0)) > 1 THEN 'Portal Total Mismatch' " +
+                "      ELSE 'Matched' END AS recon_bucket, " +
+                "    br.books_invoice_no, br.supplier_invoice_no, br.invoice_date, br.vendor_name, br.vendor_gstin, br.pos_state_code, br.filing_period, " +
+                "    br.taxable_value, br.header_tax_amount, br.header_total_amount, br.line_tax_amount, br.line_total_amount, " +
+                "    CASE " +
+                "      WHEN br.books_bucket <> 'Books Ready' THEN br.books_action " +
+                "      WHEN ia.has_ims_docs AND COALESCE(mi.ims_action, '') = '' THEN 'IMS is imported, but the action is missing for this invoice. Review and set recipient action on portal.' " +
+                "      WHEN ia.has_ims_docs AND UPPER(mi.ims_action) = 'PENDING' THEN 'Invoice is pending in IMS. Complete recipient action before claiming ITC.' " +
+                "      WHEN ia.has_ims_docs AND UPPER(mi.ims_action) = 'REJECTED' THEN 'Invoice is rejected in IMS. Do not claim ITC; verify vendor invoice and portal posting.' " +
+                "      WHEN ia.has_ims_docs AND UPPER(mi.ims_action) = 'NOT_ELIGIBLE' THEN 'Invoice is marked not eligible in IMS. Review ITC eligibility and blocked categories.' " +
+                "      WHEN NOT pa.has_portal_docs THEN 'Books are ready. Import GSTR-2B JSON to complete portal reconciliation.' " +
+                "      WHEN mp.portal_doc_id IS NULL THEN 'This purchase invoice is in books but absent in the imported GSTR-2B. Follow up with the supplier or check filing period.' " +
+                "      WHEN ABS(COALESCE(mp.portal_taxable_value, 0) - COALESCE(br.taxable_value, 0)) > 1 THEN 'Portal taxable value differs from books. Review purchase lines, discounts, and supplier filing.' " +
+                "      WHEN ABS(COALESCE(mp.portal_tax_amount, 0) - COALESCE(br.header_tax_amount, 0)) > 1 THEN 'Portal tax amount differs from books. Review tax breakup before claiming ITC.' " +
+                "      WHEN ABS(COALESCE(mp.portal_total_value, 0) - COALESCE(br.header_total_amount, 0)) > 1 THEN 'Portal total value differs from books. Verify landed cost and supplier invoice totals.' " +
+                "      ELSE 'Books and imported GSTR-2B are aligned for this supplier invoice.' END AS action_needed " +
+                "  FROM books_reconciliation br " +
+                "  CROSS JOIN portal_available pa " +
+                "  CROSS JOIN ims_available ia " +
+                "  LEFT JOIN matched_portal mp ON mp.purchase_id = br.purchase_id" +
+                "  LEFT JOIN matched_ims mi ON mi.purchase_id = br.purchase_id" +
+                "  LEFT JOIN purchase_override po ON po.purchase_invoice_id = br.purchase_id" +
+                "  LEFT JOIN override_action oa ON oa.reconciliation_result_id = po.override_id" +
+                "), portal_only AS (" +
+                "  SELECT NULL::int AS purchase_id, pd.id AS portal_doc_id, (pd.supplier_gstin_key || '|' || pd.supplier_invoice_key || '|' || pd.tax_period) AS match_key, " +
+                "    'REVIEW' AS status, 'Missing in Books' AS recon_bucket, '-' AS books_invoice_no, pd.document_number AS supplier_invoice_no, " +
+                "    pd.document_date AS invoice_date, pd.supplier_name AS vendor_name, pd.supplier_gstin AS vendor_gstin, pd.pos_state_code, pd.tax_period AS filing_period, " +
+                "    pd.taxable_value, pd.total_tax AS header_tax_amount, pd.total_value AS header_total_amount, pd.total_tax AS line_tax_amount, pd.total_value AS line_total_amount, " +
+                "    'This invoice is present in imported GSTR-2B but not found in the purchase register for the selected tax period.' AS action_needed " +
+                "  FROM portal_docs pd " +
+                "  LEFT JOIN books_reconciliation br ON br.filing_period = pd.tax_period " +
+                "    AND br.vendor_gstin_key = pd.supplier_gstin_key " +
+                "    AND br.supplier_invoice_key = pd.supplier_invoice_key " +
+                "  WHERE br.purchase_id IS NULL" +
+                ") " +
+                "SELECT br.purchase_id, br.portal_doc_id, br.match_key, " +
+                "  COALESCE(NULLIF(po.override_status, ''), br.status) AS status, " +
+                "  CASE WHEN po.override_bucket <> '' THEN po.override_bucket ELSE br.recon_bucket END AS recon_bucket, " +
+                "  books_invoice_no, supplier_invoice_no, invoice_date, vendor_name, vendor_gstin, pos_state_code, filing_period, " +
+                "  taxable_value, header_tax_amount, header_total_amount, line_tax_amount, line_total_amount, " +
+                "  CASE " +
+                "    WHEN po.override_id IS NOT NULL THEN " +
+                "      COALESCE(NULLIF('Override: ' || COALESCE(oa.action_type, ''), 'Override: '), 'Override') " +
+                "      || CASE WHEN COALESCE(NULLIF(oa.action_note, ''), '') <> '' THEN (': ' || oa.action_note) ELSE '' END " +
+                "    ELSE action_needed END AS action_needed " +
+                "FROM books_result br " +
+                "LEFT JOIN purchase_override po ON po.purchase_invoice_id = br.purchase_id " +
+                "LEFT JOIN override_action oa ON oa.reconciliation_result_id = po.override_id " +
+                "UNION ALL " +
+                "SELECT pol.purchase_id, pol.portal_doc_id, pol.match_key, " +
+                "  COALESCE(NULLIF(pov.override_status, ''), pol.status) AS status, " +
+                "  CASE WHEN pov.override_bucket <> '' THEN pov.override_bucket ELSE pol.recon_bucket END AS recon_bucket, " +
+                "  pol.books_invoice_no, pol.supplier_invoice_no, pol.invoice_date, pol.vendor_name, pol.vendor_gstin, pol.pos_state_code, pol.filing_period, " +
+                "  taxable_value, header_tax_amount, header_total_amount, line_tax_amount, line_total_amount, " +
+                "  CASE " +
+                "    WHEN pov.override_id IS NOT NULL THEN " +
+                "      COALESCE(NULLIF('Override: ' || COALESCE(oap.action_type, ''), 'Override: '), 'Override') " +
+                "      || CASE WHEN COALESCE(NULLIF(oap.action_note, ''), '') <> '' THEN (': ' || oap.action_note) ELSE '' END " +
+                "    ELSE action_needed END AS action_needed " +
+                "FROM portal_only pol " +
+                "LEFT JOIN portal_override pov ON pov.portal_purchase_doc_id = pol.portal_doc_id " +
+                "LEFT JOIN override_action oap ON oap.reconciliation_result_id = pov.override_id " +
+                "ORDER BY CASE status WHEN 'REVIEW' THEN 1 WHEN 'RCM' THEN 2 ELSE 3 END, invoice_date DESC NULLS LAST, books_invoice_no DESC, supplier_invoice_no DESC";
+
+	        try (Connection conn = DatabaseUtil.getConnection();
+	             PreparedStatement ps = conn.prepareStatement(sql)) {
+	            int tenantId = TenantContext.getCurrentTenantId();
+	            String startPeriod = startDate.withDayOfMonth(1).toString().substring(0, 7);
+	            String endPeriod = endDate.withDayOfMonth(1).toString().substring(0, 7);
+	            int idx = 1;
+	            // line_summary: start/end date, tenant twice (purchase_invoice + purchase_item)
+	            ps.setObject(idx++, startDate);
+	            ps.setObject(idx++, endDate);
+	            ps.setInt(idx++, tenantId);
+	            ps.setInt(idx++, tenantId);
+	            // duplicate_docs: start/end date, tenant
+	            ps.setObject(idx++, startDate);
+	            ps.setObject(idx++, endDate);
+	            ps.setInt(idx++, tenantId);
+	            // portal_docs: tenant, start/end tax period
+	            ps.setInt(idx++, tenantId);
+	            ps.setString(idx++, startPeriod);
+	            ps.setString(idx++, endPeriod);
+	            // ims_override: tenant, start/end tax period
+	            ps.setInt(idx++, tenantId);
+	            ps.setString(idx++, startPeriod);
+	            ps.setString(idx++, endPeriod);
+	            // ims_docs: tenant, start/end tax period
+	            ps.setInt(idx++, tenantId);
+	            ps.setString(idx++, startPeriod);
+	            ps.setString(idx++, endPeriod);
+	            // purchase_override: tenant, start/end tax period
+	            ps.setInt(idx++, tenantId);
+	            ps.setString(idx++, startPeriod);
+	            ps.setString(idx++, endPeriod);
+	            // portal_override: tenant, start/end tax period
+	            ps.setInt(idx++, tenantId);
+	            ps.setString(idx++, startPeriod);
+	            ps.setString(idx++, endPeriod);
+	            // override_action: tenant
+	            ps.setInt(idx++, tenantId);
+	            // books_reconciliation: start/end date, tenant
+	            ps.setObject(idx++, startDate);
+	            ps.setObject(idx++, endDate);
+	            ps.setInt(idx++, tenantId);
+
+	            try (ResultSet rs = ps.executeQuery()) {
+	                while (rs.next()) {
+	                    Map<String, Object> row = new LinkedHashMap<>();
+	                    row.put("purchase_id", JdbcUtil.safeGetInt(rs, "purchase_id"));
+	                    row.put("portal_doc_id", JdbcUtil.safeGetLong(rs, "portal_doc_id"));
+                    row.put("match_key", JdbcUtil.safeGetString(rs, "match_key"));
+                    row.put("status", JdbcUtil.safeGetString(rs, "status"));
+                    row.put("bucket", JdbcUtil.safeGetString(rs, "recon_bucket"));
+                    row.put("books_invoice_no", JdbcUtil.safeGetString(rs, "books_invoice_no"));
+                    row.put("supplier_invoice_no", JdbcUtil.safeGetString(rs, "supplier_invoice_no"));
+                    row.put("invoice_date", JdbcUtil.safeGetLocalDate(rs, "invoice_date"));
+                    row.put("vendor_name", JdbcUtil.safeGetString(rs, "vendor_name"));
+                    row.put("vendor_gstin", JdbcUtil.safeGetString(rs, "vendor_gstin"));
+                    row.put("pos_state_code", JdbcUtil.safeGetString(rs, "pos_state_code"));
+                    row.put("filing_period", JdbcUtil.safeGetString(rs, "filing_period"));
+                    row.put("taxable_value", JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
+                    row.put("tax_amount", JdbcUtil.safeGetBigDecimal(rs, "header_tax_amount"));
+                    row.put("total_amount", JdbcUtil.safeGetBigDecimal(rs, "header_total_amount"));
+                    row.put("line_tax_amount", JdbcUtil.safeGetBigDecimal(rs, "line_tax_amount"));
+                    row.put("line_total_amount", JdbcUtil.safeGetBigDecimal(rs, "line_total_amount"));
+                    row.put("action_needed", JdbcUtil.safeGetString(rs, "action_needed"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating purchase reconciliation report", e);
         }
         return rows;
     }

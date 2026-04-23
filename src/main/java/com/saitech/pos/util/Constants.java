@@ -13,29 +13,28 @@ public class Constants {
     static {
         boolean ignoreExternalConfig = Boolean.parseBoolean(System.getProperty("pos.config.ignoreExternal", "false"));
 
-        // First try to load from external file in user home directory
+        // Always load internal defaults first.
+        try (InputStream is = Constants.class.getResourceAsStream("/config.properties")) {
+            if (is != null) {
+                props.load(is);
+                logger.info("Loaded internal configuration from resources");
+            } else {
+                logger.warn("config.properties not found in resources; only hardcoded defaults will be used");
+            }
+        } catch (IOException e) {
+            logger.error("Error loading internal config.properties", e);
+        }
+
+        // Then overlay external values (if present) to keep backward compatibility.
         java.io.File externalConfig = new java.io.File(System.getProperty("user.home") + "/ArogyaPOS/config.properties");
-        if (!ignoreExternalConfig && externalConfig.exists()) {
+        if (ignoreExternalConfig) {
+            logger.info("Ignoring external config.properties because pos.config.ignoreExternal=true");
+        } else if (externalConfig.exists()) {
             try (java.io.FileInputStream fis = new java.io.FileInputStream(externalConfig)) {
                 props.load(fis);
                 logger.info("Loaded configuration from external file: {}", externalConfig.getAbsolutePath());
             } catch (IOException e) {
                 logger.error("Error loading external config.properties", e);
-            }
-        } else {
-            if (ignoreExternalConfig) {
-                logger.info("Ignoring external config.properties because pos.config.ignoreExternal=true");
-            }
-            // Fallback to internal config in resources
-            try (InputStream is = Constants.class.getResourceAsStream("/config.properties")) {
-                if (is != null) {
-                    props.load(is);
-                    logger.info("Loaded internal configuration from resources");
-                } else {
-                    logger.warn("config.properties not found in resources either, using default settings");
-                }
-            } catch (IOException e) {
-                logger.error("Error loading internal config.properties", e);
             }
         }
     }
@@ -72,6 +71,11 @@ public class Constants {
             logger.warn("Invalid long config for '{}': '{}'. Using default: {}", key, raw, defaultValue);
             return defaultValue;
         }
+    }
+
+    private static boolean getBooleanProperty(String key, boolean defaultValue) {
+        String raw = getProperty(key, String.valueOf(defaultValue));
+        return Boolean.parseBoolean(raw);
     }
 
     private static String inferDriver(String jdbcUrl) {
@@ -122,6 +126,18 @@ public class Constants {
     public static final String INVOICE_PREFIX = getProperty("app.invoice.prefix", "SALE-");
     public static final String PURCHASE_PREFIX = getProperty("app.purchase.prefix", "PUR-");
     public static final String RETURN_PREFIX = getProperty("app.return.prefix", "RET-");
+
+    // Remote medicine catalog sync
+    public static final boolean MEDICINE_UPDATE_AUTO_ENABLED =
+            getBooleanProperty("app.medicine.update.auto.enabled", true);
+    public static final String MEDICINE_UPDATE_URL =
+            getProperty("app.medicine.update.url", "https://raw.githubusercontent.com/saitech-systems/medicines-catalog/main/medicines_latest.csv");
+    public static final int MEDICINE_UPDATE_CHECK_INTERVAL_HOURS =
+            getIntProperty("app.medicine.update.check.interval.hours", 168);
+    public static final int MEDICINE_UPDATE_CONNECT_TIMEOUT_MS =
+            getIntProperty("app.medicine.update.connect.timeout.ms", 8000);
+    public static final int MEDICINE_UPDATE_READ_TIMEOUT_MS =
+            getIntProperty("app.medicine.update.read.timeout.ms", 20000);
 
     // Months (static)
     public static final String[] MONTHS = {

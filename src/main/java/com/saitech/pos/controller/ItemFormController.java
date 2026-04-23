@@ -12,6 +12,7 @@ import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.UnitDAO;
 import com.saitech.pos.dao.RackDAO;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.GstComplianceUtil;
 
 import com.saitech.pos.util.MedicineHsnAutoFillUtil;
 import com.saitech.pos.util.MedicineAutoFillUtil;
@@ -206,6 +207,7 @@ public class ItemFormController {
         nameBinding.setMinWidth(500);
         nameBinding.setOnAutoCompleted(event -> {
             MedicineMaster selected = event.getCompletion();
+            resetPharmaDetails();
             populateFromMaster(selected);
             if (selected != null) {
                 genericNameField.setText(selected.getGenericName());
@@ -222,6 +224,7 @@ public class ItemFormController {
         // When a medicine is selected from the vast data master
         binding.setOnAutoCompleted(event -> {
             MedicineMaster selected = event.getCompletion();
+            resetPharmaDetails();
             populateFromMaster(selected);
             if (selected != null) {
                 nameField.setText(selected.getBrandName());
@@ -273,6 +276,12 @@ public class ItemFormController {
         }
         if (mm.getGenericName() != null && !mm.getGenericName().isEmpty()) {
             genericNameField.setText(mm.getGenericName());
+        } else {
+            // Smart Fallback: Infer salt name from Brand if master record is sparse
+            String inferredGeneric = MedicineAutoFillUtil.suggestGenericFromBrand(mm.getBrandName());
+            if (inferredGeneric != null) {
+                genericNameField.setText(inferredGeneric);
+            }
         }
         if (mm.getHsnCode() != null && !mm.getHsnCode().isBlank()) {
             String normalizedHsn = HsnMasterDAO.normalizeHsnCode(mm.getHsnCode());
@@ -365,6 +374,17 @@ public class ItemFormController {
         if (barcodeField != null && (barcodeField.getText() == null || barcodeField.getText().trim().isEmpty())) {
             barcodeField.setText(generateInternalBarcode());
         }
+    }
+
+    private void resetPharmaDetails() {
+        if (scheduleComboBox != null) scheduleComboBox.setValue(null);
+        if (unitComboBox != null) unitComboBox.setValue(null);
+        if (ratioField != null) ratioField.setText("1");
+        if (netContentField != null) netContentField.clear();
+        if (rxRequiredCheckBox != null) rxRequiredCheckBox.setSelected(false);
+        if (looseSaleCheckBox != null) looseSaleCheckBox.setSelected(false);
+        if (markupField != null) markupField.clear();
+        if (noteField != null) noteField.clear();
     }
 
     private void setupComboBoxes() {
@@ -602,6 +622,13 @@ public class ItemFormController {
         if (unitSuggestion != null) {
             applyUnitSuggestion(unitSuggestion);
         }
+
+        // Final polishing: If strength is in the name but not in netContent, append it
+        String strength = MedicineAutoFillUtil.extractStrength(mm.getBrandName());
+        if (strength != null && (netContentField.getText() == null || !netContentField.getText().contains(strength))) {
+            String current = netContentField.getText();
+            netContentField.setText((current == null || current.isBlank() ? "" : current + " ") + strength);
+        }
     }
 
     private void loadHistoricalDefaults(MedicineMaster mm, long autofillVersion) {
@@ -653,6 +680,17 @@ public class ItemFormController {
         }
         if (!looseSaleCheckBox.isSelected() && template.isLooseSale()) {
             looseSaleCheckBox.setSelected(true);
+        }
+        if (rxRequiredCheckBox != null && !rxRequiredCheckBox.isSelected() && template.isPrescriptionRequired()) {
+            rxRequiredCheckBox.setSelected(true);
+        }
+        if (markupField != null && (markupField.getText() == null || markupField.getText().trim().isEmpty()) 
+            && template.getMarkupPercentage() != null && template.getMarkupPercentage().compareTo(BigDecimal.ZERO) > 0) {
+            markupField.setText(template.getMarkupPercentage().stripTrailingZeros().toPlainString());
+        }
+        if (noteField != null && (noteField.getText() == null || noteField.getText().trim().isEmpty()) 
+            && template.getNote() != null && !template.getNote().isBlank()) {
+            noteField.setText(template.getNote().trim());
         }
     }
 
@@ -921,6 +959,7 @@ public class ItemFormController {
                 itemToSave.setTaxId(selectedTax.getId());
                 itemToSave.setTaxName(selectedTax.getName());
                 itemToSave.setTaxPercentage(selectedTax.getPercentage());
+                itemToSave.setTaxType(GstComplianceUtil.resolveSupplyCategory(selectedTax.getTaxType()));
             }
 
             // Background task for database operations

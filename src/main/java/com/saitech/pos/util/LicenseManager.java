@@ -1,7 +1,9 @@
 package com.saitech.pos.util;
 
 import com.saitech.pos.dao.LicenseDAO;
+import com.saitech.pos.model.LicenseFeature;
 import com.saitech.pos.model.LicenseInfo;
+import com.saitech.pos.model.LicensePlan;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -202,6 +204,26 @@ public class LicenseManager {
         return license != null ? license.getDaysRemaining() : 0;
     }
 
+    public static LicensePlan getCurrentPlan() {
+        LicenseInfo license = getLicenseInfo();
+        return license != null ? license.getPlan() : LicensePlan.STARTER;
+    }
+
+    public static boolean hasPlanAtLeast(LicensePlan requiredPlan) {
+        if (requiredPlan == null) {
+            return false;
+        }
+        return getCurrentPlan().includes(requiredPlan);
+    }
+
+    public static boolean hasFeature(LicenseFeature feature) {
+        if (feature == null) {
+            return false;
+        }
+        LicenseInfo license = getLicenseInfo();
+        return license != null && license.hasFeature(feature);
+    }
+
     /**
      * Generate a license key (for the license generator tool).
      * This method would typically be in a separate admin tool.
@@ -248,7 +270,7 @@ public class LicenseManager {
             info.setPharmacyName(fields[0]);
             info.setHardwareFingerprint(fields[1]);
             info.setExpiryDate(LocalDate.parse(fields[2], DateTimeFormatter.ISO_LOCAL_DATE));
-            info.setLicenseType(fields[3]);
+            info.setLicenseType(LicensePlan.fromLicenseType(fields[3]).name());
             info.setMaxUsers(Integer.parseInt(fields[4]));
             
             return info;

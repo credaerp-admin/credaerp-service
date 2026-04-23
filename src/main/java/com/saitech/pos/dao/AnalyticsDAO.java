@@ -20,11 +20,6 @@ import java.util.Map;
 public class AnalyticsDAO {
     private static final Logger logger = LoggerFactory.getLogger(AnalyticsDAO.class);
 
-    public record InventoryIntelligencePage(List<Map<String, Object>> items, int totalCount) {
-    }
-
-    public record InventoryIntelligenceSummary(int riskCount, int reorderCount) {
-    }
 
     public List<Map<String, Object>> getFastMovingItems(int days, int limit) {
         List<Map<String, Object>> items = new ArrayList<>();
@@ -61,13 +56,14 @@ public class AnalyticsDAO {
             ps.setInt(6, tenantId);
             ps.setInt(7, tenantId);
             ps.setInt(8, effectiveLimit);
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                Map<String, Object> map = new HashMap<>();
-                map.put("name", JdbcUtil.safeGetString(rs, "name"));
-                map.put("qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
-                map.put("frequency", JdbcUtil.safeGetInt(rs, "order_frequency"));
-                items.add(map);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("name", JdbcUtil.safeGetString(rs, "name"));
+                    map.put("qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
+                    map.put("frequency", JdbcUtil.safeGetInt(rs, "order_frequency"));
+                    items.add(map);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error retrieving fast moving items", e);
@@ -110,12 +106,13 @@ public class AnalyticsDAO {
             ps.setInt(6, tenantId);
             ps.setInt(7, tenantId);
             ps.setInt(8, effectiveLimit);
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                Map<String, Object> map = new HashMap<>();
-                map.put("name", JdbcUtil.safeGetString(rs, "name"));
-                map.put("qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
-                items.add(map);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("name", JdbcUtil.safeGetString(rs, "name"));
+                    map.put("qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
+                    items.add(map);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error retrieving slow moving items", e);
@@ -203,9 +200,10 @@ public class AnalyticsDAO {
             ps.setInt(5, effectiveDays);
             ps.setInt(6, tenantId);
             ps.setInt(7, tenantId);
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                adsMap.put(JdbcUtil.safeGetInt(rs, "item_id"), JdbcUtil.safeGetBigDecimal(rs, "ads"));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    adsMap.put(JdbcUtil.safeGetInt(rs, "item_id"), JdbcUtil.safeGetBigDecimal(rs, "ads"));
+                }
             }
         } catch (SQLException e) {
             logger.error("Error calculating ADS", e);
@@ -910,14 +908,15 @@ public class AnalyticsDAO {
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                Map<String, Object> map = new HashMap<>();
-                map.put("name", JdbcUtil.safeGetString(rs, "name"));
-                map.put("stock", JdbcUtil.safeGetInt(rs, "current_stock"));
-                map.put("reorder_level", JdbcUtil.safeGetInt(rs, "reorder_level"));
-                map.put("manufacturer", JdbcUtil.safeGetString(rs, "manufacturer"));
-                items.add(map);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("name", JdbcUtil.safeGetString(rs, "name"));
+                    map.put("stock", JdbcUtil.safeGetInt(rs, "current_stock"));
+                    map.put("reorder_level", JdbcUtil.safeGetInt(rs, "reorder_level"));
+                    map.put("manufacturer", JdbcUtil.safeGetString(rs, "manufacturer"));
+                    items.add(map);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error retrieving reorder list", e);
@@ -943,14 +942,15 @@ public class AnalyticsDAO {
             ps.setInt(3, TenantContext.getCurrentTenantId());
             ps.setInt(4, TenantContext.getCurrentTenantId());
             
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                Map<String, Object> map = new HashMap<>();
-                map.put("tax_percent", JdbcUtil.safeGetBigDecimal(rs, "tax_percent"));
-                map.put("taxable_value", JdbcUtil.safeGetBigDecimal(rs, "taxable_sum"));
-                map.put("tax_amount", JdbcUtil.safeGetBigDecimal(rs, "tax_sum"));
-                map.put("total", JdbcUtil.safeGetBigDecimal(rs, "total_sum"));
-                summary.add(map);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("tax_percent", JdbcUtil.safeGetBigDecimal(rs, "tax_percent"));
+                    map.put("taxable_value", JdbcUtil.safeGetBigDecimal(rs, "taxable_sum"));
+                    map.put("tax_amount", JdbcUtil.safeGetBigDecimal(rs, "tax_sum"));
+                    map.put("total", JdbcUtil.safeGetBigDecimal(rs, "total_sum"));
+                    summary.add(map);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error calculating tax-wise summary", e);
@@ -1016,18 +1016,19 @@ public class AnalyticsDAO {
             ps.setInt(7, limit);
             ps.setInt(8, offset);
 
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                Map<String, Object> map = new HashMap<>();
-                map.put("no", JdbcUtil.safeGetString(rs, "return_no"));
-                map.put("date", JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
-                map.put("type", JdbcUtil.safeGetString(rs, "type"));
-                map.put("taxable", JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
-                map.put("tax", JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
-                map.put("net", JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
-                map.put("round_off", JdbcUtil.safeGetBigDecimal(rs, "round_off"));
-                map.put("reason", JdbcUtil.safeGetString(rs, "reason"));
-                returns.add(map);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("no", JdbcUtil.safeGetString(rs, "return_no"));
+                    map.put("date", JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
+                    map.put("type", JdbcUtil.safeGetString(rs, "type"));
+                    map.put("taxable", JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
+                    map.put("tax", JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                    map.put("net", JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    map.put("round_off", JdbcUtil.safeGetBigDecimal(rs, "round_off"));
+                    map.put("reason", JdbcUtil.safeGetString(rs, "reason"));
+                    returns.add(map);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error generating returns register page", e);
@@ -1053,17 +1054,18 @@ public class AnalyticsDAO {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();
             ps.setInt(1, tenantId);
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                Map<String, Object> map = new HashMap<>();
-                map.put("return_no", JdbcUtil.safeGetString(rs, "return_no"));
-                map.put("date", JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
-                map.put("customer", JdbcUtil.safeGetString(rs, "customer"));
-                map.put("phone", JdbcUtil.safeGetString(rs, "phone"));
-                map.put("total_amount", JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
-                map.put("amount", JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount"));
-                map.put("status", JdbcUtil.safeGetString(rs, "credit_status"));
-                notes.add(map);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("return_no", JdbcUtil.safeGetString(rs, "return_no"));
+                    map.put("date", JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
+                    map.put("customer", JdbcUtil.safeGetString(rs, "customer"));
+                    map.put("phone", JdbcUtil.safeGetString(rs, "phone"));
+                    map.put("total_amount", JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
+                    map.put("amount", JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount"));
+                    map.put("status", JdbcUtil.safeGetString(rs, "credit_status"));
+                    notes.add(map);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error retrieving outstanding credit notes", e);
@@ -1073,18 +1075,11 @@ public class AnalyticsDAO {
 
     public int getProfitLossCount(LocalDateTime start, LocalDateTime end) {
         String sSql = "SELECT COUNT(*) FROM sales_invoice WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')";
-        String pSql = "SELECT COUNT(*) FROM purchase_invoice WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ?";
         
         int count = 0;
         try (Connection conn = DatabaseUtil.getConnection()) {
             int tenantId = TenantContext.getCurrentTenantId();
             try (PreparedStatement ps = conn.prepareStatement(sSql)) {
-                ps.setTimestamp(1, Timestamp.valueOf(start));
-                ps.setTimestamp(2, Timestamp.valueOf(end));
-                ps.setInt(3, tenantId);
-                try (ResultSet rs = ps.executeQuery()) { if (rs.next()) count += rs.getInt(1); }
-            }
-            try (PreparedStatement ps = conn.prepareStatement(pSql)) {
                 ps.setTimestamp(1, Timestamp.valueOf(start));
                 ps.setTimestamp(2, Timestamp.valueOf(end));
                 ps.setInt(3, tenantId);
@@ -1098,21 +1093,13 @@ public class AnalyticsDAO {
 
     public List<Map<String, Object>> getProfitLossPage(LocalDateTime start, LocalDateTime end, int offset, int limit) {
         List<Map<String, Object>> results = new ArrayList<>();
-        // Query to combine sales and purchases with their respective profit/cost data
-        String sql = "SELECT * FROM (" +
-                     "  SELECT s.id, s.invoice_no as ref, 'SALE' as type, s.invoice_date as date, COALESCE(c.name, 'Walk-in') as party, " +
-                     "    s.net_amount as revenue, NULL as cost " +
-                     "  FROM sales_invoice s " +
-                     "  LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
-                     "  WHERE s.invoice_date >= ? AND s.invoice_date <= ? AND s.tenant_id = ? AND (s.status IS NULL OR s.status != 'Cancelled') " +
-                     "  UNION ALL " +
-                     "  SELECT p.id, p.invoice_no as ref, 'PURCHASE' as type, p.invoice_date as date, COALESCE(v.name, 'Unknown') as party, " +
-                     "    0 as revenue, p.net_amount as cost " +
-                     "  FROM purchase_invoice p " +
-                     "  LEFT JOIN vendor v ON p.vendor_id = v.id AND v.tenant_id = p.tenant_id " +
-                     "  WHERE p.invoice_date >= ? AND p.invoice_date <= ? AND p.tenant_id = ? " +
-                     ") combined " +
-                     "ORDER BY date DESC, ref DESC " +
+        // P&L should only include realized outcomes from sales.
+        String sql = "SELECT s.id, s.invoice_no as ref, 'SALE' as type, s.invoice_date as date, COALESCE(c.name, 'Walk-in') as party, " +
+                     "  s.net_amount as revenue " +
+                     "FROM sales_invoice s " +
+                     "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
+                     "WHERE s.invoice_date >= ? AND s.invoice_date <= ? AND s.tenant_id = ? AND (s.status IS NULL OR s.status != 'Cancelled') " +
+                     "ORDER BY s.invoice_date DESC, s.invoice_no DESC " +
                      "LIMIT ? OFFSET ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -1121,11 +1108,8 @@ public class AnalyticsDAO {
             ps.setTimestamp(1, Timestamp.valueOf(start));
             ps.setTimestamp(2, Timestamp.valueOf(end));
             ps.setInt(3, tenantId);
-            ps.setTimestamp(4, Timestamp.valueOf(start));
-            ps.setTimestamp(5, Timestamp.valueOf(end));
-            ps.setInt(6, tenantId);
-            ps.setInt(7, limit);
-            ps.setInt(8, offset);
+            ps.setInt(4, limit);
+            ps.setInt(5, offset);
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -1135,16 +1119,9 @@ public class AnalyticsDAO {
                     map.put("date", rs.getTimestamp("date").toLocalDateTime());
                     map.put("party", rs.getString("party"));
                     map.put("revenue", JdbcUtil.safeGetBigDecimal(rs, "revenue"));
-                    
-                    if ("SALE".equals(rs.getString("type"))) {
-                        // For sales, calculate cost from items
-                        BigDecimal saleCost = calculateInvoiceCost(conn, rs.getInt("id"));
-                        map.put("cost", saleCost);
-                        map.put("profit", JdbcUtil.safeGetBigDecimal(rs, "revenue").subtract(saleCost));
-                    } else {
-                        map.put("cost", JdbcUtil.safeGetBigDecimal(rs, "cost"));
-                        map.put("profit", JdbcUtil.safeGetBigDecimal(rs, "cost").negate());
-                    }
+                    BigDecimal saleCost = calculateInvoiceCost(conn, rs.getInt("id"));
+                    map.put("cost", saleCost);
+                    map.put("profit", JdbcUtil.safeGetBigDecimal(rs, "revenue").subtract(saleCost));
                     results.add(map);
                 }
             }

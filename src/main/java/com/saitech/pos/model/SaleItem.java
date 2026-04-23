@@ -32,6 +32,7 @@ public class SaleItem {
     private BigDecimal discountAmount = BigDecimal.ZERO;   // Calculated discount amount
     private BigDecimal taxableValue = BigDecimal.ZERO;     // Item price after discount
     private BigDecimal taxPercent = BigDecimal.ZERO;       // Tax percentage (e.g., 12%)
+    private String gstSupplyCategory = "TAXABLE";
     private BigDecimal cgstAmount = BigDecimal.ZERO;       // CGST amount
     private BigDecimal sgstAmount = BigDecimal.ZERO;       // SGST amount
     private BigDecimal taxAmount = BigDecimal.ZERO;        // Total tax (CGST + SGST)

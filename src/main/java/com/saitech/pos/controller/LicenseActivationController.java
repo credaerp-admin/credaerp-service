@@ -229,7 +229,7 @@ public class LicenseActivationController implements Initializable {
         pharmacyNameLabel.setText(license.getPharmacyName());
         expiryLabel.setText("Expires: " + license.getExpiryDate().toString() +
                 " (" + license.getDaysRemaining() + " days remaining)");
-        licenseTypeLabel.setText("Plan: " + license.getLicenseType() +
+        licenseTypeLabel.setText("Plan: " + license.getPlanDisplayName() +
                 " | Max Users: " + license.getMaxUsers());
 
         if (license.getDaysRemaining() <= 0) {
@@ -256,7 +256,7 @@ public class LicenseActivationController implements Initializable {
     private String buildLicenseExportContent(LicenseInfo license) {
         return Constants.APP_NAME + " Installed License Backup\n"
                 + "Pharmacy: " + license.getPharmacyName() + "\n"
-                + "Plan: " + license.getLicenseType() + "\n"
+                + "Plan: " + license.getPlanDisplayName() + "\n"
                 + "Expiry: " + license.getExpiryDate() + "\n"
                 + "Machine ID: " + license.getHardwareFingerprint() + "\n"
                 + "License Key:\n"

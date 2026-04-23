@@ -181,17 +181,18 @@ public class AuditDAO {
                 ps.setObject(i + 1, params.get(i));
             }
 
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                Map<String, Object> row = new LinkedHashMap<>();
-                row.put("id", JdbcUtil.safeGetLong(rs, "id"));
-                row.put("table", JdbcUtil.safeGetString(rs, "table_name"));
-                row.put("recordId", JdbcUtil.safeGetInt(rs, "record_id"));
-                row.put("action", JdbcUtil.safeGetString(rs, "action"));
-                row.put("description", JdbcUtil.safeGetString(rs, "description"));
-                row.put("user", JdbcUtil.safeGetString(rs, "username"));
-                row.put("timestamp", JdbcUtil.safeGetLocalDateTime(rs, "created_at"));
-                results.add(row);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("id", JdbcUtil.safeGetLong(rs, "id"));
+                    row.put("table", JdbcUtil.safeGetString(rs, "table_name"));
+                    row.put("recordId", JdbcUtil.safeGetInt(rs, "record_id"));
+                    row.put("action", JdbcUtil.safeGetString(rs, "action"));
+                    row.put("description", JdbcUtil.safeGetString(rs, "description"));
+                    row.put("user", JdbcUtil.safeGetString(rs, "username"));
+                    row.put("timestamp", JdbcUtil.safeGetLocalDateTime(rs, "created_at"));
+                    results.add(row);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error retrieving audit logs", e);

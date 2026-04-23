@@ -15,6 +15,7 @@ import com.saitech.pos.model.SalePayment;
 import com.saitech.pos.util.AdvanceOrderWorkflowUtil;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.PosWorkflowContext;
 import com.saitech.pos.util.PrinterUtil;
 import com.saitech.pos.util.SessionManager;
@@ -658,6 +659,9 @@ public class AdvanceOrderController implements Initializable {
         saleItem.setAvailableQuantity(batch.getQuantity());
         saleItem.setDiscountPercent(BigDecimal.ZERO);
         saleItem.setTaxPercent(item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO);
+        saleItem.setGstSupplyCategory(item.getTaxType() != null
+                ? item.getTaxType()
+                : GstComplianceUtil.SUPPLY_CATEGORY_TAXABLE);
         saleItem.setItemPrice(BigDecimal.ZERO);
         saleItem.setCgstAmount(BigDecimal.ZERO);
         saleItem.setSgstAmount(BigDecimal.ZERO);

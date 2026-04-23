@@ -21,6 +21,7 @@
                     </VBox>
                     <Region HBox.hgrow="ALWAYS" />
                     <HBox spacing="10">
+                        <Button onAction="#syncMedicineMaster" text="☁️ Sync Cloud" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: #2563EB; -fx-border-color: #2563EB; -fx-border-width: 1; -fx-border-radius: 6;" />
                         <Button onAction="#importFromCSV" text="📤 Import" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: -t-primary; -fx-border-color: -t-primary; -fx-border-width: 1; -fx-border-radius: 6;" />
                         <Button onAction="#exportToCSV" text="📥 Export" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: -t-text-muted; -fx-border-color: -t-border; -fx-border-width: 1; -fx-border-radius: 6;" />
                         <Button onAction="#refreshList" text="🔄 Refresh" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: -t-text-muted; -fx-border-color: -t-border; -fx-border-width: 1; -fx-border-radius: 6;" />
@@ -29,13 +30,13 @@
                 </HBox>
 
                 <!-- Search & Filter Bar -->
-                <HBox spacing="15" styleClass="kpi-card" style="-fx-padding: 12 20; -fx-border-radius: 8;">
-                    <HBox alignment="CENTER_LEFT" spacing="10" HBox.hgrow="ALWAYS" style="-fx-background-color: -t-bg; -fx-background-radius: 6; -fx-padding: 0 10; -fx-border-color: -t-border; -fx-border-radius: 6;">
+                <HBox spacing="15" styleClass="kpi-card" style="-fx-padding: 12 20; -fx-border-radius: 8; -fx-background-color: white;">
+                    <HBox alignment="CENTER_LEFT" spacing="10" HBox.hgrow="ALWAYS" style="-fx-background-color: white; -fx-background-radius: 6; -fx-padding: 0 10; -fx-border-color: -t-border; -fx-border-radius: 6;">
                         <Label text="🔍" style="-fx-text-fill: -t-text-muted;" />
                         <TextField fx:id="searchField" promptText="Search medicines by name, barcode or generic..." HBox.hgrow="ALWAYS" style="-fx-background-color: transparent; -fx-border-width: 0; -fx-pref-height: 40px;" />
                     </HBox>
-                    <ComboBox fx:id="categoryCombo" promptText="All Categories" style="-fx-pref-height: 40px; -fx-pref-width: 180px;" />
-                    <ComboBox fx:id="statusCombo" promptText="Stock Status" style="-fx-pref-height: 40px; -fx-pref-width: 150px;" />
+                    <ComboBox fx:id="categoryCombo" promptText="All Categories" styleClass="simple-combo-box" style="-fx-pref-height: 40px; -fx-pref-width: 180px;" />
+                    <ComboBox fx:id="statusCombo" promptText="Stock Status" styleClass="simple-combo-box" style="-fx-pref-height: 40px; -fx-pref-width: 150px;" />
                 </HBox>
 
                 <!-- Table Area -->

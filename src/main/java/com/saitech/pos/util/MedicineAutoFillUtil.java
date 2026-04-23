@@ -9,8 +9,9 @@ public final class MedicineAutoFillUtil {
     private static final Pattern MULTIPACK_PATTERN = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*[xX*]\\s*(\\d+(?:\\.\\d+)?)");
     private static final Pattern SIMPLE_QUANTITY_PATTERN = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(ML|L|GM|G|KG|PCS|PC|TAB|TABS|TABLET|TABLETS|CAP|CAPS|CAPSULE|CAPSULES)");
     private static final Pattern CONTAINER_PATTERN = Pattern.compile(
-            "\\b(STRIP|BOX|BOTTLE|VIAL|AMPOULE|AMP|SACHET|PACKET|PACK|KIT)\\b(?:\\s+OF)?\\s*(\\d+(?:\\.\\d+)?)\\s*(ML|L|GM|G|KG|TABLETS?|TABS?|CAPSULES?|CAPS?|PCS?|PIECES?)?",
+            "\\b(STRIP|BOX|BOTTLE|VIAL|AMPOULE|AMP|SACHET|PACKET|PACK|KIT|TUBE)\\b(?:\\s+OF)?\\s*(\\d+(?:\\.\\d+)?)\\s*(ML|L|GM|G|KG|TABLETS?|TABS?|CAPSULES?|CAPS?|PCS?|PIECES?)?",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern STRENGTH_PATTERN = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(MG|ML|G|GM|MCG|IU|%|W/V|V/V)\\b", Pattern.CASE_INSENSITIVE);
 
     private MedicineAutoFillUtil() {
     }
@@ -41,18 +42,27 @@ public final class MedicineAutoFillUtil {
             };
         }
 
+        if (containsAny(descriptionEvidence, "TABLET", " TAB", "DT", "MD", "COATED")
+                || containsAny(packEvidence, "TABLET", " TAB")) {
+            return new UnitSuggestion("TAB", "TABLET", "TAB", true, false);
+        }
+
+        if (containsAny(descriptionEvidence, "CAPSULE", " CAP", "SOFTGEL", "SOFGEL")
+                || containsAny(packEvidence, "CAPSULE", " CAP")) {
+            return new UnitSuggestion("CAP", "CAPSULE", "CAP", true, false);
+        }
+
         if (containsAny(packEvidence, "ML", "LITRE", "LITER") || containsAny(descriptionEvidence,
-                "SYRUP", "SUSPENSION", "DROPS", "DROP", "LOTION", "SOLUTION", "MOUTHWASH", "LIQUID", "TONIC")) {
+                "SYRUP", "SUSPENSION", "DROPS", "DROP", "LOTION", "SOLUTION", "MOUTHWASH", "LIQUID", "TONIC", "SUS", "SOLN", "INFUSION")) {
             return new UnitSuggestion("ML", "ML", "ML", true, false);
         }
 
-        if (containsAny(packEvidence, "GM", " KG")
-                || containsAny(descriptionEvidence, "OINTMENT", "CREAM", "GEL", "PASTE", "POWDER")) {
+        if (containsAny(packEvidence, "GM", " KG", "G ")
+                || containsAny(descriptionEvidence, "OINTMENT", "CREAM", "GEL", "PASTE", "POWDER", "DUSTING", "SUPPOSITORY")) {
             return new UnitSuggestion("GM", "GM", "GM", true, false);
         }
 
-        if (containsAny(descriptionEvidence, "TABLET", " TAB", "CAPSULE", " CAP", "SOFTGEL", "SOFGEL", "INJECTION",
-                "VIAL", "AMPOULE", "AMP", "RESPULE", "SACHET", "KIT")) {
+        if (containsAny(descriptionEvidence, "INJECTION", "VIAL", "AMPOULE", "AMP", "RESPULE", "SACHET", "KIT", "PESSARY")) {
             return new UnitSuggestion("PCS", "PCS", "PCS", true, false);
         }
 
@@ -64,19 +74,33 @@ public final class MedicineAutoFillUtil {
         // with the stocking multiplier being extracted from Net Content.
         return BigDecimal.ONE;
     }
-
     public static String chooseNetContent(String explicitNetContent, String packSizeLabel) {
+        String candidate = null;
         if (hasText(explicitNetContent)) {
-            return explicitNetContent.trim().toUpperCase(Locale.ENGLISH);
+            candidate = explicitNetContent.trim().toUpperCase(Locale.ENGLISH);
+        } else {
+            candidate = extractNetContentFromPackLabel(packSizeLabel);
         }
-        String fromPackLabel = extractNetContentFromPackLabel(packSizeLabel);
-        if (hasText(fromPackLabel)) {
-            return fromPackLabel;
+
+        if (candidate == null && hasText(packSizeLabel) && containsDigit(packSizeLabel)) {
+            candidate = packSizeLabel.trim().toUpperCase(Locale.ENGLISH);
         }
-        if (hasText(packSizeLabel)) {
-            return packSizeLabel.trim().toUpperCase(Locale.ENGLISH);
+
+        // 🟢 Fidelity Fix: Don't suggest purely descriptive placeholder text as "content"
+        if (candidate != null && !containsDigit(candidate)) {
+            String clean = candidate.replaceAll("[^A-Z]", "");
+            if (clean.equals("CAPSULE") || clean.equals("CAPS") || clean.equals("TABLET") || clean.equals("TABS") || clean.equals("STRIP") || clean.equals("PCS")) {
+                return null;
+            }
         }
-        return null;
+        return candidate;
+    }
+
+    private static boolean containsDigit(String s) {
+        for (char c : s.toCharArray()) {
+            if (Character.isDigit(c)) return true;
+        }
+        return false;
     }
 
     public static String extractNetContentFromPackLabel(String packSizeLabel) {
@@ -160,6 +184,44 @@ public final class MedicineAutoFillUtil {
 
     private static boolean hasText(String value) {
         return value != null && !value.trim().isEmpty();
+    }
+
+    public static String suggestGenericFromBrand(String brandName) {
+        if (!hasText(brandName)) return null;
+        String upper = brandName.toUpperCase(Locale.ENGLISH);
+        
+        // High-confidence common mappings
+        if (upper.contains("PARACETAMOL") || upper.contains("DOLO") || upper.contains("CALPOL") || upper.contains("PACIMOL") || upper.contains("P-650") || upper.contains("P 650")) 
+            return "PARACETAMOL";
+        if (upper.contains("AZITHROMYCIN") || upper.contains("AZITHRAL") || upper.contains("AZI") || upper.contains("AZEE"))
+            return "AZITHROMYCIN";
+        if (upper.contains("AMOXYCILLIN") || upper.contains("CLAV") || upper.contains("AUGMENTIN") || upper.contains("MOX") || upper.contains("MOXY"))
+            return "AMOXYCILLIN + CLAVULANIC ACID";
+        if (upper.contains("PANTOPRAZOLE") || upper.contains("PAN") || upper.contains("PANTOCID") || upper.contains("PANTODAC") || (upper.contains("PAN") && upper.contains("D")))
+            return upper.contains(" D") ? "PANTOPRAZOLE + DOMPERIDONE" : "PANTOPRAZOLE";
+        if (upper.contains("OMEPRAZOLE") || upper.contains("OMEE") || upper.contains("OMEO"))
+            return upper.contains(" D") ? "OMEPRAZOLE + DOMPERIDONE" : "OMEPRAZOLE";
+        if (upper.contains("DICLOFENAC") || upper.contains("Voveran") || upper.contains("Reactin"))
+            return "DICLOFENAC";
+        if (upper.contains("TELMISARTAN") || upper.contains("TELMA") || upper.contains("TELVAS"))
+            return upper.contains(" AM") ? "TELMISARTAN + AMLODIPINE" : (upper.contains(" H") ? "TELMISARTAN + HYDROCHLOROTHIAZIDE" : "TELMISARTAN");
+        if (upper.contains("AMBR") || upper.contains("GUAIPH") || upper.contains("TERB") || upper.contains("MENTHOL"))
+            return "AMBROXOL + GUAIPHENESIN + TERBUTALINE + MENTHOL";
+        if (upper.contains("PHENYLEPHRINE") || upper.contains("CETIRIZINE") || upper.contains("COUGH") || upper.contains("COLD"))
+            return "PHENYLEPHRINE + CHLORPHENIRAMINE MALEATE + PARACETAMOL";
+        if (upper.contains("TONOFERON"))
+            return "COLLOIDAL IRON + VITAMIN B12 + FOLIC ACID";
+        
+        return null;
+    }
+
+    public static String extractStrength(String brandName) {
+        if (!hasText(brandName)) return null;
+        Matcher m = STRENGTH_PATTERN.matcher(brandName);
+        if (m.find()) {
+            return m.group(1).trim() + " " + m.group(2).trim().toUpperCase();
+        }
+        return null;
     }
 
     private static String join(String... values) {

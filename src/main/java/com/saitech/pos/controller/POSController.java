@@ -25,6 +25,7 @@ import com.saitech.pos.util.SalePaymentUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.util.AdvanceOrderWorkflowUtil;
+import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.PosWorkflowContext;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -208,6 +209,7 @@ public class POSController implements Initializable {
     private Integer activeAdvanceOrderId;
     private String activeAdvanceOrderNo;
     private BigDecimal activeAdvanceAmountPaid = BigDecimal.ZERO;
+    private boolean regulatoryWarningShownForCurrentBill = false;
 
     private record HeldSaleResumeContext(HeldSale heldSale, Customer customer, SaleReturn creditNote) {}
     private record SaveBillResult(SaleInvoice invoice, String warningMessage) {}
@@ -909,37 +911,7 @@ public class POSController implements Initializable {
             return;
         }
 
-        // Regulatory Drug Schedule Enforcement
-        if (item.isPrescriptionRequired()) {
-            String schedule = item.getDrugScheduleName();
-            Map<String, String> warnings = scheduleDAO.getScheduleWarnings();
-            String warningMsg = warnings.getOrDefault(schedule,
-                    "This is a prescription-only medicine. Please verify the doctor's prescription before dispensing.");
-
-            // Strict Enforcement for Schedule X (Narcotics)
-            if ("X".equalsIgnoreCase(schedule)) {
-                if (doctorNameField.getText().trim().isEmpty()) {
-                    showAlert("🛑 Schedule X Enforcement: Doctor details are MANDATORY for this medicine.",
-                            Alert.AlertType.ERROR);
-                    doctorNameField.requestFocus();
-                    return;
-                }
-
-                Alert alert = new Alert(Alert.AlertType.WARNING);
-                alert.setTitle("CRITICAL REGULATORY WARNING - SCHEDULE X");
-                alert.setHeaderText("Narcotic / Psychotropic Substance: " + item.getName());
-                alert.setContentText(
-                        warningMsg + "\n\nDISPENSING WITHOUT VALID RX AND SIGNATURE IS A CRIMINAL OFFENSE.");
-                alert.showAndWait();
-            } else {
-                // Warning for other schedules (H, H1, G)
-                Alert alert = new Alert(Alert.AlertType.INFORMATION);
-                alert.setTitle("Regulatory Warning - Schedule " + (schedule != null ? schedule : "Rx"));
-                alert.setHeaderText("Prescription Required: " + item.getName());
-                alert.setContentText(warningMsg);
-                alert.show();
-            }
-        }
+        checkRegulatoryWarnings(item);
 
         if (batch != null && !isBatchSellable(batch, LocalDate.now())) {
             showAlert("Expired batch " + batch.getBatchNo()
@@ -989,6 +961,9 @@ public class POSController implements Initializable {
             saleItem.setAvailableQuantity(batch != null ? batch.getQuantity() : Integer.MAX_VALUE);
             saleItem.setDiscountPercent(BigDecimal.ZERO);
             saleItem.setTaxPercent(item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO);
+            saleItem.setGstSupplyCategory(item.getTaxType() != null
+                    ? item.getTaxType()
+                    : GstComplianceUtil.SUPPLY_CATEGORY_TAXABLE);
 
             // Initialize fields
             saleItem.setItemPrice(BigDecimal.ZERO);
@@ -2464,6 +2439,7 @@ public class POSController implements Initializable {
         clone.setDiscountAmount(item.getDiscountAmount());
         clone.setTaxableValue(item.getTaxableValue());
         clone.setTaxPercent(item.getTaxPercent());
+        clone.setGstSupplyCategory(item.getGstSupplyCategory());
         clone.setCgstAmount(item.getCgstAmount());
         clone.setSgstAmount(item.getSgstAmount());
         clone.setTaxAmount(item.getTaxAmount());
@@ -2566,6 +2542,46 @@ public class POSController implements Initializable {
         }
     }
 
+    private void checkRegulatoryWarnings(Item item) {
+        if (item == null || !item.isPrescriptionRequired()) {
+            return;
+        }
+
+        String schedule = item.getDrugScheduleName();
+        Map<String, String> warnings = scheduleDAO.getScheduleWarnings();
+        String warningMsg = warnings.getOrDefault(schedule,
+                "This is a prescription-only medicine. Please verify the doctor's prescription before dispensing.");
+
+        // Strict Enforcement for Schedule X (Narcotics)
+        if ("X".equalsIgnoreCase(schedule)) {
+            if (doctorNameField != null && doctorNameField.getText().trim().isEmpty()) {
+                // Schedule X ALWAYS requires a doctor, even if the warning was shown
+                showAlert("🛑 Schedule X Enforcement: Doctor details are MANDATORY for this medicine.",
+                        Alert.AlertType.ERROR);
+                doctorNameField.requestFocus();
+            }
+
+            if (!regulatoryWarningShownForCurrentBill) {
+                Alert alert = new Alert(Alert.AlertType.WARNING);
+                alert.setTitle("CRITICAL REGULATORY WARNING - SCHEDULE X");
+                alert.setHeaderText("Narcotic / Psychotropic Substance: " + item.getName());
+                alert.setContentText(warningMsg + "\n\nDISPENSING WITHOUT VALID RX AND SIGNATURE IS A CRIMINAL OFFENSE.");
+                alert.showAndWait();
+                regulatoryWarningShownForCurrentBill = true;
+            }
+        } else {
+            // Warning for other schedules (H, H1, G)
+            if (!regulatoryWarningShownForCurrentBill) {
+                Alert alert = new Alert(Alert.AlertType.INFORMATION);
+                alert.setTitle("Regulatory Warning - Schedule " + (schedule != null ? schedule : "Rx"));
+                alert.setHeaderText("Prescription Required: " + item.getName());
+                alert.setContentText(warningMsg);
+                alert.show();
+                regulatoryWarningShownForCurrentBill = true;
+            }
+        }
+    }
+
     private void resetBillState() {
         billItems.clear();
         if (doctorNameField != null) {
@@ -2581,6 +2597,7 @@ public class POSController implements Initializable {
         activeAdvanceOrderId = null;
         activeAdvanceOrderNo = null;
         activeAdvanceAmountPaid = BigDecimal.ZERO;
+        regulatoryWarningShownForCurrentBill = false;
         if (customerInfoBox != null) {
             customerInfoBox.setVisible(false);
             customerInfoBox.setManaged(false);

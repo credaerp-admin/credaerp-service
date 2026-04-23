@@ -67,10 +67,13 @@ public class DayClosureController implements Initializable {
     private void handleFetchLastCash() {
         if (currentClosure != null && currentClosure.getId() > 0) return;
         
+        LocalDate targetDate = closureDatePicker != null && closureDatePicker.getValue() != null
+                ? closureDatePicker.getValue()
+                : LocalDate.now();
         javafx.concurrent.Task<BigDecimal> task = new javafx.concurrent.Task<>() {
             @Override
             protected BigDecimal call() {
-                return dao.getLatestClosureActualCash();
+                return dao.getLatestClosureActualCashOnOrBefore(targetDate);
             }
         };
         task.setOnSucceeded(e -> {
@@ -236,8 +239,12 @@ public class DayClosureController implements Initializable {
         
         // Handle "Start New Shift" mode
         if (currentClosure.getId() > 0 && "CLOSED".equals(currentClosure.getStatus())) {
+            BigDecimal carryForwardCash = currentClosure.getActualCashCounted() != null
+                    ? currentClosure.getActualCashCounted()
+                    : BigDecimal.ZERO;
             currentClosure = new DayClosure();
             currentClosure.setClosureDate(LocalDate.now());
+            currentClosure.setOpeningBalance(carryForwardCash);
             updateUI();
             return;
         }
