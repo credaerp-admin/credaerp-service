@@ -5,6 +5,7 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -80,6 +81,9 @@ final class GstInvoiceFxRenderer {
         root.getChildren().add(createTitleBar(document.title()));
         root.getChildren().add(createHeaderRow(document, pageNumber, totalPages));
         root.getChildren().add(createPartyRow(document, firstPage));
+        if (document.eInvoice().isPresent()) {
+            root.getChildren().add(createEInvoiceRow(document));
+        }
         root.getChildren().add(createA4Table(document, slice.items()));
 
         if (lastPage) {
@@ -147,6 +151,8 @@ final class GstInvoiceFxRenderer {
                 List.of(
                         rowPair("INVOICE NO", document.metadata().invoiceNumber()),
                         rowPair("DATE & TIME", document.metadata().issuedAt()),
+                        rowPair("DOC TYPE", document.metadata().documentType()),
+                        rowPair("REVERSE CHG", document.metadata().reverseCharge()),
                         rowPair("USER", document.metadata().cashierName()),
                         rowPair("REFERENCE", document.metadata().referenceId()),
                         rowPair("PAGE", pageNumber + " / " + totalPages)));
@@ -171,6 +177,7 @@ final class GstInvoiceFxRenderer {
                 List.of(
                         rowPair("CUSTOMER GST", document.customer().gstin()),
                         rowPair("DOCTOR", document.customer().doctorName()),
+                        rowPair("POS", document.customer().placeOfSupply()),
                         rowPair("BILL TYPE", firstPage ? "GST INVOICE" : "CONTINUATION")));
 
         row.getChildren().addAll(customer, secondary);
@@ -194,6 +201,7 @@ final class GstInvoiceFxRenderer {
                 new ColumnSpec("DISC%", 50, true),
                 new ColumnSpec("CGST%", 52, true),
                 new ColumnSpec("SGST%", 52, true),
+                new ColumnSpec("IGST%", 52, true),
                 new ColumnSpec("AMOUNT", 76, true));
         List<Double> widths = normalize(columns, A4_INNER_WIDTH);
 
@@ -217,10 +225,37 @@ final class GstInvoiceFxRenderer {
                     percentText(item.discountDisplay()),
                     percentText(item.cgstRate()),
                     percentText(item.sgstRate()),
+                    percentText(item.igstRate()),
                     GstInvoiceSupport.currency(item.finalAmount())), false));
         }
 
         return table;
+    }
+
+    private static Node createEInvoiceRow(GstInvoiceDocument document) {
+        HBox row = new HBox(12);
+        row.setPadding(new Insets(4, 8, 4, 8));
+        row.setStyle(separatorTop(true));
+        row.setAlignment(Pos.CENTER_LEFT);
+
+        VBox left = new VBox(1);
+        HBox.setHgrow(left, Priority.ALWAYS);
+        
+        Label irnLabel = text("IRN: " + document.eInvoice().irn(), FONT_BODY, 7.5, false, Pos.CENTER_LEFT, COLOR_TEXT);
+        irnLabel.setWrapText(true);
+        left.getChildren().add(irnLabel);
+        
+        if (document.eInvoice().ackNo() != null && !"-".equals(document.eInvoice().ackNo())) {
+            left.getChildren().add(small("Ack No: " + document.eInvoice().ackNo() + "  Date: " + document.eInvoice().ackDate()));
+        }
+
+        if (document.eInvoice().signedQrCode() != null && !"-".equals(document.eInvoice().signedQrCode())) {
+            ImageView qrView = new ImageView(com.saitech.pos.util.GstEInvoiceUtil.generateQrCodeFx(document.eInvoice().signedQrCode(), 64, 64));
+            row.getChildren().add(qrView);
+        }
+
+        row.getChildren().add(0, left);
+        return row;
     }
 
     private static Node createBottomSummary(GstInvoiceDocument document) {
@@ -234,9 +269,11 @@ final class GstInvoiceFxRenderer {
         notes.getChildren().add(small("Terms & Conditions : " + document.footer().termsAndConditions()));
         notes.getChildren().add(small("Return Policy : " + document.footer().returnPolicy()));
         if (document.summary().cgstTotal().compareTo(java.math.BigDecimal.ZERO) > 0
-                || document.summary().sgstTotal().compareTo(java.math.BigDecimal.ZERO) > 0) {
+                || document.summary().sgstTotal().compareTo(java.math.BigDecimal.ZERO) > 0
+                || document.summary().igstTotal().compareTo(java.math.BigDecimal.ZERO) > 0) {
             notes.getChildren().add(small("CGST : " + GstInvoiceSupport.currency(document.summary().cgstTotal())
-                    + "   SGST : " + GstInvoiceSupport.currency(document.summary().sgstTotal())));
+                    + "   SGST : " + GstInvoiceSupport.currency(document.summary().sgstTotal())
+                    + "   IGST : " + GstInvoiceSupport.currency(document.summary().igstTotal())));
         }
 
         VBox totals = keyValuePanel(
@@ -248,6 +285,7 @@ final class GstInvoiceFxRenderer {
                         rowPair("TAXABLE", GstInvoiceSupport.currency(document.summary().taxableAmount())),
                         rowPair("CGST", GstInvoiceSupport.currency(document.summary().cgstTotal())),
                         rowPair("SGST", GstInvoiceSupport.currency(document.summary().sgstTotal())),
+                        rowPair("IGST", GstInvoiceSupport.currency(document.summary().igstTotal())),
                         rowPair("ROUND OFF", GstInvoiceSupport.currency(document.summary().roundOff())),
                         rowPair("NET VALUE", GstInvoiceSupport.currency(document.summary().grandTotal()))));
 
@@ -361,6 +399,7 @@ final class GstInvoiceFxRenderer {
         box.getChildren().add(thermalLine("Taxable  : " + GstInvoiceSupport.currency(summary.taxableAmount())));
         box.getChildren().add(thermalLine("CGST     : " + GstInvoiceSupport.currency(summary.cgstTotal())));
         box.getChildren().add(thermalLine("SGST     : " + GstInvoiceSupport.currency(summary.sgstTotal())));
+        box.getChildren().add(thermalLine("IGST     : " + GstInvoiceSupport.currency(summary.igstTotal())));
         box.getChildren().add(thermalLine("Round Off: " + GstInvoiceSupport.currency(summary.roundOff())));
         box.getChildren().add(text("NET VALUE : " + GstInvoiceSupport.currency(summary.grandTotal()),
                 FONT_BODY, 9.5, true, Pos.CENTER_LEFT, COLOR_TEXT));

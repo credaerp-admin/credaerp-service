@@ -1,6 +1,7 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.model.Vendor;
+import com.saitech.pos.util.GstComplianceUtil;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -41,9 +42,9 @@ class ProcurementWorkflowRulesTest {
         assertTrue(VendorFormController.isOptionalEmailValid("accounts@supplier.in"));
         assertFalse(VendorFormController.isOptionalEmailValid("bad-email"));
 
-        assertTrue(VendorFormController.isOptionalGstinValid(null));
-        assertTrue(VendorFormController.isOptionalGstinValid("27ABCDE1234F1Z5"));
-        assertFalse(VendorFormController.isOptionalGstinValid("GST-INVALID"));
+        assertTrue(GstComplianceUtil.isValidOptionalGstin(null));
+        assertTrue(GstComplianceUtil.isValidOptionalGstin("27ABCDE1234F1Z5"));
+        assertFalse(GstComplianceUtil.isValidOptionalGstin("GST-INVALID"));
     }
 
     @Test

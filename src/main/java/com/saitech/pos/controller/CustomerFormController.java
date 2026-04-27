@@ -11,6 +11,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 
 import java.util.List;
@@ -24,6 +25,14 @@ public class CustomerFormController {
 
     @FXML
     private Label formTitle;
+    @FXML
+    private Label formSubtitle;
+    @FXML
+    private Label identityCardTitle;
+    @FXML
+    private Label contextCardTitle;
+    @FXML
+    private VBox doctorBox;
     @FXML
     private TextField nameField;
     @FXML
@@ -70,14 +79,33 @@ public class CustomerFormController {
         if (gstNoField != null) {
             gstNoField.textProperty().addListener((obs, oldValue, newValue) -> applyDerivedComplianceFields());
         }
+        applyTerminology();
+    }
+
+    private void applyTerminology() {
+        String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+        boolean isPharmacy = com.saitech.pos.util.FeatureFlags.isPharmacy();
+
+        if (currentCustomer == null) {
+            formTitle.setText(term + " Registration");
+            formSubtitle.setText("Register new " + term.toLowerCase() + "s for credit sales and tracking");
+        } else {
+            formTitle.setText("Edit " + term + " Details");
+        }
+
+        identityCardTitle.setText(term + " Identity & Contact");
+        contextCardTitle.setText(isPharmacy ? "Medical Context & Residence" : "Business Details & Residence");
+        
+        if (doctorBox != null) {
+            doctorBox.setVisible(isPharmacy);
+            doctorBox.setManaged(isPharmacy);
+        }
     }
 
     public void setCustomer(Customer customer) {
         this.currentCustomer = customer;
+        applyTerminology();
         if (customer != null) {
-            if (formTitle != null) {
-                formTitle.setText("Edit Patient Details");
-            }
             nameField.setText(customer.getName());
             legalNameField.setText(customer.getLegalName());
             phoneField.setText(customer.getPhone());
@@ -155,14 +183,16 @@ public class CustomerFormController {
                     saveClicked = true;
                     closeStage();
                 } else {
-                    showAlert("Error", "Could not save patient record. Mobile number might already exist.");
+                    String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+                    showAlert("Error", "Could not save " + term.toLowerCase() + " record. Please check the information and try again.");
                 }
             }
 
             @Override
             protected void failed() {
                 setFormBusy(false);
-                showAlert("Error", "Could not save patient record: " + getException().getMessage());
+                String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+                showAlert("Error", "Could not save " + term.toLowerCase() + " record: " + getException().getMessage());
             }
         };
         AppExecutor.runTask(saveTask);
@@ -175,8 +205,9 @@ public class CustomerFormController {
 
     private boolean isInputValid() {
         StringBuilder errmsg = new StringBuilder();
+        String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
         if (trimmedText(nameField).isEmpty()) {
-            errmsg.append("Patient Name is required.\n");
+            errmsg.append(term + " Name is required.\n");
         }
         if (trimmedText(phoneField).isEmpty()) {
             errmsg.append("Mobile Number is required.\n");
@@ -189,11 +220,27 @@ public class CustomerFormController {
         if (!trimmedText(pincodeField).isEmpty() && !trimmedText(pincodeField).matches("\\d{6}")) {
             errmsg.append("Pincode should be 6 digits.\n");
         }
-        if (!GstComplianceUtil.isValidOptionalGstin(trimmedText(gstNoField))) {
-            errmsg.append("GSTIN format is not valid.\n");
+        String normalizedGstin = GstComplianceUtil.normalizeGstin(trimmedText(gstNoField));
+        String registrationType = gstRegistrationTypeComboBox != null ? gstRegistrationTypeComboBox.getValue() : "";
+        boolean isB2B = List.of(GstComplianceUtil.REGISTRATION_REGISTERED, GstComplianceUtil.REGISTRATION_COMPOSITION, GstComplianceUtil.REGISTRATION_SEZ).contains(registrationType);
+        
+        if (isB2B && normalizedGstin.isEmpty()) {
+            errmsg.append("GSTIN is mandatory for B2B customers.\n");
         }
-        if (!GstComplianceUtil.isValidOptionalStateCode(trimmedText(stateCodeField))) {
+        if (!GstComplianceUtil.isValidOptionalGstin(normalizedGstin)) {
+            errmsg.append("GSTIN format or checksum is not valid.\n");
+        }
+        
+        String inputStateCode = GstComplianceUtil.normalizeStateCode(trimmedText(stateCodeField));
+        if (inputStateCode.isEmpty()) {
+            errmsg.append("State Code is required for GST compliance.\n");
+        } else if (!GstComplianceUtil.isValidOptionalStateCode(inputStateCode)) {
             errmsg.append("State Code should be a 2-digit GST state code.\n");
+        }
+        
+        String gstinStatePrefix = GstComplianceUtil.extractStateCodeFromGstin(normalizedGstin);
+        if (!normalizedGstin.isEmpty() && !gstinStatePrefix.isEmpty() && !gstinStatePrefix.equals(inputStateCode)) {
+            errmsg.append("State Code mismatch! GSTIN prefix '" + gstinStatePrefix + "' does not match selected state '" + inputStateCode + "'.\n");
         }
 
         if (errmsg.length() == 0) {

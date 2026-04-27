@@ -14,6 +14,8 @@ public class SaleItem {
     private int salesId;
     private int itemId;
     private int batchId;
+    private Integer variantId;
+    private String variantName;
     private String itemName;
     private String genericName;
     private String manufacturerName;
@@ -28,15 +30,18 @@ public class SaleItem {
     private int freeQuantity;            // Bonus/Promotional quantity (reduces stock but doesn't affect bill)
     private BigDecimal mrp = BigDecimal.ZERO;              // MRP (includes tax)
     private BigDecimal itemPrice = BigDecimal.ZERO;        // Base price before tax
-    private BigDecimal discountPercent = BigDecimal.ZERO;  // Discount percentage on MRP
-    private BigDecimal discountAmount = BigDecimal.ZERO;   // Calculated discount amount
+    private BigDecimal discountPercent = BigDecimal.ZERO;  // Cash Discount percentage
+    private BigDecimal schemeDiscountPercent = BigDecimal.ZERO; // Scheme Discount percentage
+    private BigDecimal discountAmount = BigDecimal.ZERO;   // Calculated total discount amount
     private BigDecimal taxableValue = BigDecimal.ZERO;     // Item price after discount
     private BigDecimal taxPercent = BigDecimal.ZERO;       // Tax percentage (e.g., 12%)
     private String gstSupplyCategory = "TAXABLE";
-    private BigDecimal cgstAmount = BigDecimal.ZERO;       // CGST amount
-    private BigDecimal sgstAmount = BigDecimal.ZERO;       // SGST amount
-    private BigDecimal taxAmount = BigDecimal.ZERO;        // Total tax (CGST + SGST)
-    private BigDecimal netAmount = BigDecimal.ZERO;        // Final amount = Item Price + CGST + SGST
+    private BigDecimal cgstAmount = BigDecimal.ZERO;       // CGST amount (intra-state)
+    private BigDecimal sgstAmount = BigDecimal.ZERO;       // SGST amount (intra-state)
+    private BigDecimal igstAmount = BigDecimal.ZERO;       // IGST amount (inter-state)
+    private boolean interstate = false;                     // True if POS state != company state
+    private BigDecimal taxAmount = BigDecimal.ZERO;        // Total tax (CGST + SGST + IGST)
+    private BigDecimal netAmount = BigDecimal.ZERO;        // Final amount = Item Price + Tax
     private BigDecimal purchaseRate = BigDecimal.ZERO;      // Your cost price
     private int availableQuantity;       // Sellable quantity in the selected batch at add time
     private boolean isPrescriptionRequired;  // Regulatory flag

@@ -20,5 +20,6 @@ public class ItemBatch {
     private int quantity;
     private BigDecimal purchaseRate;
     private BigDecimal mrp;
+    private String netContent;
     private String createdAt;
 }

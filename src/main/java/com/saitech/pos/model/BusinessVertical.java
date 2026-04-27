@@ -1,0 +1,110 @@
+package com.saitech.pos.model;
+
+/**
+ * Defines the supported business verticals for the Tillio POS platform.
+ * Each vertical controls which features, fields, and modules are active.
+ */
+public enum BusinessVertical {
+    PHARMACY("Pharmacy", "💊", "Your Trusted Health Partner",
+            true, true, true, true, true, false),
+    CLOTHING("Clothing & Fashion", "👗", "Style Meets Simplicity",
+            false, false, false, false, false, true),
+    GROCERY("Grocery & FMCG", "🛒", "Fresh. Fast. Organized.",
+            false, true, false, true, false, false),
+    ELECTRONICS("Electronics", "📱", "Smart Retail, Smart Tech",
+            false, false, false, false, false, true),
+    HARDWARE("Hardware & Building", "🔧", "Build Better Business",
+            false, false, false, false, false, false),
+    GENERAL("General Retail", "🏪", "Your Complete POS Solution",
+            false, false, false, false, false, false);
+
+    private final String displayName;
+    private final String icon;
+    private final String tagline;
+    private final boolean drugScheduleEnabled;
+    private final boolean expiryRequired;
+    private final boolean doctorEnabled;
+    private final boolean batchTrackingRequired;
+    private final boolean narcoticsEnabled;
+    private final boolean variantsEnabled;
+
+    BusinessVertical(String displayName, String icon, String tagline,
+                     boolean drugScheduleEnabled, boolean expiryRequired,
+                     boolean doctorEnabled, boolean batchTrackingRequired,
+                     boolean narcoticsEnabled, boolean variantsEnabled) {
+        this.displayName = displayName;
+        this.icon = icon;
+        this.tagline = tagline;
+        this.drugScheduleEnabled = drugScheduleEnabled;
+        this.expiryRequired = expiryRequired;
+        this.doctorEnabled = doctorEnabled;
+        this.batchTrackingRequired = batchTrackingRequired;
+        this.narcoticsEnabled = narcoticsEnabled;
+        this.variantsEnabled = variantsEnabled;
+    }
+
+    public String getDisplayName() { return displayName; }
+    public String getIcon() { return icon; }
+    public String getTagline() { return tagline; }
+    public boolean isDrugScheduleEnabled() { return drugScheduleEnabled; }
+    public boolean isExpiryRequired() { return expiryRequired; }
+    public boolean isDoctorEnabled() { return doctorEnabled; }
+    public boolean isBatchTrackingRequired() { return batchTrackingRequired; }
+    public boolean isNarcoticsEnabled() { return narcoticsEnabled; }
+    public boolean isVariantsEnabled() { return variantsEnabled; }
+
+    /**
+     * Whether this vertical needs the pre-loaded medicine catalog and auto-fill utilities.
+     */
+    public boolean isMedicineCatalogEnabled() { return this == PHARMACY; }
+
+    /**
+     * Whether generic/salt composition tracking is relevant.
+     */
+    public boolean isGenericSaltEnabled() { return this == PHARMACY; }
+
+    /**
+     * Whether prescription-required flag is relevant on items.
+     */
+    public boolean isPrescriptionEnabled() { return this == PHARMACY; }
+
+    /**
+     * Whether clinical analytics (doctor performance) module is available.
+     */
+    public boolean isClinicalEnabled() { return this == PHARMACY; }
+
+    /**
+     * Whether Drug License (DL) and FSSAI numbers should be shown on invoices and settings.
+     */
+    public boolean isDLFSSAIEnabled() { return this == PHARMACY || this == GROCERY; }
+
+    /**
+     * Returns the appropriate term for the customer based on the vertical.
+     * Pharmacy uses 'Patient', while others use 'Customer'.
+     */
+    public String getCustomerTerm() {
+        return this == PHARMACY ? "Patient" : "Customer";
+    }
+
+    /**
+     * Returns the appropriate term for an item based on the vertical.
+     * Pharmacy uses 'Medicine', while others use 'Item'.
+     */
+    public String getItemTerm() {
+        return this == PHARMACY ? "Medicine" : "Item";
+    }
+
+    /**
+     * Safe parse with fallback to GENERAL.
+     */
+    public static BusinessVertical fromString(String value) {
+        if (value == null || value.isBlank()) {
+            return GENERAL;
+        }
+        try {
+            return valueOf(value.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return GENERAL;
+        }
+    }
+}

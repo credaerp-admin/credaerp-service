@@ -18,10 +18,14 @@ import statistics
 from collections import defaultdict
 
 # --- FILE PATHS ---
-MASTER_CSV = "/Users/saikatmac/ArogyaPOS/updates/medicines_update_backup_pre_enrich.csv"
-HARVEST_FILE = "/Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/scripts/mrp_harvest_clean.json"
+# --- DYNAMIC PATHS (Default to legacy if not provided via sys.argv) ---
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+HOME_DIR = os.path.expanduser("~")
+
+MASTER_CSV = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HOME_DIR, "ArogyaPOS", "updates", "medicines_update_backup_pre_enrich.csv")
+HARVEST_FILE = sys.argv[2] if len(sys.argv) > 2 else os.path.join(SCRIPT_DIR, "mrp_harvest_clean.json")
+OUTPUT_CSV = sys.argv[3] if len(sys.argv) > 3 else os.path.join(HOME_DIR, "ArogyaPOS", "updates", "medicines_update.csv")
 COMMUNITY_URL = "https://raw.githubusercontent.com/junioralive/Indian-Medicine-Dataset/main/DATA/updated_indian_medicine_data.csv"
-OUTPUT_CSV = "/Users/saikatmac/ArogyaPOS/updates/medicines_update.csv"
 
 # ============================================================
 # HELPERS
@@ -112,12 +116,16 @@ def main():
 
     community_data = []
     try:
-        import requests
+        import urllib.request
         print("  Downloading community dataset...")
-        resp = requests.get(COMMUNITY_URL, timeout=120)
-        resp.raise_for_status()
-        community_data = list(csv.DictReader(resp.text.splitlines()))
-        print(f"  Community dataset: {len(community_data):,} entries")
+        req = urllib.request.Request(COMMUNITY_URL)
+        with urllib.request.urlopen(req, timeout=120) as response:
+            if response.status == 200:
+                content = response.read().decode('utf-8')
+                community_data = list(csv.DictReader(content.splitlines()))
+                print(f"  Community dataset: {len(community_data):,} entries")
+            else:
+                print(f"  Community dataset: FAILED (Status {response.status})")
     except Exception as e:
         print(f"  Community dataset: FAILED ({e})")
 

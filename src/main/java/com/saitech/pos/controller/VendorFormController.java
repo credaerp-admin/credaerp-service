@@ -9,6 +9,7 @@ import javafx.fxml.FXML;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
@@ -51,6 +52,8 @@ public class VendorFormController {
     @FXML
     private TextArea addressArea;
     @FXML
+    private Label gstinValidationLabel;
+    @FXML
     private Button cancelBtn;
     @FXML
     private Button saveBtn;
@@ -75,6 +78,11 @@ public class VendorFormController {
         }
         if (gstNoField != null) {
             gstNoField.textProperty().addListener((obs, oldValue, newValue) -> applyDerivedComplianceFields());
+        }
+        if (gstRegistrationTypeComboBox != null) {
+            gstRegistrationTypeComboBox.valueProperty().addListener((obs, oldValue, newValue) -> {
+                updateGstinValidationIndicator(GstComplianceUtil.normalizeGstin(gstNoField != null ? gstNoField.getText() : null));
+            });
         }
     }
 
@@ -190,12 +198,27 @@ public class VendorFormController {
             errorMessage.append("Email Address is not valid.\n");
         }
 
-        if (!GstComplianceUtil.isValidOptionalGstin(gstNoField.getText())) {
-            errorMessage.append("GSTIN format is not valid.\n");
+        String normalizedGstin = GstComplianceUtil.normalizeGstin(gstNoField.getText());
+        String registrationType = gstRegistrationTypeComboBox != null ? gstRegistrationTypeComboBox.getValue() : "";
+        boolean isB2B = List.of(GstComplianceUtil.REGISTRATION_REGISTERED, GstComplianceUtil.REGISTRATION_COMPOSITION, GstComplianceUtil.REGISTRATION_SEZ).contains(registrationType);
+
+        if (isB2B && normalizedGstin.isEmpty()) {
+            errorMessage.append("GSTIN is mandatory for B2B vendors.\n");
+        }
+        if (!GstComplianceUtil.isValidOptionalGstin(normalizedGstin)) {
+            errorMessage.append("GSTIN format or checksum is not valid.\n");
         }
 
-        if (!GstComplianceUtil.isValidOptionalStateCode(stateCodeField.getText())) {
+        String inputStateCode = GstComplianceUtil.normalizeStateCode(stateCodeField.getText());
+        if (inputStateCode.isEmpty()) {
+            errorMessage.append("State Code is required for GST compliance.\n");
+        } else if (!GstComplianceUtil.isValidOptionalStateCode(inputStateCode)) {
             errorMessage.append("State Code should be a 2-digit GST state code.\n");
+        }
+
+        String gstinStatePrefix = GstComplianceUtil.extractStateCodeFromGstin(normalizedGstin);
+        if (!normalizedGstin.isEmpty() && !gstinStatePrefix.isEmpty() && !gstinStatePrefix.equals(inputStateCode)) {
+            errorMessage.append("State Code mismatch! GSTIN prefix '" + gstinStatePrefix + "' does not match selected state '" + inputStateCode + "'.\n");
         }
 
         try {
@@ -287,6 +310,29 @@ public class VendorFormController {
             gstRegistrationTypeComboBox.setValue(
                     GstComplianceUtil.resolveRegistrationType(gstRegistrationTypeComboBox.getValue(), normalizedGstin)
             );
+        }
+        updateGstinValidationIndicator(normalizedGstin);
+    }
+
+    private void updateGstinValidationIndicator(String normalizedGstin) {
+        if (gstinValidationLabel == null) return;
+        String registrationType = gstRegistrationTypeComboBox != null ? gstRegistrationTypeComboBox.getValue() : "";
+        boolean isB2B = List.of(GstComplianceUtil.REGISTRATION_REGISTERED, GstComplianceUtil.REGISTRATION_COMPOSITION, GstComplianceUtil.REGISTRATION_SEZ).contains(registrationType);
+
+        if (normalizedGstin.isEmpty()) {
+            if (isB2B) {
+                gstinValidationLabel.setText("\u26A0\uFE0F Required");
+                gstinValidationLabel.setStyle("-fx-font-size: 13px; -fx-min-width: 90; -fx-text-fill: #E67E22; -fx-font-weight: bold;");
+            } else {
+                gstinValidationLabel.setText("");
+                gstinValidationLabel.setStyle("-fx-font-size: 13px; -fx-min-width: 90;");
+            }
+        } else if (GstComplianceUtil.isValidOptionalGstin(normalizedGstin)) {
+            gstinValidationLabel.setText("\u2705 Valid");
+            gstinValidationLabel.setStyle("-fx-font-size: 13px; -fx-min-width: 90; -fx-text-fill: #27AE60; -fx-font-weight: bold;");
+        } else {
+            gstinValidationLabel.setText("\u274C Invalid");
+            gstinValidationLabel.setStyle("-fx-font-size: 13px; -fx-min-width: 90; -fx-text-fill: #E74C3C; -fx-font-weight: bold;");
         }
     }
 }

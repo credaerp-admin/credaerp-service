@@ -2,9 +2,15 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.DayClosureDAO;
 import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.dao.ItemVariantDAO;
 import com.saitech.pos.dao.PurchaseDAO;
 import com.saitech.pos.dao.VendorDAO;
+import com.saitech.pos.dao.SaleDAO;
+import com.saitech.pos.service.TaxCalculationService;
+import com.saitech.pos.model.ItemVariant;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.GstComplianceUtil;
+import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.model.PurchaseItem;
@@ -112,13 +118,17 @@ public class PurchaseController implements Initializable {
     @FXML
     private TextField mrpField;
     @FXML
-    private TextField discountPercentField;
+    private TextField discountPercentField; // Cash Discount %
+    @FXML
+    private TextField schemeDiscountPercentField; // Scheme Discount %
     @FXML
     private TextField vendorMrpDiscountField;
     @FXML
     private TextField cgstPercentField;
     @FXML
     private TextField sgstPercentField;
+    @FXML
+    private TextField igstPercentField;
     @FXML
     private TextField looseQtyField;
     @FXML
@@ -133,9 +143,13 @@ public class PurchaseController implements Initializable {
     @FXML
     private TableColumn<PurchaseItem, String> expiryCol;
     @FXML
-    private TableColumn<PurchaseItem, Integer> qtyCol;
+    private TableColumn<PurchaseItem, String> qtyCol;
     @FXML
     private TableColumn<PurchaseItem, Integer> looseQtyCol;
+    @FXML
+    private TableColumn<PurchaseItem, BigDecimal> discCol; // Cash Discount %
+    @FXML
+    private TableColumn<PurchaseItem, BigDecimal> schDiscCol; // Scheme Discount %
     @FXML
     private TableColumn<PurchaseItem, BigDecimal> rateCol;
     @FXML
@@ -145,11 +159,11 @@ public class PurchaseController implements Initializable {
     @FXML
     private TableColumn<PurchaseItem, BigDecimal> sgstCol;
     @FXML
+    private TableColumn<PurchaseItem, BigDecimal> igstCol;
+    @FXML
     private TableColumn<PurchaseItem, BigDecimal> netCol;
     @FXML
     private TableColumn<PurchaseItem, Integer> freeQtyCol;
-    @FXML
-    private TableColumn<PurchaseItem, BigDecimal> discCol;
     @FXML
     private TableColumn<PurchaseItem, Void> actionCol;
     @FXML
@@ -157,18 +171,29 @@ public class PurchaseController implements Initializable {
     @FXML
     private Label itemRatioLabel;
 
+    @FXML
+    private ComboBox<String> itcEligibilityComboBox;
+    @FXML
+    private TableColumn<PurchaseItem, String> itcEligibilityCol;
+
+    private final TaxCalculationService taxCalculationService = new TaxCalculationService();
+    private final SaleDAO saleDAO = new SaleDAO();
     private ItemDAO itemDAO = new ItemDAO();
+    private ItemVariantDAO itemVariantDAO = new ItemVariantDAO();
     private VendorDAO vendorDAO = new VendorDAO();
     private PurchaseDAO purchaseDAO = new PurchaseDAO();
     private DayClosureDAO dayClosureDAO = new DayClosureDAO();
+    private com.saitech.pos.dao.CompanySettingsDAO companySettingsDAO = new com.saitech.pos.dao.CompanySettingsDAO();
     private com.saitech.pos.dao.TaxDAO taxDAO = new com.saitech.pos.dao.TaxDAO();
     public ObservableList<PurchaseItem> purchaseItems = FXCollections.observableArrayList();
     private Item selectedItem = null;
+    private ItemVariant selectedVariant = null;
     private com.saitech.pos.model.Tax defaultTax = null;
     private boolean isItemSelectionActive = false;
     private boolean defaultTaxLoadInProgress = false;
     private Integer pendingDefaultTaxItemId = null;
     private Integer pendingVendorSelectionId = null;
+    private boolean isInterstatePurchase = false;
     private boolean itemSearchInternalUpdate = false;
     private boolean purchaseRateManuallyOverridden = false;
     private boolean rateFieldProgrammaticUpdate = false;
@@ -187,8 +212,15 @@ public class PurchaseController implements Initializable {
         paymentModeComboBox.setItems(FXCollections.observableArrayList("Cash", "Card", "UPI", "Bank Transfer", "Credit"));
         paymentModeComboBox.getSelectionModel().selectFirst();
         
-        paymentStatusComboBox.setItems(FXCollections.observableArrayList("Pending", "Paid", "Partial"));
-        paymentStatusComboBox.getSelectionModel().select("Pending");
+        if (paymentStatusComboBox != null) {
+            paymentStatusComboBox.setItems(FXCollections.observableArrayList("Pending", "Paid", "Partially Paid"));
+            paymentStatusComboBox.setValue("Pending");
+        }
+        
+        if (itcEligibilityComboBox != null) {
+            itcEligibilityComboBox.setItems(FXCollections.observableArrayList("ELIGIBLE", "BLOCKED", "REVERSED"));
+            itcEligibilityComboBox.setValue("ELIGIBLE");
+        }
 
         taxModeComboBox.setItems(FXCollections.observableArrayList("Exclusive", "Inclusive"));
         taxModeComboBox.getSelectionModel().select("Inclusive"); // Default to Inclusive
@@ -213,6 +245,7 @@ public class PurchaseController implements Initializable {
         mrpField.textProperty().addListener((obs, oldVal, newVal) -> autoCalculatePurchaseRate());
         cgstPercentField.textProperty().addListener((obs, oldVal, newVal) -> autoCalculatePurchaseRate());
         sgstPercentField.textProperty().addListener((obs, oldVal, newVal) -> autoCalculatePurchaseRate());
+        igstPercentField.textProperty().addListener((obs, oldVal, newVal) -> autoCalculatePurchaseRate());
 
         // Pre-load default tax in the background so screen open is not blocked on a DB call.
         loadDefaultTaxAsync();
@@ -278,7 +311,8 @@ public class PurchaseController implements Initializable {
             // We need tax percentage for the calculation
             BigDecimal cgstPct = parseOptionalNonNegativeBigDecimal(cgstPercentField.getText(), "CGST percent");
             BigDecimal sgstPct = parseOptionalNonNegativeBigDecimal(sgstPercentField.getText(), "SGST percent");
-            BigDecimal taxPercent = cgstPct.add(sgstPct);
+            BigDecimal igstPct = parseOptionalNonNegativeBigDecimal(igstPercentField.getText(), "IGST percent");
+            BigDecimal taxPercent = cgstPct.add(sgstPct).add(igstPct);
 
             BigDecimal derivedRate = calculatePurchaseRateFromMrp(mrp, vendorDiscount, taxPercent);
             setRateFieldValue(derivedRate.toPlainString(), false);
@@ -295,7 +329,8 @@ public class PurchaseController implements Initializable {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/shortage.fxml"));
             VBox page = loader.load();
             Stage stage = new Stage();
-            stage.setTitle("Shortage / Procurement Planning");
+            String planningTitle = FeatureFlags.isPharmacy() ? "Shortage / Procurement Planning" : "Shortage / Purchase Planning";
+            stage.setTitle(planningTitle);
             stage.initModality(Modality.WINDOW_MODAL);
             stage.initOwner(purchaseTable.getScene().getWindow());
             stage.setScene(UiUtil.createStyledScene(getClass(), page));
@@ -316,7 +351,8 @@ public class PurchaseController implements Initializable {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase_return.fxml"));
             Parent page = loader.load();
             Stage dialogStage = new Stage();
-            dialogStage.setTitle("Procurement Return / Debit Note");
+            String returnTitle = FeatureFlags.isPharmacy() ? "Procurement Return / Debit Note" : "Purchase Return / Debit Note";
+            dialogStage.setTitle(returnTitle);
             dialogStage.initModality(Modality.WINDOW_MODAL);
             dialogStage.initOwner(purchaseTable.getScene().getWindow());
             Scene scene = UiUtil.createStyledScene(getClass(), page);
@@ -324,7 +360,8 @@ public class PurchaseController implements Initializable {
             dialogStage.showAndWait();
         } catch (Exception e) {
             logger.error("Error opening Purchase Return", e);
-            showAlert("Error", "Could not open Procurement Return: " + e.getMessage());
+            String errorPrefix = FeatureFlags.isPharmacy() ? "Procurement" : "Purchase";
+            showAlert("Error", "Could not open " + errorPrefix + " Return: " + e.getMessage());
         }
     }
 
@@ -355,7 +392,8 @@ public class PurchaseController implements Initializable {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase_invoice_history.fxml"));
             Parent page = loader.load();
-            contentAreaLoad("Procurement Invoice Register", page);
+            String title = FeatureFlags.isPharmacy() ? "Procurement Invoice Register" : "Purchase Invoice Register";
+            contentAreaLoad(title, page);
         } catch (Exception e) {
             logger.error("Error opening Invoice Register", e);
             showAlert("Error", "Could not open Invoice Register: " + e.getMessage());
@@ -367,7 +405,8 @@ public class PurchaseController implements Initializable {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase_return_history.fxml"));
             Parent page = loader.load();
-            contentAreaLoad("Procurement Adjustment Register", page);
+            String title = FeatureFlags.isPharmacy() ? "Procurement Adjustment Register" : "Purchase Adjustment Register";
+            contentAreaLoad(title, page);
         } catch (Exception e) {
             logger.error("Error opening Return Register", e);
             showAlert("Error", "Could not open Return Register: " + e.getMessage());
@@ -379,7 +418,8 @@ public class PurchaseController implements Initializable {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/purchase_order_history.fxml"));
             Parent page = loader.load();
-            contentAreaLoad("Procurement Order Register", page);
+            String title = FeatureFlags.isPharmacy() ? "Procurement Order Register" : "Purchase Order Register";
+            contentAreaLoad(title, page);
         } catch (Exception e) {
             logger.error("Error opening Order Register", e);
             showAlert("Error", "Could not open Order Register: " + e.getMessage());
@@ -481,7 +521,15 @@ public class PurchaseController implements Initializable {
                         formatExpiryMonthYear(cellData.getValue().getExpiryDate()) : ""));
         expiryCol.setStyle("-fx-alignment: CENTER;");
 
-        qtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
+        qtyCol.setCellValueFactory(cellData -> {
+            PurchaseItem pi = cellData.getValue();
+            BigDecimal ratio = pi.getUnitRatio();
+            if (ratio.compareTo(BigDecimal.ONE) <= 0 || pi.getLooseQuantity() == 0) {
+                return new SimpleStringProperty(String.valueOf(pi.getQuantity()));
+            }
+            double fractional = pi.getQuantity() + (pi.getLooseQuantity() / ratio.doubleValue());
+            return new SimpleStringProperty(String.format("%.2f", fractional).replaceAll("\\.?0+$", ""));
+        });
         qtyCol.setStyle("-fx-alignment: CENTER;");
         looseQtyCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getTotalPieces()));
         looseQtyCol.setStyle("-fx-alignment: CENTER;");
@@ -491,12 +539,20 @@ public class PurchaseController implements Initializable {
         rateCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         mrpCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getMrp()));
         mrpCol.setStyle("-fx-alignment: CENTER-RIGHT;");
-        discCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getDiscountPercent()));
-        discCol.setVisible(false); // Hide line discount column as per requirement
+        discCol.setCellValueFactory(new PropertyValueFactory<>("discountPercent"));
+        discCol.setStyle("-fx-alignment: CENTER-RIGHT;");
+        schDiscCol.setCellValueFactory(new PropertyValueFactory<>("schemeDiscountPercent"));
+        schDiscCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         cgstCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getCgstAmount()));
         cgstCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         sgstCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getSgstAmount()));
         sgstCol.setStyle("-fx-alignment: CENTER-RIGHT;");
+        igstCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getIgstAmount()));
+        igstCol.setStyle("-fx-alignment: CENTER-RIGHT;");
+        
+        itcEligibilityCol.setCellValueFactory(new PropertyValueFactory<>("itcEligibility"));
+        itcEligibilityCol.setStyle("-fx-alignment: CENTER;");
+
         netCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getNetAmount()));
         netCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         netCol.setCellFactory(col -> new TableCell<>() {
@@ -933,11 +989,49 @@ public class PurchaseController implements Initializable {
             
             if (totalTaxPct == null) totalTaxPct = BigDecimal.ZERO;
             applyTaxPercentageFields(totalTaxPct);
+
+            // Retail Vertical: Handle Variants
+            this.selectedVariant = null;
+            if (FeatureFlags.isRetail()) {
+                List<ItemVariant> variants = itemVariantDAO.findByItemId(item.getId());
+                if (variants != null && !variants.isEmpty()) {
+                    showVariantSelector(item, variants);
+                }
+            }
             
             // Retail Workflow: Focus Batch Number first for Procurement
             batchField.requestFocus();
         } finally {
             this.isItemSelectionActive = false;
+        }
+    }
+
+    private void showVariantSelector(Item item, List<ItemVariant> variants) {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/variant_selector.fxml"));
+            Parent root = loader.load();
+            VariantSelectorController controller = loader.getController();
+            controller.init(item, variants);
+
+            Stage stage = new Stage();
+            stage.initModality(Modality.APPLICATION_MODAL);
+            stage.setTitle("Select Variant - " + item.getName());
+            stage.setScene(UiUtil.createStyledScene(getClass(), root));
+            stage.showAndWait();
+
+            this.selectedVariant = controller.getSelectedVariant();
+            if (selectedVariant != null) {
+                // Update display to include variant info
+                String baseText = itemSearchField.getText();
+                itemSearchField.setText(baseText + " [" + selectedVariant.getVariantName() + "]");
+                
+                // If variant has specific pricing, override master
+                if (selectedVariant.getMrp() != null && selectedVariant.getMrp().compareTo(BigDecimal.ZERO) > 0) {
+                    mrpField.setText(selectedVariant.getMrp().toPlainString());
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Error opening Variant Selector", e);
         }
     }
 
@@ -959,12 +1053,20 @@ public class PurchaseController implements Initializable {
 
     private void applyTaxPercentageFields(BigDecimal totalTaxPct) {
         BigDecimal normalizedTax = totalTaxPct != null ? totalTaxPct : BigDecimal.ZERO;
-        BigDecimal halfTaxValue = normalizedTax.divide(new BigDecimal("2"), 4, RoundingMode.HALF_UP).stripTrailingZeros();
-        String halfTax = halfTaxValue.toPlainString();
-
-        cgstPercentField.setText(halfTax);
-        sgstPercentField.setText(halfTax);
-        logger.info("Auto-populated: MRP={}, CGST={}%, SGST={}%", mrpField.getText(), halfTax, halfTax);
+        
+        if (isInterstatePurchase) {
+            cgstPercentField.setText("0");
+            sgstPercentField.setText("0");
+            igstPercentField.setText(normalizedTax.stripTrailingZeros().toPlainString());
+            logger.info("Auto-populated (Interstate): MRP={}, IGST={}%", mrpField.getText(), normalizedTax);
+        } else {
+            BigDecimal halfTaxValue = normalizedTax.divide(new BigDecimal("2"), 4, RoundingMode.HALF_UP).stripTrailingZeros();
+            String halfTax = halfTaxValue.toPlainString();
+            cgstPercentField.setText(halfTax);
+            sgstPercentField.setText(halfTax);
+            igstPercentField.setText("0");
+            logger.info("Auto-populated (Intrastate): MRP={}, CGST={}%, SGST={}%", mrpField.getText(), halfTax, halfTax);
+        }
     }
 
     /**
@@ -983,13 +1085,15 @@ public class PurchaseController implements Initializable {
                 looseQtyField.clear();
                 return;
             }
-            int qty = Integer.parseInt(qtyText.trim());
-            if (qty < 0) {
-                return;
-            }
-            BigDecimal multiplier = selectedItem.getStockMultiplier();
-            int pcs = calculatePackedPieces(qty, multiplier);
-            looseQtyField.setText(pcs == 0 ? "" : String.valueOf(pcs));
+            // Use getStockMultiplier() instead of getUnitRatio() to correctly reflect Net Content (e.g. 15 for a strip of 15)
+            BigDecimal ratio = selectedItem.getStockMultiplier();
+            double val = Double.parseDouble(qtyText.trim());
+            int strips = (int) val;
+            double fractionalPart = val - strips;
+            int pieces = (int) Math.round(fractionalPart * ratio.doubleValue());
+            
+            int packedPcs = (int) (strips * ratio.doubleValue());
+            looseQtyField.setText(String.valueOf(packedPcs + pieces));
         } catch (NumberFormatException e) {
             // User is still typing — do not interrupt
         }
@@ -1055,7 +1159,22 @@ public class PurchaseController implements Initializable {
                 return;
             }
 
-            int quantity = parseRequiredPositiveInt(qtyField.getText(), "Quantity");
+            String qtyInput = qtyField.getText().trim();
+            BigDecimal ratio = selectedItem.getUnitRatio();
+            int quantity;
+            int looseQuantity = 0;
+
+            if (qtyInput.contains("+") || qtyInput.contains("/")) {
+                String sep = qtyInput.contains("+") ? "\\+" : "/";
+                String[] parts = qtyInput.split(sep);
+                quantity = Integer.parseInt(parts[0].trim());
+                looseQuantity = Integer.parseInt(parts[1].trim());
+            } else {
+                double val = Double.parseDouble(qtyInput);
+                quantity = (int) val;
+                double fractionalPart = val - quantity;
+                looseQuantity = (int) Math.round(fractionalPart * ratio.doubleValue());
+            }
             int freeQuantity = parseOptionalNonNegativeInt(freeQtyField.getText(), "Free quantity");
             BigDecimal mrp = mrpField.getText().trim().isEmpty()
                     ? BigDecimal.ZERO
@@ -1063,13 +1182,15 @@ public class PurchaseController implements Initializable {
             BigDecimal vendorMrpDiscount = parseOptionalPercent(vendorMrpDiscountField.getText(), "Vendor MRP discount");
             BigDecimal cgstPct = parseOptionalNonNegativeBigDecimal(cgstPercentField.getText(), "CGST percent");
             BigDecimal sgstPct = parseOptionalNonNegativeBigDecimal(sgstPercentField.getText(), "SGST percent");
-            BigDecimal taxPercent = cgstPct.add(sgstPct);
+            BigDecimal igstPct = parseOptionalNonNegativeBigDecimal(igstPercentField.getText(), "IGST percent");
+            BigDecimal taxPercent = cgstPct.add(sgstPct).add(igstPct);
 
             BigDecimal purchaseRate = resolvePurchaseRate(rateField.getText(), mrp, vendorMrpDiscount, taxPercent);
             if (mrp.compareTo(BigDecimal.ZERO) <= 0) {
                 mrp = purchaseRate;
             }
             BigDecimal discountPercent = parseOptionalPercent(discountPercentField.getText(), "Discount percent");
+            BigDecimal schemeDiscountPercent = parseOptionalPercent(schemeDiscountPercentField.getText(), "Scheme Discount %");
 
             LocalDate expiryDate = parseExpiryMonthYear(expiryField.getText());
             LocalDate invoiceDate = invoiceDatePicker.getValue();
@@ -1091,53 +1212,63 @@ public class PurchaseController implements Initializable {
             }
 
             PurchaseItem pi = new PurchaseItem();
+            pi.setInterstate(isInterstatePurchase);
             pi.setItemId(selectedItem.getId());
+            if (selectedVariant != null) {
+                pi.setVariantId(selectedVariant.getId());
+            }
             pi.setItemName(selectedItem.getName());
             pi.setGenericName(selectedItem.getGenericName());
             pi.setBatchNo(batchField.getText().trim());
+            pi.setHsnCode(selectedItem.getHsnCode());
             pi.setExpiryDate(expiryDate);
             pi.setQuantity(quantity);
-            // Multiplier logic: Use the calculated multiplier (considering net content) as the unit ratio for this purchase
+            pi.setItcEligibility(itcEligibilityComboBox.getValue() != null ? itcEligibilityComboBox.getValue() : "ELIGIBLE");
+            
+            // Multiplier logic
             BigDecimal multiplier = selectedItem.getStockMultiplier();
             pi.setUnitRatio(multiplier);
             pi.setLooseQuantity(resolveAdditionalLoosePieces(quantity, multiplier));
             pi.setFreeQuantity(freeQuantity);
             pi.setMrp(mrp);
-            pi.setTaxPercent(cgstPct.add(sgstPct));
+            pi.setTaxPercent(taxPercent);
             pi.setDiscountPercent(discountPercent);
+            pi.setSchemeDiscountPercent(schemeDiscountPercent);
 
-            BigDecimal totalGstPct = cgstPct.add(sgstPct);
-            // Purchase rate is captured as the taxable base rate. MRP discount derivation
-            // already strips tax from the inclusive MRP, so dividing again would understate cost.
-            pi.setPurchaseRate(purchaseRate);
-
-            // Calculation: base = (qty + (loose / ratio)) × effectiveRate
-            BigDecimal effectiveQty = new BigDecimal(pi.getQuantity()).add(
-                new BigDecimal(pi.getLooseQuantity()).divide(pi.getUnitRatio(), 4, RoundingMode.HALF_UP)
+            // Use centralized TaxCalculationService
+            // For Purchase, we usually have a Purchase Rate (taxable base)
+            // But sometimes we derive it from MRP.
+            
+            BigDecimal totalPacks = new BigDecimal(quantity).add(
+                new BigDecimal(pi.getLooseQuantity()).divide(pi.getUnitRatio(), 8, RoundingMode.HALF_UP)
             );
-            BigDecimal baseAmount = pi.getPurchaseRate().multiply(effectiveQty);
             
-            // Discount
-            BigDecimal discAmt = baseAmount.multiply(pi.getDiscountPercent()).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+            BigDecimal totalBaseValue = purchaseRate.multiply(totalPacks);
+            BigDecimal combinedDiscountPercent = discountPercent.add(schemeDiscountPercent);
+            BigDecimal discAmt = totalBaseValue.multiply(combinedDiscountPercent.divide(new BigDecimal("100"), 8, RoundingMode.HALF_UP))
+                    .setScale(2, RoundingMode.HALF_UP);
+            
+            BigDecimal taxableValueAfterDisc = totalBaseValue.subtract(discAmt);
+            
+            TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
+                    taxableValueAfterDisc, 
+                    taxPercent, 
+                    isInterstatePurchase, 
+                    false // Exclusive (base rate given)
+            );
+
             pi.setDiscountAmount(discAmt);
-            BigDecimal afterDiscount = baseAmount.subtract(discAmt);
-            
-            // Tax calculation
-            BigDecimal cgstAmt = afterDiscount.multiply(cgstPct).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-            BigDecimal sgstAmt = afterDiscount.multiply(sgstPct).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-            
-            pi.setCgstAmount(cgstAmt);
-            pi.setSgstAmount(sgstAmt);
-            BigDecimal taxAmt = cgstAmt.add(sgstAmt);
-            pi.setTaxAmount(taxAmt);
+            pi.setPurchaseRate(purchaseRate);
+            pi.setCgstAmount(breakdown.getCgst());
+            pi.setSgstAmount(breakdown.getSgst());
+            pi.setIgstAmount(breakdown.getIgst());
+            pi.setTaxAmount(breakdown.getTotalTax());
+            pi.setNetAmount(breakdown.getNetAmount());
 
-            BigDecimal net = afterDiscount.add(taxAmt);
-            pi.setNetAmount(net);
-
-            // Landed Cost = Net Amount / total_pieces (base pieces)
+            // Landed Cost
             int totalPieces = pi.getTotalPieces();
             if (totalPieces > 0) {
-                pi.setLandedCost(net.divide(new BigDecimal(totalPieces), 4, RoundingMode.HALF_UP));
+                pi.setLandedCost(breakdown.getNetAmount().divide(new BigDecimal(totalPieces), 4, RoundingMode.HALF_UP));
             } else {
                 pi.setLandedCost(BigDecimal.ZERO);
             }
@@ -1176,6 +1307,7 @@ public class PurchaseController implements Initializable {
         cgstPercentField.clear();
         sgstPercentField.clear();
         selectedItem = null;
+        selectedVariant = null;
         Platform.runLater(() -> {
             itemSearchField.requestFocus();
             itemSearchField.positionCaret(itemSearchField.getText() != null ? itemSearchField.getText().length() : 0);
@@ -1361,7 +1493,8 @@ public class PurchaseController implements Initializable {
             BigDecimal vendorDiscount = parseOptionalPercent(vendorMrpDiscountField.getText(), "Vendor MRP discount");
             BigDecimal cgstPct = parseOptionalNonNegativeBigDecimal(cgstPercentField.getText(), "CGST percent");
             BigDecimal sgstPct = parseOptionalNonNegativeBigDecimal(sgstPercentField.getText(), "SGST percent");
-            BigDecimal taxPercent = cgstPct.add(sgstPct);
+            BigDecimal igstPct = parseOptionalNonNegativeBigDecimal(igstPercentField.getText(), "IGST percent");
+            BigDecimal taxPercent = cgstPct.add(sgstPct).add(igstPct);
             
             BigDecimal derivedRate = calculatePurchaseRateFromMrp(mrp, vendorDiscount, taxPercent);
             setRateFieldValue(derivedRate.toPlainString(), false);
@@ -1385,13 +1518,24 @@ public class PurchaseController implements Initializable {
         try { return new BigDecimal(text.trim()); } catch (NumberFormatException e) { return BigDecimal.ZERO; }
     }
 
+    private static BigDecimal effectiveQuantity(PurchaseItem item) {
+        if (item == null) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal ratio = item.getUnitRatio() != null && item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0
+                ? item.getUnitRatio()
+                : BigDecimal.ONE;
+        return BigDecimal.valueOf(item.getQuantity())
+                .add(BigDecimal.valueOf(item.getLooseQuantity()).divide(ratio, 4, RoundingMode.HALF_UP));
+    }
+
     private void updateTotals() {
         BigDecimal subTotal = BigDecimal.ZERO;
         BigDecimal totalTax = BigDecimal.ZERO;
         BigDecimal totalDiscount = BigDecimal.ZERO;
         
         for (PurchaseItem item : purchaseItems) {
-            subTotal = subTotal.add(item.getPurchaseRate().multiply(BigDecimal.valueOf(item.getQuantity())));
+            subTotal = subTotal.add(item.getPurchaseRate().multiply(effectiveQuantity(item)));
             totalTax = totalTax.add(item.getTaxAmount());
             totalDiscount = totalDiscount.add(item.getDiscountAmount() != null ? item.getDiscountAmount() : BigDecimal.ZERO);
         }
@@ -1463,6 +1607,10 @@ public class PurchaseController implements Initializable {
             return;
         }
 
+        if (!validateGstCompliance()) {
+            return;
+        }
+
         final Vendor selectedVendor = vendorComboBox.getValue();
         final String invoiceNo = invoiceNoField.getText();
         final LocalDate invoiceDate = invoiceDatePicker.getValue();
@@ -1502,11 +1650,17 @@ public class PurchaseController implements Initializable {
                 BigDecimal baseTotal = BigDecimal.ZERO;
                 BigDecimal totalTax = BigDecimal.ZERO;
                 BigDecimal totalDiscount = BigDecimal.ZERO;
+                BigDecimal totalCgst = BigDecimal.ZERO;
+                BigDecimal totalSgst = BigDecimal.ZERO;
+                BigDecimal totalIgst = BigDecimal.ZERO;
 
                 for (PurchaseItem pi : invoiceItems) {
-                    baseTotal = baseTotal.add(pi.getPurchaseRate().multiply(new BigDecimal(pi.getQuantity())));
+                    baseTotal = baseTotal.add(pi.getPurchaseRate().multiply(effectiveQuantity(pi)));
                     totalTax = totalTax.add(pi.getTaxAmount());
                     totalDiscount = totalDiscount.add(pi.getDiscountAmount() != null ? pi.getDiscountAmount() : BigDecimal.ZERO);
+                    totalCgst = totalCgst.add(pi.getCgstAmount() != null ? pi.getCgstAmount() : BigDecimal.ZERO);
+                    totalSgst = totalSgst.add(pi.getSgstAmount() != null ? pi.getSgstAmount() : BigDecimal.ZERO);
+                    totalIgst = totalIgst.add(pi.getIgstAmount() != null ? pi.getIgstAmount() : BigDecimal.ZERO);
                 }
 
                 BigDecimal rawNetTotal = baseTotal.subtract(totalDiscount).add(totalTax).add(otherCharges);
@@ -1515,6 +1669,9 @@ public class PurchaseController implements Initializable {
 
                 invoice.setTotalAmount(baseTotal);
                 invoice.setTaxAmount(totalTax);
+                invoice.setCgstAmount(totalCgst);
+                invoice.setSgstAmount(totalSgst);
+                invoice.setIgstAmount(totalIgst);
                 invoice.setDiscountAmount(totalDiscount);
                 invoice.setNetAmount(netTotal);
                 invoice.setOtherCharges(otherCharges);
@@ -1567,6 +1724,66 @@ public class PurchaseController implements Initializable {
             }
         };
         AppExecutor.runTask(saveTask);
+    }
+
+    private boolean validateGstCompliance() {
+        Vendor vendor = vendorComboBox.getValue();
+        boolean isB2B = false;
+        if (vendor != null) {
+            String regType = GstComplianceUtil.trimToEmpty(vendor.getGstRegistrationType());
+            isB2B = vendor.isRegistered() || List.of(GstComplianceUtil.REGISTRATION_REGISTERED, GstComplianceUtil.REGISTRATION_COMPOSITION, GstComplianceUtil.REGISTRATION_SEZ).contains(regType);
+        }
+
+        // 1. Check for missing HSN
+        for (PurchaseItem item : purchaseItems) {
+            String hsn = GstComplianceUtil.trimToEmpty(item.getHsnCode());
+            if (hsn.isEmpty()) {
+                if (isB2B) {
+                    showAlert("Validation Error", "HSN Code is mandatory for B2B transactions. Item '" + item.getItemName() + "' has no HSN code.");
+                    return false;
+                } else {
+                    if (!showConfirmation("HSN Code Missing", 
+                        "Item '" + item.getItemName() + "' has no HSN code.\n\n" +
+                        "Do you still want to proceed?")) {
+                        return false;
+                    }
+                }
+            } else if (!GstComplianceUtil.isValidHsn(hsn)) {
+                showAlert("Invalid HSN", "HSN code for '" + item.getItemName() + "' is invalid. HSN must be 4, 6, or 8 digits.");
+                return false;
+            }
+        }
+
+        // 2. Validate Vendor GSTIN for B2B
+        if (vendor != null) {
+            String gstin = GstComplianceUtil.trimToEmpty(vendor.getGstNo());
+
+            if (isB2B && gstin.isEmpty()) {
+                showAlert("Validation Error", "GSTIN is mandatory for B2B vendors. Vendor '" + vendor.getName() + "' is marked as Registered but has no GSTIN.");
+                return false;
+            } else if (!gstin.isEmpty() && !GstComplianceUtil.isValidOptionalGstin(gstin)) {
+                showAlert("Invalid GSTIN", "GSTIN '" + gstin + "' for vendor '" + vendor.getName() + "' is invalid (format/checksum).");
+                return false;
+            }
+            
+            // 3. Tax Split vs Interstate Logic
+            // isInterstatePurchase is a field in PurchaseController
+            for (PurchaseItem item : purchaseItems) {
+                if (isInterstatePurchase) {
+                    if (item.getIgstAmount().compareTo(BigDecimal.ZERO) == 0 && item.getTaxAmount().compareTo(BigDecimal.ZERO) > 0) {
+                        showAlert("Tax Logic Mismatch", "Interstate purchase detected, but item '" + item.getItemName() + "' has no IGST.");
+                        return false;
+                    }
+                } else {
+                    if (item.getIgstAmount().compareTo(BigDecimal.ZERO) > 0) {
+                        showAlert("Tax Logic Mismatch", "Intrastate purchase detected, but item '" + item.getItemName() + "' has IGST instead of CGST/SGST.");
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
     }
 
     private void setUIBusy(boolean busy) {
@@ -1642,6 +1859,15 @@ public class PurchaseController implements Initializable {
         alert.setHeaderText(null);
         alert.setContentText(message);
         alert.showAndWait();
+    }
+
+    private boolean showConfirmation(String title, String message) {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(message);
+        Optional<ButtonType> result = alert.showAndWait();
+        return result.isPresent() && result.get() == ButtonType.OK;
     }
 
     private String buildSelectedItemDisplay(Item item) {
@@ -1722,6 +1948,34 @@ public class PurchaseController implements Initializable {
         }
         vendorComboBox.getSelectionModel().select(vendor);
         syncVendorEditorText(vendor.getName());
+        detectInterstatePurchase(vendor);
+    }
+
+    private void detectInterstatePurchase(Vendor vendor) {
+        String companyState = null;
+        try {
+            com.saitech.pos.model.CompanySettings settings = companySettingsDAO.getSettings();
+            if (settings != null && settings.getStateCode() != null) {
+                companyState = settings.getStateCode().trim();
+            }
+        } catch (Exception e) {
+            logger.warn("Could not retrieve company state code", e);
+        }
+
+        String vendorState = vendor.getStateCode() != null ? vendor.getStateCode().trim() : null;
+        isInterstatePurchase = (companyState != null && vendorState != null && !companyState.equalsIgnoreCase(vendorState));
+
+        // Toggle UI fields based on interstate detection
+        cgstPercentField.setDisable(isInterstatePurchase);
+        sgstPercentField.setDisable(isInterstatePurchase);
+        igstPercentField.setDisable(!isInterstatePurchase);
+
+        if (isInterstatePurchase) {
+            cgstPercentField.setText("0");
+            sgstPercentField.setText("0");
+        } else {
+            igstPercentField.setText("0");
+        }
     }
 
     private void syncVendorEditorText(String text) {

@@ -18,7 +18,7 @@ public class VendorDAO {
 
     public List<Vendor> getAllVendors() {
         List<Vendor> vendors = new ArrayList<>();
-        String sql = "SELECT id, name, legal_name, contact_person, phone, email, address, gst_no, state_code, gst_registration_type, registration_no, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor " +
+        String sql = "SELECT id, name, legal_name, contact_person, phone, email, address, gst_no, state_code, gst_registration_type, registration_no, is_registered, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor " +
                      "WHERE tenant_id = ? ORDER BY name";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -41,7 +41,7 @@ public class VendorDAO {
 
     public List<Vendor> searchVendors(String query, int limit) {
         List<Vendor> vendors = new ArrayList<>();
-        String sql = "SELECT id, name, legal_name, contact_person, phone, email, address, gst_no, state_code, gst_registration_type, registration_no, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor " +
+        String sql = "SELECT id, name, legal_name, contact_person, phone, email, address, gst_no, state_code, gst_registration_type, registration_no, is_registered, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor " +
                 "WHERE (name ILIKE ? OR contact_person ILIKE ? OR phone ILIKE ? OR email ILIKE ?) AND tenant_id = ? " +
                 "ORDER BY name LIMIT ?";
 
@@ -66,7 +66,7 @@ public class VendorDAO {
 
     public List<Vendor> getVendorsPage(String query, int offset, int limit) {
         List<Vendor> vendors = new ArrayList<>();
-        StringBuilder sql = new StringBuilder("SELECT id, name, legal_name, contact_person, phone, email, address, gst_no, state_code, gst_registration_type, registration_no, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor WHERE tenant_id = ? ");
+        StringBuilder sql = new StringBuilder("SELECT id, name, legal_name, contact_person, phone, email, address, gst_no, state_code, gst_registration_type, registration_no, is_registered, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor WHERE tenant_id = ? ");
         if (query != null && !query.trim().isEmpty()) {
             sql.append("AND (name ILIKE ? OR contact_person ILIKE ? OR phone ILIKE ? OR email ILIKE ?) ");
         }
@@ -124,7 +124,7 @@ public class VendorDAO {
     }
 
     public Vendor getVendorById(int id) {
-        String sql = "SELECT id, name, legal_name, contact_person, phone, email, address, gst_no, state_code, gst_registration_type, registration_no, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor " +
+        String sql = "SELECT id, name, legal_name, contact_person, phone, email, address, gst_no, state_code, gst_registration_type, registration_no, is_registered, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor " +
                 "WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -154,8 +154,10 @@ public class VendorDAO {
         String normalizedGstin = GstComplianceUtil.normalizeGstin(vendor.getGstNo());
         String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(vendor.getStateCode(), normalizedGstin, "");
         String registrationType = GstComplianceUtil.resolveRegistrationType(vendor.getGstRegistrationType(), normalizedGstin);
-        String sql = "INSERT INTO vendor (name, legal_name, contact_person, phone, email, address, gst_no, state_code, gst_registration_type, registration_no, opening_balance, credit_limit, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        boolean isRegistered = List.of(GstComplianceUtil.REGISTRATION_REGISTERED, GstComplianceUtil.REGISTRATION_COMPOSITION, GstComplianceUtil.REGISTRATION_SEZ).contains(registrationType);
+        vendor.setRegistered(isRegistered);
+        String sql = "INSERT INTO vendor (name, legal_name, contact_person, phone, email, address, gst_no, state_code, gst_registration_type, registration_no, is_registered, opening_balance, credit_limit, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -169,9 +171,10 @@ public class VendorDAO {
             ps.setString(8, stateCode);
             ps.setString(9, registrationType);
             ps.setString(10, vendor.getRegistrationNo());
-            ps.setBigDecimal(11, vendor.getOpeningBalance());
-            ps.setBigDecimal(12, vendor.getCreditLimit());
-            ps.setInt(13, TenantContext.getCurrentTenantId());
+            ps.setBoolean(11, isRegistered);
+            ps.setBigDecimal(12, vendor.getOpeningBalance());
+            ps.setBigDecimal(13, vendor.getCreditLimit());
+            ps.setInt(14, TenantContext.getCurrentTenantId());
 
             int affected = ps.executeUpdate();
             if (affected > 0) {
@@ -192,7 +195,9 @@ public class VendorDAO {
         String normalizedGstin = GstComplianceUtil.normalizeGstin(vendor.getGstNo());
         String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(vendor.getStateCode(), normalizedGstin, "");
         String registrationType = GstComplianceUtil.resolveRegistrationType(vendor.getGstRegistrationType(), normalizedGstin);
-        String sql = "UPDATE vendor SET name=?, legal_name=?, contact_person=?, phone=?, email=?, address=?, gst_no=?, state_code=?, gst_registration_type=?, registration_no=?, credit_limit=? " +
+        boolean isRegistered = List.of(GstComplianceUtil.REGISTRATION_REGISTERED, GstComplianceUtil.REGISTRATION_COMPOSITION, GstComplianceUtil.REGISTRATION_SEZ).contains(registrationType);
+        vendor.setRegistered(isRegistered);
+        String sql = "UPDATE vendor SET name=?, legal_name=?, contact_person=?, phone=?, email=?, address=?, gst_no=?, state_code=?, gst_registration_type=?, registration_no=?, is_registered=?, credit_limit=? " +
                 "WHERE id=? AND tenant_id=?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -207,9 +212,10 @@ public class VendorDAO {
             ps.setString(8, stateCode);
             ps.setString(9, registrationType);
             ps.setString(10, vendor.getRegistrationNo());
-            ps.setBigDecimal(11, vendor.getCreditLimit());
-            ps.setInt(12, vendor.getId());
-            ps.setInt(13, TenantContext.getCurrentTenantId());
+            ps.setBoolean(11, isRegistered);
+            ps.setBigDecimal(12, vendor.getCreditLimit());
+            ps.setInt(13, vendor.getId());
+            ps.setInt(14, TenantContext.getCurrentTenantId());
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
             logger.error("Database error in VendorDAO", e);
@@ -293,6 +299,7 @@ public class VendorDAO {
         vendor.setStateCode(JdbcUtil.safeGetString(rs, "state_code"));
         vendor.setGstRegistrationType(JdbcUtil.safeGetString(rs, "gst_registration_type"));
         vendor.setRegistrationNo(JdbcUtil.safeGetString(rs, "registration_no"));
+        vendor.setRegistered(JdbcUtil.safeGetBoolean(rs, "is_registered"));
         vendor.setOpeningBalance(JdbcUtil.safeGetBigDecimal(rs, "opening_balance"));
         vendor.setOutstandingBalance(JdbcUtil.safeGetBigDecimal(rs, "outstanding_balance"));
         vendor.setCreditLimit(JdbcUtil.safeGetBigDecimal(rs, "credit_limit"));

@@ -92,11 +92,20 @@ public class MedicineCatalogSyncService {
                 throw new IOException("Cannot locate scripts directory for Python sync: " + scriptsDir.getAbsolutePath());
             }
 
+            // SELF-HEALING: Ensure dependencies like beautifulsoup4 are present
+            ensurePythonDependencies();
+
             // Step 1: Run fast priority refresher
             runPythonScript(new File(scriptsDir, "fast_priority_refresher.py"), "Priority Refresher");
 
             // Step 2: Run all-db enrichment pipeline (outputs to updates/medicines_update.csv)
-            runPythonScript(new File(scriptsDir, "enrich_all_600k.py"), "Orphan Enrichment & Output Pipeline");
+            File backupPreEnrich = new File(updatesDir, "medicines_update_backup_pre_enrich.csv");
+            File harvestFile = new File(scriptsDir, "mrp_harvest_clean.json");
+            
+            runPythonScriptWithArgs(new File(scriptsDir, "enrich_all_600k.py"), "Orphan Enrichment & Output Pipeline",
+                    backupPreEnrich.getAbsolutePath(),
+                    harvestFile.getAbsolutePath(),
+                    stagedUpdateFile.getAbsolutePath());
 
             if (!stagedUpdateFile.exists()) {
                 throw new IOException("Python scripts completed but output CSV was not generated at " + stagedUpdateFile.getAbsolutePath());
@@ -118,11 +127,21 @@ public class MedicineCatalogSyncService {
     }
 
     private void runPythonScript(File scriptFile, String stepName) throws IOException, InterruptedException {
+        runPythonScriptWithArgs(scriptFile, stepName);
+    }
+
+    private void runPythonScriptWithArgs(File scriptFile, String stepName, String... args) throws IOException, InterruptedException {
         if (!scriptFile.exists()) {
             throw new IOException("Script not found: " + scriptFile.getAbsolutePath());
         }
+        
+        String[] command = new String[args.length + 2];
+        command[0] = "python3";
+        command[1] = scriptFile.getAbsolutePath();
+        System.arraycopy(args, 0, command, 2, args.length);
+
         logger.info("Starting sync step [{}]: python3 {}", stepName, scriptFile.getName());
-        ProcessBuilder pb = new ProcessBuilder("python3", scriptFile.getAbsolutePath());
+        ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectErrorStream(true); // merge stderr and stdout
         
         Process p = pb.start();
@@ -138,6 +157,18 @@ public class MedicineCatalogSyncService {
         int exitCode = p.waitFor();
         if (exitCode != 0) {
             throw new IOException("Python script " + scriptFile.getName() + " exited with error code: " + exitCode);
+        }
+    }
+
+    private void ensurePythonDependencies() {
+        try {
+            Process p = new ProcessBuilder("python3", "-c", "import bs4").start();
+            if (p.waitFor() != 0) {
+                logger.info("Missing Python dependency 'beautifulsoup4'. Attempting automatic installation...");
+                new ProcessBuilder("pip3", "install", "--user", "beautifulsoup4").start().waitFor();
+            }
+        } catch (Exception e) {
+            logger.warn("Could not verify or install Python dependencies: {}", e.getMessage());
         }
     }
 

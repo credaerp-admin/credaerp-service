@@ -40,34 +40,43 @@ public class LicenseActivationController implements Initializable {
     @FXML private Button exportInstalledKeyButton;
 
     private final CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
-    private record LicenseScreenState(String fingerprint, String branding, LicenseInfo existingLicense) {}
+    private static class LicenseScreenState {
+        final String fingerprint;
+        final String branding;
+        final LicenseInfo existingLicense;
+        LicenseScreenState(String fingerprint, String branding, LicenseInfo existingLicense) {
+            this.fingerprint = fingerprint;
+            this.branding = branding;
+            this.existingLicense = existingLicense;
+        }
+    }
 
     private boolean activated = false;
     private LicenseInfo currentLicense;
 
     @Override
-    public void initialize(URL url, ResourceBundle rb) {
+    public void initialize(java.net.URL location, java.util.ResourceBundle resources) {
         statusLabel.setText("Loading license details...");
         statusLabel.setStyle("-fx-text-fill: #dfe6e9; -fx-font-weight: bold;");
         setBusy(true);
 
-        javafx.concurrent.Task<LicenseScreenState> loadTask = new javafx.concurrent.Task<>() {
+        javafx.concurrent.Task<LicenseScreenState> loadTask = new javafx.concurrent.Task<LicenseScreenState>() {
             @Override
             protected LicenseScreenState call() {
                 String fingerprint = LicenseManager.getHardwareFingerprint();
                 com.saitech.pos.model.CompanySettings cs = settingsDAO.getSettings();
-                String branding = cs != null && cs.getPharmacyName() != null ? cs.getPharmacyName() : "ArogyaPOS";
+                String branding = cs != null && cs.getPharmacyName() != null ? cs.getPharmacyName() : com.saitech.pos.util.FeatureFlags.getBrandName();
                 return new LicenseScreenState(fingerprint, branding, LicenseManager.getLicenseInfo());
             }
 
             @Override
             protected void succeeded() {
-                LicenseScreenState state = getValue();
-                fingerprintLabel.setText("Machine ID: " + state.fingerprint());
-                brandingLabel.setText(state.branding());
-                if (state.existingLicense() != null) {
-                    currentLicense = state.existingLicense();
-                    showLicenseStatus(state.existingLicense());
+                LicenseScreenState screenState = getValue();
+                fingerprintLabel.setText("Machine ID: " + screenState.fingerprint);
+                brandingLabel.setText(screenState.branding);
+                if (screenState.existingLicense != null) {
+                    currentLicense = screenState.existingLicense;
+                    showLicenseStatus(screenState.existingLicense);
                     statusLabel.setText("Existing license detected.");
                     statusLabel.setStyle("-fx-text-fill: #dfe6e9; -fx-font-weight: bold;");
                 } else {
@@ -227,18 +236,23 @@ public class LicenseActivationController implements Initializable {
         licenseInfoBox.setVisible(true);
         licenseInfoBox.setManaged(true);
         pharmacyNameLabel.setText(license.getPharmacyName());
-        expiryLabel.setText("Expires: " + license.getExpiryDate().toString() +
-                " (" + license.getDaysRemaining() + " days remaining)");
-        licenseTypeLabel.setText("Plan: " + license.getPlanDisplayName() +
-                " | Max Users: " + license.getMaxUsers());
-
-        if (license.getDaysRemaining() <= 0) {
+        if (license.isExpired()) {
+            expiryLabel.setText("EXPIRED on " + license.getExpiryDate().toString());
             expiryLabel.setStyle("-fx-text-fill: #e74c3c; -fx-font-weight: bold;");
+        } else if (license.isExpiresToday()) {
+            expiryLabel.setText("EXPIRES TODAY (" + license.getExpiryDate().toString() + ")");
+            expiryLabel.setStyle("-fx-text-fill: #e67e22; -fx-font-weight: bold;");
         } else if (license.isExpiringSoon()) {
+            expiryLabel.setText("Expires: " + license.getExpiryDate().toString() +
+                    " (" + license.getDaysRemaining() + " days remaining)");
             expiryLabel.setStyle("-fx-text-fill: #e67e22; -fx-font-weight: bold;");
         } else {
+            expiryLabel.setText("Expires: " + license.getExpiryDate().toString() +
+                    " (" + license.getDaysRemaining() + " days remaining)");
             expiryLabel.setStyle("-fx-text-fill: #27ae60; -fx-font-weight: bold;");
         }
+        licenseTypeLabel.setText("Plan: " + license.getPlanDisplayName() +
+                " | Max Users: " + license.getMaxUsers());
     }
 
     public boolean isActivated() {

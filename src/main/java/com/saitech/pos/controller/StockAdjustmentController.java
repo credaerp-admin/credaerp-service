@@ -2,6 +2,7 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.SessionManager;
 import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleStringProperty;
@@ -69,7 +70,7 @@ public class StockAdjustmentController {
 
     private final ItemDAO itemDAO = new ItemDAO();
     private final ObservableList<AdjustmentItem> adjustmentList = FXCollections.observableArrayList();
-    private final Map<Integer, AdjustmentItem> changedAdjustments = new HashMap<>();
+    private final Map<String, AdjustmentItem> changedAdjustments = new HashMap<>();
     private final PauseTransition searchDebounce = new PauseTransition(Duration.millis(250));
     private final AtomicLong loadRequestVersion = new AtomicLong();
 
@@ -132,6 +133,14 @@ public class StockAdjustmentController {
                 setGraphic(empty ? null : resetBtn);
             }
         });
+
+        if (FeatureFlags.isVariantsEnabled()) {
+            TableColumn<AdjustmentItem, String> variantCol = new TableColumn<>("Variant");
+            variantCol.setCellValueFactory(cellData ->
+                    new SimpleStringProperty(cellData.getValue().getVariantName()));
+            variantCol.setPrefWidth(120);
+            stockTable.getColumns().add(2, variantCol);
+        }
 
         stockTable.setItems(adjustmentList);
         stockTable.setEditable(true);
@@ -306,7 +315,8 @@ public class StockAdjustmentController {
     }
 
     private void applyChangedAdjustment(AdjustmentItem item) {
-        AdjustmentItem changedItem = changedAdjustments.get(item.getBatchId());
+        String key = item.getBatchId() + "_" + (item.getVariantId() != null ? item.getVariantId() : "0");
+        AdjustmentItem changedItem = changedAdjustments.get(key);
         if (changedItem != null) {
             item.setPhysicalStock(changedItem.getPhysicalStock());
         } else {
@@ -318,13 +328,14 @@ public class StockAdjustmentController {
         if (item == null) {
             return;
         }
+        String key = item.getBatchId() + "_" + (item.getVariantId() != null ? item.getVariantId() : "0");
         if (item.getDifference() == 0) {
-            changedAdjustments.remove(item.getBatchId());
+            changedAdjustments.remove(key);
             return;
         }
         AdjustmentItem copy = item.clone();
         if (copy != null) {
-            changedAdjustments.put(copy.getBatchId(), copy);
+            changedAdjustments.put(key, copy);
         }
     }
 
@@ -341,7 +352,9 @@ public class StockAdjustmentController {
     public static class AdjustmentItem implements Cloneable {
         private int batchId;
         private int itemId;
+        private Integer variantId;
         private String itemName;
+        private String variantName;
         private String batchNo;
         private LocalDate expiryDate;
         private int systemStock;
@@ -354,8 +367,14 @@ public class StockAdjustmentController {
         public int getItemId() { return itemId; }
         public void setItemId(int itemId) { this.itemId = itemId; }
 
+        public Integer getVariantId() { return variantId; }
+        public void setVariantId(Integer variantId) { this.variantId = variantId; }
+
         public String getItemName() { return itemName; }
         public void setItemName(String itemName) { this.itemName = itemName; }
+
+        public String getVariantName() { return variantName; }
+        public void setVariantName(String variantName) { this.variantName = variantName; }
 
         public String getBatchNo() { return batchNo; }
         public void setBatchNo(String batchNo) { this.batchNo = batchNo; }

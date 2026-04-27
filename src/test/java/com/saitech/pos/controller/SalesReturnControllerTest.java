@@ -61,6 +61,30 @@ class SalesReturnControllerTest {
     }
 
     @Test
+    void buildReturnItemPreservesIgstForInterstateLines() {
+        SaleItem original = new SaleItem();
+        original.setId(13);
+        original.setItemId(103);
+        original.setItemName("Interstate Supply");
+        original.setBatchNo("B-3");
+        original.setQuantity(2);
+        original.setMrp(new BigDecimal("118.00"));
+        original.setTaxPercent(new BigDecimal("18.00"));
+        original.setIgstAmount(new BigDecimal("36.00"));
+        original.setTaxAmount(new BigDecimal("36.00"));
+        original.setNetAmount(new BigDecimal("236.00"));
+        original.setInterstate(true);
+
+        SaleReturnItem returnItem = SalesReturnController.buildReturnItem(original, 1, 0);
+
+        assertEquals(new BigDecimal("118.00"), returnItem.getNetAmount());
+        assertEquals(new BigDecimal("18.00"), returnItem.getTaxAmount());
+        assertEquals(0, returnItem.getCgstAmount().compareTo(BigDecimal.ZERO));
+        assertEquals(0, returnItem.getSgstAmount().compareTo(BigDecimal.ZERO));
+        assertEquals(new BigDecimal("18.00"), returnItem.getIgstAmount());
+    }
+
+    @Test
     void isPartialReturnUsesOriginalInvoiceQuantitiesNotRemainingUiRows() {
         SaleInvoice invoice = new SaleInvoice();
         SaleItem original = new SaleItem();
@@ -102,5 +126,53 @@ class SalesReturnControllerTest {
 
         returnItem.setFreeQuantity(1);
         assertFalse(SalesReturnController.isPartialReturn(invoice, java.util.List.of(returnItem)));
+    }
+
+    @Test
+    void buildReturnItemFallbackModeUsesTaxCalculationService() {
+        // Fallback mode is triggered when netAmount is 0 or null
+        SaleItem original = new SaleItem();
+        original.setId(14);
+        original.setItemId(104);
+        original.setItemName("Fallback Item");
+        original.setQuantity(2);
+        original.setItemPrice(new BigDecimal("100.00")); // Base price before tax
+        original.setTaxPercent(new BigDecimal("18.00"));
+        original.setNetAmount(BigDecimal.ZERO); // Trigger fallback
+        original.setInterstate(false);
+
+        SaleReturnItem returnItem = SalesReturnController.buildReturnItem(original, 1, 0);
+
+        // Price * Qty = 100.00 * 1 = 100.00
+        // Tax = 100.00 * 18% = 18.00
+        // CGST = 9.00, SGST = 9.00
+        // Net = 118.00
+        assertEquals(new BigDecimal("100.00"), returnItem.getTaxableValue());
+        assertEquals(new BigDecimal("18.00"), returnItem.getTaxAmount());
+        assertEquals(new BigDecimal("9.00"), returnItem.getCgstAmount());
+        assertEquals(new BigDecimal("9.00"), returnItem.getSgstAmount());
+        assertEquals(new BigDecimal("118.00"), returnItem.getNetAmount());
+    }
+
+    @Test
+    void buildReturnItemFallbackModeHandlesRoundingEdgeCases() {
+        SaleItem original = new SaleItem();
+        original.setQuantity(2);
+        original.setItemPrice(new BigDecimal("10.05")); // Base price before tax
+        original.setTaxPercent(new BigDecimal("5.00"));
+        original.setNetAmount(BigDecimal.ZERO); // Trigger fallback
+        original.setInterstate(false);
+
+        SaleReturnItem returnItem = SalesReturnController.buildReturnItem(original, 1, 0);
+
+        // Price = 10.05
+        // Tax = 10.05 * 5% = 0.5025 -> 0.50
+        // CGST = 0.50 / 2 = 0.25, SGST = 0.50 - 0.25 = 0.25
+        // Net = 10.05 + 0.50 = 10.55
+        assertEquals(new BigDecimal("10.05"), returnItem.getTaxableValue());
+        assertEquals(new BigDecimal("0.50"), returnItem.getTaxAmount());
+        assertEquals(new BigDecimal("0.25"), returnItem.getCgstAmount());
+        assertEquals(new BigDecimal("0.25"), returnItem.getSgstAmount());
+        assertEquals(new BigDecimal("10.55"), returnItem.getNetAmount());
     }
 }

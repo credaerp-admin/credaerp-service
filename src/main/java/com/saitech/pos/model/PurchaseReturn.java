@@ -20,6 +20,9 @@ public class PurchaseReturn {
     private LocalDateTime returnDate;
     private BigDecimal totalAmount = BigDecimal.ZERO;
     private BigDecimal taxAmount = BigDecimal.ZERO;
+    private BigDecimal cgstAmount = BigDecimal.ZERO;
+    private BigDecimal sgstAmount = BigDecimal.ZERO;
+    private BigDecimal igstAmount = BigDecimal.ZERO;
     private BigDecimal netAmount = BigDecimal.ZERO;
     private BigDecimal roundOff = BigDecimal.ZERO;
     private String documentType;

@@ -7,7 +7,7 @@
 <VBox spacing="10" prefWidth="700" prefHeight="500" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.CustomerSelectController" styleClass="kpi-card">
     <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
     
-    <Label text="Select Patient / Customer" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
+    <Label fx:id="headerLabel" text="Select Patient / Customer" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
 
     <HBox spacing="10">
         <TextField fx:id="searchField" promptText="Search by name, phone or email..." HBox.hgrow="ALWAYS" style="-fx-pref-height: 40px;" />

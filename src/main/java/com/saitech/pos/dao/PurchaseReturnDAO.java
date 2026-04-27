@@ -41,8 +41,8 @@ public class PurchaseReturnDAO {
 
                 // 1. Insert Purchase Return
                 String sqlReturn = "INSERT INTO purchase_return (return_no, purchase_id, vendor_id, return_date, " +
-                        "total_amount, tax_amount, net_amount, round_off, document_type, issue_type, claim_status, reason, inventory_updated, financial_impact_applied, created_by, tenant_id) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                        "total_amount, tax_amount, cgst_amount, sgst_amount, igst_amount, net_amount, round_off, document_type, issue_type, claim_status, reason, inventory_updated, financial_impact_applied, created_by, tenant_id) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
                 // Generate sequential document number if not provided.
                 String rtnNo = pReturn.getReturnNo();
@@ -62,16 +62,19 @@ public class PurchaseReturnDAO {
                     psReturn.setTimestamp(4, Timestamp.valueOf(pReturn.getReturnDate() != null ? pReturn.getReturnDate() : LocalDateTime.now()));
                     psReturn.setBigDecimal(5, pReturn.getTotalAmount());
                     psReturn.setBigDecimal(6, pReturn.getTaxAmount());
-                    psReturn.setBigDecimal(7, pReturn.getNetAmount());
-                    psReturn.setBigDecimal(8, pReturn.getRoundOff() != null ? pReturn.getRoundOff() : BigDecimal.ZERO);
-                    psReturn.setString(9, documentType);
-                    psReturn.setString(10, issueType);
-                    psReturn.setString(11, claimStatus);
-                    psReturn.setString(12, pReturn.getReason());
-                    psReturn.setBoolean(13, pReturn.isUpdateInventory());
-                    psReturn.setBoolean(14, financialImpactApplied);
-                    psReturn.setInt(15, pReturn.getCreatedBy());
-                    psReturn.setInt(16, TenantContext.getCurrentTenantId());
+                    psReturn.setBigDecimal(7, pReturn.getCgstAmount() != null ? pReturn.getCgstAmount() : BigDecimal.ZERO);
+                    psReturn.setBigDecimal(8, pReturn.getSgstAmount() != null ? pReturn.getSgstAmount() : BigDecimal.ZERO);
+                    psReturn.setBigDecimal(9, pReturn.getIgstAmount() != null ? pReturn.getIgstAmount() : BigDecimal.ZERO);
+                    psReturn.setBigDecimal(10, pReturn.getNetAmount());
+                    psReturn.setBigDecimal(11, pReturn.getRoundOff() != null ? pReturn.getRoundOff() : BigDecimal.ZERO);
+                    psReturn.setString(12, documentType);
+                    psReturn.setString(13, issueType);
+                    psReturn.setString(14, claimStatus);
+                    psReturn.setString(15, pReturn.getReason());
+                    psReturn.setBoolean(16, pReturn.isUpdateInventory());
+                    psReturn.setBoolean(17, financialImpactApplied);
+                    psReturn.setInt(18, pReturn.getCreatedBy());
+                    psReturn.setInt(19, TenantContext.getCurrentTenantId());
                     psReturn.executeUpdate();
 
                     try (ResultSet generatedKeys = psReturn.getGeneratedKeys()) {
@@ -87,7 +90,7 @@ public class PurchaseReturnDAO {
 
                 // 2. Prepare statements for items and stock update
                 String sqlItem = "INSERT INTO purchase_return_item (return_id, purchase_item_id, item_id, batch_id, batch_no, " +
-                        "quantity, loose_quantity, free_quantity, unit_ratio, rate, discount_amount, taxable_value, tax_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                        "quantity, loose_quantity, free_quantity, unit_ratio, rate, discount_amount, taxable_value, tax_amount, cgst_amount, sgst_amount, igst_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
                 String sqlUpdateBatchById = "UPDATE item_batch SET quantity = quantity - ? WHERE id = ? AND tenant_id = ? AND quantity >= ?";
                 String sqlUpdateBatchByKey = "UPDATE item_batch SET quantity = quantity - ? WHERE id = (" +
                         "SELECT id FROM item_batch WHERE item_id = ? AND batch_no = ? AND tenant_id = ? ORDER BY id LIMIT 1" +
@@ -121,8 +124,11 @@ public class PurchaseReturnDAO {
                         psItem.setBigDecimal(11, item.getDiscountAmount());
                         psItem.setBigDecimal(12, item.getTaxableValue());
                         psItem.setBigDecimal(13, item.getTaxAmount());
-                        psItem.setBigDecimal(14, item.getNetAmount());
-                        psItem.setInt(15, tenantId);
+                        psItem.setBigDecimal(14, item.getCgstAmount() != null ? item.getCgstAmount() : BigDecimal.ZERO);
+                        psItem.setBigDecimal(15, item.getSgstAmount() != null ? item.getSgstAmount() : BigDecimal.ZERO);
+                        psItem.setBigDecimal(16, item.getIgstAmount() != null ? item.getIgstAmount() : BigDecimal.ZERO);
+                        psItem.setBigDecimal(17, item.getNetAmount());
+                        psItem.setInt(18, tenantId);
                         psItem.executeUpdate();
 
                         int totalPiecesToDeduct = item.getTotalPieces();
@@ -291,6 +297,9 @@ public class PurchaseReturnDAO {
         pReturn.setReturnDate(JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
         pReturn.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
         pReturn.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+        pReturn.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
+        pReturn.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
+        pReturn.setIgstAmount(JdbcUtil.safeGetBigDecimal(rs, "igst_amount"));
         pReturn.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
         pReturn.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
         pReturn.setDocumentType(JdbcUtil.safeGetString(rs, "document_type"));
@@ -388,6 +397,9 @@ public class PurchaseReturnDAO {
                     item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
                     item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
                     item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                    item.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
+                    item.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
+                    item.setIgstAmount(JdbcUtil.safeGetBigDecimal(rs, "igst_amount"));
                     item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
                     items.add(item);
                 }

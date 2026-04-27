@@ -10,6 +10,7 @@ import lombok.NoArgsConstructor;
 public class CompanySettings {
     private int id;
     private String pharmacyName;
+    private String businessVertical = "PHARMACY";
     private String address;
     private String city;
     private String state;
@@ -121,10 +122,25 @@ public class CompanySettings {
         return receiptFooter != null ? receiptFooter : footerMessage;
     }
 
+    /**
+     * Get the business name (alias for pharmacyName for backward compatibility).
+     */
+    public String getBusinessName() {
+        return pharmacyName;
+    }
+
+    /**
+     * Set the business name (also sets pharmacyName for backward compatibility).
+     */
+    public void setBusinessName(String name) {
+        this.pharmacyName = name;
+    }
+
     public CompanySettings copy() {
         CompanySettings copy = new CompanySettings();
         copy.setId(id);
         copy.setPharmacyName(pharmacyName);
+        copy.setBusinessVertical(businessVertical);
         copy.setAddress(address);
         copy.setCity(city);
         copy.setState(state);

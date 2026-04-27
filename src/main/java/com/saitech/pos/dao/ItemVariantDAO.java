@@ -1,0 +1,222 @@
+package com.saitech.pos.dao;
+
+import com.saitech.pos.model.ItemVariant;
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcUtil;
+import com.saitech.pos.util.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+
+public class ItemVariantDAO {
+    private static final Logger logger = LoggerFactory.getLogger(ItemVariantDAO.class);
+    private final AuditDAO auditDAO = new AuditDAO();
+
+    private static final String VARIANT_SELECT_FIELDS = "SELECT * FROM item_variant ";
+
+    public List<ItemVariant> getVariantsByItem(int itemId) {
+        List<ItemVariant> variants = new ArrayList<>();
+        String sql = VARIANT_SELECT_FIELDS + "WHERE item_id = ? AND is_active = true AND tenant_id = ? ORDER BY id";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, itemId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    variants.add(mapResultSetToVariant(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving variants for item: {}", itemId, e);
+        }
+        return variants;
+    }
+
+    public List<ItemVariant> findByItemId(int itemId) {
+        return getVariantsByItem(itemId);
+    }
+
+    public ItemVariant getVariantById(int id) {
+        String sql = VARIANT_SELECT_FIELDS + "WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToVariant(rs);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving variant by ID: {}", id, e);
+        }
+        return null;
+    }
+
+    public ItemVariant getVariantByBarcode(String barcode) {
+        String sql = VARIANT_SELECT_FIELDS + "WHERE barcode = ? AND is_active = true AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, barcode);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToVariant(rs);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving variant by barcode: {}", barcode, e);
+        }
+        return null;
+    }
+
+    public ItemVariant getVariantBySku(String sku) {
+        String sql = VARIANT_SELECT_FIELDS + "WHERE sku = ? AND is_active = true AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, sku);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToVariant(rs);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving variant by SKU: {}", sku, e);
+        }
+        return null;
+    }
+
+    public boolean saveVariant(ItemVariant variant) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return saveVariant(conn, variant);
+        } catch (SQLException e) {
+            logger.error("Error connecting for saveVariant", e);
+            return false;
+        }
+    }
+
+    public boolean saveVariant(Connection conn, ItemVariant variant) {
+        if (variant.getId() == null || variant.getId() == 0) {
+            return insertVariant(conn, variant);
+        } else {
+            return updateVariant(conn, variant);
+        }
+    }
+
+    private boolean insertVariant(Connection conn, ItemVariant variant) {
+        String sql = "INSERT INTO item_variant (item_id, sku, color, size, variant_name, barcode, mrp, selling_rate, purchase_rate, current_stock, reorder_level, tenant_id) " +
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setInt(1, variant.getItemId());
+            ps.setString(2, variant.getSku());
+            ps.setString(3, variant.getColor());
+            ps.setString(4, variant.getSize());
+            ps.setString(5, variant.getVariantName());
+            ps.setString(6, variant.getBarcode());
+            ps.setBigDecimal(7, variant.getMrp());
+            ps.setBigDecimal(8, variant.getSellingRate());
+            ps.setBigDecimal(9, variant.getPurchaseRate());
+            ps.setInt(10, variant.getCurrentStock());
+            ps.setInt(11, variant.getReorderLevel() != null ? variant.getReorderLevel() : 0);
+            ps.setInt(12, TenantContext.getCurrentTenantId());
+
+            int affected = ps.executeUpdate();
+            if (affected > 0) {
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    if (keys.next()) {
+                        variant.setId(keys.getInt(1));
+                    }
+                }
+                auditDAO.log(conn, "item_variant", variant.getId(), "INSERT", "Created variant: " + variant.getVariantName());
+                return true;
+            }
+        } catch (SQLException e) {
+            logger.error("Error inserting variant: {}", variant.getVariantName(), e);
+        }
+        return false;
+    }
+
+    private boolean updateVariant(Connection conn, ItemVariant variant) {
+        String sql = "UPDATE item_variant SET sku=?, color=?, size=?, variant_name=?, barcode=?, mrp=?, selling_rate=?, purchase_rate=?, current_stock=?, reorder_level=? " +
+                     "WHERE id=? AND tenant_id=?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, variant.getSku());
+            ps.setString(2, variant.getColor());
+            ps.setString(3, variant.getSize());
+            ps.setString(4, variant.getVariantName());
+            ps.setString(5, variant.getBarcode());
+            ps.setBigDecimal(6, variant.getMrp());
+            ps.setBigDecimal(7, variant.getSellingRate());
+            ps.setBigDecimal(8, variant.getPurchaseRate());
+            ps.setInt(9, variant.getCurrentStock());
+            ps.setInt(10, variant.getReorderLevel() != null ? variant.getReorderLevel() : 0);
+            ps.setInt(11, variant.getId());
+            ps.setInt(12, TenantContext.getCurrentTenantId());
+
+            boolean success = ps.executeUpdate() > 0;
+            if (success) {
+                auditDAO.log(conn, "item_variant", variant.getId(), "UPDATE", "Updated variant: " + variant.getVariantName());
+            }
+            return success;
+        } catch (SQLException e) {
+            logger.error("Error updating variant: {}", variant.getId(), e);
+        }
+        return false;
+    }
+
+    public boolean deleteVariant(int id) {
+        String sql = "UPDATE item_variant SET is_active = false WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            boolean success = ps.executeUpdate() > 0;
+            if (success) {
+                auditDAO.log("item_variant", id, "DELETE", "Soft deleted variant with ID: " + id);
+            }
+            return success;
+        } catch (SQLException e) {
+            logger.error("Error deleting variant: {}", id, e);
+        }
+        return false;
+    }
+
+    public boolean updateStock(int variantId, int quantity, boolean isAddition) {
+        String sql = "UPDATE item_variant SET current_stock = current_stock " + (isAddition ? "+" : "-") + " ? WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, quantity);
+            ps.setInt(2, variantId);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            logger.error("Error updating stock for variant ID: {}", variantId, e);
+        }
+        return false;
+    }
+
+    private ItemVariant mapResultSetToVariant(ResultSet rs) throws SQLException {
+        return ItemVariant.builder()
+                .id(JdbcUtil.safeGetInt(rs, "id"))
+                .itemId(JdbcUtil.safeGetInt(rs, "item_id"))
+                .sku(JdbcUtil.safeGetString(rs, "sku"))
+                .color(JdbcUtil.safeGetString(rs, "color"))
+                .size(JdbcUtil.safeGetString(rs, "size"))
+                .variantName(JdbcUtil.safeGetString(rs, "variant_name"))
+                .barcode(JdbcUtil.safeGetString(rs, "barcode"))
+                .mrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"))
+                .sellingRate(JdbcUtil.safeGetBigDecimal(rs, "selling_rate"))
+                .purchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"))
+                .currentStock(JdbcUtil.safeGetInt(rs, "current_stock"))
+                .reorderLevel(JdbcUtil.safeGetInt(rs, "reorder_level"))
+                .active(rs.getBoolean("is_active"))
+                .tenantId(JdbcUtil.safeGetInt(rs, "tenant_id"))
+                .createdAt(rs.getTimestamp("created_at") != null ? rs.getTimestamp("created_at").toLocalDateTime() : null)
+                .build();
+    }
+}

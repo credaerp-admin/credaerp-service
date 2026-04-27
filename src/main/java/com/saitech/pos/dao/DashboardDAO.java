@@ -197,7 +197,7 @@ public class DashboardDAO {
                         "sales_costs AS (" +
                         "  SELECT ms.tenant_id, " +
                         "    SUM(si_item.net_amount) as total_revenue, " +
-                        "    SUM(COALESCE(si_item.purchase_rate, 0) * (si_item.quantity + COALESCE(si_item.loose_quantity, 0)::numeric / NULLIF(COALESCE(si_item.unit_ratio, 1), 0))) as total_cost " +
+                        "    SUM(COALESCE(si_item.purchase_rate, 0) * (si_item.quantity * COALESCE(si_item.unit_ratio, 1) + COALESCE(si_item.loose_quantity, 0))) as total_cost " +
                         "  FROM monthly_sales ms " +
                         "  JOIN sales_item si_item ON ms.id = si_item.sales_id AND ms.tenant_id = si_item.tenant_id " +
                         "  GROUP BY ms.tenant_id" +
@@ -205,7 +205,7 @@ public class DashboardDAO {
                         "return_costs AS (" +
                         "  SELECT sr.tenant_id, " +
                         "    SUM(sri.net_amount) as total_return_revenue, " +
-                        "    SUM(COALESCE(osi.purchase_rate, 0) * (sri.quantity + COALESCE(sri.loose_quantity, 0)::numeric / NULLIF(COALESCE(sri.unit_ratio, 1), 0))) as total_return_cost " +
+                        "    SUM(COALESCE(osi.purchase_rate, 0) * (sri.quantity * COALESCE(sri.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0))) as total_return_cost " +
                         "  FROM sales_return sr " +
                         "  JOIN sales_return_item sri ON sr.id = sri.return_id AND sr.tenant_id = sri.tenant_id " +
                         "  LEFT JOIN sales_item osi ON sri.sales_item_id = osi.id AND osi.tenant_id = sri.tenant_id " +

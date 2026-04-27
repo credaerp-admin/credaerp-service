@@ -25,24 +25,26 @@ public class AnalyticsDAO {
         List<Map<String, Object>> items = new ArrayList<>();
         int effectiveDays = positiveOrDefault(days, 30);
         int effectiveLimit = positiveOrDefault(limit, 10);
-        String sql = "SELECT name, SUM(net_pieces) as total_qty, COUNT(DISTINCT invoice_id) as order_frequency " +
+        String sql = "SELECT display_name, SUM(net_pieces) as total_qty, COUNT(DISTINCT invoice_id) as order_frequency " +
                      "FROM (" +
-                     "    SELECT i.name, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces, sinv.id as invoice_id " +
+                     "    SELECT i.name || COALESCE(' - ' || iv.variant_name, '') as display_name, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces, sinv.id as invoice_id " +
                      "    FROM sales_item si " +
                      "    JOIN item i ON si.item_id = i.id " +
+                     "    LEFT JOIN item_variant iv ON si.variant_id = iv.id AND iv.tenant_id = si.tenant_id " +
                      "    JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "    WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "    AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "    UNION ALL " +
-                     "    SELECT i.name, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces, sr.id as invoice_id " +
+                     "    SELECT i.name || COALESCE(' - ' || iv.variant_name, '') as display_name, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces, sr.id as invoice_id " +
                      "    FROM sales_return_item sri " +
                      "    JOIN item i ON sri.item_id = i.id " +
+                     "    LEFT JOIN item_variant iv ON sri.variant_id = iv.id AND iv.tenant_id = sri.tenant_id " +
                      "    JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                      "    WHERE sr.return_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "    AND i.tenant_id = ? AND sri.tenant_id = ? " +
                      ") net_sales " +
-                     "GROUP BY name " +
+                     "GROUP BY display_name " +
                      "ORDER BY total_qty DESC LIMIT ?";
         
         try (Connection conn = DatabaseUtil.getConnection();
@@ -59,7 +61,7 @@ public class AnalyticsDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> map = new HashMap<>();
-                    map.put("name", JdbcUtil.safeGetString(rs, "name"));
+                    map.put("name", JdbcUtil.safeGetString(rs, "display_name"));
                     map.put("qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
                     map.put("frequency", JdbcUtil.safeGetInt(rs, "order_frequency"));
                     items.add(map);
@@ -75,24 +77,26 @@ public class AnalyticsDAO {
         List<Map<String, Object>> items = new ArrayList<>();
         int effectiveDays = positiveOrDefault(days, 30);
         int effectiveLimit = positiveOrDefault(limit, 10);
-        String sql = "SELECT name, SUM(net_pieces) as total_qty " +
+        String sql = "SELECT display_name, SUM(net_pieces) as total_qty " +
                      "FROM (" +
-                     "    SELECT i.name, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces " +
+                     "    SELECT i.name || COALESCE(' - ' || iv.variant_name, '') as display_name, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces " +
                      "    FROM sales_item si " +
                      "    JOIN item i ON si.item_id = i.id " +
+                     "    LEFT JOIN item_variant iv ON si.variant_id = iv.id AND iv.tenant_id = si.tenant_id " +
                      "    JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "    WHERE sinv.invoice_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "    AND i.tenant_id = ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                      "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                      "    UNION ALL " +
-                     "    SELECT i.name, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces " +
+                     "    SELECT i.name || COALESCE(' - ' || iv.variant_name, '') as display_name, -(sri.quantity * COALESCE(i.ratio, 1) + COALESCE(sri.loose_quantity, 0)) as net_pieces " +
                      "    FROM sales_return_item sri " +
                      "    JOIN item i ON sri.item_id = i.id " +
+                     "    LEFT JOIN item_variant iv ON sri.variant_id = iv.id AND iv.tenant_id = sri.tenant_id " +
                      "    JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                      "    WHERE sr.return_date >= (CURRENT_DATE - (? * INTERVAL '1 day')) " +
                      "    AND i.tenant_id = ? AND sri.tenant_id = ? " +
                      ") net_sales " +
-                     "GROUP BY name " +
+                     "GROUP BY display_name " +
                      "ORDER BY total_qty ASC LIMIT ?";
         
         try (Connection conn = DatabaseUtil.getConnection();
@@ -109,7 +113,7 @@ public class AnalyticsDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> map = new HashMap<>();
-                    map.put("name", JdbcUtil.safeGetString(rs, "name"));
+                    map.put("name", JdbcUtil.safeGetString(rs, "display_name"));
                     map.put("qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
                     items.add(map);
                 }
@@ -394,12 +398,19 @@ public class AnalyticsDAO {
         String riskSortExpr = inventoryIntelligenceColdRiskSortExpression("i");
 
         StringBuilder sql = new StringBuilder(
+                "WITH combined_stock AS (" +
+                "    SELECT i.id, i.name, i.current_stock, i.reorder_level, i.is_active, i.tenant_id " +
+                "    FROM item i WHERE NOT EXISTS (SELECT 1 FROM item_variant iv WHERE iv.item_id = i.id) " +
+                "    UNION ALL " +
+                "    SELECT i.id, i.name || ' [' || iv.variant_name || ']' as name, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id " +
+                "    FROM item_variant iv JOIN item i ON iv.item_id = i.id" +
+                ") " +
                 "SELECT i.id, i.name, COALESCE(i.current_stock, 0)::numeric AS stock, " +
-                        "COALESCE(i.reorder_level, 0)::numeric AS reorder_level, " +
-                        "0::numeric AS ads, 999::numeric AS doc, " +
-                        riskExpr + " AS risk, " +
-                        inventoryIntelligenceColdSuggestionExpression("i") + " AS suggestion " +
-                        "FROM item i WHERE i.is_active = true AND i.tenant_id = ? ");
+                "COALESCE(i.reorder_level, 0)::numeric AS reorder_level, " +
+                "0::numeric AS ads, 999::numeric AS doc, " +
+                riskExpr + " AS risk, " +
+                inventoryIntelligenceColdSuggestionExpression("i") + " AS suggestion " +
+                "FROM combined_stock i WHERE i.is_active = true AND i.tenant_id = ? ");
         if (searchMode == InventoryIntelligenceSearchMode.NAME) {
             sql.append("AND LOWER(i.name) LIKE ? ");
         } else if (searchMode == InventoryIntelligenceSearchMode.RISK) {
@@ -430,22 +441,34 @@ public class AnalyticsDAO {
 
     private int getInventoryIntelligenceColdCount(Connection conn, String trimmedQuery) {
         InventoryIntelligenceSearchMode searchMode = resolveInventoryIntelligenceSearchMode(trimmedQuery);
-        if (searchMode == InventoryIntelligenceSearchMode.NONE) {
-            return countActiveItems(conn);
-        }
+        String riskExpr = inventoryIntelligenceColdRiskExpression("i");
+
+        StringBuilder sql = new StringBuilder(
+                "WITH combined_stock AS (" +
+                "    SELECT i.id, i.name, i.current_stock, i.reorder_level, i.is_active, i.tenant_id " +
+                "    FROM item i WHERE NOT EXISTS (SELECT 1 FROM item_variant iv WHERE iv.item_id = i.id) " +
+                "    UNION ALL " +
+                "    SELECT i.id, i.name || ' [' || iv.variant_name || ']' as name, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id " +
+                "    FROM item_variant iv JOIN item i ON iv.item_id = i.id" +
+                ") " +
+                "SELECT COUNT(*) FROM combined_stock i WHERE i.is_active = true AND i.tenant_id = ? ");
+        
         if (searchMode == InventoryIntelligenceSearchMode.NAME) {
-            return countActiveItemsByName(conn, trimmedQuery);
+            sql.append("AND LOWER(i.name) LIKE ? ");
+        } else if (searchMode == InventoryIntelligenceSearchMode.RISK) {
+            sql.append("AND ").append(riskExpr).append(" ILIKE ? ");
         }
 
-        String sql = "SELECT COUNT(*) FROM item i WHERE i.is_active = true AND i.tenant_id = ? AND " +
-                inventoryIntelligenceColdRiskExpression("i") + " ILIKE ?";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
-            ps.setString(2, "%" + trimmedQuery + "%");
+        try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int index = 1;
+            ps.setInt(index++, TenantContext.getCurrentTenantId());
+            if (searchMode == InventoryIntelligenceSearchMode.NAME) {
+                ps.setString(index++, "%" + trimmedQuery.toLowerCase() + "%");
+            } else if (searchMode == InventoryIntelligenceSearchMode.RISK) {
+                ps.setString(index++, "%" + trimmedQuery + "%");
+            }
             try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getInt(1);
-                }
+                if (rs.next()) return rs.getInt(1);
             }
         } catch (SQLException e) {
             logger.error("Error counting cold-cache inventory intelligence rows", e);
@@ -454,11 +477,18 @@ public class AnalyticsDAO {
     }
 
     private InventoryIntelligenceSummary getInventoryIntelligenceColdSummary(Connection conn) {
-        String sql = "SELECT " +
+        String sql = "WITH combined_stock AS (" +
+                "    SELECT i.id, i.current_stock, i.reorder_level, i.is_active, i.tenant_id " +
+                "    FROM item i WHERE NOT EXISTS (SELECT 1 FROM item_variant iv WHERE iv.item_id = i.id) " +
+                "    UNION ALL " +
+                "    SELECT iv.id, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id " +
+                "    FROM item_variant iv" +
+                ") " +
+                "SELECT " +
                 "COUNT(*) FILTER (WHERE COALESCE(i.current_stock, 0) <= 0 " +
                 "    OR (COALESCE(i.current_stock, 0) <= COALESCE(i.reorder_level, 0) AND COALESCE(i.reorder_level, 0) > 0)) AS risk_count, " +
-                "COUNT(*) FILTER (WHERE COALESCE(i.reorder_level, 0) > COALESCE(i.current_stock, 0)) AS reorder_count " +
-                "FROM item i WHERE i.is_active = true AND i.tenant_id = ?";
+                "COUNT(*) FILTER (WHERE COALESCE(i.current_stock, 0) <= COALESCE(i.reorder_level, 0) AND COALESCE(i.reorder_level, 0) > 0) AS reorder_count " +
+                "FROM combined_stock i WHERE i.is_active = true AND i.tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
@@ -800,36 +830,33 @@ public class AnalyticsDAO {
         long daysInRange = Math.max(ChronoUnit.DAYS.between(startDate, endDate) + 1, 1);
 
         // Optimized Query: Aggregate net sales by dynamically UNIONing invoices and returns.
-        String sql = "SELECT i.name, i.current_stock, " +
+        String sql = "SELECT i.name, i.net_content, i.current_stock, i.reorder_level, " +
                      "GREATEST(COALESCE(s.total_qty_sold, 0), 0) as total_qty_sold, " +
-                     "COALESCE(s.order_frequency, 0) as order_frequency " +
+                     "COALESCE(s.order_frequency, 0) as order_frequency, " +
+                     "COALESCE(s.selling_days, 0) as selling_days " +
                      "FROM item i " +
                      "LEFT JOIN (" +
-                     "    SELECT item_id, SUM(net_qty) as total_qty_sold, SUM(freq) as order_frequency " +
+                     "    SELECT item_id, SUM(net_qty) as total_qty_sold, SUM(freq) as order_frequency, COUNT(DISTINCT sale_date) as selling_days " +
                      "    FROM (" +
-                     "        SELECT si.item_id, SUM(si.quantity) as net_qty, COUNT(DISTINCT sinv.id) as freq " +
+                     "        SELECT si.item_id, SUM(si.quantity) as net_qty, COUNT(DISTINCT sinv.id) as freq, sinv.invoice_date as sale_date " +
                      "        FROM sales_item si " +
                      "        JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "        WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
                      "        AND si.tenant_id = ? AND sinv.tenant_id = ? " +
                      "        AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
-                     "        GROUP BY si.item_id " +
+                     "        GROUP BY si.item_id, sinv.invoice_date " +
                      "        UNION ALL " +
-                     "        SELECT sri.item_id, SUM(-sri.quantity) as net_qty, 0 as freq " +
+                     "        SELECT sri.item_id, SUM(-sri.quantity) as net_qty, 0 as freq, sr.return_date as sale_date " +
                      "        FROM sales_return_item sri " +
                      "        JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                      "        WHERE sr.return_date >= ? AND sr.return_date <= ? " +
                      "        AND sri.tenant_id = ? " +
-                     "        GROUP BY sri.item_id " +
+                     "        GROUP BY sri.item_id, sr.return_date " +
                      "    ) combined " +
                      "    GROUP BY item_id " +
                      ") s ON i.id = s.item_id " +
                      "WHERE i.is_active = true AND i.tenant_id = ? " +
                      "ORDER BY total_qty_sold DESC LIMIT ? OFFSET ?";
-
-        // We need average ADS for classification. If limit < total, avg might be skewed.
-        // For reports, we'll use a fixed threshold or compute global avg separately if needed.
-        // For simplicity in UI, we'll keep the two-pass for the returned PAGE.
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -855,18 +882,37 @@ public class AnalyticsDAO {
                 while (rs.next()) {
                     Map<String, Object> row = new HashMap<>();
                     row.put("name", JdbcUtil.safeGetString(rs, "name"));
+                    row.put("net_content", JdbcUtil.safeGetString(rs, "net_content"));
                     row.put("stock", JdbcUtil.safeGetInt(rs, "current_stock"));
+                    row.put("current_reorder", JdbcUtil.safeGetInt(rs, "reorder_level"));
                     int qtySold = JdbcUtil.safeGetBigDecimal(rs, "total_qty_sold").intValue();
                     row.put("qty_sold", qtySold);
                     row.put("frequency", JdbcUtil.safeGetInt(rs, "order_frequency"));
+                    int sellingDays = JdbcUtil.safeGetInt(rs, "selling_days");
+                    row.put("selling_days", sellingDays);
 
                     BigDecimal ads = BigDecimal.ZERO;
+                    BigDecimal velocity = BigDecimal.ZERO;
                     if (qtySold > 0) {
+                        // ADM = Total Sold / Total Calendar Days
                         ads = new BigDecimal(qtySold).divide(new BigDecimal(daysInRange), 2, RoundingMode.HALF_UP);
+                        
+                        // Velocity = Total Sold / Active Selling Days (more accurate for non-daily movers)
+                        velocity = sellingDays > 0 
+                            ? new BigDecimal(qtySold).divide(new BigDecimal(sellingDays), 2, RoundingMode.HALF_UP)
+                            : ads;
+                        
                         totalAdsSum = totalAdsSum.add(ads);
                         itemsWithSales++;
+                    } else {
+                        row.put("velocity", BigDecimal.ZERO);
                     }
                     row.put("ads", ads);
+                    row.put("velocity", velocity);
+                    
+                    // Smart Reorder Suggestion: (Velocity * 7 days lead time) + (Velocity * 3 days buffer) = Velocity * 10
+                    BigDecimal smartReorder = velocity.multiply(new BigDecimal(10)).setScale(0, RoundingMode.UP);
+                    row.put("suggested_reorder", smartReorder);
 
                     int stock = JdbcUtil.safeGetInt(rs, "current_stock");
                     BigDecimal doc = ads.compareTo(BigDecimal.ZERO) > 0
@@ -927,6 +973,7 @@ public class AnalyticsDAO {
     public List<Map<String, Object>> getTaxWiseSalesSummary(LocalDate start, LocalDate end) {
         List<Map<String, Object>> summary = new ArrayList<>();
         String sql = "SELECT si.tax_percent, SUM(si.taxable_value) as taxable_sum, " +
+                     "SUM(si.cgst_amount) as cgst_sum, SUM(si.sgst_amount) as sgst_sum, SUM(si.igst_amount) as igst_sum, " +
                      "SUM(si.tax_amount) as tax_sum, SUM(si.net_amount) as total_sum " +
                      "FROM sales_item si " +
                      "JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
@@ -947,6 +994,9 @@ public class AnalyticsDAO {
                     Map<String, Object> map = new HashMap<>();
                     map.put("tax_percent", JdbcUtil.safeGetBigDecimal(rs, "tax_percent"));
                     map.put("taxable_value", JdbcUtil.safeGetBigDecimal(rs, "taxable_sum"));
+                    map.put("cgst", JdbcUtil.safeGetBigDecimal(rs, "cgst_sum"));
+                    map.put("sgst", JdbcUtil.safeGetBigDecimal(rs, "sgst_sum"));
+                    map.put("igst", JdbcUtil.safeGetBigDecimal(rs, "igst_sum"));
                     map.put("tax_amount", JdbcUtil.safeGetBigDecimal(rs, "tax_sum"));
                     map.put("total", JdbcUtil.safeGetBigDecimal(rs, "total_sum"));
                     summary.add(map);
@@ -991,13 +1041,15 @@ public class AnalyticsDAO {
         
         // Combined query with UNION ALL and overall LIMIT/OFFSET
         String sql = "SELECT * FROM (" +
-                      "  SELECT return_no, return_date, 'SALE' as type, total_amount, tax_amount, net_amount, round_off, reason " +
-                      "  FROM sales_return " +
-                      "  WHERE return_date >= ? AND return_date <= ? AND tenant_id = ? " +
+                      "  SELECT sr.return_no, sr.return_date, 'SALE' as type, sr.total_amount, sr.tax_amount, sr.net_amount, sr.round_off, sr.reason, si.invoice_no as ref_invoice " +
+                      "  FROM sales_return sr " +
+                      "  LEFT JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                      "  WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ? " +
                       "  UNION ALL " +
-                      "  SELECT return_no, return_date, 'PURCHASE' as type, total_amount, tax_amount, net_amount, round_off, reason " +
-                      "  FROM purchase_return " +
-                      "  WHERE return_date >= ? AND return_date <= ? AND tenant_id = ? " +
+                      "  SELECT pr.return_no, pr.return_date, 'PURCHASE' as type, pr.total_amount, pr.tax_amount, pr.net_amount, pr.round_off, pr.reason, pi.invoice_no as ref_invoice " +
+                      "  FROM purchase_return pr " +
+                      "  LEFT JOIN purchase_invoice pi ON pr.purchase_id = pi.id AND pi.tenant_id = pr.tenant_id " +
+                      "  WHERE pr.return_date >= ? AND pr.return_date <= ? AND pr.tenant_id = ? " +
                       ") combined " +
                       "ORDER BY return_date DESC LIMIT ? OFFSET ?";
         
@@ -1027,6 +1079,7 @@ public class AnalyticsDAO {
                     map.put("net", JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
                     map.put("round_off", JdbcUtil.safeGetBigDecimal(rs, "round_off"));
                     map.put("reason", JdbcUtil.safeGetString(rs, "reason"));
+                    map.put("ref_invoice", JdbcUtil.safeGetString(rs, "ref_invoice"));
                     returns.add(map);
                 }
             }
@@ -1132,7 +1185,7 @@ public class AnalyticsDAO {
     }
 
     private BigDecimal calculateInvoiceCost(Connection conn, int salesId) throws SQLException {
-        String sql = "SELECT SUM(si.quantity * COALESCE(si.purchase_rate, 0)) FROM sales_item si WHERE si.sales_id = ? AND si.tenant_id = ?";
+        String sql = "SELECT SUM((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0)) FROM sales_item si WHERE si.sales_id = ? AND si.tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, salesId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
@@ -1149,7 +1202,7 @@ public class AnalyticsDAO {
                           "WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')";
         String purchaseSql = "SELECT SUM(net_amount) as total_purchases FROM purchase_invoice " +
                              "WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ?";
-        String profitSql = "SELECT SUM(si.taxable_value - (si.quantity * COALESCE(si.purchase_rate, 0))) as gross_profit " +
+        String profitSql = "SELECT SUM(si.taxable_value - ((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0))) as gross_profit " +
                            "FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                            "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                            "AND (sinv.status IS NULL OR sinv.status != 'Cancelled')";
@@ -1228,5 +1281,54 @@ public class AnalyticsDAO {
         BigDecimal targetStock = demandTarget.max(safeReorderLevel);
         BigDecimal suggestion = targetStock.subtract(safeStock);
         return suggestion.compareTo(BigDecimal.ZERO) > 0 ? suggestion.setScale(0, RoundingMode.CEILING) : BigDecimal.ZERO;
+    }
+
+    public List<Map<String, Object>> getVariantVelocityAnalysis(int days) {
+        List<Map<String, Object>> analysis = new ArrayList<>();
+        int effectiveDays = days > 0 ? days : 30;
+        String sql = "SELECT iv.id as variant_id, iv.variant_name, i.name as item_name, iv.current_stock, " +
+                "COALESCE(SUM(net_pieces), 0) as total_net_sold " +
+                "FROM item_variant iv " +
+                "JOIN item i ON iv.item_id = i.id " +
+                "LEFT JOIN (" +
+                "    SELECT variant_id, (quantity * COALESCE(unit_ratio, 1) + COALESCE(loose_quantity, 0)) as net_pieces, tenant_id " +
+                "    FROM sales_item " +
+                "    WHERE variant_id IS NOT NULL " +
+                "    UNION ALL " +
+                "    SELECT variant_id, -(quantity * COALESCE(unit_ratio, 1) + COALESCE(loose_quantity, 0)) as net_pieces, tenant_id " +
+                "    FROM sales_return_item " +
+                "    WHERE variant_id IS NOT NULL" +
+                ") sales_data ON sales_data.variant_id = iv.id AND sales_data.tenant_id = iv.tenant_id " +
+                "WHERE iv.tenant_id = ? AND iv.is_active = true " +
+                "GROUP BY iv.id, iv.variant_name, i.name, iv.current_stock " +
+                "ORDER BY total_net_sold DESC";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                BigDecimal divisor = BigDecimal.valueOf(effectiveDays);
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("variant_id", rs.getInt("variant_id"));
+                    map.put("name", rs.getString("item_name") + " [" + rs.getString("variant_name") + "]");
+                    map.put("stock", rs.getInt("current_stock"));
+                    BigDecimal totalSold = rs.getBigDecimal("total_net_sold");
+                    BigDecimal avgDaily = totalSold.divide(divisor, 2, RoundingMode.HALF_UP);
+                    map.put("avg_daily_sales", avgDaily);
+                    
+                    BigDecimal daysOfCover = BigDecimal.valueOf(999); // Placeholder for infinity
+                    if (avgDaily.compareTo(BigDecimal.ZERO) > 0) {
+                        daysOfCover = BigDecimal.valueOf(rs.getInt("current_stock"))
+                                .divide(avgDaily, 1, RoundingMode.HALF_UP);
+                    }
+                    map.put("days_of_cover", daysOfCover);
+                    analysis.add(map);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving variant velocity analysis", e);
+        }
+        return analysis;
     }
 }

@@ -29,9 +29,10 @@ public class SaleInvoice {
     private BigDecimal totalAmount = BigDecimal.ZERO;        // Total MRP
     private BigDecimal discountAmount = BigDecimal.ZERO;     // Total discount
     private BigDecimal taxableAmount = BigDecimal.ZERO;      // Total item price after discount
-    private BigDecimal cgstAmount = BigDecimal.ZERO;         // Total CGST
-    private BigDecimal sgstAmount = BigDecimal.ZERO;         // Total SGST
-    private BigDecimal taxAmount = BigDecimal.ZERO;          // Total tax (CGST + SGST)
+    private BigDecimal cgstAmount = BigDecimal.ZERO;         // Total CGST (intra-state)
+    private BigDecimal sgstAmount = BigDecimal.ZERO;         // Total SGST (intra-state)
+    private BigDecimal igstAmount = BigDecimal.ZERO;         // Total IGST (inter-state)
+    private BigDecimal taxAmount = BigDecimal.ZERO;          // Total tax (CGST + SGST + IGST)
     private BigDecimal netAmount = BigDecimal.ZERO;          // Final amount
     private BigDecimal roundOff = BigDecimal.ZERO;           // Round off amount
     private String paymentMode;
@@ -62,6 +63,11 @@ public class SaleInvoice {
     private String referenceId;
     private String paymentResponse;
     private SaleReturn reissuedCreditNote;
+    
+    // Amendment Details (GSTR-1 B2BA support)
+    private String originalInvoiceNo;
+    private LocalDateTime originalInvoiceDate;
+    private boolean amendment = false;
 
     public String getPaymentSummary() {
         return SalePaymentUtil.summarize(payments, paymentMode);
@@ -78,4 +84,13 @@ public class SaleInvoice {
     public void setRoundOff(BigDecimal roundOff) {
         this.roundOff = roundOff;
     }
+    // E-Invoice & Transport Details (Phase 2)
+    private String irn;
+    private String ackNo;
+    private LocalDateTime ackDate;
+    private String signedQrCode;
+    private String transporterId;
+    private String transporterName;
+    private String vehicleNo;
+    private BigDecimal distance;
 }

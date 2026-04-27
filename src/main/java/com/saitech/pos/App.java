@@ -2,6 +2,7 @@ package com.saitech.pos;
 
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.UserDAO;
+import com.saitech.pos.model.BusinessProfile;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.LicenseInfo;
 import com.saitech.pos.util.AlertUtil;
@@ -94,22 +95,23 @@ public class App extends Application {
         }
         logger.info("Database connection healthy.");
 
-        // ===== DYNAMIC BRANDING =====
-        // Load pharmacy name from CompanySettings for titles and alerts
-        CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
-        CompanySettings cs = settingsDAO.getSettings();
-        String pharmacyName = cs != null && cs.getPharmacyName() != null ?
-            cs.getPharmacyName() : "ArogyaPOS Pharmacy";
+        // ===== DYNAMIC BRANDING & FEATURE FLAGS =====
+        // Load business profile synchronously at startup to ensure UI thread has it
+        BusinessProfile bp = new com.saitech.pos.dao.BusinessProfileDAO().getProfile();
+        com.saitech.pos.util.FeatureFlags.init(bp);
+        com.saitech.pos.util.TenantContext.setBusinessProfile(bp);
+        
+        String businessName = bp.getBusinessName();
 
         // ===== LICENSE VALIDATION =====
         if (!testMode && !LicenseManager.isLicenseValid()) {
             logger.info("No valid license found. Showing activation screen.");
-            showLicenseActivation(stage, pharmacyName);
+            showLicenseActivation(stage, businessName);
             
             // After activation dialog closes, re-check
             if (!LicenseManager.isLicenseValid()) {
                 AlertUtil.showError("License Required", 
-                    "A valid license is required to use " + pharmacyName + ". Please contact your vendor for a license key.\n\n" +
+                    "A valid license is required to use " + businessName + ". Please contact your vendor for a license key.\n\n" +
                     "Machine ID: " + LicenseManager.getHardwareFingerprint());
                 System.exit(0);
             }
@@ -121,7 +123,7 @@ public class App extends Application {
             Alert warning = new Alert(Alert.AlertType.WARNING);
             warning.setTitle("License Expiry Warning");
             warning.setHeaderText("Your license is expiring soon!");
-            warning.setContentText("Your " + pharmacyName + " license will expire on " + license.getExpiryDate() + 
+            warning.setContentText("Your " + businessName + " license will expire on " + license.getExpiryDate() + 
                 " (" + license.getDaysRemaining() + " days remaining).\n\n" +
                     "Please contact your vendor to renew your license.");
             warning.showAndWait();
@@ -138,7 +140,7 @@ public class App extends Application {
 
         Scene scene = UiUtil.createStyledScene(getClass(), root);
 
-        stage.setTitle(pharmacyName + " — Pharmacy Management System");
+        stage.setTitle(businessName + " — Tillio POS");
         stage.setScene(scene);
         stage.setMaximized(false);
         stage.show();
@@ -327,7 +329,10 @@ public class App extends Application {
 
     private void checkFirstBootBranding(Stage stage) {
         // 1. Check Properties File
-        java.io.File configFile = new java.io.File(System.getProperty("user.home") + "/ArogyaPOS/config.properties");
+        java.io.File configFile = new java.io.File(System.getProperty("user.home") + "/Tillio/config.properties");
+        if (!configFile.exists()) {
+            configFile = new java.io.File(System.getProperty("user.home") + "/ArogyaPOS/config.properties");
+        }
         boolean configuredInProps = false;
         if (configFile.exists()) {
             try (java.io.FileInputStream fis = new java.io.FileInputStream(configFile)) {
@@ -339,23 +344,27 @@ public class App extends Application {
             }
         }
 
-        // 2. Check Database for Users
+        // 2. Check Database for Users and Business Profile
         UserDAO userDAO = new UserDAO();
+        com.saitech.pos.dao.BusinessProfileDAO profileDAO = new com.saitech.pos.dao.BusinessProfileDAO();
         boolean usersExist = false;
+        boolean profileExists = false;
         try {
             usersExist = userDAO.hasAnyUsers();
+            profileExists = profileDAO.hasProfile();
         } catch (Exception e) {
-            logger.warn("Could not fetch users during branding check (likely fresh DB): {}", e.getMessage());
+            logger.warn("Could not fetch setup state during branding check: {}", e.getMessage());
         }
 
-        // 3. Show Wizard if either is missing
-        if (!configuredInProps || !usersExist) {
-            String reason = !configuredInProps ? "Branding not configured in props." : "No users found in database.";
+        // 3. Show Wizard if missing
+        if (!configuredInProps || !usersExist || !profileExists) {
+            String reason = !configuredInProps ? "Branding not in props" : 
+                           (!usersExist ? "No users" : "No business profile");
             logger.info("{}. Showing first-setup wizard.", reason);
             try {
                 Parent root = FXMLLoader.load(getClass().getResource("/fxml/first_branding.fxml"));
                 Stage setupStage = new Stage();
-                setupStage.setTitle("ArogyaPOS — Initial Setup");
+                setupStage.setTitle("Tillio — Initial Setup Wizard");
                 setupStage.initModality(Modality.APPLICATION_MODAL);
                 Scene scene = UiUtil.createStyledScene(getClass(), root);
                 setupStage.setScene(scene);
@@ -365,6 +374,17 @@ public class App extends Application {
                 logger.error("Error showing first branding setup screen", e);
             }
             logger.info("First boot branding setup wizard shown.");
+
+            // 4. Re-verify setup after wizard closes. If still not configured, exit.
+            try {
+                if (!userDAO.hasAnyUsers() || !profileDAO.hasProfile()) {
+                    logger.warn("Setup wizard closed without completing configuration. Exiting.");
+                    System.exit(0);
+                }
+            } catch (Exception e) {
+                logger.error("Error re-verifying setup state", e);
+                System.exit(1);
+            }
         }
     }
 

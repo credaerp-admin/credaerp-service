@@ -35,6 +35,8 @@ public class CustomerMasterController implements Initializable {
     private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML
+    private Label headerLabel;
+    @FXML
     private TextField searchField;
     @FXML
     private TableView<Customer> customerTable;
@@ -98,7 +100,23 @@ public class CustomerMasterController implements Initializable {
             searchDebounce.playFromStart();
         });
 
+        applyTerminology();
         loadCustomers();
+    }
+
+    private void applyTerminology() {
+        String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+        String upperTerm = term.toUpperCase();
+        
+        headerLabel.setText(term + " Master");
+        newCustomerBtn.setText("➕ NEW " + upperTerm);
+        searchField.setPromptText("Search " + term + "s by Name, Phone, Email or ID...");
+        nameCol.setText(term + " Name");
+        
+        // Hide doctor column if not enabled for this vertical
+        if (!com.saitech.pos.util.FeatureFlags.isDoctorEnabled()) {
+            doctorCol.setVisible(false);
+        }
     }
 
     private void setupTable() {
@@ -209,7 +227,7 @@ public class CustomerMasterController implements Initializable {
 
     private void loadCustomers() {
         setListBusy(true);
-        customerTable.setPlaceholder(new Label("Loading patients..."));
+        customerTable.setPlaceholder(new Label("Loading " + com.saitech.pos.util.FeatureFlags.getCustomerTerm().toLowerCase() + "s..."));
 
         final String query = searchField.getText() != null ? searchField.getText().trim() : "";
         final int offset = currentPage * ITEMS_PER_PAGE;
@@ -239,7 +257,8 @@ public class CustomerMasterController implements Initializable {
                 customerList.setAll(page.customers());
                 customerTable.setItems(customerList);
                 if (page.customers().isEmpty()) {
-                    customerTable.setPlaceholder(new Label(query.isEmpty() ? "No patients found." : "No results for '" + query + "'"));
+                    String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+                    customerTable.setPlaceholder(new Label(query.isEmpty() ? "No " + term.toLowerCase() + "s found." : "No results for '" + query + "'"));
                 }
                 updatePaginationUI();
                 setListBusy(false);
@@ -252,7 +271,8 @@ public class CustomerMasterController implements Initializable {
                 }
                 logger.error("Failed to load customers", getException());
                 setListBusy(false);
-                customerTable.setPlaceholder(new Label("Error loading patients."));
+                String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+                customerTable.setPlaceholder(new Label("Error loading " + term.toLowerCase() + "s."));
             }
         };
         AppExecutor.runTask(loadTask);
@@ -300,7 +320,8 @@ public class CustomerMasterController implements Initializable {
         if (selected != null) {
             showCustomerForm(selected);
         } else {
-            showAlert("No Selection", "Please select a patient to edit.");
+            String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+            showAlert("No Selection", "Please select a " + term.toLowerCase() + " to edit.");
         }
     }
 
@@ -308,7 +329,8 @@ public class CustomerMasterController implements Initializable {
     private void handleDeleteCustomer() {
         Customer selected = customerTable.getSelectionModel().getSelectedItem();
         if (selected == null) {
-            showAlert("No Selection", "Please select a patient to delete.");
+            String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+            showAlert("No Selection", "Please select a " + term.toLowerCase() + " to delete.");
             return;
         }
         if (selected.getCreditBalance() != null && selected.getCreditBalance().compareTo(java.math.BigDecimal.ZERO) > 0) {
@@ -316,10 +338,11 @@ public class CustomerMasterController implements Initializable {
             return;
         }
 
+        String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setTitle("Confirm Deletion");
-        alert.setHeaderText("Delete Patient " + selected.getName() + "?");
-        alert.setContentText("This will permanently remove the customer only if there are no linked transactions. Continue?");
+        alert.setHeaderText("Delete " + term + " " + selected.getName() + "?");
+        alert.setContentText("This will permanently remove the " + term.toLowerCase() + " only if there are no linked transactions. Continue?");
 
         Optional<ButtonType> result = alert.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
@@ -345,7 +368,7 @@ public class CustomerMasterController implements Initializable {
                 protected void failed() {
                     setListBusy(false);
                     logger.error("Failed to delete customer {}", selected.getId(), getException());
-                    showAlert("Error", "Could not delete patient record.");
+                    showAlert("Error", "Could not delete " + term.toLowerCase() + " record.");
                 }
             };
             AppExecutor.runTask(deleteTask);
@@ -356,7 +379,8 @@ public class CustomerMasterController implements Initializable {
     private void handleReceivePayment() {
         Customer selected = customerTable.getSelectionModel().getSelectedItem();
         if (selected == null) {
-            showAlert("No Selection", "Please select a patient/customer to receive payment.");
+            String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+            showAlert("No Selection", "Please select a " + term.toLowerCase() + " to receive payment.");
             return;
         }
         if (selected.getCreditBalance() == null || selected.getCreditBalance().compareTo(java.math.BigDecimal.ZERO) <= 0) {
@@ -384,10 +408,11 @@ public class CustomerMasterController implements Initializable {
 
     private void showCustomerForm(Customer customer) {
         try {
+            String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/customer_form.fxml"));
             VBox page = loader.load();
             Stage dialogStage = new Stage();
-            dialogStage.setTitle(customer == null ? "Register New Patient" : "Edit Patient Details");
+            dialogStage.setTitle(customer == null ? "Register New " + term : "Edit " + term + " Details");
             dialogStage.initModality(Modality.WINDOW_MODAL);
             dialogStage.initOwner(customerTable.getScene().getWindow());
             Scene scene = new Scene(page);
@@ -403,7 +428,8 @@ public class CustomerMasterController implements Initializable {
             }
         } catch (IOException e) {
             logger.error("Error opening customer form: {}", (customer != null ? customer.getName() : "New"), e);
-            showAlert("System Error", "Could not open patient registration form.");
+            String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+            showAlert("System Error", "Could not open " + term.toLowerCase() + " registration form.");
         }
     }
 

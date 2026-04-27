@@ -14,7 +14,7 @@
         <argLine/>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <javafx.version>25</javafx.version>
+        <javafx.version>17.0.10</javafx.version>
         <jacoco.version>0.8.14</jacoco.version>
         <mockito.version>5.21.0</mockito.version>
         <slf4j.version>2.0.9</slf4j.version>
@@ -102,6 +102,18 @@
             <version>${logback.version}</version>
         </dependency>
 
+        <!-- QR Code Generation -->
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>3.5.2</version>
+        </dependency>
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>javase</artifactId>
+            <version>3.5.2</version>
+        </dependency>
+
         <!-- Testing -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -186,6 +198,9 @@
                 <version>0.0.8</version>
                 <configuration>
                     <mainClass>com.saitech.pos.Launcher</mainClass>
+                    <options>
+                        <option>--enable-native-access=ALL-UNNAMED</option>
+                    </options>
                 </configuration>
             </plugin>
             <plugin>

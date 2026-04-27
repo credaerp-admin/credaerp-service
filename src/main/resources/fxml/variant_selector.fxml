@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.geometry.Insets?>
+
+<VBox xmlns="http://javafx.com/javafx"
+      xmlns:fx="http://javafx.com/fxml"
+      fx:controller="com.saitech.pos.controller.VariantSelectorController"
+      spacing="15" prefWidth="550" styleClass="premium-dialog-root">
+    
+    <padding>
+        <Insets top="20" right="20" bottom="20" left="20"/>
+    </padding>
+
+    <HBox alignment="CENTER_LEFT" spacing="10">
+        <VBox HBox.hgrow="ALWAYS">
+            <Label text="Select Variant" styleClass="card-title-small"/>
+            <Label fx:id="itemNameLabel" text="Product Name" style="-fx-text-fill: -t-text-muted; -fx-font-size: 13px;"/>
+        </VBox>
+        <Button text="✖" onAction="#handleCancel" styleClass="icon-button-close"/>
+    </HBox>
+
+    <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" prefHeight="350" styleClass="premium-scroll-pane">
+        <FlowPane fx:id="variantContainer" hgap="12" vgap="12" padding="${new javafx.geometry.Insets(5)}">
+            <!-- Cards will be added programmatically -->
+        </FlowPane>
+    </ScrollPane>
+
+    <HBox spacing="10" alignment="CENTER_RIGHT">
+        <Button text="Cancel" onAction="#handleCancel" styleClass="secondary-button"/>
+        <Button text="Select &amp; Add [ENTER]" onAction="#handleSelect" styleClass="primary-button"/>
+    </HBox>
+
+</VBox>

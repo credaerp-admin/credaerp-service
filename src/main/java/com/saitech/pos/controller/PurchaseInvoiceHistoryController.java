@@ -302,14 +302,15 @@ public class PurchaseInvoiceHistoryController implements Initializable {
         sb.append("\n");
 
         sb.append("=== ITEMS (").append(items != null ? items.size() : 0).append(") ===\n");
-        sb.append(String.format("%-25s | %-12s | %-10s | %-5s | %-5s | %-8s | %-8s | %-8s | %-5s | %-9s\n", 
-                "Item Name", "Batch", "Expiry", "Qty", "Free", "Rate", "CGST", "SGST", "Tax%", "Net Amt"));
-        sb.append("-".repeat(125)).append("\n");
+        sb.append(String.format("%-25s | %-10s | %-12s | %-10s | %-5s | %-5s | %-8s | %-8s | %-8s | %-8s | %-5s | %-9s\n", 
+                "Item Name", "HSN", "Batch", "Expiry", "Qty", "Free", "Rate", "CGST", "SGST", "IGST", "Tax%", "Net Amt"));
+        sb.append("-".repeat(145)).append("\n");
         
         if (items != null) {
             for (PurchaseItem item : items) {
-                sb.append(String.format("%-25s | %-12s | %-10s | %-5s | %-5s | %-8s | %-8s | %-8s | %-5s | %-9s\n",
+                sb.append(String.format("%-25s | %-10s | %-12s | %-10s | %-5s | %-5s | %-8s | %-8s | %-8s | %-8s | %-5s | %-9s\n",
                         item.getItemName() != null ? (item.getItemName().length() > 23 ? item.getItemName().substring(0, 23) + ".." : item.getItemName()) : "Unknown",
+                        item.getHsnCode() != null ? item.getHsnCode() : "-",
                         item.getBatchNo() != null ? item.getBatchNo() : "-",
                         item.getExpiryDate() != null ? item.getExpiryDate().toString() : "N/A",
                         String.valueOf(item.getQuantity()),
@@ -317,6 +318,7 @@ public class PurchaseInvoiceHistoryController implements Initializable {
                         item.getPurchaseRate() != null ? item.getPurchaseRate() : "0.00",
                         item.getCgstAmount() != null ? item.getCgstAmount() : "0.00",
                         item.getSgstAmount() != null ? item.getSgstAmount() : "0.00",
+                        item.getIgstAmount() != null ? item.getIgstAmount() : "0.00",
                         item.getTaxPercent() != null ? item.getTaxPercent() + "%" : "0%",
                         item.getNetAmount() != null ? item.getNetAmount() : "0.00"
                 ));

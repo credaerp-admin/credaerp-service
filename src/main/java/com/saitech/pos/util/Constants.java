@@ -26,7 +26,11 @@ public class Constants {
         }
 
         // Then overlay external values (if present) to keep backward compatibility.
-        java.io.File externalConfig = new java.io.File(System.getProperty("user.home") + "/ArogyaPOS/config.properties");
+        // Check Tillio path first, then fallback to legacy ArogyaPOS path
+        java.io.File externalConfig = new java.io.File(System.getProperty("user.home") + "/Tillio/config.properties");
+        if (!externalConfig.exists()) {
+            externalConfig = new java.io.File(System.getProperty("user.home") + "/ArogyaPOS/config.properties");
+        }
         if (ignoreExternalConfig) {
             logger.info("Ignoring external config.properties because pos.config.ignoreExternal=true");
         } else if (externalConfig.exists()) {
@@ -105,8 +109,8 @@ public class Constants {
     public static final long DB_POOL_LEAK_DETECTION_THRESHOLD = getLongProperty("db.pool.leakDetectionThreshold", 0L);
 
     // Application Info
-    public static final String APP_NAME = getProperty("app.name", "ArogyaPOS");
-    public static final String APP_VERSION = getProperty("app.version", "2.1.0-PRO");
+    public static final String APP_NAME = getProperty("app.name", "Tillio");
+    public static final String APP_VERSION = getProperty("app.version", "1.0.0");
 
     // Session Settings
     public static final int SESSION_TIMEOUT_MINUTES = getIntProperty("app.session.timeout.minutes", 30);
@@ -144,4 +148,17 @@ public class Constants {
             "Jan", "Feb", "Mar", "Apr", "May", "Jun",
             "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
     };
+
+    /**
+     * Get the root directory for all Tillio application data.
+     */
+    public static String getAppHome() {
+        String home = System.getProperty("user.home");
+        String os = System.getProperty("os.name").toLowerCase();
+        if (os.contains("win")) {
+            return home + "\\Tillio";
+        } else {
+            return home + "/Tillio";
+        }
+    }
 }

@@ -21,6 +21,7 @@ public class SaleReturn {
     private BigDecimal taxAmount = BigDecimal.ZERO;
     private BigDecimal cgstAmount = BigDecimal.ZERO;
     private BigDecimal sgstAmount = BigDecimal.ZERO;
+    private BigDecimal igstAmount = BigDecimal.ZERO;
     private BigDecimal netAmount = BigDecimal.ZERO;
     private BigDecimal roundOff = BigDecimal.ZERO;
     private BigDecimal redeemableAmount = BigDecimal.ZERO;

@@ -17,15 +17,15 @@
                 <HBox alignment="CENTER_LEFT" spacing="15">
                     <VBox>
                         <Label text="Inventory Management" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;" />
-                        <Label text="Manage stock, tracking, and medicine repository" style="-fx-text-fill: -t-text-muted; -fx-font-size: 13px;" />
+                        <Label text="Manage stock, tracking, and item repository" style="-fx-text-fill: -t-text-muted; -fx-font-size: 13px;" />
                     </VBox>
                     <Region HBox.hgrow="ALWAYS" />
                     <HBox spacing="10">
-                        <Button onAction="#syncMedicineMaster" text="☁️ Sync Cloud" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: #2563EB; -fx-border-color: #2563EB; -fx-border-width: 1; -fx-border-radius: 6;" />
+                        <Button fx:id="syncCloudBtn" onAction="#syncMedicineMaster" text="☁️ Sync Cloud" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: #2563EB; -fx-border-color: #2563EB; -fx-border-width: 1; -fx-border-radius: 6;" />
                         <Button onAction="#importFromCSV" text="📤 Import" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: -t-primary; -fx-border-color: -t-primary; -fx-border-width: 1; -fx-border-radius: 6;" />
                         <Button onAction="#exportToCSV" text="📥 Export" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: -t-text-muted; -fx-border-color: -t-border; -fx-border-width: 1; -fx-border-radius: 6;" />
                         <Button onAction="#refreshList" text="🔄 Refresh" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: -t-text-muted; -fx-border-color: -t-border; -fx-border-width: 1; -fx-border-radius: 6;" />
-                        <Button fx:id="addMedicineBtn" onAction="#addNewItem" text="➕ Add Medicine" styleClass="action-button, success" />
+                        <Button fx:id="addMedicineBtn" onAction="#addNewItem" text="➕ Add Item" styleClass="action-button, success" />
                     </HBox>
                 </HBox>
 
@@ -33,7 +33,7 @@
                 <HBox spacing="15" styleClass="kpi-card" style="-fx-padding: 12 20; -fx-border-radius: 8; -fx-background-color: white;">
                     <HBox alignment="CENTER_LEFT" spacing="10" HBox.hgrow="ALWAYS" style="-fx-background-color: white; -fx-background-radius: 6; -fx-padding: 0 10; -fx-border-color: -t-border; -fx-border-radius: 6;">
                         <Label text="🔍" style="-fx-text-fill: -t-text-muted;" />
-                        <TextField fx:id="searchField" promptText="Search medicines by name, barcode or generic..." HBox.hgrow="ALWAYS" style="-fx-background-color: transparent; -fx-border-width: 0; -fx-pref-height: 40px;" />
+                        <TextField fx:id="searchField" promptText="Search items by name, barcode or generic..." HBox.hgrow="ALWAYS" style="-fx-background-color: transparent; -fx-border-width: 0; -fx-pref-height: 40px;" />
                     </HBox>
                     <ComboBox fx:id="categoryCombo" promptText="All Categories" styleClass="simple-combo-box" style="-fx-pref-height: 40px; -fx-pref-width: 180px;" />
                     <ComboBox fx:id="statusCombo" promptText="Stock Status" styleClass="simple-combo-box" style="-fx-pref-height: 40px; -fx-pref-width: 150px;" />
@@ -44,7 +44,7 @@
                     <StackPane VBox.vgrow="ALWAYS">
                         <TableView fx:id="itemTable" styleClass="table-view">
                             <columns>
-                                <TableColumn fx:id="nameCol" text="Medicine Name" prefWidth="380" minWidth="280" />
+                                <TableColumn fx:id="nameCol" text="Item Name" prefWidth="380" minWidth="280" />
                                 <TableColumn fx:id="hsnCol" text="HSN" prefWidth="120" maxWidth="140" minWidth="100" />
                                 <TableColumn fx:id="mfrCol" text="Mfr" prefWidth="180" maxWidth="200" minWidth="120" />
                                 <TableColumn fx:id="rackCol" text="Rack" prefWidth="80" maxWidth="100" minWidth="60" />
@@ -86,12 +86,12 @@
                     <Button fx:id="categorySetupBtn" text="📁 Category Setup" onAction="#handleCategorySetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
                     <Button text="📂 Sub Category" onAction="#handleSubCategorySetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
                     <Button text="🏭 Manufacturer" onAction="#handleManufacturerSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
-                    <Button text="👨‍⚕️ Doctor Setup" onAction="#handleDoctorSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
-                    <Button text="🗄️ Rack Setup" onAction="#handleRackSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
-                    <Button text="👥 Group Setup" onAction="#handleGroupSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
-                    <Button text="🕒 Schedule Setup" onAction="#handleScheduleSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
-                    <Button text="💊 Item Setup" onAction="#handleItemSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
-                    <Button text="📄 Content Setup" onAction="#handleContentSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
+                    <Button fx:id="doctorSetupBtn" text="👨‍⚕️ Doctor Setup" onAction="#handleDoctorSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
+                    <Button fx:id="rackSetupBtn" text="🗄️ Rack Setup" onAction="#handleRackSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
+                    <Button fx:id="groupSetupBtn" text="👥 Group Setup" onAction="#handleGroupSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
+                    <Button fx:id="scheduleSetupBtn" text="🕒 Schedule Setup" onAction="#handleScheduleSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
+                    <Button fx:id="itemSetupBtn" text="💊 Item Setup" onAction="#handleItemSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
+                    <Button fx:id="contentSetupBtn" text="📄 Content Setup" onAction="#handleContentSetup" styleClass="secondary-nav-button" prefWidth="180" prefHeight="80" />
                 </FlowPane>
             </VBox>
         </Tab>

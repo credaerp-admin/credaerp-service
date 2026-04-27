@@ -3,12 +3,16 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.DashboardDAO;
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.BackupManager;
 import com.saitech.pos.util.BackupSettings;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.model.DashboardStats;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.ItemBatch;
+import com.saitech.pos.model.Item;
+import org.controlsfx.control.textfield.TextFields;
+import org.controlsfx.control.textfield.AutoCompletionBinding;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
@@ -20,8 +24,10 @@ import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
+import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.Map;
 
 import java.net.URL;
@@ -46,6 +52,8 @@ public class DashboardController implements Initializable {
 
     @FXML
     private ScrollPane dashboardRoot;
+    @FXML
+    private TextField quickProductSearchField;
     @FXML
     private Label inventoryQtyLabel, todaySaleLabel, todayPurchaseLabel, expiryLabel;
     @FXML
@@ -77,6 +85,11 @@ public class DashboardController implements Initializable {
     private TableColumn<SaleInvoice, String> saleInvoiceCol, saleCustomerCol, saleAmountCol, saleTimeCol;
 
     @FXML
+    private VBox doctorsChartContainer;
+    @FXML
+    private Button addItemBtn, addPatientBtn;
+
+    @FXML
     private TableView<ItemBatch> expiryTable;
     @FXML
     private TableColumn<ItemBatch, String> expiryItemCol, expiryBatchCol, expiryDateCol, expiryQtyCol;
@@ -94,15 +107,43 @@ public class DashboardController implements Initializable {
     public void initialize(URL url, ResourceBundle rb) {
         try {
             setupTables();
+            setupQuickProductSearch();
             setupAutoRefresh();      // create timeline once
             registerLifecycleHooks(); // stop/start on scene change
             if (dashboardRoot != null && dashboardRoot.getScene() != null) {
                 startAutoRefresh();
                 refreshDashboard();
             }
+            applyFeatureGuards();
         } catch (Exception e) {
             logger.error("Failed to initialize dashboard", e);
             showAlert("Error", "Failed to initialize dashboard. Please check logs.");
+        }
+    }
+
+    private void applyFeatureGuards() {
+        boolean isPharmacy = FeatureFlags.isPharmacy();
+        String customerTerm = FeatureFlags.getCustomerTerm();
+        String itemTerm = FeatureFlags.getItemTerm();
+
+        if (doctorsChartContainer != null) {
+            doctorsChartContainer.setVisible(isPharmacy);
+            doctorsChartContainer.setManaged(isPharmacy);
+        }
+        if (addPatientBtn != null) {
+            addPatientBtn.setText("👥 Add " + customerTerm);
+        }
+        if (addItemBtn != null) {
+            addItemBtn.setText("📦 Add " + itemTerm);
+        }
+        
+        // Update table headers
+        if (saleCustomerCol != null) saleCustomerCol.setText(customerTerm + " Name");
+        if (expiryItemCol != null) expiryItemCol.setText(itemTerm + " Name");
+
+        // Update chart labels
+        if (topItemsChart != null) {
+            topItemsChart.getYAxis().setLabel(itemTerm + " Name");
         }
     }
 
@@ -134,6 +175,108 @@ public class DashboardController implements Initializable {
         }
     }
 
+    private void setupQuickProductSearch() {
+        if (quickProductSearchField == null) return;
+        
+        javafx.util.StringConverter<Item> converter = new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(Item item) {
+                if (item == null) return "";
+                String name = item.getName() != null ? item.getName() : "";
+                String generic = item.getGenericName() != null && !item.getGenericName().isBlank() ? " (" + item.getGenericName() + ")" : "";
+                return name + generic;
+            }
+
+            @Override
+            public Item fromString(String string) {
+                return null;
+            }
+        };
+
+        var binding = TextFields.bindAutoCompletion(quickProductSearchField, (AutoCompletionBinding.ISuggestionRequest request) -> {
+            String query = request.getUserText().trim();
+            if (query.isEmpty() || query.length() < 2) {
+                return new ArrayList<Item>();
+            }
+            return itemDAO.searchItems(query);
+        }, converter);
+
+        binding.setOnAutoCompleted(event -> {
+            Item selectedItem = event.getCompletion();
+            showProductDetails(selectedItem);
+            // Clear field after showing details so it's ready for next search
+            javafx.application.Platform.runLater(() -> quickProductSearchField.clear());
+        });
+    }
+
+    private void showProductDetails(Item item) {
+        Dialog<Void> dialog = new Dialog<>();
+        dialog.setTitle("Product Lookup");
+        dialog.initOwner(dashboardRoot.getScene().getWindow());
+
+        // Header
+        Label nameLabel = new Label(item.getName() != null ? item.getName() : "Unknown");
+        nameLabel.setStyle("-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;");
+        
+        Label genericLabel = new Label(item.getGenericName() != null ? item.getGenericName() : "");
+        genericLabel.setStyle("-fx-font-size: 12px; -fx-text-fill: -t-text-muted; -fx-font-style: italic;");
+        
+        VBox headerBox = new VBox(2, nameLabel, genericLabel);
+        headerBox.setStyle("-fx-padding: 0 0 10 0; -fx-border-color: transparent transparent #e2e8f0 transparent; -fx-border-width: 0 0 1 0;");
+
+        // Details Grid
+        javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
+        grid.setHgap(20);
+        grid.setVgap(15);
+        grid.setStyle("-fx-padding: 15 0 0 0;");
+
+        // Helper to add rows
+        int row = 0;
+        
+        // Stock Row
+        Label stockTitle = new Label("Current Stock");
+        stockTitle.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 700;");
+        
+        String stockDisplay = String.valueOf(item.getCurrentStock());
+        if (item.getNetContent() != null && !item.getNetContent().isBlank()) {
+            stockDisplay += " (Net: " + item.getNetContent() + ")";
+        }
+        Label stockValue = new Label(stockDisplay);
+        
+        stockValue.setStyle("-fx-font-size: 16px; -fx-font-weight: 800; -fx-text-fill: " + (item.getCurrentStock() > 0 ? "-t-success" : "-t-danger") + ";");
+        grid.add(stockTitle, 0, row);
+        grid.add(stockValue, 1, row++);
+
+        // Rack Row
+        Label rackTitle = new Label("Location (Rack)");
+        rackTitle.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 700;");
+        String rackText = item.getRackName() != null && !item.getRackName().isBlank() ? item.getRackName() : "Not Assigned";
+        Label rackValue = new Label(rackText);
+        rackValue.setStyle("-fx-font-size: 14px; -fx-font-weight: 700; -fx-text-fill: -t-primary;");
+        grid.add(rackTitle, 0, row);
+        grid.add(rackValue, 1, row++);
+
+        // Price Row
+        Label priceTitle = new Label("Price (MRP)");
+        priceTitle.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 700;");
+        String mrp = item.getMrp() != null ? String.format("%.2f", item.getMrp()) : "0.00";
+        Label priceValue = new Label("Rs. " + mrp);
+        priceValue.setStyle("-fx-font-size: 14px; -fx-font-weight: 700; -fx-text-fill: -t-text-primary;");
+        grid.add(priceTitle, 0, row);
+        grid.add(priceValue, 1, row++);
+
+        VBox content = new VBox(headerBox, grid);
+        content.setPrefWidth(350);
+        content.setStyle("-fx-background-color: white; -fx-padding: 20;");
+        
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+        
+        // Hide standard close button text if possible, we just want the dialog to be closable
+        dialog.show();
+    }
+
+
     private void refreshDashboard() {
         if (!refreshInProgress.compareAndSet(false, true)) {
             logger.debug("Dashboard refresh already in progress, skipping duplicate refresh request.");
@@ -156,8 +299,14 @@ public class DashboardController implements Initializable {
                         CompletableFuture.supplyAsync(dashboardDAO::getDashboardStats, BACKGROUND_EXECUTOR);
                 CompletableFuture<Map<String, BigDecimal>> topItemsFuture =
                         CompletableFuture.supplyAsync(() -> dashboardDAO.getTopSellingItems(8), BACKGROUND_EXECUTOR);
-                CompletableFuture<Map<String, Integer>> topDoctorsFuture =
-                        CompletableFuture.supplyAsync(dashboardDAO::getDoctorPrescriptionStats, BACKGROUND_EXECUTOR);
+                
+                CompletableFuture<Map<String, Integer>> topDoctorsFuture;
+                if (FeatureFlags.isPharmacy()) {
+                    topDoctorsFuture = CompletableFuture.supplyAsync(dashboardDAO::getDoctorPrescriptionStats, BACKGROUND_EXECUTOR);
+                } else {
+                    topDoctorsFuture = CompletableFuture.completedFuture(new HashMap<>());
+                }
+                
                 CompletableFuture<BigDecimal> riskValueFuture =
                         CompletableFuture.supplyAsync(dashboardDAO::getExpiryValueRisk, BACKGROUND_EXECUTOR);
                 CompletableFuture<List<SaleInvoice>> todaySalesFuture =
@@ -460,9 +609,15 @@ public class DashboardController implements Initializable {
     private String buildFooterAlertMessage(FooterAlertState state) {
         List<String> alerts = new ArrayList<>();
 
-        if (state.license != null && state.license.isExpiringSoon()) {
-            alerts.add("License expires on " + state.license.getExpiryDate()
-                    + " (" + state.license.getDaysRemaining() + " days remaining).");
+        if (state.license != null) {
+            if (state.license.isExpired()) {
+                alerts.add("❌ License EXPIRED on " + state.license.getExpiryDate() + ". Access will be blocked on next startup.");
+            } else if (state.license.isExpiresToday()) {
+                alerts.add("⚠️ License EXPIRES TODAY. Please renew to avoid interruption.");
+            } else if (state.license.isExpiringSoon()) {
+                alerts.add("License expires on " + state.license.getExpiryDate()
+                        + " (" + state.license.getDaysRemaining() + " days remaining).");
+            }
         }
 
         if (!state.autoBackupEnabled) {

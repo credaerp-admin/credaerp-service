@@ -163,6 +163,24 @@ public final class UiUtil {
         return false;
     }
 
+    private static boolean isInternalComponent(Node node) {
+        Node current = node.getParent();
+        while (current != null) {
+            if (current instanceof ComboBoxBase<?>
+                    || current instanceof ChoiceBox<?>
+                    || current instanceof Spinner<?>) {
+                return true;
+            }
+            // Check if the node is part of a Skin or internal component
+            String className = current.getClass().getName();
+            if (className.contains("Skin") || className.contains("Behavior")) {
+                return true;
+            }
+            current = current.getParent();
+        }
+        return false;
+    }
+
     private static <T> T findAncestor(Node node, Class<T> type) {
         Node current = node;
         while (current != null) {
@@ -178,6 +196,12 @@ public final class UiUtil {
         if (node == null) {
             return;
         }
+
+        // Avoid clearing internal components of complex controls like ComboBox
+        if (isInternalComponent(node)) {
+            return;
+        }
+
         if (node instanceof TableView<?> tableView) {
             clearTableSelection(tableView);
         } else if (node instanceof ListView<?> listView) {

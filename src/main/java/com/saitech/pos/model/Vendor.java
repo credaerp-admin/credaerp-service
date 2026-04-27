@@ -19,6 +19,7 @@ public class Vendor {
     private String stateCode;
     private String gstRegistrationType;
     private String registrationNo;
+    private boolean isRegistered;
     private java.math.BigDecimal openingBalance;
     private java.math.BigDecimal outstandingBalance;
     private java.math.BigDecimal creditLimit;

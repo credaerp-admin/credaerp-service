@@ -2095,6 +2095,44 @@
     -fx-background-color: #059669; /* Slightly darker success */
 }
 
+.compliance-row-label {
+    -fx-font-size: 9px;
+    -fx-font-weight: 900;
+    -fx-text-fill: -t-text-muted;
+    -fx-min-width: 75;
+}
+
+/* Smart Billing Toggle Styles */
+.smart-billing-toggle {
+    -fx-font-weight: 900;
+    -fx-font-size: 11px;
+    -fx-text-fill: -t-text-secondary;
+    -fx-padding: 4 8;
+    -fx-background-color: #f1f5f9;
+    -fx-background-radius: 6;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 6;
+    -fx-cursor: hand;
+}
+
+.smart-billing-toggle:selected {
+    -fx-background-color: #f0f9ff;
+    -fx-border-color: -t-primary;
+    -fx-text-fill: -t-primary;
+}
+
+.smart-billing-toggle .box {
+    -fx-background-color: white;
+    -fx-border-color: -t-border;
+    -fx-border-radius: 2;
+}
+
+.smart-billing-toggle:selected .box {
+    -fx-background-color: -t-primary;
+    -fx-border-color: -t-primary;
+}
+
 .report-chip-button {
     -fx-background-color: -t-bg-alt;
     -fx-text-fill: -t-text-secondary;
@@ -2305,4 +2343,67 @@
     -fx-border-color: #9ca3af;
     -fx-border-width: 1;
     -fx-border-radius: 999;
+}
+
+/* ===== VARIANT / MATRIX SELECTOR ===== */
+.variant-card {
+    -fx-background-color: white;
+    -fx-background-radius: 12;
+    -fx-border-color: -t-border;
+    -fx-border-width: 1;
+    -fx-border-radius: 12;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.05), 10, 0, 0, 2);
+    -fx-transition: all 0.3s ease;
+}
+
+.variant-card:hover {
+    -fx-background-color: linear-gradient(to bottom right, #ffffff, -t-primary-light);
+    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.15), 15, 0, 0, 5);
+}
+
+.variant-card-name {
+    -fx-font-size: 13px;
+    -fx-font-weight: 800;
+    -fx-text-fill: -t-text-primary;
+}
+
+.variant-card-sku {
+    -fx-font-size: 11px;
+    -fx-text-fill: -t-text-muted;
+}
+
+.variant-card-price {
+    -fx-font-size: 14px;
+    -fx-font-weight: 800;
+    -fx-text-fill: -t-primary;
+}
+
+.variant-card-stock {
+    -fx-font-size: 12px;
+    -fx-font-weight: 700;
+    -fx-text-fill: -t-text-secondary;
+}
+
+.premium-scroll-pane {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.premium-scroll-pane .viewport {
+    -fx-background-color: transparent;
+}
+
+.premium-scroll-pane .scroll-bar:vertical {
+    -fx-background-color: transparent;
+    -fx-pref-width: 8;
+}
+
+.premium-scroll-pane .scroll-bar:vertical .thumb {
+    -fx-background-color: #cbd5e1;
+    -fx-background-radius: 10;
+}
+
+.premium-scroll-pane .scroll-bar:vertical .thumb:hover {
+    -fx-background-color: #94a3b8;
 }

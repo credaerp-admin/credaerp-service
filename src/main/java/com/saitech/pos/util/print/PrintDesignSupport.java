@@ -2,6 +2,7 @@ package com.saitech.pos.util.print;
 
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.SessionManager;
+import com.saitech.pos.util.FeatureFlags;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -59,7 +60,7 @@ final class PrintDesignSupport {
     static VBox createHeader(CompanySettings settings, String documentTitle, String accentColor) {
         VBox header = new VBox(4);
 
-        Label pharmacyName = new Label(safe(settings != null ? settings.getPharmacyName() : null, "ArogyaPOS"));
+        Label pharmacyName = new Label(safe(settings != null ? settings.getPharmacyName() : null, FeatureFlags.getBrandName()));
         pharmacyName.setFont(Font.font(HEAD_FONT_FAMILY, FontWeight.BOLD, 16));
         pharmacyName.setTextFill(Color.web(COLOR_TEXT));
         pharmacyName.setWrapText(true);

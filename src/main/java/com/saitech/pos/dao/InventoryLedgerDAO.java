@@ -17,8 +17,8 @@ public class InventoryLedgerDAO {
     private static final Logger logger = LoggerFactory.getLogger(InventoryLedgerDAO.class);
 
     public static final String SQL_INSERT = 
-        "INSERT INTO inventory_ledger (item_id, batch_id, batch_no, transaction_type, reference_no, quantity_change, user_id, tenant_id) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        "INSERT INTO inventory_ledger (item_id, batch_id, variant_id, batch_no, transaction_type, reference_no, quantity_change, user_id, tenant_id) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     /**
      * Binds ledger parameters to a prepared statement created with SQL_INSERT.
@@ -26,15 +26,26 @@ public class InventoryLedgerDAO {
      */
     public static void bindLedgerBatch(PreparedStatement ps, int paramStartIndex, int itemId, String batchNo, 
                                        String transactionType, String referenceNo, int quantityChange) throws SQLException {
-        bindLedgerBatch(ps, paramStartIndex, itemId, null, batchNo, transactionType, referenceNo, quantityChange);
+        bindLedgerBatch(ps, paramStartIndex, itemId, null, null, batchNo, transactionType, referenceNo, quantityChange);
     }
 
     public static void bindLedgerBatch(PreparedStatement ps, int paramStartIndex, int itemId, Integer batchId,
+                                       String batchNo, String transactionType, String referenceNo, 
+                                       int quantityChange) throws SQLException {
+        bindLedgerBatch(ps, paramStartIndex, itemId, batchId, null, batchNo, transactionType, referenceNo, quantityChange);
+    }
+
+    public static void bindLedgerBatch(PreparedStatement ps, int paramStartIndex, int itemId, Integer batchId, Integer variantId,
                                        String batchNo, String transactionType, String referenceNo,
                                        int quantityChange) throws SQLException {
         ps.setInt(paramStartIndex++, itemId);
         if (batchId != null && batchId > 0) {
             ps.setInt(paramStartIndex++, batchId);
+        } else {
+            ps.setNull(paramStartIndex++, Types.INTEGER);
+        }
+        if (variantId != null && variantId > 0) {
+            ps.setInt(paramStartIndex++, variantId);
         } else {
             ps.setNull(paramStartIndex++, Types.INTEGER);
         }
@@ -48,6 +59,14 @@ public class InventoryLedgerDAO {
             ps.setNull(paramStartIndex++, Types.INTEGER);
         }
         ps.setInt(paramStartIndex, TenantContext.getCurrentTenantId());
+    }
+
+    /**
+     * Binds ledger parameters for a variant-only transaction (no specific batch).
+     */
+    public static void bindLedgerVariant(PreparedStatement ps, int paramStartIndex, int itemId, Integer variantId,
+                                         String transactionType, String referenceNo, int quantityChange) throws SQLException {
+        bindLedgerBatch(ps, paramStartIndex, itemId, null, variantId, null, transactionType, referenceNo, quantityChange);
     }
 
     /**

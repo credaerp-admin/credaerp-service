@@ -101,7 +101,7 @@ public final class ThermalPdfExporter {
     private static float drawShopHeader(PDPageContentStream cs, CompanySettings settings,
                                         Fonts f, float y) throws IOException {
         String name = settings != null && settings.getPharmacyName() != null
-                && !settings.getPharmacyName().isBlank() ? settings.getPharmacyName() : "ArogyaPOS";
+                && !settings.getPharmacyName().isBlank() ? settings.getPharmacyName() : com.saitech.pos.util.FeatureFlags.getBrandName();
         y = centred(cs, f.bold, NAME_SZ, BLACK, y, name);
 
         String addr = settings != null ? nul(settings.getFullAddress(), "") : "";
@@ -217,7 +217,7 @@ public final class ThermalPdfExporter {
                                             CompanySettings settings, Fonts f) throws IOException {
         float h = MARGIN;
         // Shop header
-        String name = settings != null ? nul(settings.getPharmacyName(), "ArogyaPOS") : "ArogyaPOS";
+        String name = settings != null ? nul(settings.getPharmacyName(), com.saitech.pos.util.FeatureFlags.getBrandName()) : com.saitech.pos.util.FeatureFlags.getBrandName();
         h += lh(NAME_SZ) + lh(SMALL_SZ) * 3 + 3f; // name + 3 meta lines
         h += lh(BODY_SZ + 1f) + 3f; // doc title
 
@@ -304,7 +304,7 @@ public final class ThermalPdfExporter {
                         .getStringWidth(d) / 1000f * SMALL_SZ;
                 if (w <= CONTENT_W) break;
                 d = d.substring(0, d.length() - 1).trim();
-            } catch (Exception _) { break; }
+            } catch (Exception e) { break; }
         }
         cs.showText(d);
         cs.endText();

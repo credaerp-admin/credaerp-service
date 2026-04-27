@@ -43,6 +43,12 @@ public class Item {
     private boolean active;
     private String createdAt;
 
+    // Retail-specific fields (clothing, fashion, general retail)
+    private String color;
+    private String size;
+    private String styleCode;
+    private String material;
+
 
     public BigDecimal getUnitRatio() {
         return ratio != null && ratio.compareTo(BigDecimal.ZERO) > 0 ? ratio : BigDecimal.ONE;

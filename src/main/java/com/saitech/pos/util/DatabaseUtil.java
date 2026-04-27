@@ -72,10 +72,9 @@ public class DatabaseUtil {
                             Constants.DB_URL, Constants.DB_DRIVER);
                     dataSource = createDataSource(config);
 
-                    // Ensure critical indexes are created as soon as the pool is ready
-                    if (isPostgresUrl(Constants.DB_URL)) {
-                        initializeIndexes();
-                    }
+                    // NOTE: Do NOT call initializeIndexes() here.
+                    // The pool is created before schema init runs, so tables may not exist yet.
+                    // DatabaseInitializer calls initializeIndexes() after schema execution.
                 }
             } finally {
                 poolLock.unlock();
@@ -158,27 +157,34 @@ public class DatabaseUtil {
         }
 
         logger.info("Ensuring critical database performance indexes exist...");
+        String[] indexStatements = {
+            "CREATE INDEX IF NOT EXISTS idx_held_sale_held_at ON held_sale (held_at)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice (tenant_id, invoice_date)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_date ON sales_return (tenant_id, return_date)",
+            "CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date)",
+            "CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item (tenant_id, is_active)",
+            "CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_btree ON medicine_master (brand_name)",
+            "CREATE INDEX IF NOT EXISTS idx_customer_tenant_name ON customer (tenant_id, name)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_return_sales_id ON sales_return (sales_id)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_invoice_customer_id ON sales_invoice (customer_id)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_return_date_id ON sales_return (return_date DESC, id DESC)"
+        };
+
         try (Connection conn = getConnection();
              Statement stmt = conn.createStatement()) {
-            
-            // held_sale cleanup optimization
-            stmt.execute("CREATE INDEX IF NOT EXISTS idx_held_sale_held_at ON held_sale (held_at)");
-            
-            // Dashboard stats optimizations
-            stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice (tenant_id, invoice_date)");
-            stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_date ON sales_return (tenant_id, return_date)");
-            stmt.execute("CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date)");
-            
-            // Item list and count optimizations
-            stmt.execute("CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item (tenant_id, is_active)");
-            
-            // Medicine Master lookups
-            stmt.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_btree ON medicine_master (brand_name)");
-            
-            logger.info("Database performance indexes initialized successfully.");
+            int created = 0;
+            for (String sql : indexStatements) {
+                try {
+                    stmt.execute(sql);
+                    created++;
+                } catch (SQLException e) {
+                    // Table may not exist yet (e.g. medicine_master on non-pharmacy verticals)
+                    logger.debug("Index skipped (table may not exist): {}", e.getMessage());
+                }
+            }
+            logger.info("Database performance indexes: {}/{} created.", created, indexStatements.length);
         } catch (SQLException e) {
             logger.error("Error initializing database indexes", e);
-            // Reset flag on failure so we can retry later if needed
             indexesInitialized.set(false);
         }
     }

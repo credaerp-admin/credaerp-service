@@ -4,7 +4,7 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<VBox spacing="15" style="-fx-background-color: white; -fx-padding: 25; -fx-background-radius: 10;" prefWidth="900" prefHeight="600" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.UserManagementController">
+<VBox spacing="15" style="-fx-background-color: white; -fx-padding: 25; -fx-background-radius: 10;" prefWidth="1050" prefHeight="700" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.UserManagementController">
 
     <Label text="👤 User Management" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: #2c3e50;" />
     <Label text="Manage staff accounts, roles, and access permissions" style="-fx-text-fill: #7f8c8d; -fx-font-size: 13px;" />
@@ -20,9 +20,9 @@
                     <TableColumn fx:id="idCol" text="ID" prefWidth="50" />
                     <TableColumn fx:id="usernameCol" text="Username" prefWidth="120" />
                     <TableColumn fx:id="fullNameCol" text="Full Name" prefWidth="150" />
-                    <TableColumn fx:id="roleCol" text="Role" prefWidth="100" />
-                    <TableColumn fx:id="statusCol" text="Status" prefWidth="80" />
-                    <TableColumn fx:id="actionCol" text="Actions" prefWidth="120" />
+                    <TableColumn fx:id="roleCol" text="Role" prefWidth="120" />
+                    <TableColumn fx:id="statusCol" text="Status" prefWidth="100" />
+                    <TableColumn fx:id="actionCol" text="Actions" prefWidth="220" />
                 </columns>
             </TableView>
         </VBox>

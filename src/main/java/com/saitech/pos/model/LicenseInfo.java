@@ -64,6 +64,22 @@ public class LicenseInfo {
     }
 
     /**
+     * Check if license has already expired
+     */
+    public boolean isExpired() {
+        if (expiryDate == null) return true;
+        return expiryDate.isBefore(LocalDate.now());
+    }
+
+    /**
+     * Check if license expires today
+     */
+    public boolean isExpiresToday() {
+        if (expiryDate == null) return false;
+        return expiryDate.equals(LocalDate.now());
+    }
+
+    /**
      * Check if this is a trial license
      */
     public boolean isTrial() {

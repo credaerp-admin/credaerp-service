@@ -152,6 +152,11 @@ final class GstInvoiceHtmlRenderer {
                     .signature-row .right {
                         text-align: right;
                     }
+                    .einvoice-row {
+                        grid-template-columns: 1fr 100px;
+                        font-size: 10px;
+                        background: #fafafa;
+                    }
                     @page {
                         size: A4;
                         margin: 8mm;
@@ -185,21 +190,23 @@ final class GstInvoiceHtmlRenderer {
                         </div>
                     </div>
 
+                    {{einvoice_html}}
+
                     <table>
                         <thead>
-                            <tr>
                                 <th style="width:3%">#</th>
-                                <th style="width:24%">DESCRIPTION</th>
-                                <th style="width:7%">HSN</th>
-                                <th style="width:10%">MFG</th>
+                                <th style="width:20%">DESCRIPTION</th>
+                                <th style="width:6%">HSN</th>
+                                <th style="width:8%">MFG</th>
                                 <th class="num" style="width:5%">QTY</th>
                                 <th style="width:6%">UNIT</th>
                                 <th style="width:8%">BATCH</th>
                                 <th style="width:7%">EXPDT</th>
-                                <th class="num" style="width:8%">MRP</th>
-                                <th class="num" style="width:6%">DISC%</th>
-                                <th class="num" style="width:6%">CGST%</th>
-                                <th class="num" style="width:6%">SGST%</th>
+                                <th class="num" style="width:7%">MRP</th>
+                                <th class="num" style="width:5%">DISC%</th>
+                                <th class="num" style="width:5%">CGST%</th>
+                                <th class="num" style="width:5%">SGST%</th>
+                                <th class="num" style="width:5%">IGST%</th>
                                 <th class="num" style="width:10%">AMOUNT</th>
                             </tr>
                         </thead>
@@ -250,7 +257,32 @@ final class GstInvoiceHtmlRenderer {
                 .replace("{{terms_conditions}}", GstInvoiceSupport.html(safeDocument.footer().termsAndConditions()))
                 .replace("{{return_policy}}", GstInvoiceSupport.html(safeDocument.footer().returnPolicy()))
                 .replace("{{signature_label}}", GstInvoiceSupport.html(safeDocument.footer().signatureLabel()))
-                .replace("{{signature_value}}", GstInvoiceSupport.html(safeDocument.footer().signatureValue()));
+                .replace("{{signature_value}}", GstInvoiceSupport.html(safeDocument.footer().signatureValue()))
+                .replace("{{einvoice_html}}", eInvoiceHtml(safeDocument));
+    }
+
+    private static String eInvoiceHtml(GstInvoiceDocument document) {
+        if (!document.eInvoice().isPresent()) {
+            return "";
+        }
+
+        String qrImg = "";
+        if (document.eInvoice().signedQrCode() != null && !"-".equals(document.eInvoice().signedQrCode())) {
+            String base64 = com.saitech.pos.util.GstEInvoiceUtil.generateQrCodeBase64(document.eInvoice().signedQrCode(), 100, 100);
+            if (base64 != null) {
+                qrImg = "<img src=\"data:image/png;base64," + base64 + "\" style=\"width:80px;height:80px;\" alt=\"QR\" />";
+            }
+        }
+
+        return "<div class=\"row einvoice-row\">"
+                + "<div class=\"cell\">"
+                + "<div class=\"muted\" style=\"word-break: break-all;\"><strong>IRN:</strong> " + GstInvoiceSupport.html(document.eInvoice().irn()) + "</div>"
+                + (document.eInvoice().ackNo() != null && !"-".equals(document.eInvoice().ackNo())
+                    ? ("<div class=\"muted\"><strong>Ack No:</strong> " + GstInvoiceSupport.html(document.eInvoice().ackNo()) + " | <strong>Date:</strong> " + GstInvoiceSupport.html(document.eInvoice().ackDate()) + "</div>")
+                    : "")
+                + "</div>"
+                + "<div class=\"cell right-split\" style=\"text-align:center; padding: 2px;\">" + qrImg + "</div>"
+                + "</div>";
     }
 
     private static boolean isThermal(CompanySettings settings) {
@@ -263,12 +295,15 @@ final class GstInvoiceHtmlRenderer {
                 + kv("Address", document.customer().address())
                 + kv("Mobile", document.customer().mobile())
                 + kv("GSTIN", document.customer().gstin())
-                + kv("Doctor", document.customer().doctorName());
+                + kv("Doctor", document.customer().doctorName())
+                + kv("POS", document.customer().placeOfSupply());
     }
 
     private static String metadataHtml(GstInvoiceDocument document) {
         return kv("Invoice No", document.metadata().invoiceNumber())
                 + kv("Issued At", document.metadata().issuedAt())
+                + kv("Doc Type", document.metadata().documentType())
+                + kv("Reverse Chg", document.metadata().reverseCharge())
                 + kv("Cashier", document.metadata().cashierName())
                 + kv("Reference ID", document.metadata().referenceId());
     }
@@ -289,11 +324,12 @@ final class GstInvoiceHtmlRenderer {
                     .append(cell(percentText(item.discountDisplay()), true))
                     .append(cell(percentText(item.cgstRate()), true))
                     .append(cell(percentText(item.sgstRate()), true))
+                    .append(cell(percentText(item.igstRate()), true))
                     .append(cellHtml(GstInvoiceSupport.currencyHtml(item.finalAmount()), true))
                     .append("</tr>");
         }
         if (rows.isEmpty()) {
-            rows.append("<tr><td colspan=\"13\">No billed items available.</td></tr>");
+            rows.append("<tr><td colspan=\"14\">No billed items available.</td></tr>");
         }
         return rows.toString();
     }
@@ -306,6 +342,7 @@ final class GstInvoiceHtmlRenderer {
                 + total("TAXABLE", GstInvoiceSupport.currencyHtml(summary.taxableAmount()))
                 + total("CGST", GstInvoiceSupport.currencyHtml(summary.cgstTotal()))
                 + total("SGST", GstInvoiceSupport.currencyHtml(summary.sgstTotal()))
+                + total("IGST", GstInvoiceSupport.currencyHtml(summary.igstTotal()))
                 + total("ROUND OFF", GstInvoiceSupport.currencyHtml(summary.roundOff()))
                 + "<div class=\"summary-row grand\"><strong>NET VALUE</strong><strong>" + GstInvoiceSupport.currencyHtml(summary.grandTotal()) + "</strong></div>";
     }

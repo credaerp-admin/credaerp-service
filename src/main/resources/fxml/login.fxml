@@ -14,16 +14,16 @@
             
             <!-- Left Panel (Identity) -->
             <VBox alignment="CENTER" spacing="30" prefWidth="400" style="-fx-background-color: #1e293b; -fx-background-radius: 24 0 0 24; -fx-padding: 60;">
-                <Label text="💊" style="-fx-font-size: 80px;" />
+                <Label fx:id="verticalIconLabel" text="🏪" style="-fx-font-size: 80px;" />
                 <VBox alignment="CENTER" spacing="10">
-                    <Label fx:id="appNameLabel" text="ArogyaPOS" style="-fx-font-size: 40px; -fx-font-weight: 800; -fx-text-fill: white;" />
-                    <Label text="Enterprise Pharmacy ERP by ArogyaPOS" style="-fx-text-fill: #94A3B8; -fx-font-size: 16px; -fx-font-weight: 600;" />
+                    <Label fx:id="appNameLabel" text="Tillio" style="-fx-font-size: 40px; -fx-font-weight: 800; -fx-text-fill: white;" />
+                    <Label fx:id="taglineLabel" text="Modern Retail ERP by Tillio" style="-fx-text-fill: #94A3B8; -fx-font-size: 16px; -fx-font-weight: 600;" />
                 </VBox>
                 <Separator style="-fx-opacity: 0.1;" maxWidth="100" />
                 <VBox spacing="12">
                     <Label text="✓ Inventory Management" style="-fx-text-fill: #94a3b8; -fx-font-size: 13px;" />
                     <Label text="✓ GST Statutory Reports" style="-fx-text-fill: #94a3b8; -fx-font-size: 13px;" />
-                    <Label text="✓ Patient Billing Compliance" style="-fx-text-fill: #94a3b8; -fx-font-size: 13px;" />
+                    <Label fx:id="customerFeatureLabel" text="✓ Customer Billing Compliance" style="-fx-text-fill: #94a3b8; -fx-font-size: 13px;" />
                 </VBox>
             </VBox>
 

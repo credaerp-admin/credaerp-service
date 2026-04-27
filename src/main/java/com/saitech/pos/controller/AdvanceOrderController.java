@@ -681,23 +681,24 @@ public class AdvanceOrderController implements Initializable {
         saleItem.setDiscountAmount(discountAmount);
 
         BigDecimal expectedNetAmount = mrpValue.subtract(discountAmount);
-        BigDecimal taxRate = saleItem.getTaxPercent().divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP);
-        BigDecimal onePlusTax = BigDecimal.ONE.add(taxRate);
-        BigDecimal itemPrice = expectedNetAmount.divide(onePlusTax, 4, RoundingMode.HALF_UP);
-        BigDecimal totalTax = expectedNetAmount.subtract(itemPrice);
-        BigDecimal exactHalfTax = totalTax.divide(BigDecimal.valueOf(2), 4, RoundingMode.HALF_UP);
+        BigDecimal taxPercent = saleItem.getTaxPercent() != null ? saleItem.getTaxPercent() : BigDecimal.ZERO;
 
-        BigDecimal roundedItemPrice = itemPrice.setScale(2, RoundingMode.HALF_UP);
-        BigDecimal roundedCgst = exactHalfTax.setScale(2, RoundingMode.HALF_UP);
-        BigDecimal roundedSgst = expectedNetAmount.subtract(roundedItemPrice).subtract(roundedCgst)
-                .setScale(2, RoundingMode.HALF_UP);
+        // Use centralized TaxCalculationService for consistent IGST/CGST/SGST handling
+        com.saitech.pos.service.TaxCalculationService taxCalc = new com.saitech.pos.service.TaxCalculationService();
+        com.saitech.pos.service.TaxCalculationService.TaxBreakdown breakdown = taxCalc.calculate(
+                expectedNetAmount,
+                taxPercent,
+                false, // Advance orders default to intra-state; POS recalculates on conversion
+                true   // Inclusive (MRP-based)
+        );
 
-        saleItem.setItemPrice(roundedItemPrice);
-        saleItem.setTaxableValue(roundedItemPrice);
-        saleItem.setCgstAmount(roundedCgst);
-        saleItem.setSgstAmount(roundedSgst);
-        saleItem.setTaxAmount(roundedCgst.add(roundedSgst));
-        saleItem.setNetAmount(expectedNetAmount.setScale(2, RoundingMode.HALF_UP));
+        saleItem.setItemPrice(breakdown.getTaxableValue());
+        saleItem.setTaxableValue(breakdown.getTaxableValue());
+        saleItem.setCgstAmount(breakdown.getCgst());
+        saleItem.setSgstAmount(breakdown.getSgst());
+        saleItem.setIgstAmount(breakdown.getIgst());
+        saleItem.setTaxAmount(breakdown.getTotalTax());
+        saleItem.setNetAmount(breakdown.getNetAmount());
     }
 
     private List<SalePayment> buildAdvancePayments(AdvanceOrder order, BigDecimal totalAmount) {

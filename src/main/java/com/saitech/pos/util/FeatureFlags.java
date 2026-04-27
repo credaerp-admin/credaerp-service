@@ -1,0 +1,125 @@
+package com.saitech.pos.util;
+
+import com.saitech.pos.model.BusinessProfile;
+import com.saitech.pos.model.BusinessVertical;
+
+/**
+ * Central feature toggle utility for the Tillio multi-vertical POS platform.
+ * All UI visibility checks and business logic guards should go through this class.
+ *
+ * <p>Initialized once at app startup from the tenant's {@link BusinessProfile}.
+ * Defaults to {@link BusinessVertical#PHARMACY} for backward compatibility with
+ * existing ArogyaPOS deployments.
+ */
+public final class FeatureFlags {
+
+    private static volatile BusinessVertical vertical = BusinessVertical.PHARMACY;
+
+    private FeatureFlags() {}
+
+    /**
+     * Initialize feature flags from the loaded business profile.
+     * Must be called once during app startup (in App.java or DatabaseInitializer).
+     */
+    public static void init(BusinessProfile profile) {
+        if (profile != null && profile.getVertical() != null) {
+            vertical = profile.getVertical();
+        }
+    }
+
+    /**
+     * Initialize feature flags directly from a vertical (for testing or fallback).
+     */
+    public static void init(BusinessVertical v) {
+        vertical = (v != null) ? v : BusinessVertical.PHARMACY;
+    }
+
+    /** Get the active business vertical. */
+    public static BusinessVertical getVertical() {
+        return vertical;
+    }
+
+    // ─── Pharmacy-Specific Features ──────────────────────────────────
+
+    /** Drug Schedule master (H, H1, X, G) — pharmacy only. */
+    public static boolean isDrugScheduleEnabled() {
+        return vertical.isDrugScheduleEnabled();
+    }
+
+    /** Doctor master and doctor field on invoices — pharmacy only. */
+    public static boolean isDoctorEnabled() {
+        return vertical.isDoctorEnabled();
+    }
+
+    /** Generic/salt composition tracking — pharmacy only. */
+    public static boolean isGenericSaltEnabled() {
+        return vertical.isGenericSaltEnabled();
+    }
+
+    /** Pre-loaded medicine catalog and auto-fill — pharmacy only. */
+    public static boolean isMedicineCatalogEnabled() {
+        return vertical.isMedicineCatalogEnabled();
+    }
+
+    /** Narcotics (Schedule X) and H1 dispensing registers — pharmacy only. */
+    public static boolean isNarcoticsEnabled() {
+        return vertical.isNarcoticsEnabled();
+    }
+
+    /** Clinical analytics (doctor performance) module — pharmacy only. */
+    public static boolean isClinicalEnabled() {
+        return vertical.isClinicalEnabled();
+    }
+
+    /** Prescription-required flag on items — pharmacy only. */
+    public static boolean isPrescriptionEnabled() {
+        return vertical.isPrescriptionEnabled();
+    }
+
+    // ─── Cross-Vertical Features ─────────────────────────────────────
+
+    /** Batch/expiry tracking — mandatory for pharmacy & grocery, optional otherwise. */
+    public static boolean isExpiryRequired() {
+        return vertical.isExpiryRequired();
+    }
+
+    /** Batch tracking — mandatory for pharmacy & grocery. */
+    public static boolean isBatchTrackingRequired() {
+        return vertical.isBatchTrackingRequired();
+    }
+
+    /** Size/color variant management — clothing & electronics. */
+    public static boolean isVariantsEnabled() {
+        return vertical.isVariantsEnabled();
+    }
+
+    /** Drug License and FSSAI numbers on invoices/settings — pharmacy & grocery. */
+    public static boolean isDLFSSAIEnabled() {
+        return vertical.isDLFSSAIEnabled();
+    }
+
+    /** Check if the current vertical is pharmacy. */
+    public static boolean isPharmacy() {
+        return vertical == BusinessVertical.PHARMACY;
+    }
+
+    /** Check if the current vertical is a retail/fashion/general vertical. */
+    public static boolean isRetail() {
+        return vertical != BusinessVertical.PHARMACY;
+    }
+
+    /** Get the appropriate term for customer/patient (e.g., 'Patient' or 'Customer'). */
+    public static String getCustomerTerm() {
+        return vertical.getCustomerTerm();
+    }
+
+    /** Get the appropriate term for an item (e.g., 'Medicine' or 'Item'). */
+    public static String getItemTerm() {
+        return vertical.getItemTerm();
+    }
+
+    /** Get the default brand name for the platform. */
+    public static String getBrandName() {
+        return "Tillio";
+    }
+}

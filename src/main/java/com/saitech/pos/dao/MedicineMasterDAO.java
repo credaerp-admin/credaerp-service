@@ -43,11 +43,11 @@ public class MedicineMasterDAO {
         // scan on the standard b-tree index when it should be using the GIN trigram index instead.
         String sql = "(SELECT * FROM medicine_master " +
                 "WHERE brand_name ILIKE ? " +
-                "ORDER BY brand_name || '' ASC LIMIT 25) " +
-                "UNION " +
+                "ORDER BY brand_name ASC LIMIT 25) " +
+                "UNION ALL " +
                 "(SELECT * FROM medicine_master " +
                 "WHERE generic_name ILIKE ? AND brand_name NOT ILIKE ? " +
-                "ORDER BY generic_name || '' ASC LIMIT 25)";
+                "ORDER BY generic_name ASC LIMIT 25)";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -146,14 +146,16 @@ public class MedicineMasterDAO {
 
     private void ensureIndexes(Connection conn) {
         try (Statement st = conn.createStatement()) {
-            // CRITICAL: Standard B-Tree index for unique brand name matching (speeds up ON CONFLICT)
+            // Standard B-Tree indexes for prefix matching and sorting
             st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_btree ON medicine_master (brand_name);");
+            st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_generic_btree ON medicine_master (generic_name);");
+            st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_cat_btree ON medicine_master (category_name);");
+            st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_mfr_btree ON medicine_master (manufacturer_name);");
             
+            // Trigram indexes for fuzzy searching
             st.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm;");
             st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_trgm ON medicine_master USING gin (brand_name gin_trgm_ops);");
             st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_generic_trgm ON medicine_master USING gin (generic_name gin_trgm_ops);");
-            st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_cat_btree ON medicine_master (category_name);");
-            st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_mfr_btree ON medicine_master (manufacturer_name);");
         } catch (SQLException e) {
             logger.warn("Medicine master index creation failed.", e);
         }
@@ -272,20 +274,29 @@ public class MedicineMasterDAO {
                         }
                         String genericName = genericNameStr.length() > 500 ? genericNameStr.substring(0, 500) : genericNameStr;
 
-                        String hsnCode = null; // Explicitly null as medicines.csv doesn't natively carry it
+                        String hsnCode = normalize(parts, resolveIndex(headerIndexes, "hsn_code"), 50);
                         String categoryName = normalize(parts, resolveIndex(headerIndexes, "category_name"), 100);
                         String manufacturerName = normalize(parts, resolveIndex(headerIndexes, "manufacturer_name"), 255);
                         String drugSchedule = "H"; // Default
                         String packSizeLabel = normalize(parts, resolveIndex(headerIndexes, "pack_size_label"), 100);
 
                         // Agressively resolve missing unit characteristics upfront via Semantic Analysis
-                        String netContent = MedicineAutoFillUtil.chooseNetContent(null, packSizeLabel);
+                        String explicitNetContent = read(parts, resolveIndex(headerIndexes, "net_content"));
+                        String netContent = MedicineAutoFillUtil.chooseNetContent(explicitNetContent, packSizeLabel);
+                        
+                        String explicitUnitName = read(parts, resolveIndex(headerIndexes, "unit_name"));
+                        String explicitUnitSymbol = read(parts, resolveIndex(headerIndexes, "unit_symbol"));
                         MedicineAutoFillUtil.UnitSuggestion unitSuggestion = MedicineAutoFillUtil.suggestUnit(
-                                null, null, packSizeLabel, brandName, genericName, netContent);
+                                explicitUnitName, explicitUnitSymbol, packSizeLabel, brandName, genericName, netContent);
+                        
                         String unitName = unitSuggestion != null ? unitSuggestion.unitName() : null;
                         String unitSymbol = unitSuggestion != null ? unitSuggestion.unitSymbol() : null;
                         
-                        BigDecimal ratio = MedicineAutoFillUtil.suggestRatio(packSizeLabel, unitSuggestion);
+                        String explicitRatioStr = read(parts, resolveIndex(headerIndexes, "ratio"));
+                        BigDecimal ratio = parseDecimal(explicitRatioStr);
+                        if (ratio == null || ratio.compareTo(BigDecimal.ZERO) <= 0) {
+                            ratio = MedicineAutoFillUtil.suggestRatio(packSizeLabel, unitSuggestion);
+                        }
                         if (ratio == null || ratio.compareTo(BigDecimal.ZERO) <= 0) {
                             ratio = BigDecimal.ONE;
                         }
@@ -388,14 +399,48 @@ public class MedicineMasterDAO {
             if (raw.isEmpty()) continue;
             
             // Priority 1: Exact matches for our canonical keys
-            if ("brand_name".equals(raw)) { headerIndexes.put("brand_name", i); continue; }
-            if ("generic_name1".equals(raw) || "short_composition1".equals(raw)) { headerIndexes.put("generic_name1", i); continue; }
-            if ("generic_name2".equals(raw) || "short_composition2".equals(raw)) { headerIndexes.put("generic_name2", i); continue; }
-            if ("manufacturer_name".equals(raw) || "mfr_name".equals(raw)) { headerIndexes.put("manufacturer_name", i); continue; }
-            if ("category_name".equals(raw) || "type".equals(raw)) { headerIndexes.put("category_name", i); continue; }
-            if ("is_discontinued".equals(raw)) { headerIndexes.put("is_discontinued", i); continue; }
-            if ("mrp".equals(raw) || "price".equals(raw)) { headerIndexes.put("mrp", i); continue; }
-            if ("pack_size_label".equals(raw)) { headerIndexes.put("pack_size_label", i); continue; }
+            // Flexible mapping with partial matches to handle special characters like (₹) or different naming conventions
+            if (raw.contains("brand") || raw.contains("item_name") || raw.equals("name")) { 
+                headerIndexes.put("brand_name", i); continue; 
+            }
+            if (raw.contains("composition") || raw.contains("generic") || raw.equals("salt")) {
+                if (!headerIndexes.containsKey("generic_name1")) {
+                    headerIndexes.put("generic_name1", i);
+                } else {
+                    headerIndexes.put("generic_name2", i);
+                }
+                continue;
+            }
+            if (raw.contains("manufacturer") || raw.contains("mfr")) { 
+                headerIndexes.put("manufacturer_name", i); continue; 
+            }
+            if (raw.contains("category") || raw.equals("type")) { 
+                headerIndexes.put("category_name", i); continue; 
+            }
+            if (raw.contains("discontinued")) { 
+                headerIndexes.put("is_discontinued", i); continue; 
+            }
+            if (raw.contains("mrp") || raw.contains("price") || raw.contains("rate")) { 
+                headerIndexes.put("mrp", i); continue; 
+            }
+            if (raw.contains("pack") || raw.contains("packing")) { 
+                headerIndexes.put("pack_size_label", i); continue; 
+            }
+            if (raw.contains("unit") && !raw.contains("symbol")) { 
+                headerIndexes.put("unit_name", i); continue; 
+            }
+            if (raw.contains("unit") && raw.contains("symbol")) { 
+                headerIndexes.put("unit_symbol", i); continue; 
+            }
+            if (raw.contains("content") || raw.contains("strength")) { 
+                headerIndexes.put("net_content", i); continue; 
+            }
+            if (raw.contains("ratio") || raw.contains("multiplier")) { 
+                headerIndexes.put("ratio", i); continue; 
+            }
+            if (raw.contains("hsn")) { 
+                headerIndexes.put("hsn_code", i); continue; 
+            }
 
             // Priority 2: Pattern-based fallback (maintained for backward compatibility with 3rd party CSVs)
             switch (raw) {

@@ -46,14 +46,14 @@ public final class GstCompliancePackExporter {
         zos.closeEntry();
     }
 
-    private static String toCsvLine(List<String> values) {
+    public static String toCsvLine(List<String> values) {
         return values.stream()
                 .map(GstCompliancePackExporter::escapeCsv)
                 .reduce((left, right) -> left + "," + right)
                 .orElse("");
     }
 
-    private static String escapeCsv(String value) {
+    public static String escapeCsv(String value) {
         String safe = value == null ? "" : value;
         return "\"" + safe.replace("\"", "\"\"") + "\"";
     }

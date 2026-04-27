@@ -19,6 +19,11 @@
                 <Label text="Alt+H: Hold | Alt+R: Resume | F12: Save" style="-fx-font-weight: 700; -fx-font-size: 12px;" />
             </VBox>
             <Separator orientation="VERTICAL" prefHeight="25" />
+            <VBox alignment="CENTER" spacing="2">
+                <Label text="Billing Mode" style="-fx-font-weight: bold; -fx-font-size: 9px; -fx-text-fill: -color-text-muted;" />
+                <CheckBox fx:id="smartBillingToggle" text="SMART MODE" onAction="#toggleBillingMode" styleClass="smart-billing-toggle" />
+            </VBox>
+            <Separator orientation="VERTICAL" prefHeight="25" />
             <Button onAction="#addItemManually" styleClass="action-button, success" text="➕ Add Item Mode" style="-fx-padding: 6 12;" />
         </HBox>
     </HBox>
@@ -34,7 +39,7 @@
                     <TextField fx:id="searchField" id="posSearchField" promptText="Scan Barcode or Type Medicine Name..." HBox.hgrow="ALWAYS" style="-fx-background-color: transparent; -fx-font-size: 16px; -fx-padding: 10 0;" />
                     <Separator orientation="VERTICAL" prefHeight="30" />
                     <TextField fx:id="doctorNameField" promptText="Prescribing Doctor" style="-fx-background-color: transparent; -fx-pref-width: 200;" />
-                    <Button fx:id="posSelectCustomerBtn" onAction="#selectCustomer" style="-fx-background-color: -color-primary; -fx-text-fill: white; -fx-background-radius: 20; -fx-padding: 8 15;" text="👤 Select Patient" />
+                    <Button fx:id="posSelectCustomerBtn" onAction="#selectCustomer" style="-fx-background-color: -color-primary; -fx-text-fill: white; -fx-background-radius: 20; -fx-padding: 8 15;" text="👤 Select Customer" />
                 </HBox>
 
                 <!-- Table Section -->
@@ -43,17 +48,21 @@
                         <placeholder><Label text="Scan Barcode or Search Items to start billing" style="-fx-text-fill: -t-text-muted; -fx-font-size: 14px;"/></placeholder>
                         <columns>
                             <TableColumn fx:id="itemNameCol" text="Medicine / Item" prefWidth="320" minWidth="220" />
+                            <TableColumn fx:id="variantCol" text="Variation" prefWidth="120" minWidth="80" visible="false" />
                             <TableColumn fx:id="hsnCol" text="HSN" prefWidth="94" maxWidth="108" minWidth="82" visible="true" />
-                            <TableColumn fx:id="rackCol" text="Rack" prefWidth="62" maxWidth="72" minWidth="48" />
+                            <TableColumn fx:id="rackCol" text="Rack" prefWidth="80" maxWidth="100" minWidth="60" />
                             <TableColumn fx:id="batchCol" text="Batch" prefWidth="95" minWidth="72" />
                             <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="68" maxWidth="76" minWidth="58" />
                             <TableColumn fx:id="qtyCol" text="Qty" prefWidth="72" maxWidth="82" minWidth="64" />
+                            <TableColumn fx:id="freeQtyCol" text="Free" prefWidth="50" maxWidth="60" minWidth="40" />
                             <TableColumn fx:id="looseQtyCol" text="Pcs" prefWidth="52" maxWidth="58" minWidth="46" />
                             <TableColumn fx:id="mrpCol" text="MRP" prefWidth="82" maxWidth="92" minWidth="72" />
                             <TableColumn fx:id="itemPriceCol" text="Rate" prefWidth="0" maxWidth="0" minWidth="0" visible="false" />
-                            <TableColumn fx:id="discountCol" text="Disc%" prefWidth="74" maxWidth="84" minWidth="66" visible="true" />
+                            <TableColumn fx:id="discountCol" text="CD%" prefWidth="55" maxWidth="65" minWidth="45" visible="true" />
+                            <TableColumn fx:id="schemeDiscountCol" text="Sch%" prefWidth="55" maxWidth="65" minWidth="45" visible="true" />
                             <TableColumn fx:id="cgstCol" text="CGST" prefWidth="58" maxWidth="64" minWidth="50" visible="true" />
                             <TableColumn fx:id="sgstCol" text="SGST" prefWidth="58" maxWidth="64" minWidth="50" visible="true" />
+                            <TableColumn fx:id="igstCol" text="IGST" prefWidth="58" maxWidth="64" minWidth="50" visible="false" />
                             <TableColumn fx:id="netCol" text="Net Amount" prefWidth="110" maxWidth="120" minWidth="96" />
                             <TableColumn fx:id="actionCol" text="X" prefWidth="42" maxWidth="42" minWidth="42" reorderable="false" resizable="false" />
 
@@ -68,15 +77,15 @@
             <HBox minHeight="250" spacing="15" styleClass="pos-footer">
                 <!-- Pillar 1: Patient & Cart Meta -->
                 <VBox spacing="12" prefWidth="280" minWidth="280" styleClass="pos-summary-card">
-                    <Label text="CART &amp; PATIENT" styleClass="pos-kpi-label" />
+                    <Label text="CART &amp; CUSTOMER" styleClass="pos-kpi-label" />
                     
                     <StackPane alignment="TOP_LEFT" VBox.vgrow="ALWAYS">
                         <VBox fx:id="walkInBox" spacing="8" alignment="CENTER_LEFT" visible="true">
                             <HBox spacing="10" alignment="CENTER_LEFT">
                                 <Label text="👤" style="-fx-font-size: 18px;" />
                                 <VBox>
-                                    <Label text="Customer Not Selected" style="-fx-font-weight: 800; -fx-font-size: 14px;" />
-                                    <Label text="Customer selection is mandatory before saving" styleClass="text-muted" />
+                                    <Label fx:id="walkInTitleLabel" text="Customer Not Selected" style="-fx-font-weight: 800; -fx-font-size: 14px;" />
+                                    <Label fx:id="walkInSubtitleLabel" text="Customer selection is mandatory before saving" styleClass="text-muted" />
                                 </VBox>
                             </HBox>
                         </VBox>
@@ -185,6 +194,11 @@
                             <Label text="Tender Plan" styleClass="pos-kpi-label" />
                             <Region HBox.hgrow="ALWAYS" />
                             <Button fx:id="splitPaymentBtn" id="posSplitPaymentBtn" onAction="#configureSplitTender" prefHeight="32" styleClass="action-button-subtle" text="SPLIT TENDER" />
+                        </HBox>
+                        <HBox alignment="CENTER_LEFT" spacing="10">
+                            <Label text="Logistics" styleClass="pos-kpi-label" />
+                            <Region HBox.hgrow="ALWAYS" />
+                            <Button fx:id="ewayBillBtn" onAction="#configureEwayBill" prefHeight="32" styleClass="action-button-subtle" text="E-WAY BILL" />
                         </HBox>
                         <Label fx:id="paymentSummaryLabel" id="posPaymentSummaryLabel" text="Select payment mode" styleClass="text-muted" wrapText="true" />
                     </VBox>

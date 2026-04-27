@@ -276,7 +276,7 @@ public class CompanySettingsDAO {
 
     private CompanySettings getDefaultSettings() {
         CompanySettings s = new CompanySettings();
-        s.setPharmacyName("ArogyaPOS Pharmacy");
+        s.setPharmacyName(com.saitech.pos.util.FeatureFlags.getBrandName());
         s.setAddress("123, Health Street, Sector 5");
         s.setCity("Kolkata");
         s.setState("West Bengal");

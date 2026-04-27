@@ -3,6 +3,7 @@ package com.saitech.pos.util.print;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleItem;
+import com.saitech.pos.util.GstComplianceUtil;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -34,6 +35,7 @@ final class GstInvoiceDocumentFactory {
         BigDecimal taxableAmount = BigDecimal.ZERO;
         BigDecimal cgstTotal = BigDecimal.ZERO;
         BigDecimal sgstTotal = BigDecimal.ZERO;
+        BigDecimal igstTotal = BigDecimal.ZERO;
 
         List<SaleItem> items = safeInvoice.getItems() != null ? safeInvoice.getItems() : List.of();
         for (int index = 0; index < items.size(); index++) {
@@ -41,22 +43,39 @@ final class GstInvoiceDocumentFactory {
             BigDecimal chargeableQty = chargeableQuantity(item);
             BigDecimal itemTotal = GstInvoiceSupport.amount(item.getMrp()).multiply(chargeableQty).setScale(2, RoundingMode.HALF_UP);
             BigDecimal discountValue = resolveDiscount(item, itemTotal);
-            BigDecimal taxableValue = itemTotal.subtract(discountValue).setScale(2, RoundingMode.HALF_UP);
-            BigDecimal cgstRate = halfTaxRate(item.getTaxPercent());
-            BigDecimal sgstRate = halfTaxRate(item.getTaxPercent());
+            BigDecimal taxableValue = resolveStoredAmount(item.getTaxableValue(),
+                    resolveStoredAmount(item.getItemPrice(), itemTotal.subtract(discountValue))).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal cgstRate = BigDecimal.ZERO;
+            BigDecimal sgstRate = BigDecimal.ZERO;
+            BigDecimal igstRate = BigDecimal.ZERO;
+            if (item.isInterstate()) {
+                igstRate = GstInvoiceSupport.amount(item.getTaxPercent());
+            } else {
+                cgstRate = halfTaxRate(item.getTaxPercent());
+                sgstRate = halfTaxRate(item.getTaxPercent());
+            }
+            
             BigDecimal cgstAmount = resolveTaxComponent(item.getCgstAmount(), taxableValue, cgstRate);
             BigDecimal sgstAmount = resolveTaxComponent(item.getSgstAmount(), taxableValue, sgstRate);
-            BigDecimal finalAmount = taxableValue.add(cgstAmount).add(sgstAmount).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal igstAmount = resolveTaxComponent(item.getIgstAmount(), taxableValue, igstRate);
+            BigDecimal finalAmount = resolveStoredAmount(item.getNetAmount(),
+                    taxableValue.add(cgstAmount).add(sgstAmount).add(igstAmount)).setScale(2, RoundingMode.HALF_UP);
 
             totalMrpValue = totalMrpValue.add(itemTotal);
             totalDiscount = totalDiscount.add(discountValue);
             taxableAmount = taxableAmount.add(taxableValue);
             cgstTotal = cgstTotal.add(cgstAmount);
             sgstTotal = sgstTotal.add(sgstAmount);
+            igstTotal = igstTotal.add(igstAmount);
+
+            String displayName = item.getItemName();
+            if (item.getVariantName() != null && !item.getVariantName().isEmpty()) {
+                displayName += " [" + item.getVariantName() + "]";
+            }
 
             lines.add(new GstInvoiceDocument.ItemLine(
                     index + 1,
-                    GstInvoiceSupport.safe(item.getItemName(), "Item"),
+                    GstInvoiceSupport.safe(displayName, "Item"),
                     GstInvoiceSupport.safe(item.getHsnCode(), "-"),
                     GstInvoiceSupport.safe(item.getManufacturerName(), "-"),
                     quantityDisplay(item),
@@ -70,12 +89,13 @@ final class GstInvoiceDocumentFactory {
                     taxableValue,
                     cgstRate,
                     sgstRate,
+                    igstRate,
                     finalAmount));
         }
 
         BigDecimal grandTotal = GstInvoiceSupport.amount(safeInvoice.getNetAmount());
         if (grandTotal.compareTo(BigDecimal.ZERO) <= 0) {
-            grandTotal = taxableAmount.add(cgstTotal).add(sgstTotal).add(GstInvoiceSupport.amount(safeInvoice.getRoundOff()));
+            grandTotal = taxableAmount.add(cgstTotal).add(sgstTotal).add(igstTotal).add(GstInvoiceSupport.amount(safeInvoice.getRoundOff()));
         }
 
         return new GstInvoiceDocument(
@@ -92,12 +112,15 @@ final class GstInvoiceDocumentFactory {
                         safeInvoice.getCustomerAddress(),
                         safeInvoice.getCustomerPhone(),
                         safeInvoice.getCustomerGstin(),
-                        safeInvoice.getDoctorName()),
+                        safeInvoice.getDoctorName(),
+                        GstComplianceUtil.formatPlaceOfSupply(safeInvoice.getPlaceOfSupplyStateCode())),
                 new GstInvoiceDocument.MetadataSection(
                         safeInvoice.getInvoiceNo(),
                         GstInvoiceSupport.formatDateTime(safeInvoice.getInvoiceDate()),
                         firstNonBlank(safeInvoice.getCreatedByUsername(), "System"),
-                        firstNonBlank(safeInvoice.getReferenceId(), safeInvoice.getTransactionId(), safeInvoice.getInvoiceNo())),
+                        firstNonBlank(safeInvoice.getReferenceId(), safeInvoice.getTransactionId(), safeInvoice.getInvoiceNo()),
+                        firstNonBlank(safeInvoice.getDocumentType(), "INV"),
+                        safeInvoice.isReverseCharge() ? "Yes" : "No"),
                 lines,
                 new GstInvoiceDocument.SummarySection(
                         lines.size(),
@@ -106,6 +129,7 @@ final class GstInvoiceDocumentFactory {
                         taxableAmount.setScale(2, RoundingMode.HALF_UP),
                         cgstTotal.setScale(2, RoundingMode.HALF_UP),
                         sgstTotal.setScale(2, RoundingMode.HALF_UP),
+                        igstTotal.setScale(2, RoundingMode.HALF_UP),
                         GstInvoiceSupport.amount(safeInvoice.getRoundOff()).setScale(2, RoundingMode.HALF_UP),
                         grandTotal.setScale(2, RoundingMode.HALF_UP),
                         GstInvoiceSupport.amountInWords(grandTotal)),
@@ -114,7 +138,12 @@ final class GstInvoiceDocumentFactory {
                                 "Goods once sold will be replaced only as per applicable law and store policy."),
                         "Batch-sensitive medicines are accepted for return only with valid bill, sealed condition, and within the store's approved return window.",
                         "Authorised Signatory",
-                        firstNonBlank(safeSettings.getPharmacyName(), "Authorised Signatory")));
+                        firstNonBlank(safeSettings.getPharmacyName(), "Authorised Signatory")),
+                new GstInvoiceDocument.EInvoiceSection(
+                        safeInvoice.getIrn(),
+                        safeInvoice.getAckNo(),
+                        safeInvoice.getAckDate() != null ? GstInvoiceSupport.formatDateTime(safeInvoice.getAckDate()) : null,
+                        safeInvoice.getSignedQrCode()));
     }
 
     private static BigDecimal chargeableQuantity(SaleItem item) {
@@ -152,6 +181,14 @@ final class GstInvoiceDocumentFactory {
             return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
         return taxableValue.multiply(rate).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal resolveStoredAmount(BigDecimal existingAmount, BigDecimal fallbackAmount) {
+        BigDecimal amount = GstInvoiceSupport.amount(existingAmount);
+        if (amount.compareTo(BigDecimal.ZERO) > 0) {
+            return amount;
+        }
+        return GstInvoiceSupport.amount(fallbackAmount);
     }
 
     private static String quantityDisplay(SaleItem item) {

@@ -64,7 +64,10 @@
                         
                         <VBox spacing="5" GridPane.columnIndex="0">
                             <Label text="GSTIN Number" styleClass="details-label"/>
-                            <TextField fx:id="gstNoField" promptText="e.g. 27AAAAA0000A1Z5" styleClass="premium-text-field"/>
+                            <HBox spacing="8" alignment="CENTER_LEFT">
+                                <TextField fx:id="gstNoField" promptText="e.g. 27AAAAA0000A1Z5" styleClass="premium-text-field" HBox.hgrow="ALWAYS"/>
+                                <Label fx:id="gstinValidationLabel" text="" style="-fx-font-size: 13px; -fx-min-width: 90;"/>
+                            </HBox>
                         </VBox>
 
                         <VBox spacing="5" GridPane.columnIndex="1">

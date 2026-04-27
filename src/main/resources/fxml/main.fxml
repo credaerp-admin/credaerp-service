@@ -15,8 +15,8 @@
                 <padding>
                     <Insets top="12" right="24" bottom="12" left="24"/>
                 </padding>
-                <Label fx:id="pharmacyNameLabel" text="🏥 ArogyaPOS" style="-fx-text-fill: -color-primary; -fx-font-size: 20px; -fx-font-weight: 800;" />
-                <Label text="Enterprise Pharmacy ERP by ArogyaPOS" style="-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 600; -fx-padding: 3 0 0 0;" />
+                <Label fx:id="pharmacyNameLabel" text="Tillio" style="-fx-text-fill: -color-primary; -fx-font-size: 20px; -fx-font-weight: 800;" />
+                <Label fx:id="taglineLabel" text="Multi-Vertical Retail POS" style="-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 600; -fx-padding: 3 0 0 0;" />
                 <Region HBox.hgrow="ALWAYS" />
                 <HBox spacing="15" alignment="CENTER">
                     <Label fx:id="trainingModeBadge" managed="false" styleClass="training-mode-badge" text="TRAINING SANDBOX" visible="false" />
@@ -37,9 +37,9 @@
                 <Separator orientation="VERTICAL" prefHeight="16" />
                 <Label fx:id="saleLabel" text="💰 Today: Rs. 0" styleClass="label" style="-fx-text-fill: -t-success; -fx-font-weight: 700; -fx-font-size: 12px;" />
                 <Separator orientation="VERTICAL" prefHeight="16" />
-                <Label fx:id="purchaseLabel" text="📥 Procurement: Rs. 0" styleClass="label" style="-fx-text-fill: -t-warning; -fx-font-weight: 600; -fx-font-size: 12px;" />
+                <Label fx:id="purchaseLabel" text="📥 Purchase: Rs. 0" styleClass="label" style="-fx-text-fill: -t-warning; -fx-font-weight: 600; -fx-font-size: 12px;" />
                 <Separator orientation="VERTICAL" prefHeight="16" />
-                <Label fx:id="expiryLabel" text="⚠️ Expiring: 0" styleClass="label" style="-fx-text-fill: -t-danger; -fx-font-weight: 700; -fx-font-size: 12px;" />
+                <Label fx:id="expiryLabel" text="⚠️ Near Expiry: 0" styleClass="label" style="-fx-text-fill: -t-danger; -fx-font-weight: 700; -fx-font-size: 12px;" />
                 <Separator orientation="VERTICAL" prefHeight="16" />
                 <Label fx:id="customersLabel" text="👥 Customers: 0" styleClass="label" style="-fx-font-weight: 600; -fx-font-size: 12px;" />
                 <Separator orientation="VERTICAL" prefHeight="16" />
@@ -56,9 +56,9 @@
     
                 <!-- App Brand -->
                 <VBox alignment="CENTER" spacing="4" style="-fx-padding: 8 0 20 0;">
-                    <Label text="💊" style="-fx-font-size: 32px;" />
-                    <Label fx:id="sidebarBrandLabel" text="ArogyaPOS" style="-fx-text-fill: -t-primary; -fx-font-size: 18px; -fx-font-weight: 800;" />
-                    <Label text="Pharmacy Management" styleClass="text-muted" style="-fx-font-size: 10px; -fx-font-weight: 600;" />
+                    <Label fx:id="sidebarIconLabel" text="🏪" style="-fx-font-size: 32px;" />
+                    <Label fx:id="sidebarBrandLabel" text="Tillio" style="-fx-text-fill: -t-primary; -fx-font-size: 18px; -fx-font-weight: 800;" />
+                    <Label fx:id="sidebarSubtitleLabel" text="Retail Management" styleClass="text-muted" style="-fx-font-size: 10px; -fx-font-weight: 600;" />
                 </VBox>
     
                 <Separator style="-fx-opacity: 0.5;" />
@@ -81,7 +81,7 @@
                     <graphic><Label text="📦" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
     
-                <Button fx:id="purchaseNavBtn" text="Procurement" onAction="#showPurchase" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                <Button fx:id="purchaseNavBtn" text="Purchase" onAction="#showPurchase" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="🛒" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
     
@@ -151,9 +151,9 @@
             <Region HBox.hgrow="ALWAYS" />
             <Label fx:id="licenseStatusLabel" style="-fx-font-weight: 700; -fx-font-size: 11px;" />
             <Separator orientation="VERTICAL" prefHeight="14" />
-            <Label text="F1=POS | F2=Procurement | F3=Advance Orders | F5=Customers | F8=Reports | F9=Inventory | Ctrl+L=Logout" style="-fx-text-fill: -t-text-muted; -fx-font-size: 10px;" />
+            <Label text="F1=POS | F2=Purchase | F3=Advance Orders | F5=Customers | F8=Reports | F9=Inventory | Ctrl+L=Logout" style="-fx-text-fill: -t-text-muted; -fx-font-size: 10px;" />
             <Separator orientation="VERTICAL" prefHeight="14" />
-            <Label text="v2.1.0-PRO" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px; -fx-font-weight: 600;" />
+            <Label fx:id="statusBarVersionLabel" text="v1.0.0" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px; -fx-font-weight: 600;" />
         </HBox>
     </bottom>
 

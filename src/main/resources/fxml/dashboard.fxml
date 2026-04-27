@@ -14,15 +14,22 @@
         <HBox alignment="CENTER_LEFT" spacing="12">
             <Label text="Dashboard Overview" style="-fx-font-size: 22px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;" />
             <Region HBox.hgrow="ALWAYS" />
-            <Label text="Last updated: Real-time" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
+            
+            <!-- Quick Product Locator -->
+            <HBox alignment="CENTER_LEFT" spacing="8" style="-fx-background-color: white; -fx-background-radius: 20; -fx-border-radius: 20; -fx-border-color: #cbd5e1; -fx-padding: 4 12; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.02), 4, 0, 0, 1);">
+                <Label text="🔍" style="-fx-text-fill: #94a3b8;" />
+                <TextField fx:id="quickProductSearchField" promptText="Quick Item Lookup..." style="-fx-background-color: transparent; -fx-border-width: 0; -fx-pref-width: 250; -fx-prompt-text-fill: #94a3b8; -fx-font-size: 13px; -fx-padding: 2 0;" />
+            </HBox>
+            
+            <Label text="Last updated: Real-time" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px; -fx-padding: 0 0 0 10;" />
         </HBox>
 
         <!-- Quick Actions - All buttons use consistent styleClass -->
         <HBox spacing="16" alignment="CENTER_LEFT" style="-fx-padding: 0 0 10 0;">
             <Button text="🛒 New Sale" onAction="#handleQuickSale" styleClass="action-button" prefWidth="180" minHeight="40"/>
             <Button text="📥 Procurement" onAction="#handlePurchaseClick" styleClass="action-button" prefWidth="180" minHeight="40"/>
-            <Button text="📦 Add Medicine" onAction="#handleQuickItem" styleClass="action-button" prefWidth="180" minHeight="40"/>
-            <Button text="👥 Add Patient" onAction="#handleCustomersClick" styleClass="action-button" prefWidth="180" minHeight="40"/>
+            <Button fx:id="addItemBtn" text="📦 Add Item" onAction="#handleQuickItem" styleClass="action-button" prefWidth="180" minHeight="40"/>
+            <Button fx:id="addPatientBtn" text="👥 Add Customer" onAction="#handleCustomersClick" styleClass="action-button" prefWidth="180" minHeight="40"/>
         </HBox>
 
         <!-- Row 1: Primary Financials -->
@@ -48,7 +55,7 @@
                         <Label text="📥" style="-fx-font-size: 22px;" />
                     </VBox>
                     <VBox spacing="2" HBox.hgrow="ALWAYS">
-                        <Label text="TODAY'S PROCUREMENT" styleClass="kpi-title" wrapText="true" />
+                        <Label text="TODAY'S PURCHASE" styleClass="kpi-title" wrapText="true" />
                         <Label fx:id="todayPurchaseLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-text-fill: -t-warning;" wrapText="true" />
                         <Label text="Inward stock value" styleClass="kpi-subtitle" wrapText="true" />
                     </VBox>
@@ -166,15 +173,15 @@
         <HBox spacing="16" VBox.vgrow="ALWAYS">
              <!-- Top Selling Medicines Bar Chart -->
              <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card">
-                <Label text="Fast Moving Medicines (Last 30 Days)" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
+                <Label text="Fast Moving Items (Last 30 Days)" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
                 <BarChart fx:id="topItemsChart" animated="true" HBox.hgrow="ALWAYS" prefHeight="350" legendVisible="false" categoryGap="8.0" barGap="1.0">
                     <xAxis><NumberAxis side="BOTTOM" label="Quantity Sold" forceZeroInRange="true" /></xAxis>
-                    <yAxis><CategoryAxis side="LEFT" label="Medicine Name" tickLabelGap="5" animated="false" /></yAxis>
+                    <yAxis><CategoryAxis side="LEFT" label="Item Name" tickLabelGap="5" animated="false" /></yAxis>
                 </BarChart>
             </VBox>
             
             <!-- Top Doctors Bar Chart -->
-            <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card">
+            <VBox fx:id="doctorsChartContainer" spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card">
                 <Label text="Top Prescribing Doctors (Last 30 Days)" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
                 <BarChart fx:id="topDoctorsChart" animated="true" HBox.hgrow="ALWAYS" prefHeight="350" legendVisible="false" categoryGap="8.0" barGap="1.0">
                     <xAxis><NumberAxis side="BOTTOM" label="Prescriptions" forceZeroInRange="true" /></xAxis>
@@ -196,7 +203,7 @@
                     <placeholder><Label text="No records available for today." style="-fx-text-fill: -t-text-muted;" /></placeholder>
                     <columns>
                         <TableColumn fx:id="saleInvoiceCol" text="Invoice No" prefWidth="120" />
-                        <TableColumn fx:id="saleCustomerCol" text="Patient Name" prefWidth="180" />
+                        <TableColumn fx:id="saleCustomerCol" text="Customer Name" prefWidth="180" />
                         <TableColumn fx:id="saleAmountCol" text="Net Amount" prefWidth="120" />
                         <TableColumn fx:id="saleTimeCol" text="Time" prefWidth="100" />
                     </columns>
@@ -214,7 +221,7 @@
                 <TableView fx:id="expiryTable" prefHeight="250" styleClass="table-view" style="-fx-border-width: 1 0 0 0; -fx-background-radius: 0 0 14 14; -fx-border-radius: 0;">
                     <placeholder><Label text="No stock expiring within 30 days." style="-fx-text-fill: -t-text-muted;" /></placeholder>
                     <columns>
-                        <TableColumn fx:id="expiryItemCol" text="Medicine Name" prefWidth="200" />
+                        <TableColumn fx:id="expiryItemCol" text="Item Name" prefWidth="200" />
                         <TableColumn fx:id="expiryBatchCol" text="Batch No" prefWidth="100" />
                         <TableColumn fx:id="expiryDateCol" text="Expiry Date" prefWidth="100" />
                         <TableColumn fx:id="expiryQtyCol" text="Units Left" prefWidth="80" />

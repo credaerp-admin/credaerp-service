@@ -14,6 +14,7 @@ public class PurchaseInvoice {
     private int id;
     private String invoiceNo;
     private String vendorInvoiceNo;
+    private String vendorGstin;
     private int vendorId;
     private String vendorName;
     private LocalDate invoiceDate;
@@ -24,6 +25,9 @@ public class PurchaseInvoice {
     private BigDecimal discountPercent = BigDecimal.ZERO;
     private BigDecimal discountAmount = BigDecimal.ZERO;
     private BigDecimal taxAmount = BigDecimal.ZERO;
+    private BigDecimal cgstAmount = BigDecimal.ZERO;
+    private BigDecimal sgstAmount = BigDecimal.ZERO;
+    private BigDecimal igstAmount = BigDecimal.ZERO;
     private BigDecimal otherCharges = BigDecimal.ZERO;
     private String otherChargesReason;
     private BigDecimal netAmount = BigDecimal.ZERO;
@@ -36,6 +40,7 @@ public class PurchaseInvoice {
     private int createdBy;
     private String createdAt;
     private int itemCount;
+    private String itcEligibility = "ELIGIBLE";
     private List<PurchaseItem> items;
 
     public BigDecimal getRoundOff() {

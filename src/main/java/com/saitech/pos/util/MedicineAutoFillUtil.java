@@ -11,6 +11,9 @@ public final class MedicineAutoFillUtil {
     private static final Pattern CONTAINER_PATTERN = Pattern.compile(
             "\\b(STRIP|BOX|BOTTLE|VIAL|AMPOULE|AMP|SACHET|PACKET|PACK|KIT|TUBE)\\b(?:\\s+OF)?\\s*(\\d+(?:\\.\\d+)?)\\s*(ML|L|GM|G|KG|TABLETS?|TABS?|CAPSULES?|CAPS?|PCS?|PIECES?)?",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern REVERSE_CONTAINER_PATTERN = Pattern.compile(
+            "(\\d+(?:\\.\\d+)?)\\s*(ML|L|GM|G|KG|TABLETS?|TABS?|CAPSULES?|CAPS?|PCS?|PIECES?)\\s+(?:IN|OF|PER)\\s+(?:1\\s+)?\\b(STRIP|BOX|BOTTLE|VIAL|AMPOULE|AMP|SACHET|PACKET|PACK|KIT|TUBE)\\b",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern STRENGTH_PATTERN = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(MG|ML|G|GM|MCG|IU|%|W/V|V/V)\\b", Pattern.CASE_INSENSITIVE);
 
     private MedicineAutoFillUtil() {
@@ -33,6 +36,18 @@ public final class MedicineAutoFillUtil {
         Matcher containerMatcher = CONTAINER_PATTERN.matcher(packEvidence);
         if (containerMatcher.find()) {
             return switch (normalizeContainer(containerMatcher.group(1))) {
+                case "STRIP" -> new UnitSuggestion("STRIP", "STRIP", "STRIP", false, true);
+                case "BOX" -> new UnitSuggestion("BOX", "BOX", "BOX", false, true);
+                case "BOTTLE" -> new UnitSuggestion("BOTTLE", "BOTTLE", "BTL", false, true);
+                case "VIAL", "AMPOULE", "AMP" -> new UnitSuggestion("VIAL", "VIAL", "VIAL", false, true);
+                case "SACHET", "PACKET", "PACK", "KIT" -> new UnitSuggestion("PCS", "PCS", "PCS", true, false);
+                default -> null;
+            };
+        }
+
+        Matcher reverseMatcher = REVERSE_CONTAINER_PATTERN.matcher(packEvidence);
+        if (reverseMatcher.find()) {
+            return switch (normalizeContainer(reverseMatcher.group(3))) {
                 case "STRIP" -> new UnitSuggestion("STRIP", "STRIP", "STRIP", false, true);
                 case "BOX" -> new UnitSuggestion("BOX", "BOX", "BOX", false, true);
                 case "BOTTLE" -> new UnitSuggestion("BOTTLE", "BOTTLE", "BTL", false, true);
@@ -77,22 +92,36 @@ public final class MedicineAutoFillUtil {
     public static String chooseNetContent(String explicitNetContent, String packSizeLabel) {
         String candidate = null;
         if (hasText(explicitNetContent)) {
-            candidate = explicitNetContent.trim().toUpperCase(Locale.ENGLISH);
+            candidate = explicitNetContent.trim();
         } else {
             candidate = extractNetContentFromPackLabel(packSizeLabel);
         }
 
         if (candidate == null && hasText(packSizeLabel) && containsDigit(packSizeLabel)) {
-            candidate = packSizeLabel.trim().toUpperCase(Locale.ENGLISH);
+            candidate = packSizeLabel.trim();
         }
 
-        // 🟢 Fidelity Fix: Don't suggest purely descriptive placeholder text as "content"
-        if (candidate != null && !containsDigit(candidate)) {
-            String clean = candidate.replaceAll("[^A-Z]", "");
-            if (clean.equals("CAPSULE") || clean.equals("CAPS") || clean.equals("TABLET") || clean.equals("TABS") || clean.equals("STRIP") || clean.equals("PCS")) {
-                return null;
+        if (candidate == null) return null;
+
+        // 🟢 Fidelity Fix: Clean up "7 100 MG" -> "7" by stripping trailing strength 
+        // if it's accidentally merged into the quantity field.
+        if (candidate.contains(" ")) {
+            String[] parts = candidate.split("\\s+");
+            if (parts.length >= 2 && parts[0].matches("\\d+(?:\\.\\d+)?")) {
+                String remaining = candidate.substring(parts[0].length()).trim().toUpperCase(Locale.ENGLISH);
+                // If it matches strength pattern but NOT a volume/weight unit, strip it
+                if (STRENGTH_PATTERN.matcher(remaining).find() && 
+                    !remaining.contains("ML") && !remaining.contains("GM") && !remaining.equals("G")) {
+                    candidate = parts[0];
+                }
             }
         }
+
+        // Final descriptive text filter
+        if (!containsDigit(candidate)) {
+            return null;
+        }
+
         return candidate;
     }
 
@@ -111,6 +140,11 @@ public final class MedicineAutoFillUtil {
         Matcher containerMatcher = CONTAINER_PATTERN.matcher(normalized);
         if (containerMatcher.find()) {
             return normalizeNetContent(containerMatcher.group(2), containerMatcher.group(3));
+        }
+
+        Matcher reverseMatcher = REVERSE_CONTAINER_PATTERN.matcher(normalized);
+        if (reverseMatcher.find()) {
+            return normalizeNetContent(reverseMatcher.group(1), reverseMatcher.group(2));
         }
 
         Matcher simpleQuantityMatcher = SIMPLE_QUANTITY_PATTERN.matcher(normalized);
@@ -159,18 +193,39 @@ public final class MedicineAutoFillUtil {
         if (!hasText(quantity)) {
             return null;
         }
-        String cleanQuantity = new BigDecimal(quantity.trim()).stripTrailingZeros().toPlainString();
+        
+        String trimmed = quantity.trim();
+        // If it contains a space, take the first token (prevents "7 100 MG" issue)
+        String firstToken = trimmed.contains(" ") ? trimmed.split("\\s+")[0] : trimmed;
+        
+        String cleanQuantity;
+        try {
+            // Attempt to clean up decimal notation (e.g. "10.0" -> "10")
+            cleanQuantity = new BigDecimal(firstToken).stripTrailingZeros().toPlainString();
+        } catch (Exception e) {
+            cleanQuantity = firstToken; // Fallback if not a valid number
+        }
+
         String normalizedToken = unitToken == null ? "" : unitToken.trim().toUpperCase(Locale.ENGLISH);
         if (normalizedToken.isBlank()) {
             return cleanQuantity;
         }
-        if (normalizedToken.startsWith("TAB") || normalizedToken.startsWith("CAP") || normalizedToken.startsWith("PC") || normalizedToken.startsWith("PIECE")) {
+
+        // Countable items should NOT have the unit appended (e.g. "10" not "10 TABLETS")
+        if (normalizedToken.startsWith("TAB") || normalizedToken.startsWith("CAP") || normalizedToken.startsWith("PC") 
+                || normalizedToken.startsWith("PIECE") || normalizedToken.equals("STRIP") || normalizedToken.equals("BOX")) {
             return cleanQuantity;
         }
+
         if ("G".equals(normalizedToken)) {
             normalizedToken = "GM";
         }
-        return cleanQuantity + " " + normalizedToken;
+
+        // For non-countables (liquids/powders), append unit if not already present in the quantity string
+        if (!cleanQuantity.toUpperCase().contains(normalizedToken)) {
+            return cleanQuantity + " " + normalizedToken;
+        }
+        return cleanQuantity;
     }
 
     private static boolean containsAny(String text, String... needles) {

@@ -8,7 +8,7 @@
     <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
 
     <HBox spacing="15" alignment="CENTER_LEFT">
-        <Label text="Patient / Customer Master" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
+        <Label fx:id="headerLabel" text="Patient / Customer Master" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-text;" />
         <Region HBox.hgrow="ALWAYS" />
         <Button fx:id="newCustomerBtn" text="➕ NEW PATIENT" onAction="#handleNewCustomer" styleClass="action-button, success" />
     </HBox>

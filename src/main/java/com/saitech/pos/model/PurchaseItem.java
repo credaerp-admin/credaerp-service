@@ -14,8 +14,10 @@ public class PurchaseItem {
     private int purchaseId;
     private int itemId;
     private int batchId;
+    private Integer variantId;
     private String itemName;
     private String genericName;
+    private String hsnCode;
     private String batchNo;
     private LocalDate expiryDate;
     private int quantity;
@@ -24,11 +26,14 @@ public class PurchaseItem {
     private BigDecimal unitRatio = BigDecimal.ONE;
     private BigDecimal purchaseRate = BigDecimal.ZERO;
     private BigDecimal mrp = BigDecimal.ZERO;
-    private BigDecimal discountPercent = BigDecimal.ZERO;
+    private BigDecimal discountPercent = BigDecimal.ZERO; // Cash Discount %
+    private BigDecimal schemeDiscountPercent = BigDecimal.ZERO; // Scheme Discount %
     private BigDecimal discountAmount = BigDecimal.ZERO;
     private BigDecimal taxPercent = BigDecimal.ZERO;
     private BigDecimal cgstAmount = BigDecimal.ZERO;
     private BigDecimal sgstAmount = BigDecimal.ZERO;
+    private BigDecimal igstAmount = BigDecimal.ZERO;
+    private boolean interstate = false;
     private BigDecimal taxAmount = BigDecimal.ZERO;
     private BigDecimal netAmount = BigDecimal.ZERO;
     private BigDecimal landedCost = BigDecimal.ZERO;
@@ -38,6 +43,8 @@ public class PurchaseItem {
     private int physicalStock;
     private int vendorId;
     private String vendorName;
+    private String itcEligibility = "ELIGIBLE"; // ELIGIBLE, BLOCKED, REVERSED
+    private String blockedReason;
 
     public BigDecimal getUnitRatio() {
         return unitRatio != null && unitRatio.compareTo(BigDecimal.ZERO) > 0 ? unitRatio : BigDecimal.ONE;

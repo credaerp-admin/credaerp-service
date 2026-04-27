@@ -32,6 +32,9 @@ public final class SaleInvoicePrintLayout {
         info.add(field("Customer", gstDocument.customer().name()));
         info.add(field("Mobile", gstDocument.customer().mobile()));
         info.add(field("Doctor", gstDocument.customer().doctorName()));
+        info.add(field("POS", gstDocument.customer().placeOfSupply()));
+        info.add(field("Doc Type", gstDocument.metadata().documentType()));
+        info.add(field("Reverse Charge", gstDocument.metadata().reverseCharge()));
         info.add(field("Reference ID", gstDocument.metadata().referenceId()));
         info.add(field("GSTIN", gstDocument.header().gstin()));
         info.add(field("Cashier", gstDocument.metadata().cashierName()));
@@ -49,6 +52,7 @@ public final class SaleInvoicePrintLayout {
                 new TransactionPrintDocument.Column("Disc%", 62, true),
                 new TransactionPrintDocument.Column("CGST%", 62, true),
                 new TransactionPrintDocument.Column("SGST%", 62, true),
+                new TransactionPrintDocument.Column("IGST%", 62, true),
                 new TransactionPrintDocument.Column("Amount", 84, true));
 
         List<List<String>> rows = new ArrayList<>();
@@ -66,6 +70,7 @@ public final class SaleInvoicePrintLayout {
                     item.discountDisplay(),
                     item.cgstRate().stripTrailingZeros().toPlainString(),
                     item.sgstRate().stripTrailingZeros().toPlainString(),
+                    item.igstRate().stripTrailingZeros().toPlainString(),
                     GstInvoiceSupport.currency(item.finalAmount())));
         }
 
@@ -76,6 +81,7 @@ public final class SaleInvoicePrintLayout {
         totals.add(total("Taxable Amount", gstDocument.summary().taxableAmount()));
         totals.add(total("CGST", gstDocument.summary().cgstTotal()));
         totals.add(total("SGST", gstDocument.summary().sgstTotal()));
+        totals.add(total("IGST", gstDocument.summary().igstTotal()));
         totals.add(total("Round Off", gstDocument.summary().roundOff()));
 
         List<String> notes = new ArrayList<>();
@@ -94,7 +100,7 @@ public final class SaleInvoicePrintLayout {
                 "Grand Total",
                 gstDocument.summary().grandTotal(),
                 "GST Structure",
-                "Rule 46 aligned pharmacy invoice with batch, expiry, taxable value, CGST, SGST, and final amount.",
+                "Rule 46 aligned pharmacy invoice with batch, expiry, place of supply, taxable value, CGST, SGST, IGST, and final amount.",
                 "Billing Notes",
                 notes);
     }

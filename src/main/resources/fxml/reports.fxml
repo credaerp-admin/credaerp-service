@@ -89,25 +89,39 @@
             </VBox>
         </GridPane>
 
-        <HBox spacing="8" alignment="CENTER_LEFT">
-            <Button text="Open GSTR-1" onAction="#openGstr1Workspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="30" />
-            <Button text="Open GSTR-2B Recon" onAction="#openGstr2Workspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="30" />
-	            <Button text="Import GSTR-2B JSON" onAction="#importGstr2bJson" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="30" />
-	            <Button text="Import IMS JSON" onAction="#importImsJson" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="30" />
-	            <Button text="Import GSTR-1 Amendments" onAction="#importGstr1AmendmentsCsv" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="30" />
-	            <Button text="Import Offline Tool Section" onAction="#importGstr1OfflineToolSectionCsv" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="30" />
-	            <Button text="Import Filed 1" onAction="#importFiledGstr1Csv" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="30" />
-	            <Button text="Import Filed 3B" onAction="#importFiledGstr3bCsv" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="30" />
-	            <Button text="Open IMS Review" onAction="#openImsWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="30" />
-	            <Button text="Open 3B Tie-out" onAction="#openGstr3bWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="30" />
-	            <Button text="Open Period Overview" onAction="#openGstPeriodOverviewWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="30" />
-	            <Button text="Open HSN Summary" onAction="#openHsnWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="30" />
-	            <Button text="Open Tax Integrity" onAction="#openTaxIntegrityWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="30" />
-	            <Region HBox.hgrow="ALWAYS" />
-	            <Button text="Export Offline Tool Pack" onAction="#exportGstr1OfflineToolPack" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="32" />
-	            <Button text="Export Portal Upload Pack" onAction="#exportGstPortalUploadPack" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="32" />
-	            <Button text="Export Accountant Pack" onAction="#exportGstAccountantPack" styleClass="report-toolbar-button, report-toolbar-button-success" prefHeight="32" />
-	        </HBox>
+        <VBox spacing="10" style="-fx-padding: 5 0 0 0;">
+            <!-- Row 1: Workspace Review (The "What we are filing" view) -->
+            <HBox spacing="8" alignment="CENTER_LEFT">
+                <Label text="REVIEW:" styleClass="compliance-row-label" />
+                <Button text="Open GSTR-1" onAction="#openGstr1Workspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="GSTR-2B Recon" onAction="#openGstr2Workspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="IMS Review" onAction="#openImsWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="3B Tie-out" onAction="#openGstr3bWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="HSN Summary" onAction="#openHsnWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+            </HBox>
+            
+            <!-- Row 2: Portal Sync (The "Imports" view) -->
+            <HBox spacing="8" alignment="CENTER_LEFT">
+                <Label text="SYNC / IMPORT:" styleClass="compliance-row-label" />
+                <Button text="GSTR-2B JSON" onAction="#importGstr2bJson" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="IMS JSON" onAction="#importImsJson" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="Amendments CSV" onAction="#importGstr1AmendmentsCsv" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="Offline Tool CSV" onAction="#importGstr1OfflineToolSectionCsv" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="Filed GSTR-1" onAction="#importFiledGstr1Csv" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="Filed GSTR-3B" onAction="#importFiledGstr3bCsv" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+            </HBox>
+
+            <!-- Row 3: Finalize & Compliance (The "Export" view) -->
+            <HBox spacing="8" alignment="CENTER_LEFT">
+                <Label text="COMPLIANCE:" styleClass="compliance-row-label" />
+                <Button text="Tax Integrity" onAction="#openTaxIntegrityWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="Period Overview" onAction="#openGstPeriodOverviewWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="Offline Tool Pack" onAction="#exportGstr1OfflineToolPack" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="Portal Upload Pack" onAction="#exportGstPortalUploadPack" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Region HBox.hgrow="ALWAYS" />
+                <Button text="Export Accountant Pack" onAction="#exportGstAccountantPack" styleClass="report-toolbar-button, report-toolbar-button-success" prefHeight="32" />
+            </HBox>
+        </VBox>
 	    </VBox>
 
     <VBox spacing="8" styleClass="report-workspace-card" VBox.vgrow="ALWAYS" style="-fx-padding: 12;">

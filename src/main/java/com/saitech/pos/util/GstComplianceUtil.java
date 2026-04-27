@@ -22,6 +22,7 @@ public final class GstComplianceUtil {
     private static final Pattern GSTIN_PATTERN = Pattern.compile(
             "^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$"
     );
+    private static final Pattern HSN_PATTERN = Pattern.compile("^[0-9]{4}([0-9]{2})?([0-9]{2})?$");
     private static final Pattern STATE_CODE_PATTERN = Pattern.compile("^[0-9]{2}$");
     private static final DateTimeFormatter FILING_PERIOD_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM");
     private static final Map<String, String> STATE_CODE_TO_NAME = Map.ofEntries(
@@ -79,7 +80,53 @@ public final class GstComplianceUtil {
 
     public static boolean isValidOptionalGstin(String gstin) {
         String normalized = normalizeGstin(gstin);
-        return normalized.isEmpty() || GSTIN_PATTERN.matcher(normalized).matches();
+        if (normalized.isEmpty()) {
+            return true;
+        }
+        if (!GSTIN_PATTERN.matcher(normalized).matches()) {
+            return false;
+        }
+        return verifyGstinChecksum(normalized);
+    }
+
+    public static boolean isValidHsn(String hsn) {
+        if (hsn == null) return false;
+        String trimmed = hsn.trim();
+        return HSN_PATTERN.matcher(trimmed).matches();
+    }
+
+    /**
+     * Verify GSTIN checksum using Luhn mod 36 variant.
+     */
+    public static boolean verifyGstinChecksum(String gstin) {
+        try {
+            char[] chars = gstin.toCharArray();
+            int total = 0;
+            int multiplier;
+            for (int i = 0; i < 14; i++) {
+                int val = getCharValue(chars[i]);
+                multiplier = (i % 2 == 0) ? 1 : 2;
+                int product = val * multiplier;
+                total += (product / 36) + (product % 36);
+            }
+            int checkCode = (36 - (total % 36)) % 36;
+            char expectedCheckChar = getCharFromValue(checkCode);
+            return expectedCheckChar == chars[14];
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static int getCharValue(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'A' && c <= 'Z') return c - 'A' + 10;
+        throw new IllegalArgumentException("Invalid character in GSTIN: " + c);
+    }
+
+    private static char getCharFromValue(int val) {
+        if (val >= 0 && val <= 9) return (char) (val + '0');
+        if (val >= 10 && val <= 35) return (char) (val - 10 + 'A');
+        throw new IllegalArgumentException("Invalid value for GSTIN char: " + val);
     }
 
     public static String extractStateCodeFromGstin(String gstin) {

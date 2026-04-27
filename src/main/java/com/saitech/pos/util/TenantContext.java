@@ -1,5 +1,7 @@
 package com.saitech.pos.util;
 
+import com.saitech.pos.model.BusinessProfile;
+
 /**
  * Scoped tenant context for multi-tenant data isolation.
  * Uses Java 25 ScopedValue for superior performance and memory efficiency 
@@ -15,6 +17,11 @@ public class TenantContext {
      * The session-wide tenant ID (fallback for the UI thread).
      */
     private static volatile int sessionTenantId = 1;
+
+    /**
+     * The cached business profile for the current session.
+     */
+    private static volatile BusinessProfile sessionBusinessProfile;
 
     /**
      * Set the session-wide tenant ID (typically at login).
@@ -53,6 +60,28 @@ public class TenantContext {
     }
 
     /**
+     * Set the cached business profile for this session.
+     */
+    public static void setBusinessProfile(BusinessProfile profile) {
+        sessionBusinessProfile = profile;
+    }
+
+    /**
+     * Alias for setBusinessProfile.
+     */
+    public static void setCurrentProfile(BusinessProfile profile) {
+        setBusinessProfile(profile);
+    }
+
+    /**
+     * Get the cached business profile for this session.
+     * Returns null if not yet initialized.
+     */
+    public static BusinessProfile getBusinessProfile() {
+        return sessionBusinessProfile;
+    }
+
+    /**
      * Helper to run a task with a specific tenant context bound as a ScopedValue.
      */
     public static void runWithTenant(int tenantId, Runnable task) {
@@ -64,5 +93,6 @@ public class TenantContext {
      */
     public static void clear() {
         sessionTenantId = 1;
+        sessionBusinessProfile = null;
     }
 }

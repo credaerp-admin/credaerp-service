@@ -12,14 +12,14 @@
     <!-- Header Section -->
     <VBox spacing="5">
         <Label fx:id="formTitle" text="Patient Registration" styleClass="header-label"/>
-        <Label text="Register new patients for credit sales and mandatory narcotics tracking" styleClass="sub-header-label"/>
+        <Label fx:id="formSubtitle" text="Register new patients for credit sales and mandatory narcotics tracking" styleClass="sub-header-label"/>
     </VBox>
 
     <!-- Main Form Content -->
     <VBox spacing="20" VBox.vgrow="ALWAYS">
         <!-- Identity Section -->
         <VBox spacing="15" styleClass="card">
-            <Label text="Patient Identity &amp; Contact" styleClass="card-title-small"/>
+            <Label fx:id="identityCardTitle" text="Patient Identity &amp; Contact" styleClass="card-title-small"/>
             <GridPane hgap="15" vgap="12">
                 <columnConstraints>
                     <ColumnConstraints percentWidth="60" />
@@ -28,7 +28,7 @@
                 
                 <VBox spacing="5" GridPane.columnIndex="0">
                     <Label text="Full Name *" styleClass="details-label"/>
-                    <TextField fx:id="nameField" promptText="Enter patient's name" styleClass="premium-text-field"/>
+                    <TextField fx:id="nameField" promptText="Enter full name" styleClass="premium-text-field"/>
                 </VBox>
                 
                 <VBox spacing="5" GridPane.columnIndex="1">
@@ -50,14 +50,14 @@
 
         <!-- Medical/Location Section -->
         <VBox spacing="15" styleClass="card">
-            <Label text="Medical Context &amp; Residence" styleClass="card-title-small"/>
+            <Label fx:id="contextCardTitle" text="Medical Context &amp; Residence" styleClass="card-title-small"/>
             <GridPane hgap="15" vgap="12">
                 <columnConstraints>
                     <ColumnConstraints percentWidth="50" />
                     <ColumnConstraints percentWidth="50" />
                 </columnConstraints>
                 
-                <VBox spacing="5" GridPane.columnIndex="0">
+                <VBox fx:id="doctorBox" spacing="5" GridPane.columnIndex="0">
                     <Label text="Consulting Doctor" styleClass="details-label"/>
                     <TextField fx:id="doctorNameField" promptText="Prescribing doctor name" styleClass="premium-text-field"/>
                 </VBox>

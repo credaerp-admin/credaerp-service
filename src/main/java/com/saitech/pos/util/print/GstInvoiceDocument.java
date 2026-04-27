@@ -10,13 +10,14 @@ public record GstInvoiceDocument(
         MetadataSection metadata,
         List<ItemLine> items,
         SummarySection summary,
-        FooterSection footer) {
+        FooterSection footer,
+        EInvoiceSection eInvoice) {
 
     public GstInvoiceDocument {
         title = title == null || title.isBlank() ? "GST Invoice" : title;
         items = items == null ? List.of() : List.copyOf(items);
         summary = summary == null ? new SummarySection(0, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "Rupees Zero Only") : summary;
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "Rupees Zero Only") : summary;
     }
 
     public record HeaderSection(
@@ -27,7 +28,7 @@ public record GstInvoiceDocument(
             String gstin,
             List<String> drugLicenses) {
         public HeaderSection {
-            pharmacyName = GstInvoiceSupport.safe(pharmacyName, "ArogyaPOS");
+            pharmacyName = GstInvoiceSupport.safe(pharmacyName, com.saitech.pos.util.FeatureFlags.getBrandName());
             address = GstInvoiceSupport.safe(address, "-");
             phone = GstInvoiceSupport.safe(phone, "-");
             email = GstInvoiceSupport.safe(email, "-");
@@ -43,13 +44,15 @@ public record GstInvoiceDocument(
             String address,
             String mobile,
             String gstin,
-            String doctorName) {
+            String doctorName,
+            String placeOfSupply) {
         public CustomerSection {
             name = GstInvoiceSupport.safe(name, "Walk-in Customer");
             address = GstInvoiceSupport.safe(address, "-");
             mobile = GstInvoiceSupport.safe(mobile, "-");
             gstin = GstInvoiceSupport.safe(gstin, "-");
             doctorName = GstInvoiceSupport.safe(doctorName, "-");
+            placeOfSupply = GstInvoiceSupport.safe(placeOfSupply, "-");
         }
     }
 
@@ -57,12 +60,16 @@ public record GstInvoiceDocument(
             String invoiceNumber,
             String issuedAt,
             String cashierName,
-            String referenceId) {
+            String referenceId,
+            String documentType,
+            String reverseCharge) {
         public MetadataSection {
             invoiceNumber = GstInvoiceSupport.safe(invoiceNumber, "-");
             issuedAt = GstInvoiceSupport.safe(issuedAt, "-");
             cashierName = GstInvoiceSupport.safe(cashierName, "System");
             referenceId = GstInvoiceSupport.safe(referenceId, "-");
+            documentType = GstInvoiceSupport.safe(documentType, "INV");
+            reverseCharge = GstInvoiceSupport.safe(reverseCharge, "No");
         }
     }
 
@@ -82,6 +89,7 @@ public record GstInvoiceDocument(
             BigDecimal taxableValue,
             BigDecimal cgstRate,
             BigDecimal sgstRate,
+            BigDecimal igstRate,
             BigDecimal finalAmount) {
         public ItemLine {
             itemName = GstInvoiceSupport.safe(itemName, "Item");
@@ -98,6 +106,7 @@ public record GstInvoiceDocument(
             taxableValue = GstInvoiceSupport.amount(taxableValue);
             cgstRate = GstInvoiceSupport.amount(cgstRate);
             sgstRate = GstInvoiceSupport.amount(sgstRate);
+            igstRate = GstInvoiceSupport.amount(igstRate);
             finalAmount = GstInvoiceSupport.amount(finalAmount);
         }
     }
@@ -109,6 +118,7 @@ public record GstInvoiceDocument(
             BigDecimal taxableAmount,
             BigDecimal cgstTotal,
             BigDecimal sgstTotal,
+            BigDecimal igstTotal,
             BigDecimal roundOff,
             BigDecimal grandTotal,
             String amountInWords) {
@@ -118,6 +128,7 @@ public record GstInvoiceDocument(
             taxableAmount = GstInvoiceSupport.amount(taxableAmount);
             cgstTotal = GstInvoiceSupport.amount(cgstTotal);
             sgstTotal = GstInvoiceSupport.amount(sgstTotal);
+            igstTotal = GstInvoiceSupport.amount(igstTotal);
             roundOff = GstInvoiceSupport.amount(roundOff);
             grandTotal = GstInvoiceSupport.amount(grandTotal);
             amountInWords = GstInvoiceSupport.safe(amountInWords, "Rupees Zero Only");
@@ -134,6 +145,23 @@ public record GstInvoiceDocument(
             returnPolicy = GstInvoiceSupport.safe(returnPolicy, "-");
             signatureLabel = GstInvoiceSupport.safe(signatureLabel, "Authorised Signatory");
             signatureValue = GstInvoiceSupport.safe(signatureValue, "Authorised Signatory");
+        }
+    }
+
+    public record EInvoiceSection(
+            String irn,
+            String ackNo,
+            String ackDate,
+            String signedQrCode) {
+        public EInvoiceSection {
+            irn = GstInvoiceSupport.safe(irn, null);
+            ackNo = GstInvoiceSupport.safe(ackNo, null);
+            ackDate = GstInvoiceSupport.safe(ackDate, null);
+            signedQrCode = GstInvoiceSupport.safe(signedQrCode, null);
+        }
+
+        public boolean isPresent() {
+            return irn != null && !irn.isBlank();
         }
     }
 }

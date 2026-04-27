@@ -3,6 +3,7 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.*;
 import com.saitech.pos.model.*;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.DatabaseInitializer;
 import com.saitech.pos.util.UiUtil;
 import javafx.geometry.Insets;
@@ -73,6 +74,8 @@ public class InventoryController implements Initializable {
     private Button prevPageBtn;
     @FXML
     private Button nextPageBtn;
+    @FXML
+    private Button syncCloudBtn, addMedicineBtn, doctorSetupBtn, rackSetupBtn, groupSetupBtn, scheduleSetupBtn, itemSetupBtn, contentSetupBtn;
 
     private int currentPage = 0;
     private static final int ITEMS_PER_PAGE = 10; // Global rule: 10 records per page
@@ -101,6 +104,33 @@ public class InventoryController implements Initializable {
         setupTable();
         setupFilters();
         loadItemsAsync(0);
+        applyFeatureGuards();
+    }
+    
+    private void applyFeatureGuards() {
+        boolean isPharmacy = FeatureFlags.isPharmacy();
+        if (syncCloudBtn != null) {
+            syncCloudBtn.setVisible(isPharmacy);
+            syncCloudBtn.setManaged(isPharmacy);
+        }
+        if (addMedicineBtn != null) {
+            addMedicineBtn.setText(isPharmacy ? "➕ Add Medicine" : "➕ Add Item");
+        }
+        if (doctorSetupBtn != null) {
+            doctorSetupBtn.setVisible(isPharmacy);
+            doctorSetupBtn.setManaged(isPharmacy);
+        }
+        if (scheduleSetupBtn != null) {
+            scheduleSetupBtn.setVisible(isPharmacy);
+            scheduleSetupBtn.setManaged(isPharmacy);
+        }
+        if (contentSetupBtn != null) {
+            contentSetupBtn.setVisible(isPharmacy);
+            contentSetupBtn.setManaged(isPharmacy);
+        }
+        if (itemSetupBtn != null) {
+            itemSetupBtn.setText(isPharmacy ? "💊 Item Setup" : "📦 Product Setup");
+        }
     }
 
     private void setupFilters() {
@@ -288,7 +318,7 @@ public class InventoryController implements Initializable {
 
             private void applyRackCellStyle() {
                 setAlignment(Pos.CENTER);
-                if (isSelected()) {
+                if (getTableRow() != null && getTableRow().isSelected()) {
                     setStyle("-fx-text-fill: white; -fx-font-weight: 700;");
                 } else {
                     setStyle("-fx-text-fill: -color-primary; -fx-font-weight: 700;");
@@ -337,7 +367,7 @@ public class InventoryController implements Initializable {
 
             private void applyStockCellStyle(Integer stockQty) {
                 setAlignment(Pos.CENTER);
-                if (isSelected()) {
+                if (getTableRow() != null && getTableRow().isSelected()) {
                     setStyle("-fx-text-fill: white; -fx-font-weight: 800;");
                     return;
                 }
@@ -375,7 +405,7 @@ public class InventoryController implements Initializable {
 
             private void applyReorderCellStyle() {
                 setAlignment(Pos.CENTER);
-                if (isSelected()) {
+                if (getTableRow() != null && getTableRow().isSelected()) {
                     setStyle("-fx-text-fill: white; -fx-font-weight: 600;");
                 } else {
                     setStyle("-fx-text-fill: #64748b; -fx-font-weight: 600;");
@@ -561,7 +591,8 @@ public class InventoryController implements Initializable {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/item_form.fxml"));
             VBox page = loader.load();
             Stage dialogStage = new Stage();
-            dialogStage.setTitle(item == null ? "Add New Medicine" : "Edit Medicine Details");
+            boolean isPharmacy = FeatureFlags.isPharmacy();
+            dialogStage.setTitle(item == null ? (isPharmacy ? "Add New Medicine" : "Add New Item") : (isPharmacy ? "Edit Medicine Details" : "Edit Item Details"));
             dialogStage.initModality(Modality.WINDOW_MODAL);
             dialogStage.initOwner(itemTable.getScene().getWindow());
             Scene scene = new Scene(page);
@@ -588,7 +619,8 @@ public class InventoryController implements Initializable {
         }
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setHeaderText("Confirm Deactivation");
-        alert.setContentText("Are you sure you want to deactivate stock listing for: " + item.getName() + "?");
+        String itemTerm = FeatureFlags.isPharmacy() ? "medicine" : "item";
+        alert.setContentText("Are you sure you want to deactivate stock listing for this " + itemTerm + ": " + item.getName() + "?");
         Optional<ButtonType> result = alert.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
             loadingIndicator.setVisible(true);
@@ -655,7 +687,8 @@ public class InventoryController implements Initializable {
                 @Override
                 protected Void call() throws Exception {
                     try (java.io.PrintWriter writer = new java.io.PrintWriter(file)) {
-                        writer.println("Barcode,HSN,Medicine Name,Manufacturer,Generic,MRP,Stock,Min Level,Rx Required");
+                        String nameHeader = FeatureFlags.isPharmacy() ? "Medicine Name" : "Item Name";
+                        writer.println("Barcode,HSN," + nameHeader + ",Manufacturer,Generic,MRP,Stock,Min Level,Rx Required");
                         itemDAO.streamInventoryItems(
                                 searchText,
                                 category,
@@ -735,7 +768,8 @@ public class InventoryController implements Initializable {
                                     throw new IllegalArgumentException("Barcode is required.");
                                 }
                                 if (name.isBlank()) {
-                                    throw new IllegalArgumentException("Medicine Name is required.");
+                                    String itemTerm = FeatureFlags.isPharmacy() ? "Medicine" : "Item";
+                                    throw new IllegalArgumentException(itemTerm + " Name is required.");
                                 }
                                 if (sellingRate.compareTo(mrp) > 0) {
                                     throw new IllegalArgumentException("Sale Rate cannot exceed MRP.");
@@ -801,7 +835,7 @@ public class InventoryController implements Initializable {
         Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
         confirm.setTitle("Medicine Catalog Sync");
         confirm.setHeaderText("Sync with Remote Medicine Database?");
-        confirm.setContentText("ArogyaPOS will download and import the latest medicine master data (rare and common) from the cloud. This may take a minute depending on your internet speed.");
+        confirm.setContentText(FeatureFlags.getBrandName() + " will download and import the latest medicine master data (rare and common) from the cloud. This may take a minute depending on your internet speed.");
         
         Optional<ButtonType> result = confirm.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
