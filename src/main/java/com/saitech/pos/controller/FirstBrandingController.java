@@ -6,8 +6,16 @@ import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.User;
 import com.saitech.pos.util.CredentialPolicy;
 import com.saitech.pos.util.FileSecurityUtil;
+import com.saitech.pos.util.Constants;
+import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.dao.BusinessProfileDAO;
+import com.saitech.pos.model.BusinessVertical;
+import com.saitech.pos.model.BusinessProfile;
+import javafx.collections.FXCollections;
+import javafx.scene.control.ComboBox;
 import javafx.fxml.FXML;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.VBox;
@@ -29,6 +37,7 @@ public class FirstBrandingController {
     @FXML private TextField adminFullNameField;
     @FXML private TextField adminUsernameField;
     @FXML private PasswordField adminPasswordField;
+    @FXML private ComboBox<BusinessVertical> verticalComboBox;
     @FXML private Label statusLabel;
 
     private CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
@@ -36,18 +45,56 @@ public class FirstBrandingController {
 
     @FXML
     public void initialize() {
+        verticalComboBox.setItems(FXCollections.observableArrayList(BusinessVertical.values()));
+        verticalComboBox.setValue(BusinessVertical.PHARMACY); // Default
+        
         // If users already exist, hide the admin setup box
         if (userDAO.hasAnyUsers()) {
             adminSetupBox.setVisible(false);
             adminSetupBox.setManaged(false);
         }
+
+        // Fix ComboBox text visibility for selected item
+        verticalComboBox.setButtonCell(new ListCell<>() {
+            @Override
+            protected void updateItem(BusinessVertical item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(verticalComboBox.getPromptText());
+                } else {
+                    setText(item.toString());
+                    setStyle("-fx-text-fill: white;");
+                }
+            }
+        });
+
+        // Also fix dropdown list cell visibility
+        verticalComboBox.setCellFactory(lv -> new ListCell<BusinessVertical>() {
+            @Override
+            protected void updateItem(BusinessVertical item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    setText(item.toString());
+                    // Use a slightly different dark color for items to distinguish them from the root background
+                    setStyle("-fx-text-fill: white; -fx-background-color: #1a1a2e; -fx-padding: 10; -fx-font-size: 14px;");
+                }
+            }
+        });
     }
 
     @FXML
     private void handleSaveBranding() {
         String pharmacyName = pharmacyNameField.getText().trim();
         if (pharmacyName.isEmpty()) {
-            statusLabel.setText("Please enter your pharmacy name.");
+            statusLabel.setText("Please enter your business name.");
+            return;
+        }
+
+        BusinessVertical selectedVertical = verticalComboBox.getValue();
+        if (selectedVertical == null) {
+            statusLabel.setText("Please select a business vertical.");
             return;
         }
 
@@ -95,16 +142,25 @@ public class FirstBrandingController {
             settings = new CompanySettings();
         }
         settings.setPharmacyName(pharmacyName);
+        settings.setBusinessVertical(selectedVertical.name());
         
         if (settingsDAO.saveSettings(settings)) {
+            // Save Business Profile
+            BusinessProfile profile = new BusinessProfile();
+            profile.setBusinessName(pharmacyName);
+            profile.setVertical(selectedVertical);
+            profile.setActive(true);
+            new BusinessProfileDAO().save(profile);
+            
             // Mark branding as configured in config.properties
             if (!markBrandingConfigured()) {
                 statusLabel.setText("Branding saved, but local setup flag could not be written. Please check file permissions and retry.");
                 return;
             }
             
-            // Invalidate cache
+            // Invalidate cache and update context
             CompanySettingsDAO.invalidateCache();
+            TenantContext.setCurrentProfile(profile);
             
             // Close window
             Stage stage = (Stage) pharmacyNameField.getScene().getWindow();
@@ -115,7 +171,7 @@ public class FirstBrandingController {
     }
 
     private boolean markBrandingConfigured() {
-        File configDir = new File(System.getProperty("user.home") + "/ArogyaPOS");
+        File configDir = new File(Constants.getAppHome());
         if (!FileSecurityUtil.ensureOwnerOnlyDirectory(configDir)) {
             logger.error("Could not create config directory at {}", configDir.getAbsolutePath());
             return false;
@@ -136,7 +192,7 @@ public class FirstBrandingController {
         props.setProperty("branding.configured", "true");
 
         try (FileOutputStream fos = new FileOutputStream(configFile)) {
-            props.store(fos, "ArogyaPOS Configuration");
+            props.store(fos, Constants.APP_NAME + " Configuration");
             if (!FileSecurityUtil.ensureOwnerOnlyFile(configFile)) {
                 logger.error("Could not secure config file at {}", configFile.getAbsolutePath());
                 return false;

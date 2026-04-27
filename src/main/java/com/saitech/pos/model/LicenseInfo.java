@@ -21,6 +21,21 @@ public class LicenseInfo {
     private int maxUsers;
     private LocalDateTime lastValidatedAt;
 
+    public LicensePlan getPlan() {
+        return LicensePlan.fromLicenseType(licenseType);
+    }
+
+    public String getPlanDisplayName() {
+        return getPlan().getDisplayName();
+    }
+
+    public boolean hasFeature(LicenseFeature feature) {
+        if (feature == null) {
+            return false;
+        }
+        return getPlan().includes(feature.getMinimumPlan());
+    }
+
     /**
      * Check if the license is currently valid (not expired and fingerprint matches)
      */
@@ -46,6 +61,22 @@ public class LicenseInfo {
     public boolean isExpiringSoon() {
         long days = getDaysRemaining();
         return days > 0 && days <= 30;
+    }
+
+    /**
+     * Check if license has already expired
+     */
+    public boolean isExpired() {
+        if (expiryDate == null) return true;
+        return expiryDate.isBefore(LocalDate.now());
+    }
+
+    /**
+     * Check if license expires today
+     */
+    public boolean isExpiresToday() {
+        if (expiryDate == null) return false;
+        return expiryDate.equals(LocalDate.now());
     }
 
     /**

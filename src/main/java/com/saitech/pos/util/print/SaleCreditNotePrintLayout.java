@@ -80,7 +80,7 @@ public final class SaleCreditNotePrintLayout {
         }
 
         return new TransactionPrintDocument(
-                "Credit Note / Return Memo",
+                "Credit Note",
                 PrintDesignSupport.accentDanger(),
                 info,
                 "Returned Items",

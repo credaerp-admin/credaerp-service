@@ -106,9 +106,10 @@ public abstract class BaseDAO<T> {
             setInsertParameters(ps, entity);
             int affected = ps.executeUpdate();
             if (affected > 0) {
-                ResultSet keys = ps.getGeneratedKeys();
-                if (keys.next()) {
-                    setId(entity, keys.getInt(1));
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    if (keys.next()) {
+                        setId(entity, keys.getInt(1));
+                    }
                 }
                 return true;
             }

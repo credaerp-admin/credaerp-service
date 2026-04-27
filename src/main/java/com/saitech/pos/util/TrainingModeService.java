@@ -291,8 +291,10 @@ public class TrainingModeService {
 
     private void copyItemBatches(Connection conn, int sourceTenantId, int trainingTenantId) throws SQLException {
         String sql = """
-                INSERT INTO item_batch (id, item_id, batch_no, expiry_date, quantity, purchase_rate, mrp, tenant_id, created_at)
-                SELECT ib.id + ?, ib.item_id + ?, ib.batch_no, ib.expiry_date, ib.quantity, ib.purchase_rate, ib.mrp, ?, ib.created_at
+                INSERT INTO item_batch (id, item_id, batch_no, expiry_date, quantity, purchase_rate, mrp, vendor_id, tenant_id, created_at)
+                SELECT ib.id + ?, ib.item_id + ?, ib.batch_no, ib.expiry_date, ib.quantity, ib.purchase_rate, ib.mrp,
+                       CASE WHEN ib.vendor_id IS NOT NULL THEN ib.vendor_id + ? ELSE NULL END,
+                       ?, ib.created_at
                 FROM item_batch ib
                 WHERE ib.tenant_id = ?
                 ON CONFLICT (id) DO NOTHING
@@ -300,8 +302,9 @@ public class TrainingModeService {
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TRAINING_ID_OFFSET);
             ps.setInt(2, TRAINING_ID_OFFSET);
-            ps.setInt(3, trainingTenantId);
-            ps.setInt(4, sourceTenantId);
+            ps.setInt(3, TRAINING_ID_OFFSET);
+            ps.setInt(4, trainingTenantId);
+            ps.setInt(5, sourceTenantId);
             ps.executeUpdate();
         }
     }

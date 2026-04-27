@@ -54,11 +54,15 @@ public class CustomerSelectController implements Initializable {
     @FXML
     private ProgressIndicator loadingIndicator;
     @FXML
-    private Label paginationLabel;
-    @FXML
     private Button prevPageBtn;
     @FXML
     private Button nextPageBtn;
+    @FXML
+    private Label headerLabel;
+    @FXML
+    private Label paginationLabel;
+    @FXML
+    private Button customerSelectEditBtn, customerSelectNewBtn;
 
     private int currentPage = 0;
     private static final int ITEMS_PER_PAGE = 50; // Smaller page for selection dialog
@@ -102,6 +106,16 @@ public class CustomerSelectController implements Initializable {
         });
         
         loadCustomers();
+        applyTerminology();
+    }
+
+    private void applyTerminology() {
+        String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+        if (headerLabel != null) headerLabel.setText("Select " + term);
+        if (customerSelectEditBtn != null) customerSelectEditBtn.setText("✏️ Edit " + term);
+        if (customerSelectNewBtn != null) customerSelectNewBtn.setText("➕ New " + term);
+        if (nameCol != null) nameCol.setText(term + " Name");
+        if (searchField != null) searchField.setPromptText("Search " + term.toLowerCase() + " by name, phone or email...");
     }
 
     private void setupTable() {
@@ -136,7 +150,7 @@ public class CustomerSelectController implements Initializable {
     private void loadCustomers() {
         loadingIndicator.setVisible(true);
         customerTable.setOpacity(0.5);
-        customerTable.setPlaceholder(new Label("Loading customers..."));
+        customerTable.setPlaceholder(new Label("Loading " + com.saitech.pos.util.FeatureFlags.getCustomerTerm().toLowerCase() + "s..."));
         
         final String query = searchField.getText() != null ? searchField.getText().trim() : "";
         final int offset = currentPage * ITEMS_PER_PAGE;
@@ -166,7 +180,8 @@ public class CustomerSelectController implements Initializable {
                 customerList.setAll(page.customers());
                 customerTable.setItems(customerList);
                 if (page.customers().isEmpty()) {
-                    customerTable.setPlaceholder(new Label(query.isEmpty() ? "No customers found." : "No results for '" + query + "'"));
+                    String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm().toLowerCase();
+                    customerTable.setPlaceholder(new Label(query.isEmpty() ? "No " + term + "s found." : "No results for '" + query + "'"));
                 }
                 applyPendingSelection();
                 updatePaginationUI();
@@ -182,7 +197,7 @@ public class CustomerSelectController implements Initializable {
                 logger.error("Failed to load customers for selection", getException());
                 loadingIndicator.setVisible(false);
                 customerTable.setOpacity(1.0);
-                customerTable.setPlaceholder(new Label("Error loading customers."));
+                customerTable.setPlaceholder(new Label("Error loading " + com.saitech.pos.util.FeatureFlags.getCustomerTerm().toLowerCase() + "s."));
             }
         };
         AppExecutor.runTask(loadTask);
@@ -257,7 +272,8 @@ public class CustomerSelectController implements Initializable {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/customer_form.fxml"));
             VBox page = loader.load();
             Stage dialogStage = new Stage();
-            dialogStage.setTitle(customer == null ? "Register New Patient" : "Edit Patient Details");
+            String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+            dialogStage.setTitle(customer == null ? "Register New " + term : "Edit " + term + " Details");
             dialogStage.initModality(Modality.WINDOW_MODAL);
             dialogStage.initOwner(customerTable.getScene().getWindow());
             Scene scene = new Scene(page);

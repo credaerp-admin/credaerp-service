@@ -1,6 +1,7 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.model.Tax;
+import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
@@ -25,6 +26,7 @@ public class TaxDAO extends BaseDAO<Tax> {
         tax.setId(JdbcUtil.safeGetInt(rs, "id"));
         tax.setName(JdbcUtil.safeGetString(rs, "name"));
         tax.setPercentage(JdbcUtil.safeGetBigDecimal(rs, "percentage"));
+        tax.setTaxType(GstComplianceUtil.resolveSupplyCategory(JdbcUtil.safeGetString(rs, "tax_type")));
         tax.setDefault(rs.getBoolean("is_default"));
         tax.setDescription(JdbcUtil.safeGetString(rs, "description"));
         tax.setCreatedAt(JdbcUtil.safeGetString(rs, "created_at"));
@@ -43,31 +45,33 @@ public class TaxDAO extends BaseDAO<Tax> {
 
     @Override
     protected String buildInsertQuery() {
-        return "INSERT INTO tax (name, percentage, is_default, description, tenant_id) VALUES (?, ?, ?, ?, ?)";
+        return "INSERT INTO tax (name, percentage, tax_type, is_default, description, tenant_id) VALUES (?, ?, ?, ?, ?, ?)";
     }
 
     @Override
     protected String buildUpdateQuery() {
-        return "UPDATE tax SET name = ?, percentage = ?, is_default = ?, description = ? WHERE id = ? AND tenant_id = ?";
+        return "UPDATE tax SET name = ?, percentage = ?, tax_type = ?, is_default = ?, description = ? WHERE id = ? AND tenant_id = ?";
     }
 
     @Override
     protected void setInsertParameters(PreparedStatement ps, Tax tax) throws SQLException {
         ps.setString(1, tax.getName());
         ps.setBigDecimal(2, tax.getPercentage());
-        ps.setBoolean(3, tax.isDefault());
-        ps.setString(4, tax.getDescription());
-        ps.setInt(5, TenantContext.getCurrentTenantId());
+        ps.setString(3, GstComplianceUtil.resolveSupplyCategory(tax.getTaxType()));
+        ps.setBoolean(4, tax.isDefault());
+        ps.setString(5, tax.getDescription());
+        ps.setInt(6, TenantContext.getCurrentTenantId());
     }
 
     @Override
     protected void setUpdateParameters(PreparedStatement ps, Tax tax) throws SQLException {
         ps.setString(1, tax.getName());
         ps.setBigDecimal(2, tax.getPercentage());
-        ps.setBoolean(3, tax.isDefault());
-        ps.setString(4, tax.getDescription());
-        ps.setInt(5, tax.getId());
-        ps.setInt(6, TenantContext.getCurrentTenantId());
+        ps.setString(3, GstComplianceUtil.resolveSupplyCategory(tax.getTaxType()));
+        ps.setBoolean(4, tax.isDefault());
+        ps.setString(5, tax.getDescription());
+        ps.setInt(6, tax.getId());
+        ps.setInt(7, TenantContext.getCurrentTenantId());
     }
 
     public Tax getDefaultTax() {

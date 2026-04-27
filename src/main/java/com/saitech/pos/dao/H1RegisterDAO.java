@@ -58,9 +58,11 @@ public class H1RegisterDAO {
                 "    h1.customer_phone, " +
                 "    h1.customer_address, " +
                 "    h1.doctor_name, " +
+                "    i.net_content, " +
                 "    u.full_name AS dispensed_by " +
                 "FROM h1_dispensing_register h1 " +
                 "LEFT JOIN sales_invoice si ON h1.sale_invoice_id = si.id AND si.tenant_id = h1.tenant_id " +
+                "LEFT JOIN item i ON h1.item_id = i.id AND i.tenant_id = h1.tenant_id " +
                 "LEFT JOIN app_user u ON h1.dispensed_by = u.id AND u.tenant_id = h1.tenant_id " +
                 "WHERE h1.dispensed_at BETWEEN ? AND ? " +
                 "  AND h1.record_status = 'Active' " +
@@ -75,21 +77,23 @@ public class H1RegisterDAO {
             ps.setInt(4, limit);
             ps.setInt(5, offset);
 
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                Map<String, Object> record = new HashMap<>();
-                record.put("invoice_date", JdbcUtil.safeGetLocalDateTime(rs, "invoice_date"));
-                record.put("invoice_no", JdbcUtil.safeGetString(rs, "invoice_no"));
-                record.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
-                record.put("schedule_name", JdbcUtil.safeGetString(rs, "schedule_name"));
-                record.put("batch_no", JdbcUtil.safeGetString(rs, "batch_no"));
-                record.put("quantity", JdbcUtil.safeGetInt(rs, "quantity"));
-                record.put("customer_name", JdbcUtil.safeGetString(rs, "customer_name"));
-                record.put("customer_phone", JdbcUtil.safeGetString(rs, "customer_phone"));
-                record.put("customer_address", JdbcUtil.safeGetString(rs, "customer_address"));
-                record.put("doctor_name", JdbcUtil.safeGetString(rs, "doctor_name"));
-                record.put("dispensed_by", JdbcUtil.safeGetString(rs, "dispensed_by"));
-                records.add(record);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> record = new HashMap<>();
+                    record.put("invoice_date", JdbcUtil.safeGetLocalDateTime(rs, "invoice_date"));
+                    record.put("invoice_no", JdbcUtil.safeGetString(rs, "invoice_no"));
+                    record.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
+                    record.put("schedule_name", JdbcUtil.safeGetString(rs, "schedule_name"));
+                    record.put("batch_no", JdbcUtil.safeGetString(rs, "batch_no"));
+                    record.put("quantity", JdbcUtil.safeGetInt(rs, "quantity"));
+                    record.put("customer_name", JdbcUtil.safeGetString(rs, "customer_name"));
+                    record.put("customer_phone", JdbcUtil.safeGetString(rs, "customer_phone"));
+                    record.put("customer_address", JdbcUtil.safeGetString(rs, "customer_address"));
+                    record.put("doctor_name", JdbcUtil.safeGetString(rs, "doctor_name"));
+                    record.put("net_content", JdbcUtil.safeGetString(rs, "net_content"));
+                    record.put("dispensed_by", JdbcUtil.safeGetString(rs, "dispensed_by"));
+                    records.add(record);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error fetching H1 register records", e);
@@ -133,9 +137,11 @@ public class H1RegisterDAO {
                 "    nr.doctor_name, " +
                 "    nr.doctor_registration_no, " +
                 "    nr.prescription_date, " +
+                "    i.net_content, " +
                 "    u.full_name AS dispensed_by, " +
                 "    si.invoice_no " +
                 "FROM narcotics_register nr " +
+                "LEFT JOIN item i ON nr.item_id = i.id AND i.tenant_id = nr.tenant_id " +
                 "LEFT JOIN app_user u ON nr.dispensed_by = u.id AND u.tenant_id = nr.tenant_id " +
                 "LEFT JOIN sales_invoice si ON nr.sale_invoice_id = si.id AND si.tenant_id = nr.tenant_id " +
                 "WHERE nr.dispensed_at BETWEEN ? AND ? AND nr.tenant_id = ? AND nr.record_status = 'Active' " +
@@ -149,21 +155,23 @@ public class H1RegisterDAO {
             ps.setInt(4, limit);
             ps.setInt(5, offset);
 
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                Map<String, Object> record = new HashMap<>();
-                record.put("dispensed_at", JdbcUtil.safeGetLocalDateTime(rs, "dispensed_at"));
-                record.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
-                record.put("batch_no", JdbcUtil.safeGetString(rs, "batch_no"));
-                record.put("quantity", JdbcUtil.safeGetInt(rs, "quantity"));
-                record.put("customer_name", JdbcUtil.safeGetString(rs, "customer_name"));
-                record.put("customer_address", JdbcUtil.safeGetString(rs, "customer_address"));
-                record.put("doctor_name", JdbcUtil.safeGetString(rs, "doctor_name"));
-                record.put("doctor_registration_no", JdbcUtil.safeGetString(rs, "doctor_registration_no"));
-                record.put("prescription_date", JdbcUtil.safeGetLocalDate(rs, "prescription_date"));
-                record.put("dispensed_by", JdbcUtil.safeGetString(rs, "dispensed_by"));
-                record.put("invoice_no", JdbcUtil.safeGetString(rs, "invoice_no"));
-                records.add(record);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> record = new HashMap<>();
+                    record.put("dispensed_at", JdbcUtil.safeGetLocalDateTime(rs, "dispensed_at"));
+                    record.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
+                    record.put("batch_no", JdbcUtil.safeGetString(rs, "batch_no"));
+                    record.put("quantity", JdbcUtil.safeGetInt(rs, "quantity"));
+                    record.put("customer_name", JdbcUtil.safeGetString(rs, "customer_name"));
+                    record.put("customer_address", JdbcUtil.safeGetString(rs, "customer_address"));
+                    record.put("doctor_name", JdbcUtil.safeGetString(rs, "doctor_name"));
+                    record.put("doctor_registration_no", JdbcUtil.safeGetString(rs, "doctor_registration_no"));
+                    record.put("prescription_date", JdbcUtil.safeGetLocalDate(rs, "prescription_date"));
+                    record.put("dispensed_by", JdbcUtil.safeGetString(rs, "dispensed_by"));
+                    record.put("net_content", JdbcUtil.safeGetString(rs, "net_content"));
+                    record.put("invoice_no", JdbcUtil.safeGetString(rs, "invoice_no"));
+                    records.add(record);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error fetching narcotics register records", e);

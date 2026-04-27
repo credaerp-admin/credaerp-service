@@ -72,3 +72,5 @@ build/
 
 # Scratch files
 CheckSchema.java
+# Bundled runtimes for self-contained deployment (Java JRE, PostgreSQL)
+deploy/runtime/

@@ -104,13 +104,16 @@ public class UserManagementController implements Initializable {
             private final HBox buttons = new HBox(5, editBtn, resetPwdBtn);
 
             {
-                editBtn.setStyle("-fx-background-color: #3B82F6; -fx-text-fill: white; -fx-cursor: hand; -fx-padding: 3 8;");
+                buttons.setAlignment(javafx.geometry.Pos.CENTER);
+                editBtn.setMinWidth(70);
+                editBtn.setStyle("-fx-background-color: #3B82F6; -fx-text-fill: white; -fx-cursor: hand; -fx-padding: 4 10; -fx-font-weight: bold;");
                 editBtn.setOnAction(event -> {
                     User user = getTableView().getItems().get(getIndex());
                     editUser(user);
                 });
 
-                resetPwdBtn.setStyle("-fx-background-color: #F59E0B; -fx-text-fill: white; -fx-cursor: hand; -fx-padding: 3 8;");
+                resetPwdBtn.setMinWidth(100);
+                resetPwdBtn.setStyle("-fx-background-color: #F59E0B; -fx-text-fill: white; -fx-cursor: hand; -fx-padding: 4 10; -fx-font-weight: bold;");
                 resetPwdBtn.setOnAction(event -> {
                     User user = getTableView().getItems().get(getIndex());
                     if (user.isAdmin()) {

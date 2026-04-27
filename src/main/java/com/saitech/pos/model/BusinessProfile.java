@@ -1,0 +1,36 @@
+package com.saitech.pos.model;
+
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * Represents the business profile configuration for a Tillio tenant.
+ * Created during first-boot setup and drives feature visibility across the app.
+ */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class BusinessProfile {
+    private int id;
+    private BusinessVertical vertical = BusinessVertical.GENERAL;
+    private String businessName = "Tillio Store";
+    private String tagline;
+    private String iconEmoji = "🏪";
+    private boolean active = true;
+    private String createdAt;
+
+    /**
+     * Convenience: get the effective tagline (profile override or vertical default).
+     */
+    public String getEffectiveTagline() {
+        return (tagline != null && !tagline.isBlank()) ? tagline : vertical.getTagline();
+    }
+
+    /**
+     * Convenience: get the effective icon (profile override or vertical default).
+     */
+    public String getEffectiveIcon() {
+        return (iconEmoji != null && !iconEmoji.isBlank()) ? iconEmoji : vertical.getIcon();
+    }
+}

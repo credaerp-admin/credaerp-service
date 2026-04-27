@@ -84,7 +84,7 @@ public class PhonePePaymentService implements PaymentService {
             payload.put("merchantId", settings.getPhonepeMerchantId());
             payload.put("terminalId", settings.getPhonepeTerminalId());
             payload.put("merchantTransactionId", "T" + System.currentTimeMillis());
-            payload.put("amount", request.getAmount().multiply(new BigDecimal(100)).longValue()); // in paise
+            payload.put("amount", request.getAmount().multiply(BigDecimal.valueOf(100)).longValue()); // in paise
 
             String jsonPayload = objectMapper.writeValueAsString(payload);
 
@@ -144,7 +144,7 @@ public class PhonePePaymentService implements PaymentService {
             Map<String, Object> payload = new HashMap<>();
             payload.put("merchantId", merchantId);
             payload.put("merchantTransactionId", "T" + System.currentTimeMillis());
-            payload.put("amount", request.getAmount().multiply(new BigDecimal(100)).longValue()); // in paise
+            payload.put("amount", request.getAmount().multiply(BigDecimal.valueOf(100)).longValue()); // in paise
             payload.put("terminalId", settings.getPhonepeTerminalId()); // Use Terminal ID for Cloud
             
             String jsonPayload = objectMapper.writeValueAsString(payload);

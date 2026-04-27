@@ -13,8 +13,8 @@
     <!-- Header -->
     <HBox alignment="CENTER_LEFT" spacing="15">
         <VBox HBox.hgrow="ALWAYS">
-            <Label text="Inward Stock Entry" styleClass="header-label"/>
-            <Label text="Add inventory manually or via bulk upload" styleClass="sub-header-label"/>
+            <Label text="Opening Stock / Manual Import" styleClass="header-label"/>
+            <Label text="Use Procurement for vendor bills. Use this screen only for opening stock or non-vendor inward." styleClass="sub-header-label"/>
         </VBox>
         <ProgressIndicator fx:id="stockProgress" visible="false" prefWidth="25" prefHeight="25"/>
         <Button text="Close" onAction="#handleClose" styleClass="secondary-button"/>
@@ -50,7 +50,7 @@
 
                 <!-- Batch Details -->
                 <VBox spacing="15" HBox.hgrow="ALWAYS" styleClass="card">
-                    <Label text="2. Batch &amp; Pricing" styleClass="card-title"/>
+                        <Label text="2. Batch &amp; Pricing" styleClass="card-title"/>
                     <GridPane vgap="15" hgap="20">
                         <columnConstraints>
                             <ColumnConstraints prefWidth="120"/>
@@ -82,7 +82,7 @@
                     
                     <HBox alignment="CENTER_RIGHT" spacing="15">
                         <Button fx:id="clearFormBtn" text="Clear Form" onAction="#clearForm" styleClass="secondary-button"/>
-                        <Button fx:id="addToStockBtn" text="Add to Inventory" onAction="#handleAddToStock" styleClass="primary-button" prefWidth="200"/>
+                        <Button fx:id="addToStockBtn" text="Save Opening Stock" onAction="#handleAddToStock" styleClass="primary-button" prefWidth="200"/>
                     </HBox>
                 </VBox>
             </HBox>
@@ -91,7 +91,7 @@
         <Tab text="Bulk CSV Import">
             <VBox alignment="CENTER" spacing="30" style="-fx-padding: 50 0 0 0;">
                 <VBox alignment="CENTER" spacing="10" maxWidth="600" styleClass="card">
-                    <Label text="Upload Inventory File" styleClass="card-title"/>
+                    <Label text="Upload Opening Stock File" styleClass="card-title"/>
                     <Label text="Allowed format: CSV (Comma Separated Values)" styleClass="details-label"/>
                     <HBox spacing="10" alignment="CENTER">
                         <Button text="📁 Select CSV File" onAction="#handleChooseFile" styleClass="secondary-button" prefWidth="250"/>
@@ -105,9 +105,11 @@
                     <VBox spacing="5" alignment="CENTER">
                         <Label text="Column Order: ItemCode/Barcode, BatchNo, ExpiryDate (dd-MM-yyyy), Quantity, PurchaseRate, MRP, SellingRate" 
                                style="-fx-font-size: 11px; -fx-text-fill: #64748b;"/>
+                        <Label text="Vendor bills should not be loaded here. Use Procurement Entry for normal purchasing." 
+                               style="-fx-font-size: 11px; -fx-text-fill: #B45309; -fx-font-weight: bold;" wrapText="true"/>
                     </VBox>
                     
-                    <Button fx:id="bulkImportBtn" text="Start Bulk Import" onAction="#handleBulkUpload" styleClass="primary-button" prefWidth="300"/>
+                    <Button fx:id="bulkImportBtn" text="Start Opening Stock Import" onAction="#handleBulkUpload" styleClass="primary-button" prefWidth="300"/>
                 </VBox>
             </VBox>
         </Tab>

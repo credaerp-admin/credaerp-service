@@ -55,58 +55,31 @@ class DashboardAnalyticsTest {
 
     @Test
     void testGetDashboardStats_KPIAggregation() throws SQLException {
-        // Mock multiple result sets for different dashboard queries
-        // This requires careful sequential stubbing for the ps.executeQuery() calls
+        // DashboardDAO uses a single composite query with multiple aggregates
+        // Mock the result set to return values for each column
         
-        // 1. Item counts
         when(mockResultSet.next()).thenReturn(true, false);
-        when(mockResultSet.getInt("total")).thenReturn(500);
-        when(mockResultSet.getInt("low_stock")).thenReturn(25);
         
-        // 2. Today Sale
-        ResultSet mockRsSale = mock(ResultSet.class);
-        when(mockRsSale.next()).thenReturn(true, false);
-        when(mockRsSale.getBigDecimal("total")).thenReturn(new BigDecimal("1500.00"));
-
-        // 3. Gross Profit (and common fallback for others)
-        ResultSet mockRsProfit = mock(ResultSet.class);
-        when(mockRsProfit.next()).thenReturn(true, false);
-        when(mockRsProfit.getBigDecimal("profit")).thenReturn(new BigDecimal("350.00"));
-        when(mockRsProfit.getBigDecimal("total")).thenReturn(BigDecimal.ZERO);
-        when(mockRsProfit.getString(anyString())).thenReturn("Other");
-
-        // Stub executeQuery to return enough result sets for all 12 queries in getDashboardStats
-        // This prevents the infinite loop where the last stubbed RS (mockRsProfit) might 
-        // return true forever if incorrectly stubbed, or just return mockRsProfit for many queries.
-        when(mockPreparedStatement.executeQuery()).thenReturn(
-                mockResultSet, // 1. Item counts
-                mockRsSale,    // 2. Today Sale
-                mockRsProfit,  // 3. Today Purchase
-                mockRsProfit,  // 4. Month Sale
-                mockRsProfit,  // 5. Month Purchase
-                mockRsProfit,  // 6. Total Customers
-                mockRsProfit,  // 7. Total Vendors
-                mockRsProfit,  // 8. Monthly sales chart
-                mockRsProfit,  // 9. Payment mode split
-                mockRsProfit,  // 10. Expired items
-                mockRsProfit,  // 11. Expiring soon
-                mockRsProfit   // 12. Gross Profit
-        );
-
-        // However, DashboardDAO calls many ps.setInt for tenantId
-        // In a real DAO test with many queries, it's better to verify the key ones.
+        // Map all the columns in the composite query
+        when(mockResultSet.getInt("total_items")).thenReturn(500);
+        when(mockResultSet.getInt("low_stock_items")).thenReturn(25);
+        when(mockResultSet.getBigDecimal("today_sale")).thenReturn(new BigDecimal("1500.00"));
+        when(mockResultSet.getBigDecimal("today_purchase")).thenReturn(new BigDecimal("800.00"));
+        when(mockResultSet.getBigDecimal("month_sale")).thenReturn(new BigDecimal("45000.00"));
+        when(mockResultSet.getBigDecimal("month_purchase")).thenReturn(new BigDecimal("25000.00"));
+        when(mockResultSet.getInt("total_customers")).thenReturn(150);
+        when(mockResultSet.getInt("total_vendors")).thenReturn(25);
+        when(mockResultSet.getInt("held_sales_count")).thenReturn(3);
+        when(mockResultSet.getBigDecimal("held_sales_value")).thenReturn(new BigDecimal("5000.00"));
         
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+
         DashboardStats stats = dashboardDAO.getDashboardStats();
         
-        // Due to the way DashboardDAO is structured (sequential try-with-resources),
-        // each query gets a new PreparedStatement if we were using a real pool.
-        // With our mock, we just stub the sequence.
-        
         assertNotNull(stats);
-        // Depending on which stubs were hit (DashboardDAO has ~10 queries), 
-        // we verify the first few.
         assertEquals(500, stats.getTotalItems());
         assertEquals(25, stats.getLowStockItems());
+        assertEquals(new BigDecimal("1500.00"), stats.getTodaySale());
     }
 
     @Test

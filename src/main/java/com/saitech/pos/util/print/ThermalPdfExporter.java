@@ -101,7 +101,7 @@ public final class ThermalPdfExporter {
     private static float drawShopHeader(PDPageContentStream cs, CompanySettings settings,
                                         Fonts f, float y) throws IOException {
         String name = settings != null && settings.getPharmacyName() != null
-                && !settings.getPharmacyName().isBlank() ? settings.getPharmacyName() : "ArogyaPOS";
+                && !settings.getPharmacyName().isBlank() ? settings.getPharmacyName() : com.saitech.pos.util.FeatureFlags.getBrandName();
         y = centred(cs, f.bold, NAME_SZ, BLACK, y, name);
 
         String addr = settings != null ? nul(settings.getFullAddress(), "") : "";
@@ -147,10 +147,10 @@ public final class ThermalPdfExporter {
         float[] ws = colWidths();
         for (List<String> row : doc.rows()) {
             // Column 0 = medicine + details, Column 1/2 = prices, Column 6 = net amount
-            String itemDetail = row.size() > 0 ? row.get(0) : "-";
+            String itemDetail = !row.isEmpty() ? row.get(0) : "-";
             String qty        = row.size() > 2 ? row.get(2) : "";
             String rate       = row.size() > 3 ? row.get(3) : "-";   // MRP/Rate cell
-            String net        = row.size() > 0 ? row.get(row.size() - 1) : "-"; // Net (last col)
+            String net        = !row.isEmpty() ? row.get(row.size() - 1) : "-"; // Net (last col)
 
             // Combine item name + qty for first column
             String col0 = itemDetail.split("\n")[0]; // just item name
@@ -217,7 +217,7 @@ public final class ThermalPdfExporter {
                                             CompanySettings settings, Fonts f) throws IOException {
         float h = MARGIN;
         // Shop header
-        String name = settings != null ? nul(settings.getPharmacyName(), "ArogyaPOS") : "ArogyaPOS";
+        String name = settings != null ? nul(settings.getPharmacyName(), com.saitech.pos.util.FeatureFlags.getBrandName()) : com.saitech.pos.util.FeatureFlags.getBrandName();
         h += lh(NAME_SZ) + lh(SMALL_SZ) * 3 + 3f; // name + 3 meta lines
         h += lh(BODY_SZ + 1f) + 3f; // doc title
 
@@ -230,7 +230,7 @@ public final class ThermalPdfExporter {
             h += lh(SMALL_SZ) + 4f; // header
             float[] ws = colWidths();
             for (List<String> row : doc.rows()) {
-                String col0 = (row.size() > 0 ? row.get(0).split("\n")[0] : "-")
+                String col0 = (!row.isEmpty() ? row.get(0).split("\n")[0] : "-")
                         + (row.size() > 2 ? "\n" + row.get(2).split("\n")[0] : "");
                 h += wrapText(col0, f.body, SMALL_SZ, ws[0] - 2f).size() * lh(SMALL_SZ) + 1f;
             }
@@ -334,7 +334,7 @@ public final class ThermalPdfExporter {
 
     private static float tw(PDFont font, float sz, String t) throws IOException {
         try { return font.getStringWidth(san(nul(t, ""))) / 1000f * sz; }
-        catch (Exception e) { return t.length() * sz * 0.45f; }
+        catch (Exception _) { return t.length() * sz * 0.45f; }
     }
 
     private static float lh(float sz) { return sz + LINE_GAP; }

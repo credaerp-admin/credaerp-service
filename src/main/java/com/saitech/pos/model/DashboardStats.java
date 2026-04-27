@@ -1,6 +1,5 @@
 package com.saitech.pos.model;
 
-import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
@@ -8,7 +7,6 @@ import java.util.Map;
 
 @Data
 @NoArgsConstructor
-@AllArgsConstructor
 public class DashboardStats {
     private int totalItems;
     private int lowStockItems;
@@ -28,4 +26,6 @@ public class DashboardStats {
     private BigDecimal expiryValueRisk;
     private int heldSalesCount;
     private BigDecimal heldSalesValue;
+    private int advanceOrdersActive;  // Active (non-terminal) advance orders
+    private int advanceOrdersReady;   // Orders in READY_FOR_PICKUP status
 }

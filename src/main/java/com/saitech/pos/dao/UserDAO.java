@@ -37,39 +37,40 @@ public class UserDAO {
             ps.setString(1, username);
             ps.setInt(2, TenantContext.getCurrentTenantId());
 
-            ResultSet rs = ps.executeQuery();
-            if (rs.next()) {
-                String storedHash = rs.getString("password_hash");
-                boolean isAuthenticated = false;
-                boolean needsUpgrade = false;
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    String storedHash = rs.getString("password_hash");
+                    boolean isAuthenticated = false;
+                    boolean needsUpgrade = false;
 
-                // Check if it's the new PBKDF2 format (iterations:saltBase64:hashBase64)
-                if (storedHash != null && storedHash.contains(":")) {
-                    isAuthenticated = verifyPBKDF2Password(password, storedHash);
-                } else {
-                    // Fallback to legacy SHA-256 validation
-                    String legacyHash = hashLegacySHA256(password);
-                    if (legacyHash.equals(storedHash)) {
-                        isAuthenticated = true;
-                        needsUpgrade = true;
+                    // Check if it's the new PBKDF2 format (iterations:saltBase64:hashBase64)
+                    if (storedHash != null && storedHash.contains(":")) {
+                        isAuthenticated = verifyPBKDF2Password(password, storedHash);
+                    } else {
+                        // Fallback to legacy SHA-256 validation
+                        String legacyHash = hashLegacySHA256(password);
+                        if (legacyHash.equals(storedHash)) {
+                            isAuthenticated = true;
+                            needsUpgrade = true;
+                        }
                     }
-                }
 
-                if (isAuthenticated) {
-                    logger.info("User {} authenticated successfully.", username);
-                    User user = mapResultSetToUser(rs);
+                    if (isAuthenticated) {
+                        logger.info("User {} authenticated successfully.", username);
+                        User user = mapResultSetToUser(rs);
 
-                    // Transparently upgrade legacy passwords to PBKDF2 upon successful login
-                    if (needsUpgrade) {
-                        logger.info("Automatically upgrading password hash security for user: {}", username);
-                        upgradeUserPassword(conn, user.getId(), password);
+                        // Transparently upgrade legacy passwords to PBKDF2 upon successful login
+                        if (needsUpgrade) {
+                            logger.info("Automatically upgrading password hash security for user: {}", username);
+                            upgradeUserPassword(conn, user.getId(), password);
+                        }
+                        return user;
+                    } else {
+                        logger.warn("Authentication failed for user: {}", username);
                     }
-                    return user;
                 } else {
                     logger.warn("Authentication failed for user: {}", username);
                 }
-            } else {
-                logger.warn("Authentication failed for user: {}", username);
             }
         } catch (SQLException e) {
             logger.error("Database error during authentication for user: {}", username, e);
@@ -139,9 +140,10 @@ public class UserDAO {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, id);
             ps.setInt(2, TenantContext.getCurrentTenantId());
-            ResultSet rs = ps.executeQuery();
-            if (rs.next()) {
-                return mapResultSetToUser(rs);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToUser(rs);
+                }
             }
         } catch (SQLException e) {
             logger.error("Database error in UserDAO.getUserById for id: {}", id, e);
@@ -160,9 +162,10 @@ public class UserDAO {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, username);
             ps.setInt(2, TenantContext.getCurrentTenantId());
-            ResultSet rs = ps.executeQuery();
-            if (rs.next()) {
-                return mapResultSetToUser(rs);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToUser(rs);
+                }
             }
         } catch (SQLException e) {
             logger.error("Database error in UserDAO.getUserByUsername for username: {}", username, e);
@@ -208,9 +211,10 @@ public class UserDAO {
 
             int affected = ps.executeUpdate();
             if (affected > 0) {
-                ResultSet keys = ps.getGeneratedKeys();
-                if (keys.next()) {
-                    user.setId(keys.getInt(1));
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    if (keys.next()) {
+                        user.setId(keys.getInt(1));
+                    }
                 }
                 logger.info("User inserted successfully: {}", user.getUsername());
                 return true;

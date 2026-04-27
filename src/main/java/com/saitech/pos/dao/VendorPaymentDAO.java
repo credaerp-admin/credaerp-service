@@ -26,10 +26,10 @@ public class VendorPaymentDAO {
         String sql = "INSERT INTO vendor_payment (vendor_id, payment_date, amount, payment_mode, notes, purchase_invoice_id, tenant_id) " +
                      "VALUES (?, ?, ?, ?, ?, ?, ?)";
 
-        Connection conn = null;
-        try {
-            conn = DatabaseUtil.getConnection();
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
+            try {
 
             try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
                 if (!validateVendorPayment(conn, payment)) {
@@ -51,9 +51,10 @@ public class VendorPaymentDAO {
 
                 int affected = ps.executeUpdate();
                 if (affected > 0) {
-                    ResultSet rs = ps.getGeneratedKeys();
-                    if (rs.next()) {
-                        payment.setId(rs.getInt(1));
+                    try (ResultSet rs = ps.getGeneratedKeys()) {
+                        if (rs.next()) {
+                            payment.setId(rs.getInt(1));
+                        }
                     }
                     if (payment.getPurchaseInvoiceId() != null && payment.getPurchaseInvoiceId() > 0) {
                         if (!updatePurchaseInvoiceBalance(conn, payment.getPurchaseInvoiceId(), payment.getAmount())) {
@@ -74,24 +75,22 @@ public class VendorPaymentDAO {
                     return true;
                 }
             }
-        } catch (SQLException e) {
-            if (conn != null) {
+            } catch (SQLException e) {
                 try {
                     conn.rollback();
                 } catch (SQLException ex) {
                     logger.error("Error rolling back vendor payment transaction", ex);
                 }
-            }
-            logger.error("Error saving vendor payment", e);
-        } finally {
-            if (conn != null) {
+                logger.error("Error saving vendor payment", e);
+            } finally {
                 try {
-                    conn.setAutoCommit(true);
-                    conn.close();
+                    conn.setAutoCommit(previousAutoCommit);
                 } catch (SQLException e) {
-                    logger.error("Error closing vendor payment connection", e);
+                    logger.error("Error restoring auto-commit for vendor payment connection", e);
                 }
             }
+        } catch (SQLException e) {
+            logger.error("Error saving vendor payment", e);
         }
         return false;
     }

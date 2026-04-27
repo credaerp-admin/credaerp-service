@@ -3,6 +3,7 @@ package com.saitech.pos.model;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import java.math.BigDecimal;
 
 @Data
 @NoArgsConstructor
@@ -15,6 +16,12 @@ public class MedicineMaster {
     private String categoryName;
     private String manufacturerName;
     private String drugSchedule;
+    private String packSizeLabel;
+    private String unitName;
+    private String unitSymbol;
+    private BigDecimal mrp;
+    private BigDecimal ratio;
+    private String netContent;
     
     @Override
     public String toString() {

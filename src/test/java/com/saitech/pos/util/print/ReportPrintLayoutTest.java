@@ -1,6 +1,6 @@
 package com.saitech.pos.util.print;
 
-import javafx.embed.swing.JFXPanel;
+import com.saitech.pos.util.JavaFxTestBootstrap;
 import javafx.scene.Node;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -16,7 +16,7 @@ class ReportPrintLayoutTest {
 
     @BeforeAll
     static void setupJavaFx() {
-        new JFXPanel();
+        JavaFxTestBootstrap.initToolkit();
     }
 
     @Test

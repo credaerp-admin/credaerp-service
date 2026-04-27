@@ -8,24 +8,26 @@
 <VBox alignment="CENTER" spacing="25" prefWidth="500" prefHeight="400"
       xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
       fx:controller="com.saitech.pos.controller.FirstBrandingController"
-      style="-fx-background-color: linear-gradient(to bottom right, #1a1a2e, #16213e); -fx-padding: 40; -fx-background-radius: 15;">
+      style="-fx-base: #1a1a2e; -fx-background-color: linear-gradient(to bottom right, #1a1a2e, #16213e); -fx-padding: 40; -fx-background-radius: 15;">
 
     <VBox alignment="CENTER" spacing="10">
-        <Label text="🏥" style="-fx-font-size: 60px;" />
-        <Label text="Welcome to Your POS" style="-fx-text-fill: white; -fx-font-size: 28px; -fx-font-weight: 800;" />
+        <Label text="🏬" style="-fx-font-size: 60px;" />
+        <Label text="Welcome to Tillio" style="-fx-text-fill: white; -fx-font-size: 28px; -fx-font-weight: 800;" />
         <Label text="Let's personalize your experience" style="-fx-text-fill: #aab2bd; -fx-font-size: 14px;" />
     </VBox>
 
     <Separator style="-fx-opacity: 0.2;" />
 
     <VBox spacing="15">
-        <Label text="Pharmacy Configuration" style="-fx-text-fill: #27ae60; -fx-font-weight: bold; -fx-font-size: 14px;" />
-        <TextField fx:id="pharmacyNameField" promptText="Pharmacy Name (e.g. Apollo Pharmacy)"
+        <Label text="Business Configuration" style="-fx-text-fill: #27ae60; -fx-font-weight: bold; -fx-font-size: 14px;" />
+        <TextField fx:id="pharmacyNameField" promptText="Business Name (e.g. Tillio Retail, Apollo Pharmacy)"
                    style="-fx-background-color: rgba(255,255,255,0.1); -fx-text-fill: white; -fx-padding: 10; -fx-background-radius: 8;" />
+        <ComboBox fx:id="verticalComboBox" promptText="Select Business Vertical" maxWidth="Infinity"
+                  style="-fx-background-color: #2d3436; -fx-text-fill: white; -fx-background-radius: 8; -fx-padding: 5;"/>
     </VBox>
 
     <VBox fx:id="adminSetupBox" spacing="15">
-        <Label text="Initial Administrator Setup" style="-fx-text-fill: #3498db; -fx-font-weight: bold; -fx-font-size: 44px;" />
+        <Label text="Initial Administrator Setup" style="-fx-text-fill: #3498db; -fx-font-weight: bold; -fx-font-size: 14px;" />
         <TextField fx:id="adminFullNameField" promptText="Admin Full Name"
                    style="-fx-background-color: rgba(255,255,255,0.1); -fx-text-fill: white; -fx-padding: 10; -fx-background-radius: 8;" />
         <TextField fx:id="adminUsernameField" promptText="Admin Username"

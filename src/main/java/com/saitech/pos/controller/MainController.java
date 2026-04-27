@@ -4,6 +4,7 @@ import com.saitech.pos.dao.AuditDAO;
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.DashboardDAO;
 import com.saitech.pos.model.CompanySettings;
+import com.saitech.pos.model.LicenseFeature;
 import com.saitech.pos.model.DashboardStats;
 import com.saitech.pos.model.LicenseInfo;
 import com.saitech.pos.util.AlertUtil;
@@ -13,6 +14,9 @@ import com.saitech.pos.model.User;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TrainingModeService;
+import com.saitech.pos.util.FeatureFlags;
+import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.model.BusinessProfile;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -25,6 +29,7 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
@@ -47,15 +52,30 @@ public class MainController implements Initializable {
     @FXML private Label saleLabel;
     @FXML private Label purchaseLabel;
     @FXML private Label expiryLabel;
+    @FXML private Label customersLabel;
+    @FXML private Label vendorsLabel;
     @FXML private Label pharmacyNameLabel;
     @FXML private Label licenseStatusLabel;
     @FXML private Label sidebarBrandLabel;
+    @FXML private Label sidebarIconLabel;
+    @FXML private Label sidebarSubtitleLabel;
+    @FXML private Label taglineLabel;
+    @FXML private Label statusBarVersionLabel;
     @FXML private Label versionLabel;
     @FXML private Label environmentLabel;
     @FXML private Label trainingModeBadge;
     @FXML private StackPane contentArea;
     @FXML private VBox navMenu;
     @FXML private ToggleButton trainingModeToggle;
+    @FXML private Button posNavBtn;
+    @FXML private Button inventoryNavBtn;
+    @FXML private Button purchaseNavBtn;
+    @FXML private Button advanceOrderNavBtn;
+    @FXML private Button reportsNavBtn;
+    @FXML private Button clinicalNavBtn;
+    @FXML private Button intelligenceNavBtn;
+    @FXML private Button eodNavBtn;
+    @FXML private Button supportNavBtn;
 
     private DashboardDAO dashboardDAO = new DashboardDAO();
     private AuditDAO auditDAO = new AuditDAO();
@@ -76,7 +96,19 @@ public class MainController implements Initializable {
         javafx.application.Platform.runLater(this::loadPharmacyBranding);
         checkLicenseStatus();
         applyRoleBasedAccess();
+        applyFeatureGuards();
         showDashboard();
+
+        // Background cleanup tasks (Held sales, uncollected Advance Orders, and Archive rotations)
+        AppExecutor.runTask(new javafx.concurrent.Task<Void>() {
+            @Override protected Void call() {
+                new com.saitech.pos.dao.HeldSaleDAO().cleanupExpiredHeldSales();
+                new com.saitech.pos.dao.AdvanceOrderDAO().autoCancelUnpaidOrders();
+                com.saitech.pos.dao.InventoryLedgerDAO.archiveOldData();
+                new com.saitech.pos.dao.AuditDAO().archiveOldData();
+                return null;
+            }
+        });
 
         // Refresh quick stats every 60 seconds + check session
         sessionTimeline = new Timeline(new KeyFrame(Duration.minutes(1), e -> {
@@ -110,35 +142,37 @@ public class MainController implements Initializable {
     }
 
     /**
-     * Load pharmacy name from CompanySettings for branding
+     * Load branding from the cached business profile
      */
     private void loadPharmacyBranding() {
-        javafx.concurrent.Task<CompanySettings> loadTask = new javafx.concurrent.Task<>() {
-            @Override
-            protected CompanySettings call() throws Exception {
-                return companySettingsDAO.getSettings();
-            }
-        };
+        BusinessProfile bp = TenantContext.getBusinessProfile();
+        if (bp == null) {
+            // Fallback for edge cases where profile isn't cached yet
+            bp = new com.saitech.pos.dao.BusinessProfileDAO().getProfile();
+            TenantContext.setBusinessProfile(bp);
+        }
 
-        loadTask.setOnSucceeded(e -> {
-            CompanySettings cs = loadTask.getValue();
-            if (cs != null) {
-                String pharmacyName = cs.getPharmacyName();
-                if (pharmacyNameLabel != null) {
-                    pharmacyNameLabel.setText("🏥 " + pharmacyName);
-                }
-                if (sidebarBrandLabel != null) {
-                    sidebarBrandLabel.setText(pharmacyName);
-                }
-                updateWindowTitle(pharmacyName);
-            }
-        });
+        String businessName = bp.getBusinessName();
+        String icon = bp.getEffectiveIcon();
+        String tagline = bp.getEffectiveTagline();
+
+        if (pharmacyNameLabel != null) pharmacyNameLabel.setText(businessName);
+        if (sidebarBrandLabel != null) sidebarBrandLabel.setText(businessName);
+        if (sidebarIconLabel != null) sidebarIconLabel.setText(icon);
+        if (taglineLabel != null) taglineLabel.setText(tagline);
+        if (sidebarSubtitleLabel != null) {
+            sidebarSubtitleLabel.setText(FeatureFlags.isPharmacy() ? "Pharmacy Management" : "Retail Management");
+        }
+        
+        applyFeatureGuards();
+        updateWindowTitle(businessName);
 
         if (versionLabel != null) {
             versionLabel.setText("Version " + Constants.APP_VERSION);
         }
-        
-        AppExecutor.runTask(loadTask);
+        if (statusBarVersionLabel != null) {
+            statusBarVersionLabel.setText("v" + Constants.APP_VERSION);
+        }
     }
 
     /**
@@ -163,16 +197,18 @@ public class MainController implements Initializable {
                 return;
             }
 
-            long days = license.getDaysRemaining();
-            if (days <= 0) {
+            if (license.isExpired()) {
                 licenseStatusLabel.setText("❌ LICENSE EXPIRED");
                 licenseStatusLabel.setStyle("-fx-text-fill: -t-danger;");
-            } else if (days <= 30) {
+            } else if (license.isExpiresToday()) {
+                licenseStatusLabel.setText("⌛ EXPIRES TODAY");
+                licenseStatusLabel.setStyle("-fx-text-fill: -t-warning;");
+            } else if (license.isExpiringSoon()) {
+                long days = license.getDaysRemaining();
                 licenseStatusLabel.setText("⌛ RENEW SOON: " + days + " DAYS");
                 licenseStatusLabel.setStyle("-fx-text-fill: -t-warning;");
             } else {
-                // Only show detailed status if it's "safe" but keep it professional
-                licenseStatusLabel.setText("✅ Licensed to: " + license.getPharmacyName());
+                licenseStatusLabel.setText("✅ " + license.getPlanDisplayName() + " Plan • " + license.getPharmacyName());
                 licenseStatusLabel.setStyle("-fx-text-fill: -color-primary;");
             }
         });
@@ -239,9 +275,40 @@ public class MainController implements Initializable {
                 }
             }
         });
+
+        applyLicenseBasedAccess();
+        applyFeatureBasedAccess();
+    }
+
+    private void applyFeatureBasedAccess() {
+        applyFeatureGuards();
+    }
+
+    private void applyFeatureGuards() {
+        boolean isPharmacy = FeatureFlags.isPharmacy();
+        if (clinicalNavBtn != null) {
+            boolean enabled = isPharmacy && FeatureFlags.isClinicalEnabled();
+            clinicalNavBtn.setVisible(enabled);
+            clinicalNavBtn.setManaged(enabled);
+        }
+        if (purchaseNavBtn != null) {
+            purchaseNavBtn.setText(isPharmacy ? "Procurement" : "Purchase");
+        }
+        if (purchaseLabel != null) {
+            purchaseLabel.setText(isPharmacy ? "📥 Procurement: Rs. 0" : "📥 Purchase: Rs. 0");
+        }
+        if (expiryLabel != null) {
+            expiryLabel.setText(isPharmacy ? "⚠️ Expiring: 0" : "⚠️ Near Expiry: 0");
+        }
+        if (advanceOrderNavBtn != null) {
+            // Usually pharmacy specific in this context, but let's keep it for now unless requested
+        }
     }
 
     private void checkSessionTimeout() {
+        if (Boolean.getBoolean("pos.test.mode")) {
+            return;
+        }
         if (!SessionManager.isLoggedIn() && !isLoggedOut) {
             javafx.application.Platform.runLater(() -> {
                 if (isLoggedOut) return;
@@ -266,15 +333,36 @@ public class MainController implements Initializable {
         statsTask.setOnSucceeded(e -> {
             DashboardStats stats = statsTask.getValue();
             if (stats != null) {
-                inventoryLabel.setText("📦 Stock: " + stats.getTotalItems() + "/" + stats.getLowStockItems());
-                saleLabel.setText("💰 Today: Rs. " + String.format("%,.0f", stats.getTodaySale()));
-                purchaseLabel.setText("📥 Procurement: Rs. " + String.format("%,.0f", stats.getTodayPurchase()));
-                expiryLabel.setText("⚠️ Expiring: " + stats.getExpiringSoonItems());
+                if (inventoryLabel != null) {
+                    inventoryLabel.setText("📦 Stock: " + stats.getTotalItems() + "/" + stats.getLowStockItems());
+                }
+                if (saleLabel != null) {
+                    saleLabel.setText("💰 Today: Rs. " + String.format("%,.0f", stats.getTodaySale()));
+                }
+                if (purchaseLabel != null) {
+                    String prefix = FeatureFlags.isPharmacy() ? "📥 Procurement: Rs. " : "📥 Purchase: Rs. ";
+                    purchaseLabel.setText(prefix + String.format("%,.0f", stats.getTodayPurchase()));
+                }
+                if (expiryLabel != null) {
+                    String prefix = FeatureFlags.isPharmacy() ? "⚠️ Expiring: " : "⚠️ Near Expiry: ";
+                    expiryLabel.setText(prefix + stats.getExpiringSoonItems());
+                }
+                
+                // NOTE: customersLabel and vendorsLabel have been removed from this controller
+                // as they are not defined in main.fxml. If you want to display them,
+                // add them to main.fxml first and then uncomment below:
+                // if (customersLabel != null) {
+                //     customersLabel.setText("👥 Customers: " + stats.getTotalCustomers());
+                // }
+                // if (vendorsLabel != null) {
+                //     vendorsLabel.setText("🏭 Vendors: " + stats.getTotalVendors());
+                // }
             }
         });
 
         statsTask.setOnFailed(e -> {
-            logger.warn("Error refreshing quick stats: {}", statsTask.getException().getMessage());
+            logger.warn("Error refreshing quick stats: {}", statsTask.getException() != null ? 
+                    statsTask.getException().getMessage() : "Unknown error");
         });
 
         AppExecutor.runTask(statsTask);
@@ -307,18 +395,27 @@ public class MainController implements Initializable {
     @FXML
     private void showReports() {
         SessionManager.touchSession();
+        if (!requireFeature(LicenseFeature.ADVANCED_REPORTS)) {
+            return;
+        }
         loadView("reports.fxml");
     }
 
     @FXML
     private void showClinical() {
         SessionManager.touchSession();
+        if (!requireFeature(LicenseFeature.CLINICAL_ANALYTICS)) {
+            return;
+        }
         loadView("clinical.fxml");
     }
 
     @FXML
     private void showIntelligence() {
         SessionManager.touchSession();
+        if (!requireFeature(LicenseFeature.STOCK_FORECASTING)) {
+            return;
+        }
         loadView("inventory_intelligence.fxml");
     }
 
@@ -326,6 +423,15 @@ public class MainController implements Initializable {
     private void showMasters() {
         SessionManager.touchSession();
         loadView("masters.fxml");
+    }
+
+    @FXML
+    private void showAdvanceOrders() {
+        SessionManager.touchSession();
+        if (!requireFeature(LicenseFeature.ADVANCE_ORDERS)) {
+            return;
+        }
+        loadView("advance_orders.fxml");
     }
 
     @FXML
@@ -337,12 +443,18 @@ public class MainController implements Initializable {
     @FXML
     private void showSupport() {
         SessionManager.touchSession();
+        if (!requireFeature(LicenseFeature.SUPPORT_DIAGNOSTICS)) {
+            return;
+        }
         loadView("support_diagnostics.fxml");
     }
 
     @FXML
     private void showDayClosure() {
         SessionManager.touchSession();
+        if (!requireFeature(LicenseFeature.DAY_CLOSURE)) {
+            return;
+        }
         loadView("day_closure.fxml");
     }
 
@@ -366,6 +478,7 @@ public class MainController implements Initializable {
         SessionManager.logout();
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/login.fxml"));
+            loader.setClassLoader(getClass().getClassLoader());
             Parent loginView = loader.load();
             if (contentArea.getScene() != null) {
                 contentArea.getScene().setRoot(loginView);
@@ -378,11 +491,44 @@ public class MainController implements Initializable {
     private void loadView(String fxml) {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/" + fxml));
+            loader.setClassLoader(getClass().getClassLoader());
             Parent view = loader.load();
             contentArea.getChildren().setAll(view);
         } catch (IOException e) {
             logger.error("Error loading FXML view: {}", fxml, e);
         }
+    }
+
+    private void applyLicenseBasedAccess() {
+        applyFeatureLock(advanceOrderNavBtn, LicenseFeature.ADVANCE_ORDERS);
+        applyFeatureLock(reportsNavBtn, LicenseFeature.ADVANCED_REPORTS);
+        applyFeatureLock(eodNavBtn, LicenseFeature.DAY_CLOSURE);
+        applyFeatureLock(supportNavBtn, LicenseFeature.SUPPORT_DIAGNOSTICS);
+        applyFeatureLock(clinicalNavBtn, LicenseFeature.CLINICAL_ANALYTICS);
+        applyFeatureLock(intelligenceNavBtn, LicenseFeature.STOCK_FORECASTING);
+    }
+
+    private void applyFeatureLock(Button button, LicenseFeature feature) {
+        if (button == null || feature == null) {
+            return;
+        }
+        if (!LicenseManager.hasFeature(feature)) {
+            button.setDisable(true);
+            button.setOpacity(0.6);
+            button.setTooltip(new javafx.scene.control.Tooltip(
+                    feature.getDisplayName() + " is available in " + feature.getMinimumPlan().getDisplayName() + " plan and above."));
+        }
+    }
+
+    private boolean requireFeature(LicenseFeature feature) {
+        if (feature == null || LicenseManager.hasFeature(feature)) {
+            return true;
+        }
+        AlertUtil.showInfo(
+                "Upgrade Required",
+                feature.getDisplayName() + " requires " + feature.getMinimumPlan().getDisplayName()
+                        + " plan. Please upgrade your license to unlock this module.");
+        return false;
     }
 
     @FXML
@@ -513,14 +659,16 @@ public class MainController implements Initializable {
             if (sessionTimeline != null) {
                 sessionTimeline.stop();
             }
-            Parent root = FXMLLoader.load(getClass().getResource("/fxml/main.fxml"));
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/main.fxml"));
+            loader.setClassLoader(getClass().getClassLoader());
+            Parent root = loader.load();
             contentArea.getScene().setRoot(root);
         } catch (IOException e) {
             logger.error("Error reloading main workspace", e);
         }
     }
 
-    private void updateWindowTitle(String pharmacyName) {
+    private void updateWindowTitle(String businessName) {
         if (contentArea == null) {
             return;
         }
@@ -528,13 +676,13 @@ public class MainController implements Initializable {
         if (scene == null || !(scene.getWindow() instanceof Stage stage)) {
             return;
         }
-        String suffix = SessionManager.isTrainingMode() ? " — Training Sandbox" : " — Pharmacy Management System";
-        stage.setTitle(pharmacyName + suffix);
+        String suffix = SessionManager.isTrainingMode() ? " — Training Sandbox" : " — Tillio POS";
+        stage.setTitle(businessName + suffix);
     }
 
     /**
      * Register global keyboard shortcuts on the scene.
-     * F1=POS, F2=Procurement, F5=Customers, F8=Reports, F9=Inventory, Ctrl+L=Logout
+     * F1=POS, F2=Procurement, F3=Advance Orders, F5=Customers, F8=Reports, F9=Inventory, Ctrl+L=Logout
      */
     private void registerGlobalShortcuts() {
         if (contentArea.getScene() == null) return;
@@ -543,37 +691,29 @@ public class MainController implements Initializable {
             if (isLoggedOut) return;
             SessionManager.touchSession();
 
-            switch (event.getCode()) {
-                case F1:
-                    showPOS();
-                    event.consume();
-                    break;
-                case F2:
-                    showPurchase();
-                    event.consume();
-                    break;
-                case F5:
-                    showCustomers();
-                    event.consume();
-                    break;
-                case F8:
-                    showReports();
-                    event.consume();
-                    break;
-                case F9:
-                    showInventory();
-                    event.consume();
-                    break;
-                case L:
-                    if (event.isControlDown()) {
-                        logout();
-                        event.consume();
-                    }
-                    break;
-                default:
-                    break;
+            if (event.getCode() == KeyCode.F1) {
+                showPOS();
+                event.consume();
+            } else if (event.getCode() == KeyCode.F2) {
+                showPurchase();
+                event.consume();
+            } else if (event.getCode() == KeyCode.F5) {
+                showCustomers();
+                event.consume();
+            } else if (event.getCode() == KeyCode.F8) {
+                showReports();
+                event.consume();
+            } else if (event.getCode() == KeyCode.F3) {
+                showAdvanceOrders();
+                event.consume();
+            } else if (event.getCode() == KeyCode.F9) {
+                showInventory();
+                event.consume();
+            } else if (event.getCode() == KeyCode.L && event.isControlDown()) {
+                logout();
+                event.consume();
             }
         });
-        logger.info("Global keyboard shortcuts registered (F1-F9, Ctrl+L)");
+        logger.info("Global keyboard shortcuts registered (F1-F9, Ctrl+L, F3)");
     }
 }

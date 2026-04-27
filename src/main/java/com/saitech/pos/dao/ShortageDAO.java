@@ -6,6 +6,7 @@ import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import java.sql.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -231,13 +232,14 @@ public class ShortageDAO {
         }
     }
 
-    public void fulfillShortagesFromPurchase(Connection conn, int vendorId, int purchaseInvoiceId, List<PurchaseItem> purchaseItems) throws SQLException {
+    public List<FulfillmentAllocation> fulfillShortagesFromPurchase(Connection conn, int vendorId, int purchaseInvoiceId, List<PurchaseItem> purchaseItems) throws SQLException {
         if (conn == null || purchaseItems == null || purchaseItems.isEmpty()) {
-            return;
+            return List.of();
         }
 
         int tenantId = TenantContext.getCurrentTenantId();
         Timestamp now = Timestamp.valueOf(LocalDateTime.now());
+        List<FulfillmentAllocation> allocations = new ArrayList<>();
         String selectSql = "SELECT s.*, i.name as item_name, v.name as vendor_name FROM shortage s " +
                 "JOIN item i ON s.item_id = i.id AND i.tenant_id = s.tenant_id " +
                 "LEFT JOIN vendor v ON s.vendor_id = v.id AND v.tenant_id = s.tenant_id " +
@@ -275,10 +277,20 @@ public class ShortageDAO {
                     updatePs.setInt(6, step.shortageId());
                     updatePs.setInt(7, tenantId);
                     updatePs.addBatch();
+                    allocations.add(new FulfillmentAllocation(
+                            step.shortageId(),
+                            purchaseItem.getItemId(),
+                            purchaseItem.getBatchId(),
+                            purchaseItem.getBatchNo(),
+                            purchaseItem.getExpiryDate(),
+                            step.allocatedQty(),
+                            vendorId > 0 ? vendorId : null,
+                            purchaseInvoiceId));
                 }
             }
             updatePs.executeBatch();
         }
+        return allocations;
     }
 
     static List<FulfillmentStep> planFulfillment(List<Shortage> shortages, int receivedQty) {
@@ -352,6 +364,17 @@ public class ShortageDAO {
     }
 
     record FulfillmentStep(int shortageId, int allocatedQty, int newFulfilledQty, String newStatus) {
+    }
+
+    public record FulfillmentAllocation(
+            int shortageId,
+            int itemId,
+            int batchId,
+            String batchNo,
+            LocalDate expiryDate,
+            int allocatedQty,
+            Integer vendorId,
+            int purchaseInvoiceId) {
     }
 
 }

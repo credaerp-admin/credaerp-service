@@ -136,7 +136,8 @@ public class BackupManager {
     }
 
     public static LocalDateTime getLastSuccessfulBackupTime() {
-        String sql = "SELECT MAX(created_at) AS last_backup FROM backup_history WHERE status = 'SUCCESS'";
+        // OPTIMIZATION: Use index on (status, created_at DESC) for fast lookup
+        String sql = "SELECT created_at AS last_backup FROM backup_history WHERE status = 'SUCCESS' ORDER BY created_at DESC LIMIT 1";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {

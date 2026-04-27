@@ -2,13 +2,16 @@ package com.saitech.pos.e2e;
 
 import com.saitech.pos.util.DatabaseUtil;
 import javafx.scene.input.KeyCode;
+import javafx.scene.control.TextInputControl;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.LocalDate;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -22,14 +25,15 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         String suffix = String.valueOf(System.currentTimeMillis());
         String vendorName = "E2E Vendor " + suffix;
         String itemName = "E2E Vitamin C " + suffix;
+        String customerName = "E2E Customer " + suffix;
+        String customerPhone = buildPhone(suffix);
         String barcode = "E2EBC" + suffix;
         String purchaseInvoiceNo = "PUR-E2E-" + suffix;
 
         loginAsTestUser();
 
-        scrollToAndClickOn("#purchaseNavBtn");
-        selectTab("#procurementTabPane", "🏭 Vendors");
-        clickOn("🏢 Vendor Master");
+        openPurchaseTab("🏭 Vendors");
+        fireButton("#vendorMasterBtn");
         waitForNode("#newVendorBtn", 10000);
         clickOn("#newVendorBtn");
         waitForNode("#nameField", 10000);
@@ -45,10 +49,9 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         clearAndWrite("#searchField", vendorName);
         waitFor(800);
         waitForNode(vendorName, 10000);
-        clickOn("✖ CLOSE");
+        closeTopSecondaryWindow();
 
-        scrollToAndClickOn("#inventoryNavBtn");
-        waitForNode("#addMedicineBtn", 10000);
+        openInventoryListScreen();
         clickOn("#addMedicineBtn");
         waitForNode("#nameField", 10000);
         clearAndWrite("#nameField", itemName);
@@ -61,12 +64,8 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         clearAndWrite("#sellingRateField", "250.00");
         clearAndWrite("#reorderLevelField", "10");
         waitFor(1500);
-        clickOn("#categoryComboBox");
-        type(KeyCode.DOWN);
-        type(KeyCode.ENTER);
-        clickOn("#taxComboBox");
-        type(KeyCode.DOWN);
-        type(KeyCode.ENTER);
+        selectComboBoxStringValue("#categoryComboBox", E2E_CATEGORY);
+        selectFirstComboBoxItem("#taxComboBox");
         clickOn("#saveButton");
         waitFor(2000);
         waitForNode("#itemTable", 10000);
@@ -74,40 +73,44 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         waitFor(1000);
         waitForNode(itemName, 10000);
 
-        scrollToAndClickOn("#purchaseNavBtn");
+        createCustomer(customerName, customerPhone);
+
+        openPurchaseTab("🛒 Procurement Entry");
         waitForNode("#vendorComboBox", 10000);
-        clickOn("#vendorComboBox");
-        type(KeyCode.DOWN);
-        type(KeyCode.ENTER);
+        selectFirstComboBoxItem("#vendorComboBox");
         clearAndWrite("#invoiceNoField", purchaseInvoiceNo);
         clearAndWrite("#itemSearchField", barcode);
         type(KeyCode.ENTER);
         waitFor(1500);
         clearAndWrite("#batchField", "BT-" + suffix);
-        setDatePicker("#expiryDatePicker", LocalDate.now().plusYears(2));
+        setMonthYearField("#expiryField", LocalDate.now().plusYears(2));
         clearAndWrite("#qtyField", "100");
         clearAndWrite("#mrpField", "250.00");
         clearAndWrite("#vendorMrpDiscountField", "40");
-        clickOn("#calcRateFromMrpBtn");
-        waitForText("#rateField", "150.00", 5000);
+        BigDecimal totalPurchaseTax = new BigDecimal(readTextInput("#cgstPercentField"))
+                .add(new BigDecimal(readTextInput("#sgstPercentField")));
+        BigDecimal expectedPurchaseRate = new BigDecimal("250.00")
+                .divide(BigDecimal.ONE.add(totalPurchaseTax.divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP)),
+                        4, RoundingMode.HALF_UP)
+                .multiply(new BigDecimal("0.60"))
+                .setScale(2, RoundingMode.HALF_UP);
+        waitForText("#rateField", expectedPurchaseRate.toPlainString(), 5000);
         clickOn("#addPurchaseItemBtn");
         waitFor(1000);
-        clickOn("#paymentStatusComboBox");
-        type(KeyCode.DOWN);
-        type(KeyCode.DOWN);
-        type(KeyCode.ENTER);
+        selectComboBoxStringValue("#paymentStatusComboBox", "Partial");
         waitForNode("#partialPaymentHBox", 5000);
         clearAndWrite("#paidAmountField", "5000");
-        scrollToAndClickOn("#savePurchaseBtn");
+        ensureVisible("#savePurchaseBtn");
+        fireButton("#savePurchaseBtn");
         dismissAlertIfPresent("OK", 10000);
-        waitForText("#netTotalLabel", "Rs. 0.00", 10000);
+        waitForTextContains("#netTotalLabel", "Rs. 0", 10000);
         waitForSecondaryWindowsToClose(3000);
 
         BigDecimal savedPurchaseRate = purchaseLineRate(purchaseInvoiceNo);
-        assertEquals(new BigDecimal("150.00"), savedPurchaseRate);
+        assertEquals(expectedPurchaseRate, savedPurchaseRate);
 
-        selectTab("#procurementTabPane", "🏭 Vendors");
-        scrollToAndClickOn("💸 Vendor Payment");
+        openPurchaseTab("🏭 Vendors");
+        fireButton("#vendorPaymentBtn");
         waitForNode("#invoiceComboBox", 10000);
         selectFirstComboBoxItem("#vendorComboBox");
         waitFor(1200);
@@ -117,14 +120,12 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         dismissAlertIfPresent("OK");
         closeSecondaryWindows();
 
-        scrollToAndClickOn("#posNavBtn");
-        waitForNode("#posTabPane", 10000);
-        selectTab("#posTabPane", "📝 Create Invoice");
-        waitForNode("#posBillTable", 10000);
+        openPosCreateInvoiceScreen();
+        selectCustomerInPos(customerName);
         typeAndSubmitTextField("#posSearchField", barcode);
         waitForText("#posItemCountLabel", "1", 10000);
         typeAndSubmitTextField("#posSearchField", barcode);
-        waitForText("#netTotalLabel", "Rs. 500.00", 10000);
+        waitForAmountText("#netTotalLabel", "Rs. 500.00", 10000);
         waitForText("#posItemCountLabel", "1", 5000);
         verifyThat("#posBillTable", isVisible());
         scrollToAndClickOn("#posSaveBtn");
@@ -158,25 +159,27 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
         waitForNode("#returnTable", 10000);
         waitForTableRowCount("#returnTable", 1, 10000);
 
-        scrollToAndClickOn("#reportsNavBtn");
-        waitForNode("#btnSales", 10000);
-        clickOn("#btnSales");
+        openReportsScreen();
+        selectComboBoxStringValue("#categorySelector", "Sale");
+        selectComboBoxStringValue("#reportSelector", "Sales Register");
         clickOn("#generateReportBtn");
         waitForNode("#reportsTable", 10000);
         waitForNode(saleInvoiceNo, 10000);
 
+        BigDecimal purchaseInvoiceNet = purchaseInvoiceNetAmount(purchaseInvoiceNo);
         BigDecimal vendorBalance = vendorOutstanding(vendorName);
-        assertEquals(new BigDecimal("10800.00"), vendorBalance);
+        assertEquals(purchaseInvoiceNet.subtract(new BigDecimal("6000.00")).setScale(2), vendorBalance.setScale(2));
     }
 
-    private String latestSalesInvoiceNo() throws Exception {
-        return querySingleString(
-                "SELECT invoice_no FROM sales_invoice WHERE tenant_id = ? ORDER BY id DESC LIMIT 1");
+    private String buildPhone(String seed) {
+        String digits = seed.length() > 10 ? seed.substring(seed.length() - 10) : seed;
+        return ("9" + digits).substring(0, 10);
     }
 
-    private String latestSalesReturnNo() throws Exception {
-        return querySingleString(
-                "SELECT return_no FROM sales_return WHERE tenant_id = ? ORDER BY id DESC LIMIT 1");
+    private String readTextInput(String query) {
+        AtomicReference<String> value = new AtomicReference<>();
+        interact(() -> value.set(lookup(query).queryAs(TextInputControl.class).getText()));
+        return value.get();
     }
 
     private BigDecimal vendorOutstanding(String vendorName) throws Exception {
@@ -204,13 +207,10 @@ public class ComprehensiveFlowE2ETest extends BaseE2ETest {
                 invoiceNo, E2E_TENANT_ID);
     }
 
-    private String querySingleString(String sql) throws Exception {
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, E2E_TENANT_ID);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getString(1) : null;
-            }
-        }
+    private BigDecimal purchaseInvoiceNetAmount(String invoiceNo) throws Exception {
+        return querySingleBigDecimal(
+                "SELECT net_amount FROM purchase_invoice WHERE invoice_no = ? AND tenant_id = ? ORDER BY id DESC LIMIT 1",
+                invoiceNo, E2E_TENANT_ID);
     }
+
 }

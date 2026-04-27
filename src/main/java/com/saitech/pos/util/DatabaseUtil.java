@@ -8,6 +8,8 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,6 +23,8 @@ public class DatabaseUtil {
 
     private static final int MAX_RETRY_ATTEMPTS = 3;
     private static final long RETRY_BASE_DELAY_MS = 500;
+    private static final ReentrantLock poolLock = new ReentrantLock();
+    private static final AtomicBoolean indexesInitialized = new AtomicBoolean(false);
 
     @FunctionalInterface
     interface DataSourceFactory {
@@ -32,9 +36,10 @@ public class DatabaseUtil {
         void sleep(long delayMs) throws InterruptedException;
     }
 
-    private static HikariDataSource getDataSource() throws SQLException {
+    private static HikariDataSource getOrCreateDataSource() throws SQLException {
         if (dataSource == null || dataSource.isClosed()) {
-            synchronized (DatabaseUtil.class) {
+            poolLock.lock();
+            try {
                 if (dataSource == null || dataSource.isClosed()) {
                     HikariConfig config = new HikariConfig();
                     int maxPoolSize = Math.max(2, Constants.DB_POOL_MAX_SIZE);
@@ -66,7 +71,13 @@ public class DatabaseUtil {
                     logger.info("Initializing HikariCP connection pool for database: {} (driver: {})",
                             Constants.DB_URL, Constants.DB_DRIVER);
                     dataSource = createDataSource(config);
+
+                    // NOTE: Do NOT call initializeIndexes() here.
+                    // The pool is created before schema init runs, so tables may not exist yet.
+                    // DatabaseInitializer calls initializeIndexes() after schema execution.
                 }
+            } finally {
+                poolLock.unlock();
             }
         }
         return dataSource;
@@ -76,7 +87,8 @@ public class DatabaseUtil {
         SQLException lastException = null;
         for (int attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
             try {
-                return getDataSource().getConnection();
+                Connection rawConnection = getOrCreateDataSource().getConnection();
+                return MonitoringJdbc.wrapConnection(rawConnection);
             } catch (SQLException e) {
                 lastException = e;
                 if (attempt < MAX_RETRY_ATTEMPTS) {
@@ -98,9 +110,12 @@ public class DatabaseUtil {
 
     public static void closePool() {
         HikariDataSource currentDataSource;
-        synchronized (DatabaseUtil.class) {
+        poolLock.lock();
+        try {
             currentDataSource = dataSource;
             dataSource = null;
+        } finally {
+            poolLock.unlock();
         }
         if (currentDataSource != null && !currentDataSource.isClosed()) {
             logger.info("Closing HikariCP connection pool");
@@ -136,14 +151,53 @@ public class DatabaseUtil {
         return 0;
     }
 
+    public static void initializeIndexes() {
+        if (!indexesInitialized.compareAndSet(false, true)) {
+            return;
+        }
+
+        logger.info("Ensuring critical database performance indexes exist...");
+        String[] indexStatements = {
+            "CREATE INDEX IF NOT EXISTS idx_held_sale_held_at ON held_sale (held_at)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice (tenant_id, invoice_date)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_date ON sales_return (tenant_id, return_date)",
+            "CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date)",
+            "CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item (tenant_id, is_active)",
+            "CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_btree ON medicine_master (brand_name)",
+            "CREATE INDEX IF NOT EXISTS idx_customer_tenant_name ON customer (tenant_id, name)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_return_sales_id ON sales_return (sales_id)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_invoice_customer_id ON sales_invoice (customer_id)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_return_date_id ON sales_return (return_date DESC, id DESC)"
+        };
+
+        try (Connection conn = getConnection();
+             Statement stmt = conn.createStatement()) {
+            int created = 0;
+            for (String sql : indexStatements) {
+                try {
+                    stmt.execute(sql);
+                    created++;
+                } catch (SQLException e) {
+                    // Table may not exist yet (e.g. medicine_master on non-pharmacy verticals)
+                    logger.debug("Index skipped (table may not exist): {}", e.getMessage());
+                }
+            }
+            logger.info("Database performance indexes: {}/{} created.", created, indexStatements.length);
+        } catch (SQLException e) {
+            logger.error("Error initializing database indexes", e);
+            indexesInitialized.set(false);
+        }
+    }
+
     public static String getLastBackupTime() {
-        String sql = "SELECT MAX(created_at) as last_backup FROM backup_history WHERE status = 'SUCCESS'";
+        // OPTIMIZATION: Use LIMIT 1 with ORDER BY instead of MAX() for better index usage
+        String sql = "SELECT created_at as last_backup FROM backup_history WHERE status = 'SUCCESS' ORDER BY created_at DESC LIMIT 1";
         try (Connection conn = getConnection();
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
             if (rs.next()) {
                 LocalDateTime lastBackup = JdbcUtil.safeGetLocalDateTime(rs, "last_backup");
-                return lastBackup.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"));
+                return lastBackup != null ? lastBackup.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) : null;
             }
         } catch (SQLException e) {
             // Table might not exist yet, return null
@@ -163,9 +217,12 @@ public class DatabaseUtil {
     }
 
     static void setDataSourceFactoryForTest(DataSourceFactory factory) {
-        synchronized (DatabaseUtil.class) {
+        poolLock.lock();
+        try {
             closePool();
             dataSourceFactory = factory != null ? factory : DEFAULT_DATA_SOURCE_FACTORY;
+        } finally {
+            poolLock.unlock();
         }
     }
 
@@ -194,5 +251,20 @@ public class DatabaseUtil {
 
     private static boolean isPostgresUrl(String jdbcUrl) {
         return jdbcUrl != null && jdbcUrl.startsWith("jdbc:postgresql:");
+    }
+
+    /**
+     * Get the HikariDataSource for monitoring and health checks
+     * Exposed for ApplicationHealthMonitor to check pool status
+     */
+    public static HikariDataSource getDataSource() {
+        try {
+            if (dataSource != null && !dataSource.isClosed()) {
+                return dataSource;
+            }
+        } catch (Exception e) {
+            logger.warn("Error accessing datasource", e);
+        }
+        return null;
     }
 }

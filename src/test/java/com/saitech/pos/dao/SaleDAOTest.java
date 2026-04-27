@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -55,6 +56,8 @@ class SaleDAOTest {
         when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
         when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
         when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
+        when(mockPreparedStatement.executeUpdate()).thenReturn(1);
+        when(mockPreparedStatement.executeBatch()).thenReturn(new int[] { 1 });
 
         saleDAO = new SaleDAO();
     }
@@ -90,9 +93,8 @@ class SaleDAOTest {
         invoice.setItems(Collections.singletonList(item));
 
         // Mock database interactions
-        when(mockResultSet.next()).thenReturn(false, true); // First false for invoice counter, second true for generated keys
+        when(mockResultSet.next()).thenReturn(false, true, false);
         when(mockResultSet.getInt(1)).thenReturn(123); // Mock invoice ID
-        when(mockPreparedStatement.executeBatch()).thenReturn(new int[] { 1 });
 
         // Execute
         int result = saleDAO.saveSale(invoice);
@@ -169,6 +171,8 @@ class SaleDAOTest {
         assertTrue(saleDAO.getTodaySales(12).isEmpty());
         verify(mockPreparedStatement).setInt(1, 1);
         verify(mockPreparedStatement).setInt(2, 12);
+        verify(mockConnection).prepareStatement(argThat(sql ->
+                sql != null && sql.contains("s.status IS NULL OR s.status != 'Cancelled'")));
     }
 
     @Test
@@ -189,10 +193,10 @@ class SaleDAOTest {
 
         PreparedStatement ledgerStatement = mock(PreparedStatement.class);
         when(mockConnection.prepareStatement(eq(InventoryLedgerDAO.SQL_INSERT))).thenReturn(ledgerStatement);
-        when(mockResultSet.next()).thenReturn(false, true);
+        when(mockResultSet.next()).thenReturn(false, true, false);
         when(mockResultSet.getInt(1)).thenReturn(123);
-        when(mockPreparedStatement.executeBatch()).thenReturn(new int[] { 1 });
-        when(ledgerStatement.executeBatch()).thenThrow(new SQLException("Ledger batch failure"));
+        when(mockPreparedStatement.executeUpdate()).thenReturn(1);
+        when(ledgerStatement.executeUpdate()).thenThrow(new SQLException("Ledger write failure"));
 
         int result = saleDAO.saveSale(invoice);
 

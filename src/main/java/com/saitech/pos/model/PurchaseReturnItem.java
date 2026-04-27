@@ -13,6 +13,7 @@ public class PurchaseReturnItem {
     private int returnId;
     private int purchaseItemId;
     private int itemId;
+    private int batchId;
     private String itemName;
     private String batchNo;
     private int quantity;
@@ -23,6 +24,9 @@ public class PurchaseReturnItem {
     private BigDecimal discountAmount = BigDecimal.ZERO;
     private BigDecimal taxableValue = BigDecimal.ZERO;
     private BigDecimal taxAmount = BigDecimal.ZERO;
+    private BigDecimal cgstAmount = BigDecimal.ZERO;
+    private BigDecimal sgstAmount = BigDecimal.ZERO;
+    private BigDecimal igstAmount = BigDecimal.ZERO;
     private BigDecimal netAmount = BigDecimal.ZERO;
 
     public BigDecimal getUnitRatio() {

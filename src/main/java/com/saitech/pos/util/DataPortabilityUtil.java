@@ -1,5 +1,6 @@
 package com.saitech.pos.util;
 
+import com.saitech.pos.dao.HsnMasterDAO;
 import com.saitech.pos.dao.MedicineMasterDAO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,7 +40,7 @@ public final class DataPortabilityUtil {
 
         try {
             DatabaseInitializer.initialize();
-            TenantContext.setCurrentTenantId(1);
+            TenantContext.setSessionTenantId(1);
             if ("export".equals(action)) {
                 exportData(filePath);
             } else if ("import".equals(action)) {
@@ -58,7 +59,8 @@ public final class DataPortabilityUtil {
 
     public static void exportData(String filePath) throws SQLException, IOException {
         System.out.println("Exporting medicine_master to " + filePath + "...");
-        String sql = "SELECT brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule " +
+        String sql = "SELECT brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, " +
+                "pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content " +
                 "FROM medicine_master ORDER BY brand_name";
 
         int count = 0;
@@ -66,7 +68,7 @@ public final class DataPortabilityUtil {
              Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery(sql);
              PrintWriter writer = new PrintWriter(new BufferedWriter(new FileWriter(filePath)))) {
-            writer.println("brand_name,generic_name,hsn_code,category_name,manufacturer_name,drug_schedule");
+            writer.println("brand_name,generic_name,hsn_code,category_name,manufacturer_name,drug_schedule,pack_size_label,unit_name,unit_symbol,mrp,ratio,net_content");
 
             while (rs.next()) {
                 StringBuilder sb = new StringBuilder();
@@ -75,7 +77,13 @@ public final class DataPortabilityUtil {
                 sb.append(escapeCsv(rs.getString("hsn_code"))).append(",");
                 sb.append(escapeCsv(rs.getString("category_name"))).append(",");
                 sb.append(escapeCsv(rs.getString("manufacturer_name"))).append(",");
-                sb.append(escapeCsv(rs.getString("drug_schedule")));
+                sb.append(escapeCsv(rs.getString("drug_schedule"))).append(",");
+                sb.append(escapeCsv(rs.getString("pack_size_label"))).append(",");
+                sb.append(escapeCsv(rs.getString("unit_name"))).append(",");
+                sb.append(escapeCsv(rs.getString("unit_symbol"))).append(",");
+                sb.append(escapeCsv(rs.getString("mrp"))).append(",");
+                sb.append(escapeCsv(rs.getString("ratio"))).append(",");
+                sb.append(escapeCsv(rs.getString("net_content")));
                 writer.println(sb);
                 count++;
                 if (count % 10000 == 0) {
@@ -90,8 +98,21 @@ public final class DataPortabilityUtil {
     public static void importData(String filePath) throws SQLException, IOException {
         System.out.println("Importing medicine_master from " + filePath + "...");
         int tenantId = TenantContext.getCurrentTenantId();
-        String sql = "INSERT INTO medicine_master (brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule) " +
-                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (brand_name) DO NOTHING";
+        String sql = "INSERT INTO medicine_master (brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, " +
+                "pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+                "ON CONFLICT (brand_name) DO UPDATE SET " +
+                "generic_name = COALESCE(EXCLUDED.generic_name, medicine_master.generic_name), " +
+                "hsn_code = COALESCE(EXCLUDED.hsn_code, medicine_master.hsn_code), " +
+                "category_name = COALESCE(EXCLUDED.category_name, medicine_master.category_name), " +
+                "manufacturer_name = COALESCE(EXCLUDED.manufacturer_name, medicine_master.manufacturer_name), " +
+                "drug_schedule = COALESCE(EXCLUDED.drug_schedule, medicine_master.drug_schedule), " +
+                "pack_size_label = COALESCE(EXCLUDED.pack_size_label, medicine_master.pack_size_label), " +
+                "unit_name = COALESCE(EXCLUDED.unit_name, medicine_master.unit_name), " +
+                "unit_symbol = COALESCE(EXCLUDED.unit_symbol, medicine_master.unit_symbol), " +
+                "mrp = COALESCE(EXCLUDED.mrp, medicine_master.mrp), " +
+                "ratio = COALESCE(EXCLUDED.ratio, medicine_master.ratio), " +
+                "net_content = COALESCE(EXCLUDED.net_content, medicine_master.net_content)";
 
         int count = 0;
         Connection conn = null;
@@ -108,9 +129,26 @@ public final class DataPortabilityUtil {
                     if (fields.length < 6) {
                         continue;
                     }
-                    for (int i = 0; i < 6; i++) {
-                        ps.setString(i + 1, normalize(fields[i]));
+                    String brandName = normalize(readField(fields, 0));
+                    String genericName = normalize(readField(fields, 1));
+                    String importedHsn = HsnMasterDAO.normalizeHsnCode(readField(fields, 2));
+                    String categoryName = normalize(readField(fields, 3));
+                    String manufacturerName = normalize(readField(fields, 4));
+                    if (importedHsn.length() < 8) {
+                        importedHsn = MedicineHsnAutoFillUtil.suggestHsn(importedHsn, categoryName, genericName, brandName);
                     }
+                    ps.setString(1, brandName);
+                    ps.setString(2, genericName);
+                    ps.setString(3, importedHsn.isBlank() ? null : importedHsn);
+                    ps.setString(4, categoryName);
+                    ps.setString(5, manufacturerName);
+                    ps.setString(6, normalize(readField(fields, 5)));
+                    ps.setString(7, normalize(readField(fields, 6)));
+                    ps.setString(8, normalize(readField(fields, 7)));
+                    ps.setString(9, normalize(readField(fields, 8)));
+                    ps.setBigDecimal(10, parseBigDecimal(readField(fields, 9)));
+                    ps.setBigDecimal(11, parseBigDecimal(readField(fields, 10)));
+                    ps.setString(12, normalize(readField(fields, 11)));
                     ps.addBatch();
                     count++;
 
@@ -161,6 +199,9 @@ public final class DataPortabilityUtil {
         System.out.println("Adding unique drug schedules...");
         int scheduleCount = insertDistinctSchedule(conn, tenantId);
         System.out.println("Added " + scheduleCount + " unique drug schedules.");
+
+        int unitCount = insertDistinctUnits(conn, tenantId);
+        System.out.println("Added " + unitCount + " unique units.");
 
         System.out.println("Adding unique generic salt names (this may take a moment)...");
         int genericCount = insertDistinctGenericContent(conn, tenantId);
@@ -225,6 +266,26 @@ public final class DataPortabilityUtil {
         }
     }
 
+    private static int insertDistinctUnits(Connection conn, int tenantId) throws SQLException {
+        String sql = "INSERT INTO unit (unit_code, name, symbol, description, is_loose_unit, is_packing_unit, tenant_id) " +
+                "SELECT DISTINCT " +
+                "UPPER(TRIM(COALESCE(NULLIF(mm.unit_symbol, ''), NULLIF(mm.unit_name, '')))), " +
+                "UPPER(TRIM(COALESCE(NULLIF(mm.unit_name, ''), NULLIF(mm.unit_symbol, '')))), " +
+                "UPPER(TRIM(NULLIF(mm.unit_symbol, ''))), " +
+                "'Auto-imported from Reference', true, false, ? " +
+                "FROM medicine_master mm " +
+                "WHERE COALESCE(NULLIF(TRIM(mm.unit_name), ''), NULLIF(TRIM(mm.unit_symbol), '')) IS NOT NULL " +
+                "AND NOT EXISTS (" +
+                "  SELECT 1 FROM unit u " +
+                "  WHERE u.tenant_id = ? " +
+                "    AND (" +
+                "      UPPER(COALESCE(u.unit_code, '')) = UPPER(TRIM(COALESCE(NULLIF(mm.unit_symbol, ''), NULLIF(mm.unit_name, '')))) " +
+                "      OR UPPER(COALESCE(u.name, '')) = UPPER(TRIM(COALESCE(NULLIF(mm.unit_name, ''), NULLIF(mm.unit_symbol, ''))))" +
+                "    )" +
+                ")";
+        return executeDistinctInsert(conn, sql, tenantId);
+    }
+
     public static void ensureMedicineMasterTableExists(Connection conn) throws SQLException {
         new MedicineMasterDAO().initializeMasterData();
     }
@@ -241,6 +302,25 @@ public final class DataPortabilityUtil {
 
     private static String normalize(String value) {
         return value == null ? null : value.trim();
+    }
+
+    private static String readField(String[] fields, int index) {
+        if (index < 0 || index >= fields.length) {
+            return null;
+        }
+        return fields[index];
+    }
+
+    private static java.math.BigDecimal parseBigDecimal(String value) {
+        String normalized = normalize(value);
+        if (normalized == null || normalized.isEmpty()) {
+            return null;
+        }
+        try {
+            return new java.math.BigDecimal(normalized);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private static String[] parseCsvLine(String line) {

@@ -55,7 +55,9 @@ public class DayClosureController implements Initializable {
                     calculateTotalExpected();
                     calculateDifference();
                 }
-            } catch (Exception ex) {}
+            } catch (Exception ex) {
+                logger.debug("Ignoring invalid opening balance input while typing: '{}'", newVal);
+            }
         });
         
         loadCurrentClosure();
@@ -65,10 +67,13 @@ public class DayClosureController implements Initializable {
     private void handleFetchLastCash() {
         if (currentClosure != null && currentClosure.getId() > 0) return;
         
+        LocalDate targetDate = closureDatePicker != null && closureDatePicker.getValue() != null
+                ? closureDatePicker.getValue()
+                : LocalDate.now();
         javafx.concurrent.Task<BigDecimal> task = new javafx.concurrent.Task<>() {
             @Override
             protected BigDecimal call() {
-                return dao.getLatestClosureActualCash();
+                return dao.getLatestClosureActualCashOnOrBefore(targetDate);
             }
         };
         task.setOnSucceeded(e -> {
@@ -93,11 +98,27 @@ public class DayClosureController implements Initializable {
         javafx.concurrent.Task<DayClosure> task = new javafx.concurrent.Task<>() {
             @Override
             protected DayClosure call() {
+                // First: Check for any unclosed shifts from previous days
+                DayClosure stale = dao.findStaleShift();
+                if (stale != null) {
+                    // Force reconciliation for the stale date
+                    return dao.generateClosureSummary(stale.getClosureDate());
+                }
+                
+                // Second: Normal today summary
                 return dao.generateClosureSummary(LocalDate.now());
             }
         };
         task.setOnSucceeded(e -> {
             this.currentClosure = task.getValue();
+            if (currentClosure != null && currentClosure.getClosureDate().isBefore(LocalDate.now()) && "OPEN".equals(currentClosure.getStatus())) {
+                javafx.application.Platform.runLater(() -> {
+                    closureDatePicker.setValue(currentClosure.getClosureDate());
+                    AlertUtil.showWarning("Stale Shift Detected", 
+                        "An unclosed shift from " + currentClosure.getClosureDate() + " was detected. " +
+                        "You must close this shift before starting today's operations.");
+                });
+            }
             updateUI();
         });
         task.setOnFailed(e -> {
@@ -218,8 +239,12 @@ public class DayClosureController implements Initializable {
         
         // Handle "Start New Shift" mode
         if (currentClosure.getId() > 0 && "CLOSED".equals(currentClosure.getStatus())) {
+            BigDecimal carryForwardCash = currentClosure.getActualCashCounted() != null
+                    ? currentClosure.getActualCashCounted()
+                    : BigDecimal.ZERO;
             currentClosure = new DayClosure();
             currentClosure.setClosureDate(LocalDate.now());
+            currentClosure.setOpeningBalance(carryForwardCash);
             updateUI();
             return;
         }
@@ -271,7 +296,13 @@ public class DayClosureController implements Initializable {
             
             currentClosure.setActualCashCounted(actualCash);
             currentClosure.setCashShortExcess(diff);
-            currentClosure.setNotes(notesArea.getText() == null ? "" : notesArea.getText().trim());
+            
+            String notes = notesArea.getText() == null ? "" : notesArea.getText().trim();
+            if (currentClosure.getClosureDate().isBefore(LocalDate.now())) {
+                String auditNote = "[LATE CLOSURE recorded on " + LocalDateTime.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME) + "]";
+                notes = notes.isEmpty() ? auditNote : notes + " " + auditNote;
+            }
+            currentClosure.setNotes(notes);
             currentClosure.setStatus("CLOSED");
         }
         

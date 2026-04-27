@@ -18,13 +18,21 @@ public class SaleInvoice {
     private int customerId;
     private String customerName;
     private String customerPhone;
+    private String customerAddress;
+    private String customerGstin;
+    private String documentType;
+    private String supplyType;
+    private String placeOfSupplyStateCode;
+    private boolean reverseCharge;
+    private String filingPeriod;
     private LocalDateTime invoiceDate;
     private BigDecimal totalAmount = BigDecimal.ZERO;        // Total MRP
     private BigDecimal discountAmount = BigDecimal.ZERO;     // Total discount
     private BigDecimal taxableAmount = BigDecimal.ZERO;      // Total item price after discount
-    private BigDecimal cgstAmount = BigDecimal.ZERO;         // Total CGST
-    private BigDecimal sgstAmount = BigDecimal.ZERO;         // Total SGST
-    private BigDecimal taxAmount = BigDecimal.ZERO;          // Total tax (CGST + SGST)
+    private BigDecimal cgstAmount = BigDecimal.ZERO;         // Total CGST (intra-state)
+    private BigDecimal sgstAmount = BigDecimal.ZERO;         // Total SGST (intra-state)
+    private BigDecimal igstAmount = BigDecimal.ZERO;         // Total IGST (inter-state)
+    private BigDecimal taxAmount = BigDecimal.ZERO;          // Total tax (CGST + SGST + IGST)
     private BigDecimal netAmount = BigDecimal.ZERO;          // Final amount
     private BigDecimal roundOff = BigDecimal.ZERO;           // Round off amount
     private String paymentMode;
@@ -38,6 +46,8 @@ public class SaleInvoice {
     private BigDecimal reissuedCreditAmount = BigDecimal.ZERO;
     private int loyaltyPointsRedeemed;
     private BigDecimal loyaltyAmountRedeemed = BigDecimal.ZERO;
+    private String advanceOrderNo;
+    private BigDecimal appliedAdvanceAmount = BigDecimal.ZERO;
     private int createdBy;
     private String createdByUsername;
     private String createdAt;
@@ -50,8 +60,14 @@ public class SaleInvoice {
     // Integrated Payment Details
     private String transactionId;
     private String terminalId;
+    private String referenceId;
     private String paymentResponse;
     private SaleReturn reissuedCreditNote;
+    
+    // Amendment Details (GSTR-1 B2BA support)
+    private String originalInvoiceNo;
+    private LocalDateTime originalInvoiceDate;
+    private boolean amendment = false;
 
     public String getPaymentSummary() {
         return SalePaymentUtil.summarize(payments, paymentMode);
@@ -68,4 +84,13 @@ public class SaleInvoice {
     public void setRoundOff(BigDecimal roundOff) {
         this.roundOff = roundOff;
     }
+    // E-Invoice & Transport Details (Phase 2)
+    private String irn;
+    private String ackNo;
+    private LocalDateTime ackDate;
+    private String signedQrCode;
+    private String transporterId;
+    private String transporterName;
+    private String vehicleNo;
+    private BigDecimal distance;
 }

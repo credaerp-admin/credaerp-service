@@ -57,7 +57,7 @@ public class VendorMasterControllerTest extends BaseControllerTest {
         
         // Mock the pagination methods that loadVendors() actually calls
         when(vendorDAO.getVendorCount("")).thenReturn(2);
-        when(vendorDAO.getVendorsPage("", 0, 100)).thenReturn(Arrays.asList(v1, v2));
+        when(vendorDAO.getVendorsPage("", 0, 10)).thenReturn(Arrays.asList(v1, v2));
         
         // Manually trigger search/load after mocking behavior to populate table
         interact(vendorMasterController::handleSearch);

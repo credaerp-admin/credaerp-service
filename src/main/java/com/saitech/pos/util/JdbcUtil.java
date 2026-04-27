@@ -65,6 +65,18 @@ public class JdbcUtil {
         }
     }
 
+    /**
+     * Safely gets an Integer from a ResultSet, returning null if the SQL value is NULL.
+     */
+    public static Integer safeGetInteger(ResultSet rs, String columnName) {
+        try {
+            int val = rs.getInt(columnName);
+            return rs.wasNull() ? null : val;
+        } catch (SQLException e) {
+            return null;
+        }
+    }
+
     public static long safeGetLong(ResultSet rs, String columnName) {
         try {
             return rs.getLong(columnName);

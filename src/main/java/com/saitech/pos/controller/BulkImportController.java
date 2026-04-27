@@ -40,6 +40,14 @@ public class BulkImportController {
     @FXML
     private ComboBox<String> manufacturerColCombo;
     @FXML
+    private ComboBox<String> mrpColCombo;
+    @FXML
+    private ComboBox<String> packSizeColCombo;
+    @FXML
+    private ComboBox<String> unitNameColCombo;
+    @FXML
+    private ComboBox<String> netContentColCombo;
+    @FXML
     private VBox progressContainer;
     @FXML
     private ProgressBar progressBar;
@@ -94,6 +102,11 @@ public class BulkImportController {
                 hsnColCombo.setItems(options);
                 categoryColCombo.setItems(options);
                 manufacturerColCombo.setItems(options);
+                mrpColCombo.setItems(options);
+                packSizeColCombo.setItems(options);
+                unitNameColCombo.setItems(options);
+                netContentColCombo.setItems(options);
+                autoMapCommonColumns();
             }
         } catch (Exception e) {
             showAlert("Error", "Could not read CSV headers: " + e.getMessage());
@@ -126,6 +139,10 @@ public class BulkImportController {
         if (hsnColCombo.getValue() != null) colMap.put("hsn_code", String.valueOf(getIndex(hsnColCombo.getValue())));
         if (categoryColCombo.getValue() != null) colMap.put("category_name", String.valueOf(getIndex(categoryColCombo.getValue())));
         if (manufacturerColCombo.getValue() != null) colMap.put("manufacturer_name", String.valueOf(getIndex(manufacturerColCombo.getValue())));
+        if (mrpColCombo.getValue() != null) colMap.put("mrp", String.valueOf(getIndex(mrpColCombo.getValue())));
+        if (packSizeColCombo.getValue() != null) colMap.put("pack_size_label", String.valueOf(getIndex(packSizeColCombo.getValue())));
+        if (unitNameColCombo.getValue() != null) colMap.put("unit_name", String.valueOf(getIndex(unitNameColCombo.getValue())));
+        if (netContentColCombo.getValue() != null) colMap.put("net_content", String.valueOf(getIndex(netContentColCombo.getValue())));
 
         progressContainer.setVisible(true);
         setBusyState(true, "Importing medicine reference data...");
@@ -253,6 +270,38 @@ public class BulkImportController {
             if (csvHeaders[i].equals(header)) return i;
         }
         return -1;
+    }
+
+    private void autoMapCommonColumns() {
+        autoSelectColumn(brandColCombo, "brand", "brand_name", "trade", "medicine", "item_name", "name");
+        autoSelectColumn(genericColCombo, "generic", "generic_name", "composition", "salt");
+        autoSelectColumn(hsnColCombo, "hsn", "hsn_code");
+        autoSelectColumn(categoryColCombo, "category", "category_name", "division");
+        autoSelectColumn(manufacturerColCombo, "manufacturer", "manufacturer_name", "company", "mfr");
+        autoSelectColumn(mrpColCombo, "mrp", "rate");
+        autoSelectColumn(packSizeColCombo, "pack_size_label", "pack size", "pack_size", "pack", "packing");
+        autoSelectColumn(unitNameColCombo, "unit", "unit_name", "uom");
+        autoSelectColumn(netContentColCombo, "net_content", "net content", "content");
+    }
+
+    private void autoSelectColumn(ComboBox<String> comboBox, String... aliases) {
+        if (comboBox == null || comboBox.getItems() == null || comboBox.getItems().isEmpty()) {
+            return;
+        }
+        for (String header : comboBox.getItems()) {
+            String normalizedHeader = normalizeHeader(header);
+            for (String alias : aliases) {
+                if (normalizedHeader.equals(normalizeHeader(alias))
+                        || normalizedHeader.contains(normalizeHeader(alias))) {
+                    comboBox.getSelectionModel().select(header);
+                    return;
+                }
+            }
+        }
+    }
+
+    private String normalizeHeader(String value) {
+        return value == null ? "" : value.trim().toLowerCase().replaceAll("[^a-z0-9]+", " ");
     }
 
     @FXML

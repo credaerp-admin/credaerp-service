@@ -35,6 +35,10 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -49,9 +53,18 @@ public class PrinterUtil {
 
     private static final Logger log = LoggerFactory.getLogger(PrinterUtil.class);
     private static final CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
-    private static final double PREVIEW_PDF_SCALE = 2.0;
+    private static final double PREVIEW_PDF_SCALE = 3.0;
     private static final double EXPORT_PAGE_PADDING = 12.0;
+    private static final String APP_CSS_PATH = "/css/style.css";
     private static final float PDF_PAGE_WIDTH = PDRectangle.A4.getWidth();
+    private static final ScheduledExecutorService TMP_DELETER = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "TmpPdfDeleter");
+            t.setDaemon(true);
+            return t;
+        }
+    });
 
     // ─── Settings ─────────────────────────────────────────────────────────
 
@@ -63,6 +76,10 @@ public class PrinterUtil {
     private static boolean isThermal(CompanySettings cs) {
         String paperSize = cs != null ? cs.getPaperSize() : null;
         return paperSize != null && paperSize.toLowerCase().startsWith("thermal");
+    }
+
+    static boolean isTestMode() {
+        return "true".equals(System.getProperty("pos.test.mode"));
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -80,6 +97,12 @@ public class PrinterUtil {
     public static Node createInvoiceContent(SaleInvoice invoice) {
         CompanySettings cs = getSettings();
         return SaleInvoicePrintLayout.build(invoice, cs);
+    }
+
+    /** Returns reusable HTML for browser/email/PDF integrations. */
+    public static String createInvoiceHtml(SaleInvoice invoice) {
+        CompanySettings cs = getSettings();
+        return SaleInvoicePrintLayout.html(invoice, cs);
     }
 
     public static void exportInvoiceToPdf(SaleInvoice invoice, Consumer<Boolean> onComplete) {
@@ -194,6 +217,31 @@ public class PrinterUtil {
         exportTransactionToPdf(
                 CustomerPaymentPrintLayout.document(payment, customer, invoice, cs),
                 () -> CustomerPaymentPrintLayout.buildPages(payment, customer, invoice, cs),
+                onComplete);
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  Advance Order
+    // ═══════════════════════════════════════════════════════════════════════
+
+    public static void printAdvanceOrder(AdvanceOrder order) {
+        CompanySettings cs = getSettings();
+        TransactionPrintDocument doc = AdvanceOrderPrintLayout.document(order, cs);
+        String jobName = "Advance_Order" + (order != null ? "_" + order.getOrderNo() : "");
+        printTransactionDoc(doc, cs, jobName,
+                () -> AdvanceOrderPrintLayout.buildPages(order, cs), null);
+    }
+
+    public static Node createAdvanceOrderContent(AdvanceOrder order) {
+        CompanySettings cs = getSettings();
+        return AdvanceOrderPrintLayout.build(order, cs);
+    }
+
+    public static void exportAdvanceOrderToPdf(AdvanceOrder order, Consumer<Boolean> onComplete) {
+        CompanySettings cs = getSettings();
+        exportTransactionToPdf(
+                AdvanceOrderPrintLayout.document(order, cs),
+                () -> AdvanceOrderPrintLayout.buildPages(order, cs),
                 onComplete);
     }
 
@@ -537,6 +585,12 @@ public class PrinterUtil {
             root.setPrefSize(snapshotWidth, snapshotHeight);
             root.resize(snapshotWidth, snapshotHeight);
             Scene scene = new Scene(root, snapshotWidth, snapshotHeight, Color.WHITE);
+            try {
+                String cssUri = PrinterUtil.class.getResource(APP_CSS_PATH).toExternalForm();
+                scene.getStylesheets().add(cssUri);
+            } catch (Exception e) {
+                log.warn("Could not load application CSS for snapshot: {}", APP_CSS_PATH);
+            }
             root.applyCss();
             root.layout();
 
@@ -679,6 +733,9 @@ public class PrinterUtil {
     // ─── Helpers ──────────────────────────────────────────────────────────
 
     private static File choosePdfFile(String jobName) {
+        if (isTestMode()) {
+            return buildTempPdfFallback(jobName);
+        }
         javafx.stage.FileChooser fc = new javafx.stage.FileChooser();
         fc.setTitle("Save " + jobName + " as PDF");
         fc.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("PDF Files", "*.pdf"));
@@ -687,17 +744,24 @@ public class PrinterUtil {
         return fc.showSaveDialog(null);
     }
 
+    private static File buildTempPdfFallback(String jobName) {
+        String sanitizedName = jobName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        return new File(System.getProperty("java.io.tmpdir"),
+                sanitizedName + "_" + System.currentTimeMillis() + ".pdf");
+    }
+
     private static void complete(Consumer<Boolean> cb, boolean success) {
         if (cb != null) javafx.application.Platform.runLater(() -> cb.accept(success));
     }
 
     private static void deleteTmp(File f) {
         if (f != null) {
-            try {
-                // Delay deletion slightly so Desktop.open() has time to read it
-                Thread.sleep(8_000);
-                Files.deleteIfExists(f.toPath());
-            } catch (Exception ignored) {}
+            TMP_DELETER.schedule(() -> {
+                try {
+                    Files.deleteIfExists(f.toPath());
+                } catch (Exception ignored) {
+                }
+            }, 8, TimeUnit.SECONDS);
         }
     }
 }

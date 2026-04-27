@@ -30,9 +30,11 @@ class ReturnEdgeCaseTest {
     private Connection mockConnection;
     private PreparedStatement mockPreparedStatement;
     private ResultSet mockResultSet;
+    private ResultSet mockGeneratedKeys;
 
     @BeforeEach
     void setUp() throws SQLException {
+        CompanySettingsDAO.invalidateCache();
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedTenantContext = mockStatic(TenantContext.class);
         mockedSessionManager = mockStatic(SessionManager.class);
@@ -40,6 +42,7 @@ class ReturnEdgeCaseTest {
         mockConnection = mock(Connection.class);
         mockPreparedStatement = mock(PreparedStatement.class);
         mockResultSet = mock(ResultSet.class);
+        mockGeneratedKeys = mock(ResultSet.class);
 
         mockedDatabaseUtil.when(DatabaseUtil::getConnection).thenReturn(mockConnection);
         mockedTenantContext.when(TenantContext::getCurrentTenantId).thenReturn(1);
@@ -51,15 +54,20 @@ class ReturnEdgeCaseTest {
         when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
         when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
         when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
-        when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
+        when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockGeneratedKeys);
+        when(mockPreparedStatement.executeUpdate()).thenReturn(1);
         when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1}); // Single row success per item
         when(mockResultSet.next()).thenReturn(true);
+        when(mockGeneratedKeys.next()).thenReturn(true);
+        when(mockGeneratedKeys.getInt(1)).thenReturn(1);
+        when(mockResultSet.getInt("last_number")).thenReturn(1);
 
         saleDAO = new SaleDAO();
     }
 
     @AfterEach
     void tearDown() {
+        CompanySettingsDAO.invalidateCache();
         mockedDatabaseUtil.close();
         mockedTenantContext.close();
         mockedSessionManager.close();
@@ -73,11 +81,14 @@ class ReturnEdgeCaseTest {
         
         SaleReturn sr = new SaleReturn();
         sr.setSalesId(10);
+        sr.setReturnNo("RET-PART-001");
         sr.setTotalAmount(new BigDecimal("100.00"));
         sr.setNetAmount(new BigDecimal("100.00"));
         sr.setReturnDate(LocalDateTime.now());
         
         SaleReturnItem item = new SaleReturnItem();
+        item.setItemId(1);
+        item.setBatchNo("B-RET-1");
         item.setSalesItemId(50);
         item.setQuantity(3); // Returning 3 more
         item.setMrp(new BigDecimal("10.00"));
@@ -99,15 +110,14 @@ class ReturnEdgeCaseTest {
         sr.setItems(new ArrayList<>());
         
         SaleReturnItem item = new SaleReturnItem();
+        item.setItemId(1);
+        item.setBatchNo("B-RET-0");
         item.setQuantity(0); // Invalid edge case
         sr.getItems().add(item);
 
-        // Currently SaleDAO doesn't explicitly check item quantity > 0 in saveReturn loop,
-        // but it might fail at DB level. This test flags that we should have a validation guard.
         boolean result = saleDAO.saveReturn(sr, false);
         
-        // We expect it to pass logically based on current code, but we'd prefer it to fail.
-        assertTrue(result); 
+        assertFalse(result);
     }
 
     @Test

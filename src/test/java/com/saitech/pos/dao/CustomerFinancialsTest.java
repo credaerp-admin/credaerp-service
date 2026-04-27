@@ -10,6 +10,7 @@ import org.mockito.MockedStatic;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -73,5 +74,29 @@ class CustomerFinancialsTest {
         verify(mockPreparedStatement, atLeastOnce()).setBigDecimal(eq(1), eq(new BigDecimal("-200.00")));
         verify(mockPreparedStatement, atLeastOnce()).setBigDecimal(eq(2), eq(new BigDecimal("-200.00")));
         verify(mockPreparedStatement).executeUpdate();
+    }
+
+    @Test
+    void testSyncOutstandingBalance_UsesSalesAndCreditsWithoutOpeningBalanceColumn() throws SQLException {
+        PreparedStatement queryStatement = mock(PreparedStatement.class);
+        PreparedStatement updateStatement = mock(PreparedStatement.class);
+        ResultSet resultSet = mock(ResultSet.class);
+
+        when(mockConnection.prepareStatement(anyString())).thenAnswer(invocation -> {
+            String sql = invocation.getArgument(0, String.class);
+            return sql.startsWith("SELECT") ? queryStatement : updateStatement;
+        });
+        when(queryStatement.executeQuery()).thenReturn(resultSet);
+        when(resultSet.next()).thenReturn(true);
+        when(resultSet.getBigDecimal(1)).thenReturn(new BigDecimal("325.00"));
+        when(updateStatement.executeUpdate()).thenReturn(1);
+
+        boolean success = customerDAO.syncOutstandingBalance(mockConnection, 1);
+
+        assertTrue(success);
+        verify(mockConnection).prepareStatement(argThat(sql -> sql.startsWith("SELECT") && !sql.contains("opening_balance")));
+        verify(updateStatement).setBigDecimal(1, new BigDecimal("325.00"));
+        verify(updateStatement).setBigDecimal(2, new BigDecimal("325.00"));
+        verify(updateStatement).executeUpdate();
     }
 }

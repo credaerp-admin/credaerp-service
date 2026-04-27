@@ -7,6 +7,7 @@ import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.dao.CustomerDAO;
 import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.dao.AnalyticsDAO;
+import com.saitech.pos.dao.InventoryIntelligencePage;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseItem;
@@ -129,14 +130,14 @@ public final class CoreFlowPerformanceHarness {
         }));
 
         metrics.add(measure("Inventory intelligence page", 1, 3, () -> {
-            AnalyticsDAO.InventoryIntelligencePage page = analyticsDAO.getInventoryIntelligencePage("", 0, 100);
+            InventoryIntelligencePage page = analyticsDAO.getInventoryIntelligencePage("", 0, 100);
             if (page.items().isEmpty() || page.totalCount() < ITEM_COUNT) {
                 throw new IllegalStateException("Inventory intelligence page returned no rows");
             }
         }));
 
         metrics.add(measure("Inventory intelligence search", 1, 3, () -> {
-            AnalyticsDAO.InventoryIntelligencePage page = analyticsDAO.getInventoryIntelligencePage("PERF ITEM 099", 0, 100);
+            InventoryIntelligencePage page = analyticsDAO.getInventoryIntelligencePage("PERF ITEM 099", 0, 100);
             if (page.items().isEmpty()) {
                 throw new IllegalStateException("Inventory intelligence search returned no rows");
             }

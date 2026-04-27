@@ -1,5 +1,6 @@
 package com.saitech.pos.controller;
 
+import javafx.collections.ObservableList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -9,7 +10,16 @@ import com.saitech.pos.dao.ManufacturerDAO;
 import com.saitech.pos.dao.ScheduleDAO;
 import com.saitech.pos.dao.TaxDAO;
 import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.dao.UnitDAO;
+import com.saitech.pos.dao.RackDAO;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.GstComplianceUtil;
+import com.saitech.pos.util.FeatureFlags;
+import com.saitech.pos.model.ItemVariant;
+import com.saitech.pos.dao.ItemVariantDAO;
+
+import com.saitech.pos.util.MedicineHsnAutoFillUtil;
+import com.saitech.pos.util.MedicineAutoFillUtil;
 import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.dao.MedicineMasterDAO;
 import com.saitech.pos.model.Brand;
@@ -19,9 +29,15 @@ import com.saitech.pos.model.MedicineMaster;
 import com.saitech.pos.model.Schedule;
 import com.saitech.pos.model.Tax;
 import com.saitech.pos.model.Item;
+import com.saitech.pos.model.Unit;
+import com.saitech.pos.model.Rack;
+
 import com.saitech.pos.dao.HsnMasterDAO;
 import com.saitech.pos.dao.HsnMasterDAO.HsnCode;
+import javafx.application.Platform;
 import javafx.collections.FXCollections;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import lombok.Getter;
 import org.controlsfx.control.textfield.AutoCompletionBinding;
 import org.controlsfx.control.textfield.TextFields;
@@ -35,9 +51,12 @@ import javafx.util.StringConverter;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 public class ItemFormController {
     private static final Logger logger = LoggerFactory.getLogger(ItemFormController.class);
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
 
     @FXML
     private Label titleLabel;
@@ -53,6 +72,8 @@ public class ItemFormController {
     private TextField genericNameField;
     @FXML
     private ComboBox<Category> categoryComboBox;
+    @FXML
+    private ComboBox<Unit> unitComboBox;
     @FXML
     private TextField manufacturerField;
     @FXML
@@ -78,7 +99,38 @@ public class ItemFormController {
     @FXML
     private TextField markupField;
     @FXML
-    private TextArea noteField;
+    private ComboBox<Rack> rackComboBox;
+    @FXML private TextArea noteField;
+    
+    // Feature-Aware Containers
+    @FXML private VBox genericNameContainer;
+    @FXML private VBox retailSpecCard;
+    @FXML private VBox regulatoryCard;
+    @FXML private VBox scheduleContainer;
+    @FXML private VBox ratioContainer;
+    @FXML private VBox netContentContainer;
+    @FXML private VBox looseSaleContainer;
+
+    // Retail Specific Fields
+    @FXML private TextField colorField;
+    @FXML private TextField sizeField;
+    @FXML private TextField styleCodeField;
+    @FXML private TextField materialField;
+
+    // Variant Management
+    @FXML private VBox variantSection;
+    @FXML private TableView<ItemVariant> variantTable;
+    @FXML private TableColumn<ItemVariant, String> variantColorCol;
+    @FXML private TableColumn<ItemVariant, String> variantSizeCol;
+    @FXML private TableColumn<ItemVariant, String> variantSkuCol;
+    @FXML private TableColumn<ItemVariant, BigDecimal> variantMrpCol;
+    @FXML private TableColumn<ItemVariant, BigDecimal> variantPriceCol;
+    @FXML private TableColumn<ItemVariant, Integer> variantStockCol;
+    @FXML private TableColumn<ItemVariant, Integer> variantReorderCol;
+    @FXML private TableColumn<ItemVariant, Void> variantActionCol;
+    @FXML private TextField matrixColorsField;
+    @FXML private TextField matrixSizesField;
+
 
     private ItemDAO itemDAO = new ItemDAO();
     private CategoryDAO categoryDAO = new CategoryDAO();
@@ -86,10 +138,20 @@ public class ItemFormController {
     private BrandDAO brandDAO = new BrandDAO();
     private ScheduleDAO scheduleDAO = new ScheduleDAO();
     private TaxDAO taxDAO = new TaxDAO();
+    private UnitDAO unitDAO = new UnitDAO();
+    private RackDAO rackDAO = new RackDAO();
     private MedicineMasterDAO medicineMasterDAO = new MedicineMasterDAO();
+
+    private ItemVariantDAO variantDAO = new ItemVariantDAO();
+    private ObservableList<ItemVariant> itemVariants = FXCollections.observableArrayList();
     private HsnMasterDAO hsnMasterDAO = new HsnMasterDAO();
 
     private Item currentItem;
+    private long medicineAutoFillVersion = 0;
+    private Integer pendingAutoFillUnitId;
+    private String lastAutoSuggestedHsn = "";
+    private boolean hsnFieldProgrammaticUpdate = false;
+    private Tax defaultTax = null;   // cached after async combobox load
     @Getter
     private boolean saveClicked = false;
 
@@ -98,10 +160,172 @@ public class ItemFormController {
         setupComboBoxes();
         setupAutocomplete();
         setupInputListeners();
+        setupVariantTable();
         if (ratioField != null && (ratioField.getText() == null || ratioField.getText().trim().isEmpty())) {
             ratioField.setText("1");
         }
         updateHsnStatusLabel("Maintain the exact 6/8-digit HSN from the vendor bill or GST search.", false);
+
+        if (taxComboBox != null) {
+            taxComboBox.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+                if (event.getCode() == KeyCode.ENTER && !taxComboBox.isShowing()) {
+                    taxComboBox.show();
+                    event.consume();
+                }
+            });
+        }
+        applyFeatureGuards();
+    }
+
+    private void setupVariantTable() {
+        variantTable.setItems(itemVariants);
+        variantTable.setEditable(true);
+
+        variantColorCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("color"));
+        variantSizeCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("size"));
+        variantSkuCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("sku"));
+        
+        variantMrpCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("mrp"));
+        variantPriceCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("sellingRate"));
+        variantStockCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("currentStock"));
+        variantReorderCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("reorderLevel"));
+
+        // Make columns editable
+        variantColorCol.setCellFactory(javafx.scene.control.cell.TextFieldTableCell.forTableColumn());
+        variantColorCol.setOnEditCommit(event -> event.getTableView().getItems().get(event.getTablePosition().getRow()).setColor(event.getNewValue()));
+
+        variantSizeCol.setCellFactory(javafx.scene.control.cell.TextFieldTableCell.forTableColumn());
+        variantSizeCol.setOnEditCommit(event -> event.getTableView().getItems().get(event.getTablePosition().getRow()).setSize(event.getNewValue()));
+
+        variantSkuCol.setCellFactory(javafx.scene.control.cell.TextFieldTableCell.forTableColumn());
+        variantSkuCol.setOnEditCommit(event -> event.getTableView().getItems().get(event.getTablePosition().getRow()).setSku(event.getNewValue()));
+
+        // Setup delete action
+        variantActionCol.setCellFactory(param -> new TableCell<>() {
+            private final Button deleteBtn = new Button("✖");
+            {
+                deleteBtn.setStyle("-fx-background-color: #EF4444; -fx-text-fill: white; -fx-padding: 2 6; -fx-cursor: hand;");
+                deleteBtn.setOnAction(event -> {
+                    ItemVariant v = getTableView().getItems().get(getIndex());
+                    itemVariants.remove(v);
+                });
+            }
+            @Override
+            protected void updateItem(Void item, boolean empty) {
+                super.updateItem(item, empty);
+                setGraphic(empty ? null : deleteBtn);
+            }
+        });
+    }
+
+    @FXML
+    private void handleAddVariant() {
+        ItemVariant variant = ItemVariant.builder()
+                .mrp(parseBigDecimal(mrpField.getText(), BigDecimal.ZERO))
+                .sellingRate(parseBigDecimal(sellingRateField.getText(), BigDecimal.ZERO))
+                .purchaseRate(parseBigDecimal(sellingRateField.getText(), BigDecimal.ZERO)) // Default to sale rate for now
+                .currentStock(0)
+                .active(true)
+                .build();
+        itemVariants.add(variant);
+    }
+
+    @FXML
+    private void handleGenerateMatrix() {
+        String colorsRaw = matrixColorsField.getText();
+        String sizesRaw = matrixSizesField.getText();
+        
+        if (colorsRaw == null || colorsRaw.trim().isEmpty() || sizesRaw == null || sizesRaw.trim().isEmpty()) {
+            showAlert("Input Required", "Please enter both Colors and Sizes separated by commas.");
+            return;
+        }
+
+        String[] colors = colorsRaw.split(",");
+        String[] sizes = sizesRaw.split(",");
+        
+        BigDecimal defaultMrp = parseBigDecimal(mrpField.getText(), BigDecimal.ZERO);
+        BigDecimal defaultPrice = parseBigDecimal(sellingRateField.getText(), BigDecimal.ZERO);
+
+        for (String c : colors) {
+            for (String s : sizes) {
+                String color = c.trim();
+                String size = s.trim();
+                if (color.isEmpty() || size.isEmpty()) continue;
+                
+                // Avoid duplicates
+                boolean exists = itemVariants.stream()
+                        .anyMatch(v -> color.equalsIgnoreCase(v.getColor()) && size.equalsIgnoreCase(v.getSize()));
+                
+                if (!exists) {
+                    itemVariants.add(ItemVariant.builder()
+                            .color(color)
+                            .size(size)
+                            .variantName(size + " / " + color)
+                            .sku(generateSku(color, size))
+                            .mrp(defaultMrp)
+                            .sellingRate(defaultPrice)
+                            .purchaseRate(defaultPrice)
+                            .currentStock(0)
+                            .reorderLevel(1)
+                            .active(true)
+                            .build());
+                }
+            }
+        }
+    }
+
+    private String generateSku(String color, String size) {
+        String base = nameField.getText().replaceAll("[^a-zA-Z0-9]", "").toUpperCase();
+        if (base.length() > 5) base = base.substring(0, 5);
+        return base + "-" + color.substring(0, Math.min(2, color.length())).toUpperCase() + 
+               "-" + size.substring(0, Math.min(2, size.length())).toUpperCase();
+    }
+
+    private void applyFeatureGuards() {
+        boolean isPharma = FeatureFlags.isPharmacy();
+        boolean isRetail = FeatureFlags.isRetail();
+
+        if (genericNameContainer != null) {
+            genericNameContainer.setVisible(isPharma);
+            genericNameContainer.setManaged(isPharma);
+        }
+        if (regulatoryCard != null) {
+            regulatoryCard.setVisible(isPharma);
+            regulatoryCard.setManaged(isPharma);
+        }
+        if (retailSpecCard != null) {
+            retailSpecCard.setVisible(isRetail);
+            retailSpecCard.setManaged(isRetail);
+        }
+        if (variantSection != null) {
+            variantSection.setVisible(isRetail);
+            variantSection.setManaged(isRetail);
+        }
+        
+        // Individual pharma fields in general section
+        if (scheduleContainer != null) {
+            scheduleContainer.setVisible(isPharma);
+            scheduleContainer.setManaged(isPharma);
+        }
+        if (ratioContainer != null) {
+            ratioContainer.setVisible(isPharma);
+            ratioContainer.setManaged(isPharma);
+        }
+        if (netContentContainer != null) {
+            netContentContainer.setVisible(isPharma);
+            netContentContainer.setManaged(isPharma);
+        }
+        if (looseSaleContainer != null) {
+            looseSaleContainer.setVisible(isPharma);
+            looseSaleContainer.setManaged(isPharma);
+        }
+
+        if (!isPharma) {
+            nameField.setPromptText("Enter item name (e.g. Cotton T-Shirt)");
+            if (titleLabel != null && currentItem == null) {
+                titleLabel.setText("Add New Retail Item");
+            }
+        }
     }
 
     private void setupInputListeners() {
@@ -120,9 +344,22 @@ public class ItemFormController {
         if (hsnCodeField != null) {
             hsnCodeField.setPromptText("Search 4/6/8-digit HSN or description");
             hsnCodeField.setTooltip(new Tooltip("Use the medicine HSN from supplier invoice, pack print, or GST Search HSN."));
-            hsnCodeField.textProperty().addListener((obs, oldVal, newVal) ->
-                    updateHsnStatusLabel(buildManualHsnStatusMessage(HsnMasterDAO.normalizeHsnCode(newVal)),
-                            shouldWarnForManualHsn(HsnMasterDAO.normalizeHsnCode(newVal))));
+            hsnCodeField.textProperty().addListener((obs, oldVal, newVal) -> {
+                if (hsnFieldProgrammaticUpdate) {
+                    return;
+                }
+                updateHsnStatusForCurrentContext();
+            });
+        }
+
+        if (nameField != null) {
+            nameField.textProperty().addListener((obs, oldVal, newVal) -> refreshAutoSuggestedHsn(false));
+        }
+        if (genericNameField != null) {
+            genericNameField.textProperty().addListener((obs, oldVal, newVal) -> refreshAutoSuggestedHsn(false));
+        }
+        if (categoryComboBox != null) {
+            categoryComboBox.valueProperty().addListener((obs, oldVal, newVal) -> refreshAutoSuggestedHsn(false));
         }
     }
 
@@ -157,6 +394,7 @@ public class ItemFormController {
         nameBinding.setMinWidth(500);
         nameBinding.setOnAutoCompleted(event -> {
             MedicineMaster selected = event.getCompletion();
+            resetPharmaDetails();
             populateFromMaster(selected);
             if (selected != null) {
                 genericNameField.setText(selected.getGenericName());
@@ -173,6 +411,7 @@ public class ItemFormController {
         // When a medicine is selected from the vast data master
         binding.setOnAutoCompleted(event -> {
             MedicineMaster selected = event.getCompletion();
+            resetPharmaDetails();
             populateFromMaster(selected);
             if (selected != null) {
                 nameField.setText(selected.getBrandName());
@@ -216,6 +455,7 @@ public class ItemFormController {
 
     private void populateFromMaster(MedicineMaster mm) {
         if (mm == null) return;
+        long autofillVersion = ++medicineAutoFillVersion;
         
         // Auto-fill fields (overwrites existing values to allow correction of mistakes)
         if (mm.getBrandName() != null && !mm.getBrandName().isEmpty()) {
@@ -223,6 +463,20 @@ public class ItemFormController {
         }
         if (mm.getGenericName() != null && !mm.getGenericName().isEmpty()) {
             genericNameField.setText(mm.getGenericName());
+        } else {
+            // Smart Fallback: Infer salt name from Brand if master record is sparse
+            String inferredGeneric = MedicineAutoFillUtil.suggestGenericFromBrand(mm.getBrandName());
+            if (inferredGeneric != null) {
+                genericNameField.setText(inferredGeneric);
+            }
+        }
+        if (mm.getHsnCode() != null && !mm.getHsnCode().isBlank()) {
+            String normalizedHsn = HsnMasterDAO.normalizeHsnCode(mm.getHsnCode());
+            if (normalizedHsn.length() == 8) {
+                setHsnFieldValue(normalizedHsn);
+                lastAutoSuggestedHsn = normalizedHsn;
+                updateHsnStatusLabel("Reference " + com.saitech.pos.util.FeatureFlags.getItemTerm().toLowerCase() + " carries 8-digit HSN " + normalizedHsn + ". Verify against supplier bill before saving.", false);
+            }
         }
         
         // Match or insert category
@@ -288,33 +542,147 @@ public class ItemFormController {
         if (mm.getBrandName() != null && !mm.getBrandName().isEmpty()) {
             brandField.setText(mm.getBrandName().toUpperCase());
         }
+
+        // Auto-select the default tax if none is chosen (either from master or the cached default)
+        if (taxComboBox.getValue() == null && defaultTax != null) {
+            for (Tax t : taxComboBox.getItems()) {
+                if (t.getId() == defaultTax.getId()) {
+                    taxComboBox.getSelectionModel().select(t);
+                    break;
+                }
+            }
+        }
+
+        applyMasterCommercialDefaults(mm);
+        loadHistoricalDefaults(mm, autofillVersion);
+        refreshAutoSuggestedHsn(true);
+
+        // Auto-generate a barcode if the field is blank (do not overwrite a scanned barcode)
+        if (barcodeField != null && (barcodeField.getText() == null || barcodeField.getText().trim().isEmpty())) {
+            barcodeField.setText(generateInternalBarcode());
+        }
+    }
+
+    private void resetPharmaDetails() {
+        if (scheduleComboBox != null) scheduleComboBox.setValue(null);
+        if (unitComboBox != null) unitComboBox.setValue(null);
+        if (ratioField != null) ratioField.setText("1");
+        if (netContentField != null) netContentField.clear();
+        if (rxRequiredCheckBox != null) rxRequiredCheckBox.setSelected(false);
+        if (looseSaleCheckBox != null) looseSaleCheckBox.setSelected(false);
+        if (markupField != null) markupField.clear();
+        if (noteField != null) noteField.clear();
+        
+        if (colorField != null) colorField.clear();
+        if (sizeField != null) sizeField.clear();
+        if (styleCodeField != null) styleCodeField.clear();
+        if (materialField != null) materialField.clear();
     }
 
     private void setupComboBoxes() {
-        // Run master lookups in background to keep UI fluid
+        // Run master lookups in parallel so add/edit item opens faster on production data.
         javafx.concurrent.Task<Void> loadTask = new javafx.concurrent.Task<>() {
             private List<Category> categories;
             private List<Tax> taxes;
             private List<Schedule> schedules;
+            private List<Unit> units;
 
             @Override
-            protected Void call() throws Exception {
-                categories = categoryDAO.getAll();
-                taxes = taxDAO.getAll();
-                schedules = scheduleDAO.getAll();
+            protected Void call() {
+                CompletableFuture<List<Category>> categoriesFuture =
+                        CompletableFuture.supplyAsync(categoryDAO::getAll, BACKGROUND_EXECUTOR);
+                CompletableFuture<List<Tax>> taxesFuture =
+                        CompletableFuture.supplyAsync(taxDAO::getAll, BACKGROUND_EXECUTOR);
+                CompletableFuture<List<Schedule>> schedulesFuture =
+                        CompletableFuture.supplyAsync(scheduleDAO::getAll, BACKGROUND_EXECUTOR);
+                CompletableFuture<List<Unit>> unitsFuture =
+                        CompletableFuture.supplyAsync(() -> {
+                            unitDAO.ensureDefaultUnits();
+                            return unitDAO.getAll();
+                        }, BACKGROUND_EXECUTOR);
+                CompletableFuture<List<Rack>> racksFuture =
+                        CompletableFuture.supplyAsync(rackDAO::getAll, BACKGROUND_EXECUTOR);
+
+                categories = categoriesFuture.join();
+                taxes = taxesFuture.join();
+                schedules = schedulesFuture.join();
+                units = unitsFuture.join();
+                List<Rack> racks = racksFuture.join();
+
+                // Identiy default tax for auto-population
+                if (taxes != null) {
+                    for (Tax t : taxes) {
+                        if (t.isDefault()) {
+                            defaultTax = t;
+                            break;
+                        }
+                    }
+                }
+
+                Platform.runLater(() -> {
+                    // Capture current selections before reloading items
+                    Category currentCat = categoryComboBox.getValue();
+                    Tax currentTax = taxComboBox.getValue();
+                    Schedule currentSch = scheduleComboBox.getValue();
+                    Unit currentUnit = unitComboBox.getValue();
+                    Rack currentRack = rackComboBox.getValue();
+
+                    setMasterOptionsLoading(false);
+                    categoryComboBox.setItems(FXCollections.observableArrayList(categories));
+                    taxComboBox.setItems(FXCollections.observableArrayList(taxes));
+                    scheduleComboBox.setItems(FXCollections.observableArrayList(schedules));
+                    unitComboBox.setItems(FXCollections.observableArrayList(units));
+                    rackComboBox.setItems(FXCollections.observableArrayList(racks));
+
+                    // Restore selections from UI state first
+                    if (currentCat != null) {
+                        categoryComboBox.getItems().stream()
+                                .filter(c -> c.getId() == currentCat.getId())
+                                .findFirst().ifPresent(c -> categoryComboBox.getSelectionModel().select(c));
+                    }
+                    if (currentTax != null) {
+                        taxComboBox.getItems().stream()
+                                .filter(t -> t.getId() == currentTax.getId())
+                                .findFirst().ifPresent(t -> taxComboBox.getSelectionModel().select(t));
+                    } else if (defaultTax != null) {
+                        taxComboBox.getItems().stream()
+                                .filter(t -> t.getId() == defaultTax.getId())
+                                .findFirst().ifPresent(t -> taxComboBox.getSelectionModel().select(t));
+                    }
+                    if (currentSch != null) {
+                        scheduleComboBox.getItems().stream()
+                                .filter(s -> s.getId() == currentSch.getId())
+                                .findFirst().ifPresent(s -> scheduleComboBox.getSelectionModel().select(s));
+                    }
+                    if (currentUnit != null) {
+                        unitComboBox.getItems().stream()
+                                .filter(u -> u.getId() == currentUnit.getId())
+                                .findFirst().ifPresent(u -> unitComboBox.getSelectionModel().select(u));
+                    }
+                    if (currentRack != null) {
+                        rackComboBox.getItems().stream()
+                                .filter(r -> r.getId() == currentRack.getId())
+                                .findFirst().ifPresent(r -> rackComboBox.getSelectionModel().select(r));
+                    }
+
+                    // Then fall back to currentItem if we are in edit mode and nothing is selected
+                    if (currentItem != null) {
+                        selectCurrentItemValues();
+                    }
+                    restorePendingUnitSelection();
+                });
                 return null;
             }
 
             @Override
-            protected void succeeded() {
-                categoryComboBox.setItems(FXCollections.observableArrayList(categories));
-                taxComboBox.setItems(FXCollections.observableArrayList(taxes));
-                scheduleComboBox.setItems(FXCollections.observableArrayList(schedules));
-                
-                // Re-select current item values if we're in edit mode and loading finished after setItem
-                if (currentItem != null) {
-                    selectCurrentItemValues();
-                }
+            protected void succeeded() {}
+
+
+            @Override
+            protected void failed() {
+                setMasterOptionsLoading(false);
+                logger.error("Failed to load item form master data", getException());
+                showAlert("Load Error", "Could not load category, tax, or schedule options. Please retry.");
             }
         };
 
@@ -333,8 +701,52 @@ public class ItemFormController {
             @Override public Schedule fromString(String string) { return null; }
         });
 
+        unitComboBox.setConverter(new StringConverter<Unit>() {
+            @Override
+            public String toString(Unit unit) {
+                if (unit == null) {
+                    return "";
+                }
+                if (unit.getSymbol() != null && !unit.getSymbol().isBlank() && !unit.getSymbol().equalsIgnoreCase(unit.getName())) {
+                    return unit.getName() + " (" + unit.getSymbol() + ")";
+                }
+                return unit.getName();
+            }
+
+            @Override
+            public Unit fromString(String string) {
+                return null;
+            }
+        });
+
+        rackComboBox.setConverter(new StringConverter<Rack>() {
+            @Override public String toString(Rack r) { return r == null ? "" : r.getName(); }
+            @Override public Rack fromString(String s) { return null; }
+        });
+
+
+        setMasterOptionsLoading(true);
         AppExecutor.runTask(loadTask);
     }
+
+    private void setMasterOptionsLoading(boolean loading) {
+        if (categoryComboBox != null) {
+            categoryComboBox.setDisable(loading);
+        }
+        if (taxComboBox != null) {
+            taxComboBox.setDisable(loading);
+        }
+        if (scheduleComboBox != null) {
+            scheduleComboBox.setDisable(loading);
+        }
+        if (unitComboBox != null) {
+            unitComboBox.setDisable(loading);
+        }
+        if (rackComboBox != null) {
+            rackComboBox.setDisable(loading);
+        }
+    }
+
 
     private void selectCurrentItemValues() {
         if (currentItem == null) return;
@@ -357,12 +769,26 @@ public class ItemFormController {
                 break;
             }
         }
+        for (Unit unit : unitComboBox.getItems()) {
+            if (unit.getId() == currentItem.getUnitId()) {
+                unitComboBox.getSelectionModel().select(unit);
+                pendingAutoFillUnitId = unit.getId();
+                break;
+            }
+        }
+        for (Rack r : rackComboBox.getItems()) {
+            if (currentItem.getRackId() != null && r.getId() == currentItem.getRackId()) {
+                rackComboBox.getSelectionModel().select(r);
+                break;
+            }
+        }
     }
+
 
     public void setItem(Item item) {
         this.currentItem = item;
         if (item != null) {
-            titleLabel.setText("Edit Medicine Details");
+            titleLabel.setText(FeatureFlags.isPharmacy() ? "Edit Medicine Details" : "Edit Item Details");
             nameField.setText(item.getName());
             hsnCodeField.setText(item.getHsnCode());
             barcodeField.setText(item.getBarcode());
@@ -378,24 +804,175 @@ public class ItemFormController {
             noteField.setText(item.getNote() != null ? item.getNote() : "");
             manufacturerField.setText(item.getManufacturerName());
             brandField.setText(item.getBrandName());
+            
+            // Retail Fields
+            if (colorField != null) colorField.setText(item.getColor());
+            if (sizeField != null) sizeField.setText(item.getSize());
+            if (styleCodeField != null) styleCodeField.setText(item.getStyleCode());
+            if (materialField != null) materialField.setText(item.getMaterial());
+            
+            pendingAutoFillUnitId = item.getUnitId() > 0 ? item.getUnitId() : null;
+
+            // Load Variants
+            itemVariants.clear();
+            if (FeatureFlags.isRetail()) {
+                itemVariants.addAll(variantDAO.getVariantsByItem(item.getId()));
+            }
 
             // Selection is now handled in selectCurrentItemValues() which is called after setItem and after async load
             selectCurrentItemValues();
         } else {
-            titleLabel.setText("Add New Medicine");
+            titleLabel.setText(FeatureFlags.isPharmacy() ? "Add New Medicine" : "Add New Item");
             hsnCodeField.clear();
+            itemVariants.clear();
+            pendingAutoFillUnitId = null;
+            lastAutoSuggestedHsn = "";
+        }
+        applyFeatureGuards();
+    }
+
+    private void applyMasterCommercialDefaults(MedicineMaster mm) {
+        if (mm.getMrp() != null && mm.getMrp().compareTo(BigDecimal.ZERO) > 0) {
+            applyAmountField(mrpField, mm.getMrp());
+        }
+
+        if (mm.getRatio() != null && mm.getRatio().compareTo(BigDecimal.ZERO) > 0) {
+            ratioField.setText(mm.getRatio().stripTrailingZeros().toPlainString());
+        } else {
+            BigDecimal inferredRatio = MedicineAutoFillUtil.suggestRatio(mm.getPackSizeLabel(),
+                    MedicineAutoFillUtil.suggestUnit(mm.getUnitName(), mm.getUnitSymbol(),
+                            mm.getPackSizeLabel(), mm.getBrandName(), mm.getGenericName(), mm.getNetContent()));
+            if (inferredRatio != null && inferredRatio.compareTo(BigDecimal.ZERO) > 0
+                    && (ratioField.getText() == null || ratioField.getText().trim().isEmpty() || "1".equals(ratioField.getText().trim()))) {
+                ratioField.setText(inferredRatio.stripTrailingZeros().toPlainString());
+            }
+        }
+
+        String netContent = MedicineAutoFillUtil.chooseNetContent(mm.getNetContent(), mm.getPackSizeLabel());
+        if (netContent != null && (netContentField.getText() == null || netContentField.getText().trim().isEmpty())) {
+            netContentField.setText(netContent);
+        }
+
+        MedicineAutoFillUtil.UnitSuggestion unitSuggestion = MedicineAutoFillUtil.suggestUnit(
+                mm.getUnitName(), mm.getUnitSymbol(), mm.getPackSizeLabel(), mm.getBrandName(),
+                mm.getGenericName(), netContentField.getText());
+        if (unitSuggestion != null) {
+            applyUnitSuggestion(unitSuggestion);
         }
     }
 
-    @FXML
-    private void handleGenerateBarcode() {
-        // Generate a 12-digit random numeric barcode for internal use
+    private void loadHistoricalDefaults(MedicineMaster mm, long autofillVersion) {
+        CompletableFuture
+                .supplyAsync(() -> itemDAO.findBestTemplateForMedicine(mm.getBrandName(), mm.getGenericName(), mm.getManufacturerName()),
+                        BACKGROUND_EXECUTOR)
+                .thenAccept(template -> Platform.runLater(() -> {
+                    if (autofillVersion != medicineAutoFillVersion || template == null) {
+                        return;
+                    }
+                    applyHistoricalDefaults(template, mm);
+                }));
+    }
+
+    private void applyHistoricalDefaults(Item template, MedicineMaster mm) {
+        if ((mrpField.getText() == null || mrpField.getText().trim().isEmpty())
+                && template.getMrp() != null && template.getMrp().compareTo(BigDecimal.ZERO) > 0) {
+            applyAmountField(mrpField, template.getMrp());
+        }
+        if ((sellingRateField.getText() == null || sellingRateField.getText().trim().isEmpty())
+                && template.getSellingRate() != null && template.getSellingRate().compareTo(BigDecimal.ZERO) > 0) {
+            applyAmountField(sellingRateField, template.getSellingRate());
+        }
+        if ((ratioField.getText() == null || ratioField.getText().trim().isEmpty() || "1".equals(ratioField.getText().trim()))
+                && template.getRatio() != null && template.getRatio().compareTo(BigDecimal.ZERO) > 0) {
+            ratioField.setText(template.getRatio().stripTrailingZeros().toPlainString());
+        }
+        if ((netContentField.getText() == null || netContentField.getText().trim().isEmpty())
+                && template.getNetContent() != null && !template.getNetContent().isBlank()) {
+            netContentField.setText(template.getNetContent().trim().toUpperCase());
+        }
+        if (taxComboBox.getValue() == null && template.getTaxId() > 0) {
+            for (Tax tax : taxComboBox.getItems()) {
+                if (tax.getId() == template.getTaxId()) {
+                    taxComboBox.getSelectionModel().select(tax);
+                    break;
+                }
+            }
+        }
+        if (template.getUnitId() > 0) {
+            selectUnitById(template.getUnitId());
+        } else {
+            MedicineAutoFillUtil.UnitSuggestion unitSuggestion = MedicineAutoFillUtil.suggestUnit(
+                    mm.getUnitName(), mm.getUnitSymbol(), mm.getPackSizeLabel(), mm.getBrandName(),
+                    mm.getGenericName(), netContentField.getText());
+            if (unitSuggestion != null) {
+                applyUnitSuggestion(unitSuggestion);
+            }
+        }
+        if (!looseSaleCheckBox.isSelected() && template.isLooseSale()) {
+            looseSaleCheckBox.setSelected(true);
+        }
+        if (rxRequiredCheckBox != null && !rxRequiredCheckBox.isSelected() && template.isPrescriptionRequired()) {
+            rxRequiredCheckBox.setSelected(true);
+        }
+        if (markupField != null && (markupField.getText() == null || markupField.getText().trim().isEmpty()) 
+            && template.getMarkupPercentage() != null && template.getMarkupPercentage().compareTo(BigDecimal.ZERO) > 0) {
+            markupField.setText(template.getMarkupPercentage().stripTrailingZeros().toPlainString());
+        }
+        if (noteField != null && (noteField.getText() == null || noteField.getText().trim().isEmpty()) 
+            && template.getNote() != null && !template.getNote().isBlank()) {
+            noteField.setText(template.getNote().trim());
+        }
+    }
+
+    private void applyUnitSuggestion(MedicineAutoFillUtil.UnitSuggestion unitSuggestion) {
+        Unit resolved = unitDAO.ensureUnit(unitSuggestion.unitCode(), unitSuggestion.unitName(), unitSuggestion.unitSymbol(),
+                "Auto-created from medicine reference", unitSuggestion.looseUnit(), unitSuggestion.packingUnit());
+        if (resolved != null) {
+            if (unitComboBox != null && unitComboBox.getItems() != null) {
+                boolean present = unitComboBox.getItems().stream().anyMatch(unit -> unit.getId() == resolved.getId());
+                if (!present) {
+                    unitComboBox.getItems().add(resolved);
+                }
+            }
+            selectUnitById(resolved.getId());
+        }
+    }
+
+    private void selectUnitById(int unitId) {
+        pendingAutoFillUnitId = unitId;
+        if (unitComboBox == null || unitComboBox.getItems() == null || unitComboBox.getItems().isEmpty()) {
+            return;
+        }
+        for (Unit unit : unitComboBox.getItems()) {
+            if (unit.getId() == unitId) {
+                unitComboBox.getSelectionModel().select(unit);
+                return;
+            }
+        }
+    }
+
+    private void restorePendingUnitSelection() {
+        if (pendingAutoFillUnitId == null || unitComboBox == null || unitComboBox.getItems() == null) {
+            return;
+        }
+        selectUnitById(pendingAutoFillUnitId);
+    }
+
+    private void applyAmountField(TextField field, BigDecimal amount) {
+        if (field == null || amount == null) {
+            return;
+        }
+        field.setText(amount.stripTrailingZeros().toPlainString());
+    }
+
+    /** Generates a unique internal barcode (12-digit numeric, India 890 prefix). */
+    private String generateInternalBarcode() {
         java.util.Random random = new java.util.Random();
-        StringBuilder sb = new StringBuilder("890"); // India prefix or custom prefix
+        StringBuilder sb = new StringBuilder("890");
         for (int i = 0; i < 9; i++) {
             sb.append(random.nextInt(10));
         }
-        barcodeField.setText(sb.toString());
+        return sb.toString();
     }
 
     @FXML
@@ -553,9 +1130,16 @@ public class ItemFormController {
                 currentItem = new Item();
             }
 
+            String effectiveHsn = resolveEffectiveHsnForSave();
+            setHsnFieldValue(effectiveHsn);
+
             // Populate currentItem from fields
             currentItem.setName(nameField.getText().toUpperCase());
-            currentItem.setHsnCode(normalizeHsnFieldValue());
+            currentItem.setHsnCode(effectiveHsn);
+            // Auto-generate barcode at save time if still blank (e.g. manual entry without autocomplete)
+            if (barcodeField.getText() == null || barcodeField.getText().trim().isEmpty()) {
+                barcodeField.setText(generateInternalBarcode());
+            }
             currentItem.setBarcode(barcodeField.getText());
             currentItem.setGenericName(genericNameField.getText());
             currentItem.setMrp(new BigDecimal(mrpField.getText()));
@@ -566,8 +1150,14 @@ public class ItemFormController {
             currentItem.setLooseSale(looseSaleCheckBox.isSelected());
             currentItem.setNetContent(netContentField.getText().trim());
             currentItem.setNote(noteField.getText().trim());
-            currentItem.setRatio(parseRequiredPositiveRatio(ratioField.getText().trim()));
+            currentItem.setRatio(parseRequiredPositiveRatio(ratioField.getText() != null && !ratioField.getText().trim().isEmpty() ? ratioField.getText().trim() : "1"));
             try { currentItem.setMarkupPercentage(new BigDecimal(markupField.getText().trim())); } catch (Exception e) { currentItem.setMarkupPercentage(null); }
+
+            // Populate Retail Fields
+            if (colorField != null) currentItem.setColor(colorField.getText().trim());
+            if (sizeField != null) currentItem.setSize(sizeField.getText().trim());
+            if (styleCodeField != null) currentItem.setStyleCode(styleCodeField.getText().trim());
+            if (materialField != null) currentItem.setMaterial(materialField.getText().trim());
 
             Schedule schedule = scheduleComboBox.getValue();
             if (schedule != null) {
@@ -581,6 +1171,21 @@ public class ItemFormController {
                 currentItem.setCategoryId(category.getId());
                 currentItem.setCategoryName(category.getName());
             }
+            Unit unit = unitComboBox.getValue();
+            if (unit != null) {
+                currentItem.setUnitId(unit.getId());
+            } else {
+                currentItem.setUnitId(0);
+            }
+            Rack rack = rackComboBox.getValue();
+            if (rack != null) {
+                currentItem.setRackId(rack.getId());
+                currentItem.setRackName(rack.getName());
+            } else {
+                currentItem.setRackId(null);
+                currentItem.setRackName(null);
+            }
+
 
             final Item itemToSave = currentItem;
             final String manufacturerName = manufacturerField.getText().trim().toUpperCase();
@@ -590,12 +1195,13 @@ public class ItemFormController {
                 itemToSave.setTaxId(selectedTax.getId());
                 itemToSave.setTaxName(selectedTax.getName());
                 itemToSave.setTaxPercentage(selectedTax.getPercentage());
+                itemToSave.setTaxType(GstComplianceUtil.resolveSupplyCategory(selectedTax.getTaxType()));
             }
 
             // Background task for database operations
-            javafx.concurrent.Task<Boolean> saveTask = new javafx.concurrent.Task<>() {
+            javafx.concurrent.Task<String> saveTask = new javafx.concurrent.Task<>() {
                 @Override
-                protected Boolean call() throws Exception {
+                protected String call() throws Exception {
                     if (!manufacturerName.isEmpty()) {
                         Manufacturer mfr = manufacturerDAO.findByName(manufacturerName);
                         if (mfr == null) {
@@ -624,15 +1230,43 @@ public class ItemFormController {
                         }
                     }
 
-                    return itemDAO.saveItem(itemToSave);
+                    // Duplicate check: name + manufacturer must be unique per tenant
+                    boolean duplicate = itemDAO.existsByNameAndManufacturer(
+                            itemToSave.getName(),
+                            itemToSave.getManufacturerId(),
+                            itemToSave.getId()); // 0 for new items → no exclusion
+                    if (duplicate) {
+                        return "DUPLICATE";
+                    }
+
+                    boolean saved = itemDAO.saveItem(itemToSave);
+                    
+                    if (saved && FeatureFlags.isRetail()) {
+                        // Save variants
+                        for (ItemVariant v : itemVariants) {
+                            v.setItemId(itemToSave.getId());
+                            variantDAO.saveVariant(v);
+                        }
+                    }
+                    
+                    return saved ? "OK" : "FAIL";
                 }
             };
 
             saveTask.setOnSucceeded(e -> {
                 saveProgress.setVisible(false);
-                if (saveTask.getValue()) {
+                String result = saveTask.getValue();
+                if ("OK".equals(result)) {
                     saveClicked = true;
                     closeStage();
+                } else if ("DUPLICATE".equals(result)) {
+                    saveButton.setDisable(false);
+                    cancelButton.setDisable(false);
+                    String mfrInfo = manufacturerName.isEmpty() ? "" : " (Manufacturer: " + manufacturerName + ")";
+                    showAlert("Duplicate Item",
+                            "An item with the name \"" + itemToSave.getName() + "\"" + mfrInfo +
+                            " already exists in the inventory.\n\n" +
+                            "Please search for the existing item and edit it, or use a more specific name.");
                 } else {
                     saveButton.setDisable(false);
                     cancelButton.setDisable(false);
@@ -674,7 +1308,9 @@ public class ItemFormController {
             errmsg.append("Sale Rate is required.\n");
 
         String normalizedHsn = normalizeHsnFieldValue();
-        if (!normalizedHsn.isEmpty() && !HsnMasterDAO.isReportableHsnCode(normalizedHsn)) {
+        if (normalizedHsn.isEmpty()) {
+            errmsg.append("HSN Code is mandatory for GST compliance.\n");
+        } else if (!GstComplianceUtil.isValidHsn(normalizedHsn)) {
             errmsg.append("HSN Code must be a numeric 4, 6, or 8 digit code.\n");
         }
 
@@ -694,6 +1330,91 @@ public class ItemFormController {
 
     private String normalizeHsnFieldValue() {
         return HsnMasterDAO.normalizeHsnCode(hsnCodeField != null ? hsnCodeField.getText() : null);
+    }
+
+    private String resolveEffectiveHsnForSave() {
+        MedicineHsnAutoFillUtil.HsnSuggestion suggestion = MedicineHsnAutoFillUtil.suggest(
+                normalizeHsnFieldValue(),
+                categoryComboBox != null && categoryComboBox.getValue() != null ? categoryComboBox.getValue().getName() : null,
+                genericNameField != null ? genericNameField.getText() : null,
+                nameField != null ? nameField.getText() : null);
+        String currentHsn = normalizeHsnFieldValue();
+        if (currentHsn.length() == 8) {
+            return currentHsn;
+        }
+        return suggestion.hsnCode();
+    }
+
+    private void refreshAutoSuggestedHsn(boolean allowOverwrite) {
+        if (currentItem != null) {
+            return;
+        }
+
+        MedicineHsnAutoFillUtil.HsnSuggestion suggestion = MedicineHsnAutoFillUtil.suggest(
+                normalizeHsnFieldValue(),
+                categoryComboBox != null && categoryComboBox.getValue() != null ? categoryComboBox.getValue().getName() : null,
+                genericNameField != null ? genericNameField.getText() : null,
+                nameField != null ? nameField.getText() : null);
+        String currentHsn = normalizeHsnFieldValue();
+
+        boolean shouldApply = allowOverwrite
+                || currentHsn.isBlank()
+                || currentHsn.equals(lastAutoSuggestedHsn)
+                || currentHsn.length() < 8;
+
+        if (shouldApply && suggestion.hsnCode() != null && !suggestion.hsnCode().isBlank()) {
+            setHsnFieldValue(suggestion.hsnCode());
+            lastAutoSuggestedHsn = suggestion.hsnCode();
+            updateHsnStatusLabel(suggestion.statusMessage(), false);
+            return;
+        }
+
+        updateHsnStatusForCurrentContext();
+    }
+
+    private BigDecimal parseBigDecimal(String text, BigDecimal defaultValue) {
+        if (text == null || text.trim().isEmpty()) return defaultValue;
+        try {
+            return new BigDecimal(text.trim());
+        } catch (Exception e) {
+            return defaultValue;
+        }
+    }
+    private void updateHsnStatusForCurrentContext() {
+        String currentHsn = normalizeHsnFieldValue();
+        MedicineHsnAutoFillUtil.HsnSuggestion suggestion = MedicineHsnAutoFillUtil.suggest(
+                currentHsn,
+                categoryComboBox != null && categoryComboBox.getValue() != null ? categoryComboBox.getValue().getName() : null,
+                genericNameField != null ? genericNameField.getText() : null,
+                nameField != null ? nameField.getText() : null);
+
+        if (currentHsn.isBlank()) {
+            updateHsnStatusLabel(suggestion.statusMessage(), false);
+            return;
+        }
+        if (currentHsn.equals(lastAutoSuggestedHsn)) {
+            updateHsnStatusLabel(suggestion.statusMessage(), false);
+            return;
+        }
+        if (currentHsn.length() == 8) {
+            updateHsnStatusLabel("Manual HSN entered. Auto suggestion available: " + suggestion.hsnCode()
+                    + ". Verify the chosen code against the supplier bill before saving.", false);
+            return;
+        }
+        updateHsnStatusLabel("Current HSN is not 8-digit. Suggested HSN " + suggestion.hsnCode()
+                + " will be used unless you replace it with another valid 8-digit code.", true);
+    }
+
+    private void setHsnFieldValue(String hsn) {
+        String normalized = HsnMasterDAO.normalizeHsnCode(hsn);
+        hsnFieldProgrammaticUpdate = true;
+        try {
+            if (hsnCodeField != null) {
+                hsnCodeField.setText(normalized);
+            }
+        } finally {
+            hsnFieldProgrammaticUpdate = false;
+        }
     }
 
     static String buildManualHsnStatusMessage(String effectiveHsn) {
@@ -727,6 +1448,9 @@ public class ItemFormController {
         saveButton.setDisable(busy);
         cancelButton.setDisable(busy);
         nameField.setDisable(busy);
+        if (unitComboBox != null) {
+            unitComboBox.setDisable(busy);
+        }
         // Add more fields if necessary
     }
 

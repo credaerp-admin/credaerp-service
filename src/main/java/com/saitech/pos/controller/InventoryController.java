@@ -3,7 +3,11 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.*;
 import com.saitech.pos.model.*;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.FeatureFlags;
+import com.saitech.pos.util.DatabaseInitializer;
 import com.saitech.pos.util.UiUtil;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import javafx.collections.FXCollections;
@@ -14,6 +18,8 @@ import javafx.fxml.Initializable;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.beans.property.SimpleStringProperty;
+
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
@@ -36,17 +42,11 @@ public class InventoryController implements Initializable {
     @FXML
     private TableView<Item> itemTable;
     @FXML
-    private TableColumn<Item, String> barcodeCol;
-    @FXML
     private TableColumn<Item, String> nameCol;
+
     @FXML
-    private TableColumn<Item, String> genericCol;
-    @FXML
-    private TableColumn<Item, String> brandCol;
-    @FXML
-    private TableColumn<Item, Double> mrpCol;
-    @FXML
-    private TableColumn<Item, Double> rateCol;
+    private TableColumn<Item, BigDecimal> mrpCol;
+
     @FXML
     private TableColumn<Item, Integer> stockCol;
     @FXML
@@ -56,7 +56,10 @@ public class InventoryController implements Initializable {
     @FXML
     private TableColumn<Item, String> mfrCol;
     @FXML
+    private TableColumn<Item, String> rackCol;
+    @FXML
     private TableColumn<Item, Void> actionCol;
+
     @FXML
     private ComboBox<String> categoryCombo;
     @FXML
@@ -71,9 +74,11 @@ public class InventoryController implements Initializable {
     private Button prevPageBtn;
     @FXML
     private Button nextPageBtn;
+    @FXML
+    private Button syncCloudBtn, addMedicineBtn, doctorSetupBtn, rackSetupBtn, groupSetupBtn, scheduleSetupBtn, itemSetupBtn, contentSetupBtn;
 
     private int currentPage = 0;
-    private static final int ITEMS_PER_PAGE = 100;
+    private static final int ITEMS_PER_PAGE = 10; // Global rule: 10 records per page
     private int totalItems = 0;
 
     private ItemDAO itemDAO = new ItemDAO();
@@ -99,9 +104,39 @@ public class InventoryController implements Initializable {
         setupTable();
         setupFilters();
         loadItemsAsync(0);
+        applyFeatureGuards();
+    }
+    
+    private void applyFeatureGuards() {
+        boolean isPharmacy = FeatureFlags.isPharmacy();
+        if (syncCloudBtn != null) {
+            syncCloudBtn.setVisible(isPharmacy);
+            syncCloudBtn.setManaged(isPharmacy);
+        }
+        if (addMedicineBtn != null) {
+            addMedicineBtn.setText(isPharmacy ? "➕ Add Medicine" : "➕ Add Item");
+        }
+        if (doctorSetupBtn != null) {
+            doctorSetupBtn.setVisible(isPharmacy);
+            doctorSetupBtn.setManaged(isPharmacy);
+        }
+        if (scheduleSetupBtn != null) {
+            scheduleSetupBtn.setVisible(isPharmacy);
+            scheduleSetupBtn.setManaged(isPharmacy);
+        }
+        if (contentSetupBtn != null) {
+            contentSetupBtn.setVisible(isPharmacy);
+            contentSetupBtn.setManaged(isPharmacy);
+        }
+        if (itemSetupBtn != null) {
+            itemSetupBtn.setText(isPharmacy ? "💊 Item Setup" : "📦 Product Setup");
+        }
     }
 
     private void setupFilters() {
+        configureSimpleFilterCombo(categoryCombo, "All Categories");
+        configureSimpleFilterCombo(statusCombo, "All Status");
+
         // Populate Categories asynchronously
         categoryCombo.setPlaceholder(new Label("Loading..."));
         
@@ -168,15 +203,146 @@ public class InventoryController implements Initializable {
         });
     }
 
+    private void configureSimpleFilterCombo(ComboBox<String> comboBox, String fallbackText) {
+        comboBox.setButtonCell(createSimpleFilterCell(fallbackText));
+        comboBox.setCellFactory(cb -> createSimpleFilterCell(fallbackText));
+    }
+
+    private ListCell<String> createSimpleFilterCell(String fallbackText) {
+        return new ListCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setText(null);
+                    setStyle("");
+                    return;
+                }
+
+                setText(item != null ? item : fallbackText);
+                applySimpleCellStyle(isSelected());
+            }
+
+            @Override
+            public void updateSelected(boolean selected) {
+                super.updateSelected(selected);
+                if (!isEmpty()) {
+                    applySimpleCellStyle(selected);
+                }
+            }
+
+            private void applySimpleCellStyle(boolean selected) {
+                if (selected) {
+                    setStyle("-fx-background-color: #ffffff; -fx-text-fill: -t-text-primary; -fx-font-weight: 600;");
+                } else {
+                    setStyle("-fx-background-color: transparent; -fx-text-fill: -t-text-primary;");
+                }
+            }
+        };
+    }
+
     private void setupTable() {
-        barcodeCol.setCellValueFactory(new PropertyValueFactory<>("barcode"));
+        if (!itemTable.getStyleClass().contains("entry-ledger-table")) {
+            itemTable.getStyleClass().add("entry-ledger-table");
+        }
+        itemTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        itemTable.setFixedCellSize(50);
+
+        
         hsnCol.setCellValueFactory(new PropertyValueFactory<>("hsnCode"));
-        nameCol.setCellValueFactory(new PropertyValueFactory<>("name"));
+        hsnCol.setStyle("-fx-alignment: CENTER;");
+        
+        nameCol.setCellValueFactory(cellData ->
+                new SimpleStringProperty(cellData.getValue().getName() != null ? cellData.getValue().getName() : ""));
+        nameCol.setCellFactory(column -> new TableCell<Item, String>() {
+            private final VBox vBox = new VBox(1);
+            private final Label nameLbl = new Label();
+            private final Label genericLbl = new Label();
+            {
+                nameLbl.getStyleClass().add("ledger-item-name");
+                nameLbl.setWrapText(true);
+                genericLbl.getStyleClass().add("ledger-item-salt");
+                genericLbl.setWrapText(true);
+                vBox.setAlignment(Pos.CENTER_LEFT);
+                vBox.setPadding(new Insets(0, 5, 0, 5));
+
+            }
+            @Override
+            protected void updateItem(String itemName, boolean empty) {
+                super.updateItem(itemName, empty);
+                if (empty || getIndex() < 0 || getIndex() >= getTableView().getItems().size()) {
+                    setText(null);
+                    setGraphic(null);
+                } else {
+                    Item item = getTableView().getItems().get(getIndex());
+                    nameLbl.setText(item.getName() != null ? item.getName() : "");
+                    String genericName = item.getGenericName() != null ? item.getGenericName().trim() : "";
+                    vBox.getChildren().setAll(nameLbl);
+                    if (!genericName.isEmpty()) {
+                        genericLbl.setText(genericName);
+                        vBox.getChildren().add(genericLbl);
+                    }
+                    setText(null);
+                    setGraphic(vBox);
+                }
+            }
+        });
+
+
+        
         mfrCol.setCellValueFactory(new PropertyValueFactory<>("manufacturerName"));
-        genericCol.setCellValueFactory(new PropertyValueFactory<>("genericName"));
-        brandCol.setCellValueFactory(new PropertyValueFactory<>("brandName"));
+        mfrCol.setStyle("-fx-alignment: CENTER;");
+
+
+        rackCol.setCellValueFactory(new PropertyValueFactory<>("rackName"));
+        rackCol.setCellFactory(column -> new TableCell<Item, String>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setText(null);
+                    setStyle("");
+                } else {
+                    setText(item != null && !item.isBlank() ? item : "-");
+                    applyRackCellStyle();
+                }
+            }
+
+            @Override
+            public void updateSelected(boolean selected) {
+                super.updateSelected(selected);
+                if (!isEmpty()) {
+                    applyRackCellStyle();
+                }
+            }
+
+            private void applyRackCellStyle() {
+                setAlignment(Pos.CENTER);
+                if (getTableRow() != null && getTableRow().isSelected()) {
+                    setStyle("-fx-text-fill: white; -fx-font-weight: 700;");
+                } else {
+                    setStyle("-fx-text-fill: -color-primary; -fx-font-weight: 700;");
+                }
+            }
+        });
+
+
+        
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
-        rateCol.setCellValueFactory(new PropertyValueFactory<>("sellingRate"));
+        mrpCol.setStyle("-fx-alignment: CENTER-RIGHT;");
+        mrpCol.setCellFactory(column -> new TableCell<Item, BigDecimal>() {
+
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    setText(String.format("%,.2f", item));
+                }
+            }
+        });
+
         stockCol.setCellValueFactory(new PropertyValueFactory<>("currentStock"));
         stockCol.setCellFactory(column -> new TableCell<Item, Integer>() {
             @Override
@@ -187,17 +353,67 @@ public class InventoryController implements Initializable {
                     setStyle("");
                 } else {
                     setText(item.toString());
-                    Item rowItem = getTableView().getItems().get(getIndex());
-                    if (item <= rowItem.getReorderLevel()) {
-                        setStyle("-fx-text-fill: #EF4444; -fx-font-weight: 800;"); // Danger red
-                    } else {
-                        setStyle("-fx-text-fill: #10B981; -fx-font-weight: 700;"); // Success green
-                    }
+                    applyStockCellStyle(item);
+                }
+            }
+
+            @Override
+            public void updateSelected(boolean selected) {
+                super.updateSelected(selected);
+                if (!isEmpty() && getItem() != null) {
+                    applyStockCellStyle(getItem());
+                }
+            }
+
+            private void applyStockCellStyle(Integer stockQty) {
+                setAlignment(Pos.CENTER);
+                if (getTableRow() != null && getTableRow().isSelected()) {
+                    setStyle("-fx-text-fill: white; -fx-font-weight: 800;");
+                    return;
+                }
+                Item rowItem = getTableRow() != null ? getTableRow().getItem() : null;
+                int reorderLevel = rowItem != null ? rowItem.getReorderLevel() : 0;
+                if (stockQty <= reorderLevel) {
+                    setStyle("-fx-text-fill: #E11D48; -fx-font-weight: 800;");
+                } else {
+                    setStyle("-fx-text-fill: #059669; -fx-font-weight: 800;");
                 }
             }
         });
 
         reorderCol.setCellValueFactory(new PropertyValueFactory<>("reorderLevel"));
+        reorderCol.setCellFactory(column -> new TableCell<Item, Integer>() {
+            @Override
+            protected void updateItem(Integer item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    setStyle("");
+                } else {
+                    setText(item.toString());
+                    applyReorderCellStyle();
+                }
+            }
+
+            @Override
+            public void updateSelected(boolean selected) {
+                super.updateSelected(selected);
+                if (!isEmpty()) {
+                    applyReorderCellStyle();
+                }
+            }
+
+            private void applyReorderCellStyle() {
+                setAlignment(Pos.CENTER);
+                if (getTableRow() != null && getTableRow().isSelected()) {
+                    setStyle("-fx-text-fill: white; -fx-font-weight: 600;");
+                } else {
+                    setStyle("-fx-text-fill: #64748b; -fx-font-weight: 600;");
+                }
+            }
+        });
+        stockCol.setStyle("-fx-alignment: CENTER;");
+
 
         // Double-click to edit item
         itemTable.setOnMouseClicked(event -> {
@@ -207,36 +423,39 @@ public class InventoryController implements Initializable {
         });
 
         actionCol.setCellFactory(param -> new TableCell<>() {
-            private final Button editBtn = new Button("Edit");
-            private final Button deleteBtn = new Button("Del");
+            private final Button editBtn = new Button("📝");
+            private final Button deleteBtn = new Button("✖");
             {
                 editBtn.getStyleClass().addAll("action-button", "primary");
-                editBtn.setStyle("-fx-padding: 4 10; -fx-font-size: 11px;");
+                editBtn.setStyle("-fx-padding: 4 8; -fx-font-size: 13px; -fx-cursor: hand;");
+                editBtn.setTooltip(new Tooltip("Edit Product"));
                 editBtn.setOnAction(event -> {
-                    Item item = getTableView().getItems().get(getIndex());
-                    editItem(item);
+                    Item item = (Item) getTableRow().getItem();
+                    if (item != null) editItem(item);
                 });
 
                 deleteBtn.getStyleClass().addAll("action-button", "danger");
-                deleteBtn.setStyle("-fx-padding: 4 10; -fx-font-size: 11px;");
+                deleteBtn.setStyle("-fx-padding: 4 8; -fx-font-size: 13px; -fx-cursor: hand;");
+                deleteBtn.setTooltip(new Tooltip("Delete Product"));
                 deleteBtn.setOnAction(event -> {
-                    Item item = getTableView().getItems().get(getIndex());
-                    deleteItem(item);
+                    Item item = (Item) getTableRow().getItem();
+                    if (item != null) deleteItem(item);
                 });
             }
 
             @Override
             protected void updateItem(Void item, boolean empty) {
                 super.updateItem(item, empty);
-                if (empty) {
+                if (empty || getTableRow() == null || getTableRow().getItem() == null) {
                     setGraphic(null);
                 } else {
-                    HBox box = new HBox(8, editBtn, deleteBtn);
-                    box.setAlignment(javafx.geometry.Pos.CENTER);
+                    HBox box = new HBox(10, editBtn, deleteBtn);
+                    box.setAlignment(Pos.CENTER);
                     setGraphic(box);
                 }
             }
         });
+
     }
 
     private void applyFilters() {
@@ -372,7 +591,8 @@ public class InventoryController implements Initializable {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/item_form.fxml"));
             VBox page = loader.load();
             Stage dialogStage = new Stage();
-            dialogStage.setTitle(item == null ? "Add New Medicine" : "Edit Medicine Details");
+            boolean isPharmacy = FeatureFlags.isPharmacy();
+            dialogStage.setTitle(item == null ? (isPharmacy ? "Add New Medicine" : "Add New Item") : (isPharmacy ? "Edit Medicine Details" : "Edit Item Details"));
             dialogStage.initModality(Modality.WINDOW_MODAL);
             dialogStage.initOwner(itemTable.getScene().getWindow());
             Scene scene = new Scene(page);
@@ -399,7 +619,8 @@ public class InventoryController implements Initializable {
         }
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setHeaderText("Confirm Deactivation");
-        alert.setContentText("Are you sure you want to deactivate stock listing for: " + item.getName() + "?");
+        String itemTerm = FeatureFlags.isPharmacy() ? "medicine" : "item";
+        alert.setContentText("Are you sure you want to deactivate stock listing for this " + itemTerm + ": " + item.getName() + "?");
         Optional<ButtonType> result = alert.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
             loadingIndicator.setVisible(true);
@@ -466,20 +687,20 @@ public class InventoryController implements Initializable {
                 @Override
                 protected Void call() throws Exception {
                     try (java.io.PrintWriter writer = new java.io.PrintWriter(file)) {
-                        writer.println("Barcode,HSN,Medicine Name,Manufacturer,Generic,MRP,Sale Rate,Stock,Min Level,Rx Required");
+                        String nameHeader = FeatureFlags.isPharmacy() ? "Medicine Name" : "Item Name";
+                        writer.println("Barcode,HSN," + nameHeader + ",Manufacturer,Generic,MRP,Stock,Min Level,Rx Required");
                         itemDAO.streamInventoryItems(
                                 searchText,
                                 category,
                                 status,
                                 item -> {
-                                    writer.printf("%s,%s,%s,%s,%s,%.2f,%.2f,%d,%d,%b%n",
+                                    writer.printf("%s,%s,%s,%s,%s,%.2f,%d,%d,%b%n",
                                         escapeCSV(item.getBarcode()),
                                         escapeCSV(item.getHsnCode()),
                                         escapeCSV(item.getName()),
                                         escapeCSV(item.getManufacturerName()),
                                         escapeCSV(item.getGenericName()),
                                         item.getMrp(),
-                                        item.getSellingRate(),
                                         item.getCurrentStock(),
                                         item.getReorderLevel(),
                                         item.isPrescriptionRequired());
@@ -547,7 +768,8 @@ public class InventoryController implements Initializable {
                                     throw new IllegalArgumentException("Barcode is required.");
                                 }
                                 if (name.isBlank()) {
-                                    throw new IllegalArgumentException("Medicine Name is required.");
+                                    String itemTerm = FeatureFlags.isPharmacy() ? "Medicine" : "Item";
+                                    throw new IllegalArgumentException(itemTerm + " Name is required.");
                                 }
                                 if (sellingRate.compareTo(mrp) > 0) {
                                     throw new IllegalArgumentException("Sale Rate cannot exceed MRP.");
@@ -583,7 +805,7 @@ public class InventoryController implements Initializable {
                     }
                     String result = "Item master import completed.\nSuccessful: " + successCount +
                             "\nFailed: " + errorCount +
-                            "\n\nStock quantities were not imported from CSV. Use Procurement or Stock Entry for live stock updates.";
+                            "\n\nStock quantities were not imported from CSV. Use Procurement for vendor inward and Opening Stock / Import for initial/manual inward updates.";
                     if (errorCount > 0) {
                         result += "\n\nErrors:\n" +
                                 (errors.length() > 800 ? errors.substring(0, 800) + "..." : errors.toString());
@@ -605,6 +827,44 @@ public class InventoryController implements Initializable {
             });
 
             AppExecutor.runTask(importTask);
+        }
+    }
+
+    @FXML
+    private void syncMedicineMaster() {
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+        confirm.setTitle("Medicine Catalog Sync");
+        confirm.setHeaderText("Sync with Remote Medicine Database?");
+        confirm.setContentText(FeatureFlags.getBrandName() + " will download and import the latest medicine master data (rare and common) from the cloud. This may take a minute depending on your internet speed.");
+        
+        Optional<ButtonType> result = confirm.showAndWait();
+        if (result.isPresent() && result.get() == ButtonType.OK) {
+            loadingIndicator.setVisible(true);
+            itemTable.setOpacity(0.5);
+
+            javafx.concurrent.Task<Void> syncTask = new javafx.concurrent.Task<>() {
+                @Override
+                protected Void call() throws Exception {
+                    DatabaseInitializer.checkForMedicineUpdates(true);
+                    return null;
+                }
+            };
+
+            syncTask.setOnSucceeded(e -> {
+                loadingIndicator.setVisible(false);
+                itemTable.setOpacity(1.0);
+                showInfo("Sync Complete", "Medicine catalog has been successfully updated with the latest cloud data.");
+                refreshList();
+            });
+
+            syncTask.setOnFailed(e -> {
+                loadingIndicator.setVisible(false);
+                itemTable.setOpacity(1.0);
+                logger.error("Medicine sync failed", syncTask.getException());
+                showError("Sync Failed", "Could not synchronize medicine catalog: " + syncTask.getException().getMessage());
+            });
+
+            AppExecutor.runTask(syncTask);
         }
     }
 
@@ -884,7 +1144,7 @@ public class InventoryController implements Initializable {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/stock_entry.fxml"));
             VBox page = loader.load();
             Stage dialogStage = new Stage();
-            dialogStage.setTitle("Stock Entry - Manual Stock Addition");
+            dialogStage.setTitle("Opening Stock / Import");
             dialogStage.initModality(Modality.WINDOW_MODAL);
             dialogStage.initOwner(inventoryTabPane.getScene().getWindow());
             Scene scene = new Scene(page);
@@ -894,7 +1154,7 @@ public class InventoryController implements Initializable {
             refreshList();
         } catch (Exception e) {
             logger.error("Error in inventory operation", e);
-            showError("Error", "Could not open Stock Entry: " + e.getMessage());
+            showError("Error", "Could not open Opening Stock / Import: " + e.getMessage());
         }
     }
 

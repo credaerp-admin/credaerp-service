@@ -102,7 +102,7 @@ public final class TransactionPdfExporter {
         float w = PDRectangle.A4.getWidth() - MARGIN * 2;
         cs.setNonStrokingColor(accent); cs.addRect(MARGIN, y + 4f, w, 7f); cs.fill();
         y -= 2f;
-        y = txt(cs, f.bold, SHOP_SIZE, INK, MARGIN, y, safe(s, CompanySettings::getPharmacyName, "ArogyaPOS"));
+        y = txt(cs, f.bold, SHOP_SIZE, INK, MARGIN, y, safe(s, CompanySettings::getPharmacyName, com.saitech.pos.util.FeatureFlags.getBrandName()));
         String addr = safe(s, CompanySettings::getFullAddress, "");
         if (!addr.isBlank()) y = wrap(cs, f.body, SMALL_SIZE, MUTED, MARGIN, y - 1f, w, addr);
         String contact = join(s != null ? s.getPhone() : null, s != null ? s.getEmail() : null,

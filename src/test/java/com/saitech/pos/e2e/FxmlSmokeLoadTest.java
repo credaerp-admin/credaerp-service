@@ -1,11 +1,15 @@
 package com.saitech.pos.e2e;
 
+import com.saitech.pos.dao.CompanySettingsDAO;
+import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.DatabaseInitializer;
+import com.saitech.pos.util.JavaFxTestBootstrap;
+import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import javafx.application.Platform;
-import javafx.embed.swing.JFXPanel;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -29,9 +33,18 @@ public class FxmlSmokeLoadTest {
         System.setProperty("prism.order", "sw");
         System.setProperty("glass.platform", "Monocle");
         System.setProperty("monocle.platform", "Headless");
-        new JFXPanel();
+        JavaFxTestBootstrap.initToolkit();
+        AppExecutor.setTestExecutor(Runnable::run);
         TenantContext.setCurrentTenantId(BaseE2ETest.E2E_TENANT_ID);
         DatabaseInitializer.initialize();
+    }
+
+    @AfterAll
+    static void cleanupToolkit() {
+        AppExecutor.setTestExecutor(null);
+        AppExecutor.shutdown();
+        SessionManager.logout();
+        CompanySettingsDAO.invalidateCache();
     }
 
     @Test
@@ -56,6 +69,7 @@ public class FxmlSmokeLoadTest {
             try {
                 TenantContext.setCurrentTenantId(BaseE2ETest.E2E_TENANT_ID);
                 FXMLLoader loader = new FXMLLoader(getClass().getResource(resourcePath));
+                loader.setClassLoader(getClass().getClassLoader());
                 Parent root = loader.load();
                 // Inject CSS to resolve variable lookups if needed (though fragments don't have scenes usually)
                 if (root.getScene() != null) {

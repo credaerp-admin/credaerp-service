@@ -13,6 +13,9 @@ public class SaleReturnItem {
     private int returnId;
     private int salesItemId;
     private int itemId;
+    private int batchId;
+    private Integer variantId;
+    private String variantName;
     private String itemName;
     private String batchNo;
     private int quantity;
@@ -24,9 +27,11 @@ public class SaleReturnItem {
     private BigDecimal discountAmount = BigDecimal.ZERO;
     private BigDecimal taxableValue = BigDecimal.ZERO;
     private BigDecimal taxPercent = BigDecimal.ZERO;
+    private String gstSupplyCategory = "TAXABLE";
     private BigDecimal taxAmount = BigDecimal.ZERO;
     private BigDecimal cgstAmount = BigDecimal.ZERO;
     private BigDecimal sgstAmount = BigDecimal.ZERO;
+    private BigDecimal igstAmount = BigDecimal.ZERO;
     private BigDecimal netAmount = BigDecimal.ZERO;
 
     public BigDecimal getUnitRatio() {

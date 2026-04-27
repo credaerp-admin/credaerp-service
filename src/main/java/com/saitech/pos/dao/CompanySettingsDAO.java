@@ -39,7 +39,8 @@ public class CompanySettingsDAO {
 
             // 2. FALLBACK: If TenantContext is 0 (bootstrap), try to find ANY saved settings
             if (tenantId == 0) {
-                String fallbackSql = "SELECT * FROM company_settings ORDER BY id LIMIT 1";
+                // Prefer a real tenant if present (avoid accidentally reading tenant 0)
+                String fallbackSql = "SELECT * FROM company_settings WHERE tenant_id <> 0 ORDER BY id LIMIT 1";
                 try (PreparedStatement fps = conn.prepareStatement(fallbackSql);
                      ResultSet frs = fps.executeQuery()) {
                     if (frs.next()) {
@@ -275,7 +276,7 @@ public class CompanySettingsDAO {
 
     private CompanySettings getDefaultSettings() {
         CompanySettings s = new CompanySettings();
-        s.setPharmacyName("ArogyaPOS Pharmacy");
+        s.setPharmacyName(com.saitech.pos.util.FeatureFlags.getBrandName());
         s.setAddress("123, Health Street, Sector 5");
         s.setCity("Kolkata");
         s.setState("West Bengal");

@@ -7,6 +7,7 @@ import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.model.PurchaseReturn;
 import com.saitech.pos.model.PurchaseReturnItem;
+import com.saitech.pos.service.TaxCalculationService;
 import com.saitech.pos.util.SessionManager;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -177,21 +178,19 @@ public class DebitNoteController {
     }
 
     private void updateTotals() {
-        BigDecimal totalBase = BigDecimal.ZERO;
+        BigDecimal totalTaxable = BigDecimal.ZERO;
         BigDecimal totalTax = BigDecimal.ZERO;
         BigDecimal totalNet = BigDecimal.ZERO;
 
         for (DebitItemWrapper item : tableItems) {
             if (item.getDebitQty() > 0) {
-                BigDecimal base = item.getRate().multiply(new BigDecimal(item.getDebitQty()));
-                BigDecimal tax = base.multiply(item.getTaxPercent()).divide(new BigDecimal(100), 2, RoundingMode.HALF_UP);
-                totalBase = totalBase.add(base);
-                totalTax = totalTax.add(tax);
+                totalTaxable = totalTaxable.add(item.getTaxableValue());
+                totalTax = totalTax.add(item.getTaxAmount());
                 totalNet = totalNet.add(item.getDebitAmount());
             }
         }
 
-        totalDeductionLabel.setText("Rs. " + totalBase.setScale(2, RoundingMode.HALF_UP));
+        totalDeductionLabel.setText("Rs. " + totalTaxable.setScale(2, RoundingMode.HALF_UP));
         taxDeductionLabel.setText("Rs. " + totalTax.setScale(2, RoundingMode.HALF_UP));
         netDebitAmountLabel.setText("Rs. " + totalNet.setScale(2, RoundingMode.HALF_UP));
     }
@@ -216,6 +215,11 @@ public class DebitNoteController {
         BigDecimal totalDebit = BigDecimal.ZERO;
         BigDecimal totalTax = BigDecimal.ZERO;
 
+        BigDecimal totalCgst = BigDecimal.ZERO;
+        BigDecimal totalSgst = BigDecimal.ZERO;
+        BigDecimal totalIgst = BigDecimal.ZERO;
+        BigDecimal totalTaxable = BigDecimal.ZERO;
+
         for (DebitItemWrapper wrapper : tableItems) {
             if (wrapper.getDebitQty() > 0) {
                 PurchaseReturnItem ri = new PurchaseReturnItem();
@@ -226,9 +230,18 @@ public class DebitNoteController {
                 ri.setRate(wrapper.getRate());
                 ri.setNetAmount(wrapper.getDebitAmount());
                 ri.setTaxAmount(wrapper.getTaxAmount());
+                ri.setCgstAmount(wrapper.getCgstAmount());
+                ri.setSgstAmount(wrapper.getSgstAmount());
+                ri.setIgstAmount(wrapper.getIgstAmount());
+                ri.setTaxableValue(wrapper.getTaxableValue());
                 debitItems.add(ri);
+                
                 totalDebit = totalDebit.add(wrapper.getDebitAmount());
                 totalTax = totalTax.add(wrapper.getTaxAmount());
+                totalCgst = totalCgst.add(wrapper.getCgstAmount());
+                totalSgst = totalSgst.add(wrapper.getSgstAmount());
+                totalIgst = totalIgst.add(wrapper.getIgstAmount());
+                totalTaxable = totalTaxable.add(wrapper.getTaxableValue());
             }
         }
 
@@ -241,6 +254,9 @@ public class DebitNoteController {
 
         final BigDecimal finalTotalDebit = totalDebit;
         final BigDecimal finalTotalTax = totalTax;
+        final BigDecimal finalTotalCgst = totalCgst;
+        final BigDecimal finalTotalSgst = totalSgst;
+        final BigDecimal finalTotalIgst = totalIgst;
         final PurchaseInvoice invoice = currentInvoice;
         final String noteType = noteTypeCombo.getValue();
         final String remarks = remarksField.getText() != null ? remarksField.getText().trim() : "";
@@ -256,6 +272,9 @@ public class DebitNoteController {
                 debitNote.setTotalAmount(finalTotalDebit.subtract(finalTotalTax));
                 debitNote.setNetAmount(finalTotalDebit);
                 debitNote.setTaxAmount(finalTotalTax);
+                debitNote.setCgstAmount(finalTotalCgst);
+                debitNote.setSgstAmount(finalTotalSgst);
+                debitNote.setIgstAmount(finalTotalIgst);
                 debitNote.setDocumentType("Debit Note");
                 debitNote.setIssueType(noteType);
                 debitNote.setClaimStatus("Open");
@@ -349,7 +368,14 @@ public class DebitNoteController {
         private BigDecimal rate;
         private BigDecimal taxPercent;
         private BigDecimal taxAmount;
+        private BigDecimal cgstAmount;
+        private BigDecimal sgstAmount;
+        private BigDecimal igstAmount;
+        private BigDecimal taxableValue;
         private BigDecimal debitAmount;
+
+        private boolean isInterstate;
+        private TaxCalculationService taxService = new TaxCalculationService();
 
         public DebitItemWrapper(PurchaseItem item) {
             this.purchaseItemId = item.getId();
@@ -361,15 +387,25 @@ public class DebitNoteController {
             this.debitQty = 0;
             this.rate = item.getPurchaseRate();
             this.taxPercent = item.getTaxPercent() != null ? item.getTaxPercent() : BigDecimal.ZERO;
+            this.isInterstate = item.isInterstate();
             this.taxAmount = BigDecimal.ZERO;
+            this.cgstAmount = BigDecimal.ZERO;
+            this.sgstAmount = BigDecimal.ZERO;
+            this.igstAmount = BigDecimal.ZERO;
+            this.taxableValue = BigDecimal.ZERO;
             this.debitAmount = BigDecimal.ZERO;
         }
 
         public void calculateDebitAmount() {
-            BigDecimal qty = new BigDecimal(debitQty);
+            BigDecimal qty = BigDecimal.valueOf(debitQty);
             BigDecimal baseAmount = rate.multiply(qty);
-            this.taxAmount = baseAmount.multiply(taxPercent).divide(new BigDecimal(100), 2, RoundingMode.HALF_UP);
-            this.debitAmount = baseAmount.add(this.taxAmount);
+            TaxCalculationService.TaxBreakdown breakdown = taxService.calculate(baseAmount, taxPercent, isInterstate, false);
+            this.taxAmount = breakdown.getTotalTax();
+            this.cgstAmount = breakdown.getCgst();
+            this.sgstAmount = breakdown.getSgst();
+            this.igstAmount = breakdown.getIgst();
+            this.taxableValue = breakdown.getTaxableValue();
+            this.debitAmount = breakdown.getNetAmount();
         }
 
         // Getters and Setters
@@ -384,6 +420,10 @@ public class DebitNoteController {
         public BigDecimal getRate() { return rate; }
         public BigDecimal getTaxPercent() { return taxPercent; }
         public BigDecimal getTaxAmount() { return taxAmount; }
+        public BigDecimal getCgstAmount() { return cgstAmount; }
+        public BigDecimal getSgstAmount() { return sgstAmount; }
+        public BigDecimal getIgstAmount() { return igstAmount; }
+        public BigDecimal getTaxableValue() { return taxableValue; }
         public BigDecimal getDebitAmount() { return debitAmount; }
     }
 }

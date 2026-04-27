@@ -192,7 +192,7 @@ public class PurchaseReturnController {
         BigDecimal total = tableItems.stream()
                 .map(PurchaseItemWrapper::getNetAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        totalReturnAmountLabel.setText("Total Return: Rs. " + String.format("%.2f", total));
+        totalReturnAmountLabel.setText(String.format("Total Return: Rs. %,.2f", total));
     }
 
     @FXML
@@ -213,12 +213,16 @@ public class PurchaseReturnController {
         List<PurchaseReturnItem> returnItems = new ArrayList<>();
         BigDecimal totalReturn = BigDecimal.ZERO;
         BigDecimal totalTax = BigDecimal.ZERO;
+        BigDecimal totalCgst = BigDecimal.ZERO;
+        BigDecimal totalSgst = BigDecimal.ZERO;
+        BigDecimal totalIgst = BigDecimal.ZERO;
 
         for (PurchaseItemWrapper wrapper : tableItems) {
             if (wrapper.getReturnQty() > 0 || wrapper.getReturnFreeQty() > 0) {
                 PurchaseReturnItem ri = new PurchaseReturnItem();
                 ri.setItemId(wrapper.getItemId());
                 ri.setPurchaseItemId(wrapper.getPurchaseItemId());
+                ri.setBatchId(wrapper.getBatchId());
                 ri.setBatchNo(wrapper.getBatchNo());
                 ri.setQuantity(wrapper.getReturnQty());
                 ri.setLooseQuantity(0);
@@ -228,10 +232,16 @@ public class PurchaseReturnController {
                 ri.setDiscountAmount(wrapper.getDiscountAmount());
                 ri.setTaxableValue(wrapper.getTaxableValue());
                 ri.setTaxAmount(wrapper.getTaxAmount());
+                ri.setCgstAmount(wrapper.getCgstAmount());
+                ri.setSgstAmount(wrapper.getSgstAmount());
+                ri.setIgstAmount(wrapper.getIgstAmount());
                 ri.setNetAmount(wrapper.getNetAmount());
                 returnItems.add(ri);
                 totalReturn = totalReturn.add(wrapper.getNetAmount());
                 totalTax = totalTax.add(wrapper.getTaxAmount());
+                totalCgst = totalCgst.add(wrapper.getCgstAmount());
+                totalSgst = totalSgst.add(wrapper.getSgstAmount());
+                totalIgst = totalIgst.add(wrapper.getIgstAmount());
             }
         }
 
@@ -249,6 +259,9 @@ public class PurchaseReturnController {
 
         final BigDecimal finalSumItemsNet = totalReturn;
         final BigDecimal finalTotalTax = totalTax;
+        final BigDecimal finalTotalCgst = totalCgst;
+        final BigDecimal finalTotalSgst = totalSgst;
+        final BigDecimal finalTotalIgst = totalIgst;
         final boolean finalIsFull = isFullReturn;
         final PurchaseInvoice invoice = currentInvoice;
         final String auditReason = reasonField.getText().trim();
@@ -262,15 +275,28 @@ public class PurchaseReturnController {
                 pReturn.setVendorId(invoice.getVendorId());
                 pReturn.setReturnDate(LocalDateTime.now());
                 pReturn.setTaxAmount(finalTotalTax);
+                pReturn.setCgstAmount(finalTotalCgst);
+                pReturn.setSgstAmount(finalTotalSgst);
+                pReturn.setIgstAmount(finalTotalIgst);
                 
                 if (finalIsFull) {
                     // Full Return: Total must exactly match original invoice net
                     pReturn.setNetAmount(invoice.getNetAmount());
                     pReturn.setRoundOff(invoice.getNetAmount().subtract(finalSumItemsNet));
                 } else {
-                    // Partial Return: Use calculated sum, round-off is zero for now
-                    pReturn.setNetAmount(finalSumItemsNet);
-                    pReturn.setRoundOff(BigDecimal.ZERO);
+                    // Partial Return: Scale roundOff proportionally to preserve exact financial closure over lifecycle
+                    BigDecimal originalRoundOff = invoice.getRoundOff() != null ? invoice.getRoundOff() : BigDecimal.ZERO;
+                    int totalOriginalQty = invoice.getItems().stream().mapToInt(i -> i.getQuantity() + i.getFreeQuantity()).sum();
+                    int totalReturnQty = returnItems.stream().mapToInt(i -> i.getQuantity() + i.getFreeQuantity()).sum();
+                    
+                    BigDecimal propRoundOff = BigDecimal.ZERO;
+                    if (totalOriginalQty > 0) {
+                        propRoundOff = originalRoundOff.multiply(BigDecimal.valueOf(totalReturnQty))
+                                .divide(BigDecimal.valueOf(totalOriginalQty), 2, java.math.RoundingMode.HALF_UP);
+                    }
+                    
+                    pReturn.setRoundOff(propRoundOff);
+                    pReturn.setNetAmount(finalSumItemsNet.add(propRoundOff));
                 }
                 pReturn.setTotalAmount(pReturn.getNetAmount().subtract(pReturn.getTaxAmount()).subtract(pReturn.getRoundOff()));
                 pReturn.setDocumentType("Purchase Return");
@@ -349,6 +375,7 @@ public class PurchaseReturnController {
     public static class PurchaseItemWrapper {
         private int purchaseItemId;
         private int itemId;
+        private int batchId;
         private String itemName;
         private String batchNo;
         private int purchasedQty;
@@ -363,6 +390,9 @@ public class PurchaseReturnController {
         private BigDecimal discountAmount;
         private BigDecimal taxableValue;
         private BigDecimal taxAmount;
+        private BigDecimal cgstAmount;
+        private BigDecimal sgstAmount;
+        private BigDecimal igstAmount;
         private BigDecimal netAmount;
         private BigDecimal unitRatio;
         
@@ -372,6 +402,7 @@ public class PurchaseReturnController {
             this.originalItem = item;
             this.purchaseItemId = item.getId();
             this.itemId = item.getItemId();
+            this.batchId = item.getBatchId();
             this.itemName = item.getItemName();
             this.batchNo = item.getBatchNo();
             this.purchasedQty = item.getQuantity();
@@ -386,6 +417,9 @@ public class PurchaseReturnController {
             this.discountAmount = BigDecimal.ZERO;
             this.taxableValue = BigDecimal.ZERO;
             this.taxAmount = BigDecimal.ZERO;
+            this.cgstAmount = BigDecimal.ZERO;
+            this.sgstAmount = BigDecimal.ZERO;
+            this.igstAmount = BigDecimal.ZERO;
             this.netAmount = BigDecimal.ZERO;
             this.unitRatio = item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE;
         }
@@ -395,6 +429,9 @@ public class PurchaseReturnController {
             if (qty.compareTo(BigDecimal.ZERO) <= 0) {
                 this.taxableValue = BigDecimal.ZERO;
                 this.taxAmount = BigDecimal.ZERO;
+                this.cgstAmount = BigDecimal.ZERO;
+                this.sgstAmount = BigDecimal.ZERO;
+                this.igstAmount = BigDecimal.ZERO;
                 this.discountAmount = BigDecimal.ZERO;
                 this.netAmount = BigDecimal.ZERO;
                 return;
@@ -406,6 +443,9 @@ public class PurchaseReturnController {
             if (originalItem.getNetAmount() != null && originalItem.getNetAmount().compareTo(BigDecimal.ZERO) > 0) {
                 this.discountAmount = scale(originalItem.getDiscountAmount(), qty, originalQty);
                 this.taxAmount = scale(originalItem.getTaxAmount(), qty, originalQty);
+                this.cgstAmount = scale(originalItem.getCgstAmount(), qty, originalQty);
+                this.sgstAmount = scale(originalItem.getSgstAmount(), qty, originalQty);
+                this.igstAmount = scale(originalItem.getIgstAmount(), qty, originalQty);
                 this.netAmount = scale(originalItem.getNetAmount(), qty, originalQty);
                 this.taxableValue = this.netAmount.subtract(this.taxAmount);
             } else {
@@ -416,9 +456,20 @@ public class PurchaseReturnController {
                 this.taxableValue = baseAmount.subtract(this.discountAmount);
                 
                 BigDecimal currentTaxRate = (taxPercent != null) ? taxPercent : BigDecimal.ZERO;
-                this.taxAmount = taxableValue.multiply(currentTaxRate)
-                        .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
-                this.netAmount = taxableValue.add(this.taxAmount).setScale(2, java.math.RoundingMode.HALF_UP);
+                
+                com.saitech.pos.service.TaxCalculationService taxCalc = new com.saitech.pos.service.TaxCalculationService();
+                com.saitech.pos.service.TaxCalculationService.TaxBreakdown breakdown = taxCalc.calculate(
+                        this.taxableValue, 
+                        currentTaxRate, 
+                        originalItem.isInterstate() || (originalItem.getIgstAmount() != null && originalItem.getIgstAmount().compareTo(BigDecimal.ZERO) > 0), 
+                        false
+                );
+                
+                this.taxAmount = breakdown.getTotalTax();
+                this.cgstAmount = breakdown.getCgst();
+                this.sgstAmount = breakdown.getSgst();
+                this.igstAmount = breakdown.getIgst();
+                this.netAmount = breakdown.getNetAmount();
             }
         }
 
@@ -432,6 +483,7 @@ public class PurchaseReturnController {
         // Getters and Setters for PropertyValueFactory
         public int getPurchaseItemId() { return purchaseItemId; }
         public int getItemId() { return itemId; }
+        public int getBatchId() { return batchId; }
         public String getItemName() { return itemName; }
         public String getBatchNo() { return batchNo; }
         public int getPurchasedQty() { return purchasedQty; }
@@ -448,6 +500,9 @@ public class PurchaseReturnController {
         public BigDecimal getDiscountAmount() { return discountAmount; }
         public BigDecimal getTaxableValue() { return taxableValue; }
         public BigDecimal getTaxAmount() { return taxAmount; }
+        public BigDecimal getCgstAmount() { return cgstAmount; }
+        public BigDecimal getSgstAmount() { return sgstAmount; }
+        public BigDecimal getIgstAmount() { return igstAmount; }
         public BigDecimal getNetAmount() { return netAmount; }
     }
 }

@@ -3,9 +3,11 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.TaxDAO;
 import com.saitech.pos.model.Tax;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.GstComplianceUtil;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.Alert;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.CheckBox;
@@ -20,6 +22,8 @@ public class TaxFormController {
     @FXML
     private TextField percentageField;
     @FXML
+    private ComboBox<String> taxTypeComboBox;
+    @FXML
     private TextArea descriptionArea;
     @FXML
     private CheckBox defaultCheckBox;
@@ -28,11 +32,27 @@ public class TaxFormController {
     private Tax tax;
     private boolean saveClicked = false;
 
+    @FXML
+    public void initialize() {
+        if (taxTypeComboBox != null) {
+            taxTypeComboBox.getItems().setAll(
+                    GstComplianceUtil.SUPPLY_CATEGORY_TAXABLE,
+                    GstComplianceUtil.SUPPLY_CATEGORY_NIL_RATED,
+                    GstComplianceUtil.SUPPLY_CATEGORY_EXEMPT,
+                    GstComplianceUtil.SUPPLY_CATEGORY_NON_GST
+            );
+            taxTypeComboBox.setValue(GstComplianceUtil.SUPPLY_CATEGORY_TAXABLE);
+        }
+    }
+
     public void setTax(Tax tax) {
         this.tax = tax;
         if (tax != null) {
             nameField.setText(tax.getName());
             percentageField.setText(tax.getPercentage().toString());
+            if (taxTypeComboBox != null) {
+                taxTypeComboBox.setValue(GstComplianceUtil.resolveSupplyCategory(tax.getTaxType()));
+            }
             descriptionArea.setText(tax.getDescription());
             defaultCheckBox.setSelected(tax.isDefault());
         }
@@ -68,6 +88,7 @@ public class TaxFormController {
 
         tax.setName(nameField.getText().trim().toUpperCase());
         tax.setPercentage(percentage);
+        tax.setTaxType(taxTypeComboBox != null ? taxTypeComboBox.getValue() : GstComplianceUtil.SUPPLY_CATEGORY_TAXABLE);
         tax.setDescription(descriptionArea.getText().trim());
         tax.setDefault(defaultCheckBox.isSelected());
 

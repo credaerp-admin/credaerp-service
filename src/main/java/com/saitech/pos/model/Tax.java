@@ -12,6 +12,7 @@ public class Tax {
     private int id;
     private String name;
     private BigDecimal percentage;
+    private String taxType;
     private boolean isDefault;
     private String description;
     private String createdAt;

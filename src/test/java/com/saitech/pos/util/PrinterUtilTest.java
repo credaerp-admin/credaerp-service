@@ -2,7 +2,6 @@ package com.saitech.pos.util;
 
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleItem;
-import javafx.embed.swing.JFXPanel;
 import javafx.scene.Node;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -15,7 +14,7 @@ public class PrinterUtilTest {
     
     @BeforeAll
     public static void setup() {
-        new JFXPanel(); // Init JFX
+        JavaFxTestBootstrap.initToolkit();
     }
 
     @Test
@@ -37,5 +36,25 @@ public class PrinterUtilTest {
 
         Node node = PrinterUtil.createInvoiceContent(invoice);
         assertNotNull(node);
+    }
+
+    @Test
+    public void testChoosePdfFileUsesTempFallbackInTestMode() throws Exception {
+        String original = System.getProperty("pos.test.mode");
+        System.setProperty("pos.test.mode", "true");
+        try {
+            java.lang.reflect.Method method = PrinterUtil.class.getDeclaredMethod("choosePdfFile", String.class);
+            method.setAccessible(true);
+            java.io.File file = (java.io.File) method.invoke(null, "Payment Receipt");
+            assertNotNull(file);
+            assertTrue(file.getName().startsWith("Payment_Receipt_"));
+            assertTrue(file.getName().endsWith(".pdf"));
+        } finally {
+            if (original == null) {
+                System.clearProperty("pos.test.mode");
+            } else {
+                System.setProperty("pos.test.mode", original);
+            }
+        }
     }
 }

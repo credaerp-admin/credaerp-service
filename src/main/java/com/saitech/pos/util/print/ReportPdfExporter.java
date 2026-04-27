@@ -90,7 +90,7 @@ public final class ReportPdfExporter {
 
         // Shop name
         String pharmacyName = settings != null && settings.getPharmacyName() != null
-                && !settings.getPharmacyName().isBlank() ? settings.getPharmacyName() : "ArogyaPOS";
+                && !settings.getPharmacyName().isBlank() ? settings.getPharmacyName() : com.saitech.pos.util.FeatureFlags.getBrandName();
         y = txt(cs, f.bold, TITLE_SIZE, INK, MARGIN, y, pharmacyName);
 
         String addr = settings != null ? nul(settings.getFullAddress(), "") : "";

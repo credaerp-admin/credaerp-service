@@ -1,10 +1,21 @@
 package com.saitech.pos.controller;
 
-import com.saitech.pos.dao.*;
-import com.saitech.pos.model.*;
+import com.saitech.pos.dao.AnalyticsDAO;
+import com.saitech.pos.dao.CompanySettingsDAO;
+import com.saitech.pos.dao.ExtendedReportDAO;
+import com.saitech.pos.dao.H1RegisterDAO;
+import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.dao.PurchaseDAO;
+import com.saitech.pos.dao.SaleDAO;
+import com.saitech.pos.dao.TaxReportDAO;
+import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.util.AppExecutor;
 import javafx.collections.ObservableList;
-import javafx.scene.control.*;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.DatePicker;
+import javafx.scene.control.Label;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextField;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
@@ -15,11 +26,15 @@ import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.*;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.when;
@@ -31,69 +46,52 @@ public class ReportsControllerTest extends BaseControllerTest {
     @Mock private ItemDAO itemDAO;
     @Mock private AnalyticsDAO analyticsDAO;
     @Mock private TaxReportDAO taxReportDAO;
+    @Mock private ExtendedReportDAO extendedReportDAO;
     @Mock private CompanySettingsDAO companySettingsDAO;
+    @Mock private H1RegisterDAO h1RegisterDAO;
 
     @InjectMocks
     private ReportsController reportsController;
 
+    private ComboBox<String> categorySelector;
+    private ComboBox<Object> reportSelector;
     private DatePicker startDatePicker;
     private DatePicker endDatePicker;
+    private TextField searchField;
     private TableView<ObservableList<String>> reportsTable;
-    private Label reportTitleLabel;
+    private Label activeReportValueLabel;
     private Label reportSummaryLabel;
-    private ToggleButton btnGst;
-    private ToggleButton btnSales;
-    private ToggleButton btnDayBook;
-    private ToggleButton btnItemWise;
-    private ToggleButton btnStockValue;
-    private ToggleButton btnGstr2;
 
     @BeforeEach
     public void setup() throws Exception {
         AppExecutor.setTestExecutor(Runnable::run);
 
-        // Create controller and inject mocks BEFORE loading FXML
         reportsController = new ReportsController();
         injectMock("saleDAO", saleDAO);
         injectMock("purchaseDAO", purchaseDAO);
         injectMock("itemDAO", itemDAO);
         injectMock("analyticsDAO", analyticsDAO);
         injectMock("taxReportDAO", taxReportDAO);
+        injectMock("extendedReportDAO", extendedReportDAO);
         injectMock("companySettingsDAO", companySettingsDAO);
+        injectMock("h1RegisterDAO", h1RegisterDAO);
 
-        // Load FXML with the pre-configured controller
         loadFXML("/fxml/reports.fxml", reportsController);
 
+        categorySelector = find("categorySelector");
+        reportSelector = find("reportSelector");
         startDatePicker = find("startDatePicker");
         endDatePicker = find("endDatePicker");
+        searchField = find("searchField");
         reportsTable = find("reportsTable");
-        reportTitleLabel = find("reportTitleLabel");
-        reportSummaryLabel = find("toolbarReportSummaryLabel");
-        btnGst = find("btnGst");
-        btnSales = find("btnSales");
-        btnDayBook = find("btnDayBook");
-        btnItemWise = find("btnItemWise");
-        btnStockValue = find("btnStockValue");
-        btnGstr2 = find("btnGstr2");
+        activeReportValueLabel = find("activeReportValueLabel");
+        reportSummaryLabel = find("reportSummaryLabel");
     }
 
-    private void generateAndAwait() {
-        interact(reportsController::generateReport);
-        try {
-            WaitForAsyncUtils.waitFor(5, TimeUnit.SECONDS, () ->
-                    reportSummaryLabel.getText() != null && !reportSummaryLabel.getText().contains("Generating report"));
-        } catch (TimeoutException e) {
-            fail("Timed out waiting for report generation to finish", e);
-        }
-        WaitForAsyncUtils.waitForFxEvents();
-    }
-
-    private void selectReport(ToggleButton button) {
-        interact(() -> {
-            button.setSelected(true);
-            reportsController.switchReportView();
-        });
-        WaitForAsyncUtils.waitForFxEvents();
+    private void injectMock(String fieldName, Object mock) throws Exception {
+        Field field = ReportsController.class.getDeclaredField(fieldName);
+        field.setAccessible(true);
+        field.set(reportsController, mock);
     }
 
     private void setDateRange(LocalDate startDate, LocalDate endDate) {
@@ -104,149 +102,148 @@ public class ReportsControllerTest extends BaseControllerTest {
         WaitForAsyncUtils.waitForFxEvents();
     }
 
-    private void injectMock(String fieldName, Object mock) throws Exception {
-        Field field = ReportsController.class.getDeclaredField(fieldName);
-        field.setAccessible(true);
-        field.set(reportsController, mock);
+    private void selectReport(String category, String title) {
+        interact(() -> {
+            categorySelector.setValue(category);
+            Object report = reportSelector.getItems().stream()
+                    .filter(item -> item.toString().equals(title))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("Report not found: " + title));
+            reportSelector.setValue(report);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+    }
+
+    private void generateAndAwaitRows(int expectedRows) {
+        interact(reportsController::generateReport);
+        try {
+            WaitForAsyncUtils.waitFor(5, TimeUnit.SECONDS, () ->
+                    reportsTable.getItems() != null && reportsTable.getItems().size() >= expectedRows);
+        } catch (TimeoutException e) {
+            fail("Timed out waiting for report rows", e);
+        }
+        WaitForAsyncUtils.waitForFxEvents();
+    }
+
+    @Test
+    public void testReportCatalogIncludesRestoredExtendedReports() {
+        interact(() -> categorySelector.setValue("Inventory"));
+        WaitForAsyncUtils.waitForFxEvents();
+
+        assertTrue(reportSelector.getItems().stream().anyMatch(item -> item.toString().equals("Vendorwise Stock")));
+        assertTrue(reportSelector.getItems().stream().anyMatch(item -> item.toString().equals("Groupwise Stock Value")));
+
+        interact(() -> categorySelector.setValue("Procurement"));
+        WaitForAsyncUtils.waitForFxEvents();
+
+        assertTrue(reportSelector.getItems().stream().anyMatch(item -> item.toString().equals("Vendor Ledger")));
+        assertTrue(reportSelector.getItems().stream().anyMatch(item -> item.toString().equals("Item Wise Purchase")));
     }
 
     @Test
     public void testDayBookReportGeneration() {
-        SaleInvoice inv = new SaleInvoice();
-        inv.setInvoiceNo("INV-001");
-        inv.setInvoiceDate(LocalDateTime.now());
-        inv.setNetAmount(new BigDecimal("500.00"));
-        inv.setPaymentMode("Cash");
-        inv.setTaxAmount(new BigDecimal("50.00"));
+        SaleInvoice invoice = new SaleInvoice();
+        invoice.setInvoiceNo("INV-001");
+        invoice.setInvoiceDate(LocalDateTime.of(2026, 4, 1, 10, 30));
+        invoice.setCustomerName("Walk-in");
+        invoice.setPaymentMode("Cash");
+        invoice.setTaxAmount(new BigDecimal("50.00"));
+        invoice.setNetAmount(new BigDecimal("500.00"));
 
         Map<String, BigDecimal> totals = new HashMap<>();
-        totals.put("total_cash", new BigDecimal("500.00"));
-        totals.put("total_card", BigDecimal.ZERO);
-        totals.put("total_upi", BigDecimal.ZERO);
-        totals.put("total_credit", BigDecimal.ZERO);
         totals.put("total_net", new BigDecimal("500.00"));
 
         when(saleDAO.getInvoiceCount(any(), any(), any())).thenReturn(1);
         when(saleDAO.getInvoiceTotals(any(), any(), any())).thenReturn(totals);
-        when(saleDAO.getInvoicesPage(any(), any(), any(), anyInt(), anyInt())).thenReturn(Arrays.asList(inv));
+        when(saleDAO.getInvoicesPage(any(), any(), any(), anyInt(), anyInt())).thenReturn(List.of(invoice));
 
-        setDateRange(LocalDate.now(), LocalDate.now());
+        setDateRange(LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 1));
+        selectReport("Sale", "Day Book");
+        generateAndAwaitRows(1);
 
-        selectReport(btnDayBook);
-        generateAndAwait();
-
-        assertEquals(1, reportsTable.getItems().size());
         assertEquals("INV-001", reportsTable.getItems().get(0).get(0));
-        assertTrue(reportSummaryLabel.getText().contains("Total: Rs. 500.00"));
+        assertEquals("Day Book", activeReportValueLabel.getText());
+        assertTrue(reportSummaryLabel.getText().contains("Invoices: 1"));
     }
 
     @Test
-    public void testSalesReportGeneration() {
-        SaleInvoice inv = new SaleInvoice();
-        inv.setInvoiceNo("S-001");
-        inv.setCustomerName("Test Customer");
-        inv.setNetAmount(new BigDecimal("1000.00"));
-        inv.setDiscountAmount(new BigDecimal("100.00"));
-        inv.setItems(new ArrayList<>()); // Required for items.size()
-        inv.setPaymentMode("UPI");
+    public void testPaginatedReportsShowTenRowsPerPage() {
+        List<SaleInvoice> firstPage = java.util.stream.IntStream.rangeClosed(1, 10)
+                .mapToObj(index -> {
+                    SaleInvoice invoice = new SaleInvoice();
+                    invoice.setInvoiceNo("INV-" + index);
+                    invoice.setInvoiceDate(LocalDateTime.of(2026, 4, 1, 9, 0).plusMinutes(index));
+                    invoice.setCustomerName("Customer " + index);
+                    invoice.setPaymentMode("Cash");
+                    invoice.setTaxAmount(new BigDecimal("5.00"));
+                    invoice.setNetAmount(new BigDecimal("50.00"));
+                    return invoice;
+                })
+                .toList();
 
         Map<String, BigDecimal> totals = new HashMap<>();
-        totals.put("total_cash", BigDecimal.ZERO);
-        totals.put("total_card", BigDecimal.ZERO);
-        totals.put("total_upi", new BigDecimal("1000.00"));
-        totals.put("total_credit", BigDecimal.ZERO);
-        totals.put("total_net", new BigDecimal("1000.00"));
+        totals.put("total_net", new BigDecimal("550.00"));
 
-        when(saleDAO.getInvoiceCount(any(), any(), any())).thenReturn(1);
+        when(saleDAO.getInvoiceCount(any(), any(), any())).thenReturn(11);
         when(saleDAO.getInvoiceTotals(any(), any(), any())).thenReturn(totals);
-        when(saleDAO.getInvoicesPage(any(), any(), any(), anyInt(), anyInt())).thenReturn(Arrays.asList(inv));
+        when(saleDAO.getInvoicesPage(any(), any(), any(), anyInt(), anyInt())).thenReturn(firstPage);
 
-        selectReport(btnSales);
-        generateAndAwait();
+        setDateRange(LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 1));
+        selectReport("Sale", "Day Book");
+        generateAndAwaitRows(10);
+
+        assertEquals(10, reportsTable.getItems().size());
+        assertTrue(reportSummaryLabel.getText().contains("Invoices: 11"));
+    }
+
+    @Test
+    public void testExtendedVendorwiseStockReportGeneration() {
+        Map<String, Object> row = new HashMap<>();
+        row.put("vendor_name", "Acme Pharma");
+        row.put("item_name", "Paracetamol");
+        row.put("batch_no", "B-21");
+        row.put("expiry_date", LocalDate.of(2026, 12, 31));
+        row.put("stock_qty", new BigDecimal("48"));
+        row.put("purchase_rate", new BigDecimal("8.50"));
+        row.put("mrp", new BigDecimal("12.00"));
+        row.put("cost_value", new BigDecimal("408.00"));
+        row.put("mrp_value", new BigDecimal("576.00"));
+
+        when(extendedReportDAO.getVendorwiseStock()).thenReturn(List.of(row));
+
+        selectReport("Inventory", "Vendorwise Stock");
+        generateAndAwaitRows(1);
+
+        assertEquals("Acme Pharma", reportsTable.getItems().get(0).get(0));
+        assertEquals("Paracetamol", reportsTable.getItems().get(0).get(1));
+        assertEquals("Vendorwise Stock", activeReportValueLabel.getText());
+        assertTrue(reportSummaryLabel.getText().contains("Rows: 1"));
+    }
+
+    @Test
+    public void testSearchFilterAppliesToExtendedReportResults() {
+        Map<String, Object> first = new HashMap<>();
+        first.put("report_date", LocalDate.of(2026, 3, 1));
+        first.put("invoice_count", 2);
+        first.put("gross_amount", new BigDecimal("2000.00"));
+        first.put("discount_amount", new BigDecimal("100.00"));
+        first.put("taxable_amount", new BigDecimal("1900.00"));
+        first.put("tax_amount", new BigDecimal("342.00"));
+        first.put("net_amount", new BigDecimal("2242.00"));
+
+        Map<String, Object> second = new HashMap<>(first);
+        second.put("report_date", LocalDate.of(2026, 3, 2));
+
+        when(extendedReportDAO.getSalesSummary(any(), any())).thenReturn(List.of(first, second));
+
+        setDateRange(LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 31));
+        selectReport("Sale", "Sales Summary");
+        generateAndAwaitRows(2);
+
+        interact(() -> searchField.setText("02-03-2026"));
+        WaitForAsyncUtils.waitForFxEvents();
 
         assertEquals(1, reportsTable.getItems().size());
-        assertEquals("S-001", reportsTable.getItems().get(0).get(0));
-        assertTrue(reportTitleLabel.getText().contains("Sales Register"));
-        assertTrue(reportSummaryLabel.getText().contains("Total: Rs. 1000.00"));
-    }
-
-    @Test
-    public void testGstReportGeneration() {
-        Map<String, Object> record = new HashMap<>();
-        record.put("invoice_no", "GST-001");
-        record.put("invoice_date", LocalDateTime.now());
-        record.put("gstin", "27AAAAA0000A1Z5");
-        record.put("taxable_value", new BigDecimal("100.00"));
-        record.put("rate", new BigDecimal("18.0"));
-        record.put("cgst", new BigDecimal("9.00"));
-        record.put("sgst", new BigDecimal("9.00"));
-        record.put("total_tax", new BigDecimal("18.00"));
-
-        when(taxReportDAO.getGSTR1ReportCount(any(), any())).thenReturn(1);
-        when(taxReportDAO.getGSTR1ReportPage(any(), any(), anyInt(), anyInt())).thenReturn(List.of(record));
-
-        selectReport(btnGst);
-        generateAndAwait();
-
-        assertEquals(1, reportsTable.getItems().size());
-        assertEquals("GST-001", reportsTable.getItems().get(0).get(0));
-        assertTrue(reportSummaryLabel.getText().contains("GSTR-1 Report | Records: 1"));
-    }
-
-    @Test
-    public void testItemWiseSalesReportGeneration() {
-        Map<String, Object> item = new HashMap<>();
-        item.put("item_name", "Paracetamol");
-        item.put("total_qty", new BigDecimal("20"));
-        item.put("avg_rate", new BigDecimal("10.00"));
-        item.put("total_net", new BigDecimal("200.00"));
-        item.put("tax_percent", new BigDecimal("12"));
-        item.put("total_tax", new BigDecimal("24.00"));
-
-        when(saleDAO.getItemWiseSalesSummary(any(), any())).thenReturn(List.of(item));
-
-        selectReport(btnItemWise);
-        generateAndAwait();
-
-        assertTrue(reportSummaryLabel.getText().contains("Total Qty: 20"));
-        assertTrue(reportSummaryLabel.getText().contains("Total Value: Rs. 200.00"));
-    }
-
-    @Test
-    public void testStockValueReportGeneration() {
-        Item item = new Item();
-        item.setName("Aspirin");
-        item.setCurrentStock(100);
-        item.setPurchaseRate(new BigDecimal("2.50"));
-        item.setMrp(new BigDecimal("5.00"));
-
-        when(itemDAO.getItemsForStockValuation()).thenReturn(List.of(item));
-
-        selectReport(btnStockValue);
-        generateAndAwait();
-
-        // 100 * 2.50 = 250 (Cost), 100 * 5.00 = 500 (MRP)
-        assertTrue(reportSummaryLabel.getText().contains("Cost Value: Rs. 250.00"));
-        assertTrue(reportSummaryLabel.getText().contains("MRP Value: Rs. 500.00"));
-    }
-
-    @Test
-    public void testGstr2ReportGeneration() {
-        PurchaseInvoice inv = new PurchaseInvoice();
-        inv.setInvoiceNo("PIT-999");
-        inv.setVendorName("Sun Pharma");
-        inv.setInvoiceDate(LocalDate.now());
-        inv.setTotalAmount(new BigDecimal("1120.00")); // Ensure totalAmount is set
-        inv.setNetAmount(new BigDecimal("1120.00"));
-        inv.setTaxAmount(new BigDecimal("120.00"));
-
-        when(purchaseDAO.getInvoicesByDateRange(any(), any())).thenReturn(List.of(inv));
-
-        selectReport(btnGstr2);
-        generateAndAwait();
-
-        // Taxable: 1120 - 120 = 1000
-        assertTrue(reportSummaryLabel.getText().contains("Taxable: Rs. 1000.00"));
-        assertTrue(reportSummaryLabel.getText().contains("Tax: Rs. 120.00"));
+        assertEquals("02-03-2026", reportsTable.getItems().get(0).get(0));
     }
 }

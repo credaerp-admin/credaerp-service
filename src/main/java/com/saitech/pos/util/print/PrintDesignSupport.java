@@ -2,6 +2,7 @@ package com.saitech.pos.util.print;
 
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.SessionManager;
+import com.saitech.pos.util.FeatureFlags;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -28,15 +29,16 @@ import java.util.List;
 import java.util.function.Function;
 
 final class PrintDesignSupport {
-    private static final String FONT_FAMILY = "Arial";
-    private static final String COLOR_TEXT = "#163247";
-    private static final String COLOR_MUTED = "#607284";
-    private static final String COLOR_BORDER = "#D9E3EA";
-    private static final String COLOR_SOFT = "#F5F8FA";
+    private static final String FONT_FAMILY = "Courier New";
+    private static final String HEAD_FONT_FAMILY = "Arial";
+    private static final String COLOR_TEXT = "#111111";
+    private static final String COLOR_MUTED = "#333333";
+    private static final String COLOR_BORDER = "#111111";
+    private static final String COLOR_SOFT = "#f7f7f7";
     private static final String COLOR_PAGE = "#FFFFFF";
-    private static final String COLOR_SUCCESS = "#1F7A5A";
-    private static final String COLOR_DANGER = "#B7483A";
-    private static final String COLOR_INFO = "#1F5F8B";
+    private static final String COLOR_SUCCESS = "#111111";
+    private static final String COLOR_DANGER = "#111111";
+    private static final String COLOR_INFO = "#111111";
 
     private PrintDesignSupport() {
     }
@@ -46,69 +48,60 @@ final class PrintDesignSupport {
     }
 
     static VBox createDocumentRoot(double prefWidth) {
-        VBox root = new VBox(18);
+        VBox root = new VBox(10);
         root.setStyle("-fx-background-color: " + COLOR_PAGE + ";" +
                 "-fx-border-color: " + COLOR_BORDER + ";" +
-                "-fx-border-radius: 18;" +
-                "-fx-background-radius: 18;" +
                 "-fx-font-family: '" + FONT_FAMILY + "';");
-        root.setPadding(new Insets(28));
+        root.setPadding(new Insets(12));
         root.setPrefWidth(prefWidth);
         return root;
     }
 
     static VBox createHeader(CompanySettings settings, String documentTitle, String accentColor) {
-        VBox header = new VBox(8);
+        VBox header = new VBox(4);
 
-        Label pharmacyName = new Label(safe(settings != null ? settings.getPharmacyName() : null, "ArogyaPOS"));
-        pharmacyName.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 21));
+        Label pharmacyName = new Label(safe(settings != null ? settings.getPharmacyName() : null, FeatureFlags.getBrandName()));
+        pharmacyName.setFont(Font.font(HEAD_FONT_FAMILY, FontWeight.BOLD, 16));
         pharmacyName.setTextFill(Color.web(COLOR_TEXT));
+        pharmacyName.setWrapText(true);
 
         Label address = new Label(safe(settings != null ? settings.getFullAddress() : null, ""));
-        address.setFont(Font.font(FONT_FAMILY, 10));
+        address.setFont(Font.font(FONT_FAMILY, 8.6));
         address.setTextFill(Color.web(COLOR_MUTED));
         address.setWrapText(true);
 
         Label contact = new Label(buildContactLine(settings));
-        contact.setFont(Font.font(FONT_FAMILY, 10));
+        contact.setFont(Font.font(FONT_FAMILY, 8.4));
         contact.setTextFill(Color.web(COLOR_MUTED));
         contact.setWrapText(true);
 
         Label compliance = new Label(buildComplianceLine(settings));
-        compliance.setFont(Font.font(FONT_FAMILY, 9));
+        compliance.setFont(Font.font(FONT_FAMILY, 8.2));
         compliance.setTextFill(Color.web(COLOR_MUTED));
         compliance.setWrapText(true);
 
-        HBox titleRow = new HBox(12);
-        titleRow.setAlignment(Pos.CENTER_LEFT);
+        HBox titleRow = new HBox(10);
+        titleRow.setAlignment(Pos.TOP_LEFT);
 
         VBox brandBox = new VBox(4, pharmacyName, address, contact, compliance);
         HBox.setHgrow(brandBox, Priority.ALWAYS);
 
-        Label documentChip = new Label(documentTitle.toUpperCase());
-        documentChip.setStyle("-fx-background-color: " + accentColor + ";" +
-                "-fx-background-radius: 999;" +
-                "-fx-padding: 8 16;" +
-                "-fx-font-size: 10px;" +
-                "-fx-font-weight: 700;" +
-                "-fx-text-fill: white;" +
-                "-fx-letter-spacing: 0.8px;");
+        Label documentChip = new Label(safe(documentTitle, "Document").toUpperCase());
+        documentChip.setFont(Font.font(HEAD_FONT_FAMILY, FontWeight.BOLD, 12));
+        documentChip.setTextFill(Color.web(COLOR_TEXT));
+        documentChip.setAlignment(Pos.TOP_RIGHT);
+        documentChip.setMaxWidth(Double.MAX_VALUE);
 
+        VBox titleBox = new VBox(4);
+        titleBox.setAlignment(Pos.TOP_RIGHT);
+        titleBox.getChildren().add(documentChip);
         if (SessionManager.isTrainingMode()) {
-            VBox chips = new VBox(8);
-            chips.setAlignment(Pos.CENTER_RIGHT);
             Label trainingChip = new Label("TRAINING USE ONLY");
-            trainingChip.setStyle("-fx-background-color: " + COLOR_DANGER + ";" +
-                    "-fx-background-radius: 999;" +
-                    "-fx-padding: 6 14;" +
-                    "-fx-font-size: 9px;" +
-                    "-fx-font-weight: 700;" +
-                    "-fx-text-fill: white;");
-            chips.getChildren().addAll(trainingChip, documentChip);
-            titleRow.getChildren().addAll(brandBox, chips);
-        } else {
-            titleRow.getChildren().addAll(brandBox, documentChip);
+            trainingChip.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.2));
+            trainingChip.setTextFill(Color.web("#b00020"));
+            titleBox.getChildren().add(0, trainingChip);
         }
+        titleRow.getChildren().addAll(brandBox, titleBox);
 
         header.getChildren().addAll(titleRow, createDivider());
         return header;
@@ -124,16 +117,14 @@ final class PrintDesignSupport {
         valueCol1.setHgrow(Priority.ALWAYS);
         valueCol1.setPrefWidth(220);
         ColumnConstraints labelCol2 = new ColumnConstraints();
-        labelCol2.setPrefWidth(115);
+        labelCol2.setPrefWidth(105);
         ColumnConstraints valueCol2 = new ColumnConstraints();
         valueCol2.setHgrow(Priority.ALWAYS);
         valueCol2.setPrefWidth(220);
         grid.getColumnConstraints().addAll(labelCol1, valueCol1, labelCol2, valueCol2);
-        grid.setStyle("-fx-background-color: " + COLOR_SOFT + ";" +
+        grid.setStyle("-fx-background-color: white;" +
                 "-fx-border-color: " + COLOR_BORDER + ";" +
-                "-fx-border-radius: 14;" +
-                "-fx-background-radius: 14;" +
-                "-fx-padding: 18 16;");
+                "-fx-padding: 6 8;");
 
         int rowIndex = 0;
         for (int i = 0; i < rows.size(); i += 2) {
@@ -153,10 +144,11 @@ final class PrintDesignSupport {
     }
 
     static VBox createItemsSection(String caption, Node content) {
-        VBox section = new VBox(8);
-        Label title = new Label(caption);
-        title.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 12));
+        VBox section = new VBox(4);
+        Label title = new Label(safe(caption, "Details").toUpperCase());
+        title.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.8));
         title.setTextFill(Color.web(COLOR_TEXT));
+        title.setStyle("-fx-padding: 0 0 2 0;");
         section.getChildren().addAll(title, content);
         return section;
     }
@@ -167,11 +159,9 @@ final class PrintDesignSupport {
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         table.setSelectionModel(null);
         table.setFocusTraversable(false);
-        table.setStyle("-fx-font-size: 11px;" +
+        table.setStyle("-fx-font-size: 9px;" +
                 "-fx-background-color: white;" +
                 "-fx-border-color: " + COLOR_BORDER + ";" +
-                "-fx-border-radius: 14;" +
-                "-fx-background-radius: 14;" +
                 "-fx-table-header-border-color: transparent;" +
                 "-fx-table-cell-border-color: " + COLOR_BORDER + ";");
         return table;
@@ -213,46 +203,42 @@ final class PrintDesignSupport {
     }
 
     static VBox createTotalsCard(List<TotalLine> lines, String emphasisLabel, BigDecimal emphasisValue, String accentColor) {
-        VBox box = new VBox(8);
+        VBox box = new VBox(4);
         box.setAlignment(Pos.TOP_RIGHT);
-        box.setStyle("-fx-background-color: " + COLOR_SOFT + ";" +
+        box.setStyle("-fx-background-color: white;" +
                 "-fx-border-color: " + COLOR_BORDER + ";" +
-                "-fx-border-radius: 14;" +
-                "-fx-background-radius: 14;" +
-                "-fx-padding: 16 18;");
+                "-fx-padding: 6 8;");
         for (TotalLine line : lines) {
-            HBox row = new HBox(18);
+            HBox row = new HBox(12);
             row.setAlignment(Pos.CENTER_RIGHT);
             Label label = new Label(line.label());
             label.setTextFill(Color.web(COLOR_MUTED));
-            label.setFont(Font.font(FONT_FAMILY, 11));
+            label.setFont(Font.font(FONT_FAMILY, 8.6));
             Label value = new Label(formatCurrency(line.amount()));
             value.setTextFill(Color.web(COLOR_TEXT));
-            value.setFont(Font.font(FONT_FAMILY, FontWeight.SEMI_BOLD, 11));
+            value.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.6));
             row.getChildren().addAll(label, value);
             box.getChildren().add(row);
         }
         box.getChildren().add(createDivider());
         Label emphasisCaption = new Label(emphasisLabel.toUpperCase());
         emphasisCaption.setTextFill(Color.web(COLOR_MUTED));
-        emphasisCaption.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 10));
+        emphasisCaption.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.4));
 
         Label emphasisAmount = new Label(formatCurrency(emphasisValue));
-        emphasisAmount.setTextFill(Color.web(accentColor));
-        emphasisAmount.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 18));
+        emphasisAmount.setTextFill(Color.web(COLOR_TEXT));
+        emphasisAmount.setFont(Font.font(HEAD_FONT_FAMILY, FontWeight.BOLD, 12));
         box.getChildren().addAll(emphasisCaption, emphasisAmount);
         return box;
     }
 
     static VBox createFooterPanel(String title, List<String> lines) {
-        VBox box = new VBox(6);
+        VBox box = new VBox(4);
         box.setStyle("-fx-background-color: white;" +
                 "-fx-border-color: " + COLOR_BORDER + ";" +
-                "-fx-border-radius: 14;" +
-                "-fx-background-radius: 14;" +
-                "-fx-padding: 14 16;");
+                "-fx-padding: 6 8;");
         Label heading = new Label(title);
-        heading.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 11));
+        heading.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.8));
         heading.setTextFill(Color.web(COLOR_TEXT));
         box.getChildren().add(heading);
         for (String line : lines) {
@@ -261,7 +247,7 @@ final class PrintDesignSupport {
             }
             Label label = new Label(line);
             label.setWrapText(true);
-            label.setFont(Font.font(FONT_FAMILY, 10));
+            label.setFont(Font.font(FONT_FAMILY, 8.3));
             label.setTextFill(Color.web(COLOR_MUTED));
             box.getChildren().add(label);
         }
@@ -270,17 +256,15 @@ final class PrintDesignSupport {
 
     static VBox createWarningPanel(String title, String body, String accentColor) {
         VBox box = new VBox(4);
-        box.setStyle("-fx-background-color: #FFF8F4;" +
-                "-fx-border-color: " + accentColor + ";" +
-                "-fx-border-radius: 14;" +
-                "-fx-background-radius: 14;" +
-                "-fx-padding: 14 16;");
+        box.setStyle("-fx-background-color: white;" +
+                "-fx-border-color: " + COLOR_BORDER + ";" +
+                "-fx-padding: 6 8;");
         Label heading = new Label(title);
-        heading.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 11));
-        heading.setTextFill(Color.web(accentColor));
+        heading.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.8));
+        heading.setTextFill(Color.web(COLOR_TEXT));
         Label detail = new Label(body);
         detail.setWrapText(true);
-        detail.setFont(Font.font(FONT_FAMILY, 10));
+        detail.setFont(Font.font(FONT_FAMILY, 8.3));
         detail.setTextFill(Color.web(COLOR_TEXT));
         box.getChildren().addAll(heading, detail);
         return box;
@@ -291,23 +275,21 @@ final class PrintDesignSupport {
         box.setPrefWidth(220);
         box.setStyle("-fx-background-color: white;" +
                 "-fx-border-color: " + COLOR_BORDER + ";" +
-                "-fx-border-radius: 14;" +
-                "-fx-background-radius: 14;" +
-                "-fx-padding: 14 16;");
+                "-fx-padding: 6 8;");
 
         Label heading = new Label(title);
-        heading.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 11));
+        heading.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.8));
         heading.setTextFill(Color.web(COLOR_TEXT));
 
         Label signer = new Label(safe(signerValue, signerLabel));
-        signer.setFont(Font.font(FONT_FAMILY, FontWeight.SEMI_BOLD, 11));
+        signer.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.6));
         signer.setTextFill(Color.web(COLOR_TEXT));
 
         Separator divider = createDivider();
-        divider.setPadding(new Insets(18, 0, 0, 0));
+        divider.setPadding(new Insets(16, 0, 0, 0));
 
         Label line = new Label(signerLabel);
-        line.setFont(Font.font(FONT_FAMILY, 9.5));
+        line.setFont(Font.font(FONT_FAMILY, 8.2));
         line.setTextFill(Color.web(COLOR_MUTED));
 
         box.getChildren().addAll(heading, signer, divider, line);
@@ -328,7 +310,7 @@ final class PrintDesignSupport {
 
     static Separator createDivider() {
         Separator separator = new Separator();
-        separator.setStyle("-fx-opacity: 0.7;");
+        separator.setStyle("-fx-opacity: 1; -fx-background-color: " + COLOR_BORDER + ";");
         return separator;
     }
 
@@ -370,7 +352,7 @@ final class PrintDesignSupport {
 
     static String formatCurrency(BigDecimal value) {
         BigDecimal safeValue = value != null ? value : BigDecimal.ZERO;
-        return String.format("Rs. %,.2f", safeValue);
+        return String.format("%,.2f", safeValue);
     }
 
     static String formatDate(LocalDateTime value) {
@@ -392,15 +374,15 @@ final class PrintDesignSupport {
     private static Label label(String text) {
         Label label = new Label(text);
         label.setWrapText(true);
-        label.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 10));
-        label.setTextFill(Color.web(COLOR_MUTED));
+        label.setFont(Font.font(FONT_FAMILY, FontWeight.BOLD, 8.4));
+        label.setTextFill(Color.web(COLOR_TEXT));
         return label;
     }
 
     private static Label value(String text) {
         Label label = new Label(safe(text, "-"));
         label.setWrapText(true);
-        label.setFont(Font.font(FONT_FAMILY, FontWeight.SEMI_BOLD, 10));
+        label.setFont(Font.font(FONT_FAMILY, 8.4));
         label.setTextFill(Color.web(COLOR_TEXT));
         return label;
     }
@@ -410,7 +392,7 @@ final class PrintDesignSupport {
             private final Label label = new Label();
             {
                 label.setWrapText(true);
-                label.setFont(Font.font(FONT_FAMILY, 10));
+                label.setFont(Font.font(FONT_FAMILY, 8.4));
                 label.setTextFill(Color.web(COLOR_TEXT));
                 label.setMaxWidth(Double.MAX_VALUE);
             }

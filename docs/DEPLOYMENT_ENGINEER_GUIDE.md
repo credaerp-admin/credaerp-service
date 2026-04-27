@@ -1,201 +1,144 @@
-# ArogyaPOS Deployment Engineer Guide
+# ArogyaPOS Deployment Guide
 
-Field guide for the engineer or vendor operator who packages the release, installs it on a new client machine, updates an existing client, and signs off go-live readiness.
+## 1. Current Architecture
 
-## 1. Deployment At A Glance
+- Runtime: Java 25
+- Database: PostgreSQL on the client machine
+- App home:
+  - Windows: `%USERPROFILE%\ArogyaPOS`
+  - macOS: `~/ArogyaPOS`
+- App seed sources:
+  - medicines: `src/main/resources/data/medicines.csv`
+  - HSN: `src/main/resources/data/hsn.json`
+- Client launcher:
+  - Windows: `ArogyaPOS.bat`
+  - macOS: `ArogyaPOS.command`
 
-| Topic | Standard |
-| --- | --- |
-| Deployment style | single-counter local desktop deployment |
-| Database | local PostgreSQL |
-| Client runtime | desktop launcher plus local JAR |
-| Update model | one-click updater that replaces application JAR only |
-| Data safety principle | application code and PostgreSQL data remain separate |
+The launcher is now the only client entrypoint. It installs, updates, stages medicine updates, and launches the app.
 
-## 2. What The Engineer Is Responsible For
+## 2. Standard Release Commands
 
-- prepare a clean release bundle
-- install the app into the standard client folder
-- preserve live config and live database during updates
-- verify printer, backup, and core operational flows
-- hand over the machine with clear operator guidance
+macOS:
 
-## 3. Release Bundle Contents
+```bash
+env JAVA_HOME=$(/usr/libexec/java_home -v 25) mvn clean package -DskipTests
+./deploy/build_release_bundle.sh
+./deploy/build_release_bundle.sh --with-runtime
+```
 
-The standard release bundle should contain:
+Windows:
+
+```bat
+mvn clean package -DskipTests
+deploy\build_release_bundle.bat
+deploy\build_release_bundle.bat --with-runtime
+```
+
+Use `--with-runtime` for the normal client handoff when you want the bundle to carry Java and PostgreSQL with it. Use the lean bundle only when the client machine already has the required runtime and database setup.
+
+## 3. Bundle Contents
+
+Each release bundle now ships only:
 
 - `ArogyaPOS.jar`
-- `install_client.bat` and `install_client.command`
-- `update_arogya.bat` and `update_arogya.sh`
-- `start.bat` and `start.sh`
+- `ArogyaPOS.bat`
+- `ArogyaPOS.command`
 - `config.template.properties`
-- core documentation in Markdown
+- `docs/PHARMACY_CLIENT_USER_GUIDE.md`
+- `runtime/` when bundled
+- `medicines_update.csv` only if you intentionally place `deploy/medicines_update.csv` before building
 
-The packaged client JAR must also contain the offline seed datasets:
+The old split of `install_client`, `update_arogya`, `start`, and `sync_database` has been removed from the client path.
 
-- `data/medicine_master_seed.csv`
-- `data/hsn.json`
+## 4. Client Handoff
 
-Vendor-only recovery or license-generation tooling must not be included in the client bundle.
+1. Build the release zip.
+2. Send the zip to the client.
+3. Client extracts it.
+4. Client double-clicks:
+   - `ArogyaPOS.bat` on Windows
+   - `ArogyaPOS.command` on macOS
 
-## 4. Recommended Packaging Flow
+What the launcher does:
 
-### Windows
+- creates the install folder if missing
+- copies or refreshes `ArogyaPOS.jar`
+- copies docs, config template, assets, and bundled runtime if present
+- creates one desktop launcher
+- stages `medicines_update.csv` if shipped beside it
+- starts bundled PostgreSQL if the full bundle contains it
+- creates `pos_db` if PostgreSQL tools are available
+- launches the app
 
-1. build or place the final JAR as `ArogyaPOS.jar`, or generate `target/pos-1.0-SNAPSHOT.jar`
-2. run `deploy\\build_release_bundle.bat`
-3. send the generated zip from `dist\\`
+## 5. Medicine Master Update Flow
 
-### macOS
+The seed catalog currently lives at `src/main/resources/data/medicines.csv` and contains 253,974 lines.
 
-1. build or place the final JAR as `ArogyaPOS.jar`, or generate `target/pos-1.0-SNAPSHOT.jar`
-2. run `./deploy/build_release_bundle.sh`
-3. send the generated zip from `dist/`
+For government or vendor master updates, keep the client flow simple:
 
-This is the preferred flow. Do not manually assemble release folders from workspace files.
+### Option A: Ship It Inside A Release Bundle
 
-## 5. Machine Prerequisites
+1. Prepare the incremental or replacement update CSV as `deploy/medicines_update.csv`.
+2. Build the bundle.
+3. Send the zip.
+4. Client opens the same `ArogyaPOS` launcher once.
 
-Before install, confirm:
+The launcher stages the CSV into the install updates folder automatically.
 
-- Java 17 runtime is present
-- PostgreSQL is installed and reachable
-- `pg_dump`, `pg_restore`, and `psql` are available
-- correct database credentials are ready
-- the user has write access to their home directory
-- printer driver is installed if the site uses physical printing
+### Option B: Send Only The CSV
 
-## 6. Standard Install Paths
+Client copies `medicines_update.csv` into:
 
-| Platform | Installed Folder |
-| --- | --- |
-| Windows | `%USERPROFILE%\\ArogyaPOS` |
-| macOS | `~/ArogyaPOS` |
+- Windows: `%USERPROFILE%\ArogyaPOS\updates`
+- macOS: `~/ArogyaPOS/updates`
 
-The installer also creates desktop launchers for app start and update.
+Then the client opens the same `ArogyaPOS` launcher.
 
-## 7. New Client Installation
+On startup, `DatabaseInitializer` imports the file and archives it as:
 
-### Windows
+- `medicines_update_applied_YYYYMMDD_HHMMSS.csv`
 
-1. extract the release zip
-2. run `install_client.bat`
-3. verify desktop shortcuts are created
-4. launch the app from the desktop icon
+## 6. HSN Data
 
-### macOS
+HSN is no longer driven by a CSV file in the deployment path.
 
-1. extract the release zip
-2. run `install_client.command`
-3. verify desktop launchers are created
-4. launch the app from the desktop launcher
+- Active source: `src/main/resources/data/hsn.json`
+- The legacy `tools/HSNCodes.csv` is not part of the runtime flow
 
-### Installer Behavior To Expect
+## 7. Files To Keep In The Repo
 
-- preserves existing `config.properties`
-- creates `config.properties` from template if missing
-- copies documentation into the installed `docs` folder
-- does not touch existing PostgreSQL data
-- on the first application launch for a brand-new site, imports the bundled medicine master and HSN master into the local database
+Required for the current deployment flow:
 
-## 8. Existing Client Update
+- `README.md`
+- `docs/DEPLOYMENT_ENGINEER_GUIDE.md`
+- `docs/PHARMACY_CLIENT_USER_GUIDE.md`
+- `deploy/build_release_bundle.sh`
+- `deploy/build_release_bundle.bat`
+- `deploy/ArogyaPOS.command`
+- `deploy/ArogyaPOS.bat`
+- `deploy/config.template.properties`
 
-### Standard Update Flow
+## 8. Support Operations
 
-1. confirm a recent successful backup
-2. ask the client to close ArogyaPOS
-3. place the new file in the install folder as `ArogyaPOS_update.jar`
-4. run:
-   - `Update ArogyaPOS` on Windows
-   - `Update ArogyaPOS.command` on macOS
+These remain developer-only tools and are not part of the client launch path:
 
-### What The Updater Does
+- `recover-license.sh` / `recover-license.bat`
+- `reset-admin.sh` / `reset-admin.bat`
+- `scripts/setup_license_keys.sh` / `scripts/setup_license_keys.bat`
 
-- closes the running app
-- keeps a rollback copy as `ArogyaPOS_backup.jar`
-- replaces the main app JAR
-- restarts the application
+## 9. Troubleshooting
 
-It does not:
+### Java not found
 
-- delete the database
-- delete billing data
-- reset user configuration
+Use the full bundle, or install Java 25 first.
 
-## 9. Mandatory Database Step For Older Sites
+### PostgreSQL not reachable
 
-Before go-live or while upgrading an older production database, run:
+- If using a full bundle, confirm bundled PostgreSQL exists in `runtime/pgsql`.
+- If using a lean bundle, confirm local PostgreSQL is installed and listening on `localhost:5432`.
 
-- [performance_indexes.sql](/Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/resources/performance_indexes.sql)
+### New medicine update did not apply
 
-This is particularly important for:
-
-- inventory search
-- sales and procurement registers
-- return history
-- inventory intelligence cold-cache behavior
-
-## 10. Post-Install Smoke Checklist
-
-Minimum sign-off:
-
-1. login works
-2. dashboard opens
-3. POS opens
-4. item search works
-5. purchase screen opens
-6. reports screen opens
-7. one invoice save works
-8. one report export or print works
-9. printer test or PDF fallback works
-10. Database Settings shows healthy backup information
-
-## 11. First Go-Live Configuration Checklist
-
-Before handover, confirm:
-
-- company profile
-- GSTIN and drug license details
-- invoice prefix settings
-- printer selection and paper size
-- backup path and daily auto-backup schedule
-- admin account and live user accounts
-- tax masters
-- at least one usable vendor and customer if training or demo is needed
-
-## 12. Recovery Model
-
-### Client-Facing Recovery
-
-- `Recover Admin Access` on login screen
-- `Copy Installed Key` and `Export Installed Key` on license screen
-
-### Vendor-Only Recovery
-
-CLI recovery or license-generation tooling stays in the engineering workspace only. It should not be copied to client systems.
-
-## 13. What Not To Do
-
-- do not manually replace PostgreSQL data files
-- do not delete the install folder during routine update
-- do not overwrite live `config.properties` casually
-- do not update during active billing unless scheduled
-- do not ship support-only scripts or classes to the client
-
-## 14. Handover To The Client
-
-Before leaving the site, ensure the client knows:
-
-- which icon starts the app
-- which icon applies updates
-- where to check backup status
-- how to use PDF fallback if the printer is unavailable
-- how to recover admin access or export the installed license on the same machine
-
-## 15. Related Documents
-
-- [Documentation Hub](README.md)
-- [Pharmacy Client User Guide](PHARMACY_CLIENT_USER_GUIDE.md)
-- [Client Troubleshooting and Resolution Guide](CLIENT_TROUBLESHOOTING_AND_RESOLUTION_GUIDE.md)
-- [Backup and Recovery Guide](../deploy/README_BACKUP_GUIDE.md)
-- [Install and Update Guide](../deploy/README_UPDATER.md)
+- confirm the file is named `medicines_update.csv`
+- confirm it is inside the client updates folder or next to the launcher before opening the bundle
+- confirm the app archived it after startup

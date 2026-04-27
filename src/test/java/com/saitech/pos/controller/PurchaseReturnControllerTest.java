@@ -71,4 +71,24 @@ class PurchaseReturnControllerTest {
         assertEquals(1, wrapper.getReturnFreeQty());
         assertEquals(1, wrapper.getEligibleFreeQty());
     }
+
+    @Test
+    void testPurchaseItemWrapperUsesIgstForInterstateFallback() {
+        PurchaseItem item = new PurchaseItem();
+        item.setQuantity(2);
+        item.setAvailableQuantity(2);
+        item.setPurchaseRate(new BigDecimal("100.00"));
+        item.setTaxPercent(new BigDecimal("18.00"));
+        item.setInterstate(true);
+
+        PurchaseReturnController.PurchaseItemWrapper wrapper = new PurchaseReturnController.PurchaseItemWrapper(item);
+        wrapper.setReturnQty(1);
+        wrapper.calculateNetAmount();
+
+        assertEquals(new BigDecimal("118.00"), wrapper.getNetAmount());
+        assertEquals(new BigDecimal("18.00"), wrapper.getTaxAmount());
+        assertEquals(0, wrapper.getCgstAmount().compareTo(BigDecimal.ZERO));
+        assertEquals(0, wrapper.getSgstAmount().compareTo(BigDecimal.ZERO));
+        assertEquals(new BigDecimal("18.00"), wrapper.getIgstAmount());
+    }
 }

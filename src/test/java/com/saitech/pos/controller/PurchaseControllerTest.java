@@ -16,12 +16,16 @@ import static org.testfx.util.WaitForAsyncUtils.waitForFxEvents;
 import org.testfx.api.FxRobot;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 public class PurchaseControllerTest extends BaseControllerTest {
+    private static final DateTimeFormatter EXPIRY_FORMATTER = DateTimeFormatter.ofPattern("MM/yy");
 
     @Mock
     private ItemDAO itemDAO;
@@ -38,8 +42,8 @@ public class PurchaseControllerTest extends BaseControllerTest {
     public void setup() throws Exception {
         controller = new PurchaseController();
 
-        when(vendorDAO.getAllVendors()).thenReturn(Collections.emptyList());
-        when(dayClosureDAO.hasActiveShift()).thenReturn(true);
+        when(vendorDAO.getVendorsPage(null, 0, 30)).thenReturn(Collections.emptyList());
+        lenient().when(dayClosureDAO.hasActiveShift()).thenReturn(true);
 
         java.lang.reflect.Field itemDaoField = PurchaseController.class.getDeclaredField("itemDAO");
         itemDaoField.setAccessible(true);
@@ -89,7 +93,7 @@ public class PurchaseControllerTest extends BaseControllerTest {
         cgstField.setText("9"); // 9% CGST
         sgstField.setText("9"); // 9% SGST = 18% total tax on 900 = 162
         batchField.setText("B1");
-        ((javafx.scene.control.DatePicker)getField(controller, "expiryDatePicker")).setValue(java.time.LocalDate.now().plusMonths(6));
+        ((TextField)getField(controller, "expiryField")).setText(LocalDate.now().plusMonths(6).format(EXPIRY_FORMATTER));
         new FxRobot().interact(() -> taxModeComboBox.getSelectionModel().select("Exclusive"));
         // Expiry handled via DatePicker (can leave null for test logic if not validated strictly)
 
@@ -109,7 +113,58 @@ public class PurchaseControllerTest extends BaseControllerTest {
         
         // Check UI labels
         Label netTotalLabel = getField(controller, "netTotalLabel");
-        assertEquals("Rs. 1062", netTotalLabel.getText());
+        assertEquals("Rs. 1,062.00", netTotalLabel.getText());
+    }
+
+    @Test
+    public void testInclusiveModeDoesNotStripDerivedPurchaseRateTwice() throws Exception {
+        TextField qtyField = getField(controller, "qtyField");
+        TextField rateField = getField(controller, "rateField");
+        TextField cgstField = getField(controller, "cgstPercentField");
+        TextField sgstField = getField(controller, "sgstPercentField");
+        TextField batchField = getField(controller, "batchField");
+        ComboBox<String> taxModeComboBox = getField(controller, "taxModeComboBox");
+
+        Item mockItem = new Item();
+        mockItem.setId(1);
+        mockItem.setName("Paracetamol");
+        mockItem.setBarcode("123456");
+        java.lang.reflect.Field selectedItemField = PurchaseController.class.getDeclaredField("selectedItem");
+        selectedItemField.setAccessible(true);
+        selectedItemField.set(controller, mockItem);
+
+        qtyField.setText("100");
+        rateField.setText("133.93");
+        cgstField.setText("6");
+        sgstField.setText("6");
+        batchField.setText("B1");
+        ((TextField) getField(controller, "expiryField")).setText(LocalDate.now().plusMonths(6).format(EXPIRY_FORMATTER));
+        new FxRobot().interact(() -> taxModeComboBox.getSelectionModel().select("Inclusive"));
+
+        new FxRobot().interact(controller::addPurchaseItem);
+        waitForFxEvents();
+
+        PurchaseItem added = controller.purchaseTable.getItems().get(0);
+        assertEquals(new BigDecimal("133.93"), added.getPurchaseRate().setScale(2));
+        assertEquals(new BigDecimal("15000.16"), added.getNetAmount().setScale(2));
+    }
+
+    @Test
+    public void testManualPurchaseRateIsNotOverwrittenByMrpAutoCalculation() throws Exception {
+        TextField rateField = getField(controller, "rateField");
+        TextField mrpField = getField(controller, "mrpField");
+        TextField cgstField = getField(controller, "cgstPercentField");
+        TextField sgstField = getField(controller, "sgstPercentField");
+
+        new FxRobot().interact(() -> {
+            cgstField.setText("6");
+            sgstField.setText("6");
+            rateField.setText("150.00");
+            mrpField.setText("250.00");
+        });
+        waitForFxEvents();
+
+        assertEquals("150.00", rateField.getText());
     }
 
 }

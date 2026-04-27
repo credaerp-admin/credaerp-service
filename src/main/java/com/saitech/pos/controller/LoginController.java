@@ -9,6 +9,7 @@ import com.saitech.pos.util.CredentialPolicy;
 import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.util.UiUtil;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -52,6 +53,9 @@ public class LoginController implements Initializable {
     @FXML private Button loginButton;
     @FXML private Label messageLabel;
     @FXML private Label appNameLabel;
+    @FXML private Label taglineLabel;
+    @FXML private Label verticalIconLabel;
+    @FXML private Label customerFeatureLabel;
 
     private UserDAO userDAO = new UserDAO();
     private AuditDAO auditDAO = new AuditDAO();
@@ -70,17 +74,27 @@ public class LoginController implements Initializable {
     }
 
     private void loadBranding() {
-        javafx.concurrent.Task<CompanySettings> brandingTask = new javafx.concurrent.Task<>() {
+        javafx.concurrent.Task<com.saitech.pos.model.BusinessProfile> brandingTask = new javafx.concurrent.Task<>() {
             @Override
-            protected CompanySettings call() {
-                return settingsDAO.getSettings();
+            protected com.saitech.pos.model.BusinessProfile call() {
+                // Try TenantContext first, fallback to DAO
+                com.saitech.pos.model.BusinessProfile bp = TenantContext.getBusinessProfile();
+                if (bp == null) {
+                    bp = new com.saitech.pos.dao.BusinessProfileDAO().getProfile();
+                }
+                return bp;
             }
 
             @Override
             protected void succeeded() {
-                CompanySettings cs = getValue();
-                if (cs != null && cs.getPharmacyName() != null) {
-                    appNameLabel.setText(cs.getPharmacyName());
+                com.saitech.pos.model.BusinessProfile bp = getValue();
+                if (bp != null) {
+                    appNameLabel.setText(bp.getBusinessName());
+                    taglineLabel.setText(bp.getEffectiveTagline());
+                    verticalIconLabel.setText(bp.getEffectiveIcon());
+                    
+                    String term = bp.getVertical().getCustomerTerm();
+                    customerFeatureLabel.setText("✓ " + term + " Billing Compliance");
                 }
             }
 
@@ -234,12 +248,13 @@ public class LoginController implements Initializable {
                 logger.warn("LoginButton or Scene is disconnected. Aborting main screen load.");
                 return;
             }
-            Parent root = FXMLLoader.load(getClass().getResource("/fxml/main.fxml"));
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/main.fxml"));
+            loader.setClassLoader(getClass().getClassLoader());
+            Parent root = loader.load();
             Stage stage = (Stage) loginButton.getScene().getWindow();
             if (stage == null) return;
             
-            Scene scene = new Scene(root);
-            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            Scene scene = UiUtil.createStyledScene(getClass(), root);
             stage.setScene(scene);
             stage.setMaximized(true);
             stage.show();

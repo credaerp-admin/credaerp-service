@@ -10,12 +10,16 @@ import lombok.NoArgsConstructor;
 public class Vendor {
     private int id;
     private String name;
+    private String legalName;
     private String contactPerson;
     private String phone;
     private String email;
     private String address;
     private String gstNo;
+    private String stateCode;
+    private String gstRegistrationType;
     private String registrationNo;
+    private boolean isRegistered;
     private java.math.BigDecimal openingBalance;
     private java.math.BigDecimal outstandingBalance;
     private java.math.BigDecimal creditLimit;

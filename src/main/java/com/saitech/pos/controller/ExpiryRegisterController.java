@@ -93,7 +93,7 @@ public class ExpiryRegisterController implements Initializable {
         expiryDateCol.setCellValueFactory(cellData -> {
             LocalDate date = cellData.getValue().getExpiryDate();
             return new SimpleStringProperty(date != null ?
-                    date.format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "");
+                    date.format(DateTimeFormatter.ofPattern("MM/yy")) : "");
         });
 
         quantityCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
@@ -245,7 +245,7 @@ public class ExpiryRegisterController implements Initializable {
             protected void succeeded() {
                 ExpiryRegisterData data = getValue();
                 batchList.setAll(data.items());
-                summaryLabel.setText(String.format("Total Batches: %d | Total Value: Rs. %.2f",
+                summaryLabel.setText(String.format("Total Batches: %d | Total Value: Rs. %,.2f",
                         data.totalBatches(), data.totalValue()));
                 expiryRegisterTable.setPlaceholder(new Label("No expiring stock found."));
                 expiryRegisterTable.refresh();
@@ -305,7 +305,7 @@ public class ExpiryRegisterController implements Initializable {
                             escapeCSV(item.getBatchNo() != null ? item.getBatchNo() : ""),
                             escapeCSV(item.getManufacturer() != null ? item.getManufacturer() : ""),
                             item.getExpiryDate() != null ?
-                                    item.getExpiryDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "",
+                                    item.getExpiryDate().format(DateTimeFormatter.ofPattern("MM/yy")) : "",
                             item.getQuantity(),
                             item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO,
                             item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO,

@@ -57,6 +57,8 @@ public class InvoiceHistoryController implements Initializable {
     @FXML
     private TableColumn<SaleInvoice, String> customerCol;
     @FXML
+    private Label headerTitleLabel, headerSubtitleLabel;
+    @FXML
     private TableColumn<SaleInvoice, Double> amountCol;
     @FXML
     private TableColumn<SaleInvoice, String> statusCol;
@@ -70,7 +72,7 @@ public class InvoiceHistoryController implements Initializable {
     private Button nextPageBtn;
 
     private int currentPage = 0;
-    private static final int ITEMS_PER_PAGE = 50;
+    private static final int ITEMS_PER_PAGE = 10; // Global rule: 10 records per page
     private int totalInvoices = 0;
     private PauseTransition searchDebounce;
     private final AtomicLong invoiceLoadRequestVersion = new AtomicLong();
@@ -97,7 +99,15 @@ public class InvoiceHistoryController implements Initializable {
         });
 
         loadInvoices();
+        applyTerminology();
         logger.info("InvoiceHistoryController initialized.");
+    }
+
+    private void applyTerminology() {
+        String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+        if (headerSubtitleLabel != null) headerSubtitleLabel.setText("Review, reprint, or manage past " + term.toLowerCase() + " transactions");
+        if (searchField != null) searchField.setPromptText("Invoice No or " + term + " Name...");
+        if (customerCol != null) customerCol.setText(term + " Name");
     }
 
     private void setupTable() {
@@ -105,7 +115,14 @@ public class InvoiceHistoryController implements Initializable {
         dateCol.setCellValueFactory(new PropertyValueFactory<>("invoiceDate"));
         customerCol.setCellValueFactory(new PropertyValueFactory<>("customerName"));
         amountCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
-        statusCol.setCellValueFactory(new PropertyValueFactory<>("status"));
+        statusCol.setCellValueFactory(cellData -> {
+            SaleInvoice inv = cellData.getValue();
+            if ("Cancelled".equalsIgnoreCase(inv.getStatus())) {
+                return new javafx.beans.property.SimpleStringProperty("Cancelled");
+            }
+            String pStatus = inv.getPaymentStatus();
+            return new javafx.beans.property.SimpleStringProperty(pStatus != null && !pStatus.isEmpty() ? pStatus : "Paid");
+        });
 
         dateCol.setCellFactory(column -> new TableCell<SaleInvoice, LocalDateTime>() {
             @Override
@@ -197,8 +214,11 @@ public class InvoiceHistoryController implements Initializable {
         sb.append("=== SALES INVOICE DETAILS ===\n");
         sb.append("Invoice No     : ").append(invoice.getInvoiceNo()).append("\n");
         sb.append("Date           : ").append(invoice.getInvoiceDate() != null ? invoice.getInvoiceDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm")) : "").append("\n");
-        sb.append("Customer       : ").append(invoice.getCustomerName() != null ? invoice.getCustomerName() : "Walk-in").append("\n");
-        sb.append("Doctor         : ").append(invoice.getDoctorName() != null ? invoice.getDoctorName() : "Self").append("\n");
+        String term = com.saitech.pos.util.FeatureFlags.getCustomerTerm();
+        sb.append(String.format("%-15s: ", term)).append(invoice.getCustomerName() != null ? invoice.getCustomerName() : "Walk-in").append("\n");
+        if (com.saitech.pos.util.FeatureFlags.isDoctorEnabled()) {
+            sb.append("Doctor         : ").append(invoice.getDoctorName() != null ? invoice.getDoctorName() : "Self").append("\n");
+        }
         sb.append("Payment Mode   : ").append(invoice.getPaymentSummary()).append("\n");
         sb.append("Payment Status : ").append(invoice.getPaymentStatus()).append("\n");
         sb.append("Paid Amount    : Rs. ").append(invoice.getPaidAmount() != null ? invoice.getPaidAmount() : 0).append("\n");
@@ -257,8 +277,12 @@ public class InvoiceHistoryController implements Initializable {
         
         if (invoice.getItems() != null) {
             for (com.saitech.pos.model.SaleItem item : invoice.getItems()) {
+                String displayName = item.getItemName();
+                if (item.getVariantName() != null && !item.getVariantName().isEmpty()) {
+                    displayName += " [" + item.getVariantName() + "]";
+                }
                 sb.append(String.format("%-30s | %-12s | %-8s | %-8s | %-10s\n",
-                        item.getItemName() != null ? (item.getItemName().length() > 28 ? item.getItemName().substring(0, 28) + ".." : item.getItemName()) : "Unknown",
+                        displayName != null ? (displayName.length() > 28 ? displayName.substring(0, 28) + ".." : displayName) : "Unknown",
                         item.getBatchNo(),
                         item.getQuantity(),
                         item.getItemPrice(), // Rate

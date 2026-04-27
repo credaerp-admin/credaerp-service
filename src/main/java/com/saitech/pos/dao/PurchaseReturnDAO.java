@@ -24,156 +24,172 @@ public class PurchaseReturnDAO {
             return 0;
         }
 
-        Connection conn = null;
-        PreparedStatement psReturn = null;
-        PreparedStatement psItem = null;
-        PreparedStatement psBatch = null;
-        PreparedStatement psUpdateMaster = null;
-        PreparedStatement psLedger = null;
-        ResultSet generatedKeys = null;
         int returnId = 0;
 
-        try {
-            conn = DatabaseUtil.getConnection();
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
-            String documentType = resolveDocumentType(pReturn);
-            String issueType = resolveIssueType(pReturn);
-            String claimStatus = resolveClaimStatus(pReturn);
-            boolean financialImpactApplied = shouldApplyFinancialImpact(documentType, claimStatus, pReturn.isUpdateInventory());
-            pReturn.setDocumentType(documentType);
-            pReturn.setIssueType(issueType);
-            pReturn.setClaimStatus(claimStatus);
-            validateAdjustableQuantities(conn, pReturn);
+            try {
+                String documentType = resolveDocumentType(pReturn);
+                String issueType = resolveIssueType(pReturn);
+                String claimStatus = resolveClaimStatus(pReturn);
+                boolean financialImpactApplied = shouldApplyFinancialImpact(documentType, claimStatus, pReturn.isUpdateInventory());
+                pReturn.setDocumentType(documentType);
+                pReturn.setIssueType(issueType);
+                pReturn.setClaimStatus(claimStatus);
+                validateAdjustableQuantities(conn, pReturn);
 
-            // 1. Insert Purchase Return
-            String sqlReturn = "INSERT INTO purchase_return (return_no, purchase_id, vendor_id, return_date, " +
-                    "total_amount, tax_amount, net_amount, round_off, document_type, issue_type, claim_status, reason, inventory_updated, financial_impact_applied, created_by, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                // 1. Insert Purchase Return
+                String sqlReturn = "INSERT INTO purchase_return (return_no, purchase_id, vendor_id, return_date, " +
+                        "total_amount, tax_amount, cgst_amount, sgst_amount, igst_amount, net_amount, round_off, document_type, issue_type, claim_status, reason, inventory_updated, financial_impact_applied, created_by, tenant_id) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-            // Generate sequential document number if not provided.
-            String rtnNo = pReturn.getReturnNo();
-            if (rtnNo == null || rtnNo.trim().isEmpty() || rtnNo.startsWith("RTN-1")
-                    || "Auto-generated on save".equalsIgnoreCase(rtnNo)) {
-                String counterType = "Purchase Return".equalsIgnoreCase(documentType) ? "PURCHASE_RETURN" : "DEBIT_NOTE";
-                String prefix = "Purchase Return".equalsIgnoreCase(documentType) ? "RET-" : "DN-";
-                prefix = withTrainingPrefix(prefix);
-                rtnNo = generateSequentialInvoiceNo(counterType, prefix);
-            }
-            pReturn.setReturnNo(rtnNo);
-
-            psReturn = conn.prepareStatement(sqlReturn, Statement.RETURN_GENERATED_KEYS);
-            psReturn.setString(1, rtnNo);
-            psReturn.setObject(2, pReturn.getPurchaseId() > 0 ? pReturn.getPurchaseId() : null);
-            psReturn.setInt(3, pReturn.getVendorId());
-            psReturn.setTimestamp(4, Timestamp.valueOf(pReturn.getReturnDate() != null ? pReturn.getReturnDate() : LocalDateTime.now()));
-            psReturn.setBigDecimal(5, pReturn.getTotalAmount());
-            psReturn.setBigDecimal(6, pReturn.getTaxAmount());
-            psReturn.setBigDecimal(7, pReturn.getNetAmount());
-            psReturn.setBigDecimal(8, pReturn.getRoundOff() != null ? pReturn.getRoundOff() : BigDecimal.ZERO);
-            psReturn.setString(9, documentType);
-            psReturn.setString(10, issueType);
-            psReturn.setString(11, claimStatus);
-            psReturn.setString(12, pReturn.getReason());
-            psReturn.setBoolean(13, pReturn.isUpdateInventory());
-            psReturn.setBoolean(14, financialImpactApplied);
-            psReturn.setInt(15, pReturn.getCreatedBy());
-            psReturn.setInt(16, TenantContext.getCurrentTenantId());
-            psReturn.executeUpdate();
-
-            generatedKeys = psReturn.getGeneratedKeys();
-            if (generatedKeys.next()) {
-                returnId = generatedKeys.getInt(1);
-            }
-
-            // Requirement: Regulatory Audit Log for Procurement Returns / Debit Notes
-            new AuditDAO().log(conn, "purchase_return", returnId, "SAVE", 
-                documentType + " " + rtnNo + " for Vendor ID: " + pReturn.getVendorId());
-
-            // 2. Prepare statements for items and stock update
-            String sqlItem = "INSERT INTO purchase_return_item (return_id, purchase_item_id, item_id, batch_no, " +
-                    "quantity, loose_quantity, free_quantity, unit_ratio, rate, discount_amount, taxable_value, tax_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-            psItem = conn.prepareStatement(sqlItem);
-
-            String sqlUpdateBatch = "UPDATE item_batch SET quantity = quantity - ? WHERE item_id = ? AND batch_no = ? AND tenant_id = ? AND quantity >= ?";
-            psBatch = conn.prepareStatement(sqlUpdateBatch);
-
-            String sqlUpdateMaster = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
-            psUpdateMaster = conn.prepareStatement(sqlUpdateMaster);
-            psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
-
-            for (PurchaseReturnItem item : pReturn.getItems()) {
-                // Item mapping
-                psItem.setInt(1, returnId);
-                psItem.setObject(2, item.getPurchaseItemId() > 0 ? item.getPurchaseItemId() : null);
-                psItem.setInt(3, item.getItemId());
-                psItem.setString(4, item.getBatchNo());
-                psItem.setInt(5, item.getQuantity());
-                psItem.setInt(6, item.getLooseQuantity());
-                psItem.setInt(7, item.getFreeQuantity());
-                psItem.setBigDecimal(8, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
-                psItem.setBigDecimal(9, item.getRate());
-                psItem.setBigDecimal(10, item.getDiscountAmount());
-                psItem.setBigDecimal(11, item.getTaxableValue());
-                psItem.setBigDecimal(12, item.getTaxAmount());
-                psItem.setBigDecimal(13, item.getNetAmount());
-                psItem.setInt(14, TenantContext.getCurrentTenantId());
-                psItem.addBatch();
-
-                // Deduct stock from batch
-                int totalPiecesToDeduct = item.getTotalPieces();
-                psBatch.setInt(1, totalPiecesToDeduct);
-                psBatch.setInt(2, item.getItemId());
-                psBatch.setString(3, item.getBatchNo());
-                psBatch.setInt(4, TenantContext.getCurrentTenantId());
-                psBatch.setInt(5, totalPiecesToDeduct);
-                psBatch.addBatch();
-
-                // Deduct stock from master
-                psUpdateMaster.setInt(1, totalPiecesToDeduct);
-                psUpdateMaster.setInt(2, item.getItemId());
-                psUpdateMaster.setInt(3, TenantContext.getCurrentTenantId());
-                psUpdateMaster.setInt(4, totalPiecesToDeduct);
-                psUpdateMaster.addBatch();
-
-                if (pReturn.isUpdateInventory()) {
-                    InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchNo(), "PURCHASE_RETURN", pReturn.getReturnNo(), -totalPiecesToDeduct);
-                    psLedger.addBatch();
+                // Generate sequential document number if not provided.
+                String rtnNo = pReturn.getReturnNo();
+                if (rtnNo == null || rtnNo.trim().isEmpty() || rtnNo.startsWith("RTN-1")
+                        || "Auto-generated on save".equalsIgnoreCase(rtnNo)) {
+                    String counterType = "Purchase Return".equalsIgnoreCase(documentType) ? "PURCHASE_RETURN" : "DEBIT_NOTE";
+                    String prefix = "Purchase Return".equalsIgnoreCase(documentType) ? "RET-" : "DN-";
+                    prefix = withTrainingPrefix(prefix);
+                    rtnNo = generateSequentialInvoiceNo(counterType, prefix);
                 }
-            }
+                pReturn.setReturnNo(rtnNo);
 
-            psItem.executeBatch();
-            if (pReturn.isUpdateInventory()) {
-                ensureBatchAdjustmentSucceeded(psBatch.executeBatch(), "purchase return batch stock deduction");
-                ensureBatchAdjustmentSucceeded(psUpdateMaster.executeBatch(), "purchase return item stock deduction");
-                psLedger.executeBatch();
-            }
+                try (PreparedStatement psReturn = conn.prepareStatement(sqlReturn, Statement.RETURN_GENERATED_KEYS)) {
+                    psReturn.setString(1, rtnNo);
+                    psReturn.setObject(2, pReturn.getPurchaseId() > 0 ? pReturn.getPurchaseId() : null);
+                    psReturn.setInt(3, pReturn.getVendorId());
+                    psReturn.setTimestamp(4, Timestamp.valueOf(pReturn.getReturnDate() != null ? pReturn.getReturnDate() : LocalDateTime.now()));
+                    psReturn.setBigDecimal(5, pReturn.getTotalAmount());
+                    psReturn.setBigDecimal(6, pReturn.getTaxAmount());
+                    psReturn.setBigDecimal(7, pReturn.getCgstAmount() != null ? pReturn.getCgstAmount() : BigDecimal.ZERO);
+                    psReturn.setBigDecimal(8, pReturn.getSgstAmount() != null ? pReturn.getSgstAmount() : BigDecimal.ZERO);
+                    psReturn.setBigDecimal(9, pReturn.getIgstAmount() != null ? pReturn.getIgstAmount() : BigDecimal.ZERO);
+                    psReturn.setBigDecimal(10, pReturn.getNetAmount());
+                    psReturn.setBigDecimal(11, pReturn.getRoundOff() != null ? pReturn.getRoundOff() : BigDecimal.ZERO);
+                    psReturn.setString(12, documentType);
+                    psReturn.setString(13, issueType);
+                    psReturn.setString(14, claimStatus);
+                    psReturn.setString(15, pReturn.getReason());
+                    psReturn.setBoolean(16, pReturn.isUpdateInventory());
+                    psReturn.setBoolean(17, financialImpactApplied);
+                    psReturn.setInt(18, pReturn.getCreatedBy());
+                    psReturn.setInt(19, TenantContext.getCurrentTenantId());
+                    psReturn.executeUpdate();
 
-            if (financialImpactApplied) {
-                applyPurchaseAdjustmentToInvoice(conn, pReturn.getPurchaseId(), pReturn.getNetAmount());
-                syncVendorOutstandingBalance(conn, pReturn.getVendorId());
-            }
+                    try (ResultSet generatedKeys = psReturn.getGeneratedKeys()) {
+                        if (generatedKeys.next()) {
+                            returnId = generatedKeys.getInt(1);
+                        }
+                    }
+                }
 
-            conn.commit();
-            return returnId;
-        } catch (SQLException e) {
-            if (conn != null) {
-                try { 
-                    conn.rollback(); 
+                // Requirement: Regulatory Audit Log for Procurement Returns / Debit Notes
+                new AuditDAO().log(conn, "purchase_return", returnId, "SAVE",
+                    documentType + " " + rtnNo + " for Vendor ID: " + pReturn.getVendorId());
+
+                // 2. Prepare statements for items and stock update
+                String sqlItem = "INSERT INTO purchase_return_item (return_id, purchase_item_id, item_id, batch_id, batch_no, " +
+                        "quantity, loose_quantity, free_quantity, unit_ratio, rate, discount_amount, taxable_value, tax_amount, cgst_amount, sgst_amount, igst_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                String sqlUpdateBatchById = "UPDATE item_batch SET quantity = quantity - ? WHERE id = ? AND tenant_id = ? AND quantity >= ?";
+                String sqlUpdateBatchByKey = "UPDATE item_batch SET quantity = quantity - ? WHERE id = (" +
+                        "SELECT id FROM item_batch WHERE item_id = ? AND batch_no = ? AND tenant_id = ? ORDER BY id LIMIT 1" +
+                        ") AND quantity >= ?";
+
+                String sqlUpdateMaster = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
+
+                try (PreparedStatement psItem = conn.prepareStatement(sqlItem);
+                     PreparedStatement psUpdateMaster = conn.prepareStatement(sqlUpdateMaster);
+                     PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT);
+                     PreparedStatement psBatchById = conn.prepareStatement(sqlUpdateBatchById);
+                     PreparedStatement psBatchByKey = conn.prepareStatement(sqlUpdateBatchByKey)) {
+
+                    int tenantId = TenantContext.getCurrentTenantId();
+                    for (PurchaseReturnItem item : pReturn.getItems()) {
+                        int batchId = item.getBatchId() > 0
+                                ? item.getBatchId()
+                                : resolvePurchaseBatchId(conn, item.getPurchaseItemId(), tenantId);
+                        item.setBatchId(batchId);
+
+                        psItem.setInt(1, returnId);
+                        psItem.setObject(2, item.getPurchaseItemId() > 0 ? item.getPurchaseItemId() : null);
+                        psItem.setInt(3, item.getItemId());
+                        psItem.setObject(4, batchId > 0 ? batchId : null);
+                        psItem.setString(5, item.getBatchNo());
+                        psItem.setInt(6, item.getQuantity());
+                        psItem.setInt(7, item.getLooseQuantity());
+                        psItem.setInt(8, item.getFreeQuantity());
+                        psItem.setBigDecimal(9, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
+                        psItem.setBigDecimal(10, item.getRate());
+                        psItem.setBigDecimal(11, item.getDiscountAmount());
+                        psItem.setBigDecimal(12, item.getTaxableValue());
+                        psItem.setBigDecimal(13, item.getTaxAmount());
+                        psItem.setBigDecimal(14, item.getCgstAmount() != null ? item.getCgstAmount() : BigDecimal.ZERO);
+                        psItem.setBigDecimal(15, item.getSgstAmount() != null ? item.getSgstAmount() : BigDecimal.ZERO);
+                        psItem.setBigDecimal(16, item.getIgstAmount() != null ? item.getIgstAmount() : BigDecimal.ZERO);
+                        psItem.setBigDecimal(17, item.getNetAmount());
+                        psItem.setInt(18, tenantId);
+                        psItem.executeUpdate();
+
+                        int totalPiecesToDeduct = item.getTotalPieces();
+                        if (pReturn.isUpdateInventory()) {
+                            int batchUpdateCount;
+                            if (batchId > 0) {
+                                psBatchById.setInt(1, totalPiecesToDeduct);
+                                psBatchById.setInt(2, batchId);
+                                psBatchById.setInt(3, tenantId);
+                                psBatchById.setInt(4, totalPiecesToDeduct);
+                                batchUpdateCount = psBatchById.executeUpdate();
+                            } else {
+                                psBatchByKey.setInt(1, totalPiecesToDeduct);
+                                psBatchByKey.setInt(2, item.getItemId());
+                                psBatchByKey.setString(3, item.getBatchNo());
+                                psBatchByKey.setInt(4, tenantId);
+                                psBatchByKey.setInt(5, totalPiecesToDeduct);
+                                batchUpdateCount = psBatchByKey.executeUpdate();
+                            }
+                            ensureUpdateSucceeded(batchUpdateCount, "purchase return batch stock deduction");
+                        }
+
+                        psUpdateMaster.setInt(1, totalPiecesToDeduct);
+                        psUpdateMaster.setInt(2, item.getItemId());
+                        psUpdateMaster.setInt(3, tenantId);
+                        psUpdateMaster.setInt(4, totalPiecesToDeduct);
+                        if (pReturn.isUpdateInventory()) {
+                            ensureUpdateSucceeded(psUpdateMaster.executeUpdate(), "purchase return item stock deduction");
+                            InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(),
+                                    batchId > 0 ? batchId : null, item.getBatchNo(),
+                                    "PURCHASE_RETURN", pReturn.getReturnNo(), -totalPiecesToDeduct);
+                            psLedger.executeUpdate();
+                        }
+                    }
+                }
+
+                if (financialImpactApplied) {
+                    applyPurchaseAdjustmentToInvoice(conn, pReturn.getPurchaseId(), pReturn.getNetAmount());
+                    syncVendorOutstandingBalance(conn, pReturn.getVendorId());
+                }
+
+                conn.commit();
+                return returnId;
+            } catch (SQLException e) {
+                try {
+                    conn.rollback();
                     logger.warn("Transaction rolled back for Purchase Return: {}", pReturn.getReturnNo());
                 } catch (SQLException ex) {
                     logger.error("Error during transaction rollback", ex);
                 }
+                throw e;
+            } finally {
+                try {
+                    conn.setAutoCommit(previousAutoCommit);
+                } catch (SQLException e) {
+                    logger.warn("Could not restore auto-commit after saveReturn", e);
+                }
             }
+        } catch (SQLException e) {
             logger.error("Database error saving purchase return: {}", pReturn.getReturnNo(), e);
             return 0;
-        } finally {
-            try { if (generatedKeys != null) generatedKeys.close(); } catch (SQLException e) {}
-            try { if (psReturn != null) psReturn.close(); } catch (SQLException e) {}
-            try { if (psItem != null) psItem.close(); } catch (SQLException e) {}
-            try { if (psBatch != null) psBatch.close(); } catch (SQLException e) {}
-            try { if (psUpdateMaster != null) psUpdateMaster.close(); } catch (SQLException e) {}
-            try { if (psLedger != null) psLedger.close(); } catch (SQLException e) {}
-            try { if (conn != null) { conn.setAutoCommit(true); conn.close(); } } catch (SQLException e) {}
         }
     }
     public java.util.List<PurchaseReturn> getReturnsByCriteria(String query, LocalDate start, LocalDate end) {
@@ -281,6 +297,9 @@ public class PurchaseReturnDAO {
         pReturn.setReturnDate(JdbcUtil.safeGetLocalDateTime(rs, "return_date"));
         pReturn.setTotalAmount(JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
         pReturn.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+        pReturn.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
+        pReturn.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
+        pReturn.setIgstAmount(JdbcUtil.safeGetBigDecimal(rs, "igst_amount"));
         pReturn.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
         pReturn.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
         pReturn.setDocumentType(JdbcUtil.safeGetString(rs, "document_type"));
@@ -362,23 +381,28 @@ public class PurchaseReturnDAO {
             ps.setInt(1, returnId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
             ps.setInt(3, TenantContext.getCurrentTenantId());
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                PurchaseReturnItem item = new PurchaseReturnItem();
-                item.setId(JdbcUtil.safeGetInt(rs, "id"));
-                item.setReturnId(JdbcUtil.safeGetInt(rs, "return_id"));
-                item.setPurchaseItemId(JdbcUtil.safeGetInt(rs, "purchase_item_id"));
-                item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
-                item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
-                item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
-                item.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
-                item.setFreeQuantity(JdbcUtil.safeGetInt(rs, "free_quantity"));
-                item.setRate(JdbcUtil.safeGetBigDecimal(rs, "rate"));
-                item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
-                item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
-                item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
-                item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
-                items.add(item);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    PurchaseReturnItem item = new PurchaseReturnItem();
+                    item.setId(JdbcUtil.safeGetInt(rs, "id"));
+                    item.setReturnId(JdbcUtil.safeGetInt(rs, "return_id"));
+                    item.setPurchaseItemId(JdbcUtil.safeGetInt(rs, "purchase_item_id"));
+                    item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+                    item.setBatchId(JdbcUtil.safeGetInt(rs, "batch_id"));
+                    item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
+                    item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
+                    item.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
+                    item.setFreeQuantity(JdbcUtil.safeGetInt(rs, "free_quantity"));
+                    item.setRate(JdbcUtil.safeGetBigDecimal(rs, "rate"));
+                    item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
+                    item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
+                    item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                    item.setCgstAmount(JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
+                    item.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
+                    item.setIgstAmount(JdbcUtil.safeGetBigDecimal(rs, "igst_amount"));
+                    item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    items.add(item);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error retrieving items for purchase return ID: {}", returnId, e);
@@ -432,11 +456,65 @@ public class PurchaseReturnDAO {
         return "TRN-" + prefix;
     }
 
-    private void ensureBatchAdjustmentSucceeded(int[] results, String operation) throws SQLException {
-        for (int result : results) {
-            if (result == 0) {
-                throw new SQLException("Unable to complete " + operation + " due to insufficient or missing stock records.");
+    private int resolvePurchaseBatchId(Connection conn, int purchaseItemId, int tenantId) throws SQLException {
+        if (purchaseItemId <= 0) {
+            return 0;
+        }
+        String sql = "SELECT pi.batch_id, pi.item_id, pi.batch_no, p.vendor_id " +
+                "FROM purchase_item pi " +
+                "LEFT JOIN purchase_invoice p ON p.id = pi.purchase_id AND p.tenant_id = pi.tenant_id " +
+                "WHERE pi.id = ? AND pi.tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, purchaseItemId);
+            ps.setInt(2, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    int batchId = JdbcUtil.safeGetInt(rs, "batch_id");
+                    if (batchId > 0) {
+                        return batchId;
+                    }
+                    Integer vendorId = JdbcUtil.safeGetInt(rs, "vendor_id");
+                    if (rs.wasNull()) {
+                        vendorId = null;
+                    }
+                    return findBatchIdByVendorScope(conn, JdbcUtil.safeGetInt(rs, "item_id"),
+                            JdbcUtil.safeGetString(rs, "batch_no"), vendorId, tenantId);
+                }
             }
+        }
+        return 0;
+    }
+
+    private int findBatchIdByVendorScope(Connection conn, int itemId, String batchNo, Integer vendorId, int tenantId)
+            throws SQLException {
+        if (itemId <= 0 || batchNo == null || batchNo.isBlank()) {
+            return 0;
+        }
+        String sql = "SELECT id FROM item_batch WHERE item_id = ? AND batch_no = ? AND tenant_id = ? " +
+                "AND ((vendor_id IS NULL AND ? IS NULL) OR vendor_id = ?) ORDER BY id LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, itemId);
+            ps.setString(2, batchNo);
+            ps.setInt(3, tenantId);
+            if (vendorId != null) {
+                ps.setInt(4, vendorId);
+                ps.setInt(5, vendorId);
+            } else {
+                ps.setNull(4, Types.INTEGER);
+                ps.setNull(5, Types.INTEGER);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return JdbcUtil.safeGetInt(rs, "id");
+                }
+            }
+        }
+        return 0;
+    }
+
+    private void ensureUpdateSucceeded(int updatedRows, String operation) throws SQLException {
+        if (updatedRows == 0) {
+            throw new SQLException("Unable to complete " + operation + " due to insufficient or missing stock records.");
         }
     }
 

@@ -31,7 +31,7 @@
     <Separator style="-fx-opacity: 0.1;" />
  
     <!-- Original & Return Items Side-by-Side -->
-    <HBox spacing="20" VBox.vgrow="ALWAYS" alignment="TOP_CENTER">
+    <HBox spacing="10" VBox.vgrow="ALWAYS" alignment="TOP_CENTER">
             <!-- Original Items Section -->
             <VBox spacing="10" HBox.hgrow="ALWAYS">
                 <Label text="Original Invoice Items" styleClass="section-header"/>
@@ -44,7 +44,7 @@
                         <TableColumn fx:id="batchCol" text="Batch" prefWidth="80" />
                         <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="80" />
                         <TableColumn fx:id="qtyCol" text="Qty" prefWidth="50" />
-                        <TableColumn fx:id="freeQtyCol" text="Free" prefWidth="50" />
+                        <TableColumn fx:id="freeQtyCol" text="Free" prefWidth="50" visible="false" />
                         <TableColumn fx:id="mrpCol" text="MRP" prefWidth="70" />
                         <TableColumn fx:id="actionCol" text="Add" prefWidth="50" />
                     </columns>
@@ -54,11 +54,11 @@
                     <Pagination fx:id="originalPagination" maxPageIndicatorCount="5" pageCount="1" />
                 </VBox>
             </VBox>
-
+            
             <!-- Central Action Column -->
-            <VBox alignment="CENTER" spacing="15" prefWidth="150" minWidth="120">
-                <Button fx:id="addSelectedReturnItemBtn" text="Add Selected →" onAction="#handleAddSelectedItem"
-                        styleClass="action-button, success" prefWidth="130" style="-fx-font-weight: bold;" />
+            <VBox alignment="CENTER" spacing="15" prefWidth="50" minWidth="40">
+                <Button fx:id="addSelectedReturnItemBtn" text="→" onAction="#handleAddSelectedItem"
+                        styleClass="action-button, success" prefWidth="35" style="-fx-font-weight: bold;" />
             </VBox>
 
             <!-- Return Items Section -->
@@ -72,7 +72,7 @@
                         <TableColumn fx:id="retItemNameCol" text="Item Name" prefWidth="150" />
                         <TableColumn fx:id="retBatchCol" text="Batch" prefWidth="80" />
                         <TableColumn fx:id="retQtyCol" text="Qty" prefWidth="50" />
-                        <TableColumn fx:id="retFreeQtyCol" text="Free" prefWidth="50" />
+                        <TableColumn fx:id="retFreeQtyCol" text="Free" prefWidth="50" visible="false" />
                         <TableColumn fx:id="retMrpCol" text="MRP" prefWidth="70" />
                         <TableColumn fx:id="retNetCol" text="Sub Total" prefWidth="80" />
                         <TableColumn fx:id="retActionCol" text="Remove" prefWidth="50" />
@@ -91,7 +91,11 @@
         </VBox>
 
         <VBox spacing="10" alignment="CENTER_RIGHT" prefWidth="300">
-            <HBox spacing="20">
+            <HBox spacing="10" alignment="CENTER_RIGHT">
+                <Label text="Refund Mode:" style="-fx-font-size: 13px; -fx-font-weight: 600; -fx-text-fill: -color-text-muted;" />
+                <ComboBox fx:id="refundModeCombo" prefWidth="150" />
+            </HBox>
+            <HBox spacing="20" alignment="CENTER_RIGHT">
                 <Label text="Return Total:" style="-fx-font-size: 16px; -fx-font-weight: 700;" />
                 <Label fx:id="returnTotalLabel" text="Rs. 0.00" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -color-danger;" />
             </HBox>

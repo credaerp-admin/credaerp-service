@@ -59,6 +59,7 @@ public class MasterSetupController<T> implements Initializable {
 
     private ObservableList<T> masterList = FXCollections.observableArrayList();
     private boolean initialized;
+    private static final int MAX_ROWS_IN_TABLE = 1000;
 
     public void setConfig(String entityName,
                           Supplier<List<T>> getAllFunction,
@@ -239,8 +240,10 @@ public class MasterSetupController<T> implements Initializable {
             loadTask.setOnSucceeded(e -> {
                 setUIBusy(false);
                 List<T> data = loadTask.getValue();
-                masterList.setAll(data);
+                List<T> view = limitRowsForUi(data);
+                masterList.setAll(view);
                 masterTable.setItems(masterList);
+                updateTitleWithCount(data, view);
                 if (data.isEmpty()) {
                     masterTable.setPlaceholder(new Label("No records found for " + entityName));
                 }
@@ -271,8 +274,10 @@ public class MasterSetupController<T> implements Initializable {
             searchTask.setOnSucceeded(e -> {
                 setUIBusy(false);
                 List<T> data = searchTask.getValue();
-                masterList.setAll(data);
+                List<T> view = limitRowsForUi(data);
+                masterList.setAll(view);
                 masterTable.setItems(masterList);
+                updateTitleWithCount(data, view);
             });
 
             searchTask.setOnFailed(e -> {
@@ -282,6 +287,30 @@ public class MasterSetupController<T> implements Initializable {
             });
 
             AppExecutor.runTask(searchTask);
+        }
+    }
+
+    /**
+     * Guardrail against UI slowness when master tables grow very large over years.
+     * Shows only the first N rows and encourages searching to narrow results.
+     */
+    private List<T> limitRowsForUi(List<T> data) {
+        if (data == null || data.size() <= MAX_ROWS_IN_TABLE) {
+            return data != null ? data : List.of();
+        }
+        return data.subList(0, MAX_ROWS_IN_TABLE);
+    }
+
+    private void updateTitleWithCount(List<T> fullData, List<T> viewData) {
+        if (titleLabel == null) {
+            return;
+        }
+        int total = fullData != null ? fullData.size() : 0;
+        int shown = viewData != null ? viewData.size() : 0;
+        if (total > shown) {
+            titleLabel.setText(String.format("%s (showing %d of %d — refine search)", entityName, shown, total));
+        } else {
+            titleLabel.setText(entityName);
         }
     }
 

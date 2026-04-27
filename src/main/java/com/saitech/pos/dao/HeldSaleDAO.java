@@ -34,10 +34,10 @@ public class HeldSaleDAO {
             throw new IllegalArgumentException("Cannot hold an empty bill.");
         }
 
-        Connection conn = null;
-        try {
-            conn = DatabaseUtil.getConnection();
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
+            try {
 
             int tenantId = TenantContext.getCurrentTenantId();
             String holdNo = heldSale.getHoldNo();
@@ -75,37 +75,38 @@ public class HeldSaleDAO {
                 }
             }
 
-            String itemSql = "INSERT INTO held_sale_item (held_sale_id, item_id, item_name, generic_name, batch_no, hsn_code, expiry_date, quantity, " +
+            String itemSql = "INSERT INTO held_sale_item (held_sale_id, item_id, batch_id, item_name, generic_name, batch_no, hsn_code, expiry_date, quantity, " +
                     "loose_quantity, unit_ratio, is_loose, free_quantity, mrp, " +
                     "item_price, discount_percent, discount_amount, taxable_value, tax_percent, cgst_amount, sgst_amount, tax_amount, net_amount, purchase_rate, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             try (PreparedStatement psItem = conn.prepareStatement(itemSql)) {
                 for (SaleItem item : heldSale.getItems()) {
                     psItem.setInt(1, heldSaleId);
                     psItem.setInt(2, item.getItemId());
-                    psItem.setString(3, item.getItemName());
-                    psItem.setString(4, item.getGenericName());
-                    psItem.setString(5, item.getBatchNo());
-                    psItem.setString(6, item.getHsnCode());
-                    psItem.setDate(7, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
-                    psItem.setInt(8, item.getQuantity());
-                    psItem.setInt(9, item.getLooseQuantity());
-                    psItem.setBigDecimal(10, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
-                    psItem.setBoolean(11, item.isLoose());
-                    psItem.setInt(12, item.getFreeQuantity());
-                    psItem.setBigDecimal(13, zero(item.getMrp()));
-                    psItem.setBigDecimal(14, zero(item.getItemPrice()));
-                    psItem.setBigDecimal(15, zero(item.getDiscountPercent()));
-                    psItem.setBigDecimal(16, zero(item.getDiscountAmount()));
-                    psItem.setBigDecimal(17, zero(item.getTaxableValue()));
-                    psItem.setBigDecimal(18, zero(item.getTaxPercent()));
-                    psItem.setBigDecimal(19, zero(item.getCgstAmount()));
-                    psItem.setBigDecimal(20, zero(item.getSgstAmount()));
-                    psItem.setBigDecimal(21, zero(item.getTaxAmount()));
-                    psItem.setBigDecimal(22, zero(item.getNetAmount()));
-                    psItem.setBigDecimal(23, zero(item.getPurchaseRate()));
-                    psItem.setInt(24, tenantId);
+                    psItem.setObject(3, item.getBatchId() > 0 ? item.getBatchId() : null);
+                    psItem.setString(4, item.getItemName());
+                    psItem.setString(5, item.getGenericName());
+                    psItem.setString(6, item.getBatchNo());
+                    psItem.setString(7, item.getHsnCode());
+                    psItem.setDate(8, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
+                    psItem.setInt(9, item.getQuantity());
+                    psItem.setInt(10, item.getLooseQuantity());
+                    psItem.setBigDecimal(11, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
+                    psItem.setBoolean(12, item.isLoose());
+                    psItem.setInt(13, item.getFreeQuantity());
+                    psItem.setBigDecimal(14, zero(item.getMrp()));
+                    psItem.setBigDecimal(15, zero(item.getItemPrice()));
+                    psItem.setBigDecimal(16, zero(item.getDiscountPercent()));
+                    psItem.setBigDecimal(17, zero(item.getDiscountAmount()));
+                    psItem.setBigDecimal(18, zero(item.getTaxableValue()));
+                    psItem.setBigDecimal(19, zero(item.getTaxPercent()));
+                    psItem.setBigDecimal(20, zero(item.getCgstAmount()));
+                    psItem.setBigDecimal(21, zero(item.getSgstAmount()));
+                    psItem.setBigDecimal(22, zero(item.getTaxAmount()));
+                    psItem.setBigDecimal(23, zero(item.getNetAmount()));
+                    psItem.setBigDecimal(24, zero(item.getPurchaseRate()));
+                    psItem.setInt(25, tenantId);
                     psItem.addBatch();
                 }
                 psItem.executeBatch();
@@ -117,12 +118,24 @@ public class HeldSaleDAO {
             heldSale.setId(heldSaleId);
             heldSale.setHoldNo(holdNo);
             return holdNo;
+            } catch (SQLException e) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ex) {
+                    logger.warn("Rollback failed for held sale", ex);
+                }
+                logger.error("Error saving held sale", e);
+                throw new IllegalStateException("Could not hold the current bill.", e);
+            } finally {
+                try {
+                    conn.setAutoCommit(previousAutoCommit);
+                } catch (SQLException ex) {
+                    logger.warn("Could not restore auto-commit after saveHeldSale", ex);
+                }
+            }
         } catch (SQLException e) {
-            rollbackQuietly(conn);
             logger.error("Error saving held sale", e);
             throw new IllegalStateException("Could not hold the current bill.", e);
-        } finally {
-            closeQuietly(conn);
         }
     }
 
@@ -144,10 +157,10 @@ public class HeldSaleDAO {
     }
 
     public HeldSale resumeHeldSale(int heldSaleId) {
-        Connection conn = null;
-        try {
-            conn = DatabaseUtil.getConnection();
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
+            try {
 
             HeldSale heldSale = getHeldSaleById(conn, heldSaleId);
             if (heldSale == null) {
@@ -164,12 +177,24 @@ public class HeldSaleDAO {
 
             conn.commit();
             return heldSale;
+            } catch (SQLException e) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ex) {
+                    logger.warn("Rollback failed for held sale resume {}", heldSaleId, ex);
+                }
+                logger.error("Error resuming held sale {}", heldSaleId, e);
+                throw new IllegalStateException("Could not resume the selected held bill.", e);
+            } finally {
+                try {
+                    conn.setAutoCommit(previousAutoCommit);
+                } catch (SQLException ex) {
+                    logger.warn("Could not restore auto-commit after resumeHeldSale", ex);
+                }
+            }
         } catch (SQLException e) {
-            rollbackQuietly(conn);
             logger.error("Error resuming held sale {}", heldSaleId, e);
             throw new IllegalStateException("Could not resume the selected held bill.", e);
-        } finally {
-            closeQuietly(conn);
         }
     }
 
@@ -189,14 +214,16 @@ public class HeldSaleDAO {
             return null;
         }
 
-        String itemSql = "SELECT * FROM held_sale_item WHERE held_sale_id = ? ORDER BY id";
+        String itemSql = "SELECT * FROM held_sale_item WHERE held_sale_id = ? AND tenant_id = ? ORDER BY id";
         try (PreparedStatement ps = conn.prepareStatement(itemSql)) {
             ps.setInt(1, heldSaleId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 List<SaleItem> items = new ArrayList<>();
                 while (rs.next()) {
                     SaleItem item = new SaleItem();
                     item.setItemId(JdbcUtil.safeGetInt(rs, "item_id"));
+                    item.setBatchId(JdbcUtil.safeGetInt(rs, "batch_id"));
                     item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
                     item.setGenericName(JdbcUtil.safeGetString(rs, "generic_name"));
                     item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
@@ -227,6 +254,24 @@ public class HeldSaleDAO {
         heldSale.setPayments(getHeldSalePayments(conn, heldSaleId));
 
         return heldSale;
+    }
+
+    /**
+     * Cleans up held sales older than 24 hours.
+     * Due to ON DELETE CASCADE, this automatically clears held_sale_items and held_sale_payments.
+     * Note: Held sales do NOT reserve inventory in ArogyaPOS, so no stock ledger release is necessary.
+     */
+    public void cleanupExpiredHeldSales() {
+        String sql = "DELETE FROM held_sale WHERE held_at < CURRENT_TIMESTAMP - INTERVAL '24 hours'";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int deleted = ps.executeUpdate();
+            if (deleted > 0) {
+                logger.info("Cleaned up {} expired held sales older than 24 hours.", deleted);
+            }
+        } catch (SQLException e) {
+            logger.error("Error cleaning up expired held sales", e);
+        }
     }
 
     private void saveHeldSalePayments(Connection conn, int heldSaleId, List<SalePayment> payments, int tenantId) throws SQLException {
@@ -298,25 +343,5 @@ public class HeldSaleDAO {
 
 
 
-    private void rollbackQuietly(Connection conn) {
-        if (conn == null) {
-            return;
-        }
-        try {
-            conn.rollback();
-        } catch (SQLException e) {
-            logger.warn("Rollback failed for held sale", e);
-        }
-    }
-
-    private void closeQuietly(Connection conn) {
-        if (conn == null) {
-            return;
-        }
-        try {
-            conn.close();
-        } catch (SQLException e) {
-            logger.warn("Error closing held sale connection", e);
-        }
-    }
+    // Transaction and connection lifecycle are handled by try-with-resources.
 }

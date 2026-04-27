@@ -87,10 +87,11 @@ public class HsnMasterDAO {
             }
 
             if (populateIfEmpty) {
-                ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM hsn_master");
-                if (rs.next() && rs.getInt(1) == 0) {
-                    logger.info("HSN Master table is empty. Populating data from local JSON resources...");
-                    populateDataFromResources(conn);
+                try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM hsn_master")) {
+                    if (rs.next() && rs.getInt(1) == 0) {
+                        logger.info("HSN Master table is empty. Populating data from local JSON resources...");
+                        populateDataFromResources(conn);
+                    }
                 }
             }
         }
@@ -131,10 +132,11 @@ public class HsnMasterDAO {
             boolean originalAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
             try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
+                java.util.Set<String> seenHsn = new java.util.HashSet<>();
                 int count = 0;
                 for (JsonNode node : rootArray) {
                     String hsn = normalizeHsnCode(node.path("hsn").asText());
-                    if (!isReportableHsnCode(hsn)) continue;
+                    if (!isReportableHsnCode(hsn) || !seenHsn.add(hsn)) continue;
 
                     ps.setString(1, hsn);
                     ps.setString(2, node.path("description").asText());
@@ -182,8 +184,8 @@ public class HsnMasterDAO {
         boolean numericSearch = !normalizedDigits.isEmpty();
         String sql = numericSearch
                 ? "SELECT * FROM hsn_master " +
-                  "WHERE regexp_replace(COALESCE(hsn_code, ''), '[^0-9]', '', 'g') LIKE ? " +
-                  "ORDER BY LENGTH(regexp_replace(COALESCE(hsn_code, ''), '[^0-9]', '', 'g')), hsn_code LIMIT 50"
+                  "WHERE hsn_code LIKE ? " +
+                  "ORDER BY LENGTH(hsn_code), hsn_code LIMIT 50"
                 : "SELECT * FROM hsn_master WHERE description ILIKE ? ORDER BY hsn_code LIMIT 50";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -191,19 +193,20 @@ public class HsnMasterDAO {
             String pattern = "%" + (numericSearch ? normalizedDigits : trimmedQuery) + "%";
             ps.setString(1, pattern);
 
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                String normalizedCode = normalizeHsnCode(rs.getString("hsn_code"));
-                if (!isReportableHsnCode(normalizedCode)) {
-                    continue;
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String normalizedCode = normalizeHsnCode(rs.getString("hsn_code"));
+                    if (!isReportableHsnCode(normalizedCode)) {
+                        continue;
+                    }
+                    HsnCode hsn = new HsnCode();
+                    hsn.setHsn(normalizedCode);
+                    hsn.setDescription(rs.getString("description"));
+                    hsn.setCgst(rs.getDouble("cgst"));
+                    hsn.setSgst(rs.getDouble("sgst"));
+                    hsn.setIgst(rs.getDouble("igst"));
+                    results.add(hsn);
                 }
-                HsnCode hsn = new HsnCode();
-                hsn.setHsn(normalizedCode);
-                hsn.setDescription(rs.getString("description"));
-                hsn.setCgst(rs.getDouble("cgst"));
-                hsn.setSgst(rs.getDouble("sgst"));
-                hsn.setIgst(rs.getDouble("igst"));
-                results.add(hsn);
             }
         } catch (SQLException e) {
             logger.error("Error searching HSN Master with query: {}", query, e);
@@ -305,15 +308,16 @@ public class HsnMasterDAO {
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, normalizedCode);
-            ResultSet rs = ps.executeQuery();
-            if (rs.next()) {
-                HsnCode hsn = new HsnCode();
-                hsn.setHsn(normalizeHsnCode(rs.getString("hsn_code")));
-                hsn.setDescription(rs.getString("description"));
-                hsn.setCgst(rs.getDouble("cgst"));
-                hsn.setSgst(rs.getDouble("sgst"));
-                hsn.setIgst(rs.getDouble("igst"));
-                return hsn;
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    HsnCode hsn = new HsnCode();
+                    hsn.setHsn(normalizeHsnCode(rs.getString("hsn_code")));
+                    hsn.setDescription(rs.getString("description"));
+                    hsn.setCgst(rs.getDouble("cgst"));
+                    hsn.setSgst(rs.getDouble("sgst"));
+                    hsn.setIgst(rs.getDouble("igst"));
+                    return hsn;
+                }
             }
         } catch (SQLException e) {
             logger.error("Error finding HSN code {}", normalizedCode, e);

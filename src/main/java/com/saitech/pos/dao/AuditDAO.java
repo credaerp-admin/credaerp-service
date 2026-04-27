@@ -9,9 +9,9 @@ import java.sql.*;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ForkJoinPool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.saitech.pos.util.AppExecutor;
 
 /**
  * Audit Trail DAO — logs all critical operations for regulatory compliance.
@@ -19,7 +19,7 @@ import org.slf4j.LoggerFactory;
  */
 public class AuditDAO {
     private static final Logger logger = LoggerFactory.getLogger(AuditDAO.class);
-    private static final Executor DEFAULT_EXECUTOR = ForkJoinPool.commonPool();
+    private static final Executor DEFAULT_EXECUTOR = AppExecutor::execute;
     private static Executor executor = DEFAULT_EXECUTOR;
 
     /**
@@ -35,7 +35,7 @@ public class AuditDAO {
         
         Executor effectiveExecutor = executor != null ? executor : DEFAULT_EXECUTOR;
 
-        java.util.concurrent.CompletableFuture.runAsync(() -> {
+        effectiveExecutor.execute(() -> {
             try (Connection conn = DatabaseUtil.getConnection()) {
                 String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id) " +
                              "VALUES (?, ?, ?, ?, ?, ?, ?)";
@@ -60,7 +60,7 @@ public class AuditDAO {
             } catch (SQLException e) {
                 logger.error("Async audit log error for table {}: {}", tableName, e.getMessage());
             }
-        }, effectiveExecutor);
+        });
     }
 
     public void log(Connection conn, String tableName, int recordId, String action, String description) {
@@ -181,17 +181,18 @@ public class AuditDAO {
                 ps.setObject(i + 1, params.get(i));
             }
 
-            ResultSet rs = ps.executeQuery();
-            while (rs.next()) {
-                Map<String, Object> row = new LinkedHashMap<>();
-                row.put("id", JdbcUtil.safeGetLong(rs, "id"));
-                row.put("table", JdbcUtil.safeGetString(rs, "table_name"));
-                row.put("recordId", JdbcUtil.safeGetInt(rs, "record_id"));
-                row.put("action", JdbcUtil.safeGetString(rs, "action"));
-                row.put("description", JdbcUtil.safeGetString(rs, "description"));
-                row.put("user", JdbcUtil.safeGetString(rs, "username"));
-                row.put("timestamp", JdbcUtil.safeGetLocalDateTime(rs, "created_at"));
-                results.add(row);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("id", JdbcUtil.safeGetLong(rs, "id"));
+                    row.put("table", JdbcUtil.safeGetString(rs, "table_name"));
+                    row.put("recordId", JdbcUtil.safeGetInt(rs, "record_id"));
+                    row.put("action", JdbcUtil.safeGetString(rs, "action"));
+                    row.put("description", JdbcUtil.safeGetString(rs, "description"));
+                    row.put("user", JdbcUtil.safeGetString(rs, "username"));
+                    row.put("timestamp", JdbcUtil.safeGetLocalDateTime(rs, "created_at"));
+                    results.add(row);
+                }
             }
         } catch (SQLException e) {
             logger.error("Error retrieving audit logs", e);
@@ -233,5 +234,39 @@ public class AuditDAO {
             // Silently return 0
         }
         return 0;
+    }
+
+    /**
+     * Safely migrates audit_log rows older than 3 years to the archive table.
+     * Keeps the primary audit_log table lean and high-performing.
+     */
+    public void archiveOldData() {
+        String insertSql = "INSERT INTO audit_log_archive " +
+                "SELECT id, table_name, record_id, action, old_values, new_values, description, " +
+                "user_id, username, ip_address, tenant_id, created_at " +
+                "FROM audit_log WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '3 years'";
+        String deleteSql = "DELETE FROM audit_log WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '3 years'";
+
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean prev = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try (PreparedStatement insertPs = conn.prepareStatement(insertSql);
+                 PreparedStatement deletePs = conn.prepareStatement(deleteSql)) {
+                
+                int archived = insertPs.executeUpdate();
+                if (archived > 0) {
+                    deletePs.executeUpdate();
+                    logger.info("Successfully archived {} audit log rows older than 3 years.", archived);
+                }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                logger.error("Error during audit log archiving via transaction", e);
+            } finally {
+                conn.setAutoCommit(prev);
+            }
+        } catch (SQLException e) {
+            logger.error("Connection error during audit log archiving", e);
+        }
     }
 }

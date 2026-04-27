@@ -1,6 +1,8 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.AnalyticsDAO;
+import com.saitech.pos.dao.InventoryIntelligencePage;
+import com.saitech.pos.dao.InventoryIntelligenceSummary;
 import com.saitech.pos.util.AppExecutor;
 import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleObjectProperty;
@@ -20,7 +22,7 @@ import java.util.ResourceBundle;
 
 public class InventoryIntelligenceController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(InventoryIntelligenceController.class);
-    private static final int ROWS_PER_PAGE = 100;
+    private static final int ROWS_PER_PAGE = 10; // Global rule: 10 records per page
 
     @FXML private Label riskCountLabel;
     @FXML private Label reorderCountLabel;
@@ -164,8 +166,8 @@ public class InventoryIntelligenceController implements Initializable {
         javafx.concurrent.Task<LoadResult> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected LoadResult call() {
-                AnalyticsDAO.InventoryIntelligencePage page = analyticsDAO.getInventoryIntelligencePage(query, offset, ROWS_PER_PAGE);
-                AnalyticsDAO.InventoryIntelligenceSummary summary = refreshSummary
+                InventoryIntelligencePage page = analyticsDAO.getInventoryIntelligencePage(query, offset, ROWS_PER_PAGE);
+                InventoryIntelligenceSummary summary = refreshSummary
                         ? analyticsDAO.getInventoryIntelligenceSummary()
                         : null;
                 return new LoadResult(page, summary);
@@ -244,7 +246,7 @@ public class InventoryIntelligenceController implements Initializable {
         return normalized.scale() < 0 ? normalized.setScale(0).toPlainString() : normalized.toPlainString();
     }
 
-    private record LoadResult(AnalyticsDAO.InventoryIntelligencePage page,
-                              AnalyticsDAO.InventoryIntelligenceSummary summary) {
+    private record LoadResult(InventoryIntelligencePage page,
+                              InventoryIntelligenceSummary summary) {
     }
 }

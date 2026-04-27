@@ -2,6 +2,7 @@ package com.saitech.pos;
 
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.UserDAO;
+import com.saitech.pos.model.BusinessProfile;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.LicenseInfo;
 import com.saitech.pos.util.AlertUtil;
@@ -9,6 +10,8 @@ import com.saitech.pos.util.BackupManager;
 import com.saitech.pos.util.BackupSettings;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.LicenseManager;
+import com.saitech.pos.util.ProductionMonitoringInitializer;
+import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.util.print.PdfExportRuntime;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
@@ -19,6 +22,8 @@ import javafx.stage.Modality;
 import javafx.stage.Stage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ch.qos.logback.classic.LoggerContext;
+import ch.qos.logback.core.util.StatusPrinter;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -38,23 +43,48 @@ public class App extends Application {
     private final AtomicBoolean backupOnExitTriggered = new AtomicBoolean(false);
 
     static {
+        // Initialize logging system
+        Logger loggerInit = LoggerFactory.getLogger("com.saitech.pos");
+        
+        // Print any logback configuration errors (optional, for diagnostics)
+        if (loggerInit instanceof ch.qos.logback.classic.Logger) {
+            LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+            if (context.getStatusManager().getCount() > 0) {
+                System.err.println(">>> [DIAGNOSTIC] Logback configuration issues detected:");
+                StatusPrinter.printInCaseOfErrorsOrWarnings(context);
+            }
+        }
+        
+        loggerInit.debug("App class is being loaded by: {}", App.class.getClassLoader());
         System.out.println(">>> [VITAL] App class is being loaded by: " + App.class.getClassLoader());
     }
 
     @Override
     public void start(Stage stage) throws Exception {
         runningInstance = this;
+        boolean testMode = "true".equals(System.getProperty("pos.test.mode"));
+        FXMLLoader.setDefaultClassLoader(getClass().getClassLoader());
         // Register global exception handler
         Thread.setDefaultUncaughtExceptionHandler(new com.saitech.pos.util.GlobalExceptionHandler());
         logger.info(">>> App.start() called on thread: {}. pos.test.mode={}", 
             Thread.currentThread().getName(), System.getProperty("pos.test.mode"));
         logger.info("Application started.");
 
-        // Database Initialization & Health Check
-        com.saitech.pos.util.DatabaseInitializer.initialize();
+        // BaseE2ETest initializes the shared test database before launching JavaFX.
+        // Repeating full schema and seed setup on the FX thread materially slows startup.
+        if (testMode && DatabaseUtil.isConnectionHealthy()) {
+            logger.info("Skipping database bootstrap in test mode because the shared test database is already ready.");
+        } else {
+            com.saitech.pos.util.DatabaseInitializer.initialize();
+        }
+
+        // Production monitoring is intentionally skipped in test mode to keep JavaFX startup deterministic.
+        if (!testMode) {
+            ProductionMonitoringInitializer.initializeMonitoring();
+        }
 
         // Check for First-Boot Branding Setup
-        if (!"true".equals(System.getProperty("pos.test.mode"))) {
+        if (!testMode) {
             checkFirstBootBranding(stage);
         }
 
@@ -65,27 +95,23 @@ public class App extends Application {
         }
         logger.info("Database connection healthy.");
 
-        // ===== DYNAMIC BRANDING =====
-        // Load pharmacy name from CompanySettings for titles and alerts
-        CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
-        CompanySettings cs = settingsDAO.getSettings();
-        String pharmacyName = cs != null && cs.getPharmacyName() != null ?
-            cs.getPharmacyName() : "ArogyaPOS Pharmacy";
-
-        // Run dynamic admin credential setup if this is the first boot
-        if (!"true".equals(System.getProperty("pos.test.mode"))) {
-            com.saitech.pos.util.FirstBootSetup.runFirstBootCheck();
-        }
+        // ===== DYNAMIC BRANDING & FEATURE FLAGS =====
+        // Load business profile synchronously at startup to ensure UI thread has it
+        BusinessProfile bp = new com.saitech.pos.dao.BusinessProfileDAO().getProfile();
+        com.saitech.pos.util.FeatureFlags.init(bp);
+        com.saitech.pos.util.TenantContext.setBusinessProfile(bp);
+        
+        String businessName = bp.getBusinessName();
 
         // ===== LICENSE VALIDATION =====
-        if (!"true".equals(System.getProperty("pos.test.mode")) && !LicenseManager.isLicenseValid()) {
+        if (!testMode && !LicenseManager.isLicenseValid()) {
             logger.info("No valid license found. Showing activation screen.");
-            showLicenseActivation(stage, pharmacyName);
+            showLicenseActivation(stage, businessName);
             
             // After activation dialog closes, re-check
             if (!LicenseManager.isLicenseValid()) {
                 AlertUtil.showError("License Required", 
-                    "A valid license is required to use " + pharmacyName + ". Please contact your vendor for a license key.\n\n" +
+                    "A valid license is required to use " + businessName + ". Please contact your vendor for a license key.\n\n" +
                     "Machine ID: " + LicenseManager.getHardwareFingerprint());
                 System.exit(0);
             }
@@ -93,33 +119,36 @@ public class App extends Application {
 
         // Show license expiry warning if within 30 days
         LicenseInfo license = LicenseManager.getLicenseInfo();
-        if (!"true".equals(System.getProperty("pos.test.mode")) && license != null && license.isExpiringSoon()) {
+        if (!testMode && license != null && license.isExpiringSoon()) {
             Alert warning = new Alert(Alert.AlertType.WARNING);
             warning.setTitle("License Expiry Warning");
             warning.setHeaderText("Your license is expiring soon!");
-            warning.setContentText("Your " + pharmacyName + " license will expire on " + license.getExpiryDate() + 
+            warning.setContentText("Your " + businessName + " license will expire on " + license.getExpiryDate() + 
                 " (" + license.getDaysRemaining() + " days remaining).\n\n" +
                     "Please contact your vendor to renew your license.");
             warning.showAndWait();
         }
-        if ("true".equals(System.getProperty("pos.test.mode"))) {
+        if (testMode) {
             logger.info("Bypassing setup/license checks because test mode is active.");
         }
 
 
         // Load login screen
-        Parent root = FXMLLoader.load(getClass().getResource("/fxml/login.fxml"));
+        FXMLLoader loginLoader = new FXMLLoader(getClass().getResource("/fxml/login.fxml"));
+        loginLoader.setClassLoader(getClass().getClassLoader());
+        Parent root = loginLoader.load();
 
-        Scene scene = new Scene(root);
-        scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+        Scene scene = UiUtil.createStyledScene(getClass(), root);
 
-        stage.setTitle(pharmacyName + " — Pharmacy Management System");
+        stage.setTitle(businessName + " — Tillio POS");
         stage.setScene(scene);
         stage.setMaximized(false);
         stage.show();
         logger.info("Primary stage shown. Login screen FXML loaded.");
 
-        PdfExportRuntime.warmUpAsync();
+        if (!testMode) {
+            PdfExportRuntime.warmUpAsync();
+        }
         setupBackupScheduler();
     }
 
@@ -154,6 +183,10 @@ public class App extends Application {
 
     @Override
     public void stop() {
+        if (!"true".equals(System.getProperty("pos.test.mode"))) {
+            ProductionMonitoringInitializer.shutdown();
+        }
+
         shutdownBackgroundServices();
         runningInstance = null;
     }
@@ -285,8 +318,7 @@ public class App extends Application {
             Stage licenseStage = new Stage();
             licenseStage.setTitle(pharmacyName + " — License Activation");
             licenseStage.initModality(Modality.APPLICATION_MODAL);
-            Scene scene = new Scene(root);
-            scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+            Scene scene = UiUtil.createStyledScene(getClass(), root);
             licenseStage.setScene(scene);
             licenseStage.setResizable(false);
             licenseStage.showAndWait();
@@ -297,7 +329,10 @@ public class App extends Application {
 
     private void checkFirstBootBranding(Stage stage) {
         // 1. Check Properties File
-        java.io.File configFile = new java.io.File(System.getProperty("user.home") + "/ArogyaPOS/config.properties");
+        java.io.File configFile = new java.io.File(System.getProperty("user.home") + "/Tillio/config.properties");
+        if (!configFile.exists()) {
+            configFile = new java.io.File(System.getProperty("user.home") + "/ArogyaPOS/config.properties");
+        }
         boolean configuredInProps = false;
         if (configFile.exists()) {
             try (java.io.FileInputStream fis = new java.io.FileInputStream(configFile)) {
@@ -309,33 +344,47 @@ public class App extends Application {
             }
         }
 
-        // 2. Check Database for Users
+        // 2. Check Database for Users and Business Profile
         UserDAO userDAO = new UserDAO();
+        com.saitech.pos.dao.BusinessProfileDAO profileDAO = new com.saitech.pos.dao.BusinessProfileDAO();
         boolean usersExist = false;
+        boolean profileExists = false;
         try {
             usersExist = userDAO.hasAnyUsers();
+            profileExists = profileDAO.hasProfile();
         } catch (Exception e) {
-            logger.warn("Could not fetch users during branding check (likely fresh DB): {}", e.getMessage());
+            logger.warn("Could not fetch setup state during branding check: {}", e.getMessage());
         }
 
-        // 3. Show Wizard if either is missing
-        if (!configuredInProps || !usersExist) {
-            String reason = !configuredInProps ? "Branding not configured in props." : "No users found in database.";
+        // 3. Show Wizard if missing
+        if (!configuredInProps || !usersExist || !profileExists) {
+            String reason = !configuredInProps ? "Branding not in props" : 
+                           (!usersExist ? "No users" : "No business profile");
             logger.info("{}. Showing first-setup wizard.", reason);
             try {
                 Parent root = FXMLLoader.load(getClass().getResource("/fxml/first_branding.fxml"));
                 Stage setupStage = new Stage();
-                setupStage.setTitle("ArogyaPOS — Initial Setup");
+                setupStage.setTitle("Tillio — Initial Setup Wizard");
                 setupStage.initModality(Modality.APPLICATION_MODAL);
-                Scene scene = new Scene(root);
-                scene.getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
+                Scene scene = UiUtil.createStyledScene(getClass(), root);
                 setupStage.setScene(scene);
                 setupStage.setResizable(false);
                 setupStage.showAndWait();
             } catch (Exception e) {
                 logger.error("Error showing first branding setup screen", e);
             }
-            System.out.println("First boot branding setup wizard shown.");
+            logger.info("First boot branding setup wizard shown.");
+
+            // 4. Re-verify setup after wizard closes. If still not configured, exit.
+            try {
+                if (!userDAO.hasAnyUsers() || !profileDAO.hasProfile()) {
+                    logger.warn("Setup wizard closed without completing configuration. Exiting.");
+                    System.exit(0);
+                }
+            } catch (Exception e) {
+                logger.error("Error re-verifying setup state", e);
+                System.exit(1);
+            }
         }
     }
 
