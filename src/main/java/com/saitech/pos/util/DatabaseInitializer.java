@@ -167,6 +167,13 @@ public class DatabaseInitializer {
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_item_tenant_name ON item (tenant_id, name)");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice (tenant_id, invoice_date DESC)");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date DESC)");
+            
+            // Task 3: Idempotency Unique Constraint
+            try {
+                stmt.execute("ALTER TABLE sales_invoice ADD CONSTRAINT uk_invoice_no_tenant UNIQUE (invoice_no, tenant_id)");
+            } catch (Exception e) {
+                // Constraint might already exist
+            }
 
             // 4. Update sales_return schema for credit note and refund support
             addColumnIfNotExists(stmt, "sales_return", "redeemable_amount", "DECIMAL(12,2) DEFAULT 0");
@@ -223,6 +230,21 @@ public class DatabaseInitializer {
             addColumnIfNotExists(stmt, "sales_invoice", "transporter_name", "VARCHAR(100)");
             addColumnIfNotExists(stmt, "sales_invoice", "vehicle_no", "VARCHAR(20)");
             addColumnIfNotExists(stmt, "sales_invoice", "distance", "DECIMAL(10,2)");
+            
+            // Phase 3: E-Invoice Hardening (Audit Log)
+            String createAuditLogSql = "CREATE TABLE IF NOT EXISTS einvoice_audit_log (" +
+                "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                "tenant_id INT NOT NULL, " +
+                "invoice_id INT NOT NULL, " +
+                "request_json TEXT, " +
+                "response_json TEXT, " +
+                "status VARCHAR(20), " +
+                "error_message TEXT, " +
+                "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)";
+            stmt.execute(createAuditLogSql);
+            
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_einvoice_audit_invoice ON einvoice_audit_log(invoice_id)");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_einvoice_audit_tenant ON einvoice_audit_log(tenant_id)");
             
             logger.info("Schema migration checks and performance indexing completed.");
         } catch (Exception e) {

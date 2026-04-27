@@ -101,6 +101,33 @@ public class GstFilingPeriodDAO {
         updateStatuses(taxPeriod, "EXPORTED", "WORKING");
     }
 
+    public void lockTransactions(java.time.LocalDate start, java.time.LocalDate end) {
+        String[] tables = {"sales_invoice", "purchase_invoice", "sales_return", "purchase_return"};
+        String dateCol = "invoice_date";
+        
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                for (String table : tables) {
+                    String currentDataCol = table.contains("return") ? "return_date" : "invoice_date";
+                    String sql = "UPDATE " + table + " SET locked = TRUE WHERE tenant_id = ? AND " + currentDataCol + " >= ? AND " + currentDataCol + " <= ?";
+                    try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                        ps.setInt(1, TenantContext.getCurrentTenantId());
+                        ps.setDate(2, java.sql.Date.valueOf(start));
+                        ps.setDate(3, java.sql.Date.valueOf(end));
+                        ps.executeUpdate();
+                    }
+                }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            logger.error("Failed to lock transactions for range {} to {}", start, end, e);
+        }
+    }
+
     private String deriveFinancialYear(String taxPeriod) {
         YearMonth ym = YearMonth.parse(taxPeriod);
         int startYear = ym.getMonthValue() >= 4 ? ym.getYear() : ym.getYear() - 1;

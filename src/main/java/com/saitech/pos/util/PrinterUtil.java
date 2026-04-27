@@ -3,6 +3,7 @@ package com.saitech.pos.util;
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.model.*;
 import com.saitech.pos.util.print.*;
+import java.math.BigDecimal;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.embed.swing.SwingFXUtils;
@@ -339,7 +340,7 @@ public class PrinterUtil {
                 "Test Content",
                 List.of(new TransactionPrintDocument.Column("Detail", 760, false)),
                 List.of(List.of(body)),
-                List.of(), "Status", null, "", "", "Notes", List.of());
+                List.of(), "Status", BigDecimal.ZERO, "", "", "Notes", List.of(), null);
         printTransactionDoc(doc, cs, "Printer_Test", null, onComplete);
     }
 

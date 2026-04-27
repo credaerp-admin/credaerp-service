@@ -89,10 +89,11 @@ public final class SaleCreditNotePrintLayout {
                 totals,
                 "Total Credited",
                 creditNote.getNetAmount(),
-                "Usage Reminder",
-                "This credit note is not a cash refund. Present this note at billing. If only part of the balance is used, the system will issue a new carry-forward credit note for the remainder.",
+                "Compliance",
+                "GST rule aligned credit note.",
                 "Return Notes",
-                notes);
+                notes,
+                null);
     }
 
     private static TransactionPrintDocument.InfoField field(String label, String value) {

@@ -14,6 +14,7 @@ public class AppExecutor {
     private static final Logger logger = LoggerFactory.getLogger(AppExecutor.class);
     private static final ReentrantLock EXECUTOR_LOCK = new ReentrantLock();
     private static volatile java.util.concurrent.ExecutorService executor;
+    private static volatile java.util.concurrent.ScheduledExecutorService scheduler;
     private static java.util.concurrent.Executor testExecutor;
 
     public static void setTestExecutor(java.util.concurrent.Executor executor) {
@@ -32,11 +33,16 @@ public class AppExecutor {
         getExecutor().execute(wrappedTask);
     }
 
-    /**
-     * Executes a JavaFX Task in the background thread pool.
-     */
     public static void runTask(javafx.concurrent.Task<?> task) {
         execute(task);
+    }
+
+    /**
+     * Schedules a task to run at fixed rate.
+     */
+    public static void scheduleAtFixedRate(Runnable task, long initialDelay, long period, java.util.concurrent.TimeUnit unit) {
+        Runnable wrappedTask = wrapWithTenantContext(task);
+        getScheduler().scheduleAtFixedRate(wrappedTask, initialDelay, period, unit);
     }
 
     /**
@@ -48,6 +54,13 @@ public class AppExecutor {
         if (currentExecutor != null) {
             logger.info("Shutting down AppExecutor...");
             currentExecutor.shutdownNow();
+        }
+        
+        java.util.concurrent.ScheduledExecutorService currentScheduler = scheduler;
+        scheduler = null;
+        if (currentScheduler != null) {
+            logger.info("Shutting down AppScheduler...");
+            currentScheduler.shutdownNow();
         }
     }
 
@@ -66,6 +79,26 @@ public class AppExecutor {
             }
         }
         return currentExecutor;
+    }
+
+    private static java.util.concurrent.ScheduledExecutorService getScheduler() {
+        java.util.concurrent.ScheduledExecutorService currentScheduler = scheduler;
+        if (currentScheduler == null || currentScheduler.isShutdown() || currentScheduler.isTerminated()) {
+            EXECUTOR_LOCK.lock();
+            try {
+                currentScheduler = scheduler;
+                if (currentScheduler == null || currentScheduler.isShutdown() || currentScheduler.isTerminated()) {
+                    scheduler = currentScheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                        Thread t = new Thread(r, "AppScheduler");
+                        t.setDaemon(true);
+                        return t;
+                    });
+                }
+            } finally {
+                EXECUTOR_LOCK.unlock();
+            }
+        }
+        return currentScheduler;
     }
 
     private static Runnable wrapWithTenantContext(Runnable task) {

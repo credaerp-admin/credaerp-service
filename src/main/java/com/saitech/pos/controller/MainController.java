@@ -71,11 +71,13 @@ public class MainController implements Initializable {
     @FXML private Button inventoryNavBtn;
     @FXML private Button purchaseNavBtn;
     @FXML private Button advanceOrderNavBtn;
+    @FXML private Button gstFilingNavBtn;
     @FXML private Button reportsNavBtn;
     @FXML private Button clinicalNavBtn;
     @FXML private Button intelligenceNavBtn;
     @FXML private Button eodNavBtn;
     @FXML private Button supportNavBtn;
+    @FXML private Button eInvoiceNavBtn;
 
     private DashboardDAO dashboardDAO = new DashboardDAO();
     private AuditDAO auditDAO = new AuditDAO();
@@ -106,6 +108,7 @@ public class MainController implements Initializable {
                 new com.saitech.pos.dao.AdvanceOrderDAO().autoCancelUnpaidOrders();
                 com.saitech.pos.dao.InventoryLedgerDAO.archiveOldData();
                 new com.saitech.pos.dao.AuditDAO().archiveOldData();
+                new com.saitech.pos.service.IRNQueueService().startQueueProcessor();
                 return null;
             }
         });
@@ -390,6 +393,18 @@ public class MainController implements Initializable {
     private void showPurchase() {
         SessionManager.touchSession();
         loadView("purchase.fxml");
+    }
+
+    @FXML
+    private void showGstFiling() {
+        SessionManager.touchSession();
+        loadView("gst_filing.fxml");
+    }
+
+    @FXML
+    private void showEInvoice() {
+        SessionManager.touchSession();
+        loadView("einvoice_dashboard.fxml");
     }
 
     @FXML

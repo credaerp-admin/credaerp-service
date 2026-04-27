@@ -93,4 +93,11 @@ public class SaleInvoice {
     private String transporterName;
     private String vehicleNo;
     private BigDecimal distance;
+
+    // E-Invoice Lifecycle
+    private String irnStatus; // PENDING, SUCCESS, FAILED
+    private String irnErrorMsg;
+    private int irnRetryCount;
+    private LocalDateTime lastRetryAt;
+    private boolean locked = false;
 }

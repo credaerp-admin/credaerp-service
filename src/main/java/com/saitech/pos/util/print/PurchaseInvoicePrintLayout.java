@@ -92,7 +92,8 @@ public final class PurchaseInvoicePrintLayout {
                 "Operational Note",
                 "This inward invoice updates procurement, stock batches, and vendor ledger as recorded in the system.",
                 "Procurement Notes",
-                notes);
+                notes,
+                null);
     }
 
     private static TransactionPrintDocument.InfoField field(String label, String value) {

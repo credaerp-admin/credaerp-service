@@ -16,7 +16,8 @@ public record TransactionPrintDocument(
         String noticeTitle,
         String noticeBody,
         String notesTitle,
-        List<String> noteLines) {
+        List<String> noteLines,
+        String signedQrCode) {
 
     public TransactionPrintDocument {
         title = title == null || title.isBlank() ? "Operational Document" : title;

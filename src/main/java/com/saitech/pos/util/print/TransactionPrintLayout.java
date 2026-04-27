@@ -6,6 +6,8 @@ import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
@@ -130,7 +132,17 @@ public final class TransactionPrintLayout {
                     "Document Control",
                     "Authorised Signatory",
                     settings != null ? settings.getPharmacyName() : "Authorised Signatory");
-            if (!left.getChildren().isEmpty() || right != null) {
+
+            if (document.signedQrCode() != null && !document.signedQrCode().isBlank()) {
+                javafx.scene.image.ImageView qrView = new javafx.scene.image.ImageView(
+                        com.saitech.pos.util.GstEInvoiceUtil.generateQrCodeFx(document.signedQrCode(), 72, 72));
+                VBox qrBox = new VBox(4, qrView, new Label("E-Invoice QR"));
+                qrBox.setAlignment(Pos.CENTER);
+                ((Label)qrBox.getChildren().get(1)).setFont(Font.font("Arial", 7));
+                HBox footerWithQr = new HBox(15, left.getChildren().isEmpty() ? new Region() : left, qrBox, right);
+                HBox.setHgrow(left, Priority.ALWAYS);
+                root.getChildren().add(footerWithQr);
+            } else if (!left.getChildren().isEmpty() || right != null) {
                 root.getChildren().add(PrintDesignSupport.createFooterColumns(
                         left.getChildren().isEmpty() ? null : left,
                         right));

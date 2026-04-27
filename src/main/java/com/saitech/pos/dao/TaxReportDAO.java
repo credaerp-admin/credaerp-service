@@ -697,6 +697,7 @@ public class TaxReportDAO {
                 " FROM purchase_return_item pri " +
                 " JOIN purchase_return pr ON pri.return_id = pr.id AND pr.tenant_id = pri.tenant_id " +
                 " WHERE pr.return_date >= ? AND pr.return_date <= ? AND pr.tenant_id = ? " +
+                "   AND COALESCE(pr.financial_impact_applied, FALSE) = TRUE " +
                 "), purchase_rc_summary AS (" +
                 " SELECT SUM(taxable_value) as taxable, SUM(cgst_amount) as cgst, SUM(sgst_amount) as sgst, SUM(igst_amount) as igst " +
                 " FROM purchase_base WHERE is_reverse_charge = TRUE" +

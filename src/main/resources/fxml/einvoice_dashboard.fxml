@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.text.Font?>
+
+<VBox spacing="20.0" styleClass="main-container" stylesheets="@../css/style.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.EInvoiceController">
+    <padding>
+        <Insets bottom="20.0" left="20.0" right="20.0" top="20.0" />
+    </padding>
+
+    <HBox alignment="CENTER_LEFT" spacing="15.0">
+        <VBox HBox.hgrow="ALWAYS">
+            <Label text="E-Invoice (IRN) Dashboard" styleClass="header-label">
+                <font>
+                    <Font name="System Bold" size="24.0" />
+                </font>
+            </Label>
+            <Label text="Monitor and manage IRN generation for B2B invoices" styleClass="subtitle-label" />
+        </VBox>
+        <Button fx:id="refreshBtn" onAction="#handleRefresh" styleClass="btn-secondary" text="🔄 Refresh" />
+        <Button onAction="#handleRetryAllFailed" styleClass="btn-warning" text="🔁 Retry All Failed" />
+        <Button fx:id="processQueueBtn" onAction="#handleProcessQueue" styleClass="btn-primary" text="🚀 Process Queue" />
+    </HBox>
+
+    <Separator />
+
+    <HBox spacing="15.0">
+        <TextField fx:id="searchField" promptText="Search by Invoice No / Customer" HBox.hgrow="ALWAYS" prefHeight="40" />
+        <ComboBox fx:id="statusFilter" promptText="Filter by Status" prefHeight="40" prefWidth="150" />
+    </HBox>
+
+    <TableView fx:id="invoiceTable" VBox.vgrow="ALWAYS" styleClass="modern-table">
+        <columns>
+            <TableColumn fx:id="invoiceNoCol" prefWidth="120.0" text="Invoice No" />
+            <TableColumn fx:id="dateCol" prefWidth="100.0" text="Date" />
+            <TableColumn fx:id="customerCol" prefWidth="200.0" text="Customer" />
+            <TableColumn fx:id="amountCol" prefWidth="100.0" text="Amount" />
+            <TableColumn fx:id="statusCol" prefWidth="120.0" text="IRN Status" />
+            <TableColumn fx:id="ackNoCol" prefWidth="150.0" text="Ack No" />
+            <TableColumn fx:id="retryCol" prefWidth="80.0" text="Retries" />
+            <TableColumn fx:id="actionCol" prefWidth="150.0" text="Actions" />
+        </columns>
+        <columnResizePolicy>
+            <TableView fx:constant="CONSTRAINED_RESIZE_POLICY" />
+        </columnResizePolicy>
+    </TableView>
+
+    <HBox alignment="CENTER_LEFT" spacing="10.0" styleClass="status-bar">
+        <Label fx:id="countLabel" text="Showing 0 invoices" />
+        <Region HBox.hgrow="ALWAYS" />
+        <Label text="NIC IRN System: Online" style="-fx-text-fill: #166534; -fx-font-weight: bold;" />
+    </HBox>
+</VBox>

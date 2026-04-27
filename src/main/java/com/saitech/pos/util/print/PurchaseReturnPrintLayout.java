@@ -95,7 +95,8 @@ public final class PurchaseReturnPrintLayout {
                         ? "This document represents a vendor claim or financial recovery and may not imply physical stock return."
                         : "This document confirms the stock-moving return activity recorded against the supplier invoice.",
                 "Operational Notes",
-                notes);
+                notes,
+                null);
     }
 
     private static TransactionPrintDocument.InfoField field(String label, String value) {

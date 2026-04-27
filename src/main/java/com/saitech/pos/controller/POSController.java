@@ -2209,6 +2209,9 @@ public class POSController implements Initializable {
                         showAlert("Bill saved successfully!", Alert.AlertType.INFORMATION);
                     }
                     printBillAsync(savedInvoice);
+                    if ("PENDING".equals(savedInvoice.getIrnStatus())) {
+                        new com.saitech.pos.service.IRNQueueService().processInvoice(savedInvoice);
+                    }
                     newBill();
                 } else {
                     showAlert("Error saving bill", Alert.AlertType.ERROR);

@@ -88,20 +88,9 @@ public class SaleDAO {
             // Generate invoice number
             String invoiceNo = generateInvoiceNo();
 
-            // Phase 2: Mock IRN Generation for B2B Readiness
-            if (invoice.getCustomerGstin() != null && !invoice.getCustomerGstin().isBlank() && invoice.getIrn() == null) {
-                CompanySettings settings = new CompanySettingsDAO().getSettings();
-                String supplierGstin = (settings != null) ? (settings.getGstin() != null ? settings.getGstin() : settings.getGstNo()) : "GSTIN_PENDING";
-                if (supplierGstin == null || supplierGstin.isBlank()) supplierGstin = "GSTIN_PENDING";
-                
-                String irn = GstEInvoiceUtil.generateIrn(supplierGstin, invoiceNo, "INV", getCurrentFinancialYear());
-                invoice.setIrn(irn);
-                // Mock Ack details for readiness simulation
-                invoice.setAckNo("ACK-" + (System.currentTimeMillis() / 1000));
-                invoice.setAckDate(LocalDateTime.now());
-                // In a real system, the signed QR code is a JWT from the IRP. 
-                // For readiness/audit, we use the IRN as the payload.
-                invoice.setSignedQrCode(irn);
+            // Phase 2: E-Invoice Readiness
+            if (invoice.getCustomerGstin() != null && !invoice.getCustomerGstin().isBlank()) {
+                invoice.setIrnStatus("PENDING");
             }
 
             String sqlInvoice = "INSERT INTO sales_invoice (" +
@@ -114,8 +103,9 @@ public class SaleDAO {
                     "paid_amount, balance_amount, " +
                     "transaction_id, terminal_id, payment_response, round_off, tenant_id, " +
                     "original_invoice_no, original_invoice_date, is_amendment, " +
-                    "irn, ack_no, ack_date, signed_qr_code, transporter_id, transporter_name, vehicle_no, distance) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "irn, ack_no, ack_date, signed_qr_code, transporter_id, transporter_name, vehicle_no, distance, " +
+                    "irn_status, irn_error_msg, irn_retry_count, last_retry_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             try (PreparedStatement psInvoice = conn.prepareStatement(sqlInvoice, Statement.RETURN_GENERATED_KEYS)) {
                 int paramIndex = 1;
@@ -168,6 +158,10 @@ public class SaleDAO {
                 psInvoice.setString(paramIndex++, invoice.getTransporterName());
                 psInvoice.setString(paramIndex++, invoice.getVehicleNo());
                 psInvoice.setBigDecimal(paramIndex++, invoice.getDistance());
+                psInvoice.setString(paramIndex++, invoice.getIrnStatus());
+                psInvoice.setString(paramIndex++, invoice.getIrnErrorMsg());
+                psInvoice.setInt(paramIndex++, invoice.getIrnRetryCount());
+                psInvoice.setTimestamp(paramIndex++, invoice.getLastRetryAt() != null ? Timestamp.valueOf(invoice.getLastRetryAt()) : null);
 
                 psInvoice.executeUpdate();
 
@@ -794,6 +788,11 @@ public class SaleDAO {
         invoice.setTransporterName(JdbcUtil.safeGetString(rs, "transporter_name"));
         invoice.setVehicleNo(JdbcUtil.safeGetString(rs, "vehicle_no"));
         invoice.setDistance(JdbcUtil.safeGetBigDecimal(rs, "distance"));
+        invoice.setIrnStatus(JdbcUtil.safeGetString(rs, "irn_status"));
+        invoice.setIrnErrorMsg(JdbcUtil.safeGetString(rs, "irn_error_msg"));
+        invoice.setIrnRetryCount(rs.getInt("irn_retry_count"));
+        invoice.setLastRetryAt(JdbcUtil.safeGetLocalDateTime(rs, "last_retry_at"));
+        invoice.setLocked(rs.getBoolean("locked"));
         return invoice;
     }
 
@@ -825,6 +824,19 @@ public class SaleDAO {
         try {
             conn = DatabaseUtil.getConnection();
             conn.setAutoCommit(false);
+
+            // Check if locked
+            String checkSql = "SELECT locked, invoice_no FROM sales_invoice WHERE id = ? AND tenant_id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(checkSql)) {
+                ps.setInt(1, invoiceId);
+                ps.setInt(2, TenantContext.getCurrentTenantId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next() && rs.getBoolean("locked")) {
+                        logger.warn("Prevented cancellation of locked invoice: {}", rs.getString("invoice_no"));
+                        return false;
+                    }
+                }
+            }
 
             SaleInvoice invoice = getInvoiceById(invoiceId);
             if (invoice == null || "Cancelled".equals(invoice.getStatus()))
@@ -1875,6 +1887,44 @@ public class SaleDAO {
             this.name = name;
             this.registrationNo = registrationNo;
             this.address = address;
+        }
+    }
+    public List<SaleInvoice> getRecentB2BInvoices(int limit) {
+        List<SaleInvoice> invoices = new ArrayList<>();
+        String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone, " +
+                "c.address as customer_address, c.gst_no as customer_gstin, u.username as created_by_username FROM sales_invoice s " +
+                "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
+                "LEFT JOIN app_user u ON s.created_by = u.id AND u.tenant_id = s.tenant_id " +
+                "WHERE c.gst_no IS NOT NULL AND c.gst_no != '' AND s.tenant_id = ? " +
+                "ORDER BY s.invoice_date DESC LIMIT ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setInt(2, limit);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    invoices.add(mapResultSetToSaleInvoice(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving recent B2B invoices", e);
+        }
+        return invoices;
+    }
+
+    public void updateIrnStatus(int invoiceId, String status, String errorMsg) {
+        String sql = "UPDATE sales_invoice SET irn_status = ?, irn_error_msg = ?, last_retry_at = CURRENT_TIMESTAMP " +
+                     "WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, status);
+            ps.setString(2, errorMsg);
+            ps.setInt(3, invoiceId);
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Error updating IRN status for invoice {}", invoiceId, e);
         }
     }
 }

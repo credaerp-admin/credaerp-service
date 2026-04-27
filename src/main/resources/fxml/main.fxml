@@ -85,6 +85,14 @@
                     <graphic><Label text="🛒" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
     
+                <Button fx:id="gstFilingNavBtn" text="GST Filing" onAction="#showGstFiling" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                    <graphic><Label text="📋" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                </Button>
+
+                <Button fx:id="eInvoiceNavBtn" text="E-Invoice (IRN)" onAction="#showEInvoice" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                    <graphic><Label text="⚡" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                </Button>
+
                 <Button fx:id="reportsNavBtn" text="Reports &amp; Analytics" onAction="#showReports" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="📈" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
