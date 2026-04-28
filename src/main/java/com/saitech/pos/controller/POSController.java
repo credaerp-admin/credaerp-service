@@ -111,6 +111,8 @@ public class POSController implements Initializable {
     @FXML
     private TableColumn<SaleItem, BigDecimal> mrpCol; // MRP (incl tax)
     @FXML
+    private TableColumn<SaleItem, String> discCol; // Item-level discount %
+    @FXML
     private TableColumn<SaleItem, BigDecimal> itemPriceCol; // Base price (excl tax)
     @FXML
     private TableColumn<SaleItem, BigDecimal> cgstCol; // CGST amount
@@ -609,18 +611,19 @@ public class POSController implements Initializable {
         TableFormatUtil.configureStandardTable(billTable);
         
         // Proportional binding for columns
-        TableFormatUtil.bindColumnWidth(itemNameCol, billTable, 0.28);
-        TableFormatUtil.bindColumnWidth(hsnCol, billTable, 0.08);
-        TableFormatUtil.bindColumnWidth(rackCol, billTable, 0.08);
-        TableFormatUtil.bindColumnWidth(batchCol, billTable, 0.10);
-        TableFormatUtil.bindColumnWidth(expiryCol, billTable, 0.07);
-        TableFormatUtil.bindColumnWidth(qtyCol, billTable, 0.06);
-        TableFormatUtil.bindColumnWidth(freeQtyCol, billTable, 0.05);
-        TableFormatUtil.bindColumnWidth(looseQtyCol, billTable, 0.05);
-        TableFormatUtil.bindColumnWidth(mrpCol, billTable, 0.08);
+        TableFormatUtil.bindColumnWidth(itemNameCol, billTable, 0.21);
+        TableFormatUtil.bindColumnWidth(hsnCol, billTable, 0.09);
+        TableFormatUtil.bindColumnWidth(rackCol, billTable, 0.06);
+        TableFormatUtil.bindColumnWidth(batchCol, billTable, 0.08);
+        TableFormatUtil.bindColumnWidth(expiryCol, billTable, 0.06);
+        TableFormatUtil.bindColumnWidth(qtyCol, billTable, 0.05);
+        TableFormatUtil.bindColumnWidth(freeQtyCol, billTable, 0.04);
+        TableFormatUtil.bindColumnWidth(looseQtyCol, billTable, 0.04);
+        TableFormatUtil.bindColumnWidth(mrpCol, billTable, 0.07);
+        TableFormatUtil.bindColumnWidth(discCol, billTable, 0.05);
         TableFormatUtil.bindColumnWidth(cgstCol, billTable, 0.05);
         TableFormatUtil.bindColumnWidth(sgstCol, billTable, 0.05);
-        TableFormatUtil.bindColumnWidth(netCol, billTable, 0.10);
+        TableFormatUtil.bindColumnWidth(netCol, billTable, 0.09);
         TableFormatUtil.bindColumnWidth(actionCol, billTable, 0.04);
 
         if (variantCol != null) {
@@ -686,13 +689,15 @@ public class POSController implements Initializable {
             }
         });
 
-        rackCol.setCellValueFactory(new PropertyValueFactory<>("rackName"));
+        rackCol.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getRackName() != null ? cellData.getValue().getRackName() : ""));
         rackCol.setStyle("-fx-alignment: CENTER; -fx-font-weight: bold; -fx-text-fill: -t-primary;");
         rackCol.setCellFactory(column -> new TableCell<SaleItem, String>() {
             @Override
             protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
-                if (empty || item == null || item.isBlank()) {
+                if (empty) {
+                    setText(null);
+                } else if (item == null || item.isBlank()) {
                     setText("-");
                 } else {
                     setText(item);
@@ -795,7 +800,7 @@ public class POSController implements Initializable {
             }
             billTable.refresh();
             rearmBarcodeScanner(false);
-            focusBillCellForEditing(item, freeQtyCol);
+            Platform.runLater(() -> focusBillCellForEditing(item, discCol));
         });
 
         // Free Qty Column
@@ -807,46 +812,17 @@ public class POSController implements Initializable {
             recalculateItemTaxes(item);
             updateTotals();
             billTable.refresh();
-            focusBillCellForEditing(item, netCol);
+            focusBillCellForEditing(item, discCol);
         });
 
 
 
-        // Pcs Column (Total Pieces) - Mapped to total count for user visibility
         looseQtyCol.setCellValueFactory(cellData -> {
             SaleItem item = cellData.getValue();
             return new javafx.beans.property.SimpleIntegerProperty(item.getTotalPieces()).asObject();
         });
         looseQtyCol.setStyle("-fx-alignment: CENTER; -fx-font-weight: bold; -fx-text-fill: -t-primary;");
-        looseQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
-        looseQtyCol.setOnEditCommit(event -> {
-            SaleItem item = event.getRowValue();
-            Integer newTotalPcsValue = event.getNewValue();
-            int newTotalPcs = newTotalPcsValue != null ? newTotalPcsValue : 0;
-            if (newTotalPcs < 0) newTotalPcs = 0;
-
-            if (newTotalPcs <= 0 && item.getFreeQuantity() <= 0) {
-                billItems.remove(item);
-            } else if (exceedsAvailableQuantity(newTotalPcs, item.getAvailableQuantity())) {
-                showAlert("Cannot bill more than available batch stock pieces (" + item.getAvailableQuantity() + ")", Alert.AlertType.WARNING);
-            } else {
-                // Bi-directional sync: Update Qty based on total pieces
-                BigDecimal ratio = item.getUnitRatio();
-                int strips = (int) (newTotalPcs / ratio.doubleValue());
-                int pieces = (int) (newTotalPcs % ratio.doubleValue());
-                
-                item.setQuantity(strips);
-                item.setLooseQuantity(pieces);
-                
-                recalculateItemTaxes(item);
-                updateTotals();
-            }
-            billTable.refresh();
-            rearmBarcodeScanner(false);
-
-            // Focus jump to Discount column
-            focusBillCellForEditing(item, netCol);
-        });
+        // Non-editable Pcs column as per user request
 
         // MRP Column
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
@@ -864,6 +840,36 @@ public class POSController implements Initializable {
                 } else {
                     setText(String.format("%,.2f", item));
                 }
+            }
+        });
+
+        // Discount Percent Column
+        discCol.setCellValueFactory(cellData -> {
+            BigDecimal dp = cellData.getValue().getDiscountPercent();
+            return new SimpleStringProperty(dp.compareTo(BigDecimal.ZERO) == 0 ? "" : dp.toString());
+        });
+        discCol.setStyle("-fx-alignment: CENTER; -fx-font-weight: bold; -fx-text-fill: -t-danger;");
+        discCol.setCellFactory(TextFieldTableCell.forTableColumn());
+        discCol.setOnEditCommit(event -> {
+            SaleItem item = event.getRowValue();
+            String newVal = event.getNewValue();
+            try {
+                if (newVal == null || newVal.trim().isEmpty()) {
+                    item.setDiscountPercent(BigDecimal.ZERO);
+                } else {
+                    BigDecimal dp = new BigDecimal(newVal.trim());
+                    if (dp.compareTo(BigDecimal.ZERO) < 0) dp = BigDecimal.ZERO;
+                    if (dp.compareTo(new BigDecimal(100)) > 0) dp = new BigDecimal(100);
+                    item.setDiscountPercent(dp);
+                }
+                updateTotals();
+                billTable.refresh();
+                Platform.runLater(() -> {
+                    billTable.getSelectionModel().clearSelection();
+                    searchField.requestFocus();
+                });
+            } catch (Exception e) {
+                billTable.refresh();
             }
         });
 
@@ -981,10 +987,9 @@ public class POSController implements Initializable {
                 : BigDecimal.ZERO);
         BigDecimal mrpValue = item.getMrp().multiply(totalPacks).setScale(2, RoundingMode.HALF_UP);
 
-        // In the new architecture, per-item discount is 0 at this stage.
-        // Proportional distribution happens in updateTotals().
-        item.setDiscountAmount(BigDecimal.ZERO);
-        item.setDiscountPercent(BigDecimal.ZERO);
+        // In the new architecture, we preserve per-item discount if already set
+        // item.setDiscountAmount(BigDecimal.ZERO);
+        // item.setDiscountPercent(BigDecimal.ZERO);
         item.setSchemeDiscountPercent(BigDecimal.ZERO);
 
         boolean isInterstate = detectInterstate();
@@ -1336,13 +1341,20 @@ public class POSController implements Initializable {
                      : BigDecimal.ZERO);
             BigDecimal itemGrossMrp = item.getMrp().multiply(totalPacks);
             
-            BigDecimal allocatedDiscount = BigDecimal.ZERO;
+            // Apply per-item discount first
+            BigDecimal itemLevelDisc = itemGrossMrp.multiply(item.getDiscountPercent())
+                    .divide(new BigDecimal(100), 8, RoundingMode.HALF_UP);
+            BigDecimal itemAfterItemDisc = itemGrossMrp.subtract(itemLevelDisc);
+            
+            BigDecimal allocatedGlobalDiscount = BigDecimal.ZERO;
             if (totalGrossMrp.compareTo(BigDecimal.ZERO) > 0) {
-                allocatedDiscount = itemGrossMrp.multiply(cashDiscount)
+                // Global discount is allocated based on the weight of the item's GROSS MRP
+                allocatedGlobalDiscount = itemGrossMrp.multiply(cashDiscount)
                         .divide(totalGrossMrp, 8, RoundingMode.HALF_UP);
             }
             
-            BigDecimal itemAdjustedNet = itemGrossMrp.subtract(allocatedDiscount);
+            BigDecimal itemAdjustedNet = itemAfterItemDisc.subtract(allocatedGlobalDiscount);
+            if (itemAdjustedNet.compareTo(BigDecimal.ZERO) < 0) itemAdjustedNet = BigDecimal.ZERO;
             
             TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
                     itemAdjustedNet,
@@ -1351,7 +1363,7 @@ public class POSController implements Initializable {
                     true // Inclusive (Adjusted Net is inclusive of tax)
             );
             
-            item.setDiscountAmount(allocatedDiscount);
+            item.setDiscountAmount(itemLevelDisc.add(allocatedGlobalDiscount));
             item.setTaxableValue(breakdown.getTaxableValue());
             item.setItemPrice(breakdown.getTaxableValue());
             item.setCgstAmount(breakdown.getCgst());

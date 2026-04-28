@@ -514,14 +514,11 @@ public class TaxReportDAO {
                 "       reverse_charge, document_type, invoice_type, original_invoice_no, original_invoice_date, sales_invoice_id " +
                 "FROM prepared_rows WHERE section IN ('B2B', 'B2CL', 'B2BA', 'B2CLA') " +
                 "UNION ALL " +
-                "SELECT section, 'CONSOLIDATED' AS invoice_no, MIN(invoice_date) AS invoice_date, 'URP' AS gstin, " +
-                "       'Unregistered Customer' AS recipient_name, pos_state_code, supply_nature, rate, " +
-                "       COALESCE(SUM(taxable_value), 0) AS taxable_value, COALESCE(SUM(total_cgst), 0) AS total_cgst, " +
-                "       COALESCE(SUM(total_sgst), 0) AS total_sgst, COALESCE(SUM(total_igst), 0) AS total_igst, COALESCE(SUM(total_tax), 0) AS total_tax, " +
-                "       COALESCE(SUM(row_total_value), 0) AS total_value, COUNT(DISTINCT sales_invoice_id) AS document_count, " +
-                "       FALSE AS reverse_charge, 'INV' AS document_type, 'REGULAR' AS invoice_type, NULL::text AS original_invoice_no, NULL::date AS original_invoice_date, NULL::int AS sales_invoice_id " +
+                "SELECT section, invoice_no, invoice_date, 'URP' AS gstin, " +
+                "       recipient_name, pos_state_code, supply_nature, rate, " +
+                "       taxable_value, total_cgst, total_sgst, total_igst, total_tax, row_total_value AS total_value, 1 AS document_count, " +
+                "       reverse_charge, document_type, invoice_type, original_invoice_no, original_invoice_date, sales_invoice_id " +
                 "FROM prepared_rows WHERE section IN ('B2CS', 'B2CSA') " +
-                "GROUP BY section, pos_state_code, supply_nature, rate " +
                 "UNION ALL " +
                 "SELECT section, note_no AS invoice_no, note_date AS invoice_date, gstin, recipient_name, pos_state_code, supply_nature, rate, " +
                 "       taxable_value, total_cgst, total_sgst, total_igst, total_tax, total_value, 1 AS document_count, " +

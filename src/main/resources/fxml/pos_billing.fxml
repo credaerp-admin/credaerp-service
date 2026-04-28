@@ -57,6 +57,7 @@
                             <TableColumn fx:id="freeQtyCol" text="Free" />
                             <TableColumn fx:id="looseQtyCol" text="Pcs" />
                             <TableColumn fx:id="mrpCol" text="MRP" />
+                            <TableColumn fx:id="discCol" text="Disc%" />
                             <TableColumn fx:id="itemPriceCol" text="Rate" visible="false" />
                             <TableColumn fx:id="cgstCol" text="CGST" visible="true" />
                             <TableColumn fx:id="sgstCol" text="SGST" visible="true" />

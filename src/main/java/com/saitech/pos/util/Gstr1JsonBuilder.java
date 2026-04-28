@@ -113,19 +113,38 @@ public class Gstr1JsonBuilder {
 
     private List<Map<String, Object>> buildB2cs(List<Map<String, Object>> allRows) {
         List<Map<String, Object>> b2csRows = filterBySection(allRows, "B2CS");
-        List<Map<String, Object>> b2csList = new ArrayList<>();
+        
+        // Group by POS and Rate to comply with GST filing requirements
+        Map<String, Map<BigDecimal, List<Map<String, Object>>>> grouped = b2csRows.stream()
+                .filter(r -> r.get("pos_state_code") != null)
+                .collect(Collectors.groupingBy(
+                        r -> (String) r.get("pos_state_code"),
+                        Collectors.groupingBy(r -> getBigDecimal(r.get("rate")))
+                ));
 
-        for (Map<String, Object> row : b2csRows) {
-            Map<String, Object> node = new LinkedHashMap<>();
-            node.put("sply_ty", "Inter State".equalsIgnoreCase((String) row.get("supply_nature")) ? "INTER" : "INTRA");
-            node.put("pos", row.get("pos_state_code"));
-            node.put("rt", scale(getBigDecimal(row.get("rate"))));
-            node.put("txval", scale(getBigDecimal(row.get("taxable_value"))));
-            node.put("iamt", scale(getBigDecimal(row.get("total_igst"))));
-            node.put("camt", scale(getBigDecimal(row.get("total_cgst"))));
-            node.put("samt", scale(getBigDecimal(row.get("total_sgst"))));
-            node.put("csamt", BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
-            b2csList.add(node);
+        List<Map<String, Object>> b2csList = new ArrayList<>();
+        for (Map.Entry<String, Map<BigDecimal, List<Map<String, Object>>>> posEntry : grouped.entrySet()) {
+            for (Map.Entry<BigDecimal, List<Map<String, Object>>> rateEntry : posEntry.getValue().entrySet()) {
+                List<Map<String, Object>> rows = rateEntry.getValue();
+                Map<String, Object> firstRow = rows.get(0);
+                
+                BigDecimal txval = rows.stream().map(r -> getBigDecimal(r.get("taxable_value"))).reduce(BigDecimal.ZERO, BigDecimal::add);
+                BigDecimal iamt = rows.stream().map(r -> getBigDecimal(r.get("total_igst"))).reduce(BigDecimal.ZERO, BigDecimal::add);
+                BigDecimal camt = rows.stream().map(r -> getBigDecimal(r.get("total_cgst"))).reduce(BigDecimal.ZERO, BigDecimal::add);
+                BigDecimal samt = rows.stream().map(r -> getBigDecimal(r.get("total_sgst"))).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+                Map<String, Object> node = new LinkedHashMap<>();
+                // sply_ty is required for interstate B2CS (though pharmacy is mostly intra)
+                node.put("sply_ty", "Inter State".equalsIgnoreCase((String) firstRow.get("supply_nature")) ? "INTER" : "INTRA");
+                node.put("pos", posEntry.getKey());
+                node.put("rt", scale(rateEntry.getKey()));
+                node.put("txval", scale(txval));
+                node.put("iamt", scale(iamt));
+                node.put("camt", scale(camt));
+                node.put("samt", scale(samt));
+                node.put("csamt", BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+                b2csList.add(node);
+            }
         }
         return b2csList;
     }
