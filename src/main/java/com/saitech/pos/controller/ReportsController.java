@@ -2,6 +2,7 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.*;
 import com.saitech.pos.model.*;
+import com.saitech.pos.model.ColumnType;
 import com.saitech.pos.service.Gstr2bImportService;
 import com.saitech.pos.service.ImsImportService;
 import com.saitech.pos.util.*;
@@ -217,11 +218,8 @@ public class ReportsController implements Initializable {
             ReportColumn[] columns
     ) {}
 
-    public record ReportColumn(String title, String key, int width, ColumnType type) {}
+    public record ReportColumn(String title, String key, double width, ColumnType type) {}
 
-    public enum ColumnType {
-        TEXT, DATE, DATETIME, AMOUNT, QTY, INTEGER
-    }
 
     private record ReportRowMetadata(Integer id, String type, Map<String, Object> extra) {
         public ReportRowMetadata(Integer id, String type) {
@@ -250,11 +248,7 @@ public class ReportsController implements Initializable {
         applyQuarterPreset();
 
         // Enforce exactly 10 rows per page at a consistent height
-        // Removed fixed cell size to allow rows to dynamically expand when text wraps
-        reportsTable.setItems(currentData);
-        // Fill the available horizontal space (better UX than leaving empty right-side gaps)
-        reportsTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-        configureReportsViewport();
+        TableFormatUtil.configureStandardTable(reportsTable);
 
         initializeReportLibrary();
         setupSelectors();
@@ -264,6 +258,9 @@ public class ReportsController implements Initializable {
 
         // Default entry point
         loadDefaultCategory();
+        
+        // Ensure table is bound to currentData
+        reportsTable.setItems(currentData);
     }
 
     private void setupReportRowActions() {
@@ -539,9 +536,9 @@ public class ReportsController implements Initializable {
 
     private void setupSelectors() {
         if (FeatureFlags.isPharmacy()) {
-            categorySelector.getItems().setAll("Sale", "Procurement", "Inventory", "Tax", "Compliance");
+            categorySelector.getItems().setAll("Sale", "Procurement", "Inventory", "GST Compliance (Audit Only)", "Compliance");
         } else {
-            categorySelector.getItems().setAll("Sale", "Procurement", "Inventory", "Tax");
+            categorySelector.getItems().setAll("Sale", "Procurement", "Inventory", "GST Compliance (Audit Only)");
         }
         categorySelector.valueProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
@@ -629,7 +626,7 @@ public class ReportsController implements Initializable {
         // Standard Sale Reports
         allReports.add(new ReportDefinition("DAY_BOOK", "Day Book", "Daily billing and payment collection summary for reconciliation, cashier closing, and variance checks.", "Sale", "Operations workspace", "Open this during shift handover and daily closure.", false, false, null));
         allReports.add(new ReportDefinition("SALES_REGISTER", "Sales Register", "Invoice-level sales ledger for operations review.", "Sale", "Operations workspace", "Standard invoice listing.", false, false, null));
-        allReports.add(new ReportDefinition("SALES_REGISTER_SLAB", "Sales Register (Slab-wise)", "Sales grouped by tax rates for GST reconciliation.", "Tax", "Compliance workspace", "Verify tax consistency by rate.", false, false, null));
+        allReports.add(new ReportDefinition("SALES_REGISTER_SLAB", "Sales Register (Slab-wise)", "Sales grouped by tax rates for GST reconciliation.", "GST Compliance (Audit Only)", "Compliance workspace", "Verify tax consistency by rate.", false, false, null));
         allReports.add(new ReportDefinition("ITEM_PERFORMANCE", "Item Performance", "Item-wise sales and tax performance view to identify winners, laggards, and pricing patterns.", "Sale", "Operations workspace", "Use for assortment decisions and category level optimization.", false, false, null));
         if (FeatureFlags.isPharmacy()) {
             allReports.add(new ReportDefinition("DOCTOR_INSIGHTS", "Doctor Insights", "Prescription trend view showing doctor-linked sales contribution and prescribing volume.", "Sale", "Operations workspace", "Useful for relationship tracking and clinical demand trends.", false, false, null));
@@ -647,23 +644,32 @@ public class ReportsController implements Initializable {
         allReports.add(new ReportDefinition("REORDER_ALERTS", "Reorder Alerts", "Low-stock monitoring report to prevent stock-outs on high-demand items.", "Inventory", "Operations workspace", "Review every morning before raising purchase orders.", false, true, null));
         allReports.add(new ReportDefinition("EXPIRY_MONITORING", "Expiry Monitoring", "Batch-level expiry risk report to prevent dead stock, regulatory exposure, and quality issues.", "Inventory", "Compliance workspace", "Prioritize expired and near-expiry batches during daily stock rounds.", false, true, null));
 
-        // Standard Tax Reports
-        allReports.add(new ReportDefinition("GSTR1", "GSTR-1", "Tax invoice wise outward supply summary for filing, review, and GST return reconciliation.", "Tax", "Compliance workspace", "Best used before GSTR-1 submission and monthly accountant review.", false, false, null));
-        allReports.add(new ReportDefinition("GSTR1_FILED_VS_BOOKS", "GSTR-1 Filed vs Books", "Audit view comparing imported filed GSTR-1 section totals (portal summary) against the books-prepared GSTR-1 for the same tax period.", "Tax", "Compliance workspace", "Import filed GSTR-1 summary (CSV) using GST workspace, then review deltas before locking the month.", false, false, null));
-        allReports.add(new ReportDefinition("GSTR2", "GSTR-2B Reconciliation", "Books-side inward reconciliation workspace showing match-ready invoices, duplicate risks, missing GSTIN, and tax issues before portal tie-out.", "Tax", "Compliance workspace", "Use this before accountant handoff to clean purchase records ahead of GSTR-2B and IMS review.", false, false, null));
-        allReports.add(new ReportDefinition("GSTR2_SUMMARY", "GSTR-2B Summary", "Portal-style bucket totals (counts + values) for inward reconciliation across books vs GSTR-2B and IMS.", "Tax", "Compliance workspace", "Use this for a quick month-end view of where ITC is blocked: missing on portal, missing in books, mismatches, IMS pending/rejected.", false, false, null));
-        allReports.add(new ReportDefinition("GSTR2_SUPPLIER_SUMMARY", "GSTR-2B Supplier Summary", "Supplier-wise inward reconciliation summary to prioritize vendor follow-up and corrections.", "Tax", "Compliance workspace", "Use this to focus on top suppliers driving review issues and to coordinate vendor follow-ups.", false, false, null));
-        allReports.add(new ReportDefinition("IMS_REVIEW", "IMS Review", "Portal IMS inward invoice list with recipient-side actions (accepted/rejected/pending) for compliance tracking and ITC readiness.", "Tax", "Compliance workspace", "Import IMS JSON, then review and resolve pending actions before month close.", false, false, null));
-        allReports.add(new ReportDefinition("GSTR3B", "GSTR-3B Tie-out", "Month-end tie-out between books and portal (GSTR-2B/IMS) as a draft working view for accountant review.", "Tax", "Compliance workspace", "Use this after GSTR-1 and GSTR-2B/IMS are reviewed to spot variances before filing.", false, false, null));
-        allReports.add(new ReportDefinition("GSTR3B_DRAFT", "GSTR-3B Draft (Books)", "Draft GSTR-3B working paper computed from books with portal reference values (where available).", "Tax", "Compliance workspace", "Use this as the accountant draft for 3B tables and cross-check with portal/tie-out before filing.", false, false, null));
-        allReports.add(new ReportDefinition("GSTR3B_FILED_VS_BOOKS", "GSTR-3B Filed vs Books", "Audit view comparing imported filed 3B figures (portal summary) against the books draft for the same tax period.", "Tax", "Compliance workspace", "Import filed 3B summary (CSV) using GST workspace, then review deltas before locking the month.", false, false, null));
-        allReports.add(new ReportDefinition("GST_PERIOD_OVERVIEW", "GST Period Overview", "Monthly compliance overview: filing status, portal imports, reconciliation issues, and export audit markers for accountant handoff.", "Tax", "Compliance workspace", "Run this first for the month to confirm what is imported, what is pending, and what was exported.", false, false, null));
-        allReports.add(new ReportDefinition("GST_READINESS", "GST Filing Readiness", "Pre-filing compliance checklist: company GST settings, HSN hygiene, portal imports, and reconciliation blockers.", "Tax", "Compliance workspace", "Run this before exporting portal upload pack and accountant pack.", false, false, null));
-        allReports.add(new ReportDefinition("GST_IMPORT_HISTORY", "GST Import History", "Audit trail of portal file imports (GSTR-2B/IMS) with counts, status, and errors.", "Tax", "Compliance workspace", "Use this to verify which portal files were imported for the month and by whom.", false, false, null));
-        allReports.add(new ReportDefinition("GST_SNAPSHOTS", "GST Filing Snapshots", "Month-close snapshots created during exports for audit trail and repeatable accountant handoff.", "Tax", "Compliance workspace", "Use this to confirm the exact figures that were exported to the accountant.", false, false, null));
-        allReports.add(new ReportDefinition("TAX_SUMMARY", "Tax Summary", "Consolidated GST slab level tax view for finance review and quick accounting validation.", "Tax", "Compliance workspace", "Useful for tax slab balancing before export to accounting teams.", false, false, null));
-        allReports.add(new ReportDefinition("HSN_SUMMARY", "HSN Summary", "HSN-wise taxable value and tax breakup for statutory disclosures and auditor review.", "Tax", "Compliance workspace", "Review this before statutory filing and annual compliance audits.", false, false, null));
-        allReports.add(new ReportDefinition("HSN_INWARD", "HSN Inward Summary", "Purchase-side HSN-wise summary for inward supply disclosure and ITC verification.", "Tax", "Compliance workspace", "Use this for inward HSN disclosure required under GST annual returns.", false, false, null));
+        // GST Compliance Reports — unique audit/CA views only
+        // (Filing-workflow reports like GSTR-1, GSTR-3B Tie-out, Reconciliation, Readiness,
+        //  Import History, Snapshots, Tax Summary, HSN are available via GST Filing module
+        //  and CA Dashboard. Removed from here to eliminate redundancy per audit.)
+        allReports.add(new ReportDefinition("GSTR1", "GSTR-1 Register", "Comprehensive GSTR-1 register containing B2B, B2C, and CDNR outward supplies mapped to filing columns.", "GST Compliance (Audit Only)", "Compliance workspace", "This is the primary outward supply audit trail. Ensure it matches GSTR-1 before filing.", false, false, null));
+        allReports.add(new ReportDefinition("GSTR2", "GSTR-2B Reconciliation", "Books vs GSTR-2B inward reconciliation audit trail with vendor-wise status and mismatch flags.", "GST Compliance (Audit Only)", "Compliance workspace", "Run this after importing GSTR-2B JSON to verify ITC eligibility and supplier consistency.", false, false, null));
+        allReports.add(new ReportDefinition("GSTR3B_DRAFT", "GSTR-3B Draft (Books)", "Draft GSTR-3B working paper computed from books with portal reference values (where available).", "GST Compliance (Audit Only)", "Compliance workspace", "Use this as the accountant draft for 3B tables and cross-check with portal/tie-out before filing.", false, false, null));
+        allReports.add(new ReportDefinition("GSTR1_FILED_VS_BOOKS", "GSTR-1 Filed vs Books", "Audit view comparing imported filed GSTR-1 section totals (portal summary) against the books-prepared GSTR-1 for the same tax period.", "GST Compliance (Audit Only)", "Compliance workspace", "Import filed GSTR-1 summary (CSV) using GST workspace, then review deltas before locking the month.", false, false, null));
+        allReports.add(new ReportDefinition("GSTR2_SUMMARY", "GSTR-2B Summary", "Portal-style bucket totals (counts + values) for inward reconciliation across books vs GSTR-2B and IMS.", "GST Compliance (Audit Only)", "Compliance workspace", "Use this for a quick month-end view of where ITC is blocked: missing on portal, missing in books, mismatches, IMS pending/rejected.", false, false, null));
+        allReports.add(new ReportDefinition("GSTR2_SUPPLIER_SUMMARY", "GSTR-2B Supplier Summary", "Supplier-wise inward reconciliation summary to prioritize vendor follow-up and corrections.", "GST Compliance (Audit Only)", "Compliance workspace", "Use this to focus on top suppliers driving review issues and to coordinate vendor follow-ups.", false, false, null));
+        allReports.add(new ReportDefinition("IMS_REVIEW", "IMS Review", "Portal IMS inward invoice list with recipient-side actions (accepted/rejected/pending) for compliance tracking and ITC readiness.", "GST Compliance (Audit Only)", "Compliance workspace", "Import IMS JSON, then review and resolve pending actions before month close.", false, false, null));
+
+        // Redirect-only reports (Pruned from direct UI but kept for navigation/redirect)
+        String redirectHint = "⚠️ REDIRECT: Official filing data is managed in the GST Filing module.";
+        String redirectCategory = "GST Compliance (Audit Only)";
+        allReports.add(new ReportDefinition("GSTR1_B2B", "GSTR-1 (B2B)", "B2B supplies redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
+        allReports.add(new ReportDefinition("GSTR1_B2C", "GSTR-1 (B2C)", "B2C supplies redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
+        allReports.add(new ReportDefinition("GSTR1_CDNR", "GSTR-1 (CDNR)", "Credit/Debit notes redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
+        allReports.add(new ReportDefinition("GSTR3B_31", "GSTR-3B (Section 3.1)", "Outward supplies summary redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
+        allReports.add(new ReportDefinition("GSTR3B_4", "GSTR-3B (Section 4)", "ITC summary redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
+        allReports.add(new ReportDefinition("GSTR2A_B2B", "GSTR-2A (B2B)", "Inward supplies (2A) redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
+        allReports.add(new ReportDefinition("GSTR2B_B2B", "GSTR-2B (B2B)", "Inward supplies (2B) redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
+        allReports.add(new ReportDefinition("ITC_SUMMARY", "ITC Summary (Official)", "Official ITC computation redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
+        allReports.add(new ReportDefinition("ITC_RECON", "ITC Reconciliation", "Books vs Portal reconciliation redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
+        allReports.add(new ReportDefinition("GST_COMP_1_3B", "GST Comparison (1 vs 3B)", "Comparison of GSTR-1 and 3B redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
+        allReports.add(new ReportDefinition("GST_COMP_2A_2B", "GST Comparison (2A vs 2B)", "Comparison of GSTR-2A and 2B redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
 
         // Standard Compliance Reports
         if (FeatureFlags.isPharmacy()) {
@@ -691,7 +697,7 @@ public class ReportsController implements Initializable {
         if (key.equals("hregister")) return "Compliance";
         if (key.contains("purchase") || key.contains("vendor") || key.contains("order") || key.contains("freeqty")) return "Procurement";
         if (key.contains("stock") || key.contains("inventory") || key.contains("expiry")) return "Inventory";
-        if (key.contains("tax") || key.contains("gst")) return "Tax";
+        if (key.contains("tax") || key.contains("gst")) return "GST Compliance (Audit Only)";
         if (key.contains("register") || key.contains("hregister")) return "Compliance";
         return "Sale";
     }
@@ -701,120 +707,120 @@ public class ReportsController implements Initializable {
         String lowerTerm = term.toLowerCase();
         return List.of(
             new ExtendedReportMeta("salesSummary", "Sales Summary", "Day-wise sales rollup for revenue review, cashier reconciliation, and management reporting.", "Review daily topline before drilling into invoice-level sales.", "Operations workspace", "Business analytics", "Aggregated from posted sales invoices excluding cancelled bills.", false, new ReportColumn[]{
-                new ReportColumn("Date", "report_date", 110, ColumnType.DATE), new ReportColumn("Invoices", "invoice_count", 90, ColumnType.INTEGER), new ReportColumn("Gross", "gross_amount", 120, ColumnType.AMOUNT), new ReportColumn("Discount", "discount_amount", 110, ColumnType.AMOUNT), new ReportColumn("Taxable", "taxable_amount", 110, ColumnType.AMOUNT), new ReportColumn("Tax", "tax_amount", 100, ColumnType.AMOUNT), new ReportColumn("Net Sales", "net_amount", 120, ColumnType.AMOUNT)
+                new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Invoices", "invoice_count", 0.078, ColumnType.INTEGER), new ReportColumn("Gross", "gross_amount", 0.104, ColumnType.AMOUNT), new ReportColumn("Discount", "discount_amount", 0.096, ColumnType.AMOUNT), new ReportColumn("Taxable", "taxable_amount", 0.096, ColumnType.AMOUNT), new ReportColumn("Tax", "tax_amount", 0.087, ColumnType.AMOUNT), new ReportColumn("Net Sales", "net_amount", 0.104, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("purchaseSummary", "Purchase Summary", "Detailed inward supply register showing vendor references, tax breakdown, and total values.", "Use this for vendor reconciliation and auditing inward supplies.", "Operations workspace", "Procurement control", "Detailed list from posted purchase invoices.", false, new ReportColumn[]{
-                new ReportColumn("Date", "report_date", 100, ColumnType.DATE), new ReportColumn("Vendor", "vendor_name", 180, ColumnType.TEXT), new ReportColumn("Vendor Inv", "vendor_invoice_no", 120, ColumnType.TEXT), new ReportColumn("Sys No", "invoice_no", 100, ColumnType.TEXT), new ReportColumn("Gross", "gross_amount", 100, ColumnType.AMOUNT), new ReportColumn("Discount", "discount_amount", 90, ColumnType.AMOUNT), new ReportColumn("Taxable", "taxable_amount", 100, ColumnType.AMOUNT), new ReportColumn("Tax", "tax_amount", 90, ColumnType.AMOUNT), new ReportColumn("Net Amt", "net_amount", 110, ColumnType.AMOUNT)
+                new ReportColumn("Date", "report_date", 0.087, ColumnType.DATE), new ReportColumn("Vendor", "vendor_name", 0.157, ColumnType.TEXT), new ReportColumn("Vendor Inv", "vendor_invoice_no", 0.104, ColumnType.TEXT), new ReportColumn("Sys No", "invoice_no", 0.087, ColumnType.TEXT), new ReportColumn("Gross", "gross_amount", 0.087, ColumnType.AMOUNT), new ReportColumn("Discount", "discount_amount", 0.078, ColumnType.AMOUNT), new ReportColumn("Taxable", "taxable_amount", 0.087, ColumnType.AMOUNT), new ReportColumn("Tax", "tax_amount", 0.078, ColumnType.AMOUNT), new ReportColumn("Net Amt", "net_amount", 0.096, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("stockRegister", "Stock Register", "Inventory movement ledger with inward, outward, and running balance by batch.", "Use during stock disputes, verification, and audit back-tracing.", "Operations workspace", "Inventory control", "Built from the inventory ledger for traceable movement reporting.", false, new ReportColumn[]{
-                new ReportColumn("Date/Time", "txn_date", 150, ColumnType.DATETIME), 
-                new ReportColumn("Item", "item_name", 220, ColumnType.TEXT), 
-                new ReportColumn("Net Content", "net_content", 100, ColumnType.TEXT), 
-                new ReportColumn("Batch", "batch_no", 120, ColumnType.TEXT), 
-                new ReportColumn("Entry Type", "entry_type", 140, ColumnType.TEXT), 
-                new ReportColumn("Reference", "reference_no", 130, ColumnType.TEXT), 
-                new ReportColumn("In Qty", "in_qty", 90, ColumnType.QTY), 
-                new ReportColumn("Out Qty", "out_qty", 90, ColumnType.QTY), 
-                new ReportColumn("Balance Qty", "balance_qty", 100, ColumnType.QTY)
+                new ReportColumn("Date/Time", "txn_date", 0.13, ColumnType.DATETIME), 
+                new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), 
+                new ReportColumn("Net Content", "net_content", 0.087, ColumnType.TEXT), 
+                new ReportColumn("Batch", "batch_no", 0.104, ColumnType.TEXT), 
+                new ReportColumn("Entry Type", "entry_type", 0.122, ColumnType.TEXT), 
+                new ReportColumn("Reference", "reference_no", 0.113, ColumnType.TEXT), 
+                new ReportColumn("In Qty", "in_qty", 0.078, ColumnType.QTY), 
+                new ReportColumn("Out Qty", "out_qty", 0.078, ColumnType.QTY), 
+                new ReportColumn("Balance Qty", "balance_qty", 0.087, ColumnType.QTY)
             }),
             new ExtendedReportMeta("customerLedger", "Customer Ledger", "Receivable ledger showing billed value, receipts, return credits, and running balance by customer.", "Use this for credit follow-up and customer statement printing.", "Operations workspace", "Receivables control", "Combines invoices, customer receipts, and sales-return credits into a running balance view.", false, new ReportColumn[]{
-                new ReportColumn("Date/Time", "txn_date", 150, ColumnType.DATETIME), new ReportColumn("Customer", "customer_name", 200, ColumnType.TEXT), new ReportColumn("Entry Type", "entry_type", 140, ColumnType.TEXT), new ReportColumn("Reference", "reference_no", 130, ColumnType.TEXT), new ReportColumn("Debit", "debit", 100, ColumnType.AMOUNT), new ReportColumn("Credit", "credit", 100, ColumnType.AMOUNT), new ReportColumn("Balance", "running_balance", 110, ColumnType.AMOUNT)
+                new ReportColumn("Date/Time", "txn_date", 0.13, ColumnType.DATETIME), new ReportColumn("Customer", "customer_name", 0.174, ColumnType.TEXT), new ReportColumn("Entry Type", "entry_type", 0.122, ColumnType.TEXT), new ReportColumn("Reference", "reference_no", 0.113, ColumnType.TEXT), new ReportColumn("Debit", "debit", 0.087, ColumnType.AMOUNT), new ReportColumn("Credit", "credit", 0.087, ColumnType.AMOUNT), new ReportColumn("Balance", "running_balance", 0.096, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("vendorLedger", "Vendor Ledger", "Payables ledger showing purchase invoices, vendor payments, return credits, and running balance by vendor.", "Use this before settlement cycles and vendor statement review.", "Operations workspace", "Payables control", "Combines purchase invoices, vendor payments, and purchase-return credits into a running balance view.", false, new ReportColumn[]{
-                new ReportColumn("Date/Time", "txn_date", 150, ColumnType.DATETIME), new ReportColumn("Vendor", "vendor_name", 200, ColumnType.TEXT), new ReportColumn("Entry Type", "entry_type", 150, ColumnType.TEXT), new ReportColumn("Vendor Inv", "reference_no", 130, ColumnType.TEXT), new ReportColumn("Debit", "debit", 100, ColumnType.AMOUNT), new ReportColumn("Credit", "credit", 100, ColumnType.AMOUNT), new ReportColumn("Balance", "running_balance", 110, ColumnType.AMOUNT)
+                new ReportColumn("Date/Time", "txn_date", 0.13, ColumnType.DATETIME), new ReportColumn("Vendor", "vendor_name", 0.174, ColumnType.TEXT), new ReportColumn("Entry Type", "entry_type", 0.13, ColumnType.TEXT), new ReportColumn("Vendor Inv", "reference_no", 0.113, ColumnType.TEXT), new ReportColumn("Debit", "debit", 0.087, ColumnType.AMOUNT), new ReportColumn("Credit", "credit", 0.087, ColumnType.AMOUNT), new ReportColumn("Balance", "running_balance", 0.096, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("itemWisePurchase", "Item Wise Purchase", "SKU-level inward purchase summary with quantity, free stock, rate, tax, and net value.", "Use this for buying analysis and vendor negotiation by item.", "Operations workspace", "Procurement analytics", "Built from purchase invoice line items.", false, new ReportColumn[]{
-                new ReportColumn("Item", "item_name", 220, ColumnType.TEXT), new ReportColumn("Invoices", "invoice_count", 90, ColumnType.INTEGER), new ReportColumn("Purchased Qty", "purchased_qty", 110, ColumnType.QTY), new ReportColumn("Free Qty", "free_qty", 90, ColumnType.QTY), new ReportColumn("Avg Rate", "avg_rate", 100, ColumnType.AMOUNT), new ReportColumn("Tax %", "avg_tax_percent", 90, ColumnType.QTY), new ReportColumn("Net Value", "total_net", 120, ColumnType.AMOUNT)
+                new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), new ReportColumn("Invoices", "invoice_count", 0.078, ColumnType.INTEGER), new ReportColumn("Purchased Qty", "purchased_qty", 0.096, ColumnType.QTY), new ReportColumn("Free Qty", "free_qty", 0.078, ColumnType.QTY), new ReportColumn("Avg Rate", "avg_rate", 0.087, ColumnType.AMOUNT), new ReportColumn("Tax %", "avg_tax_percent", 0.078, ColumnType.QTY), new ReportColumn("Net Value", "total_net", 0.104, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("salesReturnSummary", "Sales Return Summary", "Detailed view of sales returns, tax reversals, and original invoice references.", "Use this for reverse-flow review and customer credit liability tracking.", "Operations workspace", "Returns control", "Derived from posted sales return documents.", false, new ReportColumn[]{
-                new ReportColumn("Return No", "return_no", 110, ColumnType.TEXT), new ReportColumn("Ref Invoice", "ref_invoice", 110, ColumnType.TEXT), new ReportColumn("Date", "report_date", 110, ColumnType.DATE), new ReportColumn("Total Amount", "total_amount", 120, ColumnType.AMOUNT), new ReportColumn("Tax Amount", "tax_amount", 110, ColumnType.AMOUNT), new ReportColumn("Net Amount", "net_amount", 110, ColumnType.AMOUNT), new ReportColumn("Credit Available", "redeemable_amount", 130, ColumnType.AMOUNT)
+                new ReportColumn("Return No", "return_no", 0.096, ColumnType.TEXT), new ReportColumn("Ref Invoice", "ref_invoice", 0.096, ColumnType.TEXT), new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Total Amount", "total_amount", 0.104, ColumnType.AMOUNT), new ReportColumn("Tax Amount", "tax_amount", 0.096, ColumnType.AMOUNT), new ReportColumn("Net Amount", "net_amount", 0.096, ColumnType.AMOUNT), new ReportColumn("Credit Available", "redeemable_amount", 0.113, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("purchaseReturnSummary", "Purchase Return Summary", "Detailed view of purchase returns, original invoice references, and debit note value.", "Use this while reconciling vendor claims and inward rejections.", "Operations workspace", "Returns control", "Derived from posted purchase return documents.", false, new ReportColumn[]{
-                new ReportColumn("Return No", "return_no", 110, ColumnType.TEXT), new ReportColumn("Ref Invoice", "ref_invoice", 110, ColumnType.TEXT), new ReportColumn("Date", "report_date", 110, ColumnType.DATE), new ReportColumn("Total Amount", "total_amount", 120, ColumnType.AMOUNT), new ReportColumn("Tax Amount", "tax_amount", 110, ColumnType.AMOUNT), new ReportColumn("Net Amount", "net_amount", 110, ColumnType.AMOUNT)
+                new ReportColumn("Return No", "return_no", 0.096, ColumnType.TEXT), new ReportColumn("Ref Invoice", "ref_invoice", 0.096, ColumnType.TEXT), new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Total Amount", "total_amount", 0.104, ColumnType.AMOUNT), new ReportColumn("Tax Amount", "tax_amount", 0.096, ColumnType.AMOUNT), new ReportColumn("Net Amount", "net_amount", 0.096, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("itemWiseSalesReturn", "Item Wise Sales Return", "SKU-level sales return summary for return-prone items and quality complaints.", "Use this to identify repeat return patterns by item.", "Operations workspace", "Returns analytics", "Built from sales return line items.", false, new ReportColumn[]{
-                new ReportColumn("Item", "item_name", 220, ColumnType.TEXT), new ReportColumn("Returns", "return_count", 90, ColumnType.INTEGER), new ReportColumn("Returned Qty", "total_qty", 110, ColumnType.QTY), new ReportColumn("Avg Rate", "avg_rate", 100, ColumnType.AMOUNT), new ReportColumn("Net Value", "total_net", 120, ColumnType.AMOUNT)
+                new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), new ReportColumn("Returns", "return_count", 0.078, ColumnType.INTEGER), new ReportColumn("Returned Qty", "total_qty", 0.096, ColumnType.QTY), new ReportColumn("Avg Rate", "avg_rate", 0.087, ColumnType.AMOUNT), new ReportColumn("Net Value", "total_net", 0.104, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("itemWisePurchaseReturn", "Item Wise Purchase Return", "SKU-level purchase return summary for damaged, expired, or rejected inward stock.", "Use this with vendor follow-up and debit note analysis.", "Operations workspace", "Returns analytics", "Built from purchase return line items.", false, new ReportColumn[]{
-                new ReportColumn("Item", "item_name", 220, ColumnType.TEXT), new ReportColumn("Returns", "return_count", 90, ColumnType.INTEGER), new ReportColumn("Returned Qty", "total_qty", 110, ColumnType.QTY), new ReportColumn("Avg Rate", "avg_rate", 100, ColumnType.AMOUNT), new ReportColumn("Net Value", "total_net", 120, ColumnType.AMOUNT)
+                new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), new ReportColumn("Returns", "return_count", 0.078, ColumnType.INTEGER), new ReportColumn("Returned Qty", "total_qty", 0.096, ColumnType.QTY), new ReportColumn("Avg Rate", "avg_rate", 0.087, ColumnType.AMOUNT), new ReportColumn("Net Value", "total_net", 0.104, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("freeQty", "Free Qty", "Invoice-level free quantity report for inward schemes and bonus packs.", "Use this when validating scheme benefits against vendor invoices.", "Operations workspace", "Procurement control", "Derived from purchase line items where free quantity is recorded.", false, new ReportColumn[]{
-                new ReportColumn("Date", "report_date", 110, ColumnType.DATE), new ReportColumn("Invoice No", "invoice_no", 130, ColumnType.TEXT), new ReportColumn("Vendor", "vendor_name", 180, ColumnType.TEXT), new ReportColumn("Item", "item_name", 220, ColumnType.TEXT), new ReportColumn("Batch", "batch_no", 120, ColumnType.TEXT), new ReportColumn("Purchased Qty", "purchased_qty", 110, ColumnType.QTY), new ReportColumn("Free Qty", "free_qty", 90, ColumnType.QTY)
+                new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Invoice No", "invoice_no", 0.113, ColumnType.TEXT), new ReportColumn("Vendor", "vendor_name", 0.157, ColumnType.TEXT), new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), new ReportColumn("Batch", "batch_no", 0.104, ColumnType.TEXT), new ReportColumn("Purchased Qty", "purchased_qty", 0.096, ColumnType.QTY), new ReportColumn("Free Qty", "free_qty", 0.078, ColumnType.QTY)
             }),
             new ExtendedReportMeta("groupwiseStockValue", "Groupwise Stock Value", "Snapshot valuation of current inventory grouped by item group.", "Use this to review locked capital by product group.", "Operations workspace", "Inventory analytics", "Snapshot based on current stock, cost, and MRP.", true, new ReportColumn[]{
-                new ReportColumn("Group", "group_name", 200, ColumnType.TEXT), new ReportColumn("Items", "item_count", 90, ColumnType.INTEGER), new ReportColumn("Stock Qty", "stock_qty", 110, ColumnType.QTY), new ReportColumn("Cost Value", "cost_value", 120, ColumnType.AMOUNT), new ReportColumn("MRP Value", "mrp_value", 120, ColumnType.AMOUNT)
+                new ReportColumn("Group", "group_name", 0.174, ColumnType.TEXT), new ReportColumn("Items", "item_count", 0.078, ColumnType.INTEGER), new ReportColumn("Stock Qty", "stock_qty", 0.096, ColumnType.QTY), new ReportColumn("Cost Value", "cost_value", 0.104, ColumnType.AMOUNT), new ReportColumn("MRP Value", "mrp_value", 0.104, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("vendorwiseStock", "Vendorwise Stock", "Snapshot of on-hand stock lots with vendor ownership, quantity, and valuation.", "Use this for vendor-wise stock statements and inward dispute resolution.", "Operations workspace", "Inventory compliance", "Vendor attribution is exact for vendor-aware lots; ambiguous legacy stock remains unassigned.", true, new ReportColumn[]{
-                new ReportColumn("Vendor", "vendor_name", 180, ColumnType.TEXT), 
-                new ReportColumn("Item", "item_name", 200, ColumnType.TEXT), 
-                new ReportColumn("Net Content", "net_content", 90, ColumnType.TEXT), 
-                new ReportColumn("Batch", "batch_no", 100, ColumnType.TEXT), 
-                new ReportColumn("Expiry", "expiry_date", 90, ColumnType.DATE), 
-                new ReportColumn("Stock Qty", "stock_qty", 80, ColumnType.QTY), 
-                new ReportColumn("Purchase Rate", "purchase_rate", 100, ColumnType.AMOUNT), 
-                new ReportColumn("MRP", "mrp", 90, ColumnType.AMOUNT), 
-                new ReportColumn("Cost Value", "cost_value", 110, ColumnType.AMOUNT), 
-                new ReportColumn("MRP Value", "mrp_value", 110, ColumnType.AMOUNT)
+                new ReportColumn("Vendor", "vendor_name", 0.157, ColumnType.TEXT), 
+                new ReportColumn("Item", "item_name", 0.174, ColumnType.TEXT), 
+                new ReportColumn("Net Content", "net_content", 0.078, ColumnType.TEXT), 
+                new ReportColumn("Batch", "batch_no", 0.087, ColumnType.TEXT), 
+                new ReportColumn("Expiry", "expiry_date", 0.078, ColumnType.DATE), 
+                new ReportColumn("Stock Qty", "stock_qty", 0.07, ColumnType.QTY), 
+                new ReportColumn("Purchase Rate", "purchase_rate", 0.087, ColumnType.AMOUNT), 
+                new ReportColumn("MRP", "mrp", 0.078, ColumnType.AMOUNT), 
+                new ReportColumn("Cost Value", "cost_value", 0.096, ColumnType.AMOUNT), 
+                new ReportColumn("MRP Value", "mrp_value", 0.096, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("vendorWiseExpiryIssue", "Vendor Wise Expiry Issue", "Vendor-linked expiry issue register showing quantities, values, and credit note references.", "Use this while following up expiry claims and vendor credits.", "Operations workspace", "Expiry control", "Derived from recorded expiry return transactions.", false, new ReportColumn[]{
-                new ReportColumn("Date", "report_date", 110, ColumnType.DATE), new ReportColumn("Vendor", "vendor_name", 180, ColumnType.TEXT), new ReportColumn("Item", "item_name", 220, ColumnType.TEXT), new ReportColumn("Batch", "batch_no", 120, ColumnType.TEXT), new ReportColumn("Qty", "quantity", 90, ColumnType.QTY), new ReportColumn("MRP", "mrp", 100, ColumnType.AMOUNT), new ReportColumn("Total Value", "total_value", 120, ColumnType.AMOUNT), new ReportColumn("Credit Note", "credit_note_no", 120, ColumnType.TEXT)
+                new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Vendor", "vendor_name", 0.157, ColumnType.TEXT), new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), new ReportColumn("Batch", "batch_no", 0.104, ColumnType.TEXT), new ReportColumn("Qty", "quantity", 0.078, ColumnType.QTY), new ReportColumn("MRP", "mrp", 0.087, ColumnType.AMOUNT), new ReportColumn("Total Value", "total_value", 0.104, ColumnType.AMOUNT), new ReportColumn("Credit Note", "credit_note_no", 0.104, ColumnType.TEXT)
             }),
             new ExtendedReportMeta("purchaseOrderAdjustment", "Purchase Order Adjustment", "Open and fulfilled shortage-driven purchase order adjustments.", "Use this to reconcile ordered shortages against actual inward receipts.", "Operations workspace", "Procurement control", "Built from the shortage and PO fulfillment workflow.", false, new ReportColumn[]{
-                new ReportColumn("Order Ref", "order_ref", 100, ColumnType.TEXT), 
-                new ReportColumn("Date", "report_date", 90, ColumnType.DATE), 
-                new ReportColumn("Item", "item_name", 160, ColumnType.TEXT), 
-                new ReportColumn("Vendor", "vendor_name", 140, ColumnType.TEXT), 
-                new ReportColumn("Requested", "requested_qty", 70, ColumnType.QTY), 
-                new ReportColumn("Fulfilled", "fulfilled_qty", 70, ColumnType.QTY), 
-                new ReportColumn("Pending", "pending_qty", 70, ColumnType.QTY), 
-                new ReportColumn("Status", "status", 90, ColumnType.TEXT), 
-                new ReportColumn("Purchase Invoice", "purchase_invoice_no", 110, ColumnType.TEXT)
+                new ReportColumn("Order Ref", "order_ref", 0.087, ColumnType.TEXT), 
+                new ReportColumn("Date", "report_date", 0.078, ColumnType.DATE), 
+                new ReportColumn("Item", "item_name", 0.139, ColumnType.TEXT), 
+                new ReportColumn("Vendor", "vendor_name", 0.122, ColumnType.TEXT), 
+                new ReportColumn("Requested", "requested_qty", 0.061, ColumnType.QTY), 
+                new ReportColumn("Fulfilled", "fulfilled_qty", 0.061, ColumnType.QTY), 
+                new ReportColumn("Pending", "pending_qty", 0.061, ColumnType.QTY), 
+                new ReportColumn("Status", "status", 0.078, ColumnType.TEXT), 
+                new ReportColumn("Purchase Invoice", "purchase_invoice_no", 0.096, ColumnType.TEXT)
             }),
             new ExtendedReportMeta("advanceOrderFulfillment", "Advance Order Fulfillment", "Advance-order procurement and conversion trail including receipt batches, expiry, and sale linkage.", "Use this to audit whether ordered item was procured, reserved, and finally billed against the " + lowerTerm + " order.", "Operations workspace", "Advance-order control", "Built from advance orders, shortage procurement, inward receipts, and final converted sales.", false, new ReportColumn[]{
-                new ReportColumn("Order No", "order_no", 90, ColumnType.TEXT), 
-                new ReportColumn("Date", "report_date", 90, ColumnType.DATE), 
-                new ReportColumn(term, "customer_name", 120, ColumnType.TEXT), 
-                new ReportColumn("Item", "item_name", 140, ColumnType.TEXT), 
-                new ReportColumn("Vendor", "vendor_name", 120, ColumnType.TEXT), 
-                new ReportColumn("Ordered", "ordered_qty", 70, ColumnType.QTY), 
-                new ReportColumn("Reserved", "reserved_qty", 70, ColumnType.QTY), 
-                new ReportColumn("Received", "received_qty", 70, ColumnType.QTY), 
-                new ReportColumn("Batch", "batch_no", 90, ColumnType.TEXT), 
-                new ReportColumn("Expiry", "expiry_date", 90, ColumnType.DATE), 
-                new ReportColumn("Purchase Invoice", "purchase_invoice_no", 100, ColumnType.TEXT), 
-                new ReportColumn("Sale Invoice", "sale_invoice_no", 100, ColumnType.TEXT), 
-                new ReportColumn("Item Status", "item_status", 90, ColumnType.TEXT), 
-                new ReportColumn("Order Status", "order_status", 90, ColumnType.TEXT)
+                new ReportColumn("Order No", "order_no", 0.078, ColumnType.TEXT), 
+                new ReportColumn("Date", "report_date", 0.078, ColumnType.DATE), 
+                new ReportColumn(term, "customer_name", 0.104, ColumnType.TEXT), 
+                new ReportColumn("Item", "item_name", 0.122, ColumnType.TEXT), 
+                new ReportColumn("Vendor", "vendor_name", 0.104, ColumnType.TEXT), 
+                new ReportColumn("Ordered", "ordered_qty", 0.061, ColumnType.QTY), 
+                new ReportColumn("Reserved", "reserved_qty", 0.061, ColumnType.QTY), 
+                new ReportColumn("Received", "received_qty", 0.061, ColumnType.QTY), 
+                new ReportColumn("Batch", "batch_no", 0.078, ColumnType.TEXT), 
+                new ReportColumn("Expiry", "expiry_date", 0.078, ColumnType.DATE), 
+                new ReportColumn("Purchase Invoice", "purchase_invoice_no", 0.087, ColumnType.TEXT), 
+                new ReportColumn("Sale Invoice", "sale_invoice_no", 0.087, ColumnType.TEXT), 
+                new ReportColumn("Item Status", "item_status", 0.078, ColumnType.TEXT), 
+                new ReportColumn("Order Status", "order_status", 0.078, ColumnType.TEXT)
             }),
             new ExtendedReportMeta("taxIntegrity", "Tax Integrity", "Self-audit report to find tax drift, invoice mismatch, and missing tax maintenance.", "Run monthly before statutory review and accountant handoff.", "Compliance workspace", "Tax control", "Highlights data integrity issues; not a statutory filing output.", false, new ReportColumn[]{
-                new ReportColumn("Issue Type", "issue_type", 160, ColumnType.TEXT), new ReportColumn("Reference", "reference_no", 130, ColumnType.TEXT), new ReportColumn("Date", "issue_date", 110, ColumnType.DATE), new ReportColumn("Detail", "detail", 320, ColumnType.TEXT), new ReportColumn("Expected", "expected_value", 110, ColumnType.AMOUNT), new ReportColumn("Actual", "actual_value", 110, ColumnType.AMOUNT)
+                new ReportColumn("Issue Type", "issue_type", 0.139, ColumnType.TEXT), new ReportColumn("Reference", "reference_no", 0.113, ColumnType.TEXT), new ReportColumn("Date", "issue_date", 0.096, ColumnType.DATE), new ReportColumn("Detail", "detail", 0.278, ColumnType.TEXT), new ReportColumn("Expected", "expected_value", 0.096, ColumnType.AMOUNT), new ReportColumn("Actual", "actual_value", 0.096, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("hRegister", "H Register", "Schedule H sales register for prescription drugs derived from schedule-tagged item sales.", "Use this where clients require an H register in addition to H1.", "Compliance workspace", "Prescription audit", "Operational Schedule H visibility built from tagged item sales.", false, new ReportColumn[]{
-                new ReportColumn("Date", "report_date", 110, ColumnType.DATE), new ReportColumn("Invoice No", "invoice_no", 130, ColumnType.TEXT), new ReportColumn("Item", "item_name", 220, ColumnType.TEXT), new ReportColumn("Batch", "batch_no", 120, ColumnType.TEXT), new ReportColumn(term, "customer_name", 180, ColumnType.TEXT), new ReportColumn("Doctor", "doctor_name", 180, ColumnType.TEXT), new ReportColumn("Qty", "quantity", 90, ColumnType.QTY)
+                new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Invoice No", "invoice_no", 0.113, ColumnType.TEXT), new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), new ReportColumn("Batch", "batch_no", 0.104, ColumnType.TEXT), new ReportColumn(term, "customer_name", 0.157, ColumnType.TEXT), new ReportColumn("Doctor", "doctor_name", 0.157, ColumnType.TEXT), new ReportColumn("Qty", "quantity", 0.078, ColumnType.QTY)
             }),
             new ExtendedReportMeta("inventoryAging", "Inventory Aging Analysis", "Snapshot of held inventory bucketed by duration since intake.", "Identify slow-moving stock lots to improve cash flow and reduce wastage.", "Operations workspace", "Inventory control", "Buckets based on item lot creation (intake) date.", true, new ReportColumn[]{
-                new ReportColumn("Item", "item_name", 220, ColumnType.TEXT), 
-                new ReportColumn("Net Content", "net_content", 100, ColumnType.TEXT), 
-                new ReportColumn("Batch", "batch_no", 120, ColumnType.TEXT), 
-                new ReportColumn("Expiry", "expiry_date", 110, ColumnType.DATE),
-                new ReportColumn("Qty", "quantity", 90, ColumnType.QTY),
-                new ReportColumn("Cost Value", "stock_value", 120, ColumnType.AMOUNT),
-                new ReportColumn("Age (Days)", "age_in_days", 100, ColumnType.INTEGER),
-                new ReportColumn("Bucket", "bucket", 130, ColumnType.TEXT),
-                new ReportColumn("Vendor", "vendor_name", 180, ColumnType.TEXT)
+                new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), 
+                new ReportColumn("Net Content", "net_content", 0.087, ColumnType.TEXT), 
+                new ReportColumn("Batch", "batch_no", 0.104, ColumnType.TEXT), 
+                new ReportColumn("Expiry", "expiry_date", 0.096, ColumnType.DATE),
+                new ReportColumn("Qty", "quantity", 0.078, ColumnType.QTY),
+                new ReportColumn("Cost Value", "stock_value", 0.104, ColumnType.AMOUNT),
+                new ReportColumn("Age (Days)", "age_in_days", 0.087, ColumnType.INTEGER),
+                new ReportColumn("Bucket", "bucket", 0.113, ColumnType.TEXT),
+                new ReportColumn("Vendor", "vendor_name", 0.157, ColumnType.TEXT)
             }),
             new ExtendedReportMeta("movementAnalysisExtended", "Fast/Slow/Non-Moving Analysis", "Strategic inventory analysis comparing sales velocity against stock value to highlight cash-drain areas.", "Run this to identify dead stock and overstocked items draining capital.", "Operations workspace", "Inventory optimization", "Calculates 90-day sales velocity vs current stock lots.", true, new ReportColumn[]{
-                new ReportColumn("Item Name", "Item Name", 220, ColumnType.TEXT),
-                new ReportColumn("Net Content", "Net Content", 100, ColumnType.TEXT),
-                new ReportColumn("Category", "Category", 120, ColumnType.TEXT),
-                new ReportColumn("Stock Packs", "Stock Packs", 90, ColumnType.QTY),
-                new ReportColumn("Stock Value", "Stock Value", 110, ColumnType.AMOUNT),
-                new ReportColumn("Sold (90d)", "Sold (90d)", 90, ColumnType.QTY),
-                new ReportColumn("Selling Days", "Selling Days", 90, ColumnType.INTEGER),
-                new ReportColumn("Velocity", "Velocity", 80, ColumnType.QTY),
-                new ReportColumn("Suggested Reorder", "Suggested Reorder", 120, ColumnType.QTY),
-                new ReportColumn("Movement", "Movement", 110, ColumnType.TEXT),
-                new ReportColumn("Health Status", "Health Status", 110, ColumnType.TEXT)
+                new ReportColumn("Item Name", "Item Name", 0.191, ColumnType.TEXT),
+                new ReportColumn("Net Content", "Net Content", 0.087, ColumnType.TEXT),
+                new ReportColumn("Category", "Category", 0.104, ColumnType.TEXT),
+                new ReportColumn("Stock Packs", "Stock Packs", 0.078, ColumnType.QTY),
+                new ReportColumn("Stock Value", "Stock Value", 0.096, ColumnType.AMOUNT),
+                new ReportColumn("Sold (90d)", "Sold (90d)", 0.078, ColumnType.QTY),
+                new ReportColumn("Selling Days", "Selling Days", 0.078, ColumnType.INTEGER),
+                new ReportColumn("Velocity", "Velocity", 0.07, ColumnType.QTY),
+                new ReportColumn("Suggested Reorder", "Suggested Reorder", 0.104, ColumnType.QTY),
+                new ReportColumn("Movement", "Movement", 0.096, ColumnType.TEXT),
+                new ReportColumn("Health Status", "Health Status", 0.096, ColumnType.TEXT)
             })
 
         );
@@ -846,27 +852,26 @@ public class ReportsController implements Initializable {
             setupStandardReportColumns(activeReport.id());
         }
 
-        // Adjust resize policy based on column density and total width
-        // For reports with many columns or very wide content, allow horizontal scrolling instead of squashing
-        double totalPrefWidth = reportsTable.getColumns().stream().mapToDouble(TableColumn::getPrefWidth).sum();
-        String reportId = activeReport.id();
-        boolean isWideReport = reportId.contains("GSTR") || reportId.contains("GST_") || 
-                               reportId.contains("HSN") || reportId.equals("TAX_SUMMARY") ||
-                               reportId.equals("IMS_REVIEW") || reportId.equals("SALES_REGISTER") ||
-                               reportId.equals("PURCHASE_REGISTER") || reportId.equals("RETURNS_REGISTER");
-        
-        if (reportsTable.getColumns().size() > 8 || totalPrefWidth > 900 || isWideReport) {
-            reportsTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
-        } else {
-            reportsTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-        }
+        // Policy is now managed by TableFormatUtil to ensure consistency
     }
 
     private void updateReportWorkspace(ReportDefinition report) {
         if (activeReportValueLabel != null) activeReportValueLabel.setText(report.title());
         if (reportDescriptionLabel != null) reportDescriptionLabel.setText(report.description());
         if (reportContextLabel != null) reportContextLabel.setText(report.workspace());
-        if (reportHintLabel != null) reportHintLabel.setText(report.hint());
+        if (reportHintLabel != null) {
+            if ("GST Compliance (Audit Only)".equals(report.category())) {
+                if (report.workspace().equals("GST Filing Module")) {
+                    reportHintLabel.setText("⚠️ This report has been moved. Use the buttons above to open the official GST Filing Module.");
+                } else {
+                    reportHintLabel.setText("⚠️ This is an Audit View. Not for GST Portal Upload. Use GST Filing module for official returns.");
+                }
+                reportHintLabel.setStyle("-fx-text-fill: #dc3545; -fx-font-weight: bold;"); 
+            } else {
+                reportHintLabel.setText(report.hint());
+                reportHintLabel.setStyle(""); 
+            }
+        }
         updateGstWorkspace(report);
 
         boolean isExtended = report.isExtended();
@@ -918,7 +923,7 @@ public class ReportsController implements Initializable {
     }
 
     private boolean isTaxWorkspaceReport(ReportDefinition report) {
-        return report != null && "Tax".equalsIgnoreCase(report.category());
+        return report != null && report.category() != null && report.category().contains("GST Compliance");
     }
 
     private void refreshGstWorkspaceSummary() {
@@ -1058,17 +1063,21 @@ public class ReportsController implements Initializable {
     @FXML
     void generateReport() {
         if (activeReport == null) return;
+        if (activeReport.workspace().equals("GST Filing Module")) {
+            showAlert("Redirect Required", "This report is now managed within the official GST Filing Module. Please use the 'GST Compliance Workspace' buttons to navigate.");
+            return;
+        }
 
         LocalDate startDate = startDatePicker.getValue();
         LocalDate endDate = endDatePicker.getValue();
 
         if (!activeReport.snapshot()) {
             if (startDate == null || endDate == null) {
-                showAlert("Date Range Required", "Please select both start and end dates.");
+                showAlert("Date Range Required", "Please select both start and end dates before generating the report.");
                 return;
             }
             if (startDate.isAfter(endDate)) {
-                showAlert("Invalid Date Range", "Start date cannot be after end date.");
+                showAlert("Invalid Date Range", "The start date cannot be later than the end date.");
                 return;
             }
         }
@@ -1209,61 +1218,12 @@ public class ReportsController implements Initializable {
 
     // --- Column Helpers ---
 
-    private void addColumn(String title, int index, int width) {
-        addColumn(title, index, width, ColumnType.TEXT);
+    private void addColumn(String title, int index, double ratio) {
+        addColumn(title, index, ratio, ColumnType.TEXT);
     }
 
-    private void addColumn(String title, int index, int width, ColumnType type) {
-        columnTypeMap.put(index, type);
-        TableColumn<ObservableList<String>, String> col = new TableColumn<>(title);
-        col.setMinWidth(width);
-        col.setPrefWidth(width);
-        col.setCellValueFactory(param -> {
-            ObservableList<String> rowData = param.getValue();
-            return new SimpleStringProperty((rowData != null && rowData.size() > index) ? rowData.get(index) : "");
-        });
-        
-        col.setCellFactory(column -> new TableCell<>() {
-            private final Text text = new Text();
-            {
-                text.wrappingWidthProperty().bind(column.widthProperty().subtract(10));
-                text.fontProperty().bind(fontProperty());
-                text.fillProperty().bind(textFillProperty());
-            }
-
-            @Override
-            protected void updateItem(String item, boolean empty) {
-                super.updateItem(item, empty);
-                if (empty || item == null) {
-                    setGraphic(null);
-                    setText(null);
-                    setStyle("");
-                } else {
-                    if (isBadgeColumn(title)) {
-                        setText(item);
-                        setGraphic(null);
-                        setStyle(resolveBadgeStyle(item));
-                        setAlignment(javafx.geometry.Pos.CENTER);
-                    } else {
-                        text.setText(item);
-                        setGraphic(text);
-                        setText(null);
-                        setStyle("");
-                        if (type == ColumnType.AMOUNT || type == ColumnType.QTY || type == ColumnType.INTEGER) {
-                            setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
-                            text.setTextAlignment(TextAlignment.RIGHT);
-                        } else if (type == ColumnType.DATE || type == ColumnType.DATETIME) {
-                            setAlignment(javafx.geometry.Pos.CENTER);
-                            text.setTextAlignment(TextAlignment.CENTER);
-                        } else {
-                            setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-                            text.setTextAlignment(TextAlignment.LEFT);
-                        }
-                    }
-                }
-            }
-        });
-        reportsTable.getColumns().add(col);
+    private void addColumn(String title, int index, double ratio, ColumnType type) {
+        reportsTable.getColumns().add(TableFormatUtil.createListColumn(title, index, ratio, type, reportsTable));
     }
 
     private boolean isBadgeColumn(String title) {
@@ -1284,157 +1244,157 @@ public class ReportsController implements Initializable {
     // --- Standard Column Setups ---
 
     private void setupDayBookColumns() {
-        addColumn("Invoice No", 0, 120); addColumn("Date/Time", 1, 140, ColumnType.DATETIME); addColumn("Customer", 2, 150); addColumn("PayMode", 3, 100); addColumn("Tax", 4, 90, ColumnType.AMOUNT); addColumn("Total", 5, 120, ColumnType.AMOUNT);
+        addColumn("Invoice No", 0, 0.104); addColumn("Date/Time", 1, 0.122, ColumnType.DATETIME); addColumn("Customer", 2, 0.13); addColumn("PayMode", 3, 0.087); addColumn("Tax", 4, 0.078, ColumnType.AMOUNT); addColumn("Total", 5, 0.104, ColumnType.AMOUNT);
     }
     private void setupGstr1Columns() {
-        addColumn("Table", 0, 80);
-        addColumn("Ref / Invoice", 1, 130);
-        addColumn("Date", 2, 100, ColumnType.DATE);
-        addColumn("GSTIN / POS", 3, 140);
-        addColumn("Recipient", 4, 220);
-        addColumn("POS / Nature", 5, 150);
-        addColumn("Docs", 6, 70, ColumnType.INTEGER);
-        addColumn("Taxable", 7, 110, ColumnType.AMOUNT);
-        addColumn("Rate%", 8, 80, ColumnType.INTEGER);
-        addColumn("Tax", 9, 100, ColumnType.AMOUNT);
-        addColumn("Total", 10, 120, ColumnType.AMOUNT);
+        addColumn("Table", 0, 0.07);
+        addColumn("Ref / Invoice", 1, 0.11);
+        addColumn("Date", 2, 0.08, ColumnType.DATE);
+        addColumn("GSTIN / POS", 3, 0.10);
+        addColumn("Recipient", 4, 0.18);
+        addColumn("POS / Nature", 5, 0.12);
+        addColumn("Docs", 6, 0.05, ColumnType.INTEGER);
+        addColumn("Taxable", 7, 0.08, ColumnType.AMOUNT);
+        addColumn("Rate%", 8, 0.06, ColumnType.INTEGER);
+        addColumn("Tax", 9, 0.08, ColumnType.AMOUNT);
+        addColumn("Total", 10, 0.07, ColumnType.AMOUNT);
     }
     private void setupGstr1FiledVsBooksColumns() {
-        addColumn("Section", 0, 110);
-        addColumn("Books Docs", 1, 90, ColumnType.INTEGER);
-        addColumn("Books Taxable", 2, 140, ColumnType.AMOUNT);
-        addColumn("Books Tax", 3, 130, ColumnType.AMOUNT);
-        addColumn("Filed Docs", 4, 90, ColumnType.INTEGER);
-        addColumn("Filed Taxable", 5, 140, ColumnType.AMOUNT);
-        addColumn("Filed Tax", 6, 130, ColumnType.AMOUNT);
-        addColumn("Delta Taxable", 7, 140, ColumnType.AMOUNT);
-        addColumn("Delta Tax", 8, 130, ColumnType.AMOUNT);
-        addColumn("Note", 9, 420);
+        addColumn("Section", 0, 0.096);
+        addColumn("Books Docs", 1, 0.078, ColumnType.INTEGER);
+        addColumn("Books Taxable", 2, 0.122, ColumnType.AMOUNT);
+        addColumn("Books Tax", 3, 0.113, ColumnType.AMOUNT);
+        addColumn("Filed Docs", 4, 0.078, ColumnType.INTEGER);
+        addColumn("Filed Taxable", 5, 0.122, ColumnType.AMOUNT);
+        addColumn("Filed Tax", 6, 0.113, ColumnType.AMOUNT);
+        addColumn("Delta Taxable", 7, 0.122, ColumnType.AMOUNT);
+        addColumn("Delta Tax", 8, 0.113, ColumnType.AMOUNT);
+        addColumn("Note", 9, 0.365);
     }
     private void setupSalesColumns() {
-        addColumn("Inv No", 0, 110); addColumn("Date", 1, 90, ColumnType.DATE); addColumn("Customer", 2, 130); addColumn("Phone", 3, 100); addColumn("Doctor", 4, 110); addColumn("Gross", 5, 90, ColumnType.AMOUNT); addColumn("Disc", 6, 80, ColumnType.AMOUNT); addColumn("Net", 7, 100, ColumnType.AMOUNT);
+        addColumn("Inv No", 0, 0.096); addColumn("Date", 1, 0.078, ColumnType.DATE); addColumn("Customer", 2, 0.113); addColumn("Phone", 3, 0.087); addColumn("Doctor", 4, 0.096); addColumn("Gross", 5, 0.078, ColumnType.AMOUNT); addColumn("Disc", 6, 0.07, ColumnType.AMOUNT); addColumn("Net", 7, 0.087, ColumnType.AMOUNT);
     }
     private void setupInventoryColumns() {
-        addColumn("Med Name", 0, 200); addColumn("Net Content", 1, 100); addColumn("Batch", 2, 100); addColumn("Qty", 3, 60, ColumnType.QTY); addColumn("Expiry", 4, 90, ColumnType.DATE); addColumn("Value", 5, 100, ColumnType.AMOUNT); addColumn("Status", 6, 100);
+        addColumn("Med Name", 0, 0.174); addColumn("Net Content", 1, 0.087); addColumn("Batch", 2, 0.087); addColumn("Qty", 3, 0.052, ColumnType.QTY); addColumn("Expiry", 4, 0.078, ColumnType.DATE); addColumn("Value", 5, 0.087, ColumnType.AMOUNT); addColumn("Status", 6, 0.087);
     }
     private void setupHsnColumns() {
-        addColumn("Classification", 0, 110);
-        addColumn("HSN", 1, 90);
-        addColumn("Item Name", 2, 220);
-        addColumn("UQC", 3, 70);
-        addColumn("Qty", 4, 80, ColumnType.QTY);
-        addColumn("Net Content", 5, 110, ColumnType.QTY);
-        addColumn("Taxable", 6, 110, ColumnType.AMOUNT);
-        addColumn("IGST", 7, 100, ColumnType.AMOUNT);
-        addColumn("CGST", 8, 100, ColumnType.AMOUNT);
-        addColumn("SGST", 9, 100, ColumnType.AMOUNT);
-        addColumn("Tax", 10, 100, ColumnType.AMOUNT);
-        addColumn("Total", 11, 120, ColumnType.AMOUNT);
+        addColumn("Classification", 0, 0.096);
+        addColumn("HSN", 1, 0.078);
+        addColumn("Item Name", 2, 0.191);
+        addColumn("UQC", 3, 0.061);
+        addColumn("Qty", 4, 0.07, ColumnType.QTY);
+        addColumn("Net Content", 5, 0.096, ColumnType.QTY);
+        addColumn("Taxable", 6, 0.096, ColumnType.AMOUNT);
+        addColumn("IGST", 7, 0.087, ColumnType.AMOUNT);
+        addColumn("CGST", 8, 0.087, ColumnType.AMOUNT);
+        addColumn("SGST", 9, 0.087, ColumnType.AMOUNT);
+        addColumn("Tax", 10, 0.087, ColumnType.AMOUNT);
+        addColumn("Total", 11, 0.104, ColumnType.AMOUNT);
     }
     private void setupHsnInwardColumns() {
-        addColumn("HSN", 0, 90);
-        addColumn("Item Name", 1, 240);
-        addColumn("UQC", 2, 70);
-        addColumn("Qty", 3, 80, ColumnType.QTY);
-        addColumn("Net Content", 4, 110, ColumnType.QTY);
-        addColumn("Taxable", 5, 110, ColumnType.AMOUNT);
-        addColumn("IGST", 6, 100, ColumnType.AMOUNT);
-        addColumn("CGST", 7, 100, ColumnType.AMOUNT);
-        addColumn("SGST", 8, 100, ColumnType.AMOUNT);
-        addColumn("Tax", 9, 100, ColumnType.AMOUNT);
-        addColumn("Total", 10, 120, ColumnType.AMOUNT);
+        addColumn("HSN", 0, 0.078);
+        addColumn("Item Name", 1, 0.209);
+        addColumn("UQC", 2, 0.061);
+        addColumn("Qty", 3, 0.07, ColumnType.QTY);
+        addColumn("Net Content", 4, 0.096, ColumnType.QTY);
+        addColumn("Taxable", 5, 0.096, ColumnType.AMOUNT);
+        addColumn("IGST", 6, 0.087, ColumnType.AMOUNT);
+        addColumn("CGST", 7, 0.087, ColumnType.AMOUNT);
+        addColumn("SGST", 8, 0.087, ColumnType.AMOUNT);
+        addColumn("Tax", 9, 0.087, ColumnType.AMOUNT);
+        addColumn("Total", 10, 0.104, ColumnType.AMOUNT);
     }
     private void setupPurchaseColumns() {
-        addColumn("Inv No", 0, 110); addColumn("Vendor", 1, 150); addColumn("Date", 2, 90, ColumnType.DATE); addColumn("Gross", 3, 100, ColumnType.AMOUNT); addColumn("Tax", 4, 90, ColumnType.AMOUNT); addColumn("Net", 5, 110, ColumnType.AMOUNT);
+        addColumn("Inv No", 0, 0.096); addColumn("Vendor", 1, 0.13); addColumn("Date", 2, 0.078, ColumnType.DATE); addColumn("Gross", 3, 0.087, ColumnType.AMOUNT); addColumn("Tax", 4, 0.078, ColumnType.AMOUNT); addColumn("Net", 5, 0.096, ColumnType.AMOUNT);
     }
     private void setupProfitLossColumns() {
-        addColumn("Ref", 0, 80); addColumn("Type", 1, 80); addColumn("Date", 2, 140, ColumnType.DATETIME); addColumn("Rev", 3, 100, ColumnType.AMOUNT); addColumn("Cost", 4, 100, ColumnType.AMOUNT); addColumn("Profit", 5, 100, ColumnType.AMOUNT);
+        addColumn("Ref", 0, 0.07); addColumn("Type", 1, 0.07); addColumn("Date", 2, 0.122, ColumnType.DATETIME); addColumn("Rev", 3, 0.087, ColumnType.AMOUNT); addColumn("Cost", 4, 0.087, ColumnType.AMOUNT); addColumn("Profit", 5, 0.087, ColumnType.AMOUNT);
     }
     private void setupMovementColumns() {
-        addColumn("Med Name", 0, 200); addColumn("Stock", 1, 80, ColumnType.QTY); addColumn("Sold", 2, 80, ColumnType.QTY); addColumn("AvgDaily", 3, 90, ColumnType.QTY); addColumn("Status", 4, 100);
+        addColumn("Med Name", 0, 0.174); addColumn("Stock", 1, 0.07, ColumnType.QTY); addColumn("Sold", 2, 0.07, ColumnType.QTY); addColumn("AvgDaily", 3, 0.078, ColumnType.QTY); addColumn("Status", 4, 0.087);
     }
     private void setupDoctorColumns() {
-        addColumn("Doctor", 0, 200); addColumn("RxCount", 1, 80, ColumnType.INTEGER); addColumn("Revenue", 2, 110, ColumnType.AMOUNT); addColumn("AvgRxVal", 3, 110, ColumnType.AMOUNT);
+        addColumn("Doctor", 0, 0.174); addColumn("RxCount", 1, 0.07, ColumnType.INTEGER); addColumn("Revenue", 2, 0.096, ColumnType.AMOUNT); addColumn("AvgRxVal", 3, 0.096, ColumnType.AMOUNT);
     }
     private void setupH1Columns() {
-        addColumn("Date", 0, 90, ColumnType.DATETIME); addColumn("Med", 1, 160); addColumn("Batch", 2, 80); addColumn("Net Content", 3, 90); addColumn("Patient", 4, 120); addColumn("Doctor", 5, 120); addColumn("Qty", 6, 50, ColumnType.QTY);
+        addColumn("Date", 0, 0.078, ColumnType.DATETIME); addColumn("Med", 1, 0.139); addColumn("Batch", 2, 0.07); addColumn("Net Content", 3, 0.078); addColumn("Patient", 4, 0.104); addColumn("Doctor", 5, 0.104); addColumn("Qty", 6, 0.043, ColumnType.QTY);
     }
     private void setupNarcoticsColumns() {
-        addColumn("Date", 0, 90, ColumnType.DATETIME); addColumn("Med", 1, 160); addColumn("Net Content", 2, 90); addColumn("Qty", 3, 50, ColumnType.QTY); addColumn("Patient", 4, 120); addColumn("Doctor", 5, 120); addColumn("RegNo", 6, 90);
+        addColumn("Date", 0, 0.078, ColumnType.DATETIME); addColumn("Med", 1, 0.139); addColumn("Net Content", 2, 0.078); addColumn("Qty", 3, 0.043, ColumnType.QTY); addColumn("Patient", 4, 0.104); addColumn("Doctor", 5, 0.104); addColumn("RegNo", 6, 0.078);
     }
     private void setupItemWiseColumns() {
-        addColumn("Item Name", 0, 220); 
-        addColumn("Qty", 1, 60, ColumnType.QTY); 
-        addColumn("Net Qty", 2, 70, ColumnType.QTY);
-        addColumn("AvgRate", 3, 90, ColumnType.AMOUNT); 
-        addColumn("Sales", 4, 110, ColumnType.AMOUNT); 
-        addColumn("Tax", 5, 90, ColumnType.AMOUNT);
+        addColumn("Item Name", 0, 0.191); 
+        addColumn("Qty", 1, 0.052, ColumnType.QTY); 
+        addColumn("Net Qty", 2, 0.061, ColumnType.QTY);
+        addColumn("AvgRate", 3, 0.078, ColumnType.AMOUNT); 
+        addColumn("Sales", 4, 0.096, ColumnType.AMOUNT); 
+        addColumn("Tax", 5, 0.078, ColumnType.AMOUNT);
     }
     private void setupStockValueColumns() {
-        addColumn("Item Name", 0, 220); addColumn("Stock", 1, 80, ColumnType.QTY); addColumn("Rate", 2, 90, ColumnType.AMOUNT); addColumn("Value(Cost)", 3, 120, ColumnType.AMOUNT); addColumn("Value(MRP)", 4, 120, ColumnType.AMOUNT);
+        addColumn("Item Name", 0, 0.191); addColumn("Stock", 1, 0.07, ColumnType.QTY); addColumn("Rate", 2, 0.078, ColumnType.AMOUNT); addColumn("Value(Cost)", 3, 0.104, ColumnType.AMOUNT); addColumn("Value(MRP)", 4, 0.104, ColumnType.AMOUNT);
     }
     private void setupGstr2Columns() {
-        addColumn("Status", 0, 100);
-        addColumn("Bucket", 1, 200);
-        addColumn("Books Ref", 2, 140);
-        addColumn("Supplier Inv", 3, 140);
-        addColumn("Date", 4, 100, ColumnType.DATE);
-        addColumn("Vendor", 5, 200);
-        addColumn("GSTIN", 6, 140);
-        addColumn("POS", 7, 80);
-        addColumn("Taxable", 8, 120, ColumnType.AMOUNT);
-        addColumn("Tax", 9, 110, ColumnType.AMOUNT);
-        addColumn("Total", 10, 120, ColumnType.AMOUNT);
-        addColumn("Action", 11, 280);
+        addColumn("Status", 0, 0.087);
+        addColumn("Bucket", 1, 0.174);
+        addColumn("Books Ref", 2, 0.122);
+        addColumn("Supplier Inv", 3, 0.122);
+        addColumn("Date", 4, 0.087, ColumnType.DATE);
+        addColumn("Vendor", 5, 0.174);
+        addColumn("GSTIN", 6, 0.122);
+        addColumn("POS", 7, 0.07);
+        addColumn("Taxable", 8, 0.104, ColumnType.AMOUNT);
+        addColumn("Tax", 9, 0.096, ColumnType.AMOUNT);
+        addColumn("Total", 10, 0.104, ColumnType.AMOUNT);
+        addColumn("Action", 11, 0.243);
     }
     private void setupGstr2SummaryColumns() {
-        addColumn("Status", 0, 90);
-        addColumn("Bucket", 1, 220);
-        addColumn("Docs", 2, 80, ColumnType.INTEGER);
-        addColumn("Taxable", 3, 120, ColumnType.AMOUNT);
-        addColumn("Tax", 4, 120, ColumnType.AMOUNT);
-        addColumn("Total", 5, 120, ColumnType.AMOUNT);
-        addColumn("Note", 6, 420);
+        addColumn("Status", 0, 0.078);
+        addColumn("Bucket", 1, 0.191);
+        addColumn("Docs", 2, 0.07, ColumnType.INTEGER);
+        addColumn("Taxable", 3, 0.104, ColumnType.AMOUNT);
+        addColumn("Tax", 4, 0.104, ColumnType.AMOUNT);
+        addColumn("Total", 5, 0.104, ColumnType.AMOUNT);
+        addColumn("Note", 6, 0.365);
     }
     private void setupGstr2SupplierSummaryColumns() {
-        addColumn("Supplier", 0, 220);
-        addColumn("GSTIN", 1, 140);
-        addColumn("Docs", 2, 80, ColumnType.INTEGER);
-        addColumn("Review", 3, 80, ColumnType.INTEGER);
-        addColumn("Ready", 4, 80, ColumnType.INTEGER);
-        addColumn("Taxable", 5, 120, ColumnType.AMOUNT);
-        addColumn("Tax", 6, 120, ColumnType.AMOUNT);
-        addColumn("Total", 7, 120, ColumnType.AMOUNT);
-        addColumn("Top Issue", 8, 240);
+        addColumn("Supplier", 0, 0.191);
+        addColumn("GSTIN", 1, 0.122);
+        addColumn("Docs", 2, 0.07, ColumnType.INTEGER);
+        addColumn("Review", 3, 0.07, ColumnType.INTEGER);
+        addColumn("Ready", 4, 0.07, ColumnType.INTEGER);
+        addColumn("Taxable", 5, 0.104, ColumnType.AMOUNT);
+        addColumn("Tax", 6, 0.104, ColumnType.AMOUNT);
+        addColumn("Total", 7, 0.104, ColumnType.AMOUNT);
+        addColumn("Top Issue", 8, 0.209);
     }
     private void setupImsReviewColumns() {
-        addColumn("Action", 0, 120);
-        addColumn("ITC", 1, 120);
-        addColumn("Supplier", 2, 220);
-        addColumn("GSTIN", 3, 140);
-        addColumn("Doc No", 4, 150);
-        addColumn("Date", 5, 100, ColumnType.DATE);
-        addColumn("POS", 6, 80);
-        addColumn("Taxable", 7, 120, ColumnType.AMOUNT);
-        addColumn("Tax", 8, 110, ColumnType.AMOUNT);
-        addColumn("Total", 9, 120, ColumnType.AMOUNT);
-        addColumn("Section", 10, 130);
-        addColumn("Tax Period", 11, 100);
-        addColumn("Note", 12, 300);
+        addColumn("Action", 0, 0.104);
+        addColumn("ITC", 1, 0.104);
+        addColumn("Supplier", 2, 0.191);
+        addColumn("GSTIN", 3, 0.122);
+        addColumn("Doc No", 4, 0.13);
+        addColumn("Date", 5, 0.087, ColumnType.DATE);
+        addColumn("POS", 6, 0.07);
+        addColumn("Taxable", 7, 0.104, ColumnType.AMOUNT);
+        addColumn("Tax", 8, 0.096, ColumnType.AMOUNT);
+        addColumn("Total", 9, 0.104, ColumnType.AMOUNT);
+        addColumn("Section", 10, 0.113);
+        addColumn("Tax Period", 11, 0.087);
+        addColumn("Note", 12, 0.261);
     }
     private void setupSlabSalesColumns() {
         reportsTable.getColumns().clear();
         columnTypeMap.clear();
-        addColumn("Invoice No", 0, 150, ColumnType.TEXT);
-        addColumn("Date", 1, 100, ColumnType.TEXT);
-        addColumn("Customer", 2, 200, ColumnType.TEXT);
-        addColumn("Tax %", 3, 80, ColumnType.TEXT);
-        addColumn("Taxable Value", 4, 120, ColumnType.AMOUNT);
-        addColumn("CGST", 5, 100, ColumnType.AMOUNT);
-        addColumn("SGST", 6, 100, ColumnType.AMOUNT);
-        addColumn("IGST", 7, 100, ColumnType.AMOUNT);
-        addColumn("Total Tax", 8, 100, ColumnType.AMOUNT);
-        addColumn("Net Amount", 9, 120, ColumnType.AMOUNT);
+        addColumn("Invoice No", 0, 0.13, ColumnType.TEXT);
+        addColumn("Date", 1, 0.087, ColumnType.TEXT);
+        addColumn("Customer", 2, 0.174, ColumnType.TEXT);
+        addColumn("Tax %", 3, 0.07, ColumnType.TEXT);
+        addColumn("Taxable Value", 4, 0.104, ColumnType.AMOUNT);
+        addColumn("CGST", 5, 0.087, ColumnType.AMOUNT);
+        addColumn("SGST", 6, 0.087, ColumnType.AMOUNT);
+        addColumn("IGST", 7, 0.087, ColumnType.AMOUNT);
+        addColumn("Total Tax", 8, 0.087, ColumnType.AMOUNT);
+        addColumn("Net Amount", 9, 0.104, ColumnType.AMOUNT);
     }
 
     private ObservableList<ObservableList<String>> mapSlabSalesToReportData(List<Map<String, Object>> data) {
@@ -1463,88 +1423,88 @@ public class ReportsController implements Initializable {
         return list;
     }
     private void setupGstr3bTieOutColumns() {
-        addColumn("Metric", 0, 220);
-        addColumn("Books", 1, 140, ColumnType.AMOUNT);
-        addColumn("Portal", 2, 140, ColumnType.AMOUNT);
-        addColumn("Delta", 3, 140, ColumnType.AMOUNT);
-        addColumn("Note", 4, 420);
+        addColumn("Metric", 0, 0.191);
+        addColumn("Books", 1, 0.122, ColumnType.AMOUNT);
+        addColumn("Portal", 2, 0.122, ColumnType.AMOUNT);
+        addColumn("Delta", 3, 0.122, ColumnType.AMOUNT);
+        addColumn("Note", 4, 0.365);
     }
     private void setupGstr3bDraftColumns() {
-        addColumn("Table", 0, 80);
-        addColumn("Metric", 1, 260);
-        addColumn("Taxable", 2, 140, ColumnType.AMOUNT);
-        addColumn("IGST", 3, 120, ColumnType.AMOUNT);
-        addColumn("CGST", 4, 120, ColumnType.AMOUNT);
-        addColumn("SGST", 5, 120, ColumnType.AMOUNT);
-        addColumn("Tax", 6, 120, ColumnType.AMOUNT);
-        addColumn("Note", 7, 420);
+        addColumn("Table", 0, 0.07);
+        addColumn("Metric", 1, 0.226);
+        addColumn("Taxable", 2, 0.122, ColumnType.AMOUNT);
+        addColumn("IGST", 3, 0.104, ColumnType.AMOUNT);
+        addColumn("CGST", 4, 0.104, ColumnType.AMOUNT);
+        addColumn("SGST", 5, 0.104, ColumnType.AMOUNT);
+        addColumn("Tax", 6, 0.104, ColumnType.AMOUNT);
+        addColumn("Note", 7, 0.365);
     }
     private void setupGstr3bFiledVsBooksColumns() {
-        addColumn("Table", 0, 80);
-        addColumn("Metric", 1, 260);
-        addColumn("Books Taxable", 2, 140, ColumnType.AMOUNT);
-        addColumn("Books Tax", 3, 130, ColumnType.AMOUNT);
-        addColumn("Filed Taxable", 4, 140, ColumnType.AMOUNT);
-        addColumn("Filed Tax", 5, 130, ColumnType.AMOUNT);
-        addColumn("Delta Taxable", 6, 140, ColumnType.AMOUNT);
-        addColumn("Delta Tax", 7, 130, ColumnType.AMOUNT);
-        addColumn("Note", 8, 420);
+        addColumn("Table", 0, 0.07);
+        addColumn("Metric", 1, 0.226);
+        addColumn("Books Taxable", 2, 0.122, ColumnType.AMOUNT);
+        addColumn("Books Tax", 3, 0.113, ColumnType.AMOUNT);
+        addColumn("Filed Taxable", 4, 0.122, ColumnType.AMOUNT);
+        addColumn("Filed Tax", 5, 0.113, ColumnType.AMOUNT);
+        addColumn("Delta Taxable", 6, 0.122, ColumnType.AMOUNT);
+        addColumn("Delta Tax", 7, 0.113, ColumnType.AMOUNT);
+        addColumn("Note", 8, 0.365);
     }
     private void setupGstPeriodOverviewColumns() {
-        addColumn("Metric", 0, 260);
-        addColumn("Value", 1, 220);
-        addColumn("Note", 2, 520);
+        addColumn("Metric", 0, 0.226);
+        addColumn("Value", 1, 0.191);
+        addColumn("Note", 2, 0.452);
     }
     private void setupGstReadinessColumns() {
-        addColumn("Severity", 0, 120);
-        addColumn("Check", 1, 260);
-        addColumn("Result", 2, 240);
-        addColumn("Action", 3, 520);
+        addColumn("Severity", 0, 0.104);
+        addColumn("Check", 1, 0.226);
+        addColumn("Result", 2, 0.209);
+        addColumn("Action", 3, 0.452);
     }
     private void setupGstImportHistoryColumns() {
-        addColumn("Tax Period", 0, 95);
-        addColumn("Type", 1, 120);
-        addColumn("Status", 2, 110);
-        addColumn("File", 3, 200);
-        addColumn("Imported By", 4, 160);
-        addColumn("Started", 5, 150, ColumnType.DATETIME);
-        addColumn("Completed", 6, 150, ColumnType.DATETIME);
-        addColumn("Imported", 7, 90, ColumnType.INTEGER);
-        addColumn("Errors", 8, 80, ColumnType.INTEGER);
-        addColumn("Error Msg", 9, 260);
+        addColumn("Tax Period", 0, 0.083);
+        addColumn("Type", 1, 0.104);
+        addColumn("Status", 2, 0.096);
+        addColumn("File", 3, 0.174);
+        addColumn("Imported By", 4, 0.139);
+        addColumn("Started", 5, 0.13, ColumnType.DATETIME);
+        addColumn("Completed", 6, 0.13, ColumnType.DATETIME);
+        addColumn("Imported", 7, 0.078, ColumnType.INTEGER);
+        addColumn("Errors", 8, 0.07, ColumnType.INTEGER);
+        addColumn("Error Msg", 9, 0.226);
     }
     private void setupGstSnapshotsColumns() {
-        addColumn("Tax Period", 0, 95);
-        addColumn("Type", 1, 140);
-        addColumn("Created", 2, 160, ColumnType.DATETIME);
-        addColumn("By", 3, 160);
-        addColumn("Summary", 4, 520);
+        addColumn("Tax Period", 0, 0.083);
+        addColumn("Type", 1, 0.122);
+        addColumn("Created", 2, 0.139, ColumnType.DATETIME);
+        addColumn("By", 3, 0.139);
+        addColumn("Summary", 4, 0.452);
     }
     private void setupTaxSummaryColumns() {
-        addColumn("Slab%", 0, 100, ColumnType.INTEGER);
-        addColumn("Taxable", 1, 150, ColumnType.AMOUNT);
-        addColumn("IGST", 2, 120, ColumnType.AMOUNT);
-        addColumn("CGST", 3, 120, ColumnType.AMOUNT);
-        addColumn("SGST", 4, 120, ColumnType.AMOUNT);
-        addColumn("Tax Amt", 5, 150, ColumnType.AMOUNT);
-        addColumn("Total", 6, 150, ColumnType.AMOUNT);
+        addColumn("Slab%", 0, 0.087, ColumnType.INTEGER);
+        addColumn("Taxable", 1, 0.13, ColumnType.AMOUNT);
+        addColumn("IGST", 2, 0.104, ColumnType.AMOUNT);
+        addColumn("CGST", 3, 0.104, ColumnType.AMOUNT);
+        addColumn("SGST", 4, 0.104, ColumnType.AMOUNT);
+        addColumn("Tax Amt", 5, 0.13, ColumnType.AMOUNT);
+        addColumn("Total", 6, 0.13, ColumnType.AMOUNT);
     }
     private void setupReturnColumns() {
-        addColumn("Ret No", 0, 100); addColumn("Ref Inv", 1, 100); addColumn("Date", 2, 90, ColumnType.DATE); addColumn("Type", 3, 80); addColumn("Amount", 4, 110, ColumnType.AMOUNT); addColumn("Reason", 5, 120);
+        addColumn("Ret No", 0, 0.087); addColumn("Ref Inv", 1, 0.087); addColumn("Date", 2, 0.078, ColumnType.DATE); addColumn("Type", 3, 0.07); addColumn("Amount", 4, 0.096, ColumnType.AMOUNT); addColumn("Reason", 5, 0.104);
     }
     private void setupReturnHistoryColumns() {
-        addColumn("Ret No", 0, 120); addColumn("Customer", 1, 180); addColumn("Amt", 2, 100, ColumnType.AMOUNT); addColumn("Status", 3, 100);
+        addColumn("Ret No", 0, 0.104); addColumn("Customer", 1, 0.157); addColumn("Amt", 2, 0.087, ColumnType.AMOUNT); addColumn("Status", 3, 0.087);
     }
     private void setupCreditNoteColumns() {
-        addColumn("Ret No", 0, 130); 
-        addColumn("Date", 1, 100, ColumnType.DATE);
-        addColumn("Customer", 2, 160); 
-        addColumn("Total Amt", 3, 110, ColumnType.AMOUNT); 
-        addColumn("Available", 4, 110, ColumnType.AMOUNT); 
-        addColumn("Status", 5, 100);
+        addColumn("Ret No", 0, 0.113); 
+        addColumn("Date", 1, 0.087, ColumnType.DATE);
+        addColumn("Customer", 2, 0.139); 
+        addColumn("Total Amt", 3, 0.096, ColumnType.AMOUNT); 
+        addColumn("Available", 4, 0.096, ColumnType.AMOUNT); 
+        addColumn("Status", 5, 0.087);
     }
     private void setupReorderColumns() {
-        addColumn("Med Name", 0, 250); addColumn("Stock", 1, 100, ColumnType.QTY); addColumn("Min Level", 2, 100, ColumnType.QTY);
+        addColumn("Med Name", 0, 0.217); addColumn("Stock", 1, 0.087, ColumnType.QTY); addColumn("Min Level", 2, 0.087, ColumnType.QTY);
     }
 
     private void setupExtendedReportColumns(ExtendedReportMeta meta) {
@@ -1567,11 +1527,8 @@ public class ReportsController implements Initializable {
             row.add(formatAmount(d.get("apv")));
             data.add(row);
         }
-        Platform.runLater(() -> {
-            masterData.setAll(data);
-            filteredData.setAll(data);
-            setReportSummaryText("Doctor Insights | Records: " + data.size());
-        });
+        updateReportData(data);
+        Platform.runLater(() -> setReportSummaryText("Doctor Insights | Records: " + data.size()));
     }
 
     private void generateItemWiseReport(LocalDateTime sDT, LocalDateTime eDT) {
@@ -1587,11 +1544,8 @@ public class ReportsController implements Initializable {
             row.add(formatAmount(i.get("total_tax")));
             data.add(row);
         }
-        Platform.runLater(() -> {
-            masterData.setAll(data);
-            filteredData.setAll(data);
-            setReportSummaryText("Item Performance | Records: " + data.size());
-        });
+        updateReportData(data);
+        Platform.runLater(() -> setReportSummaryText("Item Performance | Records: " + data.size()));
     }
 
     private void generateStockValueReport() {
@@ -1618,10 +1572,18 @@ public class ReportsController implements Initializable {
             totalCost = totalCost.add(costVal);
         }
         final BigDecimal costTotal = totalCost;
+        updateReportData(data);
+        Platform.runLater(() -> setReportSummaryText(String.format("Stock Valuation | Cost: Rs. %,.2f | Items: %d", costTotal, data.size())));
+    }
+
+    private void updateReportData(ObservableList<ObservableList<String>> data) {
         Platform.runLater(() -> {
             masterData.setAll(data);
             filteredData.setAll(data);
-            setReportSummaryText("Total Stock Value (Cost): " + formatAmount(costTotal));
+            System.out.println("Rows fetched for report: " + data.size());
+            // No need to call renderCurrentPage here if it's already called in Task.succeeded()
+            // but for standard reports we might need it if they aren't paginated.
+            renderCurrentPage(); 
         });
     }
 
@@ -1639,20 +1601,17 @@ public class ReportsController implements Initializable {
             row.add(b.getExpiryDate().isBefore(LocalDate.now()) ? "EXPIRED" : "WARNING");
             data.add(row);
         }
-        Platform.runLater(() -> masterData.setAll(data));
+        updateReportData(data);
     }
 
     private void generateGstr2Report(LocalDateTime s, LocalDateTime e) {
         List<Map<String, Object>> recs = extendedReportDAO.getPurchaseReconciliationReport(s.toLocalDate(), e.toLocalDate());
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(buildGstr2RowsWithMeta(recs));
-        Platform.runLater(() -> {
-            masterData.setAll(data);
-            filteredData.setAll(data);
-            long reviewCount = recs.stream()
-                    .filter(row -> !"READY".equalsIgnoreCase(Objects.toString(row.get("status"), "")))
-                    .count();
-            setReportSummaryText("GSTR-2B Reconciliation | Invoices: " + data.size() + " | Review: " + reviewCount);
-        });
+        updateReportData(data);
+        long reviewCount = recs.stream()
+                .filter(row -> !"READY".equalsIgnoreCase(Objects.toString(row.get("status"), "")))
+                .count();
+        Platform.runLater(() -> setReportSummaryText("GSTR-2B Reconciliation | Invoices: " + data.size() + " | Review: " + reviewCount));
     }
 
     private void generateGstr2SummaryReport(LocalDate startDate, LocalDate endDate) {
@@ -1667,12 +1626,9 @@ public class ReportsController implements Initializable {
 
         List<Map<String, Object>> recs = extendedReportDAO.getPurchaseReconciliationReport(startDate, endDate);
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapGstr2SummaryToReportData(recs));
-        Platform.runLater(() -> {
-            masterData.setAll(data);
-            filteredData.setAll(data);
-            long reviewCount = recs.stream().filter(row -> !"READY".equalsIgnoreCase(Objects.toString(row.get("status"), ""))).count();
-            setReportSummaryText("GSTR-2B Summary | Rows: " + data.size() + " | Review invoices: " + reviewCount);
-        });
+        updateReportData(data);
+        long reviewCount = recs.stream().filter(row -> !"READY".equalsIgnoreCase(Objects.toString(row.get("status"), ""))).count();
+        Platform.runLater(() -> setReportSummaryText("GSTR-2B Summary | Rows: " + data.size() + " | Review invoices: " + reviewCount));
     }
 
     private void generateGstr2SupplierSummaryReport(LocalDate startDate, LocalDate endDate) {
@@ -1687,11 +1643,8 @@ public class ReportsController implements Initializable {
 
         List<Map<String, Object>> recs = extendedReportDAO.getPurchaseReconciliationReport(startDate, endDate);
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapGstr2SupplierSummaryToReportData(recs));
-        Platform.runLater(() -> {
-            masterData.setAll(data);
-            filteredData.setAll(data);
-            setReportSummaryText("GSTR-2B Supplier Summary | Suppliers: " + data.size());
-        });
+        updateReportData(data);
+        Platform.runLater(() -> setReportSummaryText("GSTR-2B Supplier Summary | Suppliers: " + data.size()));
     }
 
     private void generateImsReviewReport(LocalDate startDate, LocalDate endDate) {
@@ -1706,12 +1659,9 @@ public class ReportsController implements Initializable {
 
         List<Map<String, Object>> docs = gstPortalImportDAO.getImportedImsDocs(startDate, endDate);
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(buildImsRowsWithMeta(docs));
+        updateReportData(data);
         long pending = docs.stream().filter(row -> "PENDING".equalsIgnoreCase(resolveImsEffectiveAction(row))).count();
-        Platform.runLater(() -> {
-            masterData.setAll(data);
-            filteredData.setAll(data);
-            setReportSummaryText("IMS Review | Docs: " + data.size() + " | Pending: " + pending);
-        });
+        Platform.runLater(() -> setReportSummaryText("IMS Review | Docs: " + data.size() + " | Pending: " + pending));
     }
 
     private void generateGstr3bTieOutReport(LocalDate startDate, LocalDate endDate) {
@@ -1726,11 +1676,8 @@ public class ReportsController implements Initializable {
 
         List<Map<String, Object>> rows = extendedReportDAO.getGstr3bTieOutReport(startDate, endDate);
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapGstr3bTieOutToReportData(rows));
-        Platform.runLater(() -> {
-            masterData.setAll(data);
-            filteredData.setAll(data);
-            setReportSummaryText("GSTR-3B Tie-out | Rows: " + data.size());
-        });
+        updateReportData(data);
+        Platform.runLater(() -> setReportSummaryText("GSTR-3B Tie-out | Rows: " + data.size()));
     }
 
     private void generateGstr3bDraftReport(LocalDate startDate, LocalDate endDate) {
@@ -1740,11 +1687,8 @@ public class ReportsController implements Initializable {
         }
         List<Map<String, Object>> rows = taxReportDAO.getGstr3bReport(startDate, endDate);
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapGstr3bDraftToReportData(rows));
-        Platform.runLater(() -> {
-            masterData.setAll(data);
-            filteredData.setAll(data);
-            setReportSummaryText("GSTR-3B Draft (Books) | Rows: " + data.size());
-        });
+        updateReportData(data);
+        Platform.runLater(() -> setReportSummaryText("GSTR-3B Draft (Books) | Rows: " + data.size()));
     }
 
     private void generateGstr3bFiledVsBooksReport(LocalDate startDate, LocalDate endDate) {
@@ -1768,11 +1712,8 @@ public class ReportsController implements Initializable {
             return;
         }
         List<ObservableList<String>> out = data.rows();
-        Platform.runLater(() -> {
-            masterData.setAll(out);
-            filteredData.setAll(out);
-            setReportSummaryText("GSTR-3B Filed vs Books | Rows: " + out.size() + " | Filed snapshot: " + formatDT(data.filedAt()));
-        });
+        updateReportData(FXCollections.observableArrayList(out));
+        Platform.runLater(() -> setReportSummaryText("GSTR-3B Filed vs Books | Rows: " + out.size() + " | Filed snapshot: " + formatDT(data.filedAt())));
     }
 
     private record Gstr3bFiledVsBooksData(List<ObservableList<String>> rows, Object filedAt, String arn) {}
@@ -1887,11 +1828,8 @@ public class ReportsController implements Initializable {
         }
 
         List<ObservableList<String>> out = data.rows();
-        Platform.runLater(() -> {
-            masterData.setAll(out);
-            filteredData.setAll(out);
-            setReportSummaryText("GSTR-1 Filed vs Books | Rows: " + out.size() + " | Filed snapshot: " + formatDT(data.filedAt()));
-        });
+        updateReportData(FXCollections.observableArrayList(out));
+        Platform.runLater(() -> setReportSummaryText("GSTR-1 Filed vs Books | Rows: " + out.size() + " | Filed snapshot: " + formatDT(data.filedAt())));
     }
 
     private record Gstr1FiledVsBooksData(List<ObservableList<String>> rows, Object filedAt, String arn) {}
@@ -2063,11 +2001,8 @@ public class ReportsController implements Initializable {
                 .collect(Collectors.toList());
         out.add(FXCollections.observableArrayList("Filing Snapshots", String.valueOf(snapshots.size()), "Export and month-close snapshots for audit"));
 
-        Platform.runLater(() -> {
-            masterData.setAll(out);
-            filteredData.setAll(out);
-            setReportSummaryText("GST Period Overview | " + taxPeriod + " | Rows: " + out.size());
-        });
+        updateReportData(FXCollections.observableArrayList(out));
+        Platform.runLater(() -> setReportSummaryText("GST Period Overview | " + taxPeriod + " | Rows: " + out.size()));
     }
 
     private void generateGstReadinessReport(LocalDate startDate, LocalDate endDate) {
@@ -2119,11 +2054,8 @@ public class ReportsController implements Initializable {
         long missingHsn = hsn.stream().filter(r -> "UNSPECIFIED".equalsIgnoreCase(Objects.toString(r.get("hsn"), ""))).count();
         rows.add(FXCollections.observableArrayList(missingHsn == 0 ? "OK" : "WARN", "HSN hygiene", "Missing HSN rows: " + missingHsn, missingHsn == 0 ? "No action." : "Open HSN Summary and fix items with missing HSN before statutory exports."));
 
-        Platform.runLater(() -> {
-            masterData.setAll(rows);
-            filteredData.setAll(rows);
-            setReportSummaryText("GST Filing Readiness | Period: " + taxPeriod + " | Checks: " + rows.size());
-        });
+        updateReportData(FXCollections.observableArrayList(rows));
+        Platform.runLater(() -> setReportSummaryText("GST Filing Readiness | Period: " + taxPeriod + " | Checks: " + rows.size()));
     }
 
     private void generateGstImportHistoryReport(LocalDate startDate, LocalDate endDate) {
@@ -2133,11 +2065,8 @@ public class ReportsController implements Initializable {
         }
         List<Map<String, Object>> batches = gstComplianceDAO.getImportBatchHistory(startDate, endDate);
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapGstImportHistoryToReportData(batches));
-        Platform.runLater(() -> {
-            masterData.setAll(data);
-            filteredData.setAll(data);
-            setReportSummaryText("GST Import History | Batches: " + data.size());
-        });
+        updateReportData(data);
+        Platform.runLater(() -> setReportSummaryText("GST Import History | Batches: " + data.size()));
     }
 
     private void generateGstSnapshotsReport(LocalDate startDate, LocalDate endDate) {
@@ -2147,21 +2076,15 @@ public class ReportsController implements Initializable {
         }
         List<Map<String, Object>> snaps = gstComplianceDAO.getFilingSnapshots(startDate, endDate);
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapGstSnapshotsToReportData(snaps));
-        Platform.runLater(() -> {
-            masterData.setAll(data);
-            filteredData.setAll(data);
-            setReportSummaryText("GST Filing Snapshots | Snapshots: " + data.size());
-        });
+        updateReportData(data);
+        Platform.runLater(() -> setReportSummaryText("GST Filing Snapshots | Snapshots: " + data.size()));
     }
 
     private void generateTaxSummaryReport(LocalDate s, LocalDate e) {
-        List<Map<String, Object>> recs = analyticsDAO.getTaxWiseSalesSummary(s, e);
+        List<Map<String, Object>> recs = taxReportDAO.getGSTSummaryReport(s, e);
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapTaxSummaryToReportData(recs));
-        Platform.runLater(() -> {
-            masterData.setAll(data);
-            filteredData.setAll(data);
-            setReportSummaryText("Tax Summary | Slabs: " + data.size());
-        });
+        updateReportData(data);
+        Platform.runLater(() -> setReportSummaryText("Tax Summary | Rates: " + data.size()));
     }
 
     private void generateCreditNoteReport() {
@@ -2177,11 +2100,8 @@ public class ReportsController implements Initializable {
             row.add(r.get("status").toString());
             data.add(row);
         }
-        Platform.runLater(() -> {
-            masterData.setAll(data);
-            filteredData.setAll(data);
-            setReportSummaryText("Credit Note History | Total Records: " + data.size());
-        });
+        updateReportData(data);
+        Platform.runLater(() -> setReportSummaryText("Credit Note History | Total Records: " + data.size()));
     }
 
     private void generateReorderReport() {
@@ -2192,11 +2112,8 @@ public class ReportsController implements Initializable {
             row.add((String) i.get("name")); row.add(i.get("stock").toString()); row.add(i.get("reorder_level").toString());
             data.add(row);
         }
-        Platform.runLater(() -> {
-            masterData.setAll(data);
-            filteredData.setAll(data);
-            setReportSummaryText("Reorder Alerts | Items: " + data.size());
-        });
+        updateReportData(data);
+        Platform.runLater(() -> setReportSummaryText("Reorder Alerts | Items: " + data.size()));
     }
 
     // --- Pagination Logic ---
@@ -2993,13 +2910,13 @@ public class ReportsController implements Initializable {
     }
     private List<ObservableList<String>> mapTaxSummaryToReportData(List<Map<String, Object>> list) {
         return list.stream().map(r -> FXCollections.observableArrayList(
-                r.get("tax_percent").toString() + "%",
+                r.get("rate").toString() + "%",
                 formatAmount(r.get("taxable_value")),
                 formatAmount(r.get("igst")),
                 formatAmount(r.get("cgst")),
                 formatAmount(r.get("sgst")),
-                formatAmount(r.get("tax_amount")),
-                formatAmount(r.get("total"))
+                formatAmount(r.get("total_tax")),
+                formatAmount(r.get("total_value"))
         )).collect(Collectors.toList());
     }
     private List<ObservableList<String>> mapPlToReportData(List<Map<String, Object>> list) {
@@ -3047,17 +2964,20 @@ public class ReportsController implements Initializable {
 
     @FXML
     private void openGstr1Workspace() {
-        openTaxWorkspaceReport("GSTR1");
+        GstFilingController.targetTabIndex = 1; // GSTR-1 Tab
+        navigateToGstFiling();
     }
 
     @FXML
     private void openGstr2Workspace() {
-        openTaxWorkspaceReport("GSTR2");
+        GstFilingController.targetTabIndex = 3; // Reconciliation Tab (2B Recon)
+        navigateToGstFiling();
     }
 
     @FXML
     private void openHsnWorkspace() {
-        openTaxWorkspaceReport("HSN_SUMMARY");
+        GstFilingController.targetTabIndex = 1; // GSTR-1 Tab (HSN is a sub-table here)
+        navigateToGstFiling();
     }
 
     @FXML
@@ -3585,12 +3505,13 @@ public class ReportsController implements Initializable {
 
     @FXML
     private void openGstr3bWorkspace() {
-        openTaxWorkspaceReport("GSTR3B");
+        GstFilingController.targetTabIndex = 2; // GSTR-3B Tab
+        navigateToGstFiling();
     }
 
     @FXML
     private void openGstPeriodOverviewWorkspace() {
-        openTaxWorkspaceReport("GST_PERIOD_OVERVIEW");
+        navigateToGstFiling();
     }
 
     @FXML
@@ -3601,7 +3522,7 @@ public class ReportsController implements Initializable {
     private void openTaxWorkspaceReport(String reportId) {
         ReportDefinition report = findReportById(reportId);
         if (report == null) {
-            showAlert("Unavailable", "Requested GST workspace report is not available.");
+            navigateToGstFiling();
             return;
         }
         if (categorySelector != null && !Objects.equals(categorySelector.getValue(), report.category())) {
@@ -3611,6 +3532,24 @@ public class ReportsController implements Initializable {
             reportSelector.setValue(report);
         }
         generateReport();
+    }
+
+    /**
+     * Navigate to the dedicated GST Filing module for reports that have been
+     * consolidated there (GSTR-1, GSTR-3B, Reconciliation, HSN, etc.).
+     */
+    private void navigateToGstFiling() {
+        try {
+            javafx.scene.Node navBtn = reportsTable.getScene().lookup("#gstFilingNavBtn");
+            if (navBtn instanceof Button) {
+                ((Button) navBtn).fire();
+            } else {
+                showAlert("Navigation", "Please use the GST Filing module from the sidebar for this report.");
+            }
+        } catch (Exception e) {
+            logger.warn("Unable to navigate to GST Filing module", e);
+            showAlert("Navigation", "Please use the GST Filing module from the sidebar.");
+        }
     }
 
     @FXML
@@ -4366,7 +4305,7 @@ public class ReportsController implements Initializable {
 
         exports.add(buildCsvExport("hsn_summary.csv", List.of("Classification", "HSN", "Description", "UQC", "Net Content", "Qty", "Taxable", "Tax", "Total"), mapHsnToReportData(taxReportDAO.getHSNSummary(range.startDate(), range.endDate()))));
         exports.add(buildCsvExport("hsn_inward.csv", List.of("HSN", "Description", "UQC", "Qty", "Taxable", "Tax", "Total"), mapHsnInwardToReportData(taxReportDAO.getHsnInwardSummary(range.startDate(), range.endDate()))));
-        exports.add(buildCsvExport("tax_summary.csv", List.of("Slab%", "Taxable", "Tax Amt", "Total"), mapTaxSummaryToReportData(analyticsDAO.getTaxWiseSalesSummary(range.startDate(), range.endDate()))));
+        exports.add(buildCsvExport("tax_summary.csv", List.of("Slab%", "Taxable", "Tax Amt", "Total"), mapTaxSummaryToReportData(taxReportDAO.getGSTSummaryReport(range.startDate(), range.endDate()))));
 
         ReportDefinition taxIntegrityReport = findReportById("taxIntegrity");
         if (taxIntegrityReport != null && taxIntegrityReport.extendedMeta() != null) {

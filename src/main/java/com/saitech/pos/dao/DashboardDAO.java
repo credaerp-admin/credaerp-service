@@ -15,16 +15,27 @@ public class DashboardDAO {
     private static final Logger logger = LoggerFactory.getLogger(DashboardDAO.class);
 
     public DashboardStats getDashboardStats() {
-        DashboardStats stats = new DashboardStats();
+        int totalItems = 0;
+        int lowStockItems = 0;
+        BigDecimal todaySale = BigDecimal.ZERO;
+        BigDecimal todayPurchase = BigDecimal.ZERO;
+        BigDecimal monthSale = BigDecimal.ZERO;
+        BigDecimal monthPurchase = BigDecimal.ZERO;
+        int totalCustomers = 0;
+        int totalVendors = 0;
+        int heldSalesCount = 0;
+        BigDecimal heldSalesValue = BigDecimal.ZERO;
+        Map<String, BigDecimal> monthlySales = new LinkedHashMap<>();
+        Map<String, BigDecimal> paymentSplit = new LinkedHashMap<>();
+        int expiredItems = 0;
+        int expiringSoonItems = 0;
+        BigDecimal grossProfit = BigDecimal.ZERO;
+        int advanceOrdersActive = 0;
+        int advanceOrdersReady = 0;
 
         try (Connection conn = DatabaseUtil.getConnection()) {
             int tenantId = TenantContext.getCurrentTenantId();
 
-            // CRITICAL OPTIMIZATION: Simplified dashboard query with filtered JOINs
-            // Original query had 12 subqueries (16.6 seconds)
-            // Current query uses CTEs but still has inefficient LEFT JOINs
-            // Solution: Add date range filters in JOIN conditions to reduce scanned rows
-            // CRITICAL OPTIMIZATION: Refined summary query to use a single scan for small count tables
             String summarySql = "WITH date_ranges AS (" +
                     "  SELECT CURRENT_DATE as today_start, CURRENT_DATE + INTERVAL '1 day' as today_end, " +
                     "    DATE_TRUNC('month', CURRENT_DATE) as month_start, DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' as month_end " +
@@ -82,34 +93,32 @@ public class DashboardDAO {
 
             try (PreparedStatement ps = conn.prepareStatement(summarySql)) {
                 int paramIndex = 1;
-                ps.setInt(paramIndex++, tenantId);  // item_stats
-                ps.setInt(paramIndex++, tenantId);  // sales_summary
-                ps.setInt(paramIndex++, tenantId);  // returns_summary
-                ps.setInt(paramIndex++, tenantId);  // purchases_summary
-                ps.setInt(paramIndex++, tenantId);  // pr_summary
-                ps.setInt(paramIndex++, tenantId);  // other_stats customers
-                ps.setInt(paramIndex++, tenantId);  // other_stats vendors
-                ps.setInt(paramIndex++, tenantId);  // other_stats held_sales count
-                ps.setInt(paramIndex++, tenantId);  // other_stats held_sales value
+                ps.setInt(paramIndex++, tenantId);
+                ps.setInt(paramIndex++, tenantId);
+                ps.setInt(paramIndex++, tenantId);
+                ps.setInt(paramIndex++, tenantId);
+                ps.setInt(paramIndex++, tenantId);
+                ps.setInt(paramIndex++, tenantId);
+                ps.setInt(paramIndex++, tenantId);
+                ps.setInt(paramIndex++, tenantId);
+                ps.setInt(paramIndex++, tenantId);
 
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        stats.setTotalItems(rs.getInt("total_items"));
-                        stats.setLowStockItems(rs.getInt("low_stock_items"));
-                        stats.setTodaySale(JdbcUtil.safeGetBigDecimal(rs, "today_sale"));
-                        stats.setTodayPurchase(JdbcUtil.safeGetBigDecimal(rs, "today_purchase"));
-                        stats.setMonthSale(JdbcUtil.safeGetBigDecimal(rs, "month_sale"));
-                        stats.setMonthPurchase(JdbcUtil.safeGetBigDecimal(rs, "month_purchase"));
-                        stats.setTotalCustomers(rs.getInt("total_customers"));
-                        stats.setTotalVendors(rs.getInt("total_vendors"));
-                        stats.setHeldSalesCount(rs.getInt("held_sales_count"));
-                        stats.setHeldSalesValue(JdbcUtil.safeGetBigDecimal(rs, "held_sales_value"));
+                        totalItems = rs.getInt("total_items");
+                        lowStockItems = rs.getInt("low_stock_items");
+                        todaySale = JdbcUtil.safeGetBigDecimal(rs, "today_sale");
+                        todayPurchase = JdbcUtil.safeGetBigDecimal(rs, "today_purchase");
+                        monthSale = JdbcUtil.safeGetBigDecimal(rs, "month_sale");
+                        monthPurchase = JdbcUtil.safeGetBigDecimal(rs, "month_purchase");
+                        totalCustomers = rs.getInt("total_customers");
+                        totalVendors = rs.getInt("total_vendors");
+                        heldSalesCount = rs.getInt("held_sales_count");
+                        heldSalesValue = JdbcUtil.safeGetBigDecimal(rs, "held_sales_value");
                     }
                 }
             }
 
-            // OPTIMIZATION: Monthly sales chart data - optimized with proper indexing
-            Map<String, BigDecimal> monthlySales = new LinkedHashMap<>();
             String monthlySql = "SELECT TO_CHAR(month_bucket, 'Mon YY') as month, " +
                     "COALESCE(SUM(amount), 0) as total " +
                     "FROM (" +
@@ -135,10 +144,7 @@ public class DashboardDAO {
                     }
                 }
             }
-            stats.setMonthlySales(monthlySales);
 
-            // OPTIMIZATION: Payment mode split - simplified query
-            Map<String, BigDecimal> paymentSplit = new LinkedHashMap<>();
             String paymentSql = "SELECT payment_mode, COALESCE(SUM(amount), 0) as total FROM (" +
                     "SELECT si.payment_mode, si.net_amount AS amount " +
                     "FROM sales_invoice si " +
@@ -164,7 +170,6 @@ public class DashboardDAO {
                     }
                 }
             }
-            stats.setPaymentModeSplit(paymentSplit);
 
             String expiryStatsSql = "SELECT " +
                     "COUNT(DISTINCT CASE WHEN ib.expiry_date < CURRENT_DATE AND ib.quantity > 0 THEN ib.item_id END) AS expired_items, " +
@@ -178,13 +183,12 @@ public class DashboardDAO {
                 ps.setInt(2, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        stats.setExpiredItems(rs.getInt("expired_items"));
-                        stats.setExpiringSoonItems(rs.getInt("expiring_soon_items"));
+                        expiredItems = rs.getInt("expired_items");
+                        expiringSoonItems = rs.getInt("expiring_soon_items");
                     }
                 }
             }
 
-            // Gross Profit (This Month): net_amount - (purchase_rate * quantity) per item
             try {
                 String profitSql = "WITH monthly_sales AS (" +
                         "  SELECT si.id, si.net_amount, si.status, si.tenant_id, si.invoice_date " +
@@ -217,7 +221,7 @@ public class DashboardDAO {
                         ") " +
                         "SELECT (COALESCE(sc.total_revenue, 0) - COALESCE(sc.total_cost, 0)) - " +
                         "       (COALESCE(rc.total_return_revenue, 0) - COALESCE(rc.total_return_cost, 0)) as profit " +
-                        "FROM (SELECT ?) as t " + // dummy select to ensure we get a result even if no sales
+                        "FROM (SELECT ?) as t " +
                         "LEFT JOIN sales_costs sc ON true " +
                         "LEFT JOIN return_costs rc ON true";
 
@@ -227,21 +231,19 @@ public class DashboardDAO {
                     ps.setInt(3, tenantId);
                     try (ResultSet rs = ps.executeQuery()) {
                         if (rs.next()) {
-                            stats.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs, "profit"));
+                            grossProfit = JdbcUtil.safeGetBigDecimal(rs, "profit");
                         }
                     }
                 }
             } catch (SQLException e) {
                 logger.warn("Profit calculation failed. Check schema for purchase_rate/loose_quantity.", e);
-                stats.setGrossProfit(BigDecimal.ZERO);
             }
 
-            // Advance Orders stats
             try {
                 AdvanceOrderDAO aoDAO = new AdvanceOrderDAO();
                 int[] aoStats = aoDAO.getAdvanceOrderStats();
-                stats.setAdvanceOrdersActive(aoStats[0]);
-                stats.setAdvanceOrdersReady(aoStats[1]);
+                advanceOrdersActive = aoStats[0];
+                advanceOrdersReady = aoStats[1];
             } catch (Exception e) {
                 logger.warn("Could not fetch advance order stats for dashboard", e);
             }
@@ -250,7 +252,13 @@ public class DashboardDAO {
             logger.error("Error retrieving dashboard stats", e);
         }
 
-        return stats;
+        return new DashboardStats(
+            totalItems, lowStockItems, todaySale, todayPurchase, monthSale, monthPurchase,
+            BigDecimal.ZERO, BigDecimal.ZERO, totalCustomers, totalVendors,
+            monthlySales, paymentSplit, expiredItems, expiringSoonItems,
+            grossProfit, BigDecimal.ZERO, heldSalesCount, heldSalesValue,
+            advanceOrdersActive, advanceOrdersReady
+        );
     }
 
     public Map<String, BigDecimal> getTopSellingItems(int limit) {

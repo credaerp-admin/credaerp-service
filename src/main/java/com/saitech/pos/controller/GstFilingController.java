@@ -7,6 +7,7 @@ import com.saitech.pos.service.GSTSnapshotService;
 import com.saitech.pos.service.GstValidationService;
 import com.saitech.pos.service.ValidationIssue;
 import com.saitech.pos.util.*;
+import com.saitech.pos.model.ColumnType;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -36,6 +37,7 @@ public class GstFilingController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(GstFilingController.class);
 
     @FXML private ComboBox<String> periodSelector;
+    @FXML private TabPane mainTabPane;
     @FXML private Label statusBadge;
 
     // Dashboard labels
@@ -63,16 +65,16 @@ public class GstFilingController implements Initializable {
     // Validation
     @FXML private Label validationCountLabel;
     @FXML private TableView<ValidationIssue> validationTable;
-    @FXML private TableColumn<ValidationIssue, String> valSeverityCol;
-    @FXML private TableColumn<ValidationIssue, String> valContextCol;
-    @FXML private TableColumn<ValidationIssue, String> valRefCol;
-    @FXML private TableColumn<ValidationIssue, String> valMessageCol;
+    @FXML private TableColumn<ValidationIssue, Object> valSeverityCol;
+    @FXML private TableColumn<ValidationIssue, Object> valContextCol;
+    @FXML private TableColumn<ValidationIssue, Object> valRefCol;
+    @FXML private TableColumn<ValidationIssue, Object> valMessageCol;
 
     // Upload History
     @FXML private TableView<GstUploadLog> uploadLogTable;
-    @FXML private TableColumn<GstUploadLog, String> uploadTypeCol;
-    @FXML private TableColumn<GstUploadLog, String> uploadStatusCol;
-    @FXML private TableColumn<GstUploadLog, String> uploadRefCol;
+    @FXML private TableColumn<GstUploadLog, Object> uploadTypeCol;
+    @FXML private TableColumn<GstUploadLog, Object> uploadStatusCol;
+    @FXML private TableColumn<GstUploadLog, Object> uploadRefCol;
     @FXML private TableColumn<GstUploadLog, LocalDateTime> uploadTimeCol;
     @FXML private TableColumn<GstUploadLog, Void> uploadActionCol;
 
@@ -101,6 +103,12 @@ public class GstFilingController implements Initializable {
     private LocalDate periodStart;
     private LocalDate periodEnd;
     private Map<String, Object> currentPeriodInfo;
+    
+    /**
+     * Shared state for targeted navigation from Reports/Dashboard
+     * 0: Dashboard, 1: GSTR-1, 2: GSTR-3B, 3: Recon, 4: Validations
+     */
+    public static int targetTabIndex = 0;
 
     @Override
     public void initialize(URL location, ResourceBundle resources) {
@@ -109,6 +117,14 @@ public class GstFilingController implements Initializable {
         setupUploadLogTable();
         setupGstr1TableSelector();
         setupDrillDowns();
+
+        // Handle targeted navigation from other modules
+        Platform.runLater(() -> {
+            if (targetTabIndex > 0 && targetTabIndex < mainTabPane.getTabs().size()) {
+                mainTabPane.getSelectionModel().select(targetTabIndex);
+            }
+            targetTabIndex = 0; // Reset for next time
+        });
     }
     
     private void setupDrillDowns() {
@@ -156,19 +172,30 @@ public class GstFilingController implements Initializable {
                 loadPeriodData(newVal);
             }
         });
-        // Select last month by default
-        periodSelector.setValue(periods.get(1));
+        // Select current month by default
+        periodSelector.setValue(periods.get(0));
     }
 
     private void setupValidationTable() {
+        TableFormatUtil.configureStandardTable(validationTable);
+        valSeverityCol.prefWidthProperty().bind(validationTable.widthProperty().multiply(0.15));
+        valContextCol.prefWidthProperty().bind(validationTable.widthProperty().multiply(0.15));
+        valRefCol.prefWidthProperty().bind(validationTable.widthProperty().multiply(0.20));
+        valMessageCol.prefWidthProperty().bind(validationTable.widthProperty().multiply(0.50));
+
         valSeverityCol.setCellValueFactory(new PropertyValueFactory<>("severity"));
         valContextCol.setCellValueFactory(new PropertyValueFactory<>("context"));
         valRefCol.setCellValueFactory(new PropertyValueFactory<>("referenceId"));
         valMessageCol.setCellValueFactory(new PropertyValueFactory<>("message"));
+
+        TableFormatUtil.setupRichCellFactory(valSeverityCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(valContextCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(valRefCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(valMessageCol, ColumnType.TEXT);
     }
 
     private void setupGstr1TableSelector() {
-        gstr1TableSelector.setItems(FXCollections.observableArrayList("B2B Invoices", "B2CS (Small)", "HSN Summary"));
+        gstr1TableSelector.setItems(FXCollections.observableArrayList("B2B Invoices", "B2CL (Large)", "B2CS (Small)", "Credit/Debit Notes", "HSN Summary"));
         gstr1TableSelector.setValue("B2B Invoices");
         gstr1TableSelector.valueProperty().addListener((obs, oldVal, newVal) -> loadGstr1Data());
     }
@@ -193,6 +220,13 @@ public class GstFilingController implements Initializable {
     }
 
     private void setupUploadLogTable() {
+        TableFormatUtil.configureStandardTable(uploadLogTable);
+        uploadTypeCol.prefWidthProperty().bind(uploadLogTable.widthProperty().multiply(0.20));
+        uploadStatusCol.prefWidthProperty().bind(uploadLogTable.widthProperty().multiply(0.20));
+        uploadRefCol.prefWidthProperty().bind(uploadLogTable.widthProperty().multiply(0.25));
+        uploadTimeCol.prefWidthProperty().bind(uploadLogTable.widthProperty().multiply(0.20));
+        uploadActionCol.prefWidthProperty().bind(uploadLogTable.widthProperty().multiply(0.15));
+
         uploadTypeCol.setCellValueFactory(new PropertyValueFactory<>("type"));
         uploadStatusCol.setCellValueFactory(new PropertyValueFactory<>("status"));
         uploadRefCol.setCellValueFactory(new PropertyValueFactory<>("referenceId"));
@@ -207,22 +241,9 @@ public class GstFilingController implements Initializable {
             }
         });
 
-        uploadStatusCol.setCellFactory(column -> new TableCell<>() {
-            @Override
-            protected void updateItem(String item, boolean empty) {
-                super.updateItem(item, empty);
-                if (empty || item == null) {
-                    setText(null);
-                    setStyle("");
-                } else {
-                    setText(item);
-                    if ("SUCCESS".equals(item)) setStyle("-fx-text-fill: #166534; -fx-font-weight: bold;");
-                    else if ("FAILED".equals(item)) setStyle("-fx-text-fill: #991b1b; -fx-font-weight: bold;");
-                    else if ("PROCESSING".equals(item)) setStyle("-fx-text-fill: #075985; -fx-font-weight: bold;");
-                    else setStyle("-fx-text-fill: #854d0e; -fx-font-weight: bold;");
-                }
-            }
-        });
+        TableFormatUtil.setupRichCellFactory(uploadTypeCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(uploadStatusCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(uploadRefCol, ColumnType.TEXT);
 
         uploadActionCol.setCellFactory(column -> new TableCell<>() {
             private final Button retryBtn = new Button("🔄 Retry");
@@ -242,6 +263,7 @@ public class GstFilingController implements Initializable {
                     GstUploadLog log = getTableView().getItems().get(getIndex());
                     retryBtn.setVisible("FAILED".equals(log.getStatus()));
                     setGraphic(retryBtn);
+                    setAlignment(javafx.geometry.Pos.CENTER);
                 }
             }
         });
@@ -391,6 +413,39 @@ public class GstFilingController implements Initializable {
                         }
                     }
                 }
+            } else if ("B2CL (Large)".equals(selection)) {
+                List<Map<String, Object>> allGstr1 = taxReportDAO.getGSTR1Report(periodStart, periodEnd);
+                data = new ArrayList<>();
+                if (allGstr1 != null) {
+                    for (Map<String, Object> row : allGstr1) {
+                        String section = (String) row.get("section");
+                        if ("B2CL".equals(section) || "B2CLA".equals(section)) {
+                            data.add(row);
+                        }
+                    }
+                }
+            } else if ("B2CS (Small)".equals(selection)) {
+                List<Map<String, Object>> allGstr1 = taxReportDAO.getGSTR1Report(periodStart, periodEnd);
+                data = new ArrayList<>();
+                if (allGstr1 != null) {
+                    for (Map<String, Object> row : allGstr1) {
+                        String section = (String) row.get("section");
+                        if ("B2CS".equals(section) || "B2CSA".equals(section)) {
+                            data.add(row);
+                        }
+                    }
+                }
+            } else if ("Credit/Debit Notes".equals(selection)) {
+                List<Map<String, Object>> allGstr1 = taxReportDAO.getGSTR1Report(periodStart, periodEnd);
+                data = new ArrayList<>();
+                if (allGstr1 != null) {
+                    for (Map<String, Object> row : allGstr1) {
+                        String section = (String) row.get("section");
+                        if ("CDNR".equals(section) || "CDNUR".equals(section)) {
+                            data.add(row);
+                        }
+                    }
+                }
             } else if ("HSN Summary".equals(selection)) {
                 data = taxReportDAO.getHSNSummary(periodStart, periodEnd);
             } else {
@@ -457,13 +512,30 @@ public class GstFilingController implements Initializable {
     }
     
     private void setupDynamicTable(TableView<Map<String, Object>> table, List<Map<String, Object>> data) {
+        TableFormatUtil.configureStandardTable(table);
         table.getColumns().clear();
         if (data == null || data.isEmpty()) return;
         Map<String, Object> firstRow = data.get(0);
+        int colCount = firstRow.size();
+        double ratio = 1.0 / colCount;
+        
         for (String key : firstRow.keySet()) {
-            TableColumn<Map<String, Object>, String> col = new TableColumn<>(key.replace("_", " ").toUpperCase());
-            col.setCellValueFactory(cd -> new SimpleStringProperty(String.valueOf(cd.getValue().get(key))));
-            table.getColumns().add(col);
+            ColumnType type = ColumnType.TEXT;
+            if (key.contains("value") || key.contains("amount") || key.contains("tax") || key.contains("itc") || key.contains("total")) {
+                type = ColumnType.AMOUNT;
+            } else if (key.contains("date")) {
+                type = ColumnType.DATE;
+            } else if (key.contains("count") || key.contains("qty")) {
+                type = ColumnType.INTEGER;
+            }
+            
+            ReportColumnConfig<Map<String, Object>> config = new ReportColumnConfig<>(
+                key.replace("_", " ").toUpperCase(),
+                key,
+                ratio,
+                type
+            );
+            table.getColumns().add(TableFormatUtil.createMapColumn(config, table));
         }
         table.setItems(FXCollections.observableArrayList(data));
     }
@@ -506,13 +578,11 @@ public class GstFilingController implements Initializable {
                 
                 // Generate GSTR-1 JSON
                 String gstr1Json = gstr1JsonBuilder.buildGstr1Json(gstin, fp, periodStart, periodEnd);
-                snapshotService.saveSnapshot(GstReturnSnapshot.builder()
-                        .gstin(gstin).period(fp).type("GSTR1").jsonData(gstr1Json).status("DRAFT").build());
+                snapshotService.saveSnapshot(new GstReturnSnapshot(0, 0, gstin, fp, "GSTR1", gstr1Json, "DRAFT", LocalDateTime.now()));
                 
                 // Generate GSTR-3B JSON
                 String gstr3bJson = gstr3bJsonBuilder.buildGstr3bJson(gstin, fp, periodStart, periodEnd);
-                snapshotService.saveSnapshot(GstReturnSnapshot.builder()
-                        .gstin(gstin).period(fp).type("GSTR3B").jsonData(gstr3bJson).status("DRAFT").build());
+                snapshotService.saveSnapshot(new GstReturnSnapshot(0, 0, gstin, fp, "GSTR3B", gstr3bJson, "DRAFT", LocalDateTime.now()));
                 
                 Platform.runLater(() -> {
                     gstFilingPeriodDAO.updateStatuses(period, "GENERATED", "GENERATED");
@@ -593,8 +663,8 @@ public class GstFilingController implements Initializable {
                 }
                 
                 // Export to structured local folders
-                File gstr1File = exportService.exportJson(fp, "GSTR1", gstr1Snap.get().getJsonData());
-                File gstr3bFile = exportService.exportJson(fp, "GSTR3B", gstr3bSnap.get().getJsonData());
+                File gstr1File = exportService.exportJson(fp, "GSTR1", gstr1Snap.get().jsonData());
+                File gstr3bFile = exportService.exportJson(fp, "GSTR3B", gstr3bSnap.get().jsonData());
                 
                 Platform.runLater(() -> {
                     gstFilingPeriodDAO.touchPortalPackExported(period);

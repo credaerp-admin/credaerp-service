@@ -14,6 +14,10 @@ public class GSTExportService {
     private static final String BASE_DIR = System.getProperty("user.home") + "/Documents/ArogyaPOS/GST";
 
     public File exportJson(String period, String type, String json) throws IOException {
+        if (!isFromGstFilingModule()) {
+            throw new IllegalStateException("GST Export allowed only from GST Filing module");
+        }
+
         Path dirPath = Paths.get(BASE_DIR, period);
         if (!Files.exists(dirPath)) {
             Files.createDirectories(dirPath);
@@ -24,5 +28,15 @@ public class GSTExportService {
         
         logger.info("Exported {} JSON for period {} to {}", type, period, filePath);
         return filePath.toFile();
+    }
+
+    private boolean isFromGstFilingModule() {
+        StackTraceElement[] stackTrace = Thread.currentThread().getStackTrace();
+        for (StackTraceElement element : stackTrace) {
+            if (element.getClassName().contains("GstFilingController")) {
+                return true;
+            }
+        }
+        return false;
     }
 }

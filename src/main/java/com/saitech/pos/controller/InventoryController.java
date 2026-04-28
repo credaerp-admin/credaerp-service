@@ -6,6 +6,7 @@ import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.DatabaseInitializer;
 import com.saitech.pos.util.UiUtil;
+import com.saitech.pos.util.TableFormatUtil;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import org.slf4j.Logger;
@@ -242,11 +243,21 @@ public class InventoryController implements Initializable {
     }
 
     private void setupTable() {
+        TableFormatUtil.configureStandardTable(itemTable);
+        
+        // Proportional binding for columns
+        TableFormatUtil.bindColumnWidth(nameCol, itemTable, 0.30);
+        TableFormatUtil.bindColumnWidth(hsnCol, itemTable, 0.10);
+        TableFormatUtil.bindColumnWidth(mfrCol, itemTable, 0.20);
+        TableFormatUtil.bindColumnWidth(rackCol, itemTable, 0.08);
+        TableFormatUtil.bindColumnWidth(mrpCol, itemTable, 0.10);
+        TableFormatUtil.bindColumnWidth(stockCol, itemTable, 0.07);
+        TableFormatUtil.bindColumnWidth(reorderCol, itemTable, 0.07);
+        TableFormatUtil.bindColumnWidth(actionCol, itemTable, 0.08);
+
         if (!itemTable.getStyleClass().contains("entry-ledger-table")) {
             itemTable.getStyleClass().add("entry-ledger-table");
         }
-        itemTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-        itemTable.setFixedCellSize(50);
 
         
         hsnCol.setCellValueFactory(new PropertyValueFactory<>("hsnCode"));

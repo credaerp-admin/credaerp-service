@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.chart.BarChart?>
+<?import javafx.scene.chart.CategoryAxis?>
+<?import javafx.scene.chart.LineChart?>
+<?import javafx.scene.chart.NumberAxis?>
+<?import javafx.scene.chart.PieChart?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.FlowPane?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.text.Font?>
+
+<BorderPane xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.CADashboardController" stylesheets="@../css/style.css">
+    <top>
+        <HBox alignment="CENTER_LEFT" spacing="20" styleClass="header-box">
+            <padding>
+                <Insets bottom="10.0" left="20.0" right="20.0" top="10.0" />
+            </padding>
+            <Label styleClass="header-title" text="CA Dashboard">
+                <font>
+                    <Font name="System Bold" size="24.0" />
+                </font>
+            </Label>
+            <HBox HBox.hgrow="ALWAYS" />
+            <ComboBox fx:id="monthSelector" prefWidth="150.0" promptText="Select Month" />
+            <ComboBox fx:id="yearSelector" prefWidth="100.0" promptText="Year" />
+            <Button mnemonicParsing="false" onAction="#handleRefresh" styleClass="btn-primary" text="Refresh" />
+            <Button mnemonicParsing="false" onAction="#handleExport" styleClass="btn-secondary" text="Export" />
+        </HBox>
+    </top>
+    <center>
+        <ScrollPane fitToWidth="true" styleClass="edge-to-edge">
+            <VBox spacing="20">
+                <padding>
+                    <Insets bottom="20.0" left="20.0" right="20.0" top="20.0" />
+                </padding>
+                
+                <!-- Smart Insights -->
+                <VBox fx:id="insightsContainer" spacing="10" styleClass="card" style="-fx-background-color: #f8f9fa; -fx-padding: 15;">
+                    <Label styleClass="section-title" text="Smart Insights" />
+                </VBox>
+
+                <!-- KPI Cards Row -->
+                <GridPane hgap="20" vgap="20">
+                    <columnConstraints>
+                        <javafx.scene.layout.ColumnConstraints hgrow="SOMETIMES" percentWidth="33.3" />
+                        <javafx.scene.layout.ColumnConstraints hgrow="SOMETIMES" percentWidth="33.3" />
+                        <javafx.scene.layout.ColumnConstraints hgrow="SOMETIMES" percentWidth="33.3" />
+                    </columnConstraints>
+                    
+                    <VBox styleClass="card" GridPane.columnIndex="0" GridPane.rowIndex="0" onMouseClicked="#openSalesRegister" style="-fx-cursor: hand;">
+                        <Label styleClass="kpi-title" text="Total Sales" style="-fx-text-fill: #6c757d; -fx-font-size: 14;" />
+                        <Label fx:id="lblTotalSales" styleClass="kpi-value" text="₹ 0.00" style="-fx-font-size: 24; -fx-font-weight: bold; -fx-text-fill: #212529;" />
+                    </VBox>
+                    <VBox styleClass="card" GridPane.columnIndex="1" GridPane.rowIndex="0" onMouseClicked="#openPurchaseRegister" style="-fx-cursor: hand;">
+                        <Label styleClass="kpi-title" text="Total Purchase" style="-fx-text-fill: #6c757d; -fx-font-size: 14;" />
+                        <Label fx:id="lblTotalPurchase" styleClass="kpi-value" text="₹ 0.00" style="-fx-font-size: 24; -fx-font-weight: bold; -fx-text-fill: #212529;" />
+                    </VBox>
+                    <VBox styleClass="card" GridPane.columnIndex="2" GridPane.rowIndex="0">
+                        <Label styleClass="kpi-title" text="Output Tax Liability" style="-fx-text-fill: #6c757d; -fx-font-size: 14;" />
+                        <Label fx:id="lblOutputTax" styleClass="kpi-value" text="₹ 0.00" style="-fx-font-size: 24; -fx-font-weight: bold; -fx-text-fill: #dc3545;" />
+                    </VBox>
+                    
+                    <VBox styleClass="card" GridPane.columnIndex="0" GridPane.rowIndex="1" onMouseClicked="#openPurchaseRegister" style="-fx-cursor: hand;">
+                        <Label styleClass="kpi-title" text="ITC Available" style="-fx-text-fill: #6c757d; -fx-font-size: 14;" />
+                        <Label fx:id="lblItcAvailable" styleClass="kpi-value" text="₹ 0.00" style="-fx-font-size: 24; -fx-font-weight: bold; -fx-text-fill: #198754;" />
+                    </VBox>
+                    <VBox styleClass="card" GridPane.columnIndex="1" GridPane.rowIndex="1">
+                        <Label styleClass="kpi-title" text="ITC Reversed" style="-fx-text-fill: #6c757d; -fx-font-size: 14;" />
+                        <Label fx:id="lblItcReversed" styleClass="kpi-value" text="₹ 0.00" style="-fx-font-size: 24; -fx-font-weight: bold; -fx-text-fill: #fd7e14;" />
+                    </VBox>
+                    <VBox styleClass="card" GridPane.columnIndex="2" GridPane.rowIndex="1" style="-fx-background-color: #e9ecef;">
+                        <Label styleClass="kpi-title" text="Net GST Payable" style="-fx-text-fill: #6c757d; -fx-font-size: 14;" />
+                        <Label fx:id="lblNetPayable" styleClass="kpi-value" text="₹ 0.00" style="-fx-font-size: 24; -fx-font-weight: bold; -fx-text-fill: #0d6efd;" />
+                    </VBox>
+                </GridPane>
+
+                <!-- Charts Row -->
+                <HBox spacing="20">
+                    <VBox HBox.hgrow="ALWAYS" styleClass="card">
+                        <Label styleClass="section-title" text="Sales vs Purchase Trend" />
+                        <LineChart fx:id="trendChart" prefHeight="300.0">
+                            <xAxis><CategoryAxis side="BOTTOM" /></xAxis>
+                            <yAxis><NumberAxis side="LEFT" /></yAxis>
+                        </LineChart>
+                    </VBox>
+                    <VBox HBox.hgrow="ALWAYS" styleClass="card">
+                        <Label styleClass="section-title" text="Tax Distribution" />
+                        <PieChart fx:id="taxPieChart" prefHeight="300.0" />
+                    </VBox>
+                    <VBox HBox.hgrow="ALWAYS" styleClass="card">
+                        <Label styleClass="section-title" text="ITC vs Liability" />
+                        <BarChart fx:id="itcBarChart" prefHeight="300.0">
+                            <xAxis><CategoryAxis side="BOTTOM" /></xAxis>
+                            <yAxis><NumberAxis side="LEFT" /></yAxis>
+                        </BarChart>
+                    </VBox>
+                </HBox>
+
+                <!-- Summary & Alerts Row -->
+                <HBox spacing="20">
+                    <VBox HBox.hgrow="ALWAYS" styleClass="card" prefWidth="600.0">
+                        <Label styleClass="section-title" text="GST Summary" />
+                        <TableView fx:id="tblGstSummary" prefHeight="250.0">
+                            <columns>
+                                <TableColumn fx:id="colRate" text="Rate" prefWidth="80" />
+                                <TableColumn fx:id="colTaxable" text="Taxable" prefWidth="120" />
+                                <TableColumn fx:id="colCgst" text="CGST" prefWidth="100" />
+                                <TableColumn fx:id="colSgst" text="SGST" prefWidth="100" />
+                                <TableColumn fx:id="colIgst" text="IGST" prefWidth="100" />
+                                <TableColumn fx:id="colTotalTax" text="Total Tax" prefWidth="120" />
+                            </columns>
+                        </TableView>
+                    </VBox>
+                    <VBox HBox.hgrow="ALWAYS" styleClass="card" prefWidth="400.0">
+                        <Label styleClass="section-title" text="Diagnostic Alerts" />
+                        <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" prefHeight="250.0">
+                            <VBox fx:id="alertsContainer" spacing="10" />
+                        </ScrollPane>
+                    </VBox>
+                </HBox>
+
+                <!-- Quick Actions -->
+                <VBox styleClass="card" spacing="10">
+                    <Label styleClass="section-title" text="Quick Actions" />
+                    <FlowPane hgap="15" vgap="15">
+                        <Button mnemonicParsing="false" onAction="#runHealthCheck" styleClass="btn-primary" text="Run GST Health Check" />
+                        <Button mnemonicParsing="false" onAction="#openGstr1" styleClass="btn-secondary" text="Open GSTR-1" />
+                        <Button mnemonicParsing="false" onAction="#openGstr3b" styleClass="btn-secondary" text="Open GSTR-3B" />
+                        <Button mnemonicParsing="false" onAction="#run2bRecon" styleClass="btn-secondary" text="Run 2B Reconciliation" />
+                        <Button mnemonicParsing="false" onAction="#lockPeriod" styleClass="btn-danger" text="Lock Period" style="-fx-background-color: #dc3545; -fx-text-fill: white;" />
+                    </FlowPane>
+                </VBox>
+            </VBox>
+        </ScrollPane>
+    </center>
+</BorderPane>

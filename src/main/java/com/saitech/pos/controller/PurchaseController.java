@@ -12,6 +12,7 @@ import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.UiUtil;
+import com.saitech.pos.util.TableFormatUtil;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.model.Shortage;
@@ -118,9 +119,7 @@ public class PurchaseController implements Initializable {
     @FXML
     private TextField mrpField;
     @FXML
-    private TextField discountPercentField; // Cash Discount %
-    @FXML
-    private TextField schemeDiscountPercentField; // Scheme Discount %
+    private TextField cashDiscountField;
     @FXML
     private TextField vendorMrpDiscountField;
     @FXML
@@ -146,10 +145,6 @@ public class PurchaseController implements Initializable {
     private TableColumn<PurchaseItem, String> qtyCol;
     @FXML
     private TableColumn<PurchaseItem, Integer> looseQtyCol;
-    @FXML
-    private TableColumn<PurchaseItem, BigDecimal> discCol; // Cash Discount %
-    @FXML
-    private TableColumn<PurchaseItem, BigDecimal> schDiscCol; // Scheme Discount %
     @FXML
     private TableColumn<PurchaseItem, BigDecimal> rateCol;
     @FXML
@@ -251,15 +246,15 @@ public class PurchaseController implements Initializable {
         loadDefaultTaxAsync();
 
         // High-Speed UX: Enter key navigation
-        qtyField.setOnAction(e -> discountPercentField.requestFocus());
-        discountPercentField.setOnAction(e -> addPurchaseItem());
+        qtyField.setOnAction(e -> addPurchaseItem());
         setupItemEntryKeyboardFlow();
 
         // Auto-calculate Pcs = Qty × Ratio whenever qty changes
         qtyField.textProperty().addListener((obs, oldVal, newVal) -> autoCalculatePcs());
 
-        // Update totals when other charges change
+        // Update totals when other charges or discount change
         otherChargesField.textProperty().addListener((obs, oldVal, newVal) -> updateTotals());
+        cashDiscountField.textProperty().addListener((obs, oldVal, newVal) -> updateTotals());
 
         // Initialize with a new purchase
         newPurchase();
@@ -470,10 +465,25 @@ public class PurchaseController implements Initializable {
     }
 
     private void setupTable() {
+        TableFormatUtil.configureStandardTable(purchaseTable);
         purchaseTable.setItems(purchaseItems);
-        purchaseTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
 
-        purchaseTable.setFixedCellSize(50);
+        // Proportional binding for columns
+        TableFormatUtil.bindColumnWidth(itemNameCol, purchaseTable, 0.28);
+        TableFormatUtil.bindColumnWidth(batchCol, purchaseTable, 0.10);
+        TableFormatUtil.bindColumnWidth(expiryCol, purchaseTable, 0.07);
+        TableFormatUtil.bindColumnWidth(qtyCol, purchaseTable, 0.05);
+        TableFormatUtil.bindColumnWidth(looseQtyCol, purchaseTable, 0.05);
+        TableFormatUtil.bindColumnWidth(freeQtyCol, purchaseTable, 0.05);
+        TableFormatUtil.bindColumnWidth(mrpCol, purchaseTable, 0.08);
+        TableFormatUtil.bindColumnWidth(rateCol, purchaseTable, 0.08);
+        TableFormatUtil.bindColumnWidth(cgstCol, purchaseTable, 0.05);
+        TableFormatUtil.bindColumnWidth(sgstCol, purchaseTable, 0.05);
+        TableFormatUtil.bindColumnWidth(igstCol, purchaseTable, 0.05);
+        TableFormatUtil.bindColumnWidth(itcEligibilityCol, purchaseTable, 0.05);
+        TableFormatUtil.bindColumnWidth(netCol, purchaseTable, 0.08);
+        TableFormatUtil.bindColumnWidth(actionCol, purchaseTable, 0.04);
+
         if (!purchaseTable.getStyleClass().contains("entry-ledger-table")) {
             purchaseTable.getStyleClass().add("entry-ledger-table");
         }
@@ -539,10 +549,6 @@ public class PurchaseController implements Initializable {
         rateCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         mrpCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getMrp()));
         mrpCol.setStyle("-fx-alignment: CENTER-RIGHT;");
-        discCol.setCellValueFactory(new PropertyValueFactory<>("discountPercent"));
-        discCol.setStyle("-fx-alignment: CENTER-RIGHT;");
-        schDiscCol.setCellValueFactory(new PropertyValueFactory<>("schemeDiscountPercent"));
-        schDiscCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         cgstCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getCgstAmount()));
         cgstCol.setStyle("-fx-alignment: CENTER-RIGHT;");
         sgstCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getSgstAmount()));
@@ -1189,8 +1195,7 @@ public class PurchaseController implements Initializable {
             if (mrp.compareTo(BigDecimal.ZERO) <= 0) {
                 mrp = purchaseRate;
             }
-            BigDecimal discountPercent = parseOptionalPercent(discountPercentField.getText(), "Discount percent");
-            BigDecimal schemeDiscountPercent = parseOptionalPercent(schemeDiscountPercentField.getText(), "Scheme Discount %");
+
 
             LocalDate expiryDate = parseExpiryMonthYear(expiryField.getText());
             LocalDate invoiceDate = invoiceDatePicker.getValue();
@@ -1232,46 +1237,7 @@ public class PurchaseController implements Initializable {
             pi.setFreeQuantity(freeQuantity);
             pi.setMrp(mrp);
             pi.setTaxPercent(taxPercent);
-            pi.setDiscountPercent(discountPercent);
-            pi.setSchemeDiscountPercent(schemeDiscountPercent);
-
-            // Use centralized TaxCalculationService
-            // For Purchase, we usually have a Purchase Rate (taxable base)
-            // But sometimes we derive it from MRP.
-            
-            BigDecimal totalPacks = new BigDecimal(quantity).add(
-                new BigDecimal(pi.getLooseQuantity()).divide(pi.getUnitRatio(), 8, RoundingMode.HALF_UP)
-            );
-            
-            BigDecimal totalBaseValue = purchaseRate.multiply(totalPacks);
-            BigDecimal combinedDiscountPercent = discountPercent.add(schemeDiscountPercent);
-            BigDecimal discAmt = totalBaseValue.multiply(combinedDiscountPercent.divide(new BigDecimal("100"), 8, RoundingMode.HALF_UP))
-                    .setScale(2, RoundingMode.HALF_UP);
-            
-            BigDecimal taxableValueAfterDisc = totalBaseValue.subtract(discAmt);
-            
-            TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
-                    taxableValueAfterDisc, 
-                    taxPercent, 
-                    isInterstatePurchase, 
-                    false // Exclusive (base rate given)
-            );
-
-            pi.setDiscountAmount(discAmt);
             pi.setPurchaseRate(purchaseRate);
-            pi.setCgstAmount(breakdown.getCgst());
-            pi.setSgstAmount(breakdown.getSgst());
-            pi.setIgstAmount(breakdown.getIgst());
-            pi.setTaxAmount(breakdown.getTotalTax());
-            pi.setNetAmount(breakdown.getNetAmount());
-
-            // Landed Cost
-            int totalPieces = pi.getTotalPieces();
-            if (totalPieces > 0) {
-                pi.setLandedCost(breakdown.getNetAmount().divide(new BigDecimal(totalPieces), 4, RoundingMode.HALF_UP));
-            } else {
-                pi.setLandedCost(BigDecimal.ZERO);
-            }
 
             purchaseItems.add(pi);
             updateTotals();
@@ -1303,9 +1269,6 @@ public class PurchaseController implements Initializable {
         setRateFieldValue("", false);
         mrpField.clear();
         vendorMrpDiscountField.clear();
-        discountPercentField.clear();
-        cgstPercentField.clear();
-        sgstPercentField.clear();
         selectedItem = null;
         selectedVariant = null;
         Platform.runLater(() -> {
@@ -1530,25 +1493,79 @@ public class PurchaseController implements Initializable {
     }
 
     private void updateTotals() {
-        BigDecimal subTotal = BigDecimal.ZERO;
-        BigDecimal totalTax = BigDecimal.ZERO;
-        BigDecimal totalDiscount = BigDecimal.ZERO;
+        BigDecimal grossTaxableTotal = BigDecimal.ZERO;
         
+        // Step 1: Calculate Gross Taxable Base for all items
         for (PurchaseItem item : purchaseItems) {
-            subTotal = subTotal.add(item.getPurchaseRate().multiply(effectiveQuantity(item)));
-            totalTax = totalTax.add(item.getTaxAmount());
-            totalDiscount = totalDiscount.add(item.getDiscountAmount() != null ? item.getDiscountAmount() : BigDecimal.ZERO);
+            BigDecimal totalPacks = effectiveQuantity(item);
+            BigDecimal itemGrossBase = item.getPurchaseRate().multiply(totalPacks);
+            grossTaxableTotal = grossTaxableTotal.add(itemGrossBase);
+        }
+
+        BigDecimal cashDiscount = parseSafeBigDecimal(cashDiscountField.getText());
+        
+        // Prevent discount exceeding total
+        if (cashDiscount.compareTo(grossTaxableTotal) > 0) {
+            cashDiscount = grossTaxableTotal;
+            // Optionally update UI to reflect capped discount
+            // Platform.runLater(() -> cashDiscountField.setText(grossTaxableTotal.toPlainString()));
+        }
+
+        BigDecimal totalTax = BigDecimal.ZERO;
+        BigDecimal totalSubtotal = BigDecimal.ZERO;
+
+        // Step 2: Proportional Allocation and Tax Calculation
+        for (PurchaseItem item : purchaseItems) {
+            BigDecimal totalPacks = effectiveQuantity(item);
+            BigDecimal itemGrossBase = item.getPurchaseRate().multiply(totalPacks);
+            
+            BigDecimal allocatedDiscount = BigDecimal.ZERO;
+            if (grossTaxableTotal.compareTo(BigDecimal.ZERO) > 0) {
+                allocatedDiscount = itemGrossBase.multiply(cashDiscount)
+                        .divide(grossTaxableTotal, 8, RoundingMode.HALF_UP);
+            }
+            
+            BigDecimal adjustedTaxableValue = itemGrossBase.subtract(allocatedDiscount);
+            
+            // Centralized Tax Calculation
+            TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
+                    adjustedTaxableValue,
+                    item.getTaxPercent(),
+                    isInterstatePurchase,
+                    false // Exclusive (base rate given)
+            );
+            
+            // Update Item state (transient/calculated fields)
+            item.setDiscountAmount(allocatedDiscount);
+            item.setCgstAmount(breakdown.getCgst());
+            item.setSgstAmount(breakdown.getSgst());
+            item.setIgstAmount(breakdown.getIgst());
+            item.setTaxAmount(breakdown.getTotalTax());
+            item.setNetAmount(breakdown.getNetAmount());
+            
+            // Landed Cost per piece
+            int totalPieces = item.getTotalPieces();
+            if (totalPieces > 0) {
+                item.setLandedCost(breakdown.getNetAmount().divide(new BigDecimal(totalPieces), 4, RoundingMode.HALF_UP));
+            } else {
+                item.setLandedCost(BigDecimal.ZERO);
+            }
+            
+            totalSubtotal = totalSubtotal.add(itemGrossBase);
+            totalTax = totalTax.add(breakdown.getTotalTax());
         }
 
         BigDecimal otherCharges = parseSafeBigDecimal(otherChargesField.getText());
-        BigDecimal unroundedTotal = subTotal.subtract(totalDiscount).add(totalTax).add(otherCharges);
+        BigDecimal unroundedTotal = totalSubtotal.subtract(cashDiscount).add(totalTax).add(otherCharges);
         BigDecimal netTotal = unroundedTotal.setScale(0, RoundingMode.HALF_UP);
         BigDecimal roundOff = netTotal.subtract(unroundedTotal);
 
-        subtotalLabel.setText(String.format("Rs. %,.2f", subTotal));
+        subtotalLabel.setText(String.format("Rs. %,.2f", totalSubtotal));
         taxLabel.setText(String.format("Rs. %,.2f", totalTax));
         if (roundOffLabel != null) roundOffLabel.setText(String.format("%,.2f", roundOff));
         netTotalLabel.setText(String.format("Rs. %,.2f", netTotal));
+        
+        purchaseTable.refresh(); // Ensure table shows updated per-item amounts
 
         calculateBalance();
     }
@@ -1612,7 +1629,12 @@ public class PurchaseController implements Initializable {
         }
 
         final Vendor selectedVendor = vendorComboBox.getValue();
-        final String invoiceNo = invoiceNoField.getText();
+        final String invoiceNo = invoiceNoField.getText() != null ? invoiceNoField.getText().trim() : "";
+        if (invoiceNo.isEmpty()) {
+            showAlert("Validation Error", "Vendor Invoice Number is mandatory.");
+            invoiceNoField.requestFocus();
+            return;
+        }
         final LocalDate invoiceDate = invoiceDatePicker.getValue();
         final String paymentMode = paymentModeComboBox.getValue() != null ? paymentModeComboBox.getValue() : "Cash";
         final String paymentStatus = paymentStatusComboBox.getValue() != null ? paymentStatusComboBox.getValue() : "Paid";

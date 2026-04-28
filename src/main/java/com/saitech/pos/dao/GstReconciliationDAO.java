@@ -10,6 +10,9 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -139,16 +142,71 @@ public class GstReconciliationDAO {
         throw new SQLException("Unable to insert reconciliation result override.");
     }
 
-    private void insertAction(Connection conn, int tenantId, long resultId, OverrideAction action, String note, Integer userId) throws SQLException {
+    private void insertAction(Connection conn, int tenant_id, long resultId, OverrideAction action, String note, Integer userId) throws SQLException {
         String sql = "INSERT INTO gst_reconciliation_action (tenant_id, reconciliation_result_id, action_type, action_note, action_by) " +
                 "VALUES (?, ?, ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, tenantId);
+            ps.setInt(1, tenant_id);
             ps.setLong(2, resultId);
             ps.setString(3, action.name());
             ps.setString(4, note);
             ps.setObject(5, userId);
             ps.executeUpdate();
         }
+    }
+
+    public List<Map<String, Object>> getGstr2bReconciliation(String taxPeriod) throws SQLException {
+        String sql = "WITH books AS (" +
+                "  SELECT pi.id as book_id, pi.supplier_gstin, pi.invoice_no, pi.invoice_date, " +
+                "         pi.taxable_value, pi.cgst, pi.sgst, pi.igst " +
+                "  FROM purchase_invoice pi " +
+                "  WHERE pi.tenant_id = ? AND TO_CHAR(pi.invoice_date, 'YYYY-MM') = ?" +
+                "), portal AS (" +
+                "  SELECT g2b.id as portal_id, g2b.supplier_gstin, g2b.invoice_no, g2b.invoice_date, " +
+                "         g2b.taxable_value, g2b.cgst, g2b.sgst, g2b.igst " +
+                "  FROM gst_2b_import g2b " +
+                "  WHERE g2b.tenant_id = ? AND TO_CHAR(g2b.invoice_date, 'YYYY-MM') = ?" +
+                ") " +
+                "SELECT " +
+                "  COALESCE(b.supplier_gstin, p.supplier_gstin) as gstin, " +
+                "  COALESCE(b.invoice_no, p.invoice_no) as inv_no, " +
+                "  b.invoice_date as book_date, p.invoice_date as portal_date, " +
+                "  b.taxable_value as book_txval, p.taxable_value as portal_txval, " +
+                "  b.igst as book_igst, p.igst as portal_igst, " +
+                "  CASE " +
+                "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL THEN " +
+                "      CASE WHEN ABS(b.taxable_value - p.taxable_value) < 1.0 THEN 'MATCHED' ELSE 'VALUE_MISMATCH' END " +
+                "    WHEN b.book_id IS NOT NULL THEN 'MISSING_IN_2B' " +
+                "    ELSE 'MISSING_IN_BOOKS' " +
+                "  END as status " +
+                "FROM books b " +
+                "FULL OUTER JOIN portal p ON b.supplier_gstin = p.supplier_gstin AND b.invoice_no = p.invoice_no";
+        
+        List<Map<String, Object>> results = new java.util.ArrayList<>();
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(1, tenantId);
+            ps.setString(2, taxPeriod);
+            ps.setInt(3, tenantId);
+            ps.setString(4, taxPeriod);
+            
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new java.util.HashMap<>();
+                    row.put("gstin", rs.getString("gstin"));
+                    row.put("inv_no", rs.getString("inv_no"));
+                    row.put("book_date", rs.getDate("book_date") != null ? rs.getDate("book_date").toLocalDate() : null);
+                    row.put("portal_date", rs.getDate("portal_date") != null ? rs.getDate("portal_date").toLocalDate() : null);
+                    row.put("book_txval", rs.getBigDecimal("book_txval"));
+                    row.put("portal_txval", rs.getBigDecimal("portal_txval"));
+                    row.put("book_igst", rs.getBigDecimal("book_igst"));
+                    row.put("portal_igst", rs.getBigDecimal("portal_igst"));
+                    row.put("status", rs.getString("status"));
+                    results.add(row);
+                }
+            }
+        }
+        return results;
     }
 }

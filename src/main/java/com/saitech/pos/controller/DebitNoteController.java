@@ -373,6 +373,7 @@ public class DebitNoteController {
         private BigDecimal igstAmount;
         private BigDecimal taxableValue;
         private BigDecimal debitAmount;
+        private BigDecimal allocatedDiscountPerUnit = BigDecimal.ZERO;
 
         private boolean isInterstate;
         private TaxCalculationService taxService = new TaxCalculationService();
@@ -394,11 +395,23 @@ public class DebitNoteController {
             this.igstAmount = BigDecimal.ZERO;
             this.taxableValue = BigDecimal.ZERO;
             this.debitAmount = BigDecimal.ZERO;
+            
+            // Calculate effective rate (after invoice-level discount)
+            BigDecimal totalPacks = BigDecimal.valueOf(item.getQuantity())
+                    .add(item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0 
+                            ? BigDecimal.valueOf(item.getLooseQuantity()).divide(item.getUnitRatio(), 8, RoundingMode.HALF_UP) 
+                            : BigDecimal.ZERO);
+            if (totalPacks.compareTo(BigDecimal.ZERO) > 0) {
+                this.allocatedDiscountPerUnit = item.getDiscountAmount().divide(totalPacks, 8, RoundingMode.HALF_UP);
+            }
         }
 
         public void calculateDebitAmount() {
             BigDecimal qty = BigDecimal.valueOf(debitQty);
-            BigDecimal baseAmount = rate.multiply(qty);
+            BigDecimal itemGrossAmount = rate.multiply(qty);
+            BigDecimal itemAllocatedDiscount = allocatedDiscountPerUnit.multiply(qty);
+            BigDecimal baseAmount = itemGrossAmount.subtract(itemAllocatedDiscount);
+            
             TaxCalculationService.TaxBreakdown breakdown = taxService.calculate(baseAmount, taxPercent, isInterstate, false);
             this.taxAmount = breakdown.getTotalTax();
             this.cgstAmount = breakdown.getCgst();

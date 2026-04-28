@@ -2000,4 +2000,103 @@ public class ExtendedReportDAO {
             return BigDecimal.ZERO;
         }
     }
+
+    public List<Map<String, Object>> getPartyGstLedger(int customerId, LocalDate start, LocalDate end) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql = "SELECT invoice_no as doc_no, invoice_date as doc_date, 'SALE' as type, " +
+                "taxable_amount, cgst_amount, sgst_amount, igst_amount, net_amount " +
+                "FROM sales_invoice WHERE customer_id = ? AND tenant_id = ? AND invoice_date >= ? AND invoice_date <= ? " +
+                "UNION ALL " +
+                "SELECT return_no as doc_no, return_date as doc_date, 'RETURN' as type, " +
+                "-taxable_amount, -cgst_amount, -sgst_amount, -igst_amount, -net_amount " +
+                "FROM sales_return sr JOIN sales_invoice si ON sr.sales_id = si.id " +
+                "WHERE si.customer_id = ? AND sr.tenant_id = ? AND sr.return_date >= ? AND sr.return_date <= ? " +
+                "ORDER BY doc_date, doc_no";
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            int idx = 1;
+            ps.setInt(idx++, customerId); ps.setInt(idx++, tenantId); ps.setDate(idx++, java.sql.Date.valueOf(start)); ps.setDate(idx++, java.sql.Date.valueOf(end));
+            ps.setInt(idx++, customerId); ps.setInt(idx++, tenantId); ps.setDate(idx++, java.sql.Date.valueOf(start)); ps.setDate(idx++, java.sql.Date.valueOf(end));
+            
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new HashMap<>();
+                    row.put("doc_no", rs.getString("doc_no"));
+                    row.put("doc_date", rs.getDate("doc_date").toLocalDate());
+                    row.put("type", rs.getString("type"));
+                    row.put("taxable", rs.getBigDecimal("taxable_amount"));
+                    row.put("cgst", rs.getBigDecimal("cgst_amount"));
+                    row.put("sgst", rs.getBigDecimal("sgst_amount"));
+                    row.put("igst", rs.getBigDecimal("igst_amount"));
+                    row.put("net", rs.getBigDecimal("net_amount"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating party GST ledger", e);
+        }
+        return rows;
+    }
+
+    public List<Map<String, Object>> getStateWiseSales(LocalDate start, LocalDate end) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql = "SELECT pos_state_code, " +
+                "COUNT(*) as inv_count, SUM(taxable_amount) as taxable, " +
+                "SUM(igst_amount) as igst, SUM(cgst_amount) as cgst, SUM(sgst_amount) as sgst " +
+                "FROM sales_invoice WHERE tenant_id = ? AND invoice_date >= ? AND invoice_date <= ? " +
+                "AND (status IS NULL OR status != 'Cancelled') " +
+                "GROUP BY pos_state_code ORDER BY taxable DESC";
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setDate(2, java.sql.Date.valueOf(start));
+            ps.setDate(3, java.sql.Date.valueOf(end));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new HashMap<>();
+                    row.put("state_code", rs.getString("pos_state_code"));
+                    row.put("inv_count", rs.getInt("inv_count"));
+                    row.put("taxable", rs.getBigDecimal("taxable"));
+                    row.put("igst", rs.getBigDecimal("igst"));
+                    row.put("cgst", rs.getBigDecimal("cgst"));
+                    row.put("sgst", rs.getBigDecimal("sgst"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating state-wise sales report", e);
+        }
+        return rows;
+    }
+
+    public List<Map<String, Object>> getAuditTrailReport(LocalDate start, LocalDate end) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql = "SELECT created_at as timestamp, username as user, action, table_name as entity, record_id as entity_id, old_values as old_value, new_values as new_value " +
+                "FROM audit_log WHERE tenant_id = ? AND created_at >= ? AND created_at <= ? ORDER BY created_at DESC";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setTimestamp(2, java.sql.Timestamp.valueOf(start.atStartOfDay()));
+            ps.setTimestamp(3, java.sql.Timestamp.valueOf(end.atTime(23, 59, 59)));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new HashMap<>();
+                    row.put("timestamp", rs.getTimestamp("timestamp").toLocalDateTime());
+                    row.put("user", rs.getString("user"));
+                    row.put("action", rs.getString("action"));
+                    row.put("entity", rs.getString("entity"));
+                    row.put("entity_id", rs.getString("entity_id"));
+                    row.put("old_value", rs.getString("old_value"));
+                    row.put("new_value", rs.getString("new_value"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating audit trail report", e);
+        }
+        return rows;
+    }
 }

@@ -198,9 +198,68 @@ public class DatabaseInitializer {
             addColumnIfNotExists(stmt, "purchase_item", "hsn_code", "VARCHAR(50)");
             addColumnIfNotExists(stmt, "purchase_item", "itc_eligibility", "VARCHAR(20) DEFAULT 'ELIGIBLE'");
             addColumnIfNotExists(stmt, "purchase_item", "blocked_reason", "TEXT");
+
+            // 6. Post-Certification Hardening (GSTR-2B Reconciliation, Locking, Audit Trail)
+            stmt.execute("CREATE TABLE IF NOT EXISTS gst_2b_import (" +
+                    "id SERIAL PRIMARY KEY, " +
+                    "tenant_id INTEGER NOT NULL, " +
+                    "gstin VARCHAR(15), " +
+                    "supplier_gstin VARCHAR(15), " +
+                    "invoice_no VARCHAR(50), " +
+                    "invoice_date DATE, " +
+                    "taxable_value DECIMAL(18,2), " +
+                    "cgst DECIMAL(18,2), " +
+                    "sgst DECIMAL(18,2), " +
+                    "igst DECIMAL(18,2), " +
+                    "source_json TEXT, " +
+                    "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+
+            stmt.execute("CREATE TABLE IF NOT EXISTS gst_upload_log (" +
+                    "id SERIAL PRIMARY KEY, " +
+                    "tenant_id INTEGER NOT NULL, " +
+                    "period VARCHAR(10) NOT NULL, " +
+                    "upload_type VARCHAR(20) NOT NULL, " +
+                    "status VARCHAR(20), " +
+                    "message TEXT, " +
+                    "response_payload TEXT, " +
+                    "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+
+            stmt.execute("CREATE TABLE IF NOT EXISTS gst_return_snapshot (" +
+                    "id SERIAL PRIMARY KEY, " +
+                    "tenant_id INTEGER NOT NULL, " +
+                    "gstin VARCHAR(15), " +
+                    "period VARCHAR(10) NOT NULL, " +
+                    "type VARCHAR(20) NOT NULL, " +
+                    "json_data TEXT, " +
+                    "status VARCHAR(20), " +
+                    "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+
+            addColumnIfNotExists(stmt, "gst_filing_period", "status", "VARCHAR(20) DEFAULT 'OPEN'");
+            addColumnIfNotExists(stmt, "gst_filing_period", "locked_at", "TIMESTAMP");
+            addColumnIfNotExists(stmt, "sales_invoice", "locked", "BOOLEAN DEFAULT FALSE");
+            addColumnIfNotExists(stmt, "purchase_invoice", "locked", "BOOLEAN DEFAULT FALSE");
+            addColumnIfNotExists(stmt, "sales_return", "locked", "BOOLEAN DEFAULT FALSE");
+            addColumnIfNotExists(stmt, "purchase_return", "locked", "BOOLEAN DEFAULT FALSE");
+            
+            // Ensure audit_log table is robust for regulatory scrutiny
+            addColumnIfNotExists(stmt, "audit_log", "old_values", "JSONB");
+            addColumnIfNotExists(stmt, "audit_log", "new_values", "JSONB");
+            addColumnIfNotExists(stmt, "audit_log", "ip_address", "VARCHAR(45)");
             
             addColumnIfNotExists(stmt, "purchase_return", "cgst_amount", "DECIMAL(12,2) DEFAULT 0");
             addColumnIfNotExists(stmt, "purchase_return", "sgst_amount", "DECIMAL(12,2) DEFAULT 0");
+            
+            // IRN/E-Invoice columns for sales_invoice
+            addColumnIfNotExists(stmt, "sales_invoice", "irn", "VARCHAR(100)");
+            addColumnIfNotExists(stmt, "sales_invoice", "ack_no", "VARCHAR(50)");
+            addColumnIfNotExists(stmt, "sales_invoice", "ack_date", "TIMESTAMP");
+            addColumnIfNotExists(stmt, "sales_invoice", "signed_qr_code", "TEXT");
+            addColumnIfNotExists(stmt, "sales_invoice", "irn_status", "VARCHAR(30) DEFAULT 'PENDING'");
+            addColumnIfNotExists(stmt, "sales_invoice", "irn_error_msg", "TEXT");
+            addColumnIfNotExists(stmt, "sales_invoice", "irn_retry_count", "INTEGER DEFAULT 0");
+            addColumnIfNotExists(stmt, "sales_invoice", "last_retry_at", "TIMESTAMP");
+            addColumnIfNotExists(stmt, "sales_invoice", "transporter_id", "VARCHAR(50)");
+            addColumnIfNotExists(stmt, "sales_invoice", "distance", "DECIMAL(10,2) DEFAULT 0");
             addColumnIfNotExists(stmt, "purchase_return", "igst_amount", "DECIMAL(12,2) DEFAULT 0");
             
             addColumnIfNotExists(stmt, "purchase_return_item", "cgst_amount", "DECIMAL(12,2) DEFAULT 0");
@@ -233,7 +292,7 @@ public class DatabaseInitializer {
             
             // Phase 3: E-Invoice Hardening (Audit Log)
             String createAuditLogSql = "CREATE TABLE IF NOT EXISTS einvoice_audit_log (" +
-                "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                "id BIGSERIAL PRIMARY KEY, " +
                 "tenant_id INT NOT NULL, " +
                 "invoice_id INT NOT NULL, " +
                 "request_json TEXT, " +

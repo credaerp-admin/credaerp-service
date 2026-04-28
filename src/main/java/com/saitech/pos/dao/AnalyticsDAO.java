@@ -970,44 +970,6 @@ public class AnalyticsDAO {
         return items;
     }
 
-    public List<Map<String, Object>> getTaxWiseSalesSummary(LocalDate start, LocalDate end) {
-        List<Map<String, Object>> summary = new ArrayList<>();
-        String sql = "SELECT si.tax_percent, SUM(si.taxable_value) as taxable_sum, " +
-                     "SUM(si.cgst_amount) as cgst_sum, SUM(si.sgst_amount) as sgst_sum, SUM(si.igst_amount) as igst_sum, " +
-                     "SUM(si.tax_amount) as tax_sum, SUM(si.net_amount) as total_sum " +
-                     "FROM sales_item si " +
-                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
-                     "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
-                     "AND sinv.tenant_id = ? AND si.tenant_id = ? " +
-                     "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
-                     "GROUP BY si.tax_percent ORDER BY si.tax_percent ASC";
-        
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.valueOf(start.atStartOfDay()));
-            ps.setTimestamp(2, Timestamp.valueOf(end.atTime(23, 59, 59)));
-            ps.setInt(3, TenantContext.getCurrentTenantId());
-            ps.setInt(4, TenantContext.getCurrentTenantId());
-            
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Map<String, Object> map = new HashMap<>();
-                    map.put("tax_percent", JdbcUtil.safeGetBigDecimal(rs, "tax_percent"));
-                    map.put("taxable_value", JdbcUtil.safeGetBigDecimal(rs, "taxable_sum"));
-                    map.put("cgst", JdbcUtil.safeGetBigDecimal(rs, "cgst_sum"));
-                    map.put("sgst", JdbcUtil.safeGetBigDecimal(rs, "sgst_sum"));
-                    map.put("igst", JdbcUtil.safeGetBigDecimal(rs, "igst_sum"));
-                    map.put("tax_amount", JdbcUtil.safeGetBigDecimal(rs, "tax_sum"));
-                    map.put("total", JdbcUtil.safeGetBigDecimal(rs, "total_sum"));
-                    summary.add(map);
-                }
-            }
-        } catch (SQLException e) {
-            logger.error("Error calculating tax-wise summary", e);
-        }
-        return summary;
-    }
-
     public List<Map<String, Object>> getReturnsRegister(LocalDate start, LocalDate end) {
         return getReturnsRegisterPage(start, end, 0, Integer.MAX_VALUE);
     }

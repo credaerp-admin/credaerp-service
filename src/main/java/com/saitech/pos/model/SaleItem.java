@@ -43,6 +43,11 @@ public class SaleItem {
     private BigDecimal taxAmount = BigDecimal.ZERO;        // Total tax (CGST + SGST + IGST)
     private BigDecimal netAmount = BigDecimal.ZERO;        // Final amount = Item Price + Tax
     private BigDecimal purchaseRate = BigDecimal.ZERO;      // Your cost price
+
+    // Transient fields for invoice-level discount distribution
+    private BigDecimal allocatedDiscount = BigDecimal.ZERO;
+    private BigDecimal adjustedTaxableValue = BigDecimal.ZERO;
+
     private int availableQuantity;       // Sellable quantity in the selected batch at add time
     private boolean isPrescriptionRequired;  // Regulatory flag
     private String drugScheduleName;        // H, H1, X, G etc.

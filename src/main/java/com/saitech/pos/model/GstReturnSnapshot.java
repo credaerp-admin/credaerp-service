@@ -1,23 +1,19 @@
 package com.saitech.pos.model;
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
 import java.time.LocalDateTime;
 
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class GstReturnSnapshot {
-    private int id;
-    private int tenantId;
-    private String gstin;
-    private String period; // MMYYYY
-    private String type; // GSTR1, GSTR3B
-    private String jsonData;
-    private String status; // DRAFT, FILED
-    private LocalDateTime createdAt;
+/**
+ * Immutable data record for GST Return Snapshot.
+ * Optimized for Java 25 performance.
+ */
+public record GstReturnSnapshot(
+    int id,
+    int tenantId,
+    String gstin,
+    String period, // MMYYYY
+    String type,   // GSTR1, GSTR3B
+    String jsonData,
+    String status, // DRAFT, FILED
+    LocalDateTime createdAt
+) {
 }

@@ -77,9 +77,9 @@ class DashboardAnalyticsTest {
         DashboardStats stats = dashboardDAO.getDashboardStats();
         
         assertNotNull(stats);
-        assertEquals(500, stats.getTotalItems());
-        assertEquals(25, stats.getLowStockItems());
-        assertEquals(new BigDecimal("1500.00"), stats.getTodaySale());
+        assertEquals(500, stats.totalItems());
+        assertEquals(25, stats.lowStockItems());
+        assertEquals(new BigDecimal("1500.00"), stats.todaySale());
     }
 
     @Test

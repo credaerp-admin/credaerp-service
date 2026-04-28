@@ -34,6 +34,7 @@ public class SaleDAO {
 
     private static final Logger logger = LoggerFactory.getLogger(SaleDAO.class);
     private AuditDAO auditDAO = new AuditDAO();
+    private GstFilingPeriodDAO filingPeriodDAO = new GstFilingPeriodDAO();
 
     public int saveSale(SaleInvoice invoice) {
         if (invoice == null || invoice.getItems() == null || invoice.getItems().isEmpty()) {
@@ -43,6 +44,9 @@ public class SaleDAO {
         if (invoice.getInvoiceDate() == null) {
             logger.warn("Validation failed: Sale invoice date is required.");
             return 0;
+        }
+        if (filingPeriodDAO.isPeriodLocked(invoice.getInvoiceDate().toLocalDate())) {
+            throw new IllegalStateException("GST Period is locked. No new sales allowed for this date.");
         }
         for (SaleItem item : invoice.getItems()) {
             if (item.getItemId() <= 0 || item.getQuantity() <= 0) {
@@ -842,6 +846,10 @@ public class SaleDAO {
             if (invoice == null || "Cancelled".equals(invoice.getStatus()))
                 return false;
 
+            if (invoice.getInvoiceDate() != null && filingPeriodDAO.isPeriodLocked(invoice.getInvoiceDate().toLocalDate())) {
+                throw new IllegalStateException("Cannot modify data in filed GST period");
+            }
+
             String sqlStatus = "UPDATE sales_invoice SET status = 'Cancelled', notes = notes || ? WHERE id = ? AND tenant_id = ?";
             try (PreparedStatement ps = conn.prepareStatement(sqlStatus)) {
                 ps.setString(1, "\n[Cancellation Reason: " + finalReason + "]");
@@ -1153,6 +1161,9 @@ public class SaleDAO {
         if (sr == null || sr.getSalesId() <= 0 || sr.getItems() == null || sr.getItems().isEmpty()) {
             logger.warn("Validation failed: sale return must include an original sale and at least one item.");
             return false;
+        }
+        if (sr.getReturnDate() != null && filingPeriodDAO.isPeriodLocked(sr.getReturnDate().toLocalDate())) {
+            throw new IllegalStateException("GST Period is locked. No sales returns allowed for this date.");
         }
         for (SaleReturnItem item : sr.getItems()) {
             if (item == null || item.getItemId() <= 0 || item.getQuantity() <= 0

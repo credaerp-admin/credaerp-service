@@ -134,5 +134,25 @@ public class GstFilingPeriodDAO {
         int endYear = startYear + 1;
         return startYear + "-" + endYear;
     }
+
+    public boolean isPeriodLocked(java.time.LocalDate date) {
+        String period = date.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM"));
+        String sql = "SELECT snapshot_locked, status FROM gst_filing_period WHERE tenant_id = ? AND tax_period = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setString(2, period);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    boolean snapLocked = rs.getBoolean("snapshot_locked");
+                    String status = rs.getString("status");
+                    return snapLocked || "FILED".equalsIgnoreCase(status);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error checking lock status for {}", period, e);
+        }
+        return false;
+    }
 }
 

@@ -120,6 +120,13 @@
     -fx-text-fill: -t-text-secondary;
 }
 
+.nav-category-header {
+    -fx-font-size: 10px;
+    -fx-font-weight: 800;
+    -fx-text-fill: -t-text-muted;
+    -fx-padding: 20 0 8 12;
+}
+
 .nav-button {
     -fx-background-color: transparent;
     -fx-text-fill: -t-sidebar-text;
@@ -720,10 +727,6 @@
 .reports-table .table-row-cell {
     -fx-background-color: white;
     -fx-border-color: transparent transparent #f1f5f9 transparent;
-    -fx-cell-size: 36;
-    -fx-min-height: 36;
-    -fx-pref-height: 36;
-    -fx-max-height: 36;
     -fx-padding: 0 0;
 }
 
@@ -2252,16 +2255,10 @@
     -fx-background-color: white;
     -fx-table-cell-border-color: transparent;
     -fx-border-color: transparent;
-    -fx-min-height: 416px !important;
-    -fx-pref-height: 416px !important;
-    -fx-max-height: 416px !important;
 }
 
 .reports-table .table-row-cell {
-    -fx-cell-size: 36px;
-    -fx-min-height: 36px;
-    -fx-pref-height: 36px;
-    -fx-max-height: 36px;
+    /* Allow natural height */
 }
 
 .reports-table .table-row-cell .table-cell {

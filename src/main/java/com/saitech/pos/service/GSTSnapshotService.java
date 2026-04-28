@@ -19,11 +19,11 @@ public class GSTSnapshotService {
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
-            ps.setString(2, snapshot.getGstin());
-            ps.setString(3, snapshot.getPeriod());
-            ps.setString(4, snapshot.getType());
-            ps.setString(5, snapshot.getJsonData());
-            ps.setString(6, snapshot.getStatus());
+            ps.setString(2, snapshot.gstin());
+            ps.setString(3, snapshot.period());
+            ps.setString(4, snapshot.type());
+            ps.setString(5, snapshot.jsonData());
+            ps.setString(6, snapshot.status());
             ps.executeUpdate();
         } catch (SQLException e) {
             logger.error("Error saving GST snapshot", e);
@@ -63,15 +63,15 @@ public class GSTSnapshotService {
     }
 
     private GstReturnSnapshot mapRow(ResultSet rs) throws SQLException {
-        return GstReturnSnapshot.builder()
-                .id(rs.getInt("id"))
-                .tenantId(rs.getInt("tenant_id"))
-                .gstin(rs.getString("gstin"))
-                .period(rs.getString("period"))
-                .type(rs.getString("type"))
-                .jsonData(rs.getString("json_data"))
-                .status(rs.getString("status"))
-                .createdAt(rs.getTimestamp("created_at").toLocalDateTime())
-                .build();
+        return new GstReturnSnapshot(
+                rs.getInt("id"),
+                rs.getInt("tenant_id"),
+                rs.getString("gstin"),
+                rs.getString("period"),
+                rs.getString("type"),
+                rs.getString("json_data"),
+                rs.getString("status"),
+                rs.getTimestamp("created_at").toLocalDateTime()
+        );
     }
 }

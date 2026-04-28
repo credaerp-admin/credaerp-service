@@ -38,7 +38,7 @@ public class GstValidationService {
                 String section = (String) sale.get("section");
                 if ("B2B".equals(section) || "B2BA".equals(section)) {
                     String invoiceNo = String.valueOf(sale.get("invoice_no"));
-                    String gstin = (String) sale.get("customer_gstin");
+                    String gstin = (String) sale.get("gstin");
                     
                     // GSTIN validation for B2B
                     if (gstin == null || gstin.trim().isEmpty()) {
@@ -52,8 +52,8 @@ public class GstValidationService {
                 
                 // Tax vs POS mismatch validation
                 String supplyNature = (String) sale.get("supply_nature");
-                java.math.BigDecimal igst = (java.math.BigDecimal) sale.getOrDefault("igst_amount", java.math.BigDecimal.ZERO);
-                java.math.BigDecimal cgst = (java.math.BigDecimal) sale.getOrDefault("cgst_amount", java.math.BigDecimal.ZERO);
+                java.math.BigDecimal igst = (java.math.BigDecimal) sale.getOrDefault("igst", java.math.BigDecimal.ZERO);
+                java.math.BigDecimal cgst = (java.math.BigDecimal) sale.getOrDefault("cgst", java.math.BigDecimal.ZERO);
                 
                 if ("INTRA".equals(supplyNature) && igst.compareTo(java.math.BigDecimal.ZERO) > 0) {
                     issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR, 
@@ -69,10 +69,12 @@ public class GstValidationService {
         List<Map<String, Object>> hsnSummary = taxReportDAO.getHSNSummary(startDate, endDate);
         if (hsnSummary != null) {
             for (Map<String, Object> hsnData : hsnSummary) {
-                String hsnCode = (String) hsnData.get("hsn_code");
-                if (hsnCode == null || hsnCode.trim().isEmpty() || "-".equals(hsnCode.trim())) {
+                String hsnCode = (String) hsnData.get("hsn");
+                String itemName = (String) hsnData.get("item_name");
+                
+                if (hsnCode == null || hsnCode.trim().isEmpty() || "-".equals(hsnCode.trim()) || "UNSPECIFIED".equals(hsnCode)) {
                     issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR, 
-                            "Sales recorded without HSN code", "Multiple", "GSTR-1 HSN"));
+                            "Missing HSN code for item: " + itemName, "GSTR-1 HSN", "Item: " + itemName));
                 }
             }
         }

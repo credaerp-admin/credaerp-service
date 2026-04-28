@@ -11,6 +11,7 @@ import com.saitech.pos.model.DashboardStats;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.ItemBatch;
 import com.saitech.pos.model.Item;
+import com.saitech.pos.util.TableFormatUtil;
 import org.controlsfx.control.textfield.TextFields;
 import org.controlsfx.control.textfield.AutoCompletionBinding;
 import javafx.beans.property.SimpleStringProperty;
@@ -167,9 +168,9 @@ public class DashboardController implements Initializable {
             expiryDateCol.setCellValueFactory(new PropertyValueFactory<>("expiryDate"));
             expiryQtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
 
-            // Enforce 4-column structure (prevent phantom 5th column)
-            recentSalesTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-            expiryTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+            // Enforce standard layout and responsiveness
+            TableFormatUtil.configureStandardTable(recentSalesTable);
+            TableFormatUtil.configureStandardTable(expiryTable);
         } catch (Exception e) {
             logger.error("Error setting up dashboard tables", e);
         }
@@ -395,40 +396,40 @@ public class DashboardController implements Initializable {
         }
 
         // Update Labels with null checks
-        inventoryQtyLabel.setText((stats.getTotalItems() + " / " + stats.getLowStockItems()));
+        inventoryQtyLabel.setText((stats.totalItems() + " / " + stats.lowStockItems()));
         todaySaleLabel.setText(String.format("Rs. %,.2f",
-                stats.getTodaySale() != null ? stats.getTodaySale() : java.math.BigDecimal.ZERO));
+                stats.todaySale() != null ? stats.todaySale() : java.math.BigDecimal.ZERO));
         todayPurchaseLabel.setText(String.format("Rs. %,.2f",
-                stats.getTodayPurchase() != null ? stats.getTodayPurchase() : java.math.BigDecimal.ZERO));
-        expiryLabel.setText(stats.getExpiringSoonItems() + " Items");
+                stats.todayPurchase() != null ? stats.todayPurchase() : java.math.BigDecimal.ZERO));
+        expiryLabel.setText(stats.expiringSoonItems() + " Items");
 
         monthSaleLabel.setText(String.format("Rs. %,.2f",
-                stats.getMonthSale() != null ? stats.getMonthSale() : java.math.BigDecimal.ZERO));
+                stats.monthSale() != null ? stats.monthSale() : java.math.BigDecimal.ZERO));
         
         profitLabel.setText(String.format("Rs. %,.2f",
-                stats.getGrossProfit() != null ? stats.getGrossProfit() : java.math.BigDecimal.ZERO));
+                stats.grossProfit() != null ? stats.grossProfit() : java.math.BigDecimal.ZERO));
 
         // Held Sales
         if (heldSalesCountLabel != null) {
-            heldSalesCountLabel.setText(String.valueOf(stats.getHeldSalesCount()));
+            heldSalesCountLabel.setText(String.valueOf(stats.heldSalesCount()));
             heldSalesValueLabel.setText(String.format("(Rs. %,.2f)", 
-                stats.getHeldSalesValue() != null ? stats.getHeldSalesValue() : BigDecimal.ZERO));
+                stats.heldSalesValue() != null ? stats.heldSalesValue() : BigDecimal.ZERO));
         }
 
         // Sales Chart
         salesChart.getData().clear();
         XYChart.Series<String, Number> salesSeries = new XYChart.Series<>();
         salesSeries.setName("Monthly Revenue");
-        if (stats.getMonthlySales() != null) {
-            stats.getMonthlySales().forEach((k, v) -> salesSeries.getData().add(new XYChart.Data<>(k,
+        if (stats.monthlySales() != null) {
+            stats.monthlySales().forEach((k, v) -> salesSeries.getData().add(new XYChart.Data<>(k,
                     v != null ? v : java.math.BigDecimal.ZERO)));
         }
         salesChart.getData().add(salesSeries);
 
         // Payment Pie
         paymentPieChart.getData().clear();
-        if (stats.getPaymentModeSplit() != null) {
-            stats.getPaymentModeSplit()
+        if (stats.paymentModeSplit() != null) {
+            stats.paymentModeSplit()
                     .forEach((k, v) -> paymentPieChart.getData().add(new PieChart.Data(k,
                             v != null ? v.doubleValue() : 0.0)));
         }

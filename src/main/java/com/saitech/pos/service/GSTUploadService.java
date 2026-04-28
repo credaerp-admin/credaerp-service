@@ -14,9 +14,9 @@ public class GSTUploadService {
 
     public GstUploadLog initiateUpload(GstReturnSnapshot snapshot) {
         GstUploadLog log = GstUploadLog.builder()
-                .gstin(snapshot.getGstin())
-                .period(snapshot.getPeriod())
-                .type(snapshot.getType())
+                .gstin(snapshot.gstin())
+                .period(snapshot.period())
+                .type(snapshot.type())
                 .status("PENDING")
                 .build();
         gstUploadDAO.saveLog(log);

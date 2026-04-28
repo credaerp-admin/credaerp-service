@@ -78,6 +78,9 @@ public class MainController implements Initializable {
     @FXML private Button eodNavBtn;
     @FXML private Button supportNavBtn;
     @FXML private Button eInvoiceNavBtn;
+    @FXML private Button caDashboardNavBtn;
+    @FXML private Button customersNavBtn;
+    @FXML private Button vendorsNavBtn;
 
     private DashboardDAO dashboardDAO = new DashboardDAO();
     private AuditDAO auditDAO = new AuditDAO();
@@ -271,8 +274,13 @@ public class MainController implements Initializable {
                     btn.setDisable(!canManage);
                     btn.setOpacity(canManage ? 1.0 : 0.6);
                     logger.debug("Button 'Day Closure' access: {}", canManage);
+                } else if (text.contains("Vendors")) {
+                    boolean canManage = SessionManager.isManager();
+                    btn.setDisable(!canManage);
+                    btn.setOpacity(canManage ? 1.0 : 0.6);
+                    logger.debug("Button 'Vendors' access: {}", canManage);
                 } else {
-                    // POS, Dashboard, Customers, Vendors — fully accessible
+                    // POS, Dashboard, Customers, GST, E-Invoice — fully accessible
                     btn.setDisable(false);
                     btn.setOpacity(1.0);
                 }
@@ -337,18 +345,18 @@ public class MainController implements Initializable {
             DashboardStats stats = statsTask.getValue();
             if (stats != null) {
                 if (inventoryLabel != null) {
-                    inventoryLabel.setText("📦 Stock: " + stats.getTotalItems() + "/" + stats.getLowStockItems());
+                    inventoryLabel.setText("📦 Stock: " + stats.totalItems() + "/" + stats.lowStockItems());
                 }
                 if (saleLabel != null) {
-                    saleLabel.setText("💰 Today: Rs. " + String.format("%,.0f", stats.getTodaySale()));
+                    saleLabel.setText("💰 Today: Rs. " + String.format("%,.0f", stats.todaySale()));
                 }
                 if (purchaseLabel != null) {
                     String prefix = FeatureFlags.isPharmacy() ? "📥 Procurement: Rs. " : "📥 Purchase: Rs. ";
-                    purchaseLabel.setText(prefix + String.format("%,.0f", stats.getTodayPurchase()));
+                    purchaseLabel.setText(prefix + String.format("%,.0f", stats.todayPurchase()));
                 }
                 if (expiryLabel != null) {
                     String prefix = FeatureFlags.isPharmacy() ? "⚠️ Expiring: " : "⚠️ Near Expiry: ";
-                    expiryLabel.setText(prefix + stats.getExpiringSoonItems());
+                    expiryLabel.setText(prefix + stats.expiringSoonItems());
                 }
                 
                 // NOTE: customersLabel and vendorsLabel have been removed from this controller
@@ -399,6 +407,12 @@ public class MainController implements Initializable {
     private void showGstFiling() {
         SessionManager.touchSession();
         loadView("gst_filing.fxml");
+    }
+
+    @FXML
+    private void showCaDashboard() {
+        SessionManager.touchSession();
+        loadView("ca_dashboard.fxml");
     }
 
     @FXML
@@ -509,8 +523,15 @@ public class MainController implements Initializable {
             loader.setClassLoader(getClass().getClassLoader());
             Parent view = loader.load();
             contentArea.getChildren().setAll(view);
+            resetContentScroll();
         } catch (IOException e) {
             logger.error("Error loading FXML view: {}", fxml, e);
+        }
+    }
+    
+    private void resetContentScroll() {
+        if (contentArea.getParent() instanceof javafx.scene.control.ScrollPane sp) {
+            sp.setVvalue(0.0);
         }
     }
 

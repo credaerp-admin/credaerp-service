@@ -43,7 +43,7 @@ public class GSTUploadQueueService {
                 }
 
                 // 2. Call GSP API
-                GSTUploadService.UploadResponse response = uploadService.uploadToGsp(log, snap.get().getJsonData());
+                GSTUploadService.UploadResponse response = uploadService.uploadToGsp(log, snap.get().jsonData());
 
                 // 3. Update Status
                 if (response.success()) {
