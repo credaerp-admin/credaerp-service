@@ -6,6 +6,7 @@ import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.DatabaseInitializer;
 import com.saitech.pos.util.UiUtil;
+import com.saitech.pos.util.TableFormatUtil;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import org.slf4j.Logger;
@@ -48,7 +49,9 @@ public class InventoryController implements Initializable {
     private TableColumn<Item, BigDecimal> mrpCol;
 
     @FXML
-    private TableColumn<Item, Integer> stockCol;
+    private TableColumn<Item, Item> stockCol;
+    @FXML
+    private TableColumn<Item, String> netContentCol;
     @FXML
     private TableColumn<Item, Integer> reorderCol;
     @FXML
@@ -242,11 +245,22 @@ public class InventoryController implements Initializable {
     }
 
     private void setupTable() {
+        TableFormatUtil.configureStandardTable(itemTable);
+        
+        // Proportional binding for columns
+        TableFormatUtil.bindColumnWidth(nameCol, itemTable, 0.30);
+        TableFormatUtil.bindColumnWidth(hsnCol, itemTable, 0.10);
+        TableFormatUtil.bindColumnWidth(mfrCol, itemTable, 0.20);
+        TableFormatUtil.bindColumnWidth(rackCol, itemTable, 0.08);
+        TableFormatUtil.bindColumnWidth(mrpCol, itemTable, 0.10);
+        TableFormatUtil.bindColumnWidth(stockCol, itemTable, 0.08);
+        TableFormatUtil.bindColumnWidth(netContentCol, itemTable, 0.08);
+        TableFormatUtil.bindColumnWidth(reorderCol, itemTable, 0.06);
+        TableFormatUtil.bindColumnWidth(actionCol, itemTable, 0.08);
+
         if (!itemTable.getStyleClass().contains("entry-ledger-table")) {
             itemTable.getStyleClass().add("entry-ledger-table");
         }
-        itemTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
-        itemTable.setFixedCellSize(50);
 
         
         hsnCol.setCellValueFactory(new PropertyValueFactory<>("hsnCode"));
@@ -343,35 +357,52 @@ public class InventoryController implements Initializable {
             }
         });
 
-        stockCol.setCellValueFactory(new PropertyValueFactory<>("currentStock"));
-        stockCol.setCellFactory(column -> new TableCell<Item, Integer>() {
+
+        netContentCol.setCellValueFactory(new PropertyValueFactory<>("netContent"));
+        netContentCol.setStyle("-fx-alignment: CENTER; -fx-text-fill: -t-text-muted;");
+
+        stockCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue()));
+        stockCol.setCellFactory(column -> new TableCell<Item, Item>() {
             @Override
-            protected void updateItem(Integer item, boolean empty) {
+            protected void updateItem(Item item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
                     setStyle("");
                 } else {
-                    setText(item.toString());
-                    applyStockCellStyle(item);
+                    setText(formatStock(item));
+                    applyStockCellStyle(item.getCurrentStock(), item);
                 }
+            }
+
+            private String formatStock(Item item) {
+                BigDecimal multiplier = item.getStockMultiplier();
+                int stock = item.getCurrentStock();
+                if (multiplier.compareTo(BigDecimal.ONE) <= 0) {
+                    return String.valueOf(stock);
+                }
+                int m = multiplier.intValue();
+                int qty = stock / m;
+                int loose = stock % m;
+                if (qty == 0) return String.valueOf(loose);
+                if (loose == 0) return String.valueOf(qty);
+                return qty + " + " + loose;
             }
 
             @Override
             public void updateSelected(boolean selected) {
                 super.updateSelected(selected);
                 if (!isEmpty() && getItem() != null) {
-                    applyStockCellStyle(getItem());
+                    applyStockCellStyle(getItem().getCurrentStock(), getItem());
                 }
             }
 
-            private void applyStockCellStyle(Integer stockQty) {
+            private void applyStockCellStyle(Integer stockQty, Item rowItem) {
                 setAlignment(Pos.CENTER);
                 if (getTableRow() != null && getTableRow().isSelected()) {
                     setStyle("-fx-text-fill: white; -fx-font-weight: 800;");
                     return;
                 }
-                Item rowItem = getTableRow() != null ? getTableRow().getItem() : null;
                 int reorderLevel = rowItem != null ? rowItem.getReorderLevel() : 0;
                 if (stockQty <= reorderLevel) {
                     setStyle("-fx-text-fill: #E11D48; -fx-font-weight: 800;");

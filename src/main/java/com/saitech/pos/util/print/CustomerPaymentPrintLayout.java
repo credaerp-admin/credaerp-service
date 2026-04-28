@@ -76,7 +76,8 @@ public final class CustomerPaymentPrintLayout {
                         ? "This receipt settles the selected sales invoice fully or partially and updates the customer outstanding automatically."
                         : "This receipt has been allocated to the customer's oldest pending credit invoices automatically.",
                 "Receipt Notes",
-                notes);
+                notes,
+                null);
     }
 
     private static TransactionPrintDocument.InfoField field(String label, String value) {

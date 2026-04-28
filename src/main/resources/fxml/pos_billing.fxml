@@ -47,24 +47,23 @@
                     <TableView fx:id="billTable" id="posBillTable" minHeight="500" styleClass="table-view" style="-fx-background-radius: 12 12 0 0;">
                         <placeholder><Label text="Scan Barcode or Search Items to start billing" style="-fx-text-fill: -t-text-muted; -fx-font-size: 14px;"/></placeholder>
                         <columns>
-                            <TableColumn fx:id="itemNameCol" text="Medicine / Item" prefWidth="320" minWidth="220" />
-                            <TableColumn fx:id="variantCol" text="Variation" prefWidth="120" minWidth="80" visible="false" />
-                            <TableColumn fx:id="hsnCol" text="HSN" prefWidth="94" maxWidth="108" minWidth="82" visible="true" />
-                            <TableColumn fx:id="rackCol" text="Rack" prefWidth="80" maxWidth="100" minWidth="60" />
-                            <TableColumn fx:id="batchCol" text="Batch" prefWidth="95" minWidth="72" />
-                            <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="68" maxWidth="76" minWidth="58" />
-                            <TableColumn fx:id="qtyCol" text="Qty" prefWidth="72" maxWidth="82" minWidth="64" />
-                            <TableColumn fx:id="freeQtyCol" text="Free" prefWidth="50" maxWidth="60" minWidth="40" />
-                            <TableColumn fx:id="looseQtyCol" text="Pcs" prefWidth="52" maxWidth="58" minWidth="46" />
-                            <TableColumn fx:id="mrpCol" text="MRP" prefWidth="82" maxWidth="92" minWidth="72" />
-                            <TableColumn fx:id="itemPriceCol" text="Rate" prefWidth="0" maxWidth="0" minWidth="0" visible="false" />
-                            <TableColumn fx:id="discountCol" text="CD%" prefWidth="55" maxWidth="65" minWidth="45" visible="true" />
-                            <TableColumn fx:id="schemeDiscountCol" text="Sch%" prefWidth="55" maxWidth="65" minWidth="45" visible="true" />
-                            <TableColumn fx:id="cgstCol" text="CGST" prefWidth="58" maxWidth="64" minWidth="50" visible="true" />
-                            <TableColumn fx:id="sgstCol" text="SGST" prefWidth="58" maxWidth="64" minWidth="50" visible="true" />
-                            <TableColumn fx:id="igstCol" text="IGST" prefWidth="58" maxWidth="64" minWidth="50" visible="false" />
-                            <TableColumn fx:id="netCol" text="Net Amount" prefWidth="110" maxWidth="120" minWidth="96" />
-                            <TableColumn fx:id="actionCol" text="X" prefWidth="42" maxWidth="42" minWidth="42" reorderable="false" resizable="false" />
+                            <TableColumn fx:id="itemNameCol" text="Medicine / Item" />
+                            <TableColumn fx:id="variantCol" text="Variation" visible="false" />
+                            <TableColumn fx:id="hsnCol" text="HSN" visible="true" />
+                            <TableColumn fx:id="rackCol" text="Rack" />
+                            <TableColumn fx:id="batchCol" text="Batch" />
+                            <TableColumn fx:id="expiryCol" text="Expiry" />
+                            <TableColumn fx:id="qtyCol" text="Qty" />
+                            <TableColumn fx:id="freeQtyCol" text="Free" />
+                            <TableColumn fx:id="looseQtyCol" text="Pcs" />
+                            <TableColumn fx:id="mrpCol" text="MRP" />
+                            <TableColumn fx:id="discCol" text="Disc%" />
+                            <TableColumn fx:id="itemPriceCol" text="Rate" visible="false" />
+                            <TableColumn fx:id="cgstCol" text="CGST" visible="true" />
+                            <TableColumn fx:id="sgstCol" text="SGST" visible="true" />
+                            <TableColumn fx:id="igstCol" text="IGST" visible="false" />
+                            <TableColumn fx:id="netCol" text="Net Amount" />
+                            <TableColumn fx:id="actionCol" text="X" reorderable="false" resizable="false" />
 
                         </columns>
                         <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
@@ -152,15 +151,16 @@
                         </VBox>
 
                         <VBox GridPane.columnIndex="0" GridPane.rowIndex="1">
-                            <Label text="DISCOUNT" styleClass="pos-kpi-label" />
-                            <Label fx:id="totalDiscountLabel" text="Rs. 0.00" styleClass="pos-kpi-value" style="-fx-text-fill: -t-danger;" />
+                            <Label text="CASH DISC (₹)" styleClass="pos-kpi-label" />
+                            <TextField fx:id="cashDiscountField" promptText="0.00" prefHeight="30" style="-fx-background-radius: 8; -fx-font-weight: bold; -fx-text-fill: -t-danger;" />
                         </VBox>
                         <VBox GridPane.columnIndex="1" GridPane.rowIndex="1">
-                            <!-- spacer -->
-                        </VBox>
-                        <VBox GridPane.columnIndex="2" GridPane.rowIndex="1">
                             <Label text="SGST" styleClass="pos-kpi-label" />
                             <Label fx:id="totalSgstLabel" text="0.00" styleClass="pos-kpi-value" />
+                        </VBox>
+                        <VBox GridPane.columnIndex="2" GridPane.rowIndex="1">
+                            <Label text="IGST" styleClass="pos-kpi-label" />
+                            <Label fx:id="totalIgstLabel" text="0.00" styleClass="pos-kpi-value" />
                         </VBox>
                     </GridPane>
 

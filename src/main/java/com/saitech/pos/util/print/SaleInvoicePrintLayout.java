@@ -102,7 +102,8 @@ public final class SaleInvoicePrintLayout {
                 "GST Structure",
                 "Rule 46 aligned pharmacy invoice with batch, expiry, place of supply, taxable value, CGST, SGST, IGST, and final amount.",
                 "Billing Notes",
-                notes);
+                notes,
+                invoice.getSignedQrCode());
     }
 
     private static GstInvoiceDocument gstDocument(SaleInvoice invoice, CompanySettings settings) {

@@ -62,8 +62,7 @@
                 </VBox>
     
                 <Separator style="-fx-opacity: 0.5;" />
-    
-                <Label text="MAIN MENU" styleClass="text-muted" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-padding: 16 0 8 12;" />
+                <Label text="CORE SALES" styleClass="nav-category-header" />
     
                 <Button fx:id="dashboardNavBtn" text="Dashboard" onAction="#showDashboard" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="📊" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
@@ -76,43 +75,64 @@
                 <Button fx:id="advanceOrderNavBtn" text="Advance Orders" onAction="#showAdvanceOrders" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="📋" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
+
+                <Button fx:id="customersNavBtn" text="Customers" onAction="#showCustomers" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                    <graphic><Label text="👥" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                </Button>
     
+                <Label text="OPERATIONS" styleClass="nav-category-header" />
+
                 <Button fx:id="inventoryNavBtn" text="Inventory" onAction="#showInventory" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="📦" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
     
-                <Button fx:id="purchaseNavBtn" text="Purchase" onAction="#showPurchase" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                <Button fx:id="purchaseNavBtn" text="Procurement" onAction="#showPurchase" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="🛒" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
+
+                <Button fx:id="vendorsNavBtn" text="Vendors" onAction="#showVendors" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                    <graphic><Label text="🏢" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                </Button>
+
+                <Label text="FINANCIALS" styleClass="nav-category-header" />
     
+                <Button fx:id="gstFilingNavBtn" text="GST Filing" onAction="#showGstFiling" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                    <graphic><Label text="📜" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                </Button>
+
+                <Button fx:id="eInvoiceNavBtn" text="E-Invoice (IRN)" onAction="#showEInvoice" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                    <graphic><Label text="⚡" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                </Button>
+
+                <Button fx:id="caDashboardNavBtn" text="CA Dashboard" onAction="#showCaDashboard" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                    <graphic><Label text="👨‍💼" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                </Button>
+    
+                <Label text="INSIGHTS &amp; AI" styleClass="nav-category-header" />
+
                 <Button fx:id="reportsNavBtn" text="Reports &amp; Analytics" onAction="#showReports" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="📈" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
     
-                <Separator style="-fx-opacity: 0.5; -fx-padding: 8 0;" />
-                <Label text="INTELLIGENCE" styleClass="text-muted" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-padding: 8 0 8 12;" />
-    
                 <Button fx:id="clinicalNavBtn" text="Clinical Analytics" onAction="#showClinical" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="👨‍⚕️" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                    <graphic><Label text="⚕️" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
     
                 <Button fx:id="intelligenceNavBtn" text="Stock Forecasting" onAction="#showIntelligence" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="🧠" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
     
-                <Separator style="-fx-opacity: 0.5; -fx-padding: 8 0;" />
-    
-                <Label text="MANAGEMENT" styleClass="text-muted" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-padding: 8 0 8 12;" />
-    
-                <Button fx:id="mastersNavBtn" text="Settings" onAction="#showMasters" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
-                    <graphic><Label text="⚙️" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
-                </Button>
+                <Label text="MAINTENANCE" styleClass="nav-category-header" />
     
                 <Button fx:id="eodNavBtn" text="Day Closure (EOD)" onAction="#showDayClosure" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="🏦" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
 
-                <Button fx:id="supportNavBtn" text="Support &amp; Diagnostics" onAction="#showSupport" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                <Button fx:id="mastersNavBtn" text="System Settings" onAction="#showMasters" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                    <graphic><Label text="⚙️" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                </Button>
+    
+                <Button fx:id="supportNavBtn" text="Diagnostics" onAction="#showSupport" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="🛠️" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
 

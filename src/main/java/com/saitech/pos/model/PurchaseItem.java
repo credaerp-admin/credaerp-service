@@ -37,6 +37,11 @@ public class PurchaseItem {
     private BigDecimal taxAmount = BigDecimal.ZERO;
     private BigDecimal netAmount = BigDecimal.ZERO;
     private BigDecimal landedCost = BigDecimal.ZERO;
+
+    // Transient fields for invoice-level discount distribution
+    private BigDecimal allocatedDiscount = BigDecimal.ZERO;
+    private BigDecimal adjustedTaxableValue = BigDecimal.ZERO;
+
     private int adjustedQuantity;
     private int availableQuantity;
     private int eligibleFreeQty;

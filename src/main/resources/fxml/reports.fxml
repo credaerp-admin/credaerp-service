@@ -48,7 +48,7 @@
             <VBox spacing="3" HBox.hgrow="ALWAYS">
                 <HBox spacing="8" alignment="CENTER_LEFT">
                     <Label text="GST Compliance Workspace" style="-fx-font-size: 14px; -fx-font-weight: 900; -fx-text-fill: -color-primary;" />
-                    <Label text="Accountant Mode" styleClass="report-badge, report-badge-compliance" />
+                    <Label text="CA Audit Mode" styleClass="report-badge, report-badge-compliance" />
                 </HBox>
                 <Label fx:id="gstWorkspaceHintLabel" text="Use this workspace to review outward, inward, HSN, and GST data integrity before handoff." style="-fx-font-size: 11px; -fx-text-fill: -t-text-muted;" wrapText="true" />
             </VBox>
@@ -93,11 +93,11 @@
             <!-- Row 1: Workspace Review (The "What we are filing" view) -->
             <HBox spacing="8" alignment="CENTER_LEFT">
                 <Label text="REVIEW:" styleClass="compliance-row-label" />
-                <Button text="Open GSTR-1" onAction="#openGstr1Workspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
-                <Button text="GSTR-2B Recon" onAction="#openGstr2Workspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="GSTR-1 →" onAction="#openGstr1Workspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="2B Recon →" onAction="#openGstr2Workspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
                 <Button text="IMS Review" onAction="#openImsWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
-                <Button text="3B Tie-out" onAction="#openGstr3bWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
-                <Button text="HSN Summary" onAction="#openHsnWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="3B Tie-out →" onAction="#openGstr3bWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
+                <Button text="HSN Summary →" onAction="#openHsnWorkspace" styleClass="report-toolbar-button, report-toolbar-button-secondary" prefHeight="28" />
             </HBox>
             
             <!-- Row 2: Portal Sync (The "Imports" view) -->
@@ -150,7 +150,7 @@
 
         <VBox spacing="0" VBox.vgrow="ALWAYS">
             <!-- Standard TableView for reports -->
-            <TableView fx:id="reportsTable" maxWidth="Infinity" styleClass="reports-table" fixedCellSize="36.0" minHeight="416.0" prefHeight="416.0" maxHeight="416.0" VBox.vgrow="ALWAYS">
+            <TableView fx:id="reportsTable" maxWidth="Infinity" styleClass="reports-table" VBox.vgrow="ALWAYS">
                 <placeholder><Label text="No records available for the selected period." /></placeholder>
             </TableView>
 

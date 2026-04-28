@@ -134,12 +134,18 @@ public abstract class BaseDAO<T> {
 
     public boolean delete(int id) {
         String sql = "DELETE FROM " + getTableName() + " WHERE id = ? AND tenant_id = ?";
+        long startTime = System.currentTimeMillis();
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, id);
             ps.setInt(2, TenantContext.getCurrentTenantId());
-            return ps.executeUpdate() > 0;
+            boolean success = ps.executeUpdate() > 0;
+            long duration = System.currentTimeMillis() - startTime;
+            if (duration > 500) {
+                logger.warn("SLOW QUERY: delete() on {} took {} ms", getTableName(), duration);
+            }
+            return success;
         } catch (SQLException e) {
             logger.error("Error in delete for table {} and ID {}: {}", getTableName(), id, e.getMessage(), e);
         }

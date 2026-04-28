@@ -17,11 +17,15 @@ import org.slf4j.LoggerFactory;
 
 public class PurchaseReturnDAO {
     private static final Logger logger = LoggerFactory.getLogger(PurchaseReturnDAO.class);
+    private GstFilingPeriodDAO filingPeriodDAO = new GstFilingPeriodDAO();
 
     public int saveReturn(PurchaseReturn pReturn) {
         if (pReturn == null || pReturn.getItems() == null || pReturn.getItems().isEmpty()) {
             logger.warn("Validation failed: Purchase return must contain at least one item.");
             return 0;
+        }
+        if (pReturn.getReturnDate() != null && filingPeriodDAO.isPeriodLocked(pReturn.getReturnDate().toLocalDate())) {
+            throw new IllegalStateException("GST Period is locked. No returns allowed for this date.");
         }
 
         int returnId = 0;

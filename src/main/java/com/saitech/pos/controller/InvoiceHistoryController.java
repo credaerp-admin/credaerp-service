@@ -9,6 +9,7 @@ import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.PrinterUtil;
 import com.saitech.pos.util.UiUtil;
+import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -70,6 +71,14 @@ public class InvoiceHistoryController implements Initializable {
     private Button prevPageBtn;
     @FXML
     private Button nextPageBtn;
+    @FXML
+    private TableColumn<SaleInvoice, String> irnStatusCol;
+    @FXML
+    private Button invoiceHistoryEInvoiceBtn;
+    @FXML
+    private Button invoiceHistoryCancelBtn;
+    @FXML
+    private Button invoiceHistoryReceivePaymentBtn;
 
     private int currentPage = 0;
     private static final int ITEMS_PER_PAGE = 10; // Global rule: 10 records per page
@@ -135,8 +144,30 @@ public class InvoiceHistoryController implements Initializable {
                 }
             }
         });
+        
+        irnStatusCol.setCellValueFactory(new PropertyValueFactory<>("irnStatus"));
+        irnStatusCol.setCellFactory(column -> new TableCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText("-");
+                    setStyle("");
+                } else {
+                    setText(item);
+                    if ("SUCCESS".equals(item)) {
+                        setStyle("-fx-text-fill: #166534; -fx-font-weight: bold;");
+                    } else if ("FAILED".equals(item)) {
+                        setStyle("-fx-text-fill: #991b1b; -fx-font-weight: bold;");
+                    } else {
+                        setStyle("-fx-text-fill: #854d0e; -fx-font-weight: bold;");
+                    }
+                }
+            }
+        });
 
         invoiceTable.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
+        invoiceTable.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> setUIBusy(false));
 
         // Double-click to view details
         invoiceTable.setOnMouseClicked(event -> {
@@ -604,12 +635,55 @@ public class InvoiceHistoryController implements Initializable {
         AppExecutor.runTask(loadCustomerTask);
     }
 
+    @FXML
+    private void handleGenerateIrn() {
+        SaleInvoice selected = invoiceTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showAlert("No Selection", "Please select an invoice to generate IRN.");
+            return;
+        }
+        if (selected.getCustomerGstin() == null || selected.getCustomerGstin().isBlank()) {
+            showAlert("B2C Invoice", "IRN is only required for B2B invoices with customer GSTIN.");
+            return;
+        }
+        if ("SUCCESS".equals(selected.getIrnStatus())) {
+            showAlert("Already Done", "IRN is already generated for this invoice.");
+            return;
+        }
+
+        setUIBusy(true);
+        AppExecutor.execute(() -> {
+            try {
+                new com.saitech.pos.service.IRNQueueService().processInvoice(selected);
+                Platform.runLater(() -> {
+                    setUIBusy(false);
+                    loadInvoices();
+                    showAlert("IRN Attempted", "The IRN generation process was triggered. Check status in a few seconds.");
+                });
+            } catch (Exception e) {
+                logger.error("Failed to trigger manual IRN", e);
+                Platform.runLater(() -> {
+                    setUIBusy(false);
+                    showAlert("Error", "Manual IRN generation failed: " + e.getMessage());
+                });
+            }
+        });
+    }
+
     private void setUIBusy(boolean busy) {
         if (historyProgress != null) historyProgress.setVisible(busy);
         invoiceTable.setDisable(busy);
         searchField.setDisable(busy);
         if (startDate != null) startDate.setDisable(busy);
         if (endDate != null) endDate.setDisable(busy);
+        
+        SaleInvoice selected = invoiceTable.getSelectionModel().getSelectedItem();
+        boolean isLocked = selected != null && selected.isLocked();
+        
+        if (invoiceHistoryCancelBtn != null) invoiceHistoryCancelBtn.setDisable(busy || isLocked);
+        if (invoiceHistoryReceivePaymentBtn != null) invoiceHistoryReceivePaymentBtn.setDisable(busy || isLocked);
+        if (invoiceHistoryEInvoiceBtn != null) invoiceHistoryEInvoiceBtn.setDisable(busy || isLocked);
+        
         if (prevPageBtn != null) prevPageBtn.setDisable(busy || currentPage == 0);
         if (nextPageBtn != null) nextPageBtn.setDisable(busy || (currentPage + 1) * ITEMS_PER_PAGE >= totalInvoices);
     }

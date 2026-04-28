@@ -78,7 +78,8 @@ public final class AdvanceOrderPrintLayout {
                         "2. Please bring this slip at the time of pickup.",
                         "3. Advance amount is non-forfeited but will be adjusted against the final bill.",
                         "4. Order status can be tracked via phone: " + (settings != null ? settings.getPhone() : "-")
-                )
+                ),
+                null
         );
     }
 

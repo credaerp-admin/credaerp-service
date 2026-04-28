@@ -28,6 +28,7 @@ public class PurchaseDAO {
     private VendorDAO vendorDAO = new VendorDAO();
     private ShortageDAO shortageDAO = new ShortageDAO();
     private AdvanceOrderDAO advanceOrderDAO = new AdvanceOrderDAO();
+    private GstFilingPeriodDAO filingPeriodDAO = new GstFilingPeriodDAO();
 
     public int savePurchase(PurchaseInvoice invoice) {
         Connection conn = null;
@@ -75,6 +76,9 @@ public class PurchaseDAO {
         if (invoice.getInvoiceDate() == null) {
             logger.warn("Validation failed: Purchase invoice date is required.");
             return 0;
+        }
+        if (filingPeriodDAO.isPeriodLocked(invoice.getInvoiceDate())) {
+            throw new IllegalStateException("GST Period is locked. No new purchases allowed for this date.");
         }
 
         BigDecimal calculatedLinesNet = invoice.getItems().stream()

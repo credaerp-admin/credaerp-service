@@ -20,7 +20,7 @@ public class LicenseGeneratorUtil {
     public static void main(String[] args) throws Exception {
         String pharmacyName = "Arogya Pharmacy";
         String hardwareFingerprint = "a3fd5b6dbd2d13b218c176a34937a219";
-        LocalDate expiryDate = LocalDate.now().plusDays(1);
+        LocalDate expiryDate = LocalDate.now().plusDays(2);
         String licenseType = "PREMIUM";
         int maxUsers = 1;
 

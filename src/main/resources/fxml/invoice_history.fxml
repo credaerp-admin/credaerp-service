@@ -59,6 +59,7 @@
                         <Button fx:id="invoiceHistoryReprintBtn" text="🖨️ Reprint" onAction="#handleReprint" styleClass="secondary-button"/>
                         <Button fx:id="invoiceHistoryReceivePaymentBtn" text="💵 Receive Payment" onAction="#handleReceivePayment" styleClass="secondary-button" style="-fx-text-fill: #16A34A;"/>
                         <Button fx:id="invoiceHistoryProcessReturnBtn" text="🔄 Process Return" onAction="#handleReturn" styleClass="secondary-button" style="-fx-text-fill: #F59E0B;"/>
+                        <Button fx:id="invoiceHistoryEInvoiceBtn" text="⚡ Gen E-Invoice" onAction="#handleGenerateIrn" styleClass="secondary-button" style="-fx-text-fill: #8B5CF6;"/>
                         <Button fx:id="invoiceHistoryCancelBtn" text="❌ Cancel" onAction="#handleCancel" styleClass="secondary-button" style="-fx-text-fill: #EF4444;"/>
                     </HBox>
                 </HBox>
@@ -72,6 +73,7 @@
                             <TableColumn fx:id="customerCol" text="Patient Name" prefWidth="200"/>
                             <TableColumn fx:id="amountCol" text="Net Amount" prefWidth="120"/>
                             <TableColumn fx:id="statusCol" text="Status" prefWidth="100"/>
+                            <TableColumn fx:id="irnStatusCol" text="IRN Status" prefWidth="120"/>
                         </columns>
                         <columnResizePolicy>
                             <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
