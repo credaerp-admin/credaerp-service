@@ -757,6 +757,38 @@ public class ExtendedReportDAO {
         return rows;
     }
 
+    public List<Map<String, Object>> getVariantStockReport() {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql = "SELECT i.name AS item_name, " +
+                "COALESCE(iv.size, '-') AS size, " +
+                "COALESCE(iv.color, '-') AS color, " +
+                "COALESCE(iv.sku, '-') AS sku, " +
+                "COALESCE(iv.current_stock, 0) AS stock_qty " +
+                "FROM item_variant iv " +
+                "JOIN item i ON iv.item_id = i.id AND i.tenant_id = iv.tenant_id " +
+                "WHERE iv.tenant_id = ? AND COALESCE(iv.current_stock, 0) > 0 " +
+                "ORDER BY i.name ASC, iv.size ASC, iv.color ASC";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
+                    row.put("size", JdbcUtil.safeGetString(rs, "size"));
+                    row.put("color", JdbcUtil.safeGetString(rs, "color"));
+                    row.put("sku", JdbcUtil.safeGetString(rs, "sku"));
+                    row.put("stock_qty", JdbcUtil.safeGetBigDecimal(rs, "stock_qty"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating variant stock report", e);
+        }
+        return rows;
+    }
+
     public List<Map<String, Object>> getVendorWiseExpiryIssue(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> rows = new ArrayList<>();
         String sql = "SELECT DATE(er.return_date) AS report_date, COALESCE(v.name, 'Unknown') AS vendor_name, " +
@@ -1559,7 +1591,8 @@ public class ExtendedReportDAO {
             "        WHEN COALESCE(sv.bill_count_90d, 0) = 0 AND cs.total_stock_value > 5000 THEN 'CASH DRAIN' " +
             "        WHEN cs.total_stock_packs > (COALESCE(sv.sold_qty_90d, 0) * 2) AND sv.sold_qty_90d > 0 THEN 'OVERSTOCKED' " +
             "        ELSE 'HEALTHY' " +
-            "    END AS status_flag " +
+            "    END AS status_flag, " +
+            "    (SELECT COUNT(*) FROM sales_item si2 WHERE si2.item_id = cs.item_id) AS lifetime_bill_count " +
             "FROM CurrentStock cs " +
             "LEFT JOIN SalesVelocity sv ON cs.item_id = sv.item_id " +
             "ORDER BY cs.total_stock_value DESC";
@@ -1599,6 +1632,94 @@ public class ExtendedReportDAO {
         }
         return rows;
     }
+    public List<Map<String, Object>> getBrandWiseSales(LocalDate startDate, LocalDate endDate) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql = "SELECT b.name AS brand_name, " +
+                "COUNT(DISTINCT si.sales_id) AS total_bills, " +
+                "SUM(si.quantity) AS total_qty, " +
+                "SUM(COALESCE(si.net_amount, 0) + COALESCE(si.discount_amount, 0)) AS total_gross_value, " +
+                "SUM(COALESCE(si.discount_amount, 0)) AS total_discount_value, " +
+                "SUM(COALESCE(si.taxable_value, 0)) AS total_taxable_value, " +
+                "SUM(COALESCE(si.tax_amount, 0)) AS total_tax_value, " +
+                "SUM(COALESCE(si.net_amount, 0)) AS total_sales_value " +
+                "FROM sales_item si " +
+                "JOIN sales_invoice s ON si.sales_id = s.id AND si.tenant_id = s.tenant_id " +
+                "JOIN item i ON si.item_id = i.id AND si.tenant_id = i.tenant_id " +
+                "JOIN brand b ON i.brand_id = b.id AND i.tenant_id = b.tenant_id " +
+                "WHERE s.invoice_date BETWEEN ? AND ? " +
+                "AND s.tenant_id = ? " +
+                "GROUP BY b.id, b.name " +
+                "ORDER BY total_sales_value DESC";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.valueOf(startDate.atStartOfDay()));
+            ps.setTimestamp(2, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("brand_name", JdbcUtil.safeGetString(rs, "brand_name"));
+                    row.put("total_bills", JdbcUtil.safeGetLong(rs, "total_bills"));
+                    row.put("total_qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
+                    row.put("total_gross_value", JdbcUtil.safeGetBigDecimal(rs, "total_gross_value"));
+                    row.put("total_discount_value", JdbcUtil.safeGetBigDecimal(rs, "total_discount_value"));
+                    row.put("total_taxable_value", JdbcUtil.safeGetBigDecimal(rs, "total_taxable_value"));
+                    row.put("total_tax_value", JdbcUtil.safeGetBigDecimal(rs, "total_tax_value"));
+                    row.put("total_sales_value", JdbcUtil.safeGetBigDecimal(rs, "total_sales_value"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating brand wise sales report", e);
+        }
+        return rows;
+    }
+
+    public List<Map<String, Object>> getCategoryWiseSales(LocalDate startDate, LocalDate endDate) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql = "SELECT c.name AS category_name, " +
+                "COUNT(DISTINCT si.sales_id) AS total_bills, " +
+                "SUM(si.quantity) AS total_qty, " +
+                "SUM(COALESCE(si.net_amount, 0) + COALESCE(si.discount_amount, 0)) AS total_gross_value, " +
+                "SUM(COALESCE(si.discount_amount, 0)) AS total_discount_value, " +
+                "SUM(COALESCE(si.taxable_value, 0)) AS total_taxable_value, " +
+                "SUM(COALESCE(si.tax_amount, 0)) AS total_tax_value, " +
+                "SUM(COALESCE(si.net_amount, 0)) AS total_sales_value " +
+                "FROM sales_item si " +
+                "JOIN sales_invoice s ON si.sales_id = s.id AND si.tenant_id = s.tenant_id " +
+                "JOIN item i ON si.item_id = i.id AND si.tenant_id = i.tenant_id " +
+                "JOIN category c ON i.category_id = c.id AND i.tenant_id = c.tenant_id " +
+                "WHERE s.invoice_date BETWEEN ? AND ? " +
+                "AND s.tenant_id = ? " +
+                "GROUP BY c.id, c.name " +
+                "ORDER BY total_sales_value DESC";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setTimestamp(1, Timestamp.valueOf(startDate.atStartOfDay()));
+            ps.setTimestamp(2, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("category_name", JdbcUtil.safeGetString(rs, "category_name"));
+                    row.put("total_bills", JdbcUtil.safeGetLong(rs, "total_bills"));
+                    row.put("total_qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
+                    row.put("total_gross_value", JdbcUtil.safeGetBigDecimal(rs, "total_gross_value"));
+                    row.put("total_discount_value", JdbcUtil.safeGetBigDecimal(rs, "total_discount_value"));
+                    row.put("total_taxable_value", JdbcUtil.safeGetBigDecimal(rs, "total_taxable_value"));
+                    row.put("total_tax_value", JdbcUtil.safeGetBigDecimal(rs, "total_tax_value"));
+                    row.put("total_sales_value", JdbcUtil.safeGetBigDecimal(rs, "total_sales_value"));
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating category wise sales report", e);
+        }
+        return rows;
+    }
+
 
     private Map<String, BigDecimal> loadOpeningStockBalances(LocalDateTime reportStart) {
         Map<String, BigDecimal> openingBalances = new HashMap<>();

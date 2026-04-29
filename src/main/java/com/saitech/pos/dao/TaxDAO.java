@@ -11,6 +11,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
+import com.saitech.pos.util.QueryResultCache;
 
 public class TaxDAO extends BaseDAO<Tax> {
     private static final Logger logger = LoggerFactory.getLogger(TaxDAO.class);
@@ -31,6 +33,44 @@ public class TaxDAO extends BaseDAO<Tax> {
         tax.setDescription(JdbcUtil.safeGetString(rs, "description"));
         tax.setCreatedAt(JdbcUtil.safeGetString(rs, "created_at"));
         return tax;
+    }
+
+    @Override
+    public List<Tax> getAll() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String cacheKey = "tenant_" + tenantId + "_tax_rates";
+
+        // Try cache first (5-minute TTL for tax rates - stable data)
+        List<Tax> cached = QueryResultCache.getInstance().get(cacheKey);
+        if (cached != null) {
+            logger.debug("Tax rates retrieved from cache (hit!)");
+            return cached;
+        }
+
+        // Fetch from database if not cached
+        List<Tax> taxes = super.getAll();
+
+        // Cache for 5 minutes (300 seconds)
+        QueryResultCache.getInstance().put(cacheKey, taxes, 300);
+        logger.info("Tax rates cached for 5 minutes | Count: {}", taxes.size());
+
+        return taxes;
+    }
+
+    public void invalidateTaxCache() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String cacheKey = "tenant_" + tenantId + "_tax_rates";
+        QueryResultCache.getInstance().invalidate(cacheKey);
+        logger.info("Tax cache invalidated for tenant {}", tenantId);
+    }
+
+    @Override
+    public boolean save(Tax tax) {
+        boolean success = super.save(tax);
+        if (success) {
+            invalidateTaxCache(); // Clear cache when tax changes
+        }
+        return success;
     }
 
     @Override

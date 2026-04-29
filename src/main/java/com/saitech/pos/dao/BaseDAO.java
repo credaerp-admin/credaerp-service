@@ -98,7 +98,7 @@ public abstract class BaseDAO<T> {
 
     protected abstract int getId(T entity);
 
-    private boolean insert(T entity) {
+    protected boolean insert(T entity) {
         String sql = buildInsertQuery();
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -119,7 +119,7 @@ public abstract class BaseDAO<T> {
         return false;
     }
 
-    private boolean update(T entity) {
+    protected boolean update(T entity) {
         String sql = buildUpdateQuery();
 
         try (Connection conn = DatabaseUtil.getConnection();

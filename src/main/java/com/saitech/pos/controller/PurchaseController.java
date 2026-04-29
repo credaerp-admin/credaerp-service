@@ -9,6 +9,7 @@ import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.service.TaxCalculationService;
 import com.saitech.pos.model.ItemVariant;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.Capabilities;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.UiUtil;
@@ -109,7 +110,11 @@ public class PurchaseController implements Initializable {
     @FXML
     private TextField batchField;
     @FXML
+    private VBox batchFieldBox;
+    @FXML
     private TextField expiryField;
+    @FXML
+    private VBox expiryFieldBox;
     @FXML
     private TextField qtyField;
     @FXML
@@ -258,6 +263,27 @@ public class PurchaseController implements Initializable {
 
         // Initialize with a new purchase
         newPurchase();
+        applyCapabilityGuards();
+    }
+
+    private void applyCapabilityGuards() {
+        boolean batchTrackingRequired = Capabilities.requiresBatchTracking();
+        boolean expiryTrackingRequired = Capabilities.requiresExpiryTracking();
+
+        if (batchFieldBox != null) {
+            batchFieldBox.setVisible(batchTrackingRequired);
+            batchFieldBox.setManaged(batchTrackingRequired);
+        }
+        if (expiryFieldBox != null) {
+            expiryFieldBox.setVisible(expiryTrackingRequired);
+            expiryFieldBox.setManaged(expiryTrackingRequired);
+        }
+        if (batchCol != null) {
+            batchCol.setVisible(batchTrackingRequired);
+        }
+        if (expiryCol != null) {
+            expiryCol.setVisible(expiryTrackingRequired);
+        }
     }
 
     private void setupItemEntryKeyboardFlow() {
@@ -998,7 +1024,7 @@ public class PurchaseController implements Initializable {
 
             // Retail Vertical: Handle Variants
             this.selectedVariant = null;
-            if (FeatureFlags.isRetail()) {
+            if (Capabilities.supportsVariants()) {
                 List<ItemVariant> variants = itemVariantDAO.findByItemId(item.getId());
                 if (variants != null && !variants.isEmpty()) {
                     showVariantSelector(item, variants);
@@ -1150,12 +1176,23 @@ public class PurchaseController implements Initializable {
                 return;
             }
 
-            if (batchField.getText().trim().isEmpty()) {
+            if (Capabilities.supportsVariants() && selectedVariant == null) {
+                java.util.List<ItemVariant> variants = itemVariantDAO.getVariantsByItem(selectedItem.getId());
+                if (variants != null && !variants.isEmpty()) {
+                    showAlert("Validation Error", "Please select a variant (Size/Color) for this item before adding.");
+                    return;
+                }
+            }
+
+            boolean requiresBatchTracking = Capabilities.requiresBatchTracking();
+            boolean requiresExpiryTracking = Capabilities.requiresExpiryTracking();
+
+            if (requiresBatchTracking && batchField.getText().trim().isEmpty()) {
                 showAlert("Validation Error", "Please enter batch number");
                 return;
             }
 
-            if (expiryField.getText() == null || expiryField.getText().trim().isEmpty()) {
+            if (requiresExpiryTracking && (expiryField.getText() == null || expiryField.getText().trim().isEmpty())) {
                 showAlert("Validation Error", "Please enter expiry in MM/YY format.");
                 return;
             }
@@ -1197,15 +1234,18 @@ public class PurchaseController implements Initializable {
             }
 
 
-            LocalDate expiryDate = parseExpiryMonthYear(expiryField.getText());
+            LocalDate expiryDate = null;
+            if (expiryField.getText() != null && !expiryField.getText().trim().isEmpty()) {
+                expiryDate = parseExpiryMonthYear(expiryField.getText());
+            }
             LocalDate invoiceDate = invoiceDatePicker.getValue();
 
-            if (expiryDate.isBefore(invoiceDate)) {
+            if (expiryDate != null && expiryDate.isBefore(invoiceDate)) {
                 showAlert("Validation Error", "Expiry date cannot be earlier than the invoice date.");
                 return;
             }
 
-            if (expiryDate.isBefore(invoiceDate.plusMonths(3))) {
+            if (expiryDate != null && expiryDate.isBefore(invoiceDate.plusMonths(3))) {
                 Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
                 alert.setTitle("Short Expiry Warning");
                 alert.setHeaderText("Item expires in less than 3 months.");
@@ -1224,7 +1264,7 @@ public class PurchaseController implements Initializable {
             }
             pi.setItemName(selectedItem.getName());
             pi.setGenericName(selectedItem.getGenericName());
-            pi.setBatchNo(batchField.getText().trim());
+            pi.setBatchNo(requiresBatchTracking ? batchField.getText().trim() : "");
             pi.setHsnCode(selectedItem.getHsnCode());
             pi.setExpiryDate(expiryDate);
             pi.setQuantity(quantity);

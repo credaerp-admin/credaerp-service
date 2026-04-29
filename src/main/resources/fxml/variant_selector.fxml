@@ -15,15 +15,19 @@
 
     <HBox alignment="CENTER_LEFT" spacing="10">
         <VBox HBox.hgrow="ALWAYS">
-            <Label text="Select Variant" styleClass="card-title-small"/>
+            <Label fx:id="stepLabel" text="Step 1: Select Size" styleClass="card-title-small" style="-fx-text-fill: -t-primary;"/>
             <Label fx:id="itemNameLabel" text="Product Name" style="-fx-text-fill: -t-text-muted; -fx-font-size: 13px;"/>
         </VBox>
+        <Button fx:id="backButton" text="⬅ Back" onAction="#handleBack" visible="false" styleClass="secondary-button" style="-fx-padding: 4 10;"/>
         <Button text="✖" onAction="#handleCancel" styleClass="icon-button-close"/>
     </HBox>
 
-    <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" prefHeight="350" styleClass="premium-scroll-pane">
-        <FlowPane fx:id="variantContainer" hgap="12" vgap="12" padding="${new javafx.geometry.Insets(5)}">
-            <!-- Cards will be added programmatically -->
+    <ScrollPane fitToWidth="true" VBox.vgrow="ALWAYS" prefHeight="300" styleClass="premium-scroll-pane" style="-fx-background-color: transparent;">
+        <FlowPane fx:id="variantContainer" hgap="12" vgap="12">
+            <padding>
+                <Insets top="10" right="10" bottom="10" left="10"/>
+            </padding>
+            <!-- Content added programmatically -->
         </FlowPane>
     </ScrollPane>
 

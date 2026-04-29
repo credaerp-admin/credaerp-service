@@ -167,7 +167,13 @@ public class DatabaseUtil {
             "CREATE INDEX IF NOT EXISTS idx_customer_tenant_name ON customer (tenant_id, name)",
             "CREATE INDEX IF NOT EXISTS idx_sales_return_sales_id ON sales_return (sales_id)",
             "CREATE INDEX IF NOT EXISTS idx_sales_invoice_customer_id ON sales_invoice (customer_id)",
-            "CREATE INDEX IF NOT EXISTS idx_sales_return_date_id ON sales_return (return_date DESC, id DESC)"
+            "CREATE INDEX IF NOT EXISTS idx_sales_return_date_id ON sales_return (return_date DESC, id DESC)",
+            // --- Additional performance indexes identified in optimization pass ---
+            "CREATE INDEX IF NOT EXISTS idx_sales_item_invoice_id ON sales_item (invoice_id)",
+            "CREATE INDEX IF NOT EXISTS idx_purchase_item_invoice_id ON purchase_item (invoice_id)",
+            "CREATE INDEX IF NOT EXISTS idx_item_batch_item_qty ON item_batch (item_id, quantity)",
+            "CREATE INDEX IF NOT EXISTS idx_gst_upload_log_period_tenant ON gst_upload_log (tenant_id, period)",
+            "CREATE INDEX IF NOT EXISTS idx_item_name_lower ON item (tenant_id, lower(name))"
         };
 
         try (Connection conn = getConnection();

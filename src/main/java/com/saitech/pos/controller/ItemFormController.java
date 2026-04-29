@@ -13,6 +13,7 @@ import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.UnitDAO;
 import com.saitech.pos.dao.RackDAO;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.Capabilities;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.model.ItemVariant;
@@ -116,6 +117,7 @@ public class ItemFormController {
     @FXML private TextField sizeField;
     @FXML private TextField styleCodeField;
     @FXML private TextField materialField;
+    @FXML private ComboBox<String> genderComboBox;
 
     // Variant Management
     @FXML private VBox variantSection;
@@ -175,6 +177,9 @@ public class ItemFormController {
             });
         }
         applyFeatureGuards();
+        if (genderComboBox != null) {
+            genderComboBox.setItems(FXCollections.observableArrayList("UNISEX", "MALE", "FEMALE", "KIDS"));
+        }
     }
 
     private void setupVariantTable() {
@@ -283,7 +288,7 @@ public class ItemFormController {
 
     private void applyFeatureGuards() {
         boolean isPharma = FeatureFlags.isPharmacy();
-        boolean isRetail = FeatureFlags.isRetail();
+        boolean supportsVariants = Capabilities.supportsVariants();
 
         if (genericNameContainer != null) {
             genericNameContainer.setVisible(isPharma);
@@ -294,12 +299,12 @@ public class ItemFormController {
             regulatoryCard.setManaged(isPharma);
         }
         if (retailSpecCard != null) {
-            retailSpecCard.setVisible(isRetail);
-            retailSpecCard.setManaged(isRetail);
+            retailSpecCard.setVisible(supportsVariants);
+            retailSpecCard.setManaged(supportsVariants);
         }
         if (variantSection != null) {
-            variantSection.setVisible(isRetail);
-            variantSection.setManaged(isRetail);
+            variantSection.setVisible(supportsVariants);
+            variantSection.setManaged(supportsVariants);
         }
         
         // Individual pharma fields in general section
@@ -577,6 +582,7 @@ public class ItemFormController {
         if (sizeField != null) sizeField.clear();
         if (styleCodeField != null) styleCodeField.clear();
         if (materialField != null) materialField.clear();
+        if (genderComboBox != null) genderComboBox.setValue(null);
     }
 
     private void setupComboBoxes() {
@@ -810,12 +816,13 @@ public class ItemFormController {
             if (sizeField != null) sizeField.setText(item.getSize());
             if (styleCodeField != null) styleCodeField.setText(item.getStyleCode());
             if (materialField != null) materialField.setText(item.getMaterial());
+            if (genderComboBox != null) genderComboBox.setValue(item.getGender());
             
             pendingAutoFillUnitId = item.getUnitId() > 0 ? item.getUnitId() : null;
 
             // Load Variants
             itemVariants.clear();
-            if (FeatureFlags.isRetail()) {
+            if (Capabilities.supportsVariants()) {
                 itemVariants.addAll(variantDAO.getVariantsByItem(item.getId()));
             }
 
@@ -1158,6 +1165,7 @@ public class ItemFormController {
             if (sizeField != null) currentItem.setSize(sizeField.getText().trim());
             if (styleCodeField != null) currentItem.setStyleCode(styleCodeField.getText().trim());
             if (materialField != null) currentItem.setMaterial(materialField.getText().trim());
+            if (genderComboBox != null) currentItem.setGender(genderComboBox.getValue());
 
             Schedule schedule = scheduleComboBox.getValue();
             if (schedule != null) {
@@ -1241,7 +1249,7 @@ public class ItemFormController {
 
                     boolean saved = itemDAO.saveItem(itemToSave);
                     
-                    if (saved && FeatureFlags.isRetail()) {
+                    if (saved && Capabilities.supportsVariants()) {
                         // Save variants
                         for (ItemVariant v : itemVariants) {
                             v.setItemId(itemToSave.getId());

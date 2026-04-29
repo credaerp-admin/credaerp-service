@@ -48,6 +48,7 @@ public class Item {
     private String size;
     private String styleCode;
     private String material;
+    private String gender;
 
 
     public BigDecimal getUnitRatio() {

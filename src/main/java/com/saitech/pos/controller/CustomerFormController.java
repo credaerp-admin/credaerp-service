@@ -3,6 +3,7 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.CustomerDAO;
 import com.saitech.pos.model.Customer;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.Capabilities;
 import com.saitech.pos.util.GstComplianceUtil;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
@@ -54,6 +55,10 @@ public class CustomerFormController {
     @FXML
     private ComboBox<String> gstRegistrationTypeComboBox;
     @FXML
+    private VBox creditLimitBox;
+    @FXML
+    private TextField creditLimitField;
+    @FXML
     private Button customerFormCancelBtn;
     @FXML
     private Button customerFormSaveBtn;
@@ -100,6 +105,11 @@ public class CustomerFormController {
             doctorBox.setVisible(isPharmacy);
             doctorBox.setManaged(isPharmacy);
         }
+        if (creditLimitBox != null) {
+            boolean showCreditLimit = Capabilities.supportsCustomerCreditLimit();
+            creditLimitBox.setVisible(showCreditLimit);
+            creditLimitBox.setManaged(showCreditLimit);
+        }
     }
 
     public void setCustomer(Customer customer) {
@@ -115,6 +125,9 @@ public class CustomerFormController {
             pincodeField.setText(customer.getPincode());
             gstNoField.setText(customer.getGstNo());
             stateCodeField.setText(customer.getStateCode());
+            if (creditLimitField != null) {
+                creditLimitField.setText(customer.getCreditLimit() != null ? customer.getCreditLimit().toPlainString() : "0.00");
+            }
             if (gstRegistrationTypeComboBox != null) {
                 String registrationType = GstComplianceUtil.trimToEmpty(customer.getGstRegistrationType());
                 gstRegistrationTypeComboBox.setValue(
@@ -167,6 +180,7 @@ public class CustomerFormController {
         customerToSave.setGstNo(normalizedGstin);
         customerToSave.setStateCode(resolvedStateCode);
         customerToSave.setGstRegistrationType(resolvedRegistrationType);
+        customerToSave.setCreditLimit(parseNonNegativeAmount(creditLimitField, "Credit limit"));
 
         setFormBusy(true);
         Task<Boolean> saveTask = new Task<>() {
@@ -230,6 +244,13 @@ public class CustomerFormController {
         if (!GstComplianceUtil.isValidOptionalGstin(normalizedGstin)) {
             errmsg.append("GSTIN format or checksum is not valid.\n");
         }
+        if (creditLimitField != null && creditLimitBox != null && creditLimitBox.isManaged()) {
+            try {
+                parseNonNegativeAmount(creditLimitField, "Credit limit");
+            } catch (IllegalArgumentException ex) {
+                errmsg.append(ex.getMessage()).append('\n');
+            }
+        }
         
         String inputStateCode = GstComplianceUtil.normalizeStateCode(trimmedText(stateCodeField));
         if (inputStateCode.isEmpty()) {
@@ -265,8 +286,28 @@ public class CustomerFormController {
         if (gstNoField != null) gstNoField.setDisable(busy);
         if (stateCodeField != null) stateCodeField.setDisable(busy);
         if (gstRegistrationTypeComboBox != null) gstRegistrationTypeComboBox.setDisable(busy);
+        if (creditLimitField != null) creditLimitField.setDisable(busy);
         if (customerFormSaveBtn != null) customerFormSaveBtn.setDisable(busy);
         if (customerFormCancelBtn != null) customerFormCancelBtn.setDisable(busy);
+    }
+
+    private java.math.BigDecimal parseNonNegativeAmount(TextField field, String label) {
+        if (field == null) {
+            return java.math.BigDecimal.ZERO;
+        }
+        String raw = trimmedText(field);
+        if (raw.isEmpty()) {
+            return java.math.BigDecimal.ZERO;
+        }
+        try {
+            java.math.BigDecimal amount = new java.math.BigDecimal(raw);
+            if (amount.compareTo(java.math.BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException(label + " cannot be negative.");
+            }
+            return amount;
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException(label + " must be a valid amount.");
+        }
     }
 
     private void showAlert(String title, String content) {

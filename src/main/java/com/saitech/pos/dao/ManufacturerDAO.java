@@ -5,8 +5,13 @@ import com.saitech.pos.util.TenantContext;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import com.saitech.pos.util.QueryResultCache;
 
 public class ManufacturerDAO extends BaseDAO<Manufacturer> {
+    private static final Logger logger = LoggerFactory.getLogger(ManufacturerDAO.class);
 
     @Override
     protected String getTableName() {
@@ -25,6 +30,40 @@ public class ManufacturerDAO extends BaseDAO<Manufacturer> {
         mfr.setGstNo(rs.getString("gst_no"));
         mfr.setCreatedAt(rs.getString("created_at"));
         return mfr;
+    }
+
+    @Override
+    public List<Manufacturer> getAll() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String cacheKey = "tenant_" + tenantId + "_manufacturers";
+
+        List<Manufacturer> cached = QueryResultCache.getInstance().get(cacheKey);
+        if (cached != null) {
+            logger.debug("Manufacturers retrieved from cache");
+            return cached;
+        }
+
+        List<Manufacturer> mfrs = super.getAll();
+        // 1 hour TTL for manufacturers
+        QueryResultCache.getInstance().put(cacheKey, mfrs, 3600);
+        logger.info("Manufacturers cached for 1 hour | Count: {}", mfrs.size());
+
+        return mfrs;
+    }
+
+    public void invalidateManufacturerCache() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        QueryResultCache.getInstance().invalidate("tenant_" + tenantId + "_manufacturers");
+        logger.info("Manufacturer cache invalidated for tenant {}", tenantId);
+    }
+
+    @Override
+    public boolean save(Manufacturer mfr) {
+        boolean success = super.save(mfr);
+        if (success) {
+            invalidateManufacturerCache();
+        }
+        return success;
     }
 
     @Override

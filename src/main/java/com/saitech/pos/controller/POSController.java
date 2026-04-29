@@ -26,7 +26,9 @@ import com.saitech.pos.util.PrinterUtil;
 import com.saitech.pos.util.SalePaymentUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.UiUtil;
+import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AdvanceOrderWorkflowUtil;
+import com.saitech.pos.util.Capabilities;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.PosWorkflowContext;
 import com.saitech.pos.util.FeatureFlags;
@@ -113,6 +115,8 @@ public class POSController implements Initializable {
     @FXML
     private TableColumn<SaleItem, String> discCol; // Item-level discount %
     @FXML
+    private TableColumn<SaleItem, String> discAmountCol; // Item-level flat discount (Rs.)
+    @FXML
     private TableColumn<SaleItem, BigDecimal> itemPriceCol; // Base price (excl tax)
     @FXML
     private TableColumn<SaleItem, BigDecimal> cgstCol; // CGST amount
@@ -198,6 +202,10 @@ public class POSController implements Initializable {
     private Button holdBillBtn;
     @FXML
     private Button resumeBillBtn;
+    @FXML
+    private HBox exchangeBox;
+    @FXML
+    private Button exchangeBtn;
 
     private ObservableList<SaleItem> billItems = FXCollections.observableArrayList();
     private ItemDAO itemDAO = new ItemDAO();
@@ -345,8 +353,11 @@ public class POSController implements Initializable {
                 if (item.getGenericName() != null && !item.getGenericName().isEmpty()) {
                     display += " [" + item.getGenericName() + "]";
                 }
+                if (item.getRackName() != null && !item.getRackName().isEmpty()) {
+                    display += " (Rack: " + item.getRackName() + ")";
+                }
                 if (item.getBarcode() != null && !item.getBarcode().isEmpty()) {
-                    display += " (" + item.getBarcode() + ")";
+                    display += " {" + item.getBarcode() + "}";
                 }
                 return display;
             }
@@ -428,6 +439,12 @@ public class POSController implements Initializable {
                 });
             }
         });
+
+        if (exchangeBox != null) {
+            exchangeBox.setManaged(Capabilities.supportsExchangeWorkflow());
+            exchangeBox.setVisible(Capabilities.supportsExchangeWorkflow());
+        }
+
         // Apply Terminology
         applyTerminology();
     }
@@ -456,7 +473,7 @@ public class POSController implements Initializable {
 
     private void addSelectedItemToBill(Item item) {
         if (item != null) {
-            if (FeatureFlags.isRetail() || smartBillingToggle.isSelected()) {
+            if (Capabilities.supportsVariants() || smartBillingToggle.isSelected()) {
                 // If it's a direct SKU barcode scan, we should resolve variant instantly
                 String input = searchField.getText().trim();
                 ItemVariant skuResolvedVariant = variantDAO.getVariantBySku(input);
@@ -582,12 +599,12 @@ public class POSController implements Initializable {
         
         // Toggle Column Visibility
         if (variantCol != null) {
-            variantCol.setVisible(smart);
+            variantCol.setVisible(smart && Capabilities.supportsVariants());
         }
         
         // Hide Pharmacy specific columns in Smart Mode
-        if (batchCol != null) batchCol.setVisible(!smart);
-        if (expiryCol != null) expiryCol.setVisible(!smart);
+        if (batchCol != null) batchCol.setVisible(!smart && Capabilities.requiresBatchTracking());
+        if (expiryCol != null) expiryCol.setVisible(!smart && Capabilities.requiresExpiryTracking());
         if (hsnCol != null) hsnCol.setVisible(!smart);
         if (rackCol != null) rackCol.setVisible(true); // Requirement: Rack should be visible even in smart mode
         if (looseQtyCol != null) looseQtyCol.setVisible(!smart);
@@ -621,6 +638,7 @@ public class POSController implements Initializable {
         TableFormatUtil.bindColumnWidth(looseQtyCol, billTable, 0.04);
         TableFormatUtil.bindColumnWidth(mrpCol, billTable, 0.07);
         TableFormatUtil.bindColumnWidth(discCol, billTable, 0.05);
+        TableFormatUtil.bindColumnWidth(discAmountCol, billTable, 0.05);
         TableFormatUtil.bindColumnWidth(cgstCol, billTable, 0.05);
         TableFormatUtil.bindColumnWidth(sgstCol, billTable, 0.05);
         TableFormatUtil.bindColumnWidth(netCol, billTable, 0.09);
@@ -873,6 +891,35 @@ public class POSController implements Initializable {
             }
         });
 
+        // Discount Amount Column (Flat Rs)
+        discAmountCol.setCellValueFactory(cellData -> {
+            BigDecimal da = cellData.getValue().getFlatDiscount();
+            return new SimpleStringProperty(da == null || da.compareTo(BigDecimal.ZERO) == 0 ? "" : String.format("%.2f", da));
+        });
+        discAmountCol.setStyle("-fx-alignment: CENTER-RIGHT; -fx-font-weight: bold; -fx-text-fill: -t-danger;");
+        discAmountCol.setCellFactory(TextFieldTableCell.forTableColumn());
+        discAmountCol.setOnEditCommit(event -> {
+            SaleItem item = event.getRowValue();
+            String newVal = event.getNewValue();
+            try {
+                if (newVal == null || newVal.trim().isEmpty()) {
+                    item.setFlatDiscount(BigDecimal.ZERO);
+                } else {
+                    BigDecimal da = new BigDecimal(newVal.trim());
+                    if (da.compareTo(BigDecimal.ZERO) < 0) da = BigDecimal.ZERO;
+                    item.setFlatDiscount(da);
+                }
+                updateTotals();
+                billTable.refresh();
+                Platform.runLater(() -> {
+                    billTable.getSelectionModel().clearSelection();
+                    searchField.requestFocus();
+                });
+            } catch (Exception e) {
+                billTable.refresh();
+            }
+        });
+
         // Item Price Column (Base price before tax)
         itemPriceCol.setCellValueFactory(new PropertyValueFactory<>("itemPrice"));
         itemPriceCol.setStyle("-fx-alignment: CENTER-RIGHT;");
@@ -1000,9 +1047,15 @@ public class POSController implements Initializable {
                 ? (item.getTaxPercent() != null ? item.getTaxPercent() : BigDecimal.ZERO)
                 : BigDecimal.ZERO;
 
+        BigDecimal discPercent = item.getDiscountPercent() != null ? item.getDiscountPercent() : BigDecimal.ZERO;
+        BigDecimal flatDisc = item.getFlatDiscount() != null ? item.getFlatDiscount() : BigDecimal.ZERO;
+        BigDecimal totalDisc = mrpValue.multiply(discPercent).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP).add(flatDisc);
+        item.setDiscountAmount(totalDisc);
+        BigDecimal discountedMrp = mrpValue.subtract(totalDisc);
+
         // Calculate Gross Tax (before invoice-level discount)
         TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
-                mrpValue, 
+                discountedMrp, 
                 effectiveTaxPercent, 
                 isInterstate, 
                 true // Inclusive (MRP based)
@@ -1420,7 +1473,7 @@ public class POSController implements Initializable {
         if (itemCountLabel != null)
             itemCountLabel.setText(String.valueOf(billItems.size()));
             
-        billTable.refresh();
+        // Note: callers invoke billTable.refresh() where needed; no extra refresh here to avoid double-render.
         refreshPaymentSummary();
     }
 
@@ -2374,6 +2427,22 @@ public class POSController implements Initializable {
     }
 
     @FXML
+    private void handleExchange() {
+        try {
+            javafx.fxml.FXMLLoader loader = new javafx.fxml.FXMLLoader(getClass().getResource("/fxml/sale_exchange.fxml"));
+            javafx.scene.Parent root = loader.load();
+            javafx.stage.Stage stage = new javafx.stage.Stage();
+            stage.setTitle("Sale Exchange");
+            stage.setScene(new javafx.scene.Scene(root, 1000, 700));
+            stage.initModality(javafx.stage.Modality.APPLICATION_MODAL);
+            stage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Error opening Sale Exchange", e);
+            showAlert("Could not open Exchange window: " + e.getMessage(), Alert.AlertType.ERROR);
+        }
+    }
+
+    @FXML
     private void handleResumeHeldBill() {
         if (!billItems.isEmpty()) {
             Alert replaceAlert = new Alert(Alert.AlertType.CONFIRMATION);
@@ -2478,6 +2547,9 @@ public class POSController implements Initializable {
         }
         if (resumeBillBtn != null) {
             resumeBillBtn.setDisable(busy);
+        }
+        if (exchangeBtn != null) {
+            exchangeBtn.setDisable(busy);
         }
         if (splitPaymentBtn != null) {
             splitPaymentBtn.setDisable(busy);

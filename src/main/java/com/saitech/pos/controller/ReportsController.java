@@ -436,16 +436,17 @@ public class ReportsController implements Initializable {
     private void showPurchaseInvoiceDrillDown(int invoiceId) {
         AppExecutor.execute(() -> {
             PurchaseInvoice inv = purchaseDAO.getInvoiceById(invoiceId);
+            // Fetch items on background thread to avoid blocking FX thread
+            List<PurchaseItem> items = inv != null ? purchaseDAO.getInvoiceItems(inv.getId()) : List.of();
             Platform.runLater(() -> {
                 if (inv != null) {
-                    showPurchaseDetailsDialog(inv);
+                    showPurchaseDetailsDialog(inv, items);
                 }
             });
         });
     }
 
-    private void showPurchaseDetailsDialog(PurchaseInvoice selected) {
-        List<PurchaseItem> items = purchaseDAO.getInvoiceItems(selected.getId());
+    private void showPurchaseDetailsDialog(PurchaseInvoice selected, List<PurchaseItem> items) {
         StringBuilder sb = new StringBuilder();
         sb.append("=== PROCUREMENT DETAILS ===\n");
         sb.append("Invoice No     : ").append(selected.getInvoiceNo()).append("\n");
@@ -509,6 +510,16 @@ public class ReportsController implements Initializable {
         BigDecimal totalTax = BigDecimal.ZERO;
         BigDecimal totalNet = BigDecimal.ZERO;
 
+        // Cache column titles once outside the loop — avoids repeated JavaFX node lookup per row
+        List<TableColumn<ObservableList<String>, ?>> cols = reportsTable.getColumns();
+        Map<Integer, String> cachedColTitles = new HashMap<>();
+        for (Map.Entry<Integer, ColumnType> entry : columnTypeMap.entrySet()) {
+            int idx = entry.getKey();
+            if (idx < cols.size()) {
+                cachedColTitles.put(idx, cols.get(idx).getText().toUpperCase());
+            }
+        }
+
         for (ObservableList<String> row : filteredData) {
             for (Map.Entry<Integer, ColumnType> entry : columnTypeMap.entrySet()) {
                 int idx = entry.getKey();
@@ -519,7 +530,7 @@ public class ReportsController implements Initializable {
                     try {
                         BigDecimal amt = new BigDecimal(val.replace(",", ""));
                         if (type == ColumnType.AMOUNT) {
-                            String title = reportsTable.getColumns().get(idx).getText().toUpperCase();
+                            String title = cachedColTitles.getOrDefault(idx, "");
                             if (title.contains("TAXABLE")) totalTaxable = totalTaxable.add(amt);
                             else if (title.contains("TAX")) totalTax = totalTax.add(amt);
                             else if (title.contains("NET") || title.contains("TOTAL") || title.contains("GROSS")) totalNet = totalNet.add(amt);
@@ -529,7 +540,7 @@ public class ReportsController implements Initializable {
             }
         }
 
-        final String summaryText = String.format("Taxable: Rs. %,.2f | Tax: Rs. %,.2f | Total: Rs. %,.2f", 
+        final String summaryText = String.format("Taxable: Rs. %,.2f | Tax: Rs. %,.2f | Total: Rs. %,.2f",
                 totalTaxable, totalTax, totalNet);
         Platform.runLater(() -> reportSummaryLabel.setText(summaryText));
     }
@@ -821,8 +832,34 @@ public class ReportsController implements Initializable {
                 new ReportColumn("Suggested Reorder", "Suggested Reorder", 0.104, ColumnType.QTY),
                 new ReportColumn("Movement", "Movement", 0.096, ColumnType.TEXT),
                 new ReportColumn("Health Status", "Health Status", 0.096, ColumnType.TEXT)
+            }),
+            new ExtendedReportMeta("variantStockReport", "Variant Stock Report", "Snapshot of on-hand inventory grouped by variant attributes (size, color).", "Use this to track apparel stock and prevent size stockouts.", "Operations workspace", "Inventory control", "Built from variant ledger.", true, new ReportColumn[]{
+                new ReportColumn("Item", "item_name", 0.25, ColumnType.TEXT),
+                new ReportColumn("Size", "size", 0.15, ColumnType.TEXT),
+                new ReportColumn("Color", "color", 0.15, ColumnType.TEXT),
+                new ReportColumn("SKU", "sku", 0.20, ColumnType.TEXT),
+                new ReportColumn("Stock Qty", "stock_qty", 0.15, ColumnType.QTY)
+            }),
+            new ExtendedReportMeta("brandSales", "Brand Wise Sales", "Sales performance rollup by item brand.", "Review brand contribution and performance trends.", "Operations workspace", "Sales analytics", "Aggregated from posted sales invoices.", false, new ReportColumn[]{
+                new ReportColumn("Brand", "brand_name", 0.20, ColumnType.TEXT),
+                new ReportColumn("Bills", "total_bills", 0.10, ColumnType.INTEGER),
+                new ReportColumn("Qty Sold", "total_qty", 0.10, ColumnType.QTY),
+                new ReportColumn("Gross", "total_gross_value", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Discount", "total_discount_value", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Taxable", "total_taxable_value", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Tax", "total_tax_value", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Net Sales", "total_sales_value", 0.12, ColumnType.AMOUNT)
+            }),
+            new ExtendedReportMeta("categorySales", "Category Wise Sales", "Sales performance rollup by item category.", "Review category-level sales contribution.", "Operations workspace", "Sales analytics", "Aggregated from posted sales invoices.", false, new ReportColumn[]{
+                new ReportColumn("Category", "category_name", 0.20, ColumnType.TEXT),
+                new ReportColumn("Bills", "total_bills", 0.10, ColumnType.INTEGER),
+                new ReportColumn("Qty Sold", "total_qty", 0.10, ColumnType.QTY),
+                new ReportColumn("Gross", "total_gross_value", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Discount", "total_discount_value", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Taxable", "total_taxable_value", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Tax", "total_tax_value", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Net Sales", "total_sales_value", 0.12, ColumnType.AMOUNT)
             })
-
         );
     }
 
@@ -1158,6 +1195,7 @@ public class ReportsController implements Initializable {
             case "freeQty" -> extendedReportDAO.getFreeQuantitySummary(sDate, eDate);
             case "groupwiseStockValue" -> extendedReportDAO.getGroupwiseStockValue();
             case "vendorwiseStock" -> extendedReportDAO.getVendorwiseStock();
+            case "variantStockReport" -> extendedReportDAO.getVariantStockReport();
             case "vendorWiseExpiryIssue" -> extendedReportDAO.getVendorWiseExpiryIssue(sDate, eDate);
             case "purchaseOrderAdjustment" -> extendedReportDAO.getPurchaseOrderAdjustments(sDate, eDate);
             case "advanceOrderFulfillment" -> extendedReportDAO.getAdvanceOrderFulfillmentReport(sDate, eDate);
@@ -1168,6 +1206,8 @@ public class ReportsController implements Initializable {
             case "hRegister" -> extendedReportDAO.getScheduleHRegister(sDate, eDate);
             case "inventoryAging" -> extendedReportDAO.getInventoryAgingReport();
             case "movementAnalysisExtended" -> extendedReportDAO.getInventoryMovementAnalysis();
+            case "brandSales" -> extendedReportDAO.getBrandWiseSales(sDate, eDate);
+            case "categorySales" -> extendedReportDAO.getCategoryWiseSales(sDate, eDate);
             default -> Collections.emptyList();
         };
 
@@ -1226,20 +1266,6 @@ public class ReportsController implements Initializable {
         reportsTable.getColumns().add(TableFormatUtil.createListColumn(title, index, ratio, type, reportsTable));
     }
 
-    private boolean isBadgeColumn(String title) {
-        return List.of("Status", "Type", "PayMode", "Classification", "Section", "Supply", "Severity", "Metric").stream().anyMatch(title::equalsIgnoreCase);
-    }
-
-    private String resolveBadgeStyle(String value) {
-        String val = value.toUpperCase();
-        if (val.contains("EXPIRED") || val.contains("RISK") || val.contains("MISMATCH") || val.contains("HIGH")) return "-fx-background-color: #fee2e2; -fx-text-fill: #991b1b; -fx-background-radius: 4; -fx-padding: 2 6;";
-        if (val.contains("WARNING") || val.contains("CRITICAL") || val.contains("WARN") || val.contains("BLOCKER")) return "-fx-background-color: #ffedd5; -fx-text-fill: #9a3412; -fx-background-radius: 4; -fx-padding: 2 6;";
-        if (val.contains("REVIEW")) return "-fx-background-color: #fef9c3; -fx-text-fill: #854d0e; -fx-background-radius: 4; -fx-padding: 2 6;";
-        if (val.contains("RCM")) return "-fx-background-color: #dbeafe; -fx-text-fill: #1d4ed8; -fx-background-radius: 4; -fx-padding: 2 6;";
-        if (val.contains("READY") || val.contains("OK") || val.contains("MATCHED")) return "-fx-background-color: #dcfce7; -fx-text-fill: #166534; -fx-background-radius: 4; -fx-padding: 2 6;";
-        if (val.contains("SALE") || val.contains("CASH")) return "-fx-background-color: #dcfce7; -fx-text-fill: #166534; -fx-background-radius: 4; -fx-padding: 2 6;";
-        return "-fx-background-color: #f3f4f6; -fx-text-fill: #374151; -fx-background-radius: 4; -fx-padding: 2 6;";
-    }
 
     // --- Standard Column Setups ---
 

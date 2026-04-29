@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.saitech.pos.util.QueryResultCache;
 
 public class CategoryDAO extends BaseDAO<Category> {
     private static final Logger logger = LoggerFactory.getLogger(CategoryDAO.class);
@@ -29,6 +30,40 @@ public class CategoryDAO extends BaseDAO<Category> {
         category.setDescription(rs.getString("description"));
         category.setCreatedAt(rs.getString("created_at"));
         return category;
+    }
+
+    @Override
+    public List<Category> getAll() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String cacheKey = "tenant_" + tenantId + "_categories";
+
+        List<Category> cached = QueryResultCache.getInstance().get(cacheKey);
+        if (cached != null) {
+            logger.debug("Categories retrieved from cache");
+            return cached;
+        }
+
+        List<Category> categories = super.getAll();
+        // 30 minute TTL for categories
+        QueryResultCache.getInstance().put(cacheKey, categories, 1800);
+        logger.info("Categories cached for 30 minutes | Count: {}", categories.size());
+
+        return categories;
+    }
+
+    public void invalidateCategoryCache() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        QueryResultCache.getInstance().invalidate("tenant_" + tenantId + "_categories");
+        logger.info("Category cache invalidated for tenant {}", tenantId);
+    }
+
+    @Override
+    public boolean save(Category category) {
+        boolean success = super.save(category);
+        if (success) {
+            invalidateCategoryCache();
+        }
+        return success;
     }
 
     @Override

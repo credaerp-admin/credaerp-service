@@ -12,6 +12,7 @@ import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.LicenseManager;
 import com.saitech.pos.util.ProductionMonitoringInitializer;
 import com.saitech.pos.util.UiUtil;
+import com.saitech.pos.service.CacheMonitoringService;
 import com.saitech.pos.util.print.PdfExportRuntime;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
@@ -81,6 +82,8 @@ public class App extends Application {
         // Production monitoring is intentionally skipped in test mode to keep JavaFX startup deterministic.
         if (!testMode) {
             ProductionMonitoringInitializer.initializeMonitoring();
+            CacheMonitoringService.schedulePeriodicReporting();
+            logger.info("Cache monitoring service started");
         }
 
         // Check for First-Boot Branding Setup

@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.saitech.pos.util.QueryResultCache;
 
 public class UnitDAO extends BaseDAO<Unit> {
     private static final Logger logger = LoggerFactory.getLogger(UnitDAO.class);
@@ -42,6 +43,40 @@ public class UnitDAO extends BaseDAO<Unit> {
         unit.setPackingUnit(rs.getBoolean("is_packing_unit"));
         unit.setCreatedAt(rs.getString("created_at"));
         return unit;
+    }
+
+    @Override
+    public List<Unit> getAll() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String cacheKey = "tenant_" + tenantId + "_units";
+
+        List<Unit> cached = QueryResultCache.getInstance().get(cacheKey);
+        if (cached != null) {
+            logger.debug("Units retrieved from cache");
+            return cached;
+        }
+
+        List<Unit> units = super.getAll();
+        // Longer TTL for units (1 hour = 3600 seconds) - change very rarely
+        QueryResultCache.getInstance().put(cacheKey, units, 3600);
+        logger.info("Units cached for 1 hour | Count: {}", units.size());
+
+        return units;
+    }
+
+    public void invalidateUnitCache() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        QueryResultCache.getInstance().invalidate("tenant_" + tenantId + "_units");
+        logger.info("Unit cache invalidated for tenant {}", tenantId);
+    }
+
+    @Override
+    public boolean save(Unit unit) {
+        boolean success = super.save(unit);
+        if (success) {
+            invalidateUnitCache();
+        }
+        return success;
     }
 
     @Override

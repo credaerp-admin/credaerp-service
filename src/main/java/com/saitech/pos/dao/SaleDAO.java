@@ -88,6 +88,7 @@ public class SaleDAO {
             conn = DatabaseUtil.getConnection();
             previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
+            validateCustomerCreditLimit(conn, invoice);
             
             // Generate invoice number
             String invoiceNo = generateInvoiceNo();
@@ -108,8 +109,8 @@ public class SaleDAO {
                     "transaction_id, terminal_id, payment_response, round_off, tenant_id, " +
                     "original_invoice_no, original_invoice_date, is_amendment, " +
                     "irn, ack_no, ack_date, signed_qr_code, transporter_id, transporter_name, vehicle_no, distance, " +
-                    "irn_status, irn_error_msg, irn_retry_count, last_retry_at) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "irn_status, irn_error_msg, irn_retry_count, last_retry_at, exchange_linked_invoice_id) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             try (PreparedStatement psInvoice = conn.prepareStatement(sqlInvoice, Statement.RETURN_GENERATED_KEYS)) {
                 int paramIndex = 1;
@@ -166,6 +167,7 @@ public class SaleDAO {
                 psInvoice.setString(paramIndex++, invoice.getIrnErrorMsg());
                 psInvoice.setInt(paramIndex++, invoice.getIrnRetryCount());
                 psInvoice.setTimestamp(paramIndex++, invoice.getLastRetryAt() != null ? Timestamp.valueOf(invoice.getLastRetryAt()) : null);
+                psInvoice.setObject(paramIndex++, invoice.getExchangeLinkedInvoiceId() != null && invoice.getExchangeLinkedInvoiceId() > 0 ? invoice.getExchangeLinkedInvoiceId() : null);
 
                 psInvoice.executeUpdate();
 
@@ -505,6 +507,38 @@ public class SaleDAO {
 
     private void updateCustomerCreditBalance(Connection conn, int customerId, BigDecimal amount) throws SQLException {
         new CustomerDAO().syncOutstandingBalance(conn, customerId);
+    }
+
+    private void validateCustomerCreditLimit(Connection conn, SaleInvoice invoice) throws SQLException {
+        if (invoice == null || invoice.getCustomerId() <= 0) {
+            return;
+        }
+        BigDecimal incrementalReceivable = invoice.getBalanceAmount() != null ? invoice.getBalanceAmount() : BigDecimal.ZERO;
+        if (incrementalReceivable.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+
+        String sql = "SELECT name, COALESCE(credit_limit, 0) AS credit_limit, COALESCE(credit_balance, 0) AS credit_balance " +
+                "FROM customer WHERE id = ? AND tenant_id = ? FOR UPDATE";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, invoice.getCustomerId());
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return;
+                }
+                BigDecimal creditLimit = JdbcUtil.safeGetBigDecimal(rs, "credit_limit");
+                if (creditLimit == null || creditLimit.compareTo(BigDecimal.ZERO) <= 0) {
+                    return;
+                }
+                BigDecimal currentOutstanding = JdbcUtil.safeGetBigDecimal(rs, "credit_balance");
+                BigDecimal projectedOutstanding = currentOutstanding.add(incrementalReceivable);
+                if (projectedOutstanding.compareTo(creditLimit) > 0) {
+                    throw new SQLException("Credit limit exceeded for customer '" + JdbcUtil.safeGetString(rs, "name")
+                            + "'. Limit: Rs. " + creditLimit + ", projected outstanding: Rs. " + projectedOutstanding + ".");
+                }
+            }
+        }
     }
 
     private String generateInvoiceNo() {

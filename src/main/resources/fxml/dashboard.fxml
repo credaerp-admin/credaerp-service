@@ -156,7 +156,7 @@
             <!-- Area Chart (Monthly Revenue) -->
             <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card">
                 <Label text="Monthly Revenue Analytics" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
-                <AreaChart fx:id="salesChart" animated="true" createSymbols="false" HBox.hgrow="ALWAYS" prefHeight="300" legendVisible="false">
+                <AreaChart fx:id="salesChart" animated="false" createSymbols="false" HBox.hgrow="ALWAYS" prefHeight="300" legendVisible="false">
                     <xAxis><CategoryAxis side="BOTTOM" /></xAxis>
                     <yAxis><NumberAxis side="LEFT" /></yAxis>
                 </AreaChart>
@@ -165,7 +165,7 @@
             <!-- Pie Chart (Payment Split) -->
             <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card" prefWidth="380">
                 <Label text="Payment Collection Split" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
-                <PieChart fx:id="paymentPieChart" animated="true" HBox.hgrow="ALWAYS" prefHeight="300" />
+                <PieChart fx:id="paymentPieChart" animated="false" HBox.hgrow="ALWAYS" prefHeight="300" />
             </VBox>
         </HBox>
 
@@ -174,7 +174,7 @@
              <!-- Top Selling Medicines Bar Chart -->
              <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card">
                 <Label text="Fast Moving Items (Last 30 Days)" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
-                <BarChart fx:id="topItemsChart" animated="true" HBox.hgrow="ALWAYS" prefHeight="350" legendVisible="false" categoryGap="8.0" barGap="1.0">
+                <BarChart fx:id="topItemsChart" animated="false" HBox.hgrow="ALWAYS" prefHeight="350" legendVisible="false" categoryGap="8.0" barGap="1.0">
                     <xAxis><NumberAxis side="BOTTOM" label="Quantity Sold" forceZeroInRange="true" /></xAxis>
                     <yAxis><CategoryAxis side="LEFT" label="Item Name" tickLabelGap="5" animated="false" /></yAxis>
                 </BarChart>
@@ -183,7 +183,7 @@
             <!-- Top Doctors Bar Chart -->
             <VBox fx:id="doctorsChartContainer" spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card">
                 <Label text="Top Prescribing Doctors (Last 30 Days)" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
-                <BarChart fx:id="topDoctorsChart" animated="true" HBox.hgrow="ALWAYS" prefHeight="350" legendVisible="false" categoryGap="8.0" barGap="1.0">
+                <BarChart fx:id="topDoctorsChart" animated="false" HBox.hgrow="ALWAYS" prefHeight="350" legendVisible="false" categoryGap="8.0" barGap="1.0">
                     <xAxis><NumberAxis side="BOTTOM" label="Prescriptions" forceZeroInRange="true" /></xAxis>
                     <yAxis><CategoryAxis side="LEFT" label="Doctor Name" tickLabelGap="5" animated="false" /></yAxis>
                 </BarChart>

@@ -58,6 +58,7 @@
                             <TableColumn fx:id="looseQtyCol" text="Pcs" />
                             <TableColumn fx:id="mrpCol" text="MRP" />
                             <TableColumn fx:id="discCol" text="Disc%" />
+                            <TableColumn fx:id="discAmountCol" text="Disc ₹" />
                             <TableColumn fx:id="itemPriceCol" text="Rate" visible="false" />
                             <TableColumn fx:id="cgstCol" text="CGST" visible="true" />
                             <TableColumn fx:id="sgstCol" text="SGST" visible="true" />
@@ -211,6 +212,10 @@
                     <HBox spacing="12" alignment="CENTER">
                         <Button fx:id="holdBillBtn" id="posHoldBillBtn" onAction="#handleHoldBill" maxWidth="Infinity" prefHeight="42" styleClass="action-button, secondary" text="HOLD BILL" HBox.hgrow="ALWAYS" />
                         <Button fx:id="resumeBillBtn" id="posResumeBillBtn" onAction="#handleResumeHeldBill" maxWidth="Infinity" prefHeight="42" styleClass="action-button, search-button" text="RESUME HOLD" HBox.hgrow="ALWAYS" />
+                    </HBox>
+
+                    <HBox fx:id="exchangeBox" spacing="12" alignment="CENTER">
+                        <Button fx:id="exchangeBtn" id="posExchangeBtn" onAction="#handleExchange" maxWidth="Infinity" prefHeight="42" styleClass="action-button, info" text="EXCHANGE (RETAIL)" HBox.hgrow="ALWAYS" />
                     </HBox>
 
                     <HBox spacing="12" alignment="CENTER">

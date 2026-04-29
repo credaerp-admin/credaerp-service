@@ -82,7 +82,12 @@
                     <ComboBox fx:id="gstRegistrationTypeComboBox" styleClass="premium-combo"/>
                 </VBox>
                 
-                <VBox spacing="5" GridPane.rowIndex="3" GridPane.columnSpan="2">
+                <VBox fx:id="creditLimitBox" spacing="5" GridPane.rowIndex="3" GridPane.columnSpan="2" visible="false" managed="false">
+                    <Label text="Credit Limit" styleClass="details-label"/>
+                    <TextField fx:id="creditLimitField" promptText="0.00" styleClass="premium-text-field"/>
+                </VBox>
+                
+                <VBox spacing="5" GridPane.rowIndex="4" GridPane.columnSpan="2">
                     <Label text="Address / Locality" styleClass="details-label"/>
                     <TextField fx:id="addressField" promptText="Full residential address" styleClass="premium-text-field"/>
                 </VBox>

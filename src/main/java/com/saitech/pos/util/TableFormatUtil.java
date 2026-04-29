@@ -125,11 +125,20 @@ public class TableFormatUtil {
                         setStyle(resolveBadgeStyle(itemString));
                     } else {
                         text.setText(itemString);
-                        text.setTextAlignment(TextAlignment.LEFT);
+                        
+                        // Dynamic alignment based on ColumnType
+                        if (type == ColumnType.AMOUNT || type == ColumnType.QTY || type == ColumnType.INTEGER) {
+                            text.setTextAlignment(TextAlignment.RIGHT);
+                            setAlignment(Pos.CENTER_RIGHT);
+                            setStyle("-fx-alignment: CENTER-RIGHT;");
+                        } else {
+                            text.setTextAlignment(TextAlignment.LEFT);
+                            setAlignment(Pos.CENTER_LEFT);
+                            setStyle("-fx-alignment: CENTER-LEFT;");
+                        }
+                        
                         setGraphic(text);
                         setText(null);
-                        setAlignment(Pos.CENTER_LEFT);
-                        setStyle("-fx-alignment: CENTER-LEFT;");
                     }
                     
                     tooltip.setText(itemString);

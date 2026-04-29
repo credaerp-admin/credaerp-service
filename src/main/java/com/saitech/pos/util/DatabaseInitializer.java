@@ -142,6 +142,8 @@ public class DatabaseInitializer {
             addColumnIfNotExists(stmt, "purchase_invoice", "place_of_supply_state_code", "VARCHAR(2)");
             addColumnIfNotExists(stmt, "purchase_invoice", "is_reverse_charge", "BOOLEAN DEFAULT FALSE");
             addColumnIfNotExists(stmt, "customer", "opening_balance", "DECIMAL(12,2) DEFAULT 0");
+            addColumnIfNotExists(stmt, "customer", "credit_limit", "DECIMAL(10,2) DEFAULT 0");
+            addColumnIfNotExists(stmt, "customer", "credit_balance", "DECIMAL(10,2) DEFAULT 0");
             addColumnIfNotExists(stmt, "tax", "tax_type", "VARCHAR(20) DEFAULT 'TAXABLE'");
             
             // Add retail-specific item fields
@@ -280,6 +282,9 @@ public class DatabaseInitializer {
             addColumnIfNotExists(stmt, "purchase_return_item", "variant_id", "INTEGER REFERENCES item_variant(id)");
             addColumnIfNotExists(stmt, "held_sale_item", "variant_id", "INTEGER REFERENCES item_variant(id)");
             
+            addColumnIfNotExists(stmt, "sales_invoice", "exchange_linked_invoice_id", "INTEGER");
+            addColumnIfNotExists(stmt, "item", "gender", "VARCHAR(20)");
+
             // Phase 2: E-Invoice and Transport Details
             addColumnIfNotExists(stmt, "sales_invoice", "irn", "VARCHAR(100)");
             addColumnIfNotExists(stmt, "sales_invoice", "ack_no", "VARCHAR(50)");

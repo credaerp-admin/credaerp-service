@@ -88,10 +88,11 @@
                 <Label text="Retail Specifications (Fashion/General)" styleClass="card-title-small"/>
                 <GridPane hgap="15" vgap="12">
                     <columnConstraints>
-                        <ColumnConstraints percentWidth="25" />
-                        <ColumnConstraints percentWidth="25" />
-                        <ColumnConstraints percentWidth="25" />
-                        <ColumnConstraints percentWidth="25" />
+                        <ColumnConstraints percentWidth="20" />
+                        <ColumnConstraints percentWidth="20" />
+                        <ColumnConstraints percentWidth="20" />
+                        <ColumnConstraints percentWidth="20" />
+                        <ColumnConstraints percentWidth="20" />
                     </columnConstraints>
                     
                     <VBox spacing="5" GridPane.columnIndex="0">
@@ -103,12 +104,16 @@
                         <TextField fx:id="sizeField" promptText="e.g. XL, 42, 10" styleClass="premium-text-field"/>
                     </VBox>
                     <VBox spacing="5" GridPane.columnIndex="2">
-                        <Label text="Style / Model Code" styleClass="details-label"/>
-                        <TextField fx:id="styleCodeField" promptText="Manufacturer SKU" styleClass="premium-text-field"/>
+                        <Label text="Gender" styleClass="details-label"/>
+                        <ComboBox fx:id="genderComboBox" promptText="Select" maxWidth="Infinity" styleClass="premium-combo"/>
                     </VBox>
                     <VBox spacing="5" GridPane.columnIndex="3">
-                        <Label text="Material / Type" styleClass="details-label"/>
-                        <TextField fx:id="materialField" promptText="e.g. Cotton, Synthetic" styleClass="premium-text-field"/>
+                        <Label text="Style / Model" styleClass="details-label"/>
+                        <TextField fx:id="styleCodeField" promptText="Manufacturer SKU" styleClass="premium-text-field"/>
+                    </VBox>
+                    <VBox spacing="5" GridPane.columnIndex="4">
+                        <Label text="Material" styleClass="details-label"/>
+                        <TextField fx:id="materialField" promptText="e.g. Cotton" styleClass="premium-text-field"/>
                     </VBox>
                 </GridPane>
             </VBox>

@@ -4,6 +4,7 @@ import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.Capabilities;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
@@ -93,6 +94,8 @@ public class PurchaseDAO {
         normalizePaymentFields(invoice);
         applyComplianceDefaults(invoice);
         int invoiceId = 0;
+        boolean batchTrackingRequired = Capabilities.requiresBatchTracking();
+        boolean expiryTrackingRequired = Capabilities.requiresExpiryTracking();
 
         try {
             // Insert Purchase Invoice
@@ -157,8 +160,6 @@ public class PurchaseDAO {
 
                 for (PurchaseItem item : invoice.getItems()) {
                     if (item.getItemId() <= 0
-                            || item.getBatchNo() == null || item.getBatchNo().trim().isEmpty()
-                            || item.getExpiryDate() == null
                             || item.getQuantity() <= 0
                             || item.getFreeQuantity() < 0
                             || zero(item.getPurchaseRate()).compareTo(BigDecimal.ZERO) <= 0
@@ -169,12 +170,21 @@ public class PurchaseDAO {
                         logger.warn("Validation failed: invalid purchase item payload for invoice {}", invoice.getInvoiceNo());
                         return 0;
                     }
+                    if (batchTrackingRequired && (item.getBatchNo() == null || item.getBatchNo().trim().isEmpty())) {
+                        logger.warn("Validation failed: batch number required for item {}", item.getItemId());
+                        return 0;
+                    }
+                    if (expiryTrackingRequired && item.getExpiryDate() == null) {
+                        logger.warn("Validation failed: expiry date required for item {}", item.getItemId());
+                        return 0;
+                    }
                     // GST compliance: Enforce strict HSN validation
                     String hsnCode = item.getHsnCode() != null ? item.getHsnCode().trim() : "";
                     if (hsnCode.isEmpty()) {
                         throw new SQLException("HSN Code is mandatory for GST compliance for item: " + item.getItemName());
                     }
 
+                    item.setBatchNo(resolveEffectiveBatchNo(item));
                     int totalStockPieces = item.getTotalPieces();
                     BigDecimal batchRate = effectiveBatchRate(item);
                     int batchId = upsertItemBatch(conn, item, vendorId, tenantId, totalStockPieces, batchRate);
@@ -559,6 +569,17 @@ public class PurchaseDAO {
     private BigDecimal effectiveBatchRate(PurchaseItem item) {
         BigDecimal landedCost = zero(item.getLandedCost());
         return landedCost.compareTo(BigDecimal.ZERO) > 0 ? landedCost : zero(item.getPurchaseRate());
+    }
+
+    private String resolveEffectiveBatchNo(PurchaseItem item) {
+        String batchNo = item.getBatchNo() != null ? item.getBatchNo().trim() : "";
+        if (!batchNo.isEmpty()) {
+            return batchNo;
+        }
+        if (item.getVariantId() != null && item.getVariantId() > 0) {
+            return "OPEN-" + item.getItemId() + "-V" + item.getVariantId();
+        }
+        return "OPEN-" + item.getItemId();
     }
 
     private int upsertItemBatch(Connection conn, PurchaseItem item, Integer vendorId, int tenantId,

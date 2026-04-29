@@ -133,7 +133,7 @@ public class QueryResultCache {
      */
     private void startCleanupTask() {
         cleanupExecutor.scheduleAtFixedRate(
-            this::performCleanup,
+            this::pruneExpiredEntries,
             CLEANUP_INTERVAL_SECONDS,
             CLEANUP_INTERVAL_SECONDS,
             TimeUnit.SECONDS
@@ -143,7 +143,7 @@ public class QueryResultCache {
     /**
      * Remove all expired entries
      */
-    private void performCleanup() {
+    public void pruneExpiredEntries() {
         if (shutdown) {
             return;
         }

@@ -170,8 +170,8 @@ public class CustomerDAO {
         String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(customer.getStateCode(), normalizedGstin, "");
         String registrationType = GstComplianceUtil.resolveRegistrationType(customer.getGstRegistrationType(), normalizedGstin);
         
-        String sql = "INSERT INTO customer (name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO customer (name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -185,7 +185,8 @@ public class CustomerDAO {
             ps.setString(8, normalizedGstin);
             ps.setString(9, stateCode);
             ps.setString(10, registrationType);
-            ps.setInt(11, TenantContext.getCurrentTenantId());
+            ps.setBigDecimal(11, customer.getCreditLimit() != null ? customer.getCreditLimit() : BigDecimal.ZERO);
+            ps.setInt(12, TenantContext.getCurrentTenantId());
 
             int affected = ps.executeUpdate();
             if (affected > 0) {
@@ -211,7 +212,7 @@ public class CustomerDAO {
         String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(customer.getStateCode(), normalizedGstin, "");
         String registrationType = GstComplianceUtil.resolveRegistrationType(customer.getGstRegistrationType(), normalizedGstin);
 
-        String sql = "UPDATE customer SET name=?, legal_name=?, phone=?, email=?, address=?, pincode=?, doctor_name=?, gst_no=?, state_code=?, gst_registration_type=? " +
+        String sql = "UPDATE customer SET name=?, legal_name=?, phone=?, email=?, address=?, pincode=?, doctor_name=?, gst_no=?, state_code=?, gst_registration_type=?, credit_limit=? " +
                 "WHERE id=? AND tenant_id=?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -226,8 +227,9 @@ public class CustomerDAO {
             ps.setString(8, normalizedGstin);
             ps.setString(9, stateCode);
             ps.setString(10, registrationType);
-            ps.setInt(11, customer.getId());
-            ps.setInt(12, TenantContext.getCurrentTenantId());
+            ps.setBigDecimal(11, customer.getCreditLimit() != null ? customer.getCreditLimit() : BigDecimal.ZERO);
+            ps.setInt(12, customer.getId());
+            ps.setInt(13, TenantContext.getCurrentTenantId());
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
             logger.error("Database error in CustomerDAO", e);
@@ -314,6 +316,7 @@ public class CustomerDAO {
         customer.setGstNo(JdbcUtil.safeGetString(rs, "gst_no"));
         customer.setStateCode(JdbcUtil.safeGetString(rs, "state_code"));
         customer.setGstRegistrationType(JdbcUtil.safeGetString(rs, "gst_registration_type"));
+        customer.setCreditLimit(JdbcUtil.safeGetBigDecimal(rs, "credit_limit"));
         customer.setCreditBalance(JdbcUtil.safeGetBigDecimal(rs, "credit_balance"));
         customer.setLoyaltyPoints(JdbcUtil.safeGetInt(rs, "loyalty_points"));
         customer.setCurrentBalance(JdbcUtil.safeGetBigDecimal(rs, "current_balance"));

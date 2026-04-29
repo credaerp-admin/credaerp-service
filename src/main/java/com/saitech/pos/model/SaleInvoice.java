@@ -99,5 +99,8 @@ public class SaleInvoice {
     private String irnErrorMsg;
     private int irnRetryCount;
     private LocalDateTime lastRetryAt;
+    
+    private Integer exchangeLinkedInvoiceId;
+    
     private boolean locked = false;
 }

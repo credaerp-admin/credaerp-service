@@ -421,8 +421,13 @@ public class DashboardController implements Initializable {
         XYChart.Series<String, Number> salesSeries = new XYChart.Series<>();
         salesSeries.setName("Monthly Revenue");
         if (stats.monthlySales() != null) {
-            stats.monthlySales().forEach((k, v) -> salesSeries.getData().add(new XYChart.Data<>(k,
-                    v != null ? v : java.math.BigDecimal.ZERO)));
+            logger.info("Updating sales chart with {} data points", stats.monthlySales().size());
+            stats.monthlySales().forEach((k, v) -> {
+                logger.debug("Chart Data: Month={}, Total={}", k, v);
+                salesSeries.getData().add(new XYChart.Data<>(k, v != null ? v : java.math.BigDecimal.ZERO));
+            });
+        } else {
+            logger.warn("No monthly sales data received for chart.");
         }
         salesChart.getData().add(salesSeries);
 

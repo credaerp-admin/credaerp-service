@@ -331,8 +331,8 @@ public class ItemDAO {
 
         String sql = "INSERT INTO item (name, barcode, generic_name, hsn_code, brand_id, category_id, " +
                 "manufacturer_id, unit_id, tax_id, reorder_level, current_stock, mrp, purchase_rate, selling_rate, " +
-                "is_prescription_required, drug_schedule_id, ratio, is_loose_sale, net_content, markup_percentage, note, rack_id, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "is_prescription_required, drug_schedule_id, ratio, is_loose_sale, net_content, markup_percentage, note, rack_id, style_code, material, gender, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
 
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -358,7 +358,10 @@ public class ItemDAO {
             ps.setBigDecimal(20, item.getMarkupPercentage());
             ps.setString(21, item.getNote());
             ps.setObject(22, item.getRackId() != null && item.getRackId() > 0 ? item.getRackId() : null);
-            ps.setInt(23, TenantContext.getCurrentTenantId());
+            ps.setString(23, item.getStyleCode());
+            ps.setString(24, item.getMaterial());
+            ps.setString(25, item.getGender());
+            ps.setInt(26, TenantContext.getCurrentTenantId());
 
 
             int affected = ps.executeUpdate();
@@ -387,7 +390,7 @@ public class ItemDAO {
         String sql = "UPDATE item SET name=?, barcode=?, generic_name=?, hsn_code=?, brand_id=?, category_id=?, " +
                 "manufacturer_id=?, unit_id=?, tax_id=?, reorder_level=?, current_stock=?, mrp=?, " +
                 "purchase_rate=?, selling_rate=?, is_prescription_required=?, drug_schedule_id=?, " +
-                "ratio=?, is_loose_sale=?, net_content=?, markup_percentage=?, note=?, rack_id=? " +
+                "ratio=?, is_loose_sale=?, net_content=?, markup_percentage=?, note=?, rack_id=?, style_code=?, material=?, gender=? " +
                 "WHERE id=? AND tenant_id=?";
 
 
@@ -414,8 +417,11 @@ public class ItemDAO {
             ps.setBigDecimal(20, item.getMarkupPercentage());
             ps.setString(21, item.getNote());
             ps.setObject(22, item.getRackId() != null && item.getRackId() > 0 ? item.getRackId() : null);
-            ps.setInt(23, item.getId());
-            ps.setInt(24, TenantContext.getCurrentTenantId());
+            ps.setString(23, item.getStyleCode());
+            ps.setString(24, item.getMaterial());
+            ps.setString(25, item.getGender());
+            ps.setInt(26, item.getId());
+            ps.setInt(27, TenantContext.getCurrentTenantId());
 
             // Audit for price changes before update
             BigDecimal oldMrp = null;
@@ -753,6 +759,9 @@ public class ItemDAO {
         item.setRackId(JdbcUtil.safeGetInt(rs, "rack_id"));
         item.setRackName(JdbcUtil.safeGetString(rs, "rack_name"));
         item.setActive(rs.getBoolean("is_active"));
+        item.setStyleCode(JdbcUtil.safeGetString(rs, "style_code"));
+        item.setMaterial(JdbcUtil.safeGetString(rs, "material"));
+        item.setGender(JdbcUtil.safeGetString(rs, "gender"));
 
         return item;
     }

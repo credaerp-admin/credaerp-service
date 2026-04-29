@@ -144,6 +144,16 @@ public class DashboardDAO {
                     }
                 }
             }
+            
+            // Ensure all 12 months are present even if they have 0 sales
+            Map<String, BigDecimal> fullMonthlySales = new LinkedHashMap<>();
+            java.time.LocalDate now = java.time.LocalDate.now();
+            java.time.format.DateTimeFormatter monthFormatter = java.time.format.DateTimeFormatter.ofPattern("MMM yy", java.util.Locale.ENGLISH);
+            for (int i = 11; i >= 0; i--) {
+                String monthLabel = now.minusMonths(i).format(monthFormatter);
+                fullMonthlySales.put(monthLabel, monthlySales.getOrDefault(monthLabel, BigDecimal.ZERO));
+            }
+            monthlySales = fullMonthlySales;
 
             String paymentSql = "SELECT payment_mode, COALESCE(SUM(amount), 0) as total FROM (" +
                     "SELECT si.payment_mode, si.net_amount AS amount " +
