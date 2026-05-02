@@ -25,6 +25,20 @@ public class TableFormatUtil {
     private static final DateTimeFormatter DATETIME_FORMAT = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
 
     /**
+     * Shorthand to add a formatted column to a Map-based TableView.
+     */
+    public static void addColumn(TableView<Map<String, Object>> table, String header, String key, ColumnType type, double width) {
+        TableColumn<Map<String, Object>, String> col = new TableColumn<>(header.toUpperCase());
+        col.setPrefWidth(width);
+        col.setCellValueFactory(cd -> {
+            Object val = cd.getValue().get(key);
+            return new SimpleStringProperty(formatValue(val, type));
+        });
+        setupRichCellFactory(col, type);
+        table.getColumns().add(col);
+    }
+
+    /**
      * Configures global TableView settings for compliance and responsiveness.
      */
     public static <T> void configureStandardTable(TableView<T> tableView) {
@@ -93,9 +107,10 @@ public class TableFormatUtil {
             {
                 // Align content to center-left by default for better report readability
                 setAlignment(Pos.CENTER_LEFT);
+                setPadding(new javafx.geometry.Insets(8, 12, 8, 12));
                 // Ensure wrapping width is never negative
                 text.wrappingWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
-                    () -> Math.max(0, column.getWidth() - 15), column.widthProperty()));
+                    () -> Math.max(0, column.getWidth() - 25), column.widthProperty()));
                 
                 text.fontProperty().bind(fontProperty());
                 text.fillProperty().bind(textFillProperty());

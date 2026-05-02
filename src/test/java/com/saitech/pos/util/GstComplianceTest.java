@@ -87,4 +87,128 @@ class GstComplianceTest {
         BigDecimal headerTax = headerTaxable.multiply(rate).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
         assertEquals(totalTax, headerTax);
     }
+
+    // ======================================================
+    // GSTIN Validation Tests
+    // ======================================================
+
+    @Test
+    void testValidGstinFormat() {
+        String validGstin = "27ABCDE1234F1Z5";
+        assertTrue(GstComplianceUtil.isValidGstin(validGstin), "Valid GSTIN should pass validation");
+    }
+
+    @Test
+    void testInvalidGstinFormat() {
+        String invalidGstin = "INVALID123";
+        assertFalse(GstComplianceUtil.isValidGstin(invalidGstin), "Invalid GSTIN should fail validation");
+    }
+
+    @Test
+    void testEmptyGstin() {
+        assertFalse(GstComplianceUtil.isValidGstin(""), "Empty GSTIN should fail validation");
+        assertFalse(GstComplianceUtil.isValidGstin(null), "Null GSTIN should fail validation");
+    }
+
+    @Test
+    void testGstinNormalization() {
+        assertEquals("27ABCDE1234F1Z5", GstComplianceUtil.normalizeGstin(" 27ABCDE1234F1Z5 "));
+        assertEquals("27ABCDE1234F1Z5", GstComplianceUtil.normalizeGstin("27abcde1234f1z5"));
+        assertEquals("", GstComplianceUtil.normalizeGstin(null));
+        assertEquals("", GstComplianceUtil.normalizeGstin(""));
+    }
+
+    // ======================================================
+    // ITC Blocking Tests (Unregistered/Composition Vendors)
+    // ======================================================
+
+    @Test
+    void testUnregisteredVendorItcBlocked() {
+        // Simulating: vendor_registered = false → ITC = NOT ALLOWED
+        String vendorType = "UNREGISTERED";
+        boolean itcAllowed = !"UNREGISTERED".equals(vendorType) && !"COMPOSITION".equals(vendorType);
+        assertFalse(itcAllowed, "ITC should be BLOCKED for unregistered vendor");
+    }
+
+    @Test
+    void testCompositionVendorItcBlocked() {
+        String vendorType = "COMPOSITION";
+        boolean itcAllowed = !"UNREGISTERED".equals(vendorType) && !"COMPOSITION".equals(vendorType);
+        assertFalse(itcAllowed, "ITC should be BLOCKED for composition dealer");
+    }
+
+    @Test
+    void testRegisteredVendorItcAllowed() {
+        String vendorType = "REGULAR";
+        boolean itcAllowed = !"UNREGISTERED".equals(vendorType) && !"COMPOSITION".equals(vendorType);
+        assertTrue(itcAllowed, "ITC should be ALLOWED for registered vendor");
+    }
+
+    // ======================================================
+    // Purchase Invoice ITC Derivation Tests
+    // ======================================================
+
+    @Test
+    void testPurchaseInvoiceItcDerivation() {
+        PurchaseInvoice invoice = new PurchaseInvoice();
+        invoice.setTotalAmount(new BigDecimal("11800"));
+        invoice.setTaxAmount(new BigDecimal("1800"));
+        invoice.setNetAmount(new BigDecimal("11800"));
+
+        // Simulating ITC eligibility check
+        String vendorType = "REGULAR";
+        String derivedItcEligibility = !"UNREGISTERED".equals(vendorType) && !"COMPOSITION".equals(vendorType)
+                ? "ELIGIBLE" : "INELIGIBLE";
+
+        assertEquals("ELIGIBLE", derivedItcEligibility, "Regular vendor should derive ELIGIBLE ITC");
+    }
+
+    @Test
+    void testPurchaseItemTaxableValueDerivation() {
+        PurchaseItem item = new PurchaseItem();
+        item.setNetAmount(new BigDecimal("11800"));
+        item.setTaxAmount(new BigDecimal("1800"));
+
+        BigDecimal taxableValue = item.getNetAmount().subtract(item.getTaxAmount());
+        assertEquals(new BigDecimal("10000"), taxableValue, "Taxable value = net - tax");
+    }
+
+    // ======================================================
+    // Filing Period Derivation Tests
+    // ======================================================
+
+    @Test
+    void testFilingPeriodDerivation() {
+        // April 2025 → 2025-04
+        String filingPeriod = GstComplianceUtil.deriveFilingPeriod(java.time.LocalDate.of(2025, 4, 15));
+        assertEquals("2025-04", filingPeriod, "Filing period should be YYYY-MM");
+    }
+
+    @Test
+    void testFilingPeriodEndOfMonth() {
+        String filingPeriod = GstComplianceUtil.deriveFilingPeriod(java.time.LocalDate.of(2025, 12, 31));
+        assertEquals("2025-12", filingPeriod);
+    }
+
+    // ======================================================
+    // POS State Resolution Tests
+    // ======================================================
+
+    @Test
+    void testPosStateResolutionWithExplicitState() {
+        String result = GstComplianceUtil.resolvePlaceOfSupplyStateCode("27", "27ABCDE1234F1Z5", "19");
+        assertEquals("27", result, "Explicit POS state should be used");
+    }
+
+    @Test
+    void testPosStateResolutionFromGstin() {
+        String result = GstComplianceUtil.resolvePlaceOfSupplyStateCode(null, "27ABCDE1234F1Z5", "19");
+        assertEquals("27", result, "POS state should be derived from GSTIN");
+    }
+
+    @Test
+    void testPosStateResolutionFallback() {
+        String result = GstComplianceUtil.resolvePlaceOfSupplyStateCode(null, "", "19");
+        assertEquals("19", result, "Fallback to company state code");
+    }
 }

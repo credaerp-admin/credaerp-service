@@ -123,7 +123,7 @@ class TaxCalculationTest {
         when(mockRs.getBigDecimal("total_tax")).thenReturn(new BigDecimal("300.00"), new BigDecimal("150.00"), new BigDecimal("75.00"));
         when(mockRs.getString("note")).thenReturn("Books: Eligible ITC", "Books: Reversed ITC", "Books: Blocked/Ineligible ITC");
 
-        List<Map<String, Object>> records = taxReportDAO.getGstr3bReport(LocalDate.now(), LocalDate.now());
+        List<Map<String, Object>> records = taxReportDAO.getGstr3bReport(LocalDate.now(), LocalDate.now(), "052026");
 
         assertEquals(3, records.size());
         

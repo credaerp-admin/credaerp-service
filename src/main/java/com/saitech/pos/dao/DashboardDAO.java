@@ -36,15 +36,18 @@ public class DashboardDAO {
         try (Connection conn = DatabaseUtil.getConnection()) {
             int tenantId = TenantContext.getCurrentTenantId();
 
+            // OPTIMIZATION: Check in-memory cache first (60s TTL)
+            com.saitech.pos.model.DashboardStats cached = com.saitech.pos.util.DashboardCache.get(tenantId);
+            if (cached != null) {
+                return cached;
+            }
+
             String summarySql = "WITH date_ranges AS (" +
                     "  SELECT CURRENT_DATE as today_start, CURRENT_DATE + INTERVAL '1 day' as today_end, " +
                     "    DATE_TRUNC('month', CURRENT_DATE) as month_start, DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' as month_end " +
                     "), " +
-                    "item_counts AS (" +
-                    "  SELECT " +
-                    "    COUNT(*) as total_items, " +
-                    "    SUM(CASE WHEN current_stock <= reorder_level THEN 1 ELSE 0 END) as low_stock_items " +
-                    "  FROM item WHERE is_active = true AND tenant_id = ?" +
+                    "mvw_stats AS (" +
+                    "  SELECT * FROM mvw_dashboard_stats WHERE tenant_id = ?" +
                     "), " +
                     "sales_revenue AS (" +
                     "  SELECT " +
@@ -74,34 +77,24 @@ public class DashboardDAO {
                     "    SUM(pr.net_amount) as mpr_val " +
                     "  FROM date_ranges dr, purchase_return pr " +
                     "  WHERE pr.tenant_id = ? AND pr.return_date >= dr.month_start AND COALESCE(pr.financial_impact_applied, false) = true" +
-                    "), " +
-                    "misc_counts AS (" +
-                    "  SELECT " +
-                    "    (SELECT COUNT(*) FROM customer WHERE tenant_id = ?) as total_customers, " +
-                    "    (SELECT COUNT(*) FROM vendor WHERE is_active = true AND tenant_id = ?) as total_vendors, " +
-                    "    (SELECT COUNT(*) FROM held_sale WHERE tenant_id = ?) as held_sales_count, " +
-                    "    (SELECT SUM(total_amount) FROM held_sale WHERE tenant_id = ?) as held_sales_value" +
                     ") " +
                     "SELECT " +
-                    "  ic.total_items, COALESCE(ic.low_stock_items, 0) as low_stock_items, " +
+                    "  ms.total_items, ms.low_stock_items, " +
                     "  (COALESCE(sr.ts_val, 0) - COALESCE(srt.tr_val, 0)) as today_sale, " +
                     "  (COALESCE(pc.tp_val, 0) - COALESCE(prt.tpr_val, 0)) as today_purchase, " +
                     "  (COALESCE(sr.ms_val, 0) - COALESCE(srt.mr_val, 0)) as month_sale, " +
                     "  (COALESCE(pc.mp_val, 0) - COALESCE(prt.mpr_val, 0)) as month_purchase, " +
-                    "  mc.total_customers, mc.total_vendors, mc.held_sales_count, COALESCE(mc.held_sales_value, 0) as held_sales_value " +
-                    "FROM item_counts ic, sales_revenue sr, sales_returns srt, purchase_costs pc, purchase_returns prt, misc_counts mc";
+                    "  ms.total_customers, ms.total_vendors, ms.held_sales_count, COALESCE(ms.held_sales_value, 0) as held_sales_value, " +
+                    "  ms.advance_orders_active, ms.advance_orders_ready " +
+                    "FROM mvw_stats ms, sales_revenue sr, sales_returns srt, purchase_costs pc, purchase_returns prt";
 
             try (PreparedStatement ps = conn.prepareStatement(summarySql)) {
                 int paramIndex = 1;
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
+                ps.setInt(paramIndex++, tenantId); // mvw_stats
+                ps.setInt(paramIndex++, tenantId); // sales_revenue
+                ps.setInt(paramIndex++, tenantId); // sales_returns
+                ps.setInt(paramIndex++, tenantId); // purchase_costs
+                ps.setInt(paramIndex++, tenantId); // purchase_returns
 
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
@@ -115,6 +108,8 @@ public class DashboardDAO {
                         totalVendors = rs.getInt("total_vendors");
                         heldSalesCount = rs.getInt("held_sales_count");
                         heldSalesValue = JdbcUtil.safeGetBigDecimal(rs, "held_sales_value");
+                        advanceOrdersActive = rs.getInt("advance_orders_active");
+                        advanceOrdersReady = rs.getInt("advance_orders_ready");
                     }
                 }
             }
@@ -262,13 +257,16 @@ public class DashboardDAO {
             logger.error("Error retrieving dashboard stats", e);
         }
 
-        return new DashboardStats(
+        DashboardStats stats = new DashboardStats(
             totalItems, lowStockItems, todaySale, todayPurchase, monthSale, monthPurchase,
             BigDecimal.ZERO, BigDecimal.ZERO, totalCustomers, totalVendors,
             monthlySales, paymentSplit, expiredItems, expiringSoonItems,
             grossProfit, BigDecimal.ZERO, heldSalesCount, heldSalesValue,
             advanceOrdersActive, advanceOrdersReady
         );
+        
+        com.saitech.pos.util.DashboardCache.put(TenantContext.getCurrentTenantId(), stats);
+        return stats;
     }
 
     public Map<String, BigDecimal> getTopSellingItems(int limit) {

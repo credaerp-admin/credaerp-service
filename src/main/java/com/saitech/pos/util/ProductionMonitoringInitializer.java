@@ -92,9 +92,9 @@ public class ProductionMonitoringInitializer {
         
         System.out.println();
         System.out.println("Cache Performance:");
-        QueryResultCache.CacheStats cacheStats = QueryResultCache.getInstance().getStats();
-        System.out.printf("  Entries: %d%n", cacheStats.entryCount);
-        System.out.printf("  Hit Rate: %.1f%%%n", cacheStats.hitRatePercent);
+        CacheStats cacheStats = QueryResultCache.getInstance().getStats();
+        System.out.printf("  Entries: %d%n", cacheStats.entryCount());
+        System.out.printf("  Hit Rate: %.1f%%%n", cacheStats.hitRatePercent());
         
         System.out.println();
         System.out.println("Resource Audit:");

@@ -1,5 +1,9 @@
 package com.saitech.pos.util;
 
+import javafx.scene.chart.PieChart;
+import javafx.scene.chart.XYChart;
+import javafx.scene.control.Tooltip;
+import javafx.util.Duration;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
@@ -232,5 +236,85 @@ public final class UiUtil {
         if (listView.getFocusModel() != null) {
             listView.getFocusModel().focus(-1);
         }
+    }
+
+    public static void installChartTooltips(XYChart<?, ?> chart) {
+        if (chart == null) return;
+        for (XYChart.Series<?, ?> series : chart.getData()) {
+            for (XYChart.Data<?, ?> data : series.getData()) {
+                installDataTooltip(data, series.getName());
+            }
+        }
+    }
+
+    public static void installChartTooltips(PieChart chart) {
+        if (chart == null) return;
+        for (PieChart.Data data : chart.getData()) {
+            String msg = String.format("%s\nRs. %,.2f", data.getName(), data.getPieValue());
+            Tooltip tooltip = createStandardTooltip(msg);
+            if (data.getNode() != null) {
+                bindStableTooltip(data.getNode(), tooltip);
+            } else {
+                data.nodeProperty().addListener((obs, oldNode, newNode) -> {
+                    if (newNode != null) bindStableTooltip(newNode, tooltip);
+                });
+            }
+        }
+    }
+
+    private static void installDataTooltip(XYChart.Data<?, ?> data, String seriesName) {
+        Object yVal = data.getYValue();
+        String formattedVal;
+        if (yVal instanceof Number) {
+            formattedVal = String.format("Rs. %,.2f", ((Number) yVal).doubleValue());
+        } else {
+            formattedVal = String.valueOf(yVal);
+        }
+        
+        String msg = String.format("%s\n%s: %s", seriesName != null ? seriesName : "Value", data.getXValue(), formattedVal);
+        Tooltip tooltip = createStandardTooltip(msg);
+        
+        if (data.getNode() != null) {
+            bindStableTooltip(data.getNode(), tooltip);
+        } else {
+            data.nodeProperty().addListener((obs, oldNode, newNode) -> {
+                if (newNode != null) bindStableTooltip(newNode, tooltip);
+            });
+        }
+    }
+
+    private static void bindStableTooltip(Node node, Tooltip tooltip) {
+        node.setOnMouseEntered(e -> {
+            // Anchor slightly away from cursor to prevent blinking/obscuring
+            tooltip.show(node, e.getScreenX() + 15, e.getScreenY() + 15);
+        });
+        node.setOnMouseExited(e -> tooltip.hide());
+        // Follow mouse movement for a "live" feel
+        node.setOnMouseMoved(e -> {
+            if (tooltip.isShowing()) {
+                tooltip.setAnchorX(e.getScreenX() + 15);
+                tooltip.setAnchorY(e.getScreenY() + 15);
+            }
+        });
+    }
+
+    private static Tooltip createStandardTooltip(String message) {
+        Tooltip tooltip = new Tooltip(message);
+        tooltip.setShowDelay(Duration.ZERO); // Instant show
+        tooltip.setHideDelay(Duration.millis(200));
+        tooltip.setShowDuration(Duration.seconds(30));
+        // Professional Glassmorphism style
+        tooltip.setStyle("-fx-font-size: 14px; " +
+                "-fx-font-family: 'Segoe UI', system-ui, sans-serif; " +
+                "-fx-font-weight: bold; " +
+                "-fx-background-color: rgba(15, 23, 42, 0.95); " +
+                "-fx-text-fill: #f1f5f9; " +
+                "-fx-padding: 10 16; " +
+                "-fx-background-radius: 8; " +
+                "-fx-effect: dropshadow(three-pass-box, rgba(0,0,0,0.4), 10, 0, 0, 4); " +
+                "-fx-border-color: rgba(255,255,255,0.1); " +
+                "-fx-border-radius: 8; " +
+                "-fx-border-width: 1;");
+        return tooltip;
     }
 }

@@ -26,27 +26,29 @@ public class TrainingModeService {
         int sourceTenantId = liveUser.getTenantId() > 0 ? liveUser.getTenantId() : 1;
         int trainingTenantId = getTrainingTenantId(sourceTenantId);
 
-        Connection conn = null;
-        try {
-            conn = DatabaseUtil.getConnection();
-            conn.setAutoCommit(false);
-            copyLookupMasters(conn, sourceTenantId, trainingTenantId);
-            copyOperationalMasters(conn, sourceTenantId, trainingTenantId);
-            copyInventorySnapshot(conn, sourceTenantId, trainingTenantId);
-            conn.commit();
-            return buildTrainingUser(liveUser, trainingTenantId);
-        } catch (SQLException e) {
-            rollbackQuietly(conn, sourceTenantId);
-            logger.error("Unable to prepare training sandbox for tenant {}", sourceTenantId, e);
-            throw new IllegalStateException("Unable to prepare training sandbox", e);
-        } finally {
-            if (conn != null) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean originalAutoCommit = conn.getAutoCommit();
+            try {
+                conn.setAutoCommit(false);
+                copyLookupMasters(conn, sourceTenantId, trainingTenantId);
+                copyOperationalMasters(conn, sourceTenantId, trainingTenantId);
+                copyInventorySnapshot(conn, sourceTenantId, trainingTenantId);
+                conn.commit();
+                return buildTrainingUser(liveUser, trainingTenantId);
+            } catch (SQLException e) {
+                rollbackQuietly(conn, sourceTenantId);
+                logger.error("Unable to prepare training sandbox for tenant {}", sourceTenantId, e);
+                throw new IllegalStateException("Unable to prepare training sandbox", e);
+            } finally {
                 try {
-                    conn.close();
-                } catch (SQLException e) {
-                    logger.warn("Unable to close training sandbox connection cleanly", e);
+                    conn.setAutoCommit(originalAutoCommit);
+                } catch (SQLException autoCommitEx) {
+                    logger.error("Failed to restore auto-commit", autoCommitEx);
                 }
             }
+        } catch (SQLException e) {
+            logger.error("Failed to obtain connection for training sandbox", e);
+            throw new IllegalStateException("Database error while preparing training sandbox", e);
         }
     }
 

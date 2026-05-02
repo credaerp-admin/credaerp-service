@@ -7,7 +7,9 @@ public enum LicenseFeature {
     ADVANCED_REPORTS(LicensePlan.GROWTH, "Advanced Reports"),
     SUPPORT_DIAGNOSTICS(LicensePlan.STARTER, "Support & Diagnostics"),
     CLINICAL_ANALYTICS(LicensePlan.PREMIUM, "Clinical Analytics"),
-    STOCK_FORECASTING(LicensePlan.PREMIUM, "Stock Forecasting");
+    STOCK_FORECASTING(LicensePlan.PREMIUM, "Stock Forecasting"),
+    /** E-Invoicing (IRN generation) — only for GST-registered B2B clients above turnover threshold */
+    E_INVOICE(LicensePlan.PREMIUM, "E-Invoicing (IRN)");
 
     private final LicensePlan minimumPlan;
     private final String displayName;

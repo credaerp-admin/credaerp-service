@@ -3,6 +3,7 @@ package com.saitech.pos.service;
 import com.saitech.pos.dao.TaxReportDAO;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -12,12 +13,68 @@ import org.slf4j.LoggerFactory;
 public class GstValidationService {
     private static final Logger logger = LoggerFactory.getLogger(GstValidationService.class);
     private final TaxReportDAO taxReportDAO;
+    private final com.saitech.pos.dao.GstValidationDAO validationDAO;
 
     // Standard GSTIN format regex (e.g., 27AAAAA0000A1Z5)
     private static final Pattern GSTIN_PATTERN = Pattern.compile("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$");
 
     public GstValidationService() {
         this.taxReportDAO = new TaxReportDAO();
+        this.validationDAO = new com.saitech.pos.dao.GstValidationDAO();
+    }
+
+    public List<ValidationIssue> runFullFilingValidation(String taxPeriod) {
+        logger.info("Running full GST filing validation for period: {}", taxPeriod);
+        
+        // Derive dates from YYYY-MM
+        String[] parts = taxPeriod.split("-");
+        int year = Integer.parseInt(parts[0]);
+        int month = Integer.parseInt(parts[1]);
+        LocalDate startDate = LocalDate.of(year, month, 1);
+        LocalDate endDate = startDate.withDayOfMonth(startDate.lengthOfMonth());
+
+        // Clear existing open issues for this period to avoid duplicates
+        validationDAO.clearOpenIssues(taxPeriod);
+
+        // Run all validations
+        List<ValidationIssue> issues = runValidations(startDate, endDate);
+
+        // Persist issues to database for the Correction Center
+        for (ValidationIssue issue : issues) {
+            Map<String, Object> issueMap = new HashMap<>();
+            issueMap.put("issue_type", deriveIssueType(issue));
+            issueMap.put("severity", issue.getSeverity().name());
+            issueMap.put("invoice_type", deriveInvoiceType(issue));
+            issueMap.put("invoice_id", deriveInvoiceId(issue)); // This might need more logic
+            issueMap.put("reference_no", issue.getReferenceId());
+            issueMap.put("message", issue.getMessage());
+            issueMap.put("tax_period", taxPeriod);
+            validationDAO.saveIssue(issueMap);
+        }
+
+        return issues;
+    }
+
+    private String deriveIssueType(ValidationIssue issue) {
+        String msg = issue.getMessage().toUpperCase();
+        if (msg.contains("MISSING IN GSTR-2B")) return "MISSING_IN_2B";
+        if (msg.contains("GSTIN FORMAT")) return "INVALID_GSTIN";
+        if (msg.contains("GSTIN/POS MISMATCH")) return "GSTIN_POS_MISMATCH";
+        if (msg.contains("INVALID TAX SPLIT")) return "WRONG_TAX_TYPE";
+        if (msg.contains("MISSING HSN")) return "MISSING_HSN";
+        if (msg.contains("MISMATCH")) return "VALUE_MISMATCH";
+        return "GENERAL_ISSUE";
+    }
+
+    private String deriveInvoiceType(ValidationIssue issue) {
+        String ctx = issue.getContext().toUpperCase();
+        if (ctx.contains("PURCHASE") || ctx.contains("GSTR-2B")) return "PURCHASE";
+        if (ctx.contains("SALE") || ctx.contains("GSTR-1")) return "SALE";
+        return "OTHER";
+    }
+
+    private Integer deriveInvoiceId(ValidationIssue issue) {
+        return issue.getEntityId();
     }
 
     public List<ValidationIssue> runValidations(LocalDate startDate, LocalDate endDate) {
@@ -25,7 +82,11 @@ public class GstValidationService {
         logger.info("Running GST Validations for period {} to {}", startDate, endDate);
 
         validateOutwardSupplies(startDate, endDate, issues);
-        // Additional inward checks or GSTR-2B recon checks can be added here
+        runReconValidations(startDate, endDate, issues);
+        compareGstr1And3b(startDate, endDate, issues);
+        validateGstr1InternalConsistency(startDate, endDate, issues);
+        reconcileGstr1WithSalesRegister(startDate, endDate, issues);
+        reconcileGstr3bWithSalesRegister(startDate, endDate, issues);
         
         return issues;
     }
@@ -39,14 +100,15 @@ public class GstValidationService {
                 if ("B2B".equals(section) || "B2BA".equals(section)) {
                     String invoiceNo = String.valueOf(sale.get("invoice_no"));
                     String gstin = (String) sale.get("gstin");
+                    Integer invoiceId = (Integer) sale.get("sales_invoice_id");
                     
                     // GSTIN validation for B2B
                     if (gstin == null || gstin.trim().isEmpty()) {
                         issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR, 
-                                "Missing GSTIN for B2B transaction", invoiceNo, "GSTR-1 B2B"));
+                                "Missing GSTIN for B2B transaction", invoiceNo, "GSTR-1 B2B", invoiceId));
                     } else if (!GSTIN_PATTERN.matcher(gstin.trim()).matches()) {
                         issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR, 
-                                "Invalid GSTIN format: " + gstin, invoiceNo, "GSTR-1 B2B"));
+                                "Invalid GSTIN format: " + gstin, invoiceNo, "GSTR-1 B2B", invoiceId));
                     }
                 }
                 
@@ -54,13 +116,38 @@ public class GstValidationService {
                 String supplyNature = (String) sale.get("supply_nature");
                 java.math.BigDecimal igst = (java.math.BigDecimal) sale.getOrDefault("igst", java.math.BigDecimal.ZERO);
                 java.math.BigDecimal cgst = (java.math.BigDecimal) sale.getOrDefault("cgst", java.math.BigDecimal.ZERO);
-                
-                if ("INTRA".equals(supplyNature) && igst.compareTo(java.math.BigDecimal.ZERO) > 0) {
-                    issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR, 
-                            "IGST charged on Intra-state supply", String.valueOf(sale.get("invoice_no")), "GSTR-1"));
-                } else if ("INTER".equals(supplyNature) && cgst.compareTo(java.math.BigDecimal.ZERO) > 0) {
-                    issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR, 
-                            "CGST/SGST charged on Inter-state supply", String.valueOf(sale.get("invoice_no")), "GSTR-1"));
+                java.math.BigDecimal sgst = (java.math.BigDecimal) sale.getOrDefault("sgst", java.math.BigDecimal.ZERO);
+                String invoiceNo = String.valueOf(sale.get("invoice_no"));
+                String gstin = (String) sale.get("gstin");
+                String posState = (String) sale.get("place_of_supply");
+                Integer invoiceId = (Integer) sale.get("sales_invoice_id");
+
+                if ("INTRA".equals(supplyNature)) {
+                    if (igst.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                        issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR, 
+                                "Invalid Tax Split: IGST charged on Intra-state supply", invoiceNo, "GSTR-1", invoiceId));
+                    }
+                } else if ("INTER".equals(supplyNature)) {
+                    if (cgst.compareTo(java.math.BigDecimal.ZERO) > 0 || sgst.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                        issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR, 
+                                "Invalid Tax Split: CGST/SGST charged on Inter-state supply", invoiceNo, "GSTR-1", invoiceId));
+                    }
+                }
+
+                // Rule 3: IF GSTIN present -> State must match POS logic
+                if (gstin != null && !gstin.trim().isEmpty() && GSTIN_PATTERN.matcher(gstin.trim()).matches()) {
+                    String stateFromGstin = gstin.substring(0, 2);
+                    if (posState != null && !posState.isEmpty()) {
+                        String normalizedPos = posState.replaceAll("[^0-9]", "");
+                        if (normalizedPos.length() >= 2) {
+                            normalizedPos = normalizedPos.substring(normalizedPos.length() - 2);
+                            if (!stateFromGstin.equals(normalizedPos)) {
+                                issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR, 
+                                        "GSTIN/POS Mismatch: GSTIN state (" + stateFromGstin + ") does not match Place of Supply (" + normalizedPos + ")", 
+                                        invoiceNo, "GSTR-1"));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -77,6 +164,193 @@ public class GstValidationService {
                             "Missing HSN code for item: " + itemName, "GSTR-1 HSN", "Item: " + itemName));
                 }
             }
+        }
+    }
+
+    private void runReconValidations(LocalDate startDate, LocalDate endDate, List<ValidationIssue> issues) {
+        String taxPeriod = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM").format(startDate);
+        try {
+            com.saitech.pos.dao.GstReconciliationDAO reconDao = new com.saitech.pos.dao.GstReconciliationDAO();
+            List<Map<String, Object>> reconResults = reconDao.getGstr2bReconciliation(taxPeriod);
+            for (Map<String, Object> row : reconResults) {
+                String status = (String) row.get("status");
+                String matchKey = (String) row.get("inv_no");
+                String gstin = (String) row.get("gstin");
+                Integer purchaseId = (Integer) row.get("purchase_id");
+                
+                if ("MISSING_IN_2B".equals(status)) {
+                    issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR, 
+                            "ITC claimed but missing in GSTR-2B — Supplier may not have filed (Supplier: " + gstin + ")", 
+                            matchKey, "GSTR-2B Recon", purchaseId));
+                } else if ("TOLERABLE_MISMATCH".equals(status)) {
+                    String reason = (String) row.getOrDefault("mismatch_reason", "Value differs from GSTR-2B");
+                    issues.add(new ValidationIssue(ValidationIssue.Severity.WARNING, 
+                            "Tolerable mismatch — " + reason + " (Supplier: " + gstin + ")", 
+                            matchKey, "GSTR-2B Recon", purchaseId));
+                } else if ("VALUE_MISMATCH".equals(status)) {
+                    issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR, 
+                            "Genuine value mismatch between Books and GSTR-2B — Verify with supplier (Supplier: " + gstin + ")", 
+                            matchKey, "GSTR-2B Recon", purchaseId));
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Error running recon validations", e);
+        }
+    }
+
+    private void compareGstr1And3b(LocalDate startDate, LocalDate endDate, List<ValidationIssue> issues) {
+        try {
+            String fp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM").format(startDate);
+            
+            // Calculate GSTR-1 Total (B2B + B2C + CDNR)
+            List<Map<String, Object>> gstr1Sales = taxReportDAO.getGSTR1Report(startDate, endDate);
+            java.math.BigDecimal gstr1TotalTax = java.math.BigDecimal.ZERO;
+            java.math.BigDecimal gstr1TotalTaxable = java.math.BigDecimal.ZERO;
+            if (gstr1Sales != null) {
+                for (Map<String, Object> sale : gstr1Sales) {
+                    String section = (String) sale.get("section");
+                    if (section != null && !section.equals("DOC") && !section.equals("SUMMARY")) {
+                        java.math.BigDecimal tax = (java.math.BigDecimal) sale.getOrDefault("total_tax", java.math.BigDecimal.ZERO);
+                        java.math.BigDecimal txval = (java.math.BigDecimal) sale.getOrDefault("taxable_value", java.math.BigDecimal.ZERO);
+                        gstr1TotalTax = gstr1TotalTax.add(tax);
+                        gstr1TotalTaxable = gstr1TotalTaxable.add(txval);
+                    }
+                }
+            }
+
+            // Calculate GSTR-3B Total for 3.1(a) + 3.1(b)
+            List<Map<String, Object>> gstr3bReport = taxReportDAO.getGstr3bReport(startDate, endDate, fp);
+            java.math.BigDecimal gstr3bTotalTax = java.math.BigDecimal.ZERO;
+            java.math.BigDecimal gstr3bTotalTaxable = java.math.BigDecimal.ZERO;
+            if (gstr3bReport != null) {
+                for (Map<String, Object> row : gstr3bReport) {
+                    String tableCode = (String) row.get("table_code");
+                    if ("3.1(a)".equals(tableCode) || "3.1(b)".equals(tableCode)) {
+                        java.math.BigDecimal tax = (java.math.BigDecimal) row.getOrDefault("total_tax", java.math.BigDecimal.ZERO);
+                        java.math.BigDecimal txval = (java.math.BigDecimal) row.getOrDefault("taxable_value", java.math.BigDecimal.ZERO);
+                        gstr3bTotalTax = gstr3bTotalTax.add(tax);
+                        gstr3bTotalTaxable = gstr3bTotalTaxable.add(txval);
+                    }
+                }
+            }
+
+            // Rule 1: No zero filing if book sales exist
+            if (gstr1TotalTaxable.compareTo(java.math.BigDecimal.ZERO) > 0 && gstr3bTotalTaxable.compareTo(java.math.BigDecimal.ZERO) == 0) {
+                issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR, 
+                        "Critical Mismatch: GSTR-3B shows ZERO sales but Books/GSTR-1 show taxable transactions.", 
+                        "Data Continuity", "GSTR-3B Section 3.1"));
+            }
+
+            // Rule 2: Compare Totals (Difference check) - MUST MATCH (Strict Error)
+            java.math.BigDecimal difference = gstr1TotalTax.subtract(gstr3bTotalTax).abs();
+            if (difference.compareTo(new java.math.BigDecimal("0.01")) > 0) {
+                issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR, 
+                        String.format("Critical Compliance Mismatch: GSTR-1 Outward Tax (%.2f) differs from GSTR-3B (%.2f) by %.2f", 
+                        gstr1TotalTax, gstr3bTotalTax, difference), 
+                        "Cross-Check", "GSTR-1 vs 3B"));
+            }
+        } catch (Exception e) {
+            logger.error("Error comparing GSTR-1 and 3B", e);
+        }
+    }
+
+    private void validateGstr1InternalConsistency(LocalDate startDate, LocalDate endDate, List<ValidationIssue> issues) {
+        try {
+            List<Map<String, Object>> gstr1Rows = taxReportDAO.getGSTR1Report(startDate, endDate);
+            List<Map<String, Object>> hsnRows = taxReportDAO.getHSNSummary(startDate, endDate);
+
+            java.math.BigDecimal gstr1TotalTax = java.math.BigDecimal.ZERO;
+            if (gstr1Rows != null) {
+                for (Map<String, Object> row : gstr1Rows) {
+                    String section = (String) row.get("section");
+                    if (section != null && !section.equals("DOC") && !section.equals("SUMMARY")) {
+                        gstr1TotalTax = gstr1TotalTax.add((java.math.BigDecimal) row.getOrDefault("total_tax", java.math.BigDecimal.ZERO));
+                    }
+                }
+            }
+
+            java.math.BigDecimal hsnTotalTax = java.math.BigDecimal.ZERO;
+            if (hsnRows != null) {
+                for (Map<String, Object> row : hsnRows) {
+                    hsnTotalTax = hsnTotalTax.add((java.math.BigDecimal) row.getOrDefault("total_tax", java.math.BigDecimal.ZERO));
+                }
+            }
+
+            if (gstr1TotalTax.subtract(hsnTotalTax).abs().compareTo(new java.math.BigDecimal("0.01")) > 0) {
+                issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR,
+                        String.format("GSTR-1 Sectional Total Tax (%.2f) mismatch with HSN Summary Total Tax (%.2f)", 
+                        gstr1TotalTax, hsnTotalTax), "GSTR-1 vs HSN", "Consistency Check"));
+            }
+        } catch (Exception e) {
+            logger.error("Error in GSTR-1 internal consistency check", e);
+        }
+    }
+
+    private void reconcileGstr1WithSalesRegister(LocalDate startDate, LocalDate endDate, List<ValidationIssue> issues) {
+        try {
+            // Get total tax from Sales Register (Sales Item)
+            List<Map<String, Object>> summary = taxReportDAO.getGSTSummaryReport(startDate, endDate);
+            java.math.BigDecimal salesRegisterTotalTax = java.math.BigDecimal.ZERO;
+            if (summary != null) {
+                for (Map<String, Object> row : summary) {
+                    salesRegisterTotalTax = salesRegisterTotalTax.add((java.math.BigDecimal) row.getOrDefault("total_tax", java.math.BigDecimal.ZERO));
+                }
+            }
+
+            // Get total tax from GSTR-1
+            List<Map<String, Object>> gstr1Rows = taxReportDAO.getGSTR1Report(startDate, endDate);
+            java.math.BigDecimal gstr1TotalTax = java.math.BigDecimal.ZERO;
+            if (gstr1Rows != null) {
+                for (Map<String, Object> row : gstr1Rows) {
+                    String section = (String) row.get("section");
+                    if (section != null && !section.equals("DOC") && !section.equals("SUMMARY")) {
+                        gstr1TotalTax = gstr1TotalTax.add((java.math.BigDecimal) row.getOrDefault("total_tax", java.math.BigDecimal.ZERO));
+                    }
+                }
+            }
+
+            if (gstr1TotalTax.subtract(salesRegisterTotalTax).abs().compareTo(new java.math.BigDecimal("0.01")) > 0) {
+                issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR,
+                        String.format("GSTR-1 Total Tax (%.2f) mismatch with Sales Register Total Tax (%.2f)", 
+                        gstr1TotalTax, salesRegisterTotalTax), "GSTR-1 vs Sales Register", "Reconciliation"));
+            }
+        } catch (Exception e) {
+            logger.error("Error in GSTR-1 vs Sales Register reconciliation", e);
+        }
+    }
+
+    private void reconcileGstr3bWithSalesRegister(LocalDate startDate, LocalDate endDate, List<ValidationIssue> issues) {
+        try {
+            String fp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM").format(startDate);
+            
+            // Get total tax from Sales Register (Sales Item)
+            List<Map<String, Object>> summary = taxReportDAO.getGSTSummaryReport(startDate, endDate);
+            java.math.BigDecimal salesRegisterTotalTax = java.math.BigDecimal.ZERO;
+            if (summary != null) {
+                for (Map<String, Object> row : summary) {
+                    salesRegisterTotalTax = salesRegisterTotalTax.add((java.math.BigDecimal) row.getOrDefault("total_tax", java.math.BigDecimal.ZERO));
+                }
+            }
+
+            // Get total tax from GSTR-3B (3.1a + 3.1b + 3.1c + 3.1e)
+            List<Map<String, Object>> gstr3bReport = taxReportDAO.getGstr3bReport(startDate, endDate, fp);
+            java.math.BigDecimal gstr3bTotalTax = java.math.BigDecimal.ZERO;
+            if (gstr3bReport != null) {
+                for (Map<String, Object> row : gstr3bReport) {
+                    String tableCode = (String) row.get("table_code");
+                    if (tableCode != null && tableCode.startsWith("3.1") && !tableCode.equals("3.1(d)")) {
+                        gstr3bTotalTax = gstr3bTotalTax.add((java.math.BigDecimal) row.getOrDefault("total_tax", java.math.BigDecimal.ZERO));
+                    }
+                }
+            }
+
+            if (gstr3bTotalTax.subtract(salesRegisterTotalTax).abs().compareTo(new java.math.BigDecimal("0.01")) > 0) {
+                issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR,
+                        String.format("Critical Mismatch: GSTR-3B Outward Tax (%.2f) does not reconcile with Sales Register (%.2f)", 
+                        gstr3bTotalTax, salesRegisterTotalTax), "GSTR-3B vs Sales Register", "Reconciliation"));
+            }
+        } catch (Exception e) {
+            logger.error("Error in GSTR-3B vs Sales Register reconciliation", e);
         }
     }
 }

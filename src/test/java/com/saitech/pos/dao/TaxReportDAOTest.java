@@ -70,21 +70,96 @@ class TaxReportDAOTest {
 
     @Test
     void testGetGSTR1Report() throws SQLException {
-        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
-        when(mockResultSet.next()).thenReturn(true, true, false);
-        when(mockResultSet.getInt(1)).thenReturn(1);
-        
-        when(mockResultSet.getString("invoice_no")).thenReturn("SALE-001");
-        when(mockResultSet.getTimestamp("invoice_date")).thenReturn(Timestamp.valueOf("2026-03-01 10:00:00"));
-        when(mockResultSet.getString("gstin")).thenReturn("19ABCDE1234F1Z5");
-        when(mockResultSet.getBigDecimal("rate")).thenReturn(new BigDecimal("18.00"));
-        when(mockResultSet.getBigDecimal("taxable_value")).thenReturn(new BigDecimal("2000.00"));
-        when(mockResultSet.getBigDecimal("total_tax")).thenReturn(new BigDecimal("360.00"));
+        PreparedStatement mockSettingsStmt = mock(PreparedStatement.class);
+        ResultSet mockSettingsRs = mock(ResultSet.class);
+        when(mockSettingsRs.next()).thenReturn(true, false);
+        when(mockSettingsRs.getString("state_code")).thenReturn("19");
+        when(mockSettingsStmt.executeQuery()).thenReturn(mockSettingsRs);
+
+        PreparedStatement mockCountStmt = mock(PreparedStatement.class);
+        ResultSet mockCountRs = mock(ResultSet.class);
+        when(mockCountRs.next()).thenReturn(true, false);
+        when(mockCountRs.getInt(1)).thenReturn(1);
+        when(mockCountStmt.executeQuery()).thenReturn(mockCountRs);
+
+        PreparedStatement mockDataStmt = mock(PreparedStatement.class);
+        ResultSet mockDataRs = mock(ResultSet.class);
+        when(mockDataRs.next()).thenReturn(true, false);
+        when(mockDataRs.getString("invoice_no")).thenReturn("SALE-001");
+        when(mockDataRs.getTimestamp("invoice_date")).thenReturn(Timestamp.valueOf("2026-03-01 10:00:00"));
+        when(mockDataRs.getString("gstin")).thenReturn("19ABCDE1234F1Z5");
+        when(mockDataRs.getBigDecimal("rate")).thenReturn(new BigDecimal("18.00"));
+        when(mockDataRs.getBigDecimal("taxable_value")).thenReturn(new BigDecimal("2000.00"));
+        when(mockDataRs.getBigDecimal("total_tax")).thenReturn(new BigDecimal("360.00"));
+        when(mockDataStmt.executeQuery()).thenReturn(mockDataRs);
+
+        when(mockConnection.prepareStatement(org.mockito.ArgumentMatchers.startsWith("SELECT * FROM company_settings"))).thenReturn(mockSettingsStmt);
+        when(mockConnection.prepareStatement(org.mockito.ArgumentMatchers.startsWith("SELECT COUNT"))).thenReturn(mockCountStmt);
+        when(mockConnection.prepareStatement(org.mockito.ArgumentMatchers.startsWith("SELECT * FROM ("))).thenReturn(mockDataStmt);
 
         List<Map<String, Object>> results = taxReportDAO.getGSTR1Report(LocalDate.now().minusDays(30), LocalDate.now());
 
         assertFalse(results.isEmpty());
         assertEquals("SALE-001", results.get(0).get("invoice_no"));
+    }
+    @Test
+    void testGetGstr3bReport_Success_AndColumnMapping() throws SQLException {
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(true, false);
+        when(mockResultSet.getString("table_code")).thenReturn("3.1(a)");
+        when(mockResultSet.getString("metric")).thenReturn("Outward taxable supplies");
+        when(mockResultSet.getBigDecimal("taxable_value")).thenReturn(new BigDecimal("5000.00"));
+        when(mockResultSet.getBigDecimal("cgst")).thenReturn(new BigDecimal("450.00"));
+        when(mockResultSet.getBigDecimal("sgst")).thenReturn(new BigDecimal("450.00"));
+        when(mockResultSet.getBigDecimal("igst")).thenReturn(BigDecimal.ZERO);
+        when(mockResultSet.getBigDecimal("total_tax")).thenReturn(new BigDecimal("900.00"));
+        when(mockResultSet.getString("note")).thenReturn("Books: Outward taxable supplies");
+
+        List<Map<String, Object>> results = taxReportDAO.getGstr3bReport(LocalDate.now().minusDays(30), LocalDate.now(), "2026-04");
+
+        assertFalse(results.isEmpty());
+        assertEquals("3.1(a)", results.get(0).get("table_code"));
+        assertEquals(new BigDecimal("5000.00"), results.get(0).get("taxable_value"));
+        assertEquals(new BigDecimal("450.00"), results.get(0).get("cgst"));
+    }
+
+    @Test
+    void testGetGstr3bReport_2BMismatchHandled() throws SQLException {
+        // Simulating the ResultSet output when 2B logic applies the LEAST() cap
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(true, false);
+        when(mockResultSet.getString("table_code")).thenReturn("4(A)(5)");
+        when(mockResultSet.getBigDecimal("taxable_value")).thenReturn(new BigDecimal("2000.00"));
+        when(mockResultSet.getBigDecimal("cgst")).thenReturn(new BigDecimal("100.00")); // Capped value
+        when(mockResultSet.getBigDecimal("sgst")).thenReturn(new BigDecimal("100.00")); // Capped value
+
+        List<Map<String, Object>> results = taxReportDAO.getGstr3bReport(LocalDate.now().minusDays(30), LocalDate.now(), "2026-04");
+
+        assertFalse(results.isEmpty());
+        assertEquals("4(A)(5)", results.get(0).get("table_code"));
+        assertEquals(new BigDecimal("100.00"), results.get(0).get("cgst"));
+    }
+
+    @Test
+    void testGetGstr3bReport_ZeroDataCase() throws SQLException {
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(false);
+
+        List<Map<String, Object>> results = taxReportDAO.getGstr3bReport(LocalDate.now().minusDays(30), LocalDate.now(), "2026-04");
+
+        assertTrue(results.isEmpty());
+    }
+
+    @Test
+    void testGetGstr3bReport_SqlExceptionThrowsGstReportingException() throws SQLException {
+        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenThrow(new SQLException("column \"sgst\" does not exist"));
+
+        assertThrows(com.saitech.pos.exception.GstReportingException.class, () -> {
+            taxReportDAO.getGstr3bReport(LocalDate.now().minusDays(30), LocalDate.now(), "2026-04");
+        });
     }
 }

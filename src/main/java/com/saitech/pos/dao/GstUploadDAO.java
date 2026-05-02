@@ -61,13 +61,15 @@ public class GstUploadDAO {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, period);
             ps.setInt(2, TenantContext.getCurrentTenantId());
+            logger.debug("Fetching GST upload logs for period={}, tenantId={}", period, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     logs.add(mapRow(rs));
                 }
             }
+            logger.debug("Found {} upload logs for period={}", logs.size(), period);
         } catch (SQLException e) {
-            logger.error("Error fetching GST upload logs", e);
+            logger.error("Error fetching GST upload logs for period={}: {}", period, e.getMessage(), e);
         }
         return logs;
     }

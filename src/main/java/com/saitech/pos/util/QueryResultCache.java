@@ -210,24 +210,5 @@ public class QueryResultCache {
         }
     }
     
-    public static class CacheStats {
-        public int entryCount;
-        public long totalAccesses;
-        public long totalHits;
-        public double hitRatePercent;
-        
-        public CacheStats(int entryCount, long totalAccesses, long totalHits, double hitRatePercent) {
-            this.entryCount = entryCount;
-            this.totalAccesses = totalAccesses;
-            this.totalHits = totalHits;
-            this.hitRatePercent = hitRatePercent;
-        }
-        
-        @Override
-        public String toString() {
-            return String.format("Cache Stats: %d entries, %d accesses, %.1f%% hit rate",
-                entryCount, totalAccesses, hitRatePercent);
-        }
-    }
 }
 

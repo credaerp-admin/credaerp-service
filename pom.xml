@@ -189,7 +189,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.2.5</version>
                 <configuration>
-                    <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar} -Djdk.attach.allowAttachSelf=true -XX:+StartAttachListener -Dfile.encoding=${project.build.sourceEncoding} -Dnet.bytebuddy.experimental=true</argLine>
+                    <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar} -Djdk.attach.allowAttachSelf=true -XX:+StartAttachListener -Dfile.encoding=${project.build.sourceEncoding} -Dnet.bytebuddy.experimental=true --add-opens java.base/sun.misc=ALL-UNNAMED -XX:+IgnoreUnrecognizedVMOptions -XX:-PrintWarnings</argLine>
                 </configuration>
             </plugin>
             <plugin>

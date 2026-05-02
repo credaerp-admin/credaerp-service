@@ -42,31 +42,43 @@ public class YearEndDAO {
     }
 
     public YearEndResult closeFinancialYear(LocalDate closureDate) {
-        Connection conn = null;
-        try {
-            conn = connectionProvider.getConnection();
-            conn.setAutoCommit(false);
+        try (Connection conn = connectionProvider.getConnection()) {
+            boolean originalAutoCommit = conn.getAutoCommit();
+            try {
+                conn.setAutoCommit(false);
 
-            int tenantId = tenantIdSupplier.getAsInt();
-            String financialYearLabel = buildFinancialYearLabel(closureDate);
-            int closureId = insertClosure(conn, closureDate, financialYearLabel, tenantId);
+                int tenantId = tenantIdSupplier.getAsInt();
+                String financialYearLabel = buildFinancialYearLabel(closureDate);
+                int closureId = insertClosure(conn, closureDate, financialYearLabel, tenantId);
 
-            insertSnapshotItems(conn, closureId, tenantId);
-            YearEndResult result = loadClosureSummary(conn, closureId, financialYearLabel);
-            updateClosureSummary(conn, result, closureId, tenantId);
-            insertAuditLog(conn, closureId, result, closureDate, tenantId);
+                insertSnapshotItems(conn, closureId, tenantId);
+                YearEndResult result = loadClosureSummary(conn, closureId, financialYearLabel);
+                updateClosureSummary(conn, result, closureId, tenantId);
+                insertAuditLog(conn, closureId, result, closureDate, tenantId);
 
-            conn.commit();
-            return result;
-        } catch (SQLException e) {
-            rollbackQuietly(conn);
-            if ("23505".equals(e.getSQLState())) {
-                throw new IllegalStateException("Year-end has already been closed for " + closureDate + ".", e);
+                conn.commit();
+                return result;
+            } catch (SQLException e) {
+                try {
+                    conn.rollback();
+                } catch (SQLException rollbackError) {
+                    logger.warn("Rollback failed during year-end closure", rollbackError);
+                }
+                if ("23505".equals(e.getSQLState())) {
+                    throw new IllegalStateException("Year-end has already been closed for " + closureDate + ".", e);
+                }
+                logger.error("Error closing financial year for {}", closureDate, e);
+                throw new IllegalStateException("Could not complete year-end closure.", e);
+            } finally {
+                try {
+                    conn.setAutoCommit(originalAutoCommit);
+                } catch (SQLException autoCommitEx) {
+                    logger.error("Failed to restore auto-commit", autoCommitEx);
+                }
             }
-            logger.error("Error closing financial year for {}", closureDate, e);
-            throw new IllegalStateException("Could not complete year-end closure.", e);
-        } finally {
-            closeQuietly(conn);
+        } catch (SQLException e) {
+            logger.error("Failed to obtain database connection for year-end closure", e);
+            throw new IllegalStateException("Database connection failure.", e);
         }
     }
 

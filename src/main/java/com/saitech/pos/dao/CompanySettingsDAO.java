@@ -103,13 +103,13 @@ public class CompanySettingsDAO {
                 "ped_enabled, ped_provider, ped_connection_mode, ped_ip_address, ped_config, " +
                 "phonepe_merchant_id, phonepe_terminal_id, phonepe_salt_key, phonepe_salt_index, " +
                 "address_line_2, cin_no, footer_message, gst_no, drug_license_no, fssai_no, " +
-                "loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, e_invoice_enabled, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             setParameters(ps, s);
-            ps.setInt(49, TenantContext.getCurrentTenantId());
+            ps.setInt(50, TenantContext.getCurrentTenantId());
             int affected = ps.executeUpdate();
             if (affected > 0) {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -134,15 +134,15 @@ public class CompanySettingsDAO {
                 "ped_enabled=?, ped_provider=?, ped_connection_mode=?, ped_ip_address=?, ped_config=?, " +
                 "phonepe_merchant_id=?, phonepe_terminal_id=?, phonepe_salt_key=?, phonepe_salt_index=?, " +
                 "address_line_2=?, cin_no=?, footer_message=?, gst_no=?, drug_license_no=?, fssai_no=?, " +
-                "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, " +
+                "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, e_invoice_enabled=?, " +
                 "updated_at=CURRENT_TIMESTAMP " +
                 "WHERE id=? AND tenant_id=?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             setParameters(ps, s);
-            ps.setInt(49, s.getId());
-            ps.setInt(50, TenantContext.getCurrentTenantId());
+            ps.setInt(50, s.getId());
+            ps.setInt(51, TenantContext.getCurrentTenantId());
             boolean result = ps.executeUpdate() > 0;
             if (result) tenantCache.put(TenantContext.getCurrentTenantId(), s);
             return result;
@@ -207,6 +207,7 @@ public class CompanySettingsDAO {
         ps.setInt(46, s.getLoyaltyPointsPer100());
         ps.setInt(47, s.getLoyaltyMinimumRedeemPoints());
         ps.setBigDecimal(48, s.getLoyaltyValuePerPoint());
+        ps.setBoolean(49, s.isEInvoiceEnabled());
     }
 
     private CompanySettings mapResultSet(ResultSet rs) throws SQLException {
@@ -264,6 +265,7 @@ public class CompanySettingsDAO {
         s.setLoyaltyPointsPer100(JdbcUtil.safeGetInt(rs, "loyalty_points_per_100"));
         s.setLoyaltyMinimumRedeemPoints(JdbcUtil.safeGetInt(rs, "loyalty_min_redeem_points"));
         s.setLoyaltyValuePerPoint(JdbcUtil.safeGetBigDecimal(rs, "loyalty_value_per_point"));
+        s.setEInvoiceEnabled(JdbcUtil.safeGetBoolean(rs, "e_invoice_enabled"));
         return s;
     }
 

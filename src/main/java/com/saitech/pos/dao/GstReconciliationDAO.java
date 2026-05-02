@@ -41,42 +41,36 @@ public class GstReconciliationDAO {
                             String bucketLabel,
                             OverrideAction action,
                             String actionNote) throws SQLException {
-        Connection conn = null;
-        boolean originalAutoCommit = true;
-        try {
-            conn = DatabaseUtil.getConnection();
-            originalAutoCommit = conn.getAutoCommit();
-            conn.setAutoCommit(false);
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean originalAutoCommit = conn.getAutoCommit();
+            try {
+                conn.setAutoCommit(false);
 
-            int tenantId = TenantContext.getCurrentTenantId();
-            Integer userId = SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : null;
-            LocalDateTime now = LocalDateTime.now();
+                int tenantId = TenantContext.getCurrentTenantId();
+                Integer userId = SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : null;
+                LocalDateTime now = LocalDateTime.now();
 
-            long resultId = insertResult(conn, tenantId, taxPeriod, reconType, purchaseInvoiceId, portalPurchaseDocId, matchKey,
-                    status, bucketLabel, action != null ? action.name() : null, userId, now);
+                long resultId = insertResult(conn, tenantId, taxPeriod, reconType, purchaseInvoiceId, portalPurchaseDocId, matchKey,
+                        status, bucketLabel, action != null ? action.name() : null, userId, now);
 
-            if (action != null) {
-                insertAction(conn, tenantId, resultId, action, actionNote, userId);
-            }
+                if (action != null) {
+                    insertAction(conn, tenantId, resultId, action, actionNote, userId);
+                }
 
-            conn.commit();
-            return (int) resultId;
-        } catch (SQLException e) {
-            if (conn != null) {
+                conn.commit();
+                return (int) resultId;
+            } catch (SQLException e) {
                 try {
                     conn.rollback();
                 } catch (SQLException rollbackEx) {
                     logger.error("Failed to rollback GST reconciliation override", rollbackEx);
                 }
-            }
-            throw e;
-        } finally {
-            if (conn != null) {
+                throw e;
+            } finally {
                 try {
                     conn.setAutoCommit(originalAutoCommit);
-                    conn.close();
-                } catch (SQLException closeEx) {
-                    logger.error("Failed to close connection after GST override save", closeEx);
+                } catch (SQLException autoCommitEx) {
+                    logger.error("Failed to restore auto-commit", autoCommitEx);
                 }
             }
         }
@@ -155,27 +149,58 @@ public class GstReconciliationDAO {
         }
     }
 
-    public List<Map<String, Object>> getGstr2bReconciliation(String taxPeriod) throws SQLException {
-        String sql = "WITH books AS (" +
-                "  SELECT pi.id as book_id, pi.supplier_gstin, pi.invoice_no, pi.invoice_date, " +
-                "         pi.taxable_value, pi.cgst, pi.sgst, pi.igst " +
-                "  FROM purchase_invoice pi " +
-                "  WHERE pi.tenant_id = ? AND TO_CHAR(pi.invoice_date, 'YYYY-MM') = ?" +
+     public List<Map<String, Object>> getGstr2bReconciliation(String taxPeriod) throws SQLException {
+         String sql = "WITH books AS (" +
+                 "  SELECT pi.id as book_id, COALESCE(v.gst_no, '') as supplier_gstin, pi.invoice_no, pi.invoice_date, " +
+                 "         (pi.total_amount - COALESCE(pi.discount_amount, 0)) as taxable_value, " +
+                 "         COALESCE(pi.discount_amount, 0) as discount_amount, " +
+                 "         pi.cgst_amount as cgst, pi.sgst_amount as sgst, pi.igst_amount as igst " +
+                 "  FROM purchase_invoice pi " +
+                 "  LEFT JOIN vendor v ON pi.vendor_id = v.id AND v.tenant_id = pi.tenant_id " +
+                 "  WHERE pi.tenant_id = ? AND (" +
+                 "    TO_CHAR(pi.invoice_date, 'YYYY-MM') = ? OR " +
+                 "    EXISTS (SELECT 1 FROM gst_2b_import g WHERE g.tenant_id = pi.tenant_id AND g.supplier_gstin = COALESCE(v.gst_no, '') AND g.invoice_no = pi.invoice_no AND TO_CHAR(g.invoice_date, 'YYYY-MM') = ?) " +
+                 "  ) " +
                 "), portal AS (" +
-                "  SELECT g2b.id as portal_id, g2b.supplier_gstin, g2b.invoice_no, g2b.invoice_date, " +
+                "  SELECT DISTINCT ON (g2b.supplier_gstin, g2b.invoice_no) " +
+                "         g2b.id as portal_id, g2b.supplier_gstin, g2b.invoice_no, g2b.invoice_date, " +
                 "         g2b.taxable_value, g2b.cgst, g2b.sgst, g2b.igst " +
                 "  FROM gst_2b_import g2b " +
                 "  WHERE g2b.tenant_id = ? AND TO_CHAR(g2b.invoice_date, 'YYYY-MM') = ?" +
+                "  ORDER BY g2b.supplier_gstin, g2b.invoice_no, g2b.id DESC" +
                 ") " +
                 "SELECT " +
+                "  b.book_id, " +
                 "  COALESCE(b.supplier_gstin, p.supplier_gstin) as gstin, " +
                 "  COALESCE(b.invoice_no, p.invoice_no) as inv_no, " +
                 "  b.invoice_date as book_date, p.invoice_date as portal_date, " +
                 "  b.taxable_value as book_txval, p.taxable_value as portal_txval, " +
                 "  b.igst as book_igst, p.igst as portal_igst, " +
+                "  COALESCE(b.taxable_value, 0) - COALESCE(p.taxable_value, 0) AS difference, " +
+                "  CASE WHEN COALESCE(p.taxable_value, 0) = 0 THEN NULL " +
+                "       ELSE ROUND(((COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) / COALESCE(p.taxable_value,1)) * 100, 2) END AS difference_pct, " +
+                "  CASE " +
+                "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL AND b.discount_amount > 0 " +
+                "         AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) BETWEEN 0.01 AND b.discount_amount + 0.01 " +
+                "         THEN 'Trade Discount Applied in Books' " +
+                "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL " +
+                "         AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) < 1.0 " +
+                "         THEN 'Rounding Difference' " +
+                "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NULL THEN 'Supplier not filed in GSTR-2B' " +
+                "    WHEN b.book_id IS NULL AND p.portal_id IS NOT NULL THEN 'Invoice not in Books' " +
+                "    ELSE 'Genuine Value Discrepancy - Verify with Supplier' " +
+                "  END as mismatch_reason, " +
                 "  CASE " +
                 "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL THEN " +
-                "      CASE WHEN ABS(b.taxable_value - p.taxable_value) < 1.0 THEN 'MATCHED' ELSE 'VALUE_MISMATCH' END " +
+                "      CASE " +
+                "        WHEN ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) < 1.0 THEN 'MATCHED' " +
+                "        WHEN b.discount_amount > 0 " +
+                "             AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) <= b.discount_amount + 0.01 " +
+                "             THEN 'TOLERABLE_MISMATCH' " +
+                "        WHEN ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) / NULLIF(COALESCE(p.taxable_value,b.taxable_value), 0) <= 0.02 " +
+                "             THEN 'TOLERABLE_MISMATCH' " +
+                "        ELSE 'VALUE_MISMATCH' " +
+                "      END " +
                 "    WHEN b.book_id IS NOT NULL THEN 'MISSING_IN_2B' " +
                 "    ELSE 'MISSING_IN_BOOKS' " +
                 "  END as status " +
@@ -188,12 +213,14 @@ public class GstReconciliationDAO {
             int tenantId = TenantContext.getCurrentTenantId();
             ps.setInt(1, tenantId);
             ps.setString(2, taxPeriod);
-            ps.setInt(3, tenantId);
-            ps.setString(4, taxPeriod);
+            ps.setString(3, taxPeriod);
+            ps.setInt(4, tenantId);
+            ps.setString(5, taxPeriod);
             
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> row = new java.util.HashMap<>();
+                    row.put("purchase_id", rs.getObject("book_id") != null ? rs.getInt("book_id") : null);
                     row.put("gstin", rs.getString("gstin"));
                     row.put("inv_no", rs.getString("inv_no"));
                     row.put("book_date", rs.getDate("book_date") != null ? rs.getDate("book_date").toLocalDate() : null);
@@ -202,6 +229,9 @@ public class GstReconciliationDAO {
                     row.put("portal_txval", rs.getBigDecimal("portal_txval"));
                     row.put("book_igst", rs.getBigDecimal("book_igst"));
                     row.put("portal_igst", rs.getBigDecimal("portal_igst"));
+                    row.put("difference", rs.getBigDecimal("difference"));
+                    row.put("difference_pct", rs.getBigDecimal("difference_pct"));
+                    row.put("mismatch_reason", rs.getString("mismatch_reason"));
                     row.put("status", rs.getString("status"));
                     results.add(row);
                 }

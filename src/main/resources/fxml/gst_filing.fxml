@@ -64,16 +64,44 @@
                         </VBox>
                     </GridPane>
                     
-                    <Label text="Filing Action Center" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+                    <VBox spacing="5">
+                        <Label text="Filing Action Center" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+                        <Label text="* Verify all data before exporting JSON for GST portal upload" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
+                    </VBox>
                     <HBox spacing="15">
                         <Button text="1. Run Validations" onAction="#handleRunValidations" styleClass="btn-primary" prefWidth="180" prefHeight="40" />
-                        <Button text="2. Generate Returns" onAction="#handleGenerateReturns" styleClass="btn-secondary" prefWidth="180" prefHeight="40" />
+                        <Button fx:id="fixIssuesBtn" text="🛠 Fix Issues" onAction="#handleFixIssues" styleClass="btn-warning" prefWidth="180" prefHeight="40" disable="true" />
+                        <Button text="2. Review Return Data" onAction="#handleGenerateReturns" styleClass="btn-secondary" prefWidth="180" prefHeight="40" />
                         <Button fx:id="exportJsonBtn" text="3. Export JSON" onAction="#handleExportJson" styleClass="btn-secondary" prefWidth="180" prefHeight="40" disable="true" />
                         <Button fx:id="uploadToGstBtn" text="4. Upload to GST" onAction="#handleUploadToGst" styleClass="btn-secondary" prefWidth="180" prefHeight="40" disable="true" />
                         <Button fx:id="markFiledBtn" text="5. Mark as Filed" onAction="#handleMarkFiled" styleClass="btn-success" prefWidth="180" prefHeight="40" disable="true" />
                         <Region HBox.hgrow="ALWAYS" />
-                        <Button fx:id="lockPeriodBtn" text="🔒 Lock Period" onAction="#handleLockPeriod" styleClass="btn-danger" prefWidth="150" prefHeight="40" disable="true" />
                     </HBox>
+                </VBox>
+            </Tab>
+
+            <!-- Correction Center Tab -->
+            <Tab fx:id="correctionTab" text="Correction Center">
+                <VBox spacing="15" style="-fx-padding: 15;">
+                    <HBox spacing="10" alignment="CENTER_LEFT">
+                        <VBox spacing="2">
+                            <Label text="GST Compliance Correction Center" style="-fx-font-weight: bold; -fx-font-size: 16px;" />
+                            <Label text="Resolve identified errors and warnings to ensure accurate filing." style="-fx-font-size: 11px; -fx-text-fill: -t-text-muted;" />
+                        </VBox>
+                        <Region HBox.hgrow="ALWAYS" />
+                        <Button text="Refresh Issues" onAction="#handleRunValidations" styleClass="btn-secondary" />
+                    </HBox>
+                    <TableView fx:id="correctionTable" VBox.vgrow="ALWAYS" styleClass="reports-table">
+                        <columns>
+                            <TableColumn fx:id="corTypeCol" text="Type" prefWidth="150" />
+                            <TableColumn fx:id="corRefCol" text="Invoice/Ref" prefWidth="120" />
+                            <TableColumn fx:id="corIssueCol" text="Issue Description" prefWidth="350" />
+                            <TableColumn fx:id="corSeverityCol" text="Severity" prefWidth="100" />
+                            <TableColumn fx:id="corStatusCol" text="Status" prefWidth="100" />
+                            <TableColumn fx:id="corActionCol" text="Action" prefWidth="150" />
+                        </columns>
+                        <placeholder><Label text="No open issues found. Run validations to detect compliance errors."/></placeholder>
+                    </TableView>
                 </VBox>
             </Tab>
 
@@ -94,49 +122,56 @@
             <Tab text="GSTR-3B Summary">
                 <VBox spacing="15" style="-fx-padding: 15;">
                     <Label text="Table 3.1: Details of Outward Supplies" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
-                    <TableView fx:id="gstr3bOutwardTable" prefHeight="150" styleClass="reports-table" />
+                    <TableView fx:id="gstr3bOutwardTable" prefHeight="280" styleClass="reports-table" />
                     
                     <Label text="Table 4: Eligible ITC" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
-                    <TableView fx:id="gstr3bItcTable" prefHeight="150" styleClass="reports-table" />
+                    <TableView fx:id="gstr3bItcTable" prefHeight="280" styleClass="reports-table" />
                 </VBox>
             </Tab>
 
             <!-- Reconciliation Tab -->
             <Tab text="Reconciliation">
-                <VBox spacing="20" style="-fx-padding: 20;">
-                    <Label text="Sales Register vs GSTR-1" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
-                    <HBox spacing="20">
-                        <VBox styleClass="report-workspace-card" style="-fx-padding: 15;" HBox.hgrow="ALWAYS">
-                            <Label text="Books (Sales Register)" style="-fx-text-fill: -t-text-muted;" />
-                            <Label fx:id="reconBooksSalesLabel" text="0.00" style="-fx-font-size: 18px; -fx-font-weight: bold;" />
-                        </VBox>
-                        <VBox styleClass="report-workspace-card" style="-fx-padding: 15;" HBox.hgrow="ALWAYS">
-                            <Label text="Portal (GSTR-1)" style="-fx-text-fill: -t-text-muted;" />
-                            <Label fx:id="reconPortalGstr1Label" text="0.00" style="-fx-font-size: 18px; -fx-font-weight: bold;" />
-                        </VBox>
-                        <VBox styleClass="report-workspace-card" style="-fx-padding: 15; -fx-background-color: #f8fafc;" HBox.hgrow="ALWAYS">
-                            <Label text="Difference" style="-fx-text-fill: -t-text-muted;" />
-                            <Label fx:id="reconSalesDiffLabel" text="0.00" style="-fx-font-size: 18px; -fx-font-weight: bold;" />
-                        </VBox>
+                <VBox spacing="15" style="-fx-padding: 15;">
+                    <HBox spacing="10" alignment="CENTER_LEFT">
+                        <Label text="Books vs Portal Summary" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
+                        <Region HBox.hgrow="ALWAYS" />
+                        <Button text="Refresh Summary" onAction="#handleRefreshRecon" styleClass="btn-secondary" />
+                        <Button text="📥 Import GSTR-2B JSON" onAction="#handleImportGstr2b" styleClass="btn-primary" />
                     </HBox>
                     
-                    <Label text="Purchase Register vs ITC (GSTR-3B)" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
-                    <HBox spacing="20">
-                        <VBox styleClass="report-workspace-card" style="-fx-padding: 15;" HBox.hgrow="ALWAYS">
-                            <Label text="Books (Purchase Register)" style="-fx-text-fill: -t-text-muted;" />
-                            <Label fx:id="reconBooksPurchaseLabel" text="0.00" style="-fx-font-size: 18px; -fx-font-weight: bold;" />
+                    <HBox spacing="15">
+                        <VBox styleClass="report-workspace-card" style="-fx-padding: 10;" HBox.hgrow="ALWAYS">
+                            <Label text="Books (Sales)" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
+                            <Label fx:id="reconBooksSalesLabel" text="0.00" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
                         </VBox>
-                        <VBox styleClass="report-workspace-card" style="-fx-padding: 15;" HBox.hgrow="ALWAYS">
-                            <Label text="Portal (ITC Claimed)" style="-fx-text-fill: -t-text-muted;" />
-                            <Label fx:id="reconPortalItcLabel" text="0.00" style="-fx-font-size: 18px; -fx-font-weight: bold;" />
+                        <VBox styleClass="report-workspace-card" style="-fx-padding: 10;" HBox.hgrow="ALWAYS">
+                            <Label text="Portal (GSTR-1)" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
+                            <Label fx:id="reconPortalGstr1Label" text="0.00" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
                         </VBox>
-                        <VBox styleClass="report-workspace-card" style="-fx-padding: 15; -fx-background-color: #f8fafc;" HBox.hgrow="ALWAYS">
-                            <Label text="Difference" style="-fx-text-fill: -t-text-muted;" />
-                            <Label fx:id="reconPurchaseDiffLabel" text="0.00" style="-fx-font-size: 18px; -fx-font-weight: bold;" />
+                        <VBox styleClass="report-workspace-card" style="-fx-padding: 10;" HBox.hgrow="ALWAYS">
+                            <Label text="Books (Purchase)" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
+                            <Label fx:id="reconBooksPurchaseLabel" text="0.00" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+                        </VBox>
+                        <VBox styleClass="report-workspace-card" style="-fx-padding: 10;" HBox.hgrow="ALWAYS">
+                            <Label text="Portal (2B ITC)" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
+                            <Label fx:id="reconPortalItcLabel" text="0.00" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+                        </VBox>
+                        <VBox styleClass="report-workspace-card" style="-fx-padding: 10;" HBox.hgrow="ALWAYS">
+                            <Label text="Sales Diff" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
+                            <Label fx:id="reconSalesDiffLabel" text="0.00" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+                        </VBox>
+                        <VBox styleClass="report-workspace-card" style="-fx-padding: 10;" HBox.hgrow="ALWAYS">
+                            <Label text="Purchase Diff" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
+                            <Label fx:id="reconPurchaseDiffLabel" text="0.00" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
                         </VBox>
                     </HBox>
-                    
-                    <Button text="Refresh Reconciliation" onAction="#handleRefreshRecon" styleClass="btn-secondary" />
+
+                    <VBox spacing="5" VBox.vgrow="ALWAYS">
+                        <Label text="GSTR-2B Inward Reconciliation Detail" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
+                        <TableView fx:id="reconDetailTable" VBox.vgrow="ALWAYS" styleClass="reports-table">
+                            <placeholder><Label text="No reconciliation data found. Import GSTR-2B JSON to begin."/></placeholder>
+                        </TableView>
+                    </VBox>
                 </VBox>
             </Tab>
 

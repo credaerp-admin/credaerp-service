@@ -724,6 +724,21 @@
     -fx-font-weight: 800;
 }
 
+.reports-table .table-row-cell {
+    -fx-background-color: white;
+    -fx-border-color: transparent transparent #f1f5f9 transparent;
+    -fx-padding: 0 0;
+}
+
+.reports-table .table-row-cell .table-cell {
+    -fx-padding: 4 8;
+    -fx-font-size: 12px;
+}
+
+.reports-table .table-row-cell:hover {
+    -fx-background-color: #f0f5ff;
+}
+
 .reports-table .table-row-cell:selected {
     -fx-background-color: -t-primary;
     -fx-text-fill: white;
@@ -740,6 +755,7 @@
 .reports-table .table-row-cell:selected .text {
     -fx-fill: white;
 }
+
 
 /* POS Layout Styles */
 .pos-sidebar {

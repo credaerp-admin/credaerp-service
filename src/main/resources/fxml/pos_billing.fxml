@@ -102,7 +102,14 @@
                                 <Label fx:id="customerPointsLabel" text="Points: 0" style="-fx-font-weight: 800; -fx-text-fill: -color-primary; -fx-background-color: #E0F2FE; -fx-padding: 2 8; -fx-background-radius: 10;" />
                                 <Button fx:id="redeemPointsBtn" onAction="#handleRedeemPoints" text="🎁 Redeem" styleClass="action-button-subtle" style="-fx-font-size: 10px; -fx-padding: 2 8;" />
                             </HBox>
-                            <Label fx:id="customerLocationLabel" text="Location" style="-fx-font-size: 11px;" wrapText="true" />
+                            <VBox spacing="2">
+                                <Label fx:id="customerLocationLabel" text="Location" style="-fx-font-size: 11px;" wrapText="true" />
+                                <HBox spacing="5" alignment="CENTER_LEFT">
+                                    <Label fx:id="posPlaceOfSupplyLabel" text="POS: --" style="-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: -color-primary;" />
+                                    <Separator orientation="VERTICAL" prefHeight="10" />
+                                    <Label fx:id="posTaxTypeLabel" text="INTRA-STATE" style="-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: -t-success;" />
+                                </HBox>
+                            </VBox>
                             <Label fx:id="customerOutstandingLabel" text="Debt: Rs. 0.00" style="-fx-text-fill: -t-danger; -fx-font-weight: bold; -fx-font-size: 11px;" visible="false"/>
                         </VBox>
                     </StackPane>

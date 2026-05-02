@@ -73,6 +73,14 @@ public class CompanySettings {
     private int loyaltyPointsPer100 = 1;
     private int loyaltyMinimumRedeemPoints = 100;
     private java.math.BigDecimal loyaltyValuePerPoint = java.math.BigDecimal.ONE;
+    
+    // E-Invoice
+    private boolean eInvoiceEnabled = false;
+
+    // Multi-vertical GST compliance
+    private boolean gstModeEnabled = true;
+    private boolean rcmEnabled = false;
+    private boolean autoBlockCompositionItc = true;
 
     /**
      * Get formatted full address for invoice printing
@@ -195,6 +203,10 @@ public class CompanySettings {
         copy.setLoyaltyPointsPer100(loyaltyPointsPer100);
         copy.setLoyaltyMinimumRedeemPoints(loyaltyMinimumRedeemPoints);
         copy.setLoyaltyValuePerPoint(loyaltyValuePerPoint);
+        copy.setEInvoiceEnabled(eInvoiceEnabled);
+        copy.setGstModeEnabled(gstModeEnabled);
+        copy.setRcmEnabled(rcmEnabled);
+        copy.setAutoBlockCompositionItc(autoBlockCompositionItc);
         return copy;
     }
 }

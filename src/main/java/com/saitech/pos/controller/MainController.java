@@ -302,6 +302,17 @@ public class MainController implements Initializable {
             clinicalNavBtn.setVisible(enabled);
             clinicalNavBtn.setManaged(enabled);
         }
+        if (eInvoiceNavBtn != null) {
+            boolean eInvoiceEnabled = false;
+            try {
+                com.saitech.pos.model.CompanySettings settings = new com.saitech.pos.dao.CompanySettingsDAO().getSettings();
+                eInvoiceEnabled = settings != null && settings.isEInvoiceEnabled();
+            } catch (Exception e) {
+                logger.error("Error checking e-invoice status", e);
+            }
+            eInvoiceNavBtn.setVisible(eInvoiceEnabled);
+            eInvoiceNavBtn.setManaged(eInvoiceEnabled);
+        }
         if (purchaseNavBtn != null) {
             purchaseNavBtn.setText(isPharmacy ? "Procurement" : "Purchase");
         }
@@ -542,6 +553,7 @@ public class MainController implements Initializable {
         applyFeatureLock(supportNavBtn, LicenseFeature.SUPPORT_DIAGNOSTICS);
         applyFeatureLock(clinicalNavBtn, LicenseFeature.CLINICAL_ANALYTICS);
         applyFeatureLock(intelligenceNavBtn, LicenseFeature.STOCK_FORECASTING);
+        applyFeatureLock(eInvoiceNavBtn, LicenseFeature.E_INVOICE);
     }
 
     private void applyFeatureLock(Button button, LicenseFeature feature) {

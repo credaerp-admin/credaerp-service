@@ -2,16 +2,19 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.*;
 import com.saitech.pos.model.*;
+import com.saitech.pos.service.*;
+import com.saitech.pos.util.*;
+import com.saitech.pos.model.ColumnType;
+import com.saitech.pos.service.ValidationIssue;
 import com.saitech.pos.service.GSTExportService;
 import com.saitech.pos.service.GSTSnapshotService;
 import com.saitech.pos.service.GstValidationService;
-import com.saitech.pos.service.ValidationIssue;
-import com.saitech.pos.util.*;
-import com.saitech.pos.model.ColumnType;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import javafx.stage.FileChooser;
+import java.util.HashMap;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.control.*;
@@ -51,7 +54,9 @@ public class GstFilingController implements Initializable {
     @FXML private Button exportJsonBtn;
     @FXML private Button uploadToGstBtn;
     @FXML private Button markFiledBtn;
-    @FXML private Button lockPeriodBtn;
+    @FXML private Button fixIssuesBtn;
+
+    @FXML private Tab correctionTab;
 
     // GSTR-1
     @FXML private ComboBox<String> gstr1TableSelector;
@@ -61,6 +66,9 @@ public class GstFilingController implements Initializable {
     // GSTR-3B
     @FXML private TableView<Map<String, Object>> gstr3bOutwardTable;
     @FXML private TableView<Map<String, Object>> gstr3bItcTable;
+
+    // Reconciliation
+    @FXML private TableView<Map<String, Object>> reconDetailTable;
 
     // Validation
     @FXML private Label validationCountLabel;
@@ -90,13 +98,15 @@ public class GstFilingController implements Initializable {
     private final GstFilingPeriodDAO gstFilingPeriodDAO = new GstFilingPeriodDAO();
     private final GstValidationService validationService = new GstValidationService();
     private final SaleDAO saleDAO = new SaleDAO();
-    private final com.saitech.pos.dao.ExtendedReportDAO extendedReportDAO = new com.saitech.pos.dao.ExtendedReportDAO();
+    private final ExtendedReportDAO extendedReportDAO = new ExtendedReportDAO();
     private final CompanySettingsDAO companySettingsDAO = new CompanySettingsDAO();
+    private final GstReconciliationDAO reconciliationDAO = new GstReconciliationDAO();
+    private final com.saitech.pos.service.CADashboardService dashboardService = new com.saitech.pos.service.CADashboardService();
     private final Gstr1JsonBuilder gstr1JsonBuilder = new Gstr1JsonBuilder(taxReportDAO);
     private final Gstr3bJsonBuilder gstr3bJsonBuilder = new Gstr3bJsonBuilder(taxReportDAO);
     private final GSTSnapshotService snapshotService = new GSTSnapshotService();
     private final GSTExportService exportService = new GSTExportService();
-    private final com.saitech.pos.dao.GstUploadDAO gstUploadDAO = new com.saitech.pos.dao.GstUploadDAO();
+    private final GstUploadDAO gstUploadDAO = new GstUploadDAO();
     private final com.saitech.pos.service.GSTUploadService uploadService = new com.saitech.pos.service.GSTUploadService();
     private final com.saitech.pos.service.GSTUploadQueueService uploadQueueService = new com.saitech.pos.service.GSTUploadQueueService();
 
@@ -271,11 +281,26 @@ public class GstFilingController implements Initializable {
 
     private void loadUploadLogs() {
         String period = periodSelector.getValue();
-        if (period == null) return;
-        String fp = period.replace("-", "");
+        if (period == null || period.length() < 7) {
+            logger.warn("[Upload History] Invalid period: {}", period);
+            return;
+        }
+        // Support both YYYYMM and MMYYYY formats for backward compatibility
+        String fp = period.replace("-", ""); // YYYYMM (e.g., 202605)
+        String fpLegacy = period.substring(5, 7) + period.substring(0, 4); // MMYYYY (e.g., 052026)
+
         AppExecutor.execute(() -> {
             List<GstUploadLog> logs = gstUploadDAO.getLogsByPeriod(fp);
-            Platform.runLater(() -> uploadLogTable.setItems(FXCollections.observableArrayList(logs)));
+            // Also fetch legacy format logs if current format returns empty
+            if (logs.isEmpty()) {
+                logs = gstUploadDAO.getLogsByPeriod(fpLegacy);
+            }
+            final List<GstUploadLog> finalLogs = logs;
+            logger.info("[Upload History] Loaded {} logs for period {} (formats: {}/{})",
+                    finalLogs.size(), period, fp, fpLegacy);
+            Platform.runLater(() -> {
+                uploadLogTable.setItems(FXCollections.observableArrayList(finalLogs));
+            });
         });
     }
 
@@ -294,33 +319,28 @@ public class GstFilingController implements Initializable {
         if (isLocked) {
             statusBadge.setText("LOCKED");
             statusBadge.setStyle("-fx-background-color: #fee2e2; -fx-text-fill: #991b1b;");
-            lockPeriodBtn.setDisable(true);
             markFiledBtn.setDisable(true);
             exportJsonBtn.setDisable(true);
         } else if ("FILED".equals(gstr1Status)) {
             statusBadge.setText("FILED");
             statusBadge.setStyle("-fx-background-color: #dcfce7; -fx-text-fill: #166534;");
-            lockPeriodBtn.setDisable(false);
             markFiledBtn.setDisable(true);
             exportJsonBtn.setDisable(false);
         } else if ("EXPORTED".equals(gstr1Status)) {
             statusBadge.setText("READY");
             statusBadge.setStyle("-fx-background-color: #e0f2fe; -fx-text-fill: #075985;");
-            lockPeriodBtn.setDisable(false);
             markFiledBtn.setDisable(false);
             exportJsonBtn.setDisable(false);
             uploadToGstBtn.setDisable(false);
         } else if ("GENERATED".equals(gstr1Status)) {
             statusBadge.setText("GENERATED");
             statusBadge.setStyle("-fx-background-color: #fef9c3; -fx-text-fill: #854d0e;");
-            lockPeriodBtn.setDisable(true);
             markFiledBtn.setDisable(true);
             exportJsonBtn.setDisable(false);
             uploadToGstBtn.setDisable(false);
         } else {
             statusBadge.setText("DRAFT");
             statusBadge.setStyle("-fx-background-color: #f1f5f9; -fx-text-fill: #475569;");
-            lockPeriodBtn.setDisable(true);
             markFiledBtn.setDisable(true);
             exportJsonBtn.setDisable(true);
             uploadToGstBtn.setDisable(true);
@@ -328,32 +348,31 @@ public class GstFilingController implements Initializable {
     }
 
     private void loadDashboardSummary() {
-        AppExecutor.execute(() -> {
-            // Outward totals (Mocked aggregation from DAO for brevity)
-            List<Map<String, Object>> gstr1 = taxReportDAO.getGSTR1Report(periodStart, periodEnd);
-            BigDecimal outTaxable = BigDecimal.ZERO;
-            BigDecimal outTax = BigDecimal.ZERO;
-            if (gstr1 != null) {
-                for (Map<String, Object> r : gstr1) {
-                    outTaxable = outTaxable.add((BigDecimal) r.getOrDefault("taxable_value", BigDecimal.ZERO));
-                    outTax = outTax.add((BigDecimal) r.getOrDefault("igst_amount", BigDecimal.ZERO))
-                                   .add((BigDecimal) r.getOrDefault("cgst_amount", BigDecimal.ZERO))
-                                   .add((BigDecimal) r.getOrDefault("sgst_amount", BigDecimal.ZERO));
-                }
-            }
-            
-            final BigDecimal finalOutTaxable = outTaxable;
-            final BigDecimal finalOutTax = outTax;
+        String period = periodSelector.getValue();
+        if (period == null) return;
 
-            Platform.runLater(() -> {
-                outwardTaxableLabel.setText(String.format("%,.2f", finalOutTaxable));
-                outwardTaxLabel.setText(String.format("Tax: %,.2f", finalOutTax));
-                
-                // For a full implementation, we'd do the same for inward/3B
-                inwardTaxableLabel.setText("Check 3B");
-                inwardTaxLabel.setText("Check 3B");
-                netLiabilityLabel.setText(String.format("%,.2f", finalOutTax)); // Placeholder logic
-            });
+        AppExecutor.execute(() -> {
+            try {
+                java.time.YearMonth ym = java.time.YearMonth.parse(period);
+                java.time.LocalDate start = ym.atDay(1);
+                java.time.LocalDate end = ym.atEndOfMonth();
+
+                com.saitech.pos.dto.DashboardSummary summary = dashboardService.getSummary(start, end);
+
+                Platform.runLater(() -> {
+                    outwardTaxableLabel.setText(String.format("₹ %,.2f", summary.getTotalSales()));
+                    outwardTaxLabel.setText(String.format("Tax: %,.2f", summary.getOutputTax()));
+                    inwardTaxableLabel.setText(String.format("₹ %,.2f", summary.getTotalPurchase()));
+                    inwardTaxLabel.setText(String.format("Tax: %,.2f", summary.getItcAvailable()));
+                    netLiabilityLabel.setText(String.format("₹ %,.2f", summary.getNetPayable()));
+                    
+                    if (summary.getArn() != null && !summary.getArn().isEmpty()) {
+                        updateStatusBadge();
+                    }
+                });
+            } catch (Exception e) {
+                logger.error("Failed to load dashboard summary", e);
+            }
         });
     }
 
@@ -454,7 +473,7 @@ public class GstFilingController implements Initializable {
             
             Platform.runLater(() -> {
                 if (data != null && !data.isEmpty()) {
-                    Map<String, Object> firstRow = data.get(0);
+                    Map<String, Object> firstRow = data.getFirst();
                     for (String key : firstRow.keySet()) {
                         TableColumn<Map<String, Object>, String> col = new TableColumn<>(key.replace("_", " ").toUpperCase());
                         col.setCellValueFactory(cd -> new SimpleStringProperty(String.valueOf(cd.getValue().get(key))));
@@ -473,7 +492,7 @@ public class GstFilingController implements Initializable {
         gstr3bItcTable.getColumns().clear();
         
         AppExecutor.execute(() -> {
-            List<Map<String, Object>> gstr3b = taxReportDAO.getGstr3bReport(periodStart, periodEnd);
+            List<Map<String, Object>> gstr3b = taxReportDAO.getGstr3bReport(periodStart, periodEnd, periodSelector.getValue());
             if (gstr3b == null) return;
             
             List<Map<String, Object>> outwardData = new ArrayList<>();
@@ -553,6 +572,10 @@ public class GstFilingController implements Initializable {
                 exportJsonBtn.setDisable(hasErrors);
                 uploadToGstBtn.setDisable(hasErrors);
                 
+                if (fixIssuesBtn != null) {
+                    fixIssuesBtn.setDisable(issues.isEmpty());
+                }
+                
                 if (issues.isEmpty()) {
                     AlertUtil.showInfo("Validations Complete", "No issues found. Ready for export.");
                 } else if (hasErrors) {
@@ -562,6 +585,13 @@ public class GstFilingController implements Initializable {
                 }
             });
         });
+    }
+
+    @FXML
+    private void handleFixIssues() {
+        if (correctionTab != null) {
+            mainTabPane.getSelectionModel().select(correctionTab);
+        }
     }
 
     @FXML
@@ -581,7 +611,7 @@ public class GstFilingController implements Initializable {
                 snapshotService.saveSnapshot(new GstReturnSnapshot(0, 0, gstin, fp, "GSTR1", gstr1Json, "DRAFT", LocalDateTime.now()));
                 
                 // Generate GSTR-3B JSON
-                String gstr3bJson = gstr3bJsonBuilder.buildGstr3bJson(gstin, fp, periodStart, periodEnd);
+                String gstr3bJson = gstr3bJsonBuilder.buildGstr3bJson(gstin, fp, periodStart, periodEnd, period);
                 snapshotService.saveSnapshot(new GstReturnSnapshot(0, 0, gstin, fp, "GSTR3B", gstr3bJson, "DRAFT", LocalDateTime.now()));
                 
                 Platform.runLater(() -> {
@@ -683,38 +713,63 @@ public class GstFilingController implements Initializable {
         String period = periodSelector.getValue();
         String fp = period.replace("-", "");
         
-        boolean confirm = AlertUtil.showConfirm("Mark as Filed", "Lock Period: " + period, "This will lock all invoices and returns for " + period + ". This action is permanent. Continue?");
+        // 1. Prompt for ARN (Application Reference Number) - Audit Requirement
+        TextInputDialog dialog = new TextInputDialog();
+        dialog.setTitle("Mark as Filed");
+        dialog.setHeaderText("Filing Confirmation: " + period);
+        dialog.setContentText("Please enter the Application Reference Number (ARN) from the GST Portal:");
+        
+        Optional<String> result = dialog.showAndWait();
+        if (result.isEmpty()) return; // User cancelled
+        
+        String arn = result.get().trim();
+        
+        boolean confirm = AlertUtil.showConfirm("Confirm Final Lock", 
+            "Marking this period as FILED will permanently lock all " + period + " transactions.", 
+            "This will also calculate and carry forward any excess ITC to the next period. Continue?");
         if (!confirm) return;
         
         AppExecutor.execute(() -> {
             try {
-                // 1. Update Database Status
+                // 2. Calculate ITC Carry Forward
+                com.saitech.pos.service.CADashboardService dashboardService = new com.saitech.pos.service.CADashboardService();
+                com.saitech.pos.dto.DashboardSummary summary = dashboardService.getSummary(periodStart, periodEnd);
+                
+                BigDecimal totalItc = summary.getItcAvailable().add(summary.getOpeningItc());
+                BigDecimal netLiability = summary.getOutputTax()
+                        .subtract(totalItc)
+                        .add(summary.getItcReversed());
+                
+                BigDecimal excessItc = netLiability.compareTo(BigDecimal.ZERO) < 0 ? netLiability.abs() : BigDecimal.ZERO;
+                
+                String nextPeriod = periodStart.plusMonths(1).format(DateTimeFormatter.ofPattern("yyyy-MM"));
+
+                // 3. Update Database Status & Save ARN
                 gstFilingPeriodDAO.updateStatuses(period, "FILED", "FILED");
+                if (!arn.isEmpty()) {
+                    gstFilingPeriodDAO.updateArn(period, arn);
+                }
                 snapshotService.updateStatus(fp, "FILED");
                 
-                // 2. Lock Transactions
+                // 4. Lock Transactions
                 gstFilingPeriodDAO.lockTransactions(periodStart, periodEnd);
-                
-                // 3. Set Snapshot Lock
                 gstFilingPeriodDAO.setSnapshotLocked(period, true);
+                
+                // 5. Trigger Carry Forward if applicable
+                if (excessItc.compareTo(BigDecimal.ZERO) > 0) {
+                    gstFilingPeriodDAO.carryForwardItc(period, nextPeriod, excessItc);
+                    logger.info("ITC Carry Forward triggered: {} from {} to {}", excessItc, period, nextPeriod);
+                }
                 
                 Platform.runLater(() -> {
                     loadPeriodData(period);
-                    AlertUtil.showInfo("Filed & Locked", "Period " + period + " is now marked as FILED and all transactions are LOCKED.");
+                    AlertUtil.showInfo("Filed & Locked", "Period " + period + " marked as FILED.\nARN: " + (arn.isEmpty() ? "Not Provided" : arn) + "\nITC Carry Forward: " + excessItc);
                 });
             } catch (Exception e) {
                 logger.error("Failed to mark period as filed", e);
                 Platform.runLater(() -> AlertUtil.showError("Action Failed", "Could not complete filing/locking: " + e.getMessage()));
             }
         });
-    }
-
-    @FXML
-    private void handleLockPeriod() {
-        String period = periodSelector.getValue();
-        gstFilingPeriodDAO.setSnapshotLocked(period, true);
-        loadPeriodData(period);
-        AlertUtil.showInfo("Locked", "Tax period " + period + " is now permanently locked.");
     }
 
     @FXML
@@ -767,7 +822,7 @@ public class GstFilingController implements Initializable {
             
             // Portal 3B ITC
             BigDecimal portalItc = BigDecimal.ZERO;
-            List<Map<String, Object>> gstr3b = taxReportDAO.getGstr3bReport(periodStart, periodEnd);
+            List<Map<String, Object>> gstr3b = taxReportDAO.getGstr3bReport(periodStart, periodEnd, periodSelector.getValue());
             if (gstr3b != null) {
                 for (Map<String, Object> r : gstr3b) {
                     String code = (String) r.get("table_code");
@@ -798,7 +853,123 @@ public class GstFilingController implements Initializable {
                 reconPurchaseDiffLabel.setText(String.format("%,.2f", pDiff));
                 if (pDiff.compareTo(BigDecimal.ZERO) != 0) reconPurchaseDiffLabel.setStyle("-fx-text-fill: red; -fx-font-weight: bold; -fx-font-size: 18px;");
                 else reconPurchaseDiffLabel.setStyle("-fx-text-fill: green; -fx-font-weight: bold; -fx-font-size: 18px;");
+                
+                loadReconDetailData();
             });
         });
+    }
+
+    private void loadReconDetailData() {
+        String period = periodSelector.getValue();
+        AppExecutor.execute(() -> {
+            try {
+                List<Map<String, Object>> data = reconciliationDAO.getGstr2bReconciliation(period);
+                Platform.runLater(() -> {
+                    // Curation: Only relevant columns for reconciliation
+                    reconDetailTable.getColumns().clear();
+                    TableFormatUtil.configureStandardTable(reconDetailTable);
+                    
+                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("GSTIN", "gstin", 0.15, ColumnType.TEXT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("INVOICE NO", "inv_no", 0.12, ColumnType.TEXT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("DATE", "book_date", 0.10, ColumnType.DATE), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("BOOK VAL", "book_txval", 0.12, ColumnType.AMOUNT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("PORTAL VAL", "portal_txval", 0.12, ColumnType.AMOUNT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("DIFF", "difference", 0.10, ColumnType.AMOUNT), reconDetailTable));
+                    
+                    TableColumn<Map<String, Object>, String> statusCol = TableFormatUtil.createMapColumn(new ReportColumnConfig<>("STATUS", "status", 0.12, ColumnType.TEXT), reconDetailTable);
+                    statusCol.setCellFactory(column -> new TableCell<>() {
+                        @Override
+                        protected void updateItem(String item, boolean empty) {
+                            super.updateItem(item, empty);
+                            if (empty || item == null) {
+                                setText(null);
+                                setStyle("");
+                            } else {
+                                setText(item);
+                                if ("MATCHED".equals(item)) setStyle("-fx-text-fill: #27ae60; -fx-font-weight: bold;");
+                                else if (item.contains("MISMATCH")) setStyle("-fx-text-fill: #e67e22; -fx-font-weight: bold;");
+                                else if (item.contains("MISSING")) setStyle("-fx-text-fill: #c0392b; -fx-font-weight: bold;");
+                                else setStyle("");
+                            }
+                        }
+                    });
+                    reconDetailTable.getColumns().add(statusCol);
+                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("REASON", "mismatch_reason", 0.17, ColumnType.TEXT), reconDetailTable));
+
+                    reconDetailTable.setItems(FXCollections.observableArrayList(data));
+                });
+            } catch (Exception e) {
+                logger.error("Failed to load reconciliation detail data", e);
+            }
+        });
+    }
+
+    @FXML
+    private void handleImportGstr2b() {
+        FileChooser fileChooser = new FileChooser();
+        fileChooser.setTitle("Select GSTR-2B JSON File");
+        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON Files", "*.json"));
+        File file = fileChooser.showOpenDialog(markFiledBtn.getScene().getWindow());
+        
+        if (file != null) {
+            AppExecutor.execute(() -> {
+                try {
+                    ObjectMapper mapper = new ObjectMapper();
+                    Map<String, Object> root = mapper.readValue(file, Map.class);
+                    
+                    // Simple GSTR-2B parser for standard B2B invoices
+                    List<Map<String, Object>> itms = new ArrayList<>();
+                    if (root.containsKey("b2b")) {
+                        List<Map<String, Object>> b2bList = (List<Map<String, Object>>) root.get("b2b");
+                        for (Map<String, Object> b2b : b2bList) {
+                            String ctin = (String) b2b.get("ctin");
+                            List<Map<String, Object>> invs = (List<Map<String, Object>>) b2b.get("inv");
+                            for (Map<String, Object> inv : invs) {
+                                Map<String, Object> record = new HashMap<>();
+                                record.put("gstin", root.get("gstin"));
+                                record.put("supplier_gstin", ctin);
+                                record.put("invoice_no", inv.get("inum"));
+                                record.put("invoice_date", LocalDate.parse((String) inv.get("idt"), DateTimeFormatter.ofPattern("dd-MM-yyyy")));
+                                
+                                BigDecimal txval = BigDecimal.ZERO;
+                                BigDecimal cgst = BigDecimal.ZERO;
+                                BigDecimal sgst = BigDecimal.ZERO;
+                                BigDecimal igst = BigDecimal.ZERO;
+                                
+                                List<Map<String, Object>> itmList = (List<Map<String, Object>>) inv.get("itms");
+                                for (Map<String, Object> itm : itmList) {
+                                    Map<String, Object> det = (Map<String, Object>) itm.get("itm_det");
+                                    txval = txval.add(new BigDecimal(det.get("txval").toString()));
+                                    cgst = cgst.add(new BigDecimal(det.getOrDefault("camt", 0).toString()));
+                                    sgst = sgst.add(new BigDecimal(det.getOrDefault("samt", 0).toString()));
+                                    igst = igst.add(new BigDecimal(det.getOrDefault("iamt", 0).toString()));
+                                }
+                                
+                                record.put("taxable_value", txval);
+                                record.put("cgst", cgst);
+                                record.put("sgst", sgst);
+                                record.put("igst", igst);
+                                record.put("source_json", mapper.writeValueAsString(inv));
+                                itms.add(record);
+                            }
+                        }
+                    }
+                    
+                    if (!itms.isEmpty()) {
+                        Gst2bImportDAO importDAO = new Gst2bImportDAO();
+                        importDAO.deleteByPeriod(periodSelector.getValue());
+                        importDAO.saveImportBatch(itms);
+                    }
+                    
+                    Platform.runLater(() -> {
+                        handleRefreshRecon();
+                        AlertUtil.showInfo("Import Successful", "GSTR-2B data has been imported (" + itms.size() + " invoices) and reconciliation summary updated.");
+                    });
+                } catch (Exception e) {
+                    logger.error("Failed to import GSTR-2B", e);
+                    Platform.runLater(() -> AlertUtil.showError("Import Failed", "Error parsing GSTR-2B JSON: " + e.getMessage()));
+                }
+            });
+        }
     }
 }

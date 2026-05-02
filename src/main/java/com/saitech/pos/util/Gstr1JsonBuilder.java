@@ -23,12 +23,27 @@ public class Gstr1JsonBuilder {
     public String buildGstr1Json(String gstin, String periodMmYyyy, LocalDate start, LocalDate end) throws Exception {
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("gstin", gstin);
-        root.put("fp", periodMmYyyy);
-        root.put("version", "GST1.00");
-        root.put("hash", "dummy_hash");
-
+        
+        // Format: MMyyyy for GST Portal
+        String portalFp = periodMmYyyy;
+        if (periodMmYyyy.length() == 6 && periodMmYyyy.startsWith("20")) {
+            portalFp = periodMmYyyy.substring(4) + periodMmYyyy.substring(0, 4);
+        }
+        root.put("fp", portalFp);
+        
         List<Map<String, Object>> allRows = taxReportDAO.getGSTR1Report(start, end);
         if (allRows == null) allRows = new ArrayList<>();
+
+        // Automated Turnover Calculation (Rule 9)
+        BigDecimal curGt = allRows.stream()
+                .filter(r -> !List.of("DOC", "SUMMARY").contains(r.get("section")))
+                .map(r -> getBigDecimal(r.get("total_value")))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        
+        BigDecimal gt = taxReportDAO.getPreviousFinancialYearTurnover(start);
+        
+        root.put("gt", scale(gt));
+        root.put("cur_gt", scale(curGt));
 
         List<Map<String, Object>> hsnRows = taxReportDAO.getHSNSummary(start, end);
         if (hsnRows == null) hsnRows = new ArrayList<>();
@@ -79,7 +94,7 @@ public class Gstr1JsonBuilder {
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
                 invNode.put("val", scale(totalVal));
                 
-                invNode.put("pos", firstRow.get("pos_state_code"));
+                invNode.put("pos", firstRow.get("pos_state"));
                 
                 Boolean isRc = (Boolean) firstRow.get("reverse_charge");
                 invNode.put("rchrg", (isRc != null && isRc) ? "Y" : "N");
@@ -92,11 +107,24 @@ public class Gstr1JsonBuilder {
                     itmNode.put("num", itemNum++);
                     
                     Map<String, Object> itmDet = new LinkedHashMap<>();
-                    itmDet.put("rt", scale(getBigDecimal(itemRow.get("rate"))));
-                    itmDet.put("txval", scale(getBigDecimal(itemRow.get("taxable_value"))));
-                    itmDet.put("iamt", scale(getBigDecimal(itemRow.get("total_igst"))));
-                    itmDet.put("camt", scale(getBigDecimal(itemRow.get("total_cgst"))));
-                    itmDet.put("samt", scale(getBigDecimal(itemRow.get("total_sgst"))));
+                    BigDecimal rt = scale(getBigDecimal(itemRow.get("rate")));
+                    BigDecimal txval = scale(getBigDecimal(itemRow.get("taxable_value")));
+                    BigDecimal iamt = scale(getBigDecimal(itemRow.get("total_igst")));
+                    BigDecimal camt = scale(getBigDecimal(itemRow.get("total_cgst")));
+                    BigDecimal samt = scale(getBigDecimal(itemRow.get("total_sgst")));
+
+                    // Balanced Tax Rule
+                    if (iamt.compareTo(BigDecimal.ZERO) == 0 && camt.compareTo(samt) != 0) {
+                        BigDecimal maxTax = camt.max(samt);
+                        camt = maxTax;
+                        samt = maxTax;
+                    }
+
+                    itmDet.put("rt", rt);
+                    itmDet.put("txval", txval);
+                    itmDet.put("iamt", iamt);
+                    itmDet.put("camt", camt);
+                    itmDet.put("samt", samt);
                     itmDet.put("csamt", BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
                     
                     itmNode.put("itm_det", itmDet);
@@ -116,9 +144,9 @@ public class Gstr1JsonBuilder {
         
         // Group by POS and Rate to comply with GST filing requirements
         Map<String, Map<BigDecimal, List<Map<String, Object>>>> grouped = b2csRows.stream()
-                .filter(r -> r.get("pos_state_code") != null)
+                .filter(r -> r.get("pos_state") != null)
                 .collect(Collectors.groupingBy(
-                        r -> (String) r.get("pos_state_code"),
+                        r -> (String) r.get("pos_state"),
                         Collectors.groupingBy(r -> getBigDecimal(r.get("rate")))
                 ));
 
@@ -132,6 +160,13 @@ public class Gstr1JsonBuilder {
                 BigDecimal iamt = rows.stream().map(r -> getBigDecimal(r.get("total_igst"))).reduce(BigDecimal.ZERO, BigDecimal::add);
                 BigDecimal camt = rows.stream().map(r -> getBigDecimal(r.get("total_cgst"))).reduce(BigDecimal.ZERO, BigDecimal::add);
                 BigDecimal samt = rows.stream().map(r -> getBigDecimal(r.get("total_sgst"))).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+                // Balanced Tax Rule
+                if (iamt.compareTo(BigDecimal.ZERO) == 0 && camt.compareTo(samt) != 0) {
+                    BigDecimal maxTax = camt.max(samt);
+                    camt = maxTax;
+                    samt = maxTax;
+                }
 
                 Map<String, Object> node = new LinkedHashMap<>();
                 // sply_ty is required for interstate B2CS (though pharmacy is mostly intra)
@@ -154,8 +189,8 @@ public class Gstr1JsonBuilder {
 
         // Group by POS
         Map<String, List<Map<String, Object>>> groupedByPos = b2clRows.stream()
-                .filter(r -> r.get("pos_state_code") != null)
-                .collect(Collectors.groupingBy(r -> (String) r.get("pos_state_code")));
+                .filter(r -> r.get("pos_state") != null)
+                .collect(Collectors.groupingBy(r -> (String) r.get("pos_state")));
 
         List<Map<String, Object>> b2clList = new ArrayList<>();
 
@@ -243,11 +278,25 @@ public class Gstr1JsonBuilder {
                     itmNode.put("num", itemNum++);
                     
                     Map<String, Object> itmDet = new LinkedHashMap<>();
-                    itmDet.put("rt", scale(getBigDecimal(itemRow.get("rate"))));
-                    itmDet.put("txval", scale(getBigDecimal(itemRow.get("taxable_value"))));
-                    itmDet.put("iamt", scale(getBigDecimal(itemRow.get("total_igst"))));
-                    itmDet.put("camt", scale(getBigDecimal(itemRow.get("total_cgst"))));
-                    itmDet.put("samt", scale(getBigDecimal(itemRow.get("total_sgst"))));
+                    BigDecimal rt = scale(getBigDecimal(itemRow.get("rate")));
+                    BigDecimal txval = scale(getBigDecimal(itemRow.get("taxable_value")));
+                    BigDecimal iamt = scale(getBigDecimal(itemRow.get("total_igst")));
+                    BigDecimal camt = scale(getBigDecimal(itemRow.get("total_cgst")));
+                    BigDecimal samt = scale(getBigDecimal(itemRow.get("total_sgst")));
+
+                    // Balanced Tax Rule
+                    if (iamt.compareTo(BigDecimal.ZERO) == 0 && camt.compareTo(samt) != 0) {
+                        BigDecimal maxTax = camt.max(samt);
+                        camt = maxTax;
+                        samt = maxTax;
+                    }
+
+                    itmDet.put("rt", rt);
+                    itmDet.put("txval", txval);
+                    itmDet.put("iamt", iamt);
+                    itmDet.put("camt", camt);
+                    itmDet.put("samt", samt);
+                    itmDet.put("csamt", BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
                     
                     itmNode.put("itm_det", itmDet);
                     itmsList.add(itmNode);
@@ -314,15 +363,27 @@ public class Gstr1JsonBuilder {
         for (Map<String, Object> row : hsnRows) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("num", num++);
-            item.put("hsn_sc", row.get("hsn_code"));
-            item.put("desc", row.get("hsn_desc") != null ? row.get("hsn_desc") : "Medicines");
-            item.put("uqc", row.get("uqc"));
-            item.put("qty", scale(getBigDecimal(row.get("total_qty"))));
-            item.put("val", scale(getBigDecimal(row.get("total_value"))));
+            item.put("hsn_sc", row.get("hsn"));
+            item.put("desc", row.get("item_name") != null ? row.get("item_name") : "Medicines");
+            item.put("uqc", normalizeUqc((String) row.get("uqc")));
+            item.put("qty", scale(getBigDecimal(row.get("unit_qty"))));
+            item.put("val", scale(getBigDecimal(row.get("total"))));
             item.put("txval", scale(getBigDecimal(row.get("taxable_value"))));
-            item.put("iamt", scale(getBigDecimal(row.get("total_igst"))));
-            item.put("camt", scale(getBigDecimal(row.get("total_cgst"))));
-            item.put("samt", scale(getBigDecimal(row.get("total_sgst"))));
+            
+            BigDecimal iamt = scale(getBigDecimal(row.get("igst")));
+            BigDecimal camt = scale(getBigDecimal(row.get("cgst")));
+            BigDecimal samt = scale(getBigDecimal(row.get("sgst")));
+
+            // Balanced Tax Rule
+            if (iamt.compareTo(BigDecimal.ZERO) == 0 && camt.compareTo(samt) != 0) {
+                BigDecimal maxTax = camt.max(samt);
+                camt = maxTax;
+                samt = maxTax;
+            }
+
+            item.put("iamt", iamt);
+            item.put("camt", camt);
+            item.put("samt", samt);
             item.put("csamt", BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
             dataList.add(item);
         }
@@ -385,5 +446,19 @@ public class Gstr1JsonBuilder {
             return ((java.sql.Date) dateObj).toLocalDate().format(DATE_FORMATTER);
         }
         return dateObj.toString();
+    }
+
+    private String normalizeUqc(String uqc) {
+        if (uqc == null) return "OTH";
+        String normalized = uqc.toUpperCase().trim();
+        if (normalized.contains("STRIP")) return "STR";
+        if (normalized.contains("BOTTLE")) return "BOT";
+        if (normalized.contains("BOX")) return "BOX";
+        if (normalized.contains("NOS") || normalized.contains("UNIT") || normalized.contains("PIECE")) return "NOS";
+        if (normalized.contains("KG")) return "KGS";
+        if (normalized.contains("GM")) return "GMS";
+        if (normalized.contains("ML")) return "MLT";
+        if (normalized.contains("LTR")) return "LTR";
+        return "OTH";
     }
 }

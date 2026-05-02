@@ -170,6 +170,10 @@ public class PurchaseController implements Initializable {
     private TabPane procurementTabPane;
     @FXML
     private Label itemRatioLabel;
+    @FXML
+    private Label purchasePlaceOfSupplyLabel;
+    @FXML
+    private Label purchaseTaxTypeLabel;
 
     @FXML
     private ComboBox<String> itcEligibilityComboBox;
@@ -2037,6 +2041,48 @@ public class PurchaseController implements Initializable {
             sgstPercentField.setText("0");
         } else {
             igstPercentField.setText("0");
+        }
+        
+        refreshTaxColumnVisibility();
+        updatePlaceOfSupplyIndicator();
+    }
+
+    private void refreshTaxColumnVisibility() {
+        if (cgstCol != null) cgstCol.setVisible(!isInterstatePurchase);
+        if (sgstCol != null) sgstCol.setVisible(!isInterstatePurchase);
+        if (igstCol != null) igstCol.setVisible(isInterstatePurchase);
+        
+        // Also toggle entry fields visibility if needed (though they are disabled by current logic)
+    }
+
+    private void updatePlaceOfSupplyIndicator() {
+        if (purchasePlaceOfSupplyLabel == null || purchaseTaxTypeLabel == null) return;
+        
+        Vendor vendor = vendorComboBox.getValue();
+        if (vendor == null) {
+            purchasePlaceOfSupplyLabel.setVisible(false);
+            purchaseTaxTypeLabel.setVisible(false);
+            return;
+        }
+
+        String stateCode = vendor.getStateCode() != null ? vendor.getStateCode().trim() : null;
+        if (stateCode == null || stateCode.isEmpty()) {
+            stateCode = GstComplianceUtil.extractStateCodeFromGstin(vendor.getGstNo());
+        }
+
+        if (stateCode != null && !stateCode.isEmpty()) {
+            String posText = GstComplianceUtil.formatPlaceOfSupply(stateCode);
+            purchasePlaceOfSupplyLabel.setText("POS: " + posText);
+            purchasePlaceOfSupplyLabel.setVisible(true);
+            
+            purchaseTaxTypeLabel.setText(isInterstatePurchase ? "INTER-STATE" : "INTRA-STATE");
+            purchaseTaxTypeLabel.setStyle(isInterstatePurchase 
+                ? "-fx-text-fill: -t-danger; -fx-font-weight: bold;" 
+                : "-fx-text-fill: -t-success; -fx-font-weight: bold;");
+            purchaseTaxTypeLabel.setVisible(true);
+        } else {
+            purchasePlaceOfSupplyLabel.setVisible(false);
+            purchaseTaxTypeLabel.setVisible(false);
         }
     }
 

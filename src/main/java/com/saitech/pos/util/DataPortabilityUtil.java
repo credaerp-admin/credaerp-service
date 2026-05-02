@@ -115,71 +115,66 @@ public final class DataPortabilityUtil {
                 "net_content = COALESCE(EXCLUDED.net_content, medicine_master.net_content)";
 
         int count = 0;
-        Connection conn = null;
-        try {
-            conn = DatabaseUtil.getConnection();
+        try (Connection conn = DatabaseUtil.getConnection()) {
             ensureMedicineMasterTableExists(conn);
-            conn.setAutoCommit(false);
-            try (PreparedStatement ps = conn.prepareStatement(sql);
-                 BufferedReader reader = new BufferedReader(new FileReader(filePath))) {
-                reader.readLine(); // Skip header
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    String[] fields = parseCsvLine(line);
-                    if (fields.length < 6) {
-                        continue;
-                    }
-                    String brandName = normalize(readField(fields, 0));
-                    String genericName = normalize(readField(fields, 1));
-                    String importedHsn = HsnMasterDAO.normalizeHsnCode(readField(fields, 2));
-                    String categoryName = normalize(readField(fields, 3));
-                    String manufacturerName = normalize(readField(fields, 4));
-                    if (importedHsn.length() < 8) {
-                        importedHsn = MedicineHsnAutoFillUtil.suggestHsn(importedHsn, categoryName, genericName, brandName);
-                    }
-                    ps.setString(1, brandName);
-                    ps.setString(2, genericName);
-                    ps.setString(3, importedHsn.isBlank() ? null : importedHsn);
-                    ps.setString(4, categoryName);
-                    ps.setString(5, manufacturerName);
-                    ps.setString(6, normalize(readField(fields, 5)));
-                    ps.setString(7, normalize(readField(fields, 6)));
-                    ps.setString(8, normalize(readField(fields, 7)));
-                    ps.setString(9, normalize(readField(fields, 8)));
-                    ps.setBigDecimal(10, parseBigDecimal(readField(fields, 9)));
-                    ps.setBigDecimal(11, parseBigDecimal(readField(fields, 10)));
-                    ps.setString(12, normalize(readField(fields, 11)));
-                    ps.addBatch();
-                    count++;
+            boolean originalAutoCommit = conn.getAutoCommit();
+            try {
+                conn.setAutoCommit(false);
+                try (PreparedStatement ps = conn.prepareStatement(sql);
+                     BufferedReader reader = new BufferedReader(new FileReader(filePath))) {
+                    reader.readLine(); // Skip header
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        String[] fields = parseCsvLine(line);
+                        if (fields.length < 6) {
+                            continue;
+                        }
+                        String brandName = normalize(readField(fields, 0));
+                        String genericName = normalize(readField(fields, 1));
+                        String importedHsn = HsnMasterDAO.normalizeHsnCode(readField(fields, 2));
+                        String categoryName = normalize(readField(fields, 3));
+                        String manufacturerName = normalize(readField(fields, 4));
+                        if (importedHsn.length() < 8) {
+                            importedHsn = MedicineHsnAutoFillUtil.suggestHsn(importedHsn, categoryName, genericName, brandName);
+                        }
+                        ps.setString(1, brandName);
+                        ps.setString(2, genericName);
+                        ps.setString(3, importedHsn.isBlank() ? null : importedHsn);
+                        ps.setString(4, categoryName);
+                        ps.setString(5, manufacturerName);
+                        ps.setString(6, normalize(readField(fields, 5)));
+                        ps.setString(7, normalize(readField(fields, 6)));
+                        ps.setString(8, normalize(readField(fields, 7)));
+                        ps.setString(9, normalize(readField(fields, 8)));
+                        ps.setBigDecimal(10, parseBigDecimal(readField(fields, 9)));
+                        ps.setBigDecimal(11, parseBigDecimal(readField(fields, 10)));
+                        ps.setString(12, normalize(readField(fields, 11)));
+                        ps.addBatch();
+                        count++;
 
-                    if (count % 1000 == 0) {
-                        ps.executeBatch();
-                        if (count % 10000 == 0) {
-                            System.out.println("Imported " + count + " records...");
+                        if (count % 1000 == 0) {
+                            ps.executeBatch();
+                            if (count % 10000 == 0) {
+                                System.out.println("Imported " + count + " records...");
+                            }
                         }
                     }
+                    ps.executeBatch();
                 }
-                ps.executeBatch();
-            }
-            autoPopulateMasterTables(conn, tenantId);
-            conn.commit();
-        } catch (SQLException | IOException e) {
-            logger.error("Error importing medicine data from {}", filePath, e);
-            if (conn != null) {
+                autoPopulateMasterTables(conn, tenantId);
+                conn.commit();
+            } catch (SQLException | IOException e) {
                 try {
                     conn.rollback();
                 } catch (SQLException rollbackException) {
                     logger.error("Rollback failed after import error", rollbackException);
                 }
-            }
-            throw e;
-        } finally {
-            if (conn != null) {
+                throw e;
+            } finally {
                 try {
-                    conn.setAutoCommit(true);
-                    conn.close();
-                } catch (SQLException closeException) {
-                    logger.error("Failed to close import connection", closeException);
+                    conn.setAutoCommit(originalAutoCommit);
+                } catch (SQLException autoCommitEx) {
+                    logger.error("Failed to restore auto-commit", autoCommitEx);
                 }
             }
         }

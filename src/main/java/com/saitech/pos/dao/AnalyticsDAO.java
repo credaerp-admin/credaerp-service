@@ -223,7 +223,7 @@ public class AnalyticsDAO {
         List<Map<String, Object>> data = new ArrayList<>();
         int tenantId = TenantContext.getCurrentTenantId();
         
-        String sql = "SELECT i.id, i.name, i.current_stock, i.reorder_level, " +
+        String sql = "SELECT i.id, i.name, (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) as current_stock, i.reorder_level, " +
                      "ia.average_daily_sales as ads, ia.days_of_cover as doc, ia.inventory_risk as risk, ia.suggested_reorder as suggestion " +
                      "FROM item i " +
                      "LEFT JOIN item_analytics ia ON i.id = ia.item_id " +
@@ -399,17 +399,17 @@ public class AnalyticsDAO {
 
         StringBuilder sql = new StringBuilder(
                 "WITH combined_stock AS (" +
-                "    SELECT i.id, i.name, i.current_stock, i.reorder_level, i.is_active, i.tenant_id " +
+                "    SELECT i.id, i.name, i.current_stock, i.reorder_level, i.is_active, i.tenant_id, i.ratio " +
                 "    FROM item i WHERE NOT EXISTS (SELECT 1 FROM item_variant iv WHERE iv.item_id = i.id) " +
                 "    UNION ALL " +
-                "    SELECT i.id, i.name || ' [' || iv.variant_name || ']' as name, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id " +
+                "    SELECT i.id, i.name || ' [' || iv.variant_name || ']' as name, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id, i.ratio " +
                 "    FROM item_variant iv JOIN item i ON iv.item_id = i.id" +
                 ") " +
-                "SELECT i.id, i.name, COALESCE(i.current_stock, 0)::numeric AS stock, " +
+                "SELECT i.id, i.name, (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) AS stock, " +
                 "COALESCE(i.reorder_level, 0)::numeric AS reorder_level, " +
                 "0::numeric AS ads, 999::numeric AS doc, " +
                 riskExpr + " AS risk, " +
-                inventoryIntelligenceColdSuggestionExpression("i") + " AS suggestion " +
+                "GREATEST(COALESCE(i.reorder_level, 0)::numeric - (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)), 0) AS suggestion " +
                 "FROM combined_stock i WHERE i.is_active = true AND i.tenant_id = ? ");
         if (searchMode == InventoryIntelligenceSearchMode.NAME) {
             sql.append("AND LOWER(i.name) LIKE ? ");
@@ -445,10 +445,10 @@ public class AnalyticsDAO {
 
         StringBuilder sql = new StringBuilder(
                 "WITH combined_stock AS (" +
-                "    SELECT i.id, i.name, i.current_stock, i.reorder_level, i.is_active, i.tenant_id " +
+                "    SELECT i.id, i.name, i.current_stock, i.reorder_level, i.is_active, i.tenant_id, i.ratio " +
                 "    FROM item i WHERE NOT EXISTS (SELECT 1 FROM item_variant iv WHERE iv.item_id = i.id) " +
                 "    UNION ALL " +
-                "    SELECT i.id, i.name || ' [' || iv.variant_name || ']' as name, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id " +
+                "    SELECT i.id, i.name || ' [' || iv.variant_name || ']' as name, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id, i.ratio " +
                 "    FROM item_variant iv JOIN item i ON iv.item_id = i.id" +
                 ") " +
                 "SELECT COUNT(*) FROM combined_stock i WHERE i.is_active = true AND i.tenant_id = ? ");
@@ -478,16 +478,16 @@ public class AnalyticsDAO {
 
     private InventoryIntelligenceSummary getInventoryIntelligenceColdSummary(Connection conn) {
         String sql = "WITH combined_stock AS (" +
-                "    SELECT i.id, i.current_stock, i.reorder_level, i.is_active, i.tenant_id " +
+                "    SELECT i.id, i.current_stock, i.reorder_level, i.is_active, i.tenant_id, i.ratio " +
                 "    FROM item i WHERE NOT EXISTS (SELECT 1 FROM item_variant iv WHERE iv.item_id = i.id) " +
                 "    UNION ALL " +
-                "    SELECT iv.id, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id " +
-                "    FROM item_variant iv" +
+                "    SELECT iv.id, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id, i.ratio " +
+                "    FROM item_variant iv JOIN item i ON iv.item_id = i.id" +
                 ") " +
                 "SELECT " +
                 "COUNT(*) FILTER (WHERE COALESCE(i.current_stock, 0) <= 0 " +
-                "    OR (COALESCE(i.current_stock, 0) <= COALESCE(i.reorder_level, 0) AND COALESCE(i.reorder_level, 0) > 0)) AS risk_count, " +
-                "COUNT(*) FILTER (WHERE COALESCE(i.current_stock, 0) <= COALESCE(i.reorder_level, 0) AND COALESCE(i.reorder_level, 0) > 0) AS reorder_count " +
+                "    OR ((COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) <= COALESCE(i.reorder_level, 0) AND COALESCE(i.reorder_level, 0) > 0)) AS risk_count, " +
+                "COUNT(*) FILTER (WHERE (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) <= COALESCE(i.reorder_level, 0) AND COALESCE(i.reorder_level, 0) > 0) AS reorder_count " +
                 "FROM combined_stock i WHERE i.is_active = true AND i.tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
@@ -558,11 +558,11 @@ public class AnalyticsDAO {
 
     private String inventoryIntelligenceBaseCte(InventoryIntelligenceSearchMode searchMode) {
         StringBuilder sql = new StringBuilder("WITH base AS (");
-        sql.append(" SELECT i.id, i.name, COALESCE(i.current_stock, 0)::numeric AS stock, ");
+        sql.append(" SELECT i.id, i.name, (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) AS stock, ");
         sql.append("        COALESCE(i.reorder_level, 0)::numeric AS reorder_level, ");
         sql.append("        COALESCE(ia.average_daily_sales, 0)::numeric AS ads, ");
         sql.append("        CASE WHEN COALESCE(ia.average_daily_sales, 0) > 0 ");
-        sql.append("             THEN ROUND((COALESCE(i.current_stock, 0)::numeric / ia.average_daily_sales), 1) ");
+        sql.append("             THEN ROUND(((COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) / ia.average_daily_sales), 1) ");
         sql.append("             ELSE 999::numeric END AS doc ");
         sql.append(" FROM item i ");
         sql.append(" LEFT JOIN item_analytics ia ON i.id = ia.item_id AND ia.tenant_id = i.tenant_id ");

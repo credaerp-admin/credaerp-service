@@ -8,6 +8,7 @@ import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.FileSecurityUtil;
 import com.saitech.pos.util.ApplicationHealthMonitor;
+import com.saitech.pos.util.CacheStats;
 import com.saitech.pos.util.QueryResultCache;
 import com.saitech.pos.util.ResourceAuditor;
 import javafx.fxml.FXML;
@@ -129,11 +130,11 @@ public class SupportDiagnosticsController implements Initializable {
             addDetailRow("Avg Execution Time", queryStats.avgExecutionTimeMs + " ms");
 
             // Add cache stats
-            QueryResultCache.CacheStats cacheStats = cache.getStats();
+            CacheStats cacheStats = cache.getStats();
             addSectionHeader("Cache Performance");
-            addDetailRow("Cache Entries", String.valueOf(cacheStats.entryCount));
-            addDetailRow("Hit Rate", String.format("%.1f%%", cacheStats.hitRatePercent));
-            addDetailRow("Accesses", String.valueOf(cacheStats.totalAccesses));
+            addDetailRow("Cache Entries", String.valueOf(cacheStats.entryCount()));
+            addDetailRow("Hit Rate", String.format("%.1f%%", cacheStats.hitRatePercent()));
+            addDetailRow("Accesses", String.valueOf(cacheStats.totalAccesses()));
 
             // Add resource audit
             ResourceAuditor.AuditReport auditReport = ResourceAuditor.getInstance().getAuditReport();
@@ -278,9 +279,9 @@ public class SupportDiagnosticsController implements Initializable {
             report.append(String.format("  Avg Execution Time: %d ms\n", queryStats.avgExecutionTimeMs));
 
             report.append("\nCache Performance:\n");
-            QueryResultCache.CacheStats cacheStats = QueryResultCache.getInstance().getStats();
-            report.append(String.format("  Entries: %d\n", cacheStats.entryCount));
-            report.append(String.format("  Hit Rate: %.1f%%\n", cacheStats.hitRatePercent));
+            CacheStats cacheStats = QueryResultCache.getInstance().getStats();
+            report.append(String.format("  Entries: %d\n", cacheStats.entryCount()));
+            report.append(String.format("  Hit Rate: %.1f%%\n", cacheStats.hitRatePercent()));
 
             report.append("\nResource Audit:\n");
             ResourceAuditor.AuditReport auditReport = ResourceAuditor.getInstance().getAuditReport();

@@ -25,6 +25,7 @@ public class DatabaseUtil {
     private static final long RETRY_BASE_DELAY_MS = 500;
     private static final ReentrantLock poolLock = new ReentrantLock();
     private static final AtomicBoolean indexesInitialized = new AtomicBoolean(false);
+    private static final AtomicBoolean schemaMigrationTableEnsured = new AtomicBoolean(false);
 
     @FunctionalInterface
     interface DataSourceFactory {
@@ -156,24 +157,32 @@ public class DatabaseUtil {
             return;
         }
 
+        // OPTIMIZATION: Check if indexes are already created via schema_version
+        if (isMigrationApplied("performance_indexes_v2")) {
+            logger.info("Performance indexes already exist. Skipping index initialization.");
+            return;
+        }
+
         logger.info("Ensuring critical database performance indexes exist...");
         String[] indexStatements = {
             "CREATE INDEX IF NOT EXISTS idx_held_sale_held_at ON held_sale (held_at)",
-            "CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice (tenant_id, invoice_date)",
-            "CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_date ON sales_return (tenant_id, return_date)",
-            "CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date)",
-            "CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item (tenant_id, is_active)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date_status ON sales_invoice (tenant_id, invoice_date DESC, status)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_date ON sales_return (tenant_id, return_date DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_date ON purchase_return (tenant_id, return_date DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item (tenant_id, is_active, current_stock, reorder_level)",
             "CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_btree ON medicine_master (brand_name)",
+            "CREATE INDEX IF NOT EXISTS idx_medicine_master_generic_btree ON medicine_master (generic_name)",
             "CREATE INDEX IF NOT EXISTS idx_customer_tenant_name ON customer (tenant_id, name)",
             "CREATE INDEX IF NOT EXISTS idx_sales_return_sales_id ON sales_return (sales_id)",
             "CREATE INDEX IF NOT EXISTS idx_sales_invoice_customer_id ON sales_invoice (customer_id)",
             "CREATE INDEX IF NOT EXISTS idx_sales_return_date_id ON sales_return (return_date DESC, id DESC)",
-            // --- Additional performance indexes identified in optimization pass ---
-            "CREATE INDEX IF NOT EXISTS idx_sales_item_invoice_id ON sales_item (invoice_id)",
-            "CREATE INDEX IF NOT EXISTS idx_purchase_item_invoice_id ON purchase_item (invoice_id)",
-            "CREATE INDEX IF NOT EXISTS idx_item_batch_item_qty ON item_batch (item_id, quantity)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_item_sales_id_tenant ON sales_item (sales_id, tenant_id)",
+            "CREATE INDEX IF NOT EXISTS idx_purchase_item_purchase_id_tenant ON purchase_item (purchase_id, tenant_id)",
+            "CREATE INDEX IF NOT EXISTS idx_item_batch_item_qty_expiry ON item_batch (item_id, tenant_id, quantity, expiry_date)",
             "CREATE INDEX IF NOT EXISTS idx_gst_upload_log_period_tenant ON gst_upload_log (tenant_id, period)",
-            "CREATE INDEX IF NOT EXISTS idx_item_name_lower ON item (tenant_id, lower(name))"
+            "CREATE INDEX IF NOT EXISTS idx_item_name_lower ON item (tenant_id, lower(name))",
+            "CREATE INDEX IF NOT EXISTS idx_medicine_master_lower_brand ON medicine_master (lower(brand_name))"
         };
 
         try (Connection conn = getConnection();
@@ -189,6 +198,7 @@ public class DatabaseUtil {
                 }
             }
             logger.info("Database performance indexes: {}/{} created.", created, indexStatements.length);
+            markMigrationApplied("performance_indexes_v2");
         } catch (SQLException e) {
             logger.error("Error initializing database indexes", e);
             indexesInitialized.set(false);
@@ -272,5 +282,47 @@ public class DatabaseUtil {
             logger.warn("Error accessing datasource", e);
         }
         return null;
+    }
+
+    public static void ensureMigrationTable() {
+        if (schemaMigrationTableEnsured.get()) return;
+        
+        String sql = "CREATE TABLE IF NOT EXISTS schema_version (" +
+                     "version_id VARCHAR(100) PRIMARY KEY, " +
+                     "applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)";
+        try (Connection conn = getConnection();
+             Statement stmt = conn.createStatement()) {
+            stmt.execute(sql);
+            schemaMigrationTableEnsured.set(true);
+        } catch (SQLException e) {
+            logger.error("Error creating schema_version table", e);
+        }
+    }
+
+    public static boolean isMigrationApplied(String versionId) {
+        ensureMigrationTable();
+        String sql = "SELECT 1 FROM schema_version WHERE version_id = ?";
+        try (Connection conn = getConnection();
+             java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, versionId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            logger.error("Error checking migration status for {}", versionId, e);
+            return false;
+        }
+    }
+
+    public static void markMigrationApplied(String versionId) {
+        ensureMigrationTable();
+        String sql = "INSERT INTO schema_version (version_id) VALUES (?) ON CONFLICT (version_id) DO NOTHING";
+        try (Connection conn = getConnection();
+             java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, versionId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Error marking migration as applied: {}", versionId, e);
+        }
     }
 }

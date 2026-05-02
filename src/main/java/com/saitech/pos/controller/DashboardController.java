@@ -471,6 +471,12 @@ public class DashboardController implements Initializable {
         }
 
         refreshFooterAlerts();
+        
+        // Install tooltips for interactivity
+        com.saitech.pos.util.UiUtil.installChartTooltips(salesChart);
+        com.saitech.pos.util.UiUtil.installChartTooltips(paymentPieChart);
+        com.saitech.pos.util.UiUtil.installChartTooltips(topItemsChart);
+        com.saitech.pos.util.UiUtil.installChartTooltips(topDoctorsChart);
     }
 
     // Helper class for bundled data

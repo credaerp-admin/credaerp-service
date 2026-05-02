@@ -73,43 +73,37 @@ public class ImsImportService {
             throw new IllegalArgumentException(message);
         }
 
-        Connection conn = null;
-        boolean originalAutoCommit = true;
-        try {
-            conn = DatabaseUtil.getConnection();
-            originalAutoCommit = conn.getAutoCommit();
-            conn.setAutoCommit(false);
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean originalAutoCommit = conn.getAutoCommit();
+            try {
+                conn.setAutoCommit(false);
 
-            for (GstPortalPurchaseDoc doc : docs) {
-                doc.setTenantId(tenantId);
-                doc.setBatchId(batchId);
-                doc.setTaxPeriod(taxPeriod);
-                doc.setSourceType(SOURCE_TYPE);
-            }
+                for (GstPortalPurchaseDoc doc : docs) {
+                    doc.setTenantId(tenantId);
+                    doc.setBatchId(batchId);
+                    doc.setTaxPeriod(taxPeriod);
+                    doc.setSourceType(SOURCE_TYPE);
+                }
 
-            gstPortalImportDAO.deletePortalPurchaseDocsForPeriod(conn, taxPeriod, SOURCE_TYPE);
-            int insertedRows = gstPortalImportDAO.insertPortalPurchaseDocs(conn, docs);
-            gstPortalImportDAO.upsertImsImportMetadata(conn, taxPeriod, LocalDateTime.now());
-            gstPortalImportDAO.markBatchCompleted(conn, batchId, docs.size(), insertedRows, 0);
-            conn.commit();
-            return new ImportSummary(batchId, taxPeriod, insertedRows);
-        } catch (Exception ex) {
-            if (conn != null) {
+                gstPortalImportDAO.deletePortalPurchaseDocsForPeriod(conn, taxPeriod, SOURCE_TYPE);
+                int insertedRows = gstPortalImportDAO.insertPortalPurchaseDocs(conn, docs);
+                gstPortalImportDAO.upsertImsImportMetadata(conn, taxPeriod, LocalDateTime.now());
+                gstPortalImportDAO.markBatchCompleted(conn, batchId, docs.size(), insertedRows, 0);
+                conn.commit();
+                return new ImportSummary(batchId, taxPeriod, insertedRows);
+            } catch (Exception ex) {
                 try {
                     conn.rollback();
                 } catch (SQLException rollbackEx) {
                     logger.error("Failed to rollback IMS import batch {}", batchId, rollbackEx);
                 }
-            }
-            gstPortalImportDAO.markBatchFailed(batchId, docs.size(), 0, docs.size(), truncateMessage(ex.getMessage()));
-            throw ex;
-        } finally {
-            if (conn != null) {
+                gstPortalImportDAO.markBatchFailed(batchId, docs.size(), 0, docs.size(), truncateMessage(ex.getMessage()));
+                throw ex;
+            } finally {
                 try {
                     conn.setAutoCommit(originalAutoCommit);
-                    conn.close();
-                } catch (SQLException closeEx) {
-                    logger.error("Failed to close connection after IMS import", closeEx);
+                } catch (SQLException autoCommitEx) {
+                    logger.error("Failed to restore auto-commit after IMS import", autoCommitEx);
                 }
             }
         }

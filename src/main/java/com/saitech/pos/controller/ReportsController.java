@@ -547,9 +547,9 @@ public class ReportsController implements Initializable {
 
     private void setupSelectors() {
         if (FeatureFlags.isPharmacy()) {
-            categorySelector.getItems().setAll("Sale", "Procurement", "Inventory", "GST Compliance (Audit Only)", "Compliance");
+            categorySelector.getItems().setAll("Sale", "Procurement", "Inventory", "GST Audit Reports", "Compliance");
         } else {
-            categorySelector.getItems().setAll("Sale", "Procurement", "Inventory", "GST Compliance (Audit Only)");
+            categorySelector.getItems().setAll("Sale", "Procurement", "Inventory", "GST Audit Reports");
         }
         categorySelector.valueProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
@@ -637,7 +637,7 @@ public class ReportsController implements Initializable {
         // Standard Sale Reports
         allReports.add(new ReportDefinition("DAY_BOOK", "Day Book", "Daily billing and payment collection summary for reconciliation, cashier closing, and variance checks.", "Sale", "Operations workspace", "Open this during shift handover and daily closure.", false, false, null));
         allReports.add(new ReportDefinition("SALES_REGISTER", "Sales Register", "Invoice-level sales ledger for operations review.", "Sale", "Operations workspace", "Standard invoice listing.", false, false, null));
-        allReports.add(new ReportDefinition("SALES_REGISTER_SLAB", "Sales Register (Slab-wise)", "Sales grouped by tax rates for GST reconciliation.", "GST Compliance (Audit Only)", "Compliance workspace", "Verify tax consistency by rate.", false, false, null));
+        allReports.add(new ReportDefinition("SALES_REGISTER_SLAB", "Sales Register (Slab-wise)", "Sales grouped by tax rates for GST reconciliation.", "GST Audit Reports", "Compliance workspace", "Verify tax consistency by rate.", false, false, null));
         allReports.add(new ReportDefinition("ITEM_PERFORMANCE", "Item Performance", "Item-wise sales and tax performance view to identify winners, laggards, and pricing patterns.", "Sale", "Operations workspace", "Use for assortment decisions and category level optimization.", false, false, null));
         if (FeatureFlags.isPharmacy()) {
             allReports.add(new ReportDefinition("DOCTOR_INSIGHTS", "Doctor Insights", "Prescription trend view showing doctor-linked sales contribution and prescribing volume.", "Sale", "Operations workspace", "Useful for relationship tracking and clinical demand trends.", false, false, null));
@@ -659,28 +659,13 @@ public class ReportsController implements Initializable {
         // (Filing-workflow reports like GSTR-1, GSTR-3B Tie-out, Reconciliation, Readiness,
         //  Import History, Snapshots, Tax Summary, HSN are available via GST Filing module
         //  and CA Dashboard. Removed from here to eliminate redundancy per audit.)
-        allReports.add(new ReportDefinition("GSTR1", "GSTR-1 Register", "Comprehensive GSTR-1 register containing B2B, B2C, and CDNR outward supplies mapped to filing columns.", "GST Compliance (Audit Only)", "Compliance workspace", "This is the primary outward supply audit trail. Ensure it matches GSTR-1 before filing.", false, false, null));
-        allReports.add(new ReportDefinition("GSTR2", "GSTR-2B Reconciliation", "Books vs GSTR-2B inward reconciliation audit trail with vendor-wise status and mismatch flags.", "GST Compliance (Audit Only)", "Compliance workspace", "Run this after importing GSTR-2B JSON to verify ITC eligibility and supplier consistency.", false, false, null));
-        allReports.add(new ReportDefinition("GSTR3B_DRAFT", "GSTR-3B Draft (Books)", "Draft GSTR-3B working paper computed from books with portal reference values (where available).", "GST Compliance (Audit Only)", "Compliance workspace", "Use this as the accountant draft for 3B tables and cross-check with portal/tie-out before filing.", false, false, null));
-        allReports.add(new ReportDefinition("GSTR1_FILED_VS_BOOKS", "GSTR-1 Filed vs Books", "Audit view comparing imported filed GSTR-1 section totals (portal summary) against the books-prepared GSTR-1 for the same tax period.", "GST Compliance (Audit Only)", "Compliance workspace", "Import filed GSTR-1 summary (CSV) using GST workspace, then review deltas before locking the month.", false, false, null));
-        allReports.add(new ReportDefinition("GSTR2_SUMMARY", "GSTR-2B Summary", "Portal-style bucket totals (counts + values) for inward reconciliation across books vs GSTR-2B and IMS.", "GST Compliance (Audit Only)", "Compliance workspace", "Use this for a quick month-end view of where ITC is blocked: missing on portal, missing in books, mismatches, IMS pending/rejected.", false, false, null));
-        allReports.add(new ReportDefinition("GSTR2_SUPPLIER_SUMMARY", "GSTR-2B Supplier Summary", "Supplier-wise inward reconciliation summary to prioritize vendor follow-up and corrections.", "GST Compliance (Audit Only)", "Compliance workspace", "Use this to focus on top suppliers driving review issues and to coordinate vendor follow-ups.", false, false, null));
-        allReports.add(new ReportDefinition("IMS_REVIEW", "IMS Review", "Portal IMS inward invoice list with recipient-side actions (accepted/rejected/pending) for compliance tracking and ITC readiness.", "GST Compliance (Audit Only)", "Compliance workspace", "Import IMS JSON, then review and resolve pending actions before month close.", false, false, null));
-
-        // Redirect-only reports (Pruned from direct UI but kept for navigation/redirect)
-        String redirectHint = "⚠️ REDIRECT: Official filing data is managed in the GST Filing module.";
-        String redirectCategory = "GST Compliance (Audit Only)";
-        allReports.add(new ReportDefinition("GSTR1_B2B", "GSTR-1 (B2B)", "B2B supplies redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
-        allReports.add(new ReportDefinition("GSTR1_B2C", "GSTR-1 (B2C)", "B2C supplies redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
-        allReports.add(new ReportDefinition("GSTR1_CDNR", "GSTR-1 (CDNR)", "Credit/Debit notes redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
-        allReports.add(new ReportDefinition("GSTR3B_31", "GSTR-3B (Section 3.1)", "Outward supplies summary redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
-        allReports.add(new ReportDefinition("GSTR3B_4", "GSTR-3B (Section 4)", "ITC summary redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
-        allReports.add(new ReportDefinition("GSTR2A_B2B", "GSTR-2A (B2B)", "Inward supplies (2A) redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
-        allReports.add(new ReportDefinition("GSTR2B_B2B", "GSTR-2B (B2B)", "Inward supplies (2B) redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
-        allReports.add(new ReportDefinition("ITC_SUMMARY", "ITC Summary (Official)", "Official ITC computation redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
-        allReports.add(new ReportDefinition("ITC_RECON", "ITC Reconciliation", "Books vs Portal reconciliation redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
-        allReports.add(new ReportDefinition("GST_COMP_1_3B", "GST Comparison (1 vs 3B)", "Comparison of GSTR-1 and 3B redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
-        allReports.add(new ReportDefinition("GST_COMP_2A_2B", "GST Comparison (2A vs 2B)", "Comparison of GSTR-2A and 2B redirect.", redirectCategory, "GST Filing Module", redirectHint, false, false, null));
+        allReports.add(new ReportDefinition("GSTR1", "GSTR-1 Register", "Comprehensive GSTR-1 register containing B2B, B2C, and CDNR outward supplies mapped to filing columns.", "GST Audit Reports", "Compliance workspace", "This is the primary outward supply audit trail. (Read-only view — use GST Filing module for submission) Ensure it matches GSTR-1 before filing.", false, false, null));
+        allReports.add(new ReportDefinition("GSTR2", "GSTR-2B Reconciliation", "Books vs GSTR-2B inward reconciliation audit trail with vendor-wise status and mismatch flags.", "GST Audit Reports", "Compliance workspace", "Run this after importing GSTR-2B JSON to verify ITC eligibility and supplier consistency.", false, false, null));
+        allReports.add(new ReportDefinition("GSTR3B_DRAFT", "GSTR-3B Draft (Books)", "Draft GSTR-3B working paper computed from books with portal reference values (where available).", "GST Audit Reports", "Compliance workspace", "Use this as the accountant draft for 3B tables and cross-check with portal/tie-out before filing.", false, false, null));
+        allReports.add(new ReportDefinition("GSTR1_FILED_VS_BOOKS", "GSTR-1 Filed vs Books", "Audit view comparing imported filed GSTR-1 section totals (portal summary) against the books-prepared GSTR-1 for the same tax period.", "GST Audit Reports", "Compliance workspace", "Import filed GSTR-1 summary (CSV) using GST workspace, then review deltas before locking the month.", false, false, null));
+        allReports.add(new ReportDefinition("GSTR2_SUMMARY", "GSTR-2B Summary", "Portal-style bucket totals (counts + values) for inward reconciliation across books vs GSTR-2B and IMS.", "GST Audit Reports", "Compliance workspace", "Use this for a quick month-end view of where ITC is blocked: missing on portal, missing in books, mismatches, IMS pending/rejected.", false, false, null));
+        allReports.add(new ReportDefinition("GSTR2_SUPPLIER_SUMMARY", "GSTR-2B Supplier Summary", "Supplier-wise inward reconciliation summary to prioritize vendor follow-up and corrections.", "GST Audit Reports", "Compliance workspace", "Use this to focus on top suppliers driving review issues and to coordinate vendor follow-ups.", false, false, null));
+        allReports.add(new ReportDefinition("IMS_REVIEW", "IMS Review", "Portal IMS inward invoice list with recipient-side actions (accepted/rejected/pending) for compliance tracking and ITC readiness.", "GST Audit Reports", "Compliance workspace", "Import IMS JSON, then review and resolve pending actions before month close.", false, false, null));
 
         // Standard Compliance Reports
         if (FeatureFlags.isPharmacy()) {
@@ -708,7 +693,7 @@ public class ReportsController implements Initializable {
         if (key.equals("hregister")) return "Compliance";
         if (key.contains("purchase") || key.contains("vendor") || key.contains("order") || key.contains("freeqty")) return "Procurement";
         if (key.contains("stock") || key.contains("inventory") || key.contains("expiry")) return "Inventory";
-        if (key.contains("tax") || key.contains("gst")) return "GST Compliance (Audit Only)";
+        if (key.contains("tax") || key.contains("gst")) return "GST Audit Reports";
         if (key.contains("register") || key.contains("hregister")) return "Compliance";
         return "Sale";
     }
@@ -897,12 +882,8 @@ public class ReportsController implements Initializable {
         if (reportDescriptionLabel != null) reportDescriptionLabel.setText(report.description());
         if (reportContextLabel != null) reportContextLabel.setText(report.workspace());
         if (reportHintLabel != null) {
-            if ("GST Compliance (Audit Only)".equals(report.category())) {
-                if (report.workspace().equals("GST Filing Module")) {
-                    reportHintLabel.setText("⚠️ This report has been moved. Use the buttons above to open the official GST Filing Module.");
-                } else {
-                    reportHintLabel.setText("⚠️ This is an Audit View. Not for GST Portal Upload. Use GST Filing module for official returns.");
-                }
+            if ("GST Audit Reports".equals(report.category())) {
+                reportHintLabel.setText("⚠️ This is an Audit View. Not for GST Portal Upload. Use GST Filing module for official returns.");
                 reportHintLabel.setStyle("-fx-text-fill: #dc3545; -fx-font-weight: bold;"); 
             } else {
                 reportHintLabel.setText(report.hint());
@@ -1100,10 +1081,6 @@ public class ReportsController implements Initializable {
     @FXML
     void generateReport() {
         if (activeReport == null) return;
-        if (activeReport.workspace().equals("GST Filing Module")) {
-            showAlert("Redirect Required", "This report is now managed within the official GST Filing Module. Please use the 'GST Compliance Workspace' buttons to navigate.");
-            return;
-        }
 
         LocalDate startDate = startDatePicker.getValue();
         LocalDate endDate = endDatePicker.getValue();
@@ -1371,7 +1348,8 @@ public class ReportsController implements Initializable {
         addColumn("Taxable", 8, 0.104, ColumnType.AMOUNT);
         addColumn("Tax", 9, 0.096, ColumnType.AMOUNT);
         addColumn("Total", 10, 0.104, ColumnType.AMOUNT);
-        addColumn("Action", 11, 0.243);
+        addColumn("Tax Diff", 11, 0.12, ColumnType.TEXT);
+        addColumn("Action", 12, 0.243);
     }
     private void setupGstr2SummaryColumns() {
         addColumn("Status", 0, 0.078);
@@ -1711,7 +1689,8 @@ public class ReportsController implements Initializable {
             Platform.runLater(() -> showAlert("Date Range Required", "Select a valid date range before opening GSTR-3B Draft."));
             return;
         }
-        List<Map<String, Object>> rows = taxReportDAO.getGstr3bReport(startDate, endDate);
+        String fp = YearMonth.from(startDate).format(DateTimeFormatter.ofPattern("yyyyMM"));
+        List<Map<String, Object>> rows = taxReportDAO.getGstr3bReport(startDate, endDate, fp);
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapGstr3bDraftToReportData(rows));
         updateReportData(data);
         Platform.runLater(() -> setReportSummaryText("GSTR-3B Draft (Books) | Rows: " + data.size()));
@@ -2599,6 +2578,7 @@ public class ReportsController implements Initializable {
                 formatAmount((BigDecimal) m.get("taxable_value")),
                 formatAmount((BigDecimal) m.get("tax_amount")),
                 formatAmount((BigDecimal) m.get("total_amount")),
+                formatSmartDiff((BigDecimal) m.get("tax_diff"), (BigDecimal) m.get("tax_diff_percent")),
                 (String) m.get("action_needed")
             );
             Integer purchaseId = (Integer) m.get("purchase_id");
@@ -4286,6 +4266,16 @@ public class ReportsController implements Initializable {
             return "0.00";
         }
     }
+    
+    private String formatSmartDiff(BigDecimal diff, BigDecimal diffPct) {
+        if (diff == null) return "0.00";
+        String amt = formatAmount(diff);
+        // Only show % if diff is material (> 1.0)
+        if (diff.abs().compareTo(BigDecimal.ONE) > 0 && diffPct != null) {
+            return amt + " (" + diffPct.setScale(1, RoundingMode.HALF_UP).toPlainString() + "%)";
+        }
+        return amt;
+    }
 
     private List<GstCompliancePackExporter.CsvExport> buildGstAccountantPack(ReportRange range) {
         List<GstCompliancePackExporter.CsvExport> exports = new ArrayList<>();
@@ -4302,7 +4292,7 @@ public class ReportsController implements Initializable {
 
         exports.add(buildCsvExport("purchase_register_inward.csv", List.of("Inv No", "Vendor", "Taxable", "Tax", "Total"), mapPurchaseInwardToReportData(purchaseDAO.getInvoicesByDateRange(range.startDateTime(), range.endDateTime()))));
         List<Map<String, Object>> gstr2bRecs = extendedReportDAO.getPurchaseReconciliationReport(range.startDate(), range.endDate());
-        exports.add(buildCsvExport("gstr2b_reconciliation.csv", List.of("Status", "Bucket", "Books Ref", "Supplier Inv", "Date", "Vendor", "GSTIN", "POS", "Taxable", "Tax", "Total", "Action"), mapGstr2ToReportData(gstr2bRecs)));
+        exports.add(buildCsvExport("gstr2b_reconciliation.csv", List.of("Status", "Bucket", "Books Ref", "Supplier Inv", "Date", "Vendor", "GSTIN", "POS", "Taxable", "Tax", "Total", "Tax Diff", "Action"), mapGstr2ToReportData(gstr2bRecs)));
         exports.add(buildCsvExport("gstr2b_reconciliation_summary.csv", List.of("Status", "Bucket", "Docs", "Taxable", "Tax", "Total", "Note"), mapGstr2SummaryToReportData(gstr2bRecs)));
         exports.add(buildCsvExport("gstr2b_supplier_summary.csv", List.of("Supplier", "GSTIN", "Docs", "Review", "Ready", "Taxable", "Tax", "Total", "Top Issue"), mapGstr2SupplierSummaryToReportData(gstr2bRecs)));
 

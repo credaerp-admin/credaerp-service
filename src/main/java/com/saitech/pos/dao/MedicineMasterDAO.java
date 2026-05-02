@@ -172,9 +172,10 @@ public class MedicineMasterDAO {
     }
 
     private boolean isEmpty(Connection conn) throws SQLException {
+        // OPTIMIZATION: Use LIMIT 1 instead of COUNT(*) to avoid full table scan
         try (Statement st = conn.createStatement();
-             ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM medicine_master")) {
-            return rs.next() && rs.getInt(1) == 0;
+             ResultSet rs = st.executeQuery("SELECT 1 FROM medicine_master LIMIT 1")) {
+            return !rs.next();
         }
     }
 
@@ -333,6 +334,14 @@ public class MedicineMasterDAO {
 
                 ps.executeBatch();
                 conn.commit();
+                
+                // CRITICAL PERFORMANCE FIX: Update Postgres statistics after bulk import
+                // Without this, the query planner may choose sequential scans for search() queries
+                try (Statement st = conn.createStatement()) {
+                    logger.info("Updating database statistics for medicine_master...");
+                    st.execute("ANALYZE medicine_master;");
+                }
+                
                 logger.info("Medicine master seed completed: {} imported, {} failed rows skipped.", imported, failed);
             } catch (Exception e) {
                 conn.rollback();

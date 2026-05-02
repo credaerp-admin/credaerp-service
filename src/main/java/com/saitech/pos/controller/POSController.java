@@ -145,6 +145,10 @@ public class POSController implements Initializable {
     private Label netTotalLabel; // Final bill amount
     @FXML
     private Label itemCountLabel;
+    @FXML
+    private Label posPlaceOfSupplyLabel;
+    @FXML
+    private Label posTaxTypeLabel;
 
     @FXML
     private VBox walkInBox;
@@ -1090,6 +1094,42 @@ public class POSController implements Initializable {
         return !companyState.equalsIgnoreCase(customerState);
     }
 
+    private void refreshTaxColumnVisibility() {
+        boolean isInterstate = detectInterstate();
+        if (cgstCol != null) cgstCol.setVisible(!isInterstate);
+        if (sgstCol != null) sgstCol.setVisible(!isInterstate);
+        if (igstCol != null) igstCol.setVisible(isInterstate);
+        
+        // Update Total Labels Opacity/Visibility
+        if (totalCgstLabel != null) totalCgstLabel.setOpacity(isInterstate ? 0.3 : 1.0);
+        if (totalSgstLabel != null) totalSgstLabel.setOpacity(isInterstate ? 0.3 : 1.0);
+        if (totalIgstLabel != null) totalIgstLabel.setOpacity(isInterstate ? 1.0 : 0.3);
+    }
+
+    private void updatePlaceOfSupplyIndicator() {
+        if (posPlaceOfSupplyLabel == null || posTaxTypeLabel == null) return;
+        
+        String stateCode = resolveCustomerStateCodeForTax();
+        if (stateCode == null || stateCode.isEmpty()) {
+            posPlaceOfSupplyLabel.setText("POS: --");
+            posTaxTypeLabel.setText("INTRA-STATE");
+            posTaxTypeLabel.setStyle("-fx-text-fill: -t-success; -fx-font-weight: bold;");
+            return;
+        }
+        
+        String posText = GstComplianceUtil.formatPlaceOfSupply(stateCode);
+        posPlaceOfSupplyLabel.setText("POS: " + posText);
+        
+        boolean isInterstate = detectInterstate();
+        if (isInterstate) {
+            posTaxTypeLabel.setText("INTER-STATE");
+            posTaxTypeLabel.setStyle("-fx-text-fill: -t-danger; -fx-font-weight: bold;");
+        } else {
+            posTaxTypeLabel.setText("INTRA-STATE");
+            posTaxTypeLabel.setStyle("-fx-text-fill: -t-success; -fx-font-weight: bold;");
+        }
+    }
+
     private String resolveCompanyStateCodeForTax() {
         try {
             CompanySettings settings = companySettingsDAO.getSettings();
@@ -1432,6 +1472,9 @@ public class POSController implements Initializable {
             totalIgst = totalIgst.add(breakdown.getIgst());
             totalNet = totalNet.add(breakdown.getNetAmount());
         }
+
+        refreshTaxColumnVisibility();
+        updatePlaceOfSupplyIndicator();
 
         if (totalMrpLabel != null)
             totalMrpLabel.setText(String.format("Rs. %,.2f", totalGrossMrp));

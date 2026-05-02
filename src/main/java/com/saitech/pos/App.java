@@ -192,6 +192,12 @@ public class App extends Application {
 
         shutdownBackgroundServices();
         runningInstance = null;
+
+        // Force JVM exit to ensure all background threads (even non-daemon ones) are terminated.
+        // This triggers the registered shutdown hook for final audit/reporting logs.
+        if (!"true".equals(System.getProperty("pos.test.mode"))) {
+            System.exit(0);
+        }
     }
 
     private void shutdownBackgroundServices() {

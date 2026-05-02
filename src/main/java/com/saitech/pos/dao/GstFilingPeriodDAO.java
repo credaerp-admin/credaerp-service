@@ -62,7 +62,7 @@ public class GstFilingPeriodDAO {
     }
 
     public Map<String, Object> getPeriod(String taxPeriod) {
-        String sql = "SELECT tax_period, financial_year, return_frequency, gstr1_status, gstr3b_status, portal_2b_imported_at, ims_imported_at, snapshot_locked, created_at, updated_at " +
+        String sql = "SELECT tax_period, financial_year, return_frequency, gstr1_status, gstr3b_status, portal_2b_imported_at, ims_imported_at, snapshot_locked, created_at, updated_at, opening_itc_balance, closing_itc_balance, arn " +
                 "FROM gst_filing_period WHERE tenant_id = ? AND tax_period = ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -81,6 +81,9 @@ public class GstFilingPeriodDAO {
                 row.put("portal_2b_imported_at", JdbcUtil.safeGetLocalDateTime(rs, "portal_2b_imported_at"));
                 row.put("ims_imported_at", JdbcUtil.safeGetLocalDateTime(rs, "ims_imported_at"));
                 row.put("snapshot_locked", JdbcUtil.safeGetBoolean(rs, "snapshot_locked"));
+                row.put("opening_itc_balance", JdbcUtil.safeGetBigDecimal(rs, "opening_itc_balance"));
+                row.put("closing_itc_balance", JdbcUtil.safeGetBigDecimal(rs, "closing_itc_balance"));
+                row.put("arn", JdbcUtil.safeGetString(rs, "arn"));
                 row.put("created_at", JdbcUtil.safeGetLocalDateTime(rs, "created_at"));
                 row.put("updated_at", JdbcUtil.safeGetLocalDateTime(rs, "updated_at"));
                 return row;
@@ -153,6 +156,55 @@ public class GstFilingPeriodDAO {
             logger.error("Error checking lock status for {}", period, e);
         }
         return false;
+    }
+
+    public void updateArn(String taxPeriod, String arn) {
+        if (arn == null || arn.trim().isEmpty()) return;
+        String sql = "UPDATE gst_filing_period SET arn = ?, updated_at = CURRENT_TIMESTAMP WHERE tenant_id = ? AND tax_period = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, arn.trim());
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ps.setString(3, taxPeriod);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Failed to update ARN for period {}", taxPeriod, e);
+        }
+    }
+
+    public void carryForwardItc(String currentPeriod, String nextPeriod, java.math.BigDecimal closingBalance) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                // Set closing balance of current period
+                String updateCurrent = "UPDATE gst_filing_period SET closing_itc_balance = ?, updated_at = CURRENT_TIMESTAMP WHERE tenant_id = ? AND tax_period = ?";
+                try (PreparedStatement ps1 = conn.prepareStatement(updateCurrent)) {
+                    ps1.setBigDecimal(1, closingBalance);
+                    ps1.setInt(2, TenantContext.getCurrentTenantId());
+                    ps1.setString(3, currentPeriod);
+                    ps1.executeUpdate();
+                }
+
+                // Ensure next period exists, then set opening balance
+                String insertNext = "INSERT INTO gst_filing_period (tenant_id, financial_year, tax_period, opening_itc_balance, updated_at) " +
+                        "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) " +
+                        "ON CONFLICT (tenant_id, tax_period) DO UPDATE SET opening_itc_balance = EXCLUDED.opening_itc_balance, updated_at = CURRENT_TIMESTAMP";
+                try (PreparedStatement ps2 = conn.prepareStatement(insertNext)) {
+                    ps2.setInt(1, TenantContext.getCurrentTenantId());
+                    ps2.setString(2, deriveFinancialYear(nextPeriod));
+                    ps2.setString(3, nextPeriod);
+                    ps2.setBigDecimal(4, closingBalance);
+                    ps2.executeUpdate();
+                }
+
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            logger.error("Failed to carry forward ITC from {} to {}", currentPeriod, nextPeriod, e);
+        }
     }
 }
 

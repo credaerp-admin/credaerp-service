@@ -5,9 +5,15 @@ import com.saitech.pos.dto.DashboardSummary;
 import com.saitech.pos.service.CADashboardService;
 import com.saitech.pos.service.GstDiagnosticService;
 import com.saitech.pos.util.AlertUtil;
+import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.AppLogger;
+import com.saitech.pos.util.ExportStatusPopup;
 import com.saitech.pos.util.TableFormatUtil;
 import com.saitech.pos.model.ColumnType;
+import com.saitech.pos.util.UiUtil;
 import javafx.application.Platform;
+import javafx.stage.FileChooser;
+
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.concurrent.Task;
@@ -26,6 +32,7 @@ import javafx.scene.control.TableView;
 import javafx.scene.control.cell.MapValueFactory;
 import javafx.scene.layout.VBox;
 
+import java.io.File;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URL;
@@ -37,6 +44,12 @@ import java.util.Map;
 import java.util.ResourceBundle;
 
 public class CADashboardController implements Initializable {
+    private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(CADashboardController.class);
+
+    private DashboardSummary currentSummary;
+    private List<Map<String, Object>> currentGstSummary;
+    private String currentPeriod;
+
 
     @FXML private ComboBox<String> monthSelector;
     @FXML private ComboBox<Integer> yearSelector;
@@ -125,7 +138,61 @@ public class CADashboardController implements Initializable {
 
     @FXML
     private void handleExport(ActionEvent event) {
-        AlertUtil.showInfo("Export", "Export functionality triggered.");
+        if (currentSummary == null || currentGstSummary == null) {
+            AlertUtil.showWarning("Export", "No data available to export. Please load data first.");
+            return;
+        }
+
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Export CA Dashboard Report");
+        chooser.setInitialFileName("CA_Dashboard_" + currentPeriod + ".zip");
+        chooser.getExtensionFilters().addAll(
+                new FileChooser.ExtensionFilter("ZIP Files", "*.zip"),
+                new FileChooser.ExtensionFilter("All Files", "*.*")
+        );
+        
+        File selectedFile = chooser.showSaveDialog(UiUtil.getActiveWindow());
+        if (selectedFile == null) {
+            return;
+        }
+
+        try {
+            ExportStatusPopup.Handle exportHandle = ExportStatusPopup.showProgress(
+                    "Exporting CA Dashboard",
+                    "Preparing your CA dashboard report..."
+            );
+
+            // Run export in background thread
+            AppExecutor.execute(() -> {
+                try {
+                    com.saitech.pos.util.CaDashboardExporter.exportToZip(
+                            selectedFile,
+                            currentPeriod,
+                            currentSummary,
+                            currentGstSummary
+                    );
+
+                    Platform.runLater(() -> {
+                        exportHandle.success(
+                                "Export Successful",
+                                "CA Dashboard exported to: " + selectedFile.getName()
+                        );
+                        logger.info("CA Dashboard exported to: " + selectedFile.getAbsolutePath());
+                    });
+                } catch (Exception e) {
+                    logger.error("Export failed: " + e.getMessage(), e);
+                    Platform.runLater(() -> {
+                        exportHandle.error(
+                                "Export Failed",
+                                "Error: " + e.getMessage()
+                        );
+                    });
+                }
+            });
+        } catch (Exception e) {
+            logger.error("Failed to start export: " + e.getMessage(), e);
+            AlertUtil.showError("Export Error", "Could not initiate export: " + e.getMessage());
+        }
     }
 
     private void loadData() {
@@ -143,6 +210,10 @@ public class CADashboardController implements Initializable {
                 GstDiagnosticService.DiagnosticResult diagnostics = diagnosticService.runHealthCheck(start, end);
                 
                 Platform.runLater(() -> {
+                    currentSummary = summary;
+                    currentGstSummary = gstSummary;
+                    currentPeriod = monthSelector.getValue() + " " + yearSelector.getValue();
+                    
                     updateKpis(summary);
                     updateCharts(summary);
                     tblGstSummary.setItems(FXCollections.observableArrayList(gstSummary));
@@ -159,7 +230,14 @@ public class CADashboardController implements Initializable {
         lblTotalSales.setText(String.format("Rs. %,.2f", summary.getTotalSales()));
         lblTotalPurchase.setText(String.format("Rs. %,.2f", summary.getTotalPurchase()));
         lblOutputTax.setText(String.format("Rs. %,.2f", summary.getOutputTax()));
-        lblItcAvailable.setText(String.format("Rs. %,.2f", summary.getItcAvailable()));
+        
+        if (summary.getOpeningItc().compareTo(BigDecimal.ZERO) > 0) {
+            lblItcAvailable.setText(String.format("Rs. %,.2f (inc. %,.2f c/f)", 
+                summary.getItcAvailable().add(summary.getOpeningItc()), summary.getOpeningItc()));
+        } else {
+            lblItcAvailable.setText(String.format("Rs. %,.2f", summary.getItcAvailable()));
+        }
+        
         lblItcReversed.setText(String.format("Rs. %,.2f", summary.getItcReversed()));
         lblNetPayable.setText(String.format("Rs. %,.2f", summary.getNetPayable()));
     }
@@ -176,9 +254,17 @@ public class CADashboardController implements Initializable {
         XYChart.Series<String, Number> series = new XYChart.Series<>();
         series.setName("GST Overview");
         series.getData().add(new XYChart.Data<>("Output Tax", summary.getOutputTax().doubleValue()));
-        series.getData().add(new XYChart.Data<>("ITC Avail", summary.getItcAvailable().doubleValue()));
+        
+        BigDecimal totalItc = summary.getItcAvailable().add(summary.getOpeningItc());
+        series.getData().add(new XYChart.Data<>("ITC Avail", totalItc.doubleValue()));
+        
         series.getData().add(new XYChart.Data<>("Net Payable", summary.getNetPayable().doubleValue()));
         itcBarChart.getData().add(series);
+
+        // Install tooltips
+        UiUtil.installChartTooltips(taxPieChart);
+        UiUtil.installChartTooltips(itcBarChart);
+        UiUtil.installChartTooltips(trendChart);
     }
 
     private void updateAlerts(GstDiagnosticService.DiagnosticResult diagnostics) {
@@ -201,6 +287,13 @@ public class CADashboardController implements Initializable {
         insightsContainer.getChildren().add(title);
 
         boolean insightAdded = false;
+
+        if (summary.getArn() != null && !summary.getArn().trim().isEmpty()) {
+            Label lbl = new Label("✅ Period is FILED. Authentic ARN: " + summary.getArn());
+            lbl.setStyle("-fx-text-fill: #166534; -fx-font-weight: bold; -fx-background-color: #dcfce7; -fx-padding: 5; -fx-background-radius: 3;");
+            insightsContainer.getChildren().add(lbl);
+            insightAdded = true;
+        }
 
         if (summary.getItcAvailable().compareTo(BigDecimal.ZERO) > 0) {
             BigDecimal reversalRatio = summary.getItcReversed().divide(summary.getItcAvailable(), 4, RoundingMode.HALF_UP);

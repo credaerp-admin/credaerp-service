@@ -393,7 +393,7 @@ public class ExtendedReportDAO {
                 "('PUR-' || pi.id) AS invoice_no, " +
                 "pi.total_amount AS gross_amount, " +
                 "pi.discount_amount, " +
-                "(pi.total_amount - pi.discount_amount) AS taxable_amount, " +
+                "(pi.total_amount - COALESCE(pi.discount_amount, 0)) AS taxable_amount, " +
                 "pi.tax_amount, " +
                 "pi.net_amount " +
                 "FROM purchase_invoice pi " +
@@ -1243,6 +1243,8 @@ public class ExtendedReportDAO {
                 "      ELSE 'Matched' END AS recon_bucket, " +
                 "    br.books_invoice_no, br.supplier_invoice_no, br.invoice_date, br.vendor_name, br.vendor_gstin, br.pos_state_code, br.filing_period, " +
                 "    br.taxable_value, br.header_tax_amount, br.header_total_amount, br.line_tax_amount, br.line_total_amount, " +
+                "    (COALESCE(br.header_tax_amount, 0) - COALESCE(mp.portal_tax_amount, 0)) AS tax_diff, " +
+                "    CASE WHEN COALESCE(mp.portal_tax_amount, 0) = 0 THEN 0 ELSE ((COALESCE(br.header_tax_amount, 0) - COALESCE(mp.portal_tax_amount, 0)) / NULLIF(mp.portal_tax_amount, 0)) * 100 END AS tax_diff_percent, " +
                 "    CASE " +
                 "      WHEN br.books_bucket <> 'Books Ready' THEN br.books_action " +
                 "      WHEN ia.has_ims_docs AND COALESCE(mi.ims_action, '') = '' THEN 'IMS is imported, but the action is missing for this invoice. Review and set recipient action on portal.' " +
@@ -1267,6 +1269,7 @@ public class ExtendedReportDAO {
                 "    'REVIEW' AS status, 'Missing in Books' AS recon_bucket, '-' AS books_invoice_no, pd.document_number AS supplier_invoice_no, " +
                 "    pd.document_date AS invoice_date, pd.supplier_name AS vendor_name, pd.supplier_gstin AS vendor_gstin, pd.pos_state_code, pd.tax_period AS filing_period, " +
                 "    pd.taxable_value, pd.total_tax AS header_tax_amount, pd.total_value AS header_total_amount, pd.total_tax AS line_tax_amount, pd.total_value AS line_total_amount, " +
+                "    -pd.total_tax AS tax_diff, -100.0 AS tax_diff_percent, " +
                 "    'This invoice is present in imported GSTR-2B but not found in the purchase register for the selected tax period.' AS action_needed " +
                 "  FROM portal_docs pd " +
                 "  LEFT JOIN books_reconciliation br ON br.filing_period = pd.tax_period " +
@@ -1279,7 +1282,7 @@ public class ExtendedReportDAO {
                 "    COALESCE(NULLIF(po.override_status, ''), br.status) AS status, " +
                 "    CASE WHEN po.override_bucket <> '' THEN po.override_bucket ELSE br.recon_bucket END AS recon_bucket, " +
                 "    books_invoice_no, supplier_invoice_no, invoice_date, vendor_name, vendor_gstin, pos_state_code, filing_period, " +
-                "    taxable_value, header_tax_amount, header_total_amount, line_tax_amount, line_total_amount, " +
+                "    taxable_value, header_tax_amount, header_total_amount, line_tax_amount, line_total_amount, tax_diff, tax_diff_percent, " +
                 "    CASE " +
                 "      WHEN po.override_id IS NOT NULL THEN " +
                 "        COALESCE(NULLIF('Override: ' || COALESCE(oa.action_type, ''), 'Override: '), 'Override') " +
@@ -1293,7 +1296,7 @@ public class ExtendedReportDAO {
                 "    COALESCE(NULLIF(pov.override_status, ''), pol.status) AS status, " +
                 "    CASE WHEN pov.override_bucket <> '' THEN pov.override_bucket ELSE pol.recon_bucket END AS recon_bucket, " +
                 "    pol.books_invoice_no, pol.supplier_invoice_no, pol.invoice_date, pol.vendor_name, pol.vendor_gstin, pol.pos_state_code, pol.filing_period, " +
-                "    taxable_value, header_tax_amount, header_total_amount, line_tax_amount, line_total_amount, " +
+                "    taxable_value, header_tax_amount, header_total_amount, line_tax_amount, line_total_amount, tax_diff, tax_diff_percent, " +
                 "    CASE " +
                 "      WHEN pov.override_id IS NOT NULL THEN " +
                 "        COALESCE(NULLIF('Override: ' || COALESCE(oap.action_type, ''), 'Override: '), 'Override') " +
@@ -1367,6 +1370,8 @@ public class ExtendedReportDAO {
                     row.put("total_amount", JdbcUtil.safeGetBigDecimal(rs, "header_total_amount"));
                     row.put("line_tax_amount", JdbcUtil.safeGetBigDecimal(rs, "line_tax_amount"));
                     row.put("line_total_amount", JdbcUtil.safeGetBigDecimal(rs, "line_total_amount"));
+                    row.put("tax_diff", JdbcUtil.safeGetBigDecimal(rs, "tax_diff"));
+                    row.put("tax_diff_percent", JdbcUtil.safeGetBigDecimal(rs, "tax_diff_percent"));
                     row.put("action_needed", JdbcUtil.safeGetString(rs, "action_needed"));
                     rows.add(row);
                 }
