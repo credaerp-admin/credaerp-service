@@ -253,6 +253,22 @@ public class DatabaseInitializer {
                 addColumnIfNotExists(stmt, "unit", "uqc_code", "VARCHAR(10)");
                 addColumnIfNotExists(stmt, "sales_item", "scheme_discount_percent", "DECIMAL(5,2) DEFAULT 0");
                 addColumnIfNotExists(stmt, "purchase_item", "scheme_discount_percent", "DECIMAL(5,2) DEFAULT 0");
+                
+                // Dashboard Performance Indexes
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_doctor_name ON sales_invoice (tenant_id, doctor_name) WHERE doctor_name IS NOT NULL AND doctor_name != ''");
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_invoice_analytics ON sales_invoice (tenant_id, invoice_date, status) INCLUDE (id)");
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_item_analytics ON sales_item (tenant_id, sales_id, item_id, quantity)");
+                
+                // Performance: E-Invoice worker queue
+                stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_invoice_irn_queue ON sales_invoice (irn_status, irn_retry_count, created_at) " +
+                        "WHERE irn_status IN ('PENDING', 'FAILED')");
+
+                // Performance: Ensure statistics are fresh for the planner
+                stmt.execute("ANALYZE sales_invoice");
+                stmt.execute("ANALYZE sales_item");
+                stmt.execute("ANALYZE purchase_invoice");
+                stmt.execute("ANALYZE purchase_item");
+                
                 DatabaseUtil.markMigrationApplied("v5_einvoice_and_uqc");
             }
 
@@ -439,11 +455,11 @@ public class DatabaseInitializer {
     }
 
     private static void initializeMaterializedViews(Connection conn) {
-        if (DatabaseUtil.isMigrationApplied("mvw_dashboard_stats_v1")) {
+        if (DatabaseUtil.isMigrationApplied("mvw_dashboard_stats_v3")) {
             return;
         }
 
-        logger.info("Initializing Materialized Views for dashboard performance...");
+        logger.info("Initializing Materialized Views for dashboard performance (v3)...");
         try (InputStream is = DatabaseInitializer.class.getResourceAsStream("/mvw_dashboard_stats.sql")) {
             if (is == null) {
                 logger.warn("mvw_dashboard_stats.sql not found in resources.");
@@ -455,7 +471,7 @@ public class DatabaseInitializer {
                 for (String statement : splitSchemaStatements(sql)) {
                     stmt.execute(statement);
                 }
-                DatabaseUtil.markMigrationApplied("mvw_dashboard_stats_v1");
+                DatabaseUtil.markMigrationApplied("mvw_dashboard_stats_v3");
                 logger.info("Materialized Views initialized successfully.");
             }
         } catch (Exception e) {

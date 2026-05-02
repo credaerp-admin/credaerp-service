@@ -109,9 +109,20 @@ public class MainController implements Initializable {
             @Override protected Void call() {
                 new com.saitech.pos.dao.HeldSaleDAO().cleanupExpiredHeldSales();
                 new com.saitech.pos.dao.AdvanceOrderDAO().autoCancelUnpaidOrders();
-                com.saitech.pos.dao.InventoryLedgerDAO.archiveOldData();
+                new com.saitech.pos.dao.InventoryLedgerDAO().archiveOldData();
                 new com.saitech.pos.dao.AuditDAO().archiveOldData();
-                new com.saitech.pos.service.IRNQueueService().startQueueProcessor();
+                
+                // Only start E-Invoice background processor if feature is enabled in settings
+                try {
+                    CompanySettings settings = companySettingsDAO.getSettings();
+                    if (settings != null && settings.isEInvoiceEnabled()) {
+                        new com.saitech.pos.service.IRNQueueService().startQueueProcessor();
+                    } else {
+                        logger.info("E-Invoice is disabled in settings. Skipping background IRN processor.");
+                    }
+                } catch (Exception e) {
+                    logger.error("Error checking E-Invoice status for background processor", e);
+                }
                 return null;
             }
         });

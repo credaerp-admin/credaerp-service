@@ -180,6 +180,7 @@ public class GstReconciliationDAO {
                 "  CASE WHEN COALESCE(p.taxable_value, 0) = 0 THEN NULL " +
                 "       ELSE ROUND(((COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) / COALESCE(p.taxable_value,1)) * 100, 2) END AS difference_pct, " +
                 "  CASE " +
+                "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) < 0.01 THEN 'Fully Matched' " +
                 "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL AND b.discount_amount > 0 " +
                 "         AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) BETWEEN 0.01 AND b.discount_amount + 0.01 " +
                 "         THEN 'Trade Discount Applied in Books' " +

@@ -323,6 +323,9 @@ public class MedicineMasterDAO {
 
                         if (imported % IMPORT_BATCH_SIZE == 0) {
                             ps.executeBatch();
+                            if (imported % 10000 == 0) {
+                                logger.info("Imported {} medicine records so far...", imported);
+                            }
                         }
                     } catch (Throwable t) {
                         failed++;

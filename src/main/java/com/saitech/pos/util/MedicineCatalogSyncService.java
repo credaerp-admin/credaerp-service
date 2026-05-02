@@ -150,7 +150,7 @@ public class MedicineCatalogSyncService {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                logger.debug("[Python - {}] {}", scriptFile.getName(), line);
+                logger.info("[Python - {}] {}", scriptFile.getName(), line);
             }
         }
         

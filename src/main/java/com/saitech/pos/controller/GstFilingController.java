@@ -532,6 +532,7 @@ public class GstFilingController implements Initializable {
     
     private void setupDynamicTable(TableView<Map<String, Object>> table, List<Map<String, Object>> data) {
         TableFormatUtil.configureStandardTable(table);
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         table.getColumns().clear();
         if (data == null || data.isEmpty()) return;
         Map<String, Object> firstRow = data.get(0);
@@ -554,7 +555,7 @@ public class GstFilingController implements Initializable {
                 ratio,
                 type
             );
-            table.getColumns().add(TableFormatUtil.createMapColumn(config, table));
+            table.getColumns().add(TableFormatUtil.createConstrainedMapColumn(config, table));
         }
         table.setItems(FXCollections.observableArrayList(data));
     }
@@ -691,11 +692,24 @@ public class GstFilingController implements Initializable {
                     Platform.runLater(() -> AlertUtil.showWarning("Missing Data", "Please generate returns first."));
                     return;
                 }
+
+                CompanySettings settings = companySettingsDAO.getSettings();
+                String gstin = settings != null && settings.getGstin() != null ? settings.getGstin() : "YOUR_GSTIN";
                 
                 // Export to structured local folders
                 File gstr1File = exportService.exportJson(fp, "GSTR1", gstr1Snap.get().jsonData());
                 File gstr3bFile = exportService.exportJson(fp, "GSTR3B", gstr3bSnap.get().jsonData());
                 
+                // Log manual export event
+                gstUploadDAO.saveLog(GstUploadLog.builder()
+                        .gstin(gstin)
+                        .period(fp)
+                        .type("MANUAL_JSON_EXPORT")
+                        .status("SUCCESS")
+                        .referenceId("MANUAL EXPORT")
+                        .createdAt(LocalDateTime.now())
+                        .build());
+
                 Platform.runLater(() -> {
                     gstFilingPeriodDAO.touchPortalPackExported(period);
                     loadPeriodData(period);
@@ -761,6 +775,18 @@ public class GstFilingController implements Initializable {
                     logger.info("ITC Carry Forward triggered: {} from {} to {}", excessItc, period, nextPeriod);
                 }
                 
+                // 6. Log filing confirmation
+                CompanySettings settings = companySettingsDAO.getSettings();
+                String gstin = settings != null && settings.getGstin() != null ? settings.getGstin() : "YOUR_GSTIN";
+                gstUploadDAO.saveLog(GstUploadLog.builder()
+                        .gstin(gstin)
+                        .period(fp)
+                        .type("PORTAL_FILING_CONFIRMED")
+                        .status("SUCCESS")
+                        .referenceId(arn)
+                        .createdAt(LocalDateTime.now())
+                        .build());
+
                 Platform.runLater(() -> {
                     loadPeriodData(period);
                     AlertUtil.showInfo("Filed & Locked", "Period " + period + " marked as FILED.\nARN: " + (arn.isEmpty() ? "Not Provided" : arn) + "\nITC Carry Forward: " + excessItc);
@@ -866,17 +892,17 @@ public class GstFilingController implements Initializable {
                 List<Map<String, Object>> data = reconciliationDAO.getGstr2bReconciliation(period);
                 Platform.runLater(() -> {
                     // Curation: Only relevant columns for reconciliation
-                    reconDetailTable.getColumns().clear();
                     TableFormatUtil.configureStandardTable(reconDetailTable);
+                    reconDetailTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+                    reconDetailTable.getColumns().clear();
+                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("GSTIN", "gstin", 0.15, ColumnType.TEXT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("INVOICE NO", "inv_no", 0.12, ColumnType.TEXT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("DATE", "book_date", 0.10, ColumnType.DATE), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("BOOK VAL", "book_txval", 0.12, ColumnType.AMOUNT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("PORTAL VAL", "portal_txval", 0.12, ColumnType.AMOUNT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("DIFF", "difference", 0.10, ColumnType.AMOUNT), reconDetailTable));
                     
-                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("GSTIN", "gstin", 0.15, ColumnType.TEXT), reconDetailTable));
-                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("INVOICE NO", "inv_no", 0.12, ColumnType.TEXT), reconDetailTable));
-                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("DATE", "book_date", 0.10, ColumnType.DATE), reconDetailTable));
-                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("BOOK VAL", "book_txval", 0.12, ColumnType.AMOUNT), reconDetailTable));
-                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("PORTAL VAL", "portal_txval", 0.12, ColumnType.AMOUNT), reconDetailTable));
-                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("DIFF", "difference", 0.10, ColumnType.AMOUNT), reconDetailTable));
-                    
-                    TableColumn<Map<String, Object>, String> statusCol = TableFormatUtil.createMapColumn(new ReportColumnConfig<>("STATUS", "status", 0.12, ColumnType.TEXT), reconDetailTable);
+                    TableColumn<Map<String, Object>, String> statusCol = TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("STATUS", "status", 0.12, ColumnType.TEXT), reconDetailTable);
                     statusCol.setCellFactory(column -> new TableCell<>() {
                         @Override
                         protected void updateItem(String item, boolean empty) {
@@ -894,7 +920,7 @@ public class GstFilingController implements Initializable {
                         }
                     });
                     reconDetailTable.getColumns().add(statusCol);
-                    reconDetailTable.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("REASON", "mismatch_reason", 0.17, ColumnType.TEXT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("REASON", "mismatch_reason", 0.17, ColumnType.TEXT), reconDetailTable));
 
                     reconDetailTable.setItems(FXCollections.observableArrayList(data));
                 });

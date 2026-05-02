@@ -78,6 +78,26 @@ public class TableFormatUtil {
     }
 
     /**
+     * Creates a column for Map-based data intended for CONSTRAINED_RESIZE_POLICY tables.
+     * Sets preferred width as a weight instead of binding it, preventing layout distortion.
+     */
+    public static TableColumn<Map<String, Object>, String> createConstrainedMapColumn(ReportColumnConfig<?> config, TableView<?> parent) {
+        TableColumn<Map<String, Object>, String> col = new TableColumn<>(config.getHeader().toUpperCase());
+        
+        // Use prefWidth as a 'weight' for constrained resize policy
+        col.setPrefWidth(parent.getWidth() * config.getWidthRatio());
+        col.setMinWidth(50);
+        
+        col.setCellValueFactory(cd -> {
+            Object val = cd.getValue().get(config.getKey());
+            return new SimpleStringProperty(formatValue(val, config.getType()));
+        });
+
+        setupRichCellFactory(col, config.getType());
+        return col;
+    }
+
+    /**
      * Creates a rich column for ObservableList (String) based data (used in legacy ReportsController).
      */
     public static TableColumn<ObservableList<String>, String> createListColumn(String header, int index, double ratio, ColumnType type, TableView<?> parent) {

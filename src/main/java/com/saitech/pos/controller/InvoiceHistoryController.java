@@ -109,7 +109,26 @@ public class InvoiceHistoryController implements Initializable {
 
         loadInvoices();
         applyTerminology();
+        applyEInvoiceVisibility();
         logger.info("InvoiceHistoryController initialized.");
+    }
+
+    private void applyEInvoiceVisibility() {
+        boolean eInvoiceEnabled = false;
+        try {
+            com.saitech.pos.model.CompanySettings settings = new com.saitech.pos.dao.CompanySettingsDAO().getSettings();
+            eInvoiceEnabled = settings != null && settings.isEInvoiceEnabled();
+        } catch (Exception e) {
+            logger.error("Error checking e-invoice status in InvoiceHistory", e);
+        }
+
+        if (irnStatusCol != null) {
+            irnStatusCol.setVisible(eInvoiceEnabled);
+        }
+        if (invoiceHistoryEInvoiceBtn != null) {
+            invoiceHistoryEInvoiceBtn.setVisible(eInvoiceEnabled);
+            invoiceHistoryEInvoiceBtn.setManaged(eInvoiceEnabled);
+        }
     }
 
     private void applyTerminology() {
