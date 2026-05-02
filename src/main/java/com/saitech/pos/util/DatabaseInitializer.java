@@ -253,22 +253,20 @@ public class DatabaseInitializer {
                 addColumnIfNotExists(stmt, "unit", "uqc_code", "VARCHAR(10)");
                 addColumnIfNotExists(stmt, "sales_item", "scheme_discount_percent", "DECIMAL(5,2) DEFAULT 0");
                 addColumnIfNotExists(stmt, "purchase_item", "scheme_discount_percent", "DECIMAL(5,2) DEFAULT 0");
-                
+
                 // Dashboard Performance Indexes
                 stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_doctor_name ON sales_invoice (tenant_id, doctor_name) WHERE doctor_name IS NOT NULL AND doctor_name != ''");
                 stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_invoice_analytics ON sales_invoice (tenant_id, invoice_date, status) INCLUDE (id)");
                 stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_item_analytics ON sales_item (tenant_id, sales_id, item_id, quantity)");
-                
+
                 // Performance: E-Invoice worker queue
                 stmt.execute("CREATE INDEX IF NOT EXISTS idx_sales_invoice_irn_queue ON sales_invoice (irn_status, irn_retry_count, created_at) " +
                         "WHERE irn_status IN ('PENDING', 'FAILED')");
 
-                // Performance: Ensure statistics are fresh for the planner
-                stmt.execute("ANALYZE sales_invoice");
-                stmt.execute("ANALYZE sales_item");
-                stmt.execute("ANALYZE purchase_invoice");
-                stmt.execute("ANALYZE purchase_item");
-                
+                // NOTE: ANALYZE removed from migration (C3 fix).
+                // PostgreSQL autovacuum handles routine stats refresh.
+                // A targeted weekly ANALYZE runs via the background scheduler.
+
                 DatabaseUtil.markMigrationApplied("v5_einvoice_and_uqc");
             }
 
@@ -455,11 +453,12 @@ public class DatabaseInitializer {
     }
 
     private static void initializeMaterializedViews(Connection conn) {
-        if (DatabaseUtil.isMigrationApplied("mvw_dashboard_stats_v3")) {
+        // v4: Fixed N+1 correlated subquery in monthly_profit CTE + per-tenant RANK() for top-selling
+        if (DatabaseUtil.isMigrationApplied("mvw_dashboard_stats_v4")) {
             return;
         }
 
-        logger.info("Initializing Materialized Views for dashboard performance (v3)...");
+        logger.info("Initializing Materialized Views for dashboard performance (v4)...");
         try (InputStream is = DatabaseInitializer.class.getResourceAsStream("/mvw_dashboard_stats.sql")) {
             if (is == null) {
                 logger.warn("mvw_dashboard_stats.sql not found in resources.");
@@ -471,8 +470,8 @@ public class DatabaseInitializer {
                 for (String statement : splitSchemaStatements(sql)) {
                     stmt.execute(statement);
                 }
-                DatabaseUtil.markMigrationApplied("mvw_dashboard_stats_v3");
-                logger.info("Materialized Views initialized successfully.");
+                DatabaseUtil.markMigrationApplied("mvw_dashboard_stats_v4");
+                logger.info("Materialized Views v4 initialized successfully.");
             }
         } catch (Exception e) {
             logger.error("Error initializing Materialized Views", e);
@@ -480,17 +479,35 @@ public class DatabaseInitializer {
     }
 
     private static void startMaterializedViewRefresher() {
+        // Refresh MV every 15 minutes (non-blocking CONCURRENTLY — does not lock reads)
         AppExecutor.scheduleAtFixedRate(() -> {
             logger.debug("Background task: Refreshing Materialized Views...");
             try (Connection conn = DatabaseUtil.getConnection();
                  Statement stmt = conn.createStatement()) {
-                // REFRESH MATERIALIZED VIEW CONCURRENTLY requires a unique index and doesn't block SELECTs
                 stmt.execute("REFRESH MATERIALIZED VIEW CONCURRENTLY mvw_dashboard_stats");
                 logger.debug("Background task: Materialized Views refreshed.");
             } catch (Exception e) {
                 logger.warn("Background task: Failed to refresh Materialized Views: {}", e.getMessage());
             }
         }, 15, 15, java.util.concurrent.TimeUnit.MINUTES);
+
+        // C3 Fix: Run targeted ANALYZE weekly to keep planner statistics current.
+        // PostgreSQL autovacuum handles routine stats, but a weekly explicit pass
+        // ensures freshness after bulk imports (medicine catalog, purchase imports).
+        AppExecutor.scheduleAtFixedRate(() -> {
+            logger.info("Background task: Running weekly ANALYZE for query planner...");
+            try (Connection conn = DatabaseUtil.getConnection();
+                 Statement stmt = conn.createStatement()) {
+                stmt.execute("ANALYZE sales_invoice");
+                stmt.execute("ANALYZE sales_item");
+                stmt.execute("ANALYZE purchase_invoice");
+                stmt.execute("ANALYZE purchase_item");
+                stmt.execute("ANALYZE item_batch");
+                logger.info("Background task: Weekly ANALYZE completed.");
+            } catch (Exception e) {
+                logger.warn("Background task: ANALYZE failed (non-critical): {}", e.getMessage());
+            }
+        }, 60, 60L * 24 * 7, java.util.concurrent.TimeUnit.MINUTES);
     }
 
     private static String readSchema() {

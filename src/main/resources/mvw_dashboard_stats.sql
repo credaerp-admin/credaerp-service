@@ -1,18 +1,19 @@
--- Materialized View for Dashboard Analytics
--- This view aggregates heavy metrics that don't need real-time precision (e.g. total item counts, low stock)
--- to reduce the load on the main item and transaction tables.
+-- Materialized View for Dashboard Analytics (v4)
+-- OPTIMIZED: Removed correlated subquery in monthly_profit (was causing 47s refresh).
+--            Replaced with a pre-aggregated JOIN.
+--            Fixed top_selling LIMIT to use RANK() OVER PARTITION for multi-tenant correctness.
 
 DROP MATERIALIZED VIEW IF EXISTS mvw_dashboard_stats;
 
 CREATE MATERIALIZED VIEW mvw_dashboard_stats AS
-WITH 
+WITH
 item_agg AS (
-    SELECT 
-        tenant_id, 
-        COUNT(*) as total_items, 
+    SELECT
+        tenant_id,
+        COUNT(*) as total_items,
         SUM(CASE WHEN current_stock <= reorder_level THEN 1 ELSE 0 END) as low_stock_items
-    FROM item 
-    WHERE is_active = true 
+    FROM item
+    WHERE is_active = true
     GROUP BY tenant_id
 ),
 customer_agg AS (
@@ -22,60 +23,66 @@ vendor_agg AS (
     SELECT tenant_id, COUNT(*) as total_vendors FROM vendor WHERE is_active = true GROUP BY tenant_id
 ),
 held_sale_agg AS (
-    SELECT 
-        tenant_id, 
-        COUNT(*) as held_sales_count, 
-        SUM(total_amount) as held_sales_value 
-    FROM held_sale 
+    SELECT
+        tenant_id,
+        COUNT(*) as held_sales_count,
+        SUM(total_amount) as held_sales_value
+    FROM held_sale
     GROUP BY tenant_id
 ),
 advance_order_agg AS (
-    SELECT 
-        tenant_id, 
+    SELECT
+        tenant_id,
         COUNT(*) FILTER (WHERE status = 'ACTIVE') as advance_orders_active,
         COUNT(*) FILTER (WHERE status = 'READY') as advance_orders_ready
     FROM advance_order
     GROUP BY tenant_id
 ),
-top_selling AS (
-    SELECT 
+-- FIX H4: Use RANK() OVER PARTITION so each tenant gets its own top-10,
+-- not a shared global top-10.
+top_selling_ranked AS (
+    SELECT
         si.tenant_id,
-        jsonb_object_agg(i.name, si.qty) as top_items_json
-    FROM (
-        SELECT si.tenant_id, si.item_id, SUM(si.quantity) as qty
-        FROM sales_item si
-        JOIN sales_invoice sinv ON si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id
-        WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
-        AND (sinv.status IS NULL OR sinv.status != 'Cancelled')
-        GROUP BY si.tenant_id, si.item_id
-        ORDER BY qty DESC
-        LIMIT 10
-    ) si
-    JOIN item i ON si.item_id = i.id AND si.tenant_id = i.tenant_id
-    GROUP BY si.tenant_id
+        si.item_id,
+        SUM(si.quantity) as qty,
+        RANK() OVER (PARTITION BY si.tenant_id ORDER BY SUM(si.quantity) DESC) as rnk
+    FROM sales_item si
+    JOIN sales_invoice sinv ON si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id
+    WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
+    AND (sinv.status IS NULL OR sinv.status != 'Cancelled')
+    GROUP BY si.tenant_id, si.item_id
+),
+top_selling AS (
+    SELECT
+        tsr.tenant_id,
+        jsonb_object_agg(i.name, tsr.qty) as top_items_json
+    FROM top_selling_ranked tsr
+    JOIN item i ON tsr.item_id = i.id AND tsr.tenant_id = i.tenant_id
+    WHERE tsr.rnk <= 10
+    GROUP BY tsr.tenant_id
 ),
 doctor_stats AS (
-    SELECT 
+    SELECT
         tenant_id,
         jsonb_object_agg(doctor_name, count) as doctor_stats_json
     FROM (
-        SELECT tenant_id, doctor_name, COUNT(*) as count
+        SELECT tenant_id, doctor_name, COUNT(*) as count,
+               RANK() OVER (PARTITION BY tenant_id ORDER BY COUNT(*) DESC) as rnk
         FROM sales_invoice
         WHERE doctor_name IS NOT NULL AND doctor_name != ''
         AND invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
         AND (status IS NULL OR status != 'Cancelled')
         GROUP BY tenant_id, doctor_name
-        ORDER BY count DESC
-        LIMIT 10
     ) d
+    WHERE d.rnk <= 10
     GROUP BY tenant_id
 ),
 monthly_trends AS (
-    SELECT 
+    SELECT
         tenant_id,
         jsonb_object_agg(month_name, total) as monthly_sales_json
     FROM (
-        SELECT 
+        SELECT
             tenant_id,
             TO_CHAR(DATE_TRUNC('month', invoice_date), 'Mon YY') as month_name,
             SUM(net_amount) as total
@@ -88,11 +95,11 @@ monthly_trends AS (
     GROUP BY tenant_id
 ),
 payment_modes AS (
-    SELECT 
+    SELECT
         tenant_id,
         jsonb_object_agg(payment_mode, total) as payment_modes_json
     FROM (
-        SELECT 
+        SELECT
             tenant_id,
             COALESCE(payment_mode, 'Cash') as payment_mode,
             SUM(net_amount) as total
@@ -104,33 +111,41 @@ payment_modes AS (
     GROUP BY tenant_id
 ),
 expiry_risk AS (
-    SELECT 
+    SELECT
         ib.tenant_id,
-        SUM(CASE WHEN ib.expiry_date < (CURRENT_DATE + INTERVAL '90 days') AND ib.quantity > 0 
+        SUM(CASE WHEN ib.expiry_date < (CURRENT_DATE + INTERVAL '90 days') AND ib.quantity > 0
             THEN ib.quantity * ib.purchase_rate ELSE 0 END) as risk_value,
         COUNT(DISTINCT CASE WHEN ib.expiry_date < CURRENT_DATE AND ib.quantity > 0 THEN ib.item_id END) AS expired_items,
-        COUNT(DISTINCT CASE WHEN ib.expiry_date BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '90 days') 
+        COUNT(DISTINCT CASE WHEN ib.expiry_date BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '90 days')
               AND ib.quantity > 0 THEN ib.item_id END) AS expiring_soon_items
     FROM item_batch ib
     GROUP BY ib.tenant_id
 ),
+-- FIX C4: Replace correlated subquery with a pre-aggregated JOIN.
+-- OLD: triggered N×subquery (one per invoice row) — caused 47-second MV refresh.
+-- NEW: single grouped JOIN over sales_item, then joined once to sales_invoice.
+item_cost_agg AS (
+    SELECT
+        si.sales_id,
+        si.tenant_id,
+        SUM(
+            COALESCE(si.purchase_rate, 0) *
+            (si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))
+        ) AS total_cost
+    FROM sales_item si
+    GROUP BY si.sales_id, si.tenant_id
+),
 monthly_profit AS (
-    SELECT 
-        tenant_id,
-        SUM(net_amount - total_cost) as gross_profit
-    FROM (
-        SELECT 
-            sinv.tenant_id,
-            sinv.net_amount,
-            (SELECT SUM(COALESCE(si.purchase_rate, 0) * (si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0)))
-             FROM sales_item si WHERE si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id) as total_cost
-        FROM sales_invoice sinv
-        WHERE sinv.invoice_date >= DATE_TRUNC('month', CURRENT_DATE)
-        AND (sinv.status IS NULL OR sinv.status != 'Cancelled')
-    ) s
-    GROUP BY tenant_id
+    SELECT
+        sinv.tenant_id,
+        SUM(sinv.net_amount - COALESCE(ica.total_cost, 0)) AS gross_profit
+    FROM sales_invoice sinv
+    LEFT JOIN item_cost_agg ica ON ica.sales_id = sinv.id AND ica.tenant_id = sinv.tenant_id
+    WHERE sinv.invoice_date >= DATE_TRUNC('month', CURRENT_DATE)
+    AND (sinv.status IS NULL OR sinv.status != 'Cancelled')
+    GROUP BY sinv.tenant_id
 )
-SELECT 
+SELECT
     t.tenant_id,
     COALESCE(i.total_items, 0) as total_items,
     COALESCE(i.low_stock_items, 0) as low_stock_items,

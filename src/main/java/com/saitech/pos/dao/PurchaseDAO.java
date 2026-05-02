@@ -43,6 +43,9 @@ public class PurchaseDAO {
                 int invoiceId = savePurchase(conn, invoice);
                 if (invoiceId > 0) {
                     conn.commit();
+                    // H1 Fix: Invalidate dashboard cache so next load reflects this purchase immediately.
+                    com.saitech.pos.util.DashboardCache.invalidate(TenantContext.getCurrentTenantId());
+                    com.saitech.pos.util.QueryResultCache.getInstance().invalidateTenant(TenantContext.getCurrentTenantId());
                     return invoiceId;
                 } else {
                     conn.rollback();

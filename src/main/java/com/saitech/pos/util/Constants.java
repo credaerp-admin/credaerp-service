@@ -106,7 +106,10 @@ public class Constants {
     public static final long DB_POOL_MAX_LIFETIME = getLongProperty("db.pool.maxLifetime", 1800000L);
     public static final long DB_POOL_VALIDATION_TIMEOUT = getLongProperty("db.pool.validationTimeout", 5000L);
     public static final long DB_POOL_KEEPALIVE_TIME = getLongProperty("db.pool.keepaliveTime", 300000L);
-    public static final long DB_POOL_LEAK_DETECTION_THRESHOLD = getLongProperty("db.pool.leakDetectionThreshold", 0L);
+    // H3 Fix: Default 60s leak detection — log stack trace if a connection is held > 60s.
+    // Previously defaulted to 0 (disabled), making all connection leaks invisible.
+    public static final long DB_POOL_LEAK_DETECTION_THRESHOLD = getLongProperty("db.pool.leakDetectionThreshold", 60000L);
+
 
     // Application Info
     public static final String APP_NAME = getProperty("app.name", "Tillio");

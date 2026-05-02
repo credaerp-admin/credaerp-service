@@ -2,6 +2,7 @@ package com.saitech.pos.util;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,12 +18,20 @@ public class AppExecutor {
     private static volatile java.util.concurrent.ScheduledExecutorService scheduler;
     private static java.util.concurrent.Executor testExecutor;
 
+    /**
+     * C2 Fix: Bounded semaphore to prevent query storms.
+     * Limits concurrent DB-heavy background tasks to 6 — well within HikariCP maxPoolSize (10+).
+     * The remaining pool slots are reserved for foreground UI-driven transactions (POS, reports).
+     */
+    private static final Semaphore DB_CONCURRENCY_LIMITER = new Semaphore(6, true);
+
     public static void setTestExecutor(java.util.concurrent.Executor executor) {
         testExecutor = executor;
     }
 
     /**
-     * Executes a task in the background thread pool.
+     * Executes a general background task (no DB concurrency limit).
+     * For tasks that do NOT need a DB connection (UI updates, file I/O, etc.).
      */
     public static void execute(Runnable task) {
         if (testExecutor != null) {
@@ -31,6 +40,30 @@ public class AppExecutor {
         }
         Runnable wrappedTask = wrapWithTenantContext(task);
         getExecutor().execute(wrappedTask);
+    }
+
+    /**
+     * C2 Fix: Executes a DB-heavy background task with concurrency limiting.
+     * Acquires a slot from the semaphore before running, ensuring at most 6
+     * concurrent DB-heavy tasks — preventing HikariCP pool exhaustion.
+     *
+     * Use this for: dashboard loading, report generation, GST filing, IRN processing.
+     * Use execute() for: UI state updates, file I/O, non-DB background work.
+     */
+    public static void executeDbTask(Runnable task) {
+        if (testExecutor != null) {
+            testExecutor.execute(task);
+            return;
+        }
+        Runnable wrappedTask = wrapWithTenantContext(task);
+        getExecutor().execute(() -> {
+            DB_CONCURRENCY_LIMITER.acquireUninterruptibly();
+            try {
+                wrappedTask.run();
+            } finally {
+                DB_CONCURRENCY_LIMITER.release();
+            }
+        });
     }
 
     public static void runTask(javafx.concurrent.Task<?> task) {

@@ -531,33 +531,54 @@ public class GstFilingController implements Initializable {
     }
     
     private void setupDynamicTable(TableView<Map<String, Object>> table, List<Map<String, Object>> data) {
-        TableFormatUtil.configureStandardTable(table);
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         table.getColumns().clear();
         if (data == null || data.isEmpty()) return;
+
+        // Check if this is a GSTR-3B table (has table_code + metric columns)
         Map<String, Object> firstRow = data.get(0);
-        int colCount = firstRow.size();
-        double ratio = 1.0 / colCount;
-        
-        for (String key : firstRow.keySet()) {
-            ColumnType type = ColumnType.TEXT;
-            if (key.contains("value") || key.contains("amount") || key.contains("tax") || key.contains("itc") || key.contains("total")) {
-                type = ColumnType.AMOUNT;
-            } else if (key.contains("date")) {
-                type = ColumnType.DATE;
-            } else if (key.contains("count") || key.contains("qty")) {
-                type = ColumnType.INTEGER;
+        boolean isGstr3b = firstRow.containsKey("table_code") && firstRow.containsKey("metric");
+
+        if (isGstr3b) {
+            // Explicit column definitions for GSTR-3B with proper widths
+            addCol(table, "TABLE", "table_code", 0.10, ColumnType.TEXT);
+            addCol(table, "METRIC / DESCRIPTION", "metric", 0.25, ColumnType.TEXT);
+            addCol(table, "TAXABLE VALUE", "taxable_value", 0.15, ColumnType.AMOUNT);
+            addCol(table, "IGST", "igst", 0.10, ColumnType.AMOUNT);
+            addCol(table, "CGST", "cgst", 0.10, ColumnType.AMOUNT);
+            addCol(table, "SGST", "sgst", 0.10, ColumnType.AMOUNT);
+            addCol(table, "TOTAL TAX", "total_tax", 0.10, ColumnType.AMOUNT);
+            addCol(table, "NOTE", "note", 0.10, ColumnType.TEXT);
+        } else {
+            // Generic fallback for other dynamic tables
+            TableFormatUtil.configureStandardTable(table);
+            int colCount = firstRow.size();
+            double ratio = 1.0 / colCount;
+            for (String key : firstRow.keySet()) {
+                ColumnType type = ColumnType.TEXT;
+                if (key.contains("value") || key.contains("amount") || key.contains("tax") || key.contains("itc") || key.contains("total")) {
+                    type = ColumnType.AMOUNT;
+                } else if (key.contains("date")) {
+                    type = ColumnType.DATE;
+                } else if (key.contains("count") || key.contains("qty")) {
+                    type = ColumnType.INTEGER;
+                }
+                ReportColumnConfig<Map<String, Object>> config = new ReportColumnConfig<>(
+                    key.replace("_", " ").toUpperCase(), key, ratio, type);
+                table.getColumns().add(TableFormatUtil.createConstrainedMapColumn(config, table));
             }
-            
-            ReportColumnConfig<Map<String, Object>> config = new ReportColumnConfig<>(
-                key.replace("_", " ").toUpperCase(),
-                key,
-                ratio,
-                type
-            );
-            table.getColumns().add(TableFormatUtil.createConstrainedMapColumn(config, table));
         }
         table.setItems(FXCollections.observableArrayList(data));
+    }
+
+    private void addCol(TableView<Map<String, Object>> table, String header, String key, double ratio, ColumnType type) {
+        ReportColumnConfig<Map<String, Object>> config = new ReportColumnConfig<>(header, key, ratio, type);
+        TableColumn<Map<String, Object>, String> col = TableFormatUtil.createConstrainedMapColumn(config, table);
+        // Center-align amount columns
+        if (type == ColumnType.AMOUNT || type == ColumnType.INTEGER) {
+            col.setStyle("-fx-alignment: CENTER-RIGHT;");
+        }
+        table.getColumns().add(col);
     }
 
     @FXML

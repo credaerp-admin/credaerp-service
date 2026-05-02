@@ -39,6 +39,10 @@ public class CompanyProfileController implements Initializable {
     @FXML
     private TextField gstNoField;
     @FXML
+    private TextField stateCodeField;
+    @FXML
+    private CheckBox eInvoiceEnabledCheck;
+    @FXML
     private TextField drugLicenseNoField;
     @FXML
     private TextField fssaiNoField;
@@ -138,6 +142,10 @@ public class CompanyProfileController implements Initializable {
         setTextSafely(emailField, settings.getEmail());
         setTextSafely(websiteField, settings.getWebsite());
         setTextSafely(gstNoField, settings.getGstNo());
+        setTextSafely(stateCodeField, settings.getStateCode());
+        if (eInvoiceEnabledCheck != null) {
+            eInvoiceEnabledCheck.setSelected(settings.isEInvoiceEnabled());
+        }
         setTextSafely(drugLicenseNoField, settings.getDrugLicenseNo());
         setTextSafely(fssaiNoField, settings.getFssaiNo());
         setTextSafely(cinNoField, settings.getCinNo());
@@ -184,6 +192,8 @@ public class CompanyProfileController implements Initializable {
         if (emailField != null) emailField.setDisable(busy);
         if (websiteField != null) websiteField.setDisable(busy);
         if (gstNoField != null) gstNoField.setDisable(busy);
+        if (stateCodeField != null) stateCodeField.setDisable(busy);
+        if (eInvoiceEnabledCheck != null) eInvoiceEnabledCheck.setDisable(busy);
         if (drugLicenseNoField != null) drugLicenseNoField.setDisable(busy);
         if (fssaiNoField != null) fssaiNoField.setDisable(busy);
         if (cinNoField != null) cinNoField.setDisable(busy);
@@ -306,11 +316,13 @@ public class CompanyProfileController implements Initializable {
         snapshot.setFooterMessage(getTextSafely(footerMessageField));
 
         snapshot.setGstin(snapshot.getGstNo());
+        snapshot.setStateCode(getTextSafely(stateCodeField));
         snapshot.setDlNo1(snapshot.getDrugLicenseNo());
         snapshot.setFssai(snapshot.getFssaiNo());
         snapshot.setReceiptFooter(snapshot.getFooterMessage());
 
         snapshot.setGstRegistered(!getTextSafely(gstNoField).isEmpty());
+        snapshot.setEInvoiceEnabled(eInvoiceEnabledCheck != null && eInvoiceEnabledCheck.isSelected());
         snapshot.setPrintGst(showGstOnBillCheck != null && showGstOnBillCheck.isSelected());
         snapshot.setShowGstOnBill(showGstOnBillCheck != null && showGstOnBillCheck.isSelected());
         snapshot.setPrintLicense(showLicenseOnBillCheck != null && showLicenseOnBillCheck.isSelected());

@@ -281,6 +281,10 @@ public class SaleDAO {
                 invoice.setId(invoiceId);
                 invoice.setInvoiceNo(invoiceNo);
 
+                // H1 Fix: Invalidate dashboard cache so next load reflects this sale immediately.
+                com.saitech.pos.util.DashboardCache.invalidate(TenantContext.getCurrentTenantId());
+                com.saitech.pos.util.QueryResultCache.getInstance().invalidateTenant(TenantContext.getCurrentTenantId());
+
                 // Audit trail for regulatory compliance
                 auditDAO.log("sales_invoice", invoiceId, "INSERT",
                         "Sale invoice " + invoiceNo + " created for Rs. " + invoice.getNetAmount() +
@@ -963,6 +967,9 @@ public class SaleDAO {
                 voidControlledDispensingRecords(conn, invoiceId, finalReason);
 
                 conn.commit();
+                // H1 Fix: invalidate dashboard cache after cancellation
+                com.saitech.pos.util.DashboardCache.invalidate(TenantContext.getCurrentTenantId());
+                com.saitech.pos.util.QueryResultCache.getInstance().invalidateTenant(TenantContext.getCurrentTenantId());
                 return true;
             } catch (SQLException e) {
                 try {
@@ -1345,6 +1352,9 @@ public class SaleDAO {
                 }
 
                 conn.commit();
+                // H1 Fix: invalidate dashboard cache after sale return
+                com.saitech.pos.util.DashboardCache.invalidate(TenantContext.getCurrentTenantId());
+                com.saitech.pos.util.QueryResultCache.getInstance().invalidateTenant(TenantContext.getCurrentTenantId());
                 return true;
             }
         } catch (SQLException e) {
