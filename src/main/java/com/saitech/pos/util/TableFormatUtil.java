@@ -42,7 +42,7 @@ public class TableFormatUtil {
      * Configures global TableView settings for compliance and responsiveness.
      */
     public static <T> void configureStandardTable(TableView<T> tableView) {
-        tableView.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         tableView.setPlaceholder(new Label("No data available for the selected period."));
         tableView.setFixedCellSize(-1); // Enable multi-line row support
     }
@@ -84,9 +84,11 @@ public class TableFormatUtil {
     public static TableColumn<Map<String, Object>, String> createConstrainedMapColumn(ReportColumnConfig<?> config, TableView<?> parent) {
         TableColumn<Map<String, Object>, String> col = new TableColumn<>(config.getHeader().toUpperCase());
         
-        // Use prefWidth as a 'weight' for constrained resize policy
-        col.setPrefWidth(parent.getWidth() * config.getWidthRatio());
-        col.setMinWidth(50);
+        // Use a consistent weight base for constrained resize policy.
+        // This ensures logical distribution even if parent.getWidth() is 0 during setup.
+        double targetWidth = 1000 * config.getWidthRatio();
+        col.setPrefWidth(targetWidth);
+        col.setMinWidth(Math.max(80, targetWidth * 0.7)); // Higher min-width for stability
         
         col.setCellValueFactory(cd -> {
             Object val = cd.getValue().get(config.getKey());
@@ -121,59 +123,64 @@ public class TableFormatUtil {
      */
     public static <S, T> void setupRichCellFactory(TableColumn<S, T> col, ColumnType type) {
         col.setCellFactory(column -> new TableCell<>() {
-            private final Text text = new Text();
+            private final Text textNode = new Text();
             private final Tooltip tooltip = new Tooltip();
 
             {
-                // Align content to center-left by default for better report readability
                 setAlignment(Pos.CENTER_LEFT);
-                setPadding(new javafx.geometry.Insets(8, 12, 8, 12));
-                // Ensure wrapping width is never negative
-                text.wrappingWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
-                    () -> Math.max(0, column.getWidth() - 25), column.widthProperty()));
+                setPadding(new javafx.geometry.Insets(8, 10, 8, 10));
                 
-                text.fontProperty().bind(fontProperty());
-                text.fillProperty().bind(textFillProperty());
-                text.setTextAlignment(TextAlignment.LEFT);
+                // Binding wrapping width to column width minus padding
+                textNode.wrappingWidthProperty().bind(column.widthProperty().subtract(20));
                 
-                setGraphic(text);
+                // Standard UI font for reports
+                textNode.setStyle("-fx-font-family: 'Inter', 'Segoe UI', sans-serif; -fx-font-size: 13px;");
+                
+                setGraphic(textNode);
                 setPrefHeight(Control.USE_COMPUTED_SIZE);
-                setMinHeight(Control.USE_COMPUTED_SIZE);
+                setMinHeight(36); // Consistent minimum row height for readability
             }
 
             @Override
             protected void updateItem(T item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
-                    text.setText(null);
+                    textNode.setText(null);
                     setGraphic(null);
                     setTooltip(null);
                     setStyle("");
                 } else {
                     String itemString = String.valueOf(item);
+                    textNode.setText(itemString);
+                    
                     if (isBadgeColumn(col.getText())) {
-                        text.setText(itemString);
-                        text.setTextAlignment(TextAlignment.CENTER);
-                        setGraphic(text);
-                        setText(null);
+                        setGraphic(createBadge(itemString));
                         setAlignment(Pos.CENTER);
-                        setStyle(resolveBadgeStyle(itemString));
                     } else {
-                        text.setText(itemString);
+                        setGraphic(textNode);
                         
-                        // Dynamic alignment based on ColumnType
+                        // Alignment Logic
                         if (type == ColumnType.AMOUNT || type == ColumnType.QTY || type == ColumnType.INTEGER) {
-                            text.setTextAlignment(TextAlignment.RIGHT);
+                            textNode.setTextAlignment(TextAlignment.RIGHT);
                             setAlignment(Pos.CENTER_RIGHT);
-                            setStyle("-fx-alignment: CENTER-RIGHT;");
                         } else {
-                            text.setTextAlignment(TextAlignment.LEFT);
+                            textNode.setTextAlignment(TextAlignment.LEFT);
                             setAlignment(Pos.CENTER_LEFT);
-                            setStyle("-fx-alignment: CENTER-LEFT;");
                         }
+
+                        // Wrapping Logic: Only wrap for long text fields
+                        String header = (col.getText() != null) ? col.getText().toUpperCase() : "";
+                        boolean allowsWrap = type == ColumnType.TEXT && 
+                                           (header.contains("DESCRIPTION") || header.contains("NAME") || header.contains("REASON") || header.contains("ITEM") || header.contains("NOTE"));
                         
-                        setGraphic(text);
-                        setText(null);
+                        if (!allowsWrap) {
+                            textNode.wrappingWidthProperty().unbind();
+                            textNode.setWrappingWidth(0); // Disable wrapping for IDs/Dates
+                        } else {
+                            if (!textNode.wrappingWidthProperty().isBound()) {
+                                textNode.wrappingWidthProperty().bind(column.widthProperty().subtract(20));
+                            }
+                        }
                     }
                     
                     tooltip.setText(itemString);
@@ -181,6 +188,15 @@ public class TableFormatUtil {
                 }
             }
         });
+    }
+
+    private static Label createBadge(String value) {
+        Label badge = new Label(value);
+        badge.setStyle(resolveBadgeStyle(value));
+        badge.setPadding(new javafx.geometry.Insets(2, 8, 2, 8));
+        badge.setMinWidth(60);
+        badge.setAlignment(Pos.CENTER);
+        return badge;
     }
 
     public static String formatValue(Object val, ColumnType type) {
@@ -207,11 +223,16 @@ public class TableFormatUtil {
 
     private static String resolveBadgeStyle(String value) {
         String val = value.toUpperCase();
-        if (val.contains("EXPIRED") || val.contains("RISK") || val.contains("MISMATCH") || val.contains("HIGH") || val.contains("ERROR")) return "-fx-background-color: #fee2e2; -fx-text-fill: #991b1b; -fx-background-radius: 4; -fx-padding: 2 6; -fx-alignment: CENTER;";
-        if (val.contains("WARNING") || val.contains("CRITICAL") || val.contains("WARN") || val.contains("BLOCKER")) return "-fx-background-color: #ffedd5; -fx-text-fill: #9a3412; -fx-background-radius: 4; -fx-padding: 2 6; -fx-alignment: CENTER;";
-        if (val.contains("REVIEW")) return "-fx-background-color: #fef9c3; -fx-text-fill: #854d0e; -fx-background-radius: 4; -fx-padding: 2 6; -fx-alignment: CENTER;";
-        if (val.contains("RCM")) return "-fx-background-color: #dbeafe; -fx-text-fill: #1d4ed8; -fx-background-radius: 4; -fx-padding: 2 6; -fx-alignment: CENTER;";
-        if (val.contains("FILED") || val.contains("SUCCESS") || val.contains("LOCKED") || val.contains("PAID")) return "-fx-background-color: #dcfce7; -fx-text-fill: #166534; -fx-background-radius: 4; -fx-padding: 2 6; -fx-alignment: CENTER;";
-        return "-fx-background-color: #f1f5f9; -fx-text-fill: #475569; -fx-background-radius: 4; -fx-padding: 2 6; -fx-alignment: CENTER;";
+        if (val.contains("EXPIRED") || val.contains("RISK") || val.contains("MISMATCH") || val.contains("HIGH") || val.contains("ERROR") || val.contains("MISSING")) 
+            return "-fx-background-color: #fee2e2; -fx-text-fill: #991b1b; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;";
+        if (val.contains("WARNING") || val.contains("CRITICAL") || val.contains("WARN") || val.contains("BLOCKER")) 
+            return "-fx-background-color: #ffedd5; -fx-text-fill: #9a3412; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;";
+        if (val.contains("REVIEW")) 
+            return "-fx-background-color: #fef9c3; -fx-text-fill: #854d0e; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;";
+        if (val.contains("RCM")) 
+            return "-fx-background-color: #dbeafe; -fx-text-fill: #1d4ed8; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;";
+        if (val.contains("FILED") || val.contains("SUCCESS") || val.contains("LOCKED") || val.contains("PAID") || val.contains("MATCHED")) 
+            return "-fx-background-color: #dcfce7; -fx-text-fill: #166534; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;";
+        return "-fx-background-color: #f1f5f9; -fx-text-fill: #475569; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;";
     }
 }

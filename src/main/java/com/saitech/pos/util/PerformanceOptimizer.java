@@ -30,7 +30,7 @@ public class PerformanceOptimizer {
         if (tableView == null) return;
 
         // Set column resize policy to constrained (no horizontal scrollbar)
-        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
 
         // Disable fixed cell size for dynamic content
         tableView.setFixedCellSize(-1);

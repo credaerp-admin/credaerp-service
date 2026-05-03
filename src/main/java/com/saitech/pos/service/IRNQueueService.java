@@ -127,7 +127,8 @@ public class IRNQueueService {
                 // Set tenant context for this specific invoice lookup
                 TenantContext.setCurrentTenantId(tenantId);
                 try {
-                    SaleInvoice inv = saleDAO.getInvoiceById(id);
+                    // H4 Audit Fix: Reuse the existing connection 'conn' instead of opening a new one
+                    SaleInvoice inv = saleDAO.getInvoiceById(conn, id);
                     if (inv != null) list.add(inv);
                 } finally {
                     TenantContext.clear();

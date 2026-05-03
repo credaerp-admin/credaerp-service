@@ -43,6 +43,14 @@ public class PurchaseDAO {
                 int invoiceId = savePurchase(conn, invoice);
                 if (invoiceId > 0) {
                     conn.commit();
+                    
+                    // pg_notify for event-driven dashboard refresh
+                    try (Statement notifyStmt = conn.createStatement()) {
+                        notifyStmt.execute("NOTIFY dashboard_refresh");
+                    } catch (Exception e) {
+                        logger.warn("pg_notify failed: {}", e.getMessage());
+                    }
+
                     // H1 Fix: Invalidate dashboard cache so next load reflects this purchase immediately.
                     com.saitech.pos.util.DashboardCache.invalidate(TenantContext.getCurrentTenantId());
                     com.saitech.pos.util.QueryResultCache.getInstance().invalidateTenant(TenantContext.getCurrentTenantId());

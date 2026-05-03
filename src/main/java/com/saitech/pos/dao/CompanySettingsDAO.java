@@ -17,13 +17,36 @@ public class CompanySettingsDAO {
     private static final Logger logger = LoggerFactory.getLogger(CompanySettingsDAO.class);
     // Tenant-aware static cache
     private static final Map<Integer, CompanySettings> tenantCache = new ConcurrentHashMap<>();
+    private static final Map<Integer, Long> cacheExpiryMap = new ConcurrentHashMap<>();
+    private static final long CACHE_TTL_MS = java.util.concurrent.TimeUnit.MINUTES.toMillis(5);
+
+    /**
+     * Get company settings (cached for performance — used on every invoice print)
+     * H2 Audit Fix: Explicit static access with TTL to prevent redundant DB hits.
+     */
+    public static CompanySettings getCachedSettings() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        long now = System.currentTimeMillis();
+        
+        CompanySettings cached = tenantCache.get(tenantId);
+        Long expiry = cacheExpiryMap.get(tenantId);
+        
+        if (cached != null && expiry != null && now < expiry) {
+            return cached;
+        }
+        
+        // Refresh cache
+        CompanySettings fresh = new CompanySettingsDAO().loadSettings();
+        tenantCache.put(tenantId, fresh);
+        cacheExpiryMap.put(tenantId, now + CACHE_TTL_MS);
+        return fresh;
+    }
 
     /**
      * Get company settings (cached for performance — used on every invoice print)
      */
     public CompanySettings getSettings() {
-        int tenantId = TenantContext.getCurrentTenantId();
-        return tenantCache.computeIfAbsent(tenantId, k -> loadSettings());
+        return getCachedSettings();
     }
 
     /**
@@ -116,6 +139,7 @@ public class CompanySettingsDAO {
                     if (keys.next()) s.setId(keys.getInt(1));
                 }
                 tenantCache.put(TenantContext.getCurrentTenantId(), s);
+                cacheExpiryMap.put(TenantContext.getCurrentTenantId(), System.currentTimeMillis() + CACHE_TTL_MS);
                 return true;
             }
         } catch (SQLException e) {
@@ -144,7 +168,10 @@ public class CompanySettingsDAO {
             ps.setInt(50, s.getId());
             ps.setInt(51, TenantContext.getCurrentTenantId());
             boolean result = ps.executeUpdate() > 0;
-            if (result) tenantCache.put(TenantContext.getCurrentTenantId(), s);
+            if (result) {
+                tenantCache.put(TenantContext.getCurrentTenantId(), s);
+                cacheExpiryMap.put(TenantContext.getCurrentTenantId(), System.currentTimeMillis() + CACHE_TTL_MS);
+            }
             return result;
         } catch (SQLException e) {
             logger.error("Database error in CompanySettingsDAO", e);
@@ -274,6 +301,7 @@ public class CompanySettingsDAO {
      */
     public static void invalidateCache() {
         tenantCache.clear();
+        cacheExpiryMap.clear();
     }
 
     private CompanySettings getDefaultSettings() {

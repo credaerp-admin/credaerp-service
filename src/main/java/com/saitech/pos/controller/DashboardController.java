@@ -396,33 +396,33 @@ public class DashboardController implements Initializable {
         }
 
         // Update Labels with null checks
-        inventoryQtyLabel.setText((stats.totalItems() + " / " + stats.lowStockItems()));
+        inventoryQtyLabel.setText((stats.getTotalItems() + " / " + stats.getLowStockItems()));
         todaySaleLabel.setText(String.format("Rs. %,.2f",
-                stats.todaySale() != null ? stats.todaySale() : java.math.BigDecimal.ZERO));
+                stats.getTodaySale() != null ? stats.getTodaySale() : java.math.BigDecimal.ZERO));
         todayPurchaseLabel.setText(String.format("Rs. %,.2f",
-                stats.todayPurchase() != null ? stats.todayPurchase() : java.math.BigDecimal.ZERO));
-        expiryLabel.setText(stats.expiringSoonItems() + " Items");
+                stats.getTodayPurchase() != null ? stats.getTodayPurchase() : java.math.BigDecimal.ZERO));
+        expiryLabel.setText(stats.getExpiringSoonItems() + " Items");
 
         monthSaleLabel.setText(String.format("Rs. %,.2f",
-                stats.monthSale() != null ? stats.monthSale() : java.math.BigDecimal.ZERO));
+                stats.getMonthSale() != null ? stats.getMonthSale() : java.math.BigDecimal.ZERO));
         
         profitLabel.setText(String.format("Rs. %,.2f",
-                stats.grossProfit() != null ? stats.grossProfit() : java.math.BigDecimal.ZERO));
+                stats.getGrossProfit() != null ? stats.getGrossProfit() : java.math.BigDecimal.ZERO));
 
         // Held Sales
         if (heldSalesCountLabel != null) {
-            heldSalesCountLabel.setText(String.valueOf(stats.heldSalesCount()));
+            heldSalesCountLabel.setText(String.valueOf(stats.getHeldSalesCount()));
             heldSalesValueLabel.setText(String.format("(Rs. %,.2f)", 
-                stats.heldSalesValue() != null ? stats.heldSalesValue() : BigDecimal.ZERO));
+                stats.getHeldSalesValue() != null ? stats.getHeldSalesValue() : BigDecimal.ZERO));
         }
 
         // Sales Chart
         salesChart.getData().clear();
         XYChart.Series<String, Number> salesSeries = new XYChart.Series<>();
         salesSeries.setName("Monthly Revenue");
-        if (stats.monthlySales() != null) {
-            logger.info("Updating sales chart with {} data points", stats.monthlySales().size());
-            stats.monthlySales().forEach((k, v) -> {
+        if (stats.getMonthlySales() != null) {
+            logger.info("Updating sales chart with {} data points", stats.getMonthlySales().size());
+            stats.getMonthlySales().forEach((k, v) -> {
                 logger.debug("Chart Data: Month={}, Total={}", k, v);
                 salesSeries.getData().add(new XYChart.Data<>(k, v != null ? v : java.math.BigDecimal.ZERO));
             });
@@ -433,8 +433,8 @@ public class DashboardController implements Initializable {
 
         // Payment Pie
         paymentPieChart.getData().clear();
-        if (stats.paymentModeSplit() != null) {
-            stats.paymentModeSplit()
+        if (stats.getPaymentModeSplit() != null) {
+            stats.getPaymentModeSplit()
                     .forEach((k, v) -> paymentPieChart.getData().add(new PieChart.Data(k,
                             v != null ? v.doubleValue() : 0.0)));
         }

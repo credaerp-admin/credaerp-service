@@ -15,149 +15,131 @@ public class DashboardDAO {
     private static final Logger logger = LoggerFactory.getLogger(DashboardDAO.class);
 
     public DashboardStats getDashboardStats() {
-        int totalItems = 0;
-        int lowStockItems = 0;
-        BigDecimal todaySale = BigDecimal.ZERO;
-        BigDecimal todayPurchase = BigDecimal.ZERO;
-        BigDecimal monthSale = BigDecimal.ZERO;
-        BigDecimal monthPurchase = BigDecimal.ZERO;
-        int totalCustomers = 0;
-        int totalVendors = 0;
-        int heldSalesCount = 0;
-        BigDecimal heldSalesValue = BigDecimal.ZERO;
-        Map<String, BigDecimal> monthlySales = new LinkedHashMap<>();
-        Map<String, BigDecimal> paymentSplit = new LinkedHashMap<>();
-        int expiredItems = 0;
-        int expiringSoonItems = 0;
-        BigDecimal grossProfit = BigDecimal.ZERO;
-        int advanceOrdersActive = 0;
-        int advanceOrdersReady = 0;
+        int tenantId = TenantContext.getCurrentTenantId();
 
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            int tenantId = TenantContext.getCurrentTenantId();
+        // Check in-memory cache first (60s TTL)
+        com.saitech.pos.model.DashboardStats cached = com.saitech.pos.util.DashboardCache.get(tenantId);
+        if (cached != null) {
+            return cached;
+        }
 
-            // Check in-memory cache first (60s TTL) — avoids all DB queries on repeat loads
-            com.saitech.pos.model.DashboardStats cached = com.saitech.pos.util.DashboardCache.get(tenantId);
-            if (cached != null) {
-                return cached;
-            }
+        logger.info("Aggregating dashboard stats concurrently for tenant {}...", tenantId);
+        long startTime = System.currentTimeMillis();
 
-            // ── QUERY 1: Materialized View ────────────────────────────────────────────────
-            // Fetches pre-aggregated historical stats (counts, JSONB blobs).
-            // Explicit columns — not SELECT * — to avoid fetching unused columns.
+        // Task 1: Fetch from Materialized View (Historical/Static Stats)
+        java.util.concurrent.CompletableFuture<DashboardStats> mvwFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            DashboardStats stats = new DashboardStats();
             String mvwSql =
                 "SELECT total_items, low_stock_items, total_customers, total_vendors, " +
                 "       held_sales_count, held_sales_value, advance_orders_active, advance_orders_ready, " +
                 "       monthly_sales_json, payment_modes_json, expired_items, expiring_soon_items, gross_profit " +
                 "FROM mvw_dashboard_stats WHERE tenant_id = ?";
 
-            try (PreparedStatement ps = conn.prepareStatement(mvwSql)) {
+            try (Connection conn = DatabaseUtil.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(mvwSql)) {
                 ps.setInt(1, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        totalItems          = rs.getInt("total_items");
-                        lowStockItems       = rs.getInt("low_stock_items");
-                        totalCustomers      = rs.getInt("total_customers");
-                        totalVendors        = rs.getInt("total_vendors");
-                        heldSalesCount      = rs.getInt("held_sales_count");
-                        heldSalesValue      = JdbcUtil.safeGetBigDecimal(rs, "held_sales_value");
-                        advanceOrdersActive = rs.getInt("advance_orders_active");
-                        advanceOrdersReady  = rs.getInt("advance_orders_ready");
-                        expiredItems        = rs.getInt("expired_items");
-                        expiringSoonItems   = rs.getInt("expiring_soon_items");
-                        grossProfit         = JdbcUtil.safeGetBigDecimal(rs, "gross_profit");
+                        stats.setTotalItems(rs.getInt("total_items"));
+                        stats.setLowStockItems(rs.getInt("low_stock_items"));
+                        stats.setTotalCustomers(rs.getInt("total_customers"));
+                        stats.setTotalVendors(rs.getInt("total_vendors"));
+                        stats.setHeldSalesCount(rs.getInt("held_sales_count"));
+                        stats.setHeldSalesValue(JdbcUtil.safeGetBigDecimal(rs, "held_sales_value"));
+                        stats.setAdvanceOrdersActive(rs.getInt("advance_orders_active"));
+                        stats.setAdvanceOrdersReady(rs.getInt("advance_orders_ready"));
+                        stats.setExpiredItems(rs.getInt("expired_items"));
+                        stats.setExpiringSoonItems(rs.getInt("expiring_soon_items"));
+                        stats.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs, "gross_profit"));
 
                         String monthlyJson = rs.getString("monthly_sales_json");
-                        if (monthlyJson != null) monthlySales = parseJsonToMap(monthlyJson);
+                        if (monthlyJson != null) stats.setMonthlySales(parseJsonToMap(monthlyJson));
 
                         String paymentJson = rs.getString("payment_modes_json");
-                        if (paymentJson != null) paymentSplit = parseJsonToMap(paymentJson);
+                        if (paymentJson != null) stats.setPaymentModeSplit(parseJsonToMap(paymentJson));
                     }
                 }
+            } catch (SQLException e) {
+                logger.error("Error fetching MVW dashboard stats", e);
             }
+            return stats;
+        });
 
-            // ── QUERY 2 (C1 Fix): Single UNION ALL — replaces 4 sequential month-range scans ─
-            // Before: 4 queries × ~5s each = 20–47s total on large datasets.
-            // After:  1 query, one index seek per branch = ~0.5–1s total.
-            //
-            // Each UNION ALL branch tags rows with a source label (src).
-            // The outer SELECT pivots them into today/month columns using conditional aggregation.
-            //
-            // Indexes used:
-            //   sales_invoice:    idx_sales_invoice_tenant_date_status  (tenant_id, invoice_date DESC, status)
-            //   sales_return:     idx_sales_return_tenant_date          (tenant_id, return_date DESC)
-            //   purchase_invoice: idx_purchase_invoice_tenant_date      (tenant_id, invoice_date DESC)
-            //   purchase_return:  idx_purchase_return_tenant_date       (tenant_id, return_date DESC)
+        // Task 2: Fetch Real-time Aggregates (Today/Month Net Sales & Purchases)
+        java.util.concurrent.CompletableFuture<Map<String, BigDecimal>> realTimeFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            Map<String, BigDecimal> results = new java.util.HashMap<>();
             String realTimeSql =
+                "WITH today_cutoff AS (SELECT CURRENT_DATE AS d), " +
+                "     month_cutoff AS (SELECT DATE_TRUNC('month', CURRENT_DATE) AS d) " +
                 "SELECT " +
-                "  COALESCE(SUM(CASE WHEN src = 'SALE'     AND dt >= CURRENT_DATE THEN amt END), 0) AS today_sale_gross,    " +
-                "  COALESCE(SUM(CASE WHEN src = 'SALE'                            THEN amt END), 0) AS month_sale_gross,    " +
-                "  COALESCE(SUM(CASE WHEN src = 'RET_SALE' AND dt >= CURRENT_DATE THEN amt END), 0) AS today_sale_ret,      " +
-                "  COALESCE(SUM(CASE WHEN src = 'RET_SALE'                        THEN amt END), 0) AS month_sale_ret,      " +
-                "  COALESCE(SUM(CASE WHEN src = 'PURCHASE' AND dt >= CURRENT_DATE THEN amt END), 0) AS today_purchase_gross, " +
-                "  COALESCE(SUM(CASE WHEN src = 'PURCHASE'                        THEN amt END), 0) AS month_purchase_gross, " +
-                "  COALESCE(SUM(CASE WHEN src = 'RET_PUR'  AND dt >= CURRENT_DATE THEN amt END), 0) AS today_purchase_ret,  " +
-                "  COALESCE(SUM(CASE WHEN src = 'RET_PUR'                         THEN amt END), 0) AS month_purchase_ret   " +
-                "FROM (                                                                                                      " +
-                "  SELECT 'SALE'     AS src, invoice_date AS dt, net_amount AS amt                                          " +
-                "    FROM sales_invoice                                                                                      " +
-                "    WHERE tenant_id = ? AND invoice_date >= DATE_TRUNC('month', CURRENT_DATE)                              " +
-                "      AND COALESCE(status, '') != 'Cancelled'                                                              " +
-                "  UNION ALL                                                                                                " +
-                "  SELECT 'RET_SALE', return_date, net_amount                                                               " +
-                "    FROM sales_return                                                                                       " +
-                "    WHERE tenant_id = ? AND return_date >= DATE_TRUNC('month', CURRENT_DATE)                               " +
-                "  UNION ALL                                                                                                " +
-                "  SELECT 'PURCHASE', invoice_date, net_amount                                                              " +
-                "    FROM purchase_invoice                                                                                   " +
-                "    WHERE tenant_id = ? AND invoice_date >= DATE_TRUNC('month', CURRENT_DATE)                              " +
-                "  UNION ALL                                                                                                " +
-                "  SELECT 'RET_PUR',  return_date, net_amount                                                               " +
-                "    FROM purchase_return                                                                                    " +
-                "    WHERE tenant_id = ? AND return_date >= DATE_TRUNC('month', CURRENT_DATE)                               " +
-                "      AND COALESCE(financial_impact_applied, false) = true                                                 " +
+                "  COALESCE(SUM(CASE WHEN src = 'SALE'     AND dt >= (SELECT d FROM today_cutoff) THEN amt END), 0) AS today_sale, " +
+                "  COALESCE(SUM(CASE WHEN src = 'SALE'                            THEN amt END), 0) AS month_sale, " +
+                "  COALESCE(SUM(CASE WHEN src = 'PURCHASE' AND dt >= (SELECT d FROM today_cutoff) THEN amt END), 0) AS today_purchase, " +
+                "  COALESCE(SUM(CASE WHEN src = 'PURCHASE'                        THEN amt END), 0) AS month_purchase, " +
+                "  COALESCE(SUM(CASE WHEN src = 'RET_SALE' AND dt >= (SELECT d FROM today_cutoff) THEN amt END), 0) AS today_ret_sale, " +
+                "  COALESCE(SUM(CASE WHEN src = 'RET_SALE'                        THEN amt END), 0) AS month_ret_sale, " +
+                "  COALESCE(SUM(CASE WHEN src = 'RET_PUR'  AND dt >= (SELECT d FROM today_cutoff) THEN amt END), 0) AS today_ret_pur, " +
+                "  COALESCE(SUM(CASE WHEN src = 'RET_PUR'                         THEN amt END), 0) AS month_ret_pur " +
+                "FROM ( " +
+                "  SELECT 'SALE'     AS src, invoice_date AS dt, net_amount AS amt FROM sales_invoice " +
+                "    WHERE tenant_id = ? AND invoice_date >= (SELECT d FROM month_cutoff) AND COALESCE(status, '') != 'Cancelled' " +
+                "  UNION ALL " +
+                "  SELECT 'PURCHASE', invoice_date, net_amount FROM purchase_invoice " +
+                "    WHERE tenant_id = ? AND invoice_date >= (SELECT d FROM month_cutoff) " +
+                "  UNION ALL " +
+                "  SELECT 'RET_SALE', return_date, net_amount FROM sales_return " +
+                "    WHERE tenant_id = ? AND return_date >= (SELECT d FROM month_cutoff) " +
+                "  UNION ALL " +
+                "  SELECT 'RET_PUR',  return_date, net_amount FROM purchase_return " +
+                "    WHERE tenant_id = ? AND return_date >= (SELECT d FROM month_cutoff) " +
+                "      AND COALESCE(financial_impact_applied, false) = true " +
                 ") combined";
 
-            try (PreparedStatement ps = conn.prepareStatement(realTimeSql)) {
-                ps.setInt(1, tenantId); // SALE
-                ps.setInt(2, tenantId); // RET_SALE
-                ps.setInt(3, tenantId); // PURCHASE
-                ps.setInt(4, tenantId); // RET_PUR
+            try (Connection conn = DatabaseUtil.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(realTimeSql)) {
+                ps.setInt(1, tenantId); ps.setInt(2, tenantId); ps.setInt(3, tenantId); ps.setInt(4, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        BigDecimal todaySaleGross     = JdbcUtil.safeGetBigDecimal(rs, "today_sale_gross");
-                        BigDecimal monthSaleGross     = JdbcUtil.safeGetBigDecimal(rs, "month_sale_gross");
-                        BigDecimal todaySaleRet       = JdbcUtil.safeGetBigDecimal(rs, "today_sale_ret");
-                        BigDecimal monthSaleRet       = JdbcUtil.safeGetBigDecimal(rs, "month_sale_ret");
-                        BigDecimal todayPurchaseGross = JdbcUtil.safeGetBigDecimal(rs, "today_purchase_gross");
-                        BigDecimal monthPurchaseGross = JdbcUtil.safeGetBigDecimal(rs, "month_purchase_gross");
-                        BigDecimal todayPurchaseRet   = JdbcUtil.safeGetBigDecimal(rs, "today_purchase_ret");
-                        BigDecimal monthPurchaseRet   = JdbcUtil.safeGetBigDecimal(rs, "month_purchase_ret");
+                        BigDecimal todaySale     = JdbcUtil.safeGetBigDecimal(rs, "today_sale");
+                        BigDecimal monthSale     = JdbcUtil.safeGetBigDecimal(rs, "month_sale");
+                        BigDecimal todayPurchase = JdbcUtil.safeGetBigDecimal(rs, "today_purchase");
+                        BigDecimal monthPurchase = JdbcUtil.safeGetBigDecimal(rs, "month_purchase");
+                        BigDecimal todayRetSale  = JdbcUtil.safeGetBigDecimal(rs, "today_ret_sale");
+                        BigDecimal monthRetSale  = JdbcUtil.safeGetBigDecimal(rs, "month_ret_sale");
+                        BigDecimal todayRetPur   = JdbcUtil.safeGetBigDecimal(rs, "today_ret_pur");
+                        BigDecimal monthRetPur   = JdbcUtil.safeGetBigDecimal(rs, "month_ret_pur");
 
-                        // Net = Gross - Returns (floor at zero to avoid negative display)
-                        todaySale     = todaySaleGross.subtract(todaySaleRet).max(BigDecimal.ZERO);
-                        monthSale     = monthSaleGross.subtract(monthSaleRet).max(BigDecimal.ZERO);
-                        todayPurchase = todayPurchaseGross.subtract(todayPurchaseRet).max(BigDecimal.ZERO);
-                        monthPurchase = monthPurchaseGross.subtract(monthPurchaseRet).max(BigDecimal.ZERO);
+                        results.put("todaySale", todaySale.subtract(todayRetSale).max(BigDecimal.ZERO));
+                        results.put("monthSale", monthSale.subtract(monthRetSale).max(BigDecimal.ZERO));
+                        results.put("todayPurchase", todayPurchase.subtract(todayRetPur).max(BigDecimal.ZERO));
+                        results.put("monthPurchase", monthPurchase.subtract(monthRetPur).max(BigDecimal.ZERO));
                     }
                 }
+            } catch (SQLException e) {
+                logger.error("Error fetching real-time dashboard stats", e);
             }
+            return results;
+        });
 
-            DashboardStats stats = new DashboardStats(
-                totalItems, lowStockItems, todaySale, todayPurchase, monthSale, monthPurchase,
-                BigDecimal.ZERO, BigDecimal.ZERO, totalCustomers, totalVendors,
-                monthlySales, paymentSplit, expiredItems, expiringSoonItems,
-                grossProfit, BigDecimal.ZERO, heldSalesCount, heldSalesValue,
-                advanceOrdersActive, advanceOrdersReady
-            );
+        try {
+            // Wait for both tasks to complete (max 30s timeout)
+            DashboardStats stats = mvwFuture.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            Map<String, BigDecimal> rtResults = realTimeFuture.get(30, java.util.concurrent.TimeUnit.SECONDS);
 
+            // Merge results
+            stats.setTodaySale(rtResults.getOrDefault("todaySale", BigDecimal.ZERO));
+            stats.setMonthSale(rtResults.getOrDefault("monthSale", BigDecimal.ZERO));
+            stats.setTodayPurchase(rtResults.getOrDefault("todayPurchase", BigDecimal.ZERO));
+            stats.setMonthPurchase(rtResults.getOrDefault("monthPurchase", BigDecimal.ZERO));
+
+            logger.info("Dashboard aggregation completed in {} ms.", System.currentTimeMillis() - startTime);
             com.saitech.pos.util.DashboardCache.put(tenantId, stats);
             return stats;
 
-        } catch (SQLException e) {
-            logger.error("Error retrieving dashboard stats", e);
+        } catch (Exception e) {
+            logger.error("Parallel dashboard aggregation failed, falling back to empty stats", e);
+            return new DashboardStats();
         }
-        return new DashboardStats();
     }
 
     public Map<String, BigDecimal> getTopSellingItems(int limit) {

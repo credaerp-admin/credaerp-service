@@ -175,6 +175,14 @@ public class PurchaseReturnDAO {
                 }
 
                 conn.commit();
+                
+                // pg_notify for event-driven dashboard refresh
+                try (Statement notifyStmt = conn.createStatement()) {
+                    notifyStmt.execute("NOTIFY dashboard_refresh");
+                } catch (Exception e) {
+                    logger.warn("pg_notify failed: {}", e.getMessage());
+                }
+
                 return returnId;
             } catch (SQLException e) {
                 try {

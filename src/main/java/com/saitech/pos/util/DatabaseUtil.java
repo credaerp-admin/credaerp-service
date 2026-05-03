@@ -26,6 +26,7 @@ public class DatabaseUtil {
     private static final ReentrantLock poolLock = new ReentrantLock();
     private static final AtomicBoolean indexesInitialized = new AtomicBoolean(false);
     private static final AtomicBoolean schemaMigrationTableEnsured = new AtomicBoolean(false);
+    private static final java.util.Set<String> appliedMigrations = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @FunctionalInterface
     interface DataSourceFactory {
@@ -107,6 +108,19 @@ public class DatabaseUtil {
         }
         logger.error("Database connection failed after {} attempts", MAX_RETRY_ATTEMPTS);
         throw lastException;
+    }
+
+    /**
+     * Get a standalone connection NOT from the pool.
+     * Useful for long-running tasks like LISTEN/NOTIFY.
+     */
+    public static Connection getStandaloneConnection() throws SQLException {
+        try {
+            Class.forName(Constants.DB_DRIVER);
+            return java.sql.DriverManager.getConnection(Constants.DB_URL, Constants.DB_USER, Constants.DB_PASSWORD);
+        } catch (ClassNotFoundException e) {
+            throw new SQLException("Database driver not found", e);
+        }
     }
 
     public static void closePool() {
@@ -270,28 +284,34 @@ public class DatabaseUtil {
     }
 
     /**
-     * Get the HikariDataSource for monitoring and health checks
-     * Exposed for ApplicationHealthMonitor to check pool status
+     * Get the HikariDataSource for monitoring and health checks.
+     * Triggers pool initialization if it hasn't been created yet.
      */
     public static HikariDataSource getDataSource() {
         try {
-            if (dataSource != null && !dataSource.isClosed()) {
-                return dataSource;
-            }
-        } catch (Exception e) {
-            logger.warn("Error accessing datasource", e);
+            return getOrCreateDataSource();
+        } catch (SQLException e) {
+            logger.error("Failed to initialize DataSource in getDataSource()", e);
+            return null;
         }
-        return null;
     }
 
     public static void ensureMigrationTable() {
+        if (schemaMigrationTableEnsured.get()) return;
+        try (Connection conn = getConnection()) {
+            ensureMigrationTable(conn);
+        } catch (SQLException e) {
+            logger.error("Error getting connection for migration table check", e);
+        }
+    }
+
+    public static void ensureMigrationTable(Connection conn) {
         if (schemaMigrationTableEnsured.get()) return;
         
         String sql = "CREATE TABLE IF NOT EXISTS schema_version (" +
                      "version_id VARCHAR(100) PRIMARY KEY, " +
                      "applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)";
-        try (Connection conn = getConnection();
-             Statement stmt = conn.createStatement()) {
+        try (Statement stmt = conn.createStatement()) {
             stmt.execute(sql);
             schemaMigrationTableEnsured.set(true);
         } catch (SQLException e) {
@@ -300,13 +320,25 @@ public class DatabaseUtil {
     }
 
     public static boolean isMigrationApplied(String versionId) {
-        ensureMigrationTable();
+        try (Connection conn = getConnection()) {
+            return isMigrationApplied(conn, versionId);
+        } catch (SQLException e) {
+            logger.error("Error getting connection for migration check", e);
+            return false;
+        }
+    }
+
+    public static boolean isMigrationApplied(Connection conn, String versionId) {
+        if (appliedMigrations.contains(versionId)) return true;
+        
+        ensureMigrationTable(conn);
         String sql = "SELECT 1 FROM schema_version WHERE version_id = ?";
-        try (Connection conn = getConnection();
-             java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, versionId);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
+                boolean applied = rs.next();
+                if (applied) appliedMigrations.add(versionId);
+                return applied;
             }
         } catch (SQLException e) {
             logger.error("Error checking migration status for {}", versionId, e);
@@ -315,12 +347,20 @@ public class DatabaseUtil {
     }
 
     public static void markMigrationApplied(String versionId) {
-        ensureMigrationTable();
+        try (Connection conn = getConnection()) {
+            markMigrationApplied(conn, versionId);
+        } catch (SQLException e) {
+            logger.error("Error getting connection to mark migration", e);
+        }
+    }
+
+    public static void markMigrationApplied(Connection conn, String versionId) {
+        ensureMigrationTable(conn);
         String sql = "INSERT INTO schema_version (version_id) VALUES (?) ON CONFLICT (version_id) DO NOTHING";
-        try (Connection conn = getConnection();
-             java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, versionId);
             ps.executeUpdate();
+            appliedMigrations.add(versionId);
         } catch (SQLException e) {
             logger.error("Error marking migration as applied: {}", versionId, e);
         }

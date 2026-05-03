@@ -933,7 +933,7 @@ public class ItemFormController {
 
     private void applyUnitSuggestion(MedicineAutoFillUtil.UnitSuggestion unitSuggestion) {
         Unit resolved = unitDAO.ensureUnit(unitSuggestion.unitCode(), unitSuggestion.unitName(), unitSuggestion.unitSymbol(),
-                "Auto-created from medicine reference", unitSuggestion.looseUnit(), unitSuggestion.packingUnit());
+                "Auto-created from medicine reference", unitSuggestion.looseUnit(), unitSuggestion.packingUnit(), unitSuggestion.uqcCode());
         if (resolved != null) {
             if (unitComboBox != null && unitComboBox.getItems() != null) {
                 boolean present = unitComboBox.getItems().stream().anyMatch(unit -> unit.getId() == resolved.getId());

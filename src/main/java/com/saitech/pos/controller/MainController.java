@@ -114,7 +114,7 @@ public class MainController implements Initializable {
                 
                 // Only start E-Invoice background processor if feature is enabled in settings
                 try {
-                    CompanySettings settings = companySettingsDAO.getSettings();
+                    CompanySettings settings = CompanySettingsDAO.getCachedSettings();
                     if (settings != null && settings.isEInvoiceEnabled()) {
                         new com.saitech.pos.service.IRNQueueService().startQueueProcessor();
                     } else {
@@ -159,37 +159,50 @@ public class MainController implements Initializable {
     }
 
     /**
-     * Load branding from the cached business profile
+     * Load branding from the cached business profile.
+     * Offloaded to background task to prevent JavaFX thread micro-stutters during DB access.
      */
     private void loadPharmacyBranding() {
-        BusinessProfile bp = TenantContext.getBusinessProfile();
-        if (bp == null) {
-            // Fallback for edge cases where profile isn't cached yet
-            bp = new com.saitech.pos.dao.BusinessProfileDAO().getProfile();
-            TenantContext.setBusinessProfile(bp);
-        }
+        javafx.concurrent.Task<BusinessProfile> brandingTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected BusinessProfile call() {
+                BusinessProfile bp = TenantContext.getBusinessProfile();
+                if (bp == null) {
+                    bp = new com.saitech.pos.dao.BusinessProfileDAO().getProfile();
+                    TenantContext.setBusinessProfile(bp);
+                }
+                return bp;
+            }
+        };
 
-        String businessName = bp.getBusinessName();
-        String icon = bp.getEffectiveIcon();
-        String tagline = bp.getEffectiveTagline();
+        brandingTask.setOnSucceeded(e -> {
+            BusinessProfile bp = brandingTask.getValue();
+            if (bp == null) return;
 
-        if (pharmacyNameLabel != null) pharmacyNameLabel.setText(businessName);
-        if (sidebarBrandLabel != null) sidebarBrandLabel.setText(businessName);
-        if (sidebarIconLabel != null) sidebarIconLabel.setText(icon);
-        if (taglineLabel != null) taglineLabel.setText(tagline);
-        if (sidebarSubtitleLabel != null) {
-            sidebarSubtitleLabel.setText(FeatureFlags.isPharmacy() ? "Pharmacy Management" : "Retail Management");
-        }
-        
-        applyFeatureGuards();
-        updateWindowTitle(businessName);
+            String businessName = bp.getBusinessName();
+            String icon = bp.getEffectiveIcon();
+            String tagline = bp.getEffectiveTagline();
 
-        if (versionLabel != null) {
-            versionLabel.setText("Version " + Constants.APP_VERSION);
-        }
-        if (statusBarVersionLabel != null) {
-            statusBarVersionLabel.setText("v" + Constants.APP_VERSION);
-        }
+            if (pharmacyNameLabel != null) pharmacyNameLabel.setText(businessName);
+            if (sidebarBrandLabel != null) sidebarBrandLabel.setText(businessName);
+            if (sidebarIconLabel != null) sidebarIconLabel.setText(icon);
+            if (taglineLabel != null) taglineLabel.setText(tagline);
+            if (sidebarSubtitleLabel != null) {
+                sidebarSubtitleLabel.setText(FeatureFlags.isPharmacy() ? "Pharmacy Management" : "Retail Management");
+            }
+            
+            applyFeatureGuards();
+            updateWindowTitle(businessName);
+
+            if (versionLabel != null) {
+                versionLabel.setText("Version " + Constants.APP_VERSION);
+            }
+            if (statusBarVersionLabel != null) {
+                statusBarVersionLabel.setText("v" + Constants.APP_VERSION);
+            }
+        });
+
+        AppExecutor.runTask(brandingTask);
     }
 
     /**
@@ -316,7 +329,7 @@ public class MainController implements Initializable {
         if (eInvoiceNavBtn != null) {
             boolean eInvoiceEnabled = false;
             try {
-                com.saitech.pos.model.CompanySettings settings = new com.saitech.pos.dao.CompanySettingsDAO().getSettings();
+                com.saitech.pos.model.CompanySettings settings = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
                 eInvoiceEnabled = settings != null && settings.isEInvoiceEnabled();
             } catch (Exception e) {
                 logger.error("Error checking e-invoice status", e);
@@ -367,18 +380,18 @@ public class MainController implements Initializable {
             DashboardStats stats = statsTask.getValue();
             if (stats != null) {
                 if (inventoryLabel != null) {
-                    inventoryLabel.setText("📦 Stock: " + stats.totalItems() + "/" + stats.lowStockItems());
+                    inventoryLabel.setText("📦 Stock: " + stats.getTotalItems() + "/" + stats.getLowStockItems());
                 }
                 if (saleLabel != null) {
-                    saleLabel.setText("💰 Today: Rs. " + String.format("%,.0f", stats.todaySale()));
+                    saleLabel.setText("💰 Today: Rs. " + String.format("%,.0f", stats.getTodaySale()));
                 }
                 if (purchaseLabel != null) {
                     String prefix = FeatureFlags.isPharmacy() ? "📥 Procurement: Rs. " : "📥 Purchase: Rs. ";
-                    purchaseLabel.setText(prefix + String.format("%,.0f", stats.todayPurchase()));
+                    purchaseLabel.setText(prefix + String.format("%,.0f", stats.getTodayPurchase()));
                 }
                 if (expiryLabel != null) {
                     String prefix = FeatureFlags.isPharmacy() ? "⚠️ Expiring: " : "⚠️ Near Expiry: ";
-                    expiryLabel.setText(prefix + stats.expiringSoonItems());
+                    expiryLabel.setText(prefix + stats.getExpiringSoonItems());
                 }
                 
                 // NOTE: customersLabel and vendorsLabel have been removed from this controller

@@ -63,7 +63,10 @@ public class SaleDAO {
         BigDecimal calculatedLinesNet = invoice.getItems().stream()
                 .map(i -> i.getNetAmount() != null ? i.getNetAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal headerNet = calculatedLinesNet.setScale(0, RoundingMode.HALF_UP);
+        
+        // H6 Audit Fix: Do NOT round to 0 decimals in the DB — store full precision (2 decimals)
+        // for GST compliance and let the receipt printer show the rounded display value.
+        BigDecimal headerNet = calculatedLinesNet.setScale(2, RoundingMode.HALF_UP);
         BigDecimal roundOff = headerNet.subtract(calculatedLinesNet);
 
         invoice.setNetAmount(headerNet);
@@ -92,7 +95,8 @@ public class SaleDAO {
                 String invoiceNo = generateInvoiceNo();
 
                 // Phase 2: E-Invoice Readiness
-                com.saitech.pos.model.CompanySettings settings = new com.saitech.pos.dao.CompanySettingsDAO().getSettings();
+                // H2 Audit Fix: Use cached settings to avoid DB hit on every transaction
+                com.saitech.pos.model.CompanySettings settings = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
                 if (settings != null && settings.isEInvoiceEnabled() &&
                         invoice.getCustomerGstin() != null && !invoice.getCustomerGstin().isBlank()) {
                     invoice.setIrnStatus("PENDING");
@@ -278,6 +282,14 @@ public class SaleDAO {
                 }
 
                 conn.commit();
+                
+                // pg_notify for event-driven dashboard refresh
+                try (Statement notifyStmt = conn.createStatement()) {
+                    notifyStmt.execute("NOTIFY dashboard_refresh");
+                } catch (Exception e) {
+                    logger.warn("pg_notify failed: {}", e.getMessage());
+                }
+
                 invoice.setId(invoiceId);
                 invoice.setInvoiceNo(invoiceNo);
 
@@ -464,7 +476,7 @@ public class SaleDAO {
     }
 
     private void updateLoyaltyPoints(Connection conn, int customerId, BigDecimal amount) throws SQLException {
-        CompanySettings settings = new CompanySettingsDAO().getSettings();
+        CompanySettings settings = CompanySettingsDAO.getCachedSettings();
         if (settings == null || !settings.isLoyaltyEnabled()) {
             return;
         }
@@ -645,14 +657,22 @@ public class SaleDAO {
     }
 
     public SaleInvoice getInvoiceById(int id) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return getInvoiceById(conn, id);
+        } catch (SQLException e) {
+            logger.error("Error retrieving invoice by ID: {}", id, e);
+        }
+        return null;
+    }
+
+    public SaleInvoice getInvoiceById(Connection conn, int id) throws SQLException {
         String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone, " +
                 "c.address as customer_address, c.gst_no as customer_gstin, u.username as created_by_username FROM sales_invoice s " +
                 "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
                 "LEFT JOIN app_user u ON s.created_by = u.id AND u.tenant_id = s.tenant_id " +
                 "WHERE s.id = ? AND s.tenant_id = ?";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, id);
             ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
@@ -663,21 +683,27 @@ public class SaleDAO {
                     return invoice;
                 }
             }
-        } catch (SQLException e) {
-            logger.error("Error retrieving invoice by ID: {}", id, e);
         }
         return null;
     }
 
     public SaleInvoice getInvoiceByNo(String invoiceNo) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return getInvoiceByNo(conn, invoiceNo);
+        } catch (SQLException e) {
+            logger.error("Error retrieving invoice by number: {}", invoiceNo, e);
+        }
+        return null;
+    }
+
+    public SaleInvoice getInvoiceByNo(Connection conn, String invoiceNo) throws SQLException {
         String sql = "SELECT s.*, c.name as customer_name, c.phone as customer_phone, " +
                 "c.address as customer_address, c.gst_no as customer_gstin, u.username as created_by_username FROM sales_invoice s " +
                 "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
                 "LEFT JOIN app_user u ON s.created_by = u.id AND u.tenant_id = s.tenant_id " +
                 "WHERE s.invoice_no = ? AND s.tenant_id = ?";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, invoiceNo);
             ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
@@ -688,8 +714,6 @@ public class SaleDAO {
                     return invoice;
                 }
             }
-        } catch (SQLException e) {
-            logger.error("Error retrieving invoice by number: {}", invoiceNo, e);
         }
         return null;
     }
@@ -839,7 +863,7 @@ public class SaleDAO {
     }
 
     private void applyComplianceDefaults(SaleInvoice invoice) {
-        CompanySettings settings = new CompanySettingsDAO().getSettings();
+        CompanySettings settings = CompanySettingsDAO.getCachedSettings();
         String companyStateCode = settings != null ? settings.getStateCode() : "";
         String customerStateCode = "";
         if (invoice.getCustomerId() > 0) {
@@ -967,6 +991,13 @@ public class SaleDAO {
                 voidControlledDispensingRecords(conn, invoiceId, finalReason);
 
                 conn.commit();
+                
+                // pg_notify for event-driven dashboard refresh
+                try (Statement notifyStmt = conn.createStatement()) {
+                    notifyStmt.execute("NOTIFY dashboard_refresh");
+                } catch (Exception e) {
+                    logger.warn("pg_notify failed: {}", e.getMessage());
+                }
                 // H1 Fix: invalidate dashboard cache after cancellation
                 com.saitech.pos.util.DashboardCache.invalidate(TenantContext.getCurrentTenantId());
                 com.saitech.pos.util.QueryResultCache.getInstance().invalidateTenant(TenantContext.getCurrentTenantId());
@@ -1352,6 +1383,13 @@ public class SaleDAO {
                 }
 
                 conn.commit();
+                
+                // pg_notify for event-driven dashboard refresh
+                try (Statement notifyStmt = conn.createStatement()) {
+                    notifyStmt.execute("NOTIFY dashboard_refresh");
+                } catch (Exception e) {
+                    logger.warn("pg_notify failed: {}", e.getMessage());
+                }
                 // H1 Fix: invalidate dashboard cache after sale return
                 com.saitech.pos.util.DashboardCache.invalidate(TenantContext.getCurrentTenantId());
                 com.saitech.pos.util.QueryResultCache.getInstance().invalidateTenant(TenantContext.getCurrentTenantId());

@@ -13,7 +13,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import javafx.stage.FileChooser;
 import java.util.HashMap;
 import javafx.application.Platform;
-import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
@@ -254,6 +253,9 @@ public class GstFilingController implements Initializable {
         TableFormatUtil.setupRichCellFactory(uploadTypeCol, ColumnType.TEXT);
         TableFormatUtil.setupRichCellFactory(uploadStatusCol, ColumnType.TEXT);
         TableFormatUtil.setupRichCellFactory(uploadRefCol, ColumnType.TEXT);
+        
+        // Update header to be more intuitive for CAs
+        uploadRefCol.setText("ARN / REFERENCE");
 
         uploadActionCol.setCellFactory(column -> new TableCell<>() {
             private final Button retryBtn = new Button("🔄 Retry");
@@ -418,7 +420,7 @@ public class GstFilingController implements Initializable {
         String selection = gstr1TableSelector.getValue();
         if (selection == null) return;
         
-        gstr1Table.getColumns().clear();
+
         AppExecutor.execute(() -> {
             List<Map<String, Object>> data;
             if ("B2B Invoices".equals(selection)) {
@@ -472,12 +474,40 @@ public class GstFilingController implements Initializable {
             }
             
             Platform.runLater(() -> {
+                gstr1Table.getColumns().clear();
                 if (data != null && !data.isEmpty()) {
+                    gstr1Table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
                     Map<String, Object> firstRow = data.getFirst();
+                    
+                    // Smart width allocation for GSTR-1 columns
+                    List<ReportColumnConfig<Map<String, Object>>> configs = new ArrayList<>();
+                    double totalWeight = 0;
                     for (String key : firstRow.keySet()) {
-                        TableColumn<Map<String, Object>, String> col = new TableColumn<>(key.replace("_", " ").toUpperCase());
-                        col.setCellValueFactory(cd -> new SimpleStringProperty(String.valueOf(cd.getValue().get(key))));
-                        gstr1Table.getColumns().add(col);
+                        double weight = 0.10; // Default
+                        if (key.contains("recipient")) weight = 0.30;
+                        else if (key.contains("item_name")) weight = 0.30;
+                        else if (key.contains("invoice_no")) weight = 0.20;
+                        else if (key.contains("gstin")) weight = 0.18;
+                        else if (key.contains("original_invoice_no")) weight = 0.18; // The "Note" reference
+                        else if (key.contains("date")) weight = 0.12;
+                        else if (key.contains("pos") || key.contains("section")) weight = 0.10;
+                        else if (key.contains("value") || key.contains("tax") || key.contains("amount") || key.contains("rate")) weight = 0.14;
+                        
+                        totalWeight += weight;
+                        String header = key.replace("_", " ").toUpperCase();
+                        if (key.equals("original_invoice_no")) header = "ORIGINAL INV / NOTE";
+                        
+                        ColumnType type = ColumnType.TEXT;
+                        if (key.contains("value") || key.contains("tax") || key.contains("amount")) type = ColumnType.AMOUNT;
+                        else if (key.contains("date")) type = ColumnType.DATE;
+                        
+                        configs.add(new ReportColumnConfig<>(header, key, weight, type));
+                    }
+
+                    // Normalize weights and add columns
+                    for (ReportColumnConfig<Map<String, Object>> config : configs) {
+                        config.setWidthRatio(config.getWidthRatio() / totalWeight);
+                        gstr1Table.getColumns().add(TableFormatUtil.createConstrainedMapColumn(config, gstr1Table));
                     }
                     gstr1Table.setItems(FXCollections.observableArrayList(data));
                 } else {
@@ -531,7 +561,7 @@ public class GstFilingController implements Initializable {
     }
     
     private void setupDynamicTable(TableView<Map<String, Object>> table, List<Map<String, Object>> data) {
-        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         table.getColumns().clear();
         if (data == null || data.isEmpty()) return;
 
@@ -540,21 +570,26 @@ public class GstFilingController implements Initializable {
         boolean isGstr3b = firstRow.containsKey("table_code") && firstRow.containsKey("metric");
 
         if (isGstr3b) {
-            // Explicit column definitions for GSTR-3B with proper widths
-            addCol(table, "TABLE", "table_code", 0.10, ColumnType.TEXT);
-            addCol(table, "METRIC / DESCRIPTION", "metric", 0.25, ColumnType.TEXT);
+            // Explicit column definitions for GSTR-3B with optimized logical widths
+            addCol(table, "TABLE", "table_code", 0.08, ColumnType.TEXT);
+            addCol(table, "METRIC / DESCRIPTION", "metric", 0.45, ColumnType.TEXT);
             addCol(table, "TAXABLE VALUE", "taxable_value", 0.15, ColumnType.AMOUNT);
-            addCol(table, "IGST", "igst", 0.10, ColumnType.AMOUNT);
+            addCol(table, "IGST", "igst", 0.12, ColumnType.AMOUNT);
             addCol(table, "CGST", "cgst", 0.10, ColumnType.AMOUNT);
             addCol(table, "SGST", "sgst", 0.10, ColumnType.AMOUNT);
-            addCol(table, "TOTAL TAX", "total_tax", 0.10, ColumnType.AMOUNT);
+            addCol(table, "TOTAL TAX", "total_tax", 0.12, ColumnType.AMOUNT);
             addCol(table, "NOTE", "note", 0.10, ColumnType.TEXT);
         } else {
             // Generic fallback for other dynamic tables
             TableFormatUtil.configureStandardTable(table);
-            int colCount = firstRow.size();
-            double ratio = 1.0 / colCount;
+            table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+            
+            List<ReportColumnConfig<Map<String, Object>>> configs = new ArrayList<>();
+            double totalWeight = 0;
             for (String key : firstRow.keySet()) {
+                double weight = 1.0; 
+                totalWeight += weight;
+                
                 ColumnType type = ColumnType.TEXT;
                 if (key.contains("value") || key.contains("amount") || key.contains("tax") || key.contains("itc") || key.contains("total")) {
                     type = ColumnType.AMOUNT;
@@ -563,8 +598,11 @@ public class GstFilingController implements Initializable {
                 } else if (key.contains("count") || key.contains("qty")) {
                     type = ColumnType.INTEGER;
                 }
-                ReportColumnConfig<Map<String, Object>> config = new ReportColumnConfig<>(
-                    key.replace("_", " ").toUpperCase(), key, ratio, type);
+                configs.add(new ReportColumnConfig<>(key.replace("_", " ").toUpperCase(), key, weight, type));
+            }
+
+            for (ReportColumnConfig<Map<String, Object>> config : configs) {
+                config.setWidthRatio(config.getWidthRatio() / totalWeight);
                 table.getColumns().add(TableFormatUtil.createConstrainedMapColumn(config, table));
             }
         }
@@ -574,10 +612,6 @@ public class GstFilingController implements Initializable {
     private void addCol(TableView<Map<String, Object>> table, String header, String key, double ratio, ColumnType type) {
         ReportColumnConfig<Map<String, Object>> config = new ReportColumnConfig<>(header, key, ratio, type);
         TableColumn<Map<String, Object>, String> col = TableFormatUtil.createConstrainedMapColumn(config, table);
-        // Center-align amount columns
-        if (type == ColumnType.AMOUNT || type == ColumnType.INTEGER) {
-            col.setStyle("-fx-alignment: CENTER-RIGHT;");
-        }
         table.getColumns().add(col);
     }
 
@@ -914,34 +948,17 @@ public class GstFilingController implements Initializable {
                 Platform.runLater(() -> {
                     // Curation: Only relevant columns for reconciliation
                     TableFormatUtil.configureStandardTable(reconDetailTable);
-                    reconDetailTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+                    reconDetailTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
                     reconDetailTable.getColumns().clear();
-                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("GSTIN", "gstin", 0.15, ColumnType.TEXT), reconDetailTable));
-                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("INVOICE NO", "inv_no", 0.12, ColumnType.TEXT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("GSTIN", "gstin", 0.14, ColumnType.TEXT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("INV NO", "inv_no", 0.12, ColumnType.TEXT), reconDetailTable));
                     reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("DATE", "book_date", 0.10, ColumnType.DATE), reconDetailTable));
-                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("BOOK VAL", "book_txval", 0.12, ColumnType.AMOUNT), reconDetailTable));
-                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("PORTAL VAL", "portal_txval", 0.12, ColumnType.AMOUNT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("BOOK VAL", "book_txval", 0.13, ColumnType.AMOUNT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("PORTAL VAL", "portal_txval", 0.13, ColumnType.AMOUNT), reconDetailTable));
                     reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("DIFF", "difference", 0.10, ColumnType.AMOUNT), reconDetailTable));
                     
-                    TableColumn<Map<String, Object>, String> statusCol = TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("STATUS", "status", 0.12, ColumnType.TEXT), reconDetailTable);
-                    statusCol.setCellFactory(column -> new TableCell<>() {
-                        @Override
-                        protected void updateItem(String item, boolean empty) {
-                            super.updateItem(item, empty);
-                            if (empty || item == null) {
-                                setText(null);
-                                setStyle("");
-                            } else {
-                                setText(item);
-                                if ("MATCHED".equals(item)) setStyle("-fx-text-fill: #27ae60; -fx-font-weight: bold;");
-                                else if (item.contains("MISMATCH")) setStyle("-fx-text-fill: #e67e22; -fx-font-weight: bold;");
-                                else if (item.contains("MISSING")) setStyle("-fx-text-fill: #c0392b; -fx-font-weight: bold;");
-                                else setStyle("");
-                            }
-                        }
-                    });
-                    reconDetailTable.getColumns().add(statusCol);
-                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("REASON", "mismatch_reason", 0.17, ColumnType.TEXT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("STATUS", "status", 0.12, ColumnType.TEXT), reconDetailTable));
+                    reconDetailTable.getColumns().add(TableFormatUtil.createConstrainedMapColumn(new ReportColumnConfig<>("REASON / MATCHING DETAILS", "mismatch_reason", 0.35, ColumnType.TEXT), reconDetailTable));
 
                     reconDetailTable.setItems(FXCollections.observableArrayList(data));
                 });

@@ -2765,7 +2765,7 @@ public class POSController implements Initializable {
 
         TableView<HeldSale> table = new TableView<>(FXCollections.observableArrayList(heldSales));
         table.setId("heldBillsTable");
-        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         table.setPrefHeight(320);
 
         TableColumn<HeldSale, String> holdNoCol = new TableColumn<>("Hold No");
