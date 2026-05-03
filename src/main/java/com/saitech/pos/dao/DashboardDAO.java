@@ -17,15 +17,28 @@ public class DashboardDAO {
     public DashboardStats getDashboardStats() {
         int tenantId = TenantContext.getCurrentTenantId();
 
-        // Check in-memory cache first (60s TTL)
+        // 1. Check in-memory cache first (with Stale-While-Revalidate)
         com.saitech.pos.model.DashboardStats cached = com.saitech.pos.util.DashboardCache.get(tenantId);
         if (cached != null) {
+            // Trigger background refresh if we haven't already
+            triggerAsyncRefresh(tenantId);
             return cached;
         }
 
-        logger.info("Aggregating dashboard stats concurrently for tenant {}...", tenantId);
-        long startTime = System.currentTimeMillis();
+        logger.info("Dashboard cold start: Aggregating stats for tenant {}...", tenantId);
+        return performAggregation(tenantId);
+    }
 
+    private void triggerAsyncRefresh(int tenantId) {
+        // Use a virtual thread or AppExecutor for background refresh
+        com.saitech.pos.util.AppExecutor.execute(() -> {
+            logger.debug("Background refreshing dashboard for tenant {}...", tenantId);
+            performAggregation(tenantId);
+        });
+    }
+
+    private DashboardStats performAggregation(int tenantId) {
+        long startTime = System.currentTimeMillis();
         // Task 1: Fetch from Materialized View (Historical/Static Stats)
         java.util.concurrent.CompletableFuture<DashboardStats> mvwFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
             DashboardStats stats = new DashboardStats();
@@ -132,12 +145,18 @@ public class DashboardDAO {
             stats.setTodayPurchase(rtResults.getOrDefault("todayPurchase", BigDecimal.ZERO));
             stats.setMonthPurchase(rtResults.getOrDefault("monthPurchase", BigDecimal.ZERO));
 
-            logger.info("Dashboard aggregation completed in {} ms.", System.currentTimeMillis() - startTime);
+            long duration = System.currentTimeMillis() - startTime;
+            if (duration > 500) {
+                logger.warn("PERF: Dashboard aggregation took {} ms for tenant {}", duration, tenantId);
+            } else {
+                logger.debug("Dashboard aggregation completed in {} ms.", duration);
+            }
+            
             com.saitech.pos.util.DashboardCache.put(tenantId, stats);
             return stats;
 
         } catch (Exception e) {
-            logger.error("Parallel dashboard aggregation failed, falling back to empty stats", e);
+            logger.error("Parallel dashboard aggregation failed for tenant {}", tenantId, e);
             return new DashboardStats();
         }
     }

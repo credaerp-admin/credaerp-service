@@ -60,6 +60,8 @@ public class DatabaseInitializer {
                     .baselineOnMigrate(true)
                     .baselineVersion("1")
                     .locations("classpath:db/migration")
+                    .outOfOrder(true) // Support picking up the newly renamed V2-V11
+                    .validateOnMigrate(false)
                     .load();
                 
                 flyway.migrate();
@@ -162,7 +164,7 @@ public class DatabaseInitializer {
             logger.info("Running weekly query planner maintenance (ANALYZE)...");
             try (Connection conn = DatabaseUtil.getConnection();
                  Statement stmt = conn.createStatement()) {
-                stmt.execute("ANALYZE sales_invoice, sales_item, purchase_invoice, purchase_item, item_batch");
+                stmt.execute("ANALYZE medicine_master, item, category, sales_invoice, sales_item, purchase_invoice, purchase_item, item_batch");
                 logger.info("Weekly maintenance completed.");
             } catch (Exception e) {
                 logger.warn("Weekly maintenance failed (non-critical): {}", e.getMessage());

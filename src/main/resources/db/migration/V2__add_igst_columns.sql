@@ -33,11 +33,18 @@ ALTER TABLE purchase_return ADD COLUMN IF NOT EXISTS igst_amount DECIMAL(12,2) D
 
 -- ===== ADD CONSTRAINTS =====
 -- Ensure tax components sum to total tax (within 0.01 paise tolerance for rounding)
-ALTER TABLE sales_item ADD CONSTRAINT IF NOT EXISTS check_sales_item_tax_components
-    CHECK (ABS(cgst_amount + sgst_amount + igst_amount - tax_amount) < 0.01);
+DO $$ 
+BEGIN 
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'check_sales_item_tax_components') THEN
+        ALTER TABLE sales_item ADD CONSTRAINT check_sales_item_tax_components
+            CHECK (ABS(cgst_amount + sgst_amount + igst_amount - tax_amount) < 0.01);
+    END IF;
 
-ALTER TABLE purchase_item ADD CONSTRAINT IF NOT EXISTS check_purchase_item_tax_components
-    CHECK (ABS(cgst_amount + sgst_amount + igst_amount - tax_amount) < 0.01);
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'check_purchase_item_tax_components') THEN
+        ALTER TABLE purchase_item ADD CONSTRAINT check_purchase_item_tax_components
+            CHECK (ABS(cgst_amount + sgst_amount + igst_amount - tax_amount) < 0.01);
+    END IF;
+END $$;
 
 -- ===== CREATE PERFORMANCE INDEXES =====
 CREATE INDEX IF NOT EXISTS idx_sales_item_interstate

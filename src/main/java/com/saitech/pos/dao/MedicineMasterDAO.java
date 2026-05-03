@@ -41,11 +41,16 @@ public class MedicineMasterDAO {
         // Separates prefix matches from substring matches for better index usage
         // Note: ORDER BY column || '' prevents the Postgres planner from doing an expensive sequential
         // scan on the standard b-tree index when it should be using the GIN trigram index instead.
-        String sql = "(SELECT * FROM medicine_master " +
+        // OPTIMIZATION: Select specific columns and use ILIKE with trigram support
+        String sql = "(SELECT id, brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, " +
+                "       pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content " +
+                "FROM medicine_master " +
                 "WHERE brand_name ILIKE ? " +
                 "ORDER BY brand_name ASC LIMIT 25) " +
                 "UNION ALL " +
-                "(SELECT * FROM medicine_master " +
+                "(SELECT id, brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, " +
+                "       pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content " +
+                "FROM medicine_master " +
                 "WHERE generic_name ILIKE ? AND brand_name NOT ILIKE ? " +
                 "ORDER BY generic_name ASC LIMIT 25)";
 

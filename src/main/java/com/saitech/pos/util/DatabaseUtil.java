@@ -172,13 +172,31 @@ public class DatabaseUtil {
         }
 
         // OPTIMIZATION: Check if indexes are already created via schema_version
-        if (isMigrationApplied("performance_indexes_v2")) {
-            logger.info("Performance indexes already exist. Skipping index initialization.");
+        if (isMigrationApplied("performance_indexes_v4")) {
+            logger.info("Performance indexes (v4) already exist. Skipping index initialization.");
             return;
         }
 
-        logger.info("Ensuring critical database performance indexes exist...");
+        logger.info("Ensuring critical database performance indexes (v4) exist...");
         String[] indexStatements = {
+            // Extension for fast fuzzy search
+            "CREATE EXTENSION IF NOT EXISTS pg_trgm",
+            
+            // Dashboard & Report Speed
+            "CREATE INDEX IF NOT EXISTS idx_mvw_dashboard_tenant ON mvw_dashboard_stats (tenant_id)",
+            "CREATE INDEX IF NOT EXISTS idx_category_tenant_name ON category (tenant_id, name)",
+            
+            // Inventory & Medicine Master (GIN for fast search)
+            "CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_trgm ON medicine_master USING gin (brand_name gin_trgm_ops)",
+            "CREATE INDEX IF NOT EXISTS idx_medicine_master_generic_trgm ON medicine_master USING gin (generic_name gin_trgm_ops)",
+            
+            // Join Optimizations
+            "CREATE INDEX IF NOT EXISTS idx_sales_item_sales_id ON sales_item (sales_id)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_item_item_id ON sales_item (item_id)",
+            "CREATE INDEX IF NOT EXISTS idx_purchase_item_purchase_id ON purchase_item (purchase_id)",
+            "CREATE INDEX IF NOT EXISTS idx_purchase_item_item_id ON purchase_item (item_id)",
+            
+            // Existing Performance Indexes (Consolidated)
             "CREATE INDEX IF NOT EXISTS idx_held_sale_held_at ON held_sale (held_at)",
             "CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date_status ON sales_invoice (tenant_id, invoice_date DESC, status)",
             "CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_date ON sales_return (tenant_id, return_date DESC)",
@@ -199,7 +217,7 @@ public class DatabaseUtil {
             "CREATE INDEX IF NOT EXISTS idx_medicine_master_lower_brand ON medicine_master (lower(brand_name))"
         };
 
-        try (Connection conn = getConnection();
+        try (Connection conn = getStandaloneConnection();
              Statement stmt = conn.createStatement()) {
             int created = 0;
             for (String sql : indexStatements) {
@@ -207,12 +225,12 @@ public class DatabaseUtil {
                     stmt.execute(sql);
                     created++;
                 } catch (SQLException e) {
-                    // Table may not exist yet (e.g. medicine_master on non-pharmacy verticals)
-                    logger.debug("Index skipped (table may not exist): {}", e.getMessage());
+                    // Table or extension may not exist yet or user lacks permissions
+                    logger.debug("Index/Extension skipped: {}", e.getMessage());
                 }
             }
-            logger.info("Database performance indexes: {}/{} created.", created, indexStatements.length);
-            markMigrationApplied("performance_indexes_v2");
+            logger.info("Database performance indexes (v4): {}/{} created.", created, indexStatements.length);
+            markMigrationApplied("performance_indexes_v4");
         } catch (SQLException e) {
             logger.error("Error initializing database indexes", e);
             indexesInitialized.set(false);
