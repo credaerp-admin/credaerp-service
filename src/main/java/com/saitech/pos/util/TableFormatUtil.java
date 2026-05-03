@@ -209,6 +209,9 @@ public class TableFormatUtil {
                                 textNode.wrappingWidthProperty().bind(column.widthProperty().subtract(20));
                             }
                         }
+
+                        // Limit row height to approximately 3 lines for clean Tally-like data grid
+                        setMaxHeight(64); 
                     }
 
                     tooltip.setText(itemString);

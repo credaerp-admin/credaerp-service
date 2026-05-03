@@ -249,6 +249,7 @@ public class ReportsController implements Initializable {
 
         // Enforce exactly 10 rows per page at a consistent height
         TableFormatUtil.configureStandardTable(reportsTable);
+        VBox.setVgrow(reportsTable, javafx.scene.layout.Priority.ALWAYS);
 
         initializeReportLibrary();
         setupSelectors();
@@ -1256,7 +1257,8 @@ public class ReportsController implements Initializable {
     }
 
     private void addColumn(String title, int index, double ratio, ColumnType type) {
-        reportsTable.getColumns().add(TableFormatUtil.createListColumn(title, index, ratio, type, reportsTable));
+        // Using the new hybrid configurator to handle fixed (Date/Amount) vs flexible (Text) sizing
+        reportsTable.getColumns().add(ReportTableConfigurator.buildListColumn(title, index, ratio, type, reportsTable));
     }
 
 
