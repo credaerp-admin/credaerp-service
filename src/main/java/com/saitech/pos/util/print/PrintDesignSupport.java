@@ -156,7 +156,7 @@ final class PrintDesignSupport {
     static <T> TableView<T> createTable(double height) {
         TableView<T> table = new TableView<>();
         table.setPrefHeight(height);
-        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        table.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
         table.setSelectionModel(null);
         table.setFocusTraversable(false);
         table.setStyle("-fx-font-size: 9px;" +

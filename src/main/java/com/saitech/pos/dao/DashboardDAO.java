@@ -76,7 +76,7 @@ public class DashboardDAO {
                 logger.error("Error fetching MVW dashboard stats", e);
             }
             return stats;
-        });
+        }, com.saitech.pos.util.AppExecutor.getExecutorService());
 
         // Task 2: Fetch Real-time Aggregates (Today/Month Net Sales & Purchases)
         java.util.concurrent.CompletableFuture<Map<String, BigDecimal>> realTimeFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
@@ -132,7 +132,7 @@ public class DashboardDAO {
                 logger.error("Error fetching real-time dashboard stats", e);
             }
             return results;
-        });
+        }, com.saitech.pos.util.AppExecutor.getExecutorService());
 
         try {
             // Wait for both tasks to complete (max 30s timeout)

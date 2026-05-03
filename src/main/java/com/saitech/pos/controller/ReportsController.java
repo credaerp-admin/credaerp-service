@@ -855,13 +855,8 @@ public class ReportsController implements Initializable {
         if (activeReport == null) return;
 
         serverPageRequestVersion.incrementAndGet();
-        reportsTable.getColumns().clear();
-        reportsTable.getItems().clear();
-        masterData.clear();
-        filteredData.clear();
-        currentData.clear();
-        reportGenerated = false;
-        
+        resetTableState(); // Atomically clears columns, items, type maps, and data lists
+
         updateReportWorkspace(activeReport);
 
         boolean snapshot = activeReport.snapshot();
@@ -875,6 +870,27 @@ public class ReportsController implements Initializable {
         }
 
         // Policy is now managed by TableFormatUtil to ensure consistency
+    }
+
+    /**
+     * Atomically resets all table state before a new report is configured.
+     *
+     * CRITICAL: columnTypeMap MUST be cleared here. Without this, stale entries from
+     * the previous report corrupt column type formatting (amounts render as text) and
+     * cause updateFloatingTotals() to aggregate wrong column indices.
+     * reportRowMeta must also be cleared to prevent stale drill-down metadata binding
+     * to new rows that happen to share the same ObservableList identity.
+     */
+    private void resetTableState() {
+        reportsTable.getColumns().clear();
+        reportsTable.getItems().clear();
+        columnTypeMap.clear();      // CRITICAL — prevents type corruption on report switch
+        reportRowMeta.clear();      // CRITICAL — prevents stale drill-down metadata
+        masterData.clear();
+        filteredData.clear();
+        currentData.clear();
+        currentPage = 0;
+        reportGenerated = false;
     }
 
     private void updateReportWorkspace(ReportDefinition report) {

@@ -39,7 +39,7 @@ public class AppExecutor {
             return;
         }
         Runnable wrappedTask = wrapWithTenantContext(task);
-        getExecutor().execute(wrappedTask);
+        getExecutorService().execute(wrappedTask);
     }
 
     /**
@@ -56,7 +56,7 @@ public class AppExecutor {
             return;
         }
         Runnable wrappedTask = wrapWithTenantContext(task);
-        getExecutor().execute(() -> {
+        getExecutorService().execute(() -> {
             DB_CONCURRENCY_LIMITER.acquireUninterruptibly();
             try {
                 wrappedTask.run();
@@ -97,7 +97,7 @@ public class AppExecutor {
         }
     }
 
-    private static ExecutorService getExecutor() {
+    public static ExecutorService getExecutorService() {
         ExecutorService currentExecutor = executor;
         if (currentExecutor == null || currentExecutor.isShutdown() || currentExecutor.isTerminated()) {
             EXECUTOR_LOCK.lock();

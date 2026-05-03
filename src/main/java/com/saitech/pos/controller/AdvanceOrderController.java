@@ -150,7 +150,7 @@ public class AdvanceOrderController implements Initializable {
         if (ordersTable == null) return;
         ordersTable.setPlaceholder(new Label("No advance orders found."));
         ordersTable.setItems(orders);
-        ordersTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        ordersTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
 
         colOrderNo.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getOrderNo()));
         colCustomer.setCellValueFactory(c -> {
