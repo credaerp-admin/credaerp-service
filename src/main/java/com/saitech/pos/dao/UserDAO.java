@@ -4,7 +4,11 @@ import com.saitech.pos.model.User;
 import com.saitech.pos.util.CredentialPolicy;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.spec.KeySpec;
@@ -24,7 +28,7 @@ public class UserDAO {
     // ========== AUTHENTICATION METHODS ==========
 
     public User authenticate(String username, String password) {
-        logger.info("Login attempt for username: {}", username);
+        logger.info("AUTH LOGIN_ATTEMPT user={}", username);
 
         String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id "
                 +
@@ -56,24 +60,24 @@ public class UserDAO {
                     }
 
                     if (isAuthenticated) {
-                        logger.info("User {} authenticated successfully.", username);
+                        logger.info("AUTH LOGIN_SUCCESS user={}", username);
                         User user = mapResultSetToUser(rs);
 
                         // Transparently upgrade legacy passwords to PBKDF2 upon successful login
                         if (needsUpgrade) {
-                            logger.info("Automatically upgrading password hash security for user: {}", username);
+                            logger.info("AUTH HASH_UPGRADE user={}", username);
                             upgradeUserPassword(conn, user.getId(), password);
                         }
                         return user;
                     } else {
-                        logger.warn("Authentication failed for user: {}", username);
+                        logger.warn("AUTH LOGIN_FAILED user={} reason=bad_credentials", username);
                     }
                 } else {
-                    logger.warn("Authentication failed for user: {}", username);
+                    logger.warn("AUTH LOGIN_FAILED user={} reason=not_found", username);
                 }
             }
         } catch (SQLException e) {
-            logger.error("Database error during authentication for user: {}", username, e);
+            logger.error("DB QUERY_FAILED operation=AUTHENTICATE user={} error=\"{}\"", username, e.getMessage(), e);
         }
         return null;
     }
@@ -185,13 +189,13 @@ public class UserDAO {
         CredentialPolicy.ValidationResult usernameValidation =
                 CredentialPolicy.validateUsername(user.getUsername());
         if (!usernameValidation.isValid()) {
-            logger.warn("Rejected user insert because username policy validation failed: {}", usernameValidation.getMessage());
+            logger.warn("AUTH POLICY_REJECTED action=insert reason=\"{}\"", usernameValidation.getMessage());
             return false;
         }
         CredentialPolicy.ValidationResult passwordValidation =
                 CredentialPolicy.validatePassword(user.getPassword(), user.getUsername(), user.getFullName());
         if (!passwordValidation.isValid()) {
-            logger.warn("Rejected user insert for {} because password policy validation failed: {}",
+            logger.warn("AUTH POLICY_REJECTED action=insert user={} reason=\"{}\"",
                     user.getUsername(), passwordValidation.getMessage());
             return false;
         }
@@ -216,7 +220,6 @@ public class UserDAO {
                         user.setId(keys.getInt(1));
                     }
                 }
-                logger.info("User inserted successfully: {}", user.getUsername());
                 return true;
             }
         } catch (SQLException e) {
@@ -267,7 +270,6 @@ public class UserDAO {
 
             int affected = ps.executeUpdate();
             if (affected > 0) {
-                logger.info("User updated successfully: {}", user.getUsername());
                 return true;
             }
         } catch (SQLException e) {
@@ -301,7 +303,6 @@ public class UserDAO {
 
             int affected = ps.executeUpdate();
             if (affected > 0) {
-                logger.info("Password reset successfully for user id: {}", userId);
                 return true;
             }
         } catch (SQLException e) {
@@ -319,7 +320,6 @@ public class UserDAO {
             ps.setInt(2, TenantContext.getCurrentTenantId());
             int affected = ps.executeUpdate();
             if (affected > 0) {
-                logger.info("User deleted successfully: {}", id);
                 return true;
             }
         } catch (SQLException e) {
@@ -337,7 +337,6 @@ public class UserDAO {
             ps.setInt(2, TenantContext.getCurrentTenantId());
             int affected = ps.executeUpdate();
             if (affected > 0) {
-                logger.info("User deactivated successfully: {}", id);
                 return true;
             }
         } catch (SQLException e) {
@@ -355,7 +354,6 @@ public class UserDAO {
             ps.setInt(2, TenantContext.getCurrentTenantId());
             int affected = ps.executeUpdate();
             if (affected > 0) {
-                logger.info("User activated successfully: {}", id);
                 return true;
             }
         } catch (SQLException e) {

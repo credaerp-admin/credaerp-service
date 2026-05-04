@@ -109,9 +109,20 @@ public class MainController implements Initializable {
             @Override protected Void call() {
                 new com.saitech.pos.dao.HeldSaleDAO().cleanupExpiredHeldSales();
                 new com.saitech.pos.dao.AdvanceOrderDAO().autoCancelUnpaidOrders();
-                com.saitech.pos.dao.InventoryLedgerDAO.archiveOldData();
+                new com.saitech.pos.dao.InventoryLedgerDAO().archiveOldData();
                 new com.saitech.pos.dao.AuditDAO().archiveOldData();
-                new com.saitech.pos.service.IRNQueueService().startQueueProcessor();
+                
+                // Only start E-Invoice background processor if feature is enabled in settings
+                try {
+                    CompanySettings settings = CompanySettingsDAO.getCachedSettings();
+                    if (settings != null && settings.isEInvoiceEnabled()) {
+                        new com.saitech.pos.service.IRNQueueService().startQueueProcessor();
+                    } else {
+                        logger.info("SYSTEM BACKGROUND_JOB action=irn_processor status=skipped reason=disabled");
+                    }
+                } catch (Exception e) {
+                    logger.error("Error checking E-Invoice status for background processor", e);
+                }
                 return null;
             }
         });
@@ -148,37 +159,50 @@ public class MainController implements Initializable {
     }
 
     /**
-     * Load branding from the cached business profile
+     * Load branding from the cached business profile.
+     * Offloaded to background task to prevent JavaFX thread micro-stutters during DB access.
      */
     private void loadPharmacyBranding() {
-        BusinessProfile bp = TenantContext.getBusinessProfile();
-        if (bp == null) {
-            // Fallback for edge cases where profile isn't cached yet
-            bp = new com.saitech.pos.dao.BusinessProfileDAO().getProfile();
-            TenantContext.setBusinessProfile(bp);
-        }
+        javafx.concurrent.Task<BusinessProfile> brandingTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected BusinessProfile call() {
+                BusinessProfile bp = TenantContext.getBusinessProfile();
+                if (bp == null) {
+                    bp = new com.saitech.pos.dao.BusinessProfileDAO().getProfile();
+                    TenantContext.setBusinessProfile(bp);
+                }
+                return bp;
+            }
+        };
 
-        String businessName = bp.getBusinessName();
-        String icon = bp.getEffectiveIcon();
-        String tagline = bp.getEffectiveTagline();
+        brandingTask.setOnSucceeded(e -> {
+            BusinessProfile bp = brandingTask.getValue();
+            if (bp == null) return;
 
-        if (pharmacyNameLabel != null) pharmacyNameLabel.setText(businessName);
-        if (sidebarBrandLabel != null) sidebarBrandLabel.setText(businessName);
-        if (sidebarIconLabel != null) sidebarIconLabel.setText(icon);
-        if (taglineLabel != null) taglineLabel.setText(tagline);
-        if (sidebarSubtitleLabel != null) {
-            sidebarSubtitleLabel.setText(FeatureFlags.isPharmacy() ? "Pharmacy Management" : "Retail Management");
-        }
-        
-        applyFeatureGuards();
-        updateWindowTitle(businessName);
+            String businessName = bp.getBusinessName();
+            String icon = bp.getEffectiveIcon();
+            String tagline = bp.getEffectiveTagline();
 
-        if (versionLabel != null) {
-            versionLabel.setText("Version " + Constants.APP_VERSION);
-        }
-        if (statusBarVersionLabel != null) {
-            statusBarVersionLabel.setText("v" + Constants.APP_VERSION);
-        }
+            if (pharmacyNameLabel != null) pharmacyNameLabel.setText(businessName);
+            if (sidebarBrandLabel != null) sidebarBrandLabel.setText(businessName);
+            if (sidebarIconLabel != null) sidebarIconLabel.setText(icon);
+            if (taglineLabel != null) taglineLabel.setText(tagline);
+            if (sidebarSubtitleLabel != null) {
+                sidebarSubtitleLabel.setText(FeatureFlags.isPharmacy() ? "Pharmacy Management" : "Retail Management");
+            }
+            
+            applyFeatureGuards();
+            updateWindowTitle(businessName);
+
+            if (versionLabel != null) {
+                versionLabel.setText("Version " + Constants.APP_VERSION);
+            }
+            if (statusBarVersionLabel != null) {
+                statusBarVersionLabel.setText("v" + Constants.APP_VERSION);
+            }
+        });
+
+        AppExecutor.runTask(brandingTask);
     }
 
     /**
@@ -237,7 +261,7 @@ public class MainController implements Initializable {
         }
 
         String role = user.getRole();
-        logger.info("Applying role-based access for user: {} with role: {}", user.getUsername(), role);
+        logger.info("AUTH ROLE_ACCESS_APPLIED user={} role={}", user.getUsername(), role);
 
         // Find nav buttons and disable based on role
         navMenu.getChildren().forEach(node -> {
@@ -247,38 +271,30 @@ public class MainController implements Initializable {
                 if (text == null) return;
                 
                 text = text.trim();
-                logger.debug("Checking nav button: '{}'", text);
-
                 if (text.contains("Settings")) {
                     boolean canSettings = SessionManager.isAdmin();
                     btn.setDisable(!canSettings);
                     btn.setOpacity(canSettings ? 1.0 : 0.6);
-                    logger.debug("Button 'Settings' access: {}", canSettings);
                 } else if (text.contains("Purchase") || text.contains("Procurement")) {
                     boolean canManage = SessionManager.isManager();
                     btn.setDisable(!canManage);
                     btn.setOpacity(canManage ? 1.0 : 0.6);
-                    logger.debug("Button 'Procurement' access: {}", canManage);
                 } else if (text.contains("Reports")) {
                     boolean canManage = SessionManager.isManager();
                     btn.setDisable(!canManage);
                     btn.setOpacity(canManage ? 1.0 : 0.6);
-                    logger.debug("Button 'Reports' access: {}", canManage);
                 } else if (text.contains("Inventory")) {
                     boolean canInventory = SessionManager.hasAccess("INVENTORY");
                     btn.setDisable(!canInventory);
                     btn.setOpacity(canInventory ? 1.0 : 0.6);
-                    logger.debug("Button 'Inventory' access: {}", canInventory);
                 } else if (text.contains("Day Closure") || text.contains("EOD")) {
                     boolean canManage = SessionManager.isManager();
                     btn.setDisable(!canManage);
                     btn.setOpacity(canManage ? 1.0 : 0.6);
-                    logger.debug("Button 'Day Closure' access: {}", canManage);
                 } else if (text.contains("Vendors")) {
                     boolean canManage = SessionManager.isManager();
                     btn.setDisable(!canManage);
                     btn.setOpacity(canManage ? 1.0 : 0.6);
-                    logger.debug("Button 'Vendors' access: {}", canManage);
                 } else {
                     // POS, Dashboard, Customers, GST, E-Invoice — fully accessible
                     btn.setDisable(false);
@@ -301,6 +317,17 @@ public class MainController implements Initializable {
             boolean enabled = isPharmacy && FeatureFlags.isClinicalEnabled();
             clinicalNavBtn.setVisible(enabled);
             clinicalNavBtn.setManaged(enabled);
+        }
+        if (eInvoiceNavBtn != null) {
+            boolean eInvoiceEnabled = false;
+            try {
+                com.saitech.pos.model.CompanySettings settings = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+                eInvoiceEnabled = settings != null && settings.isEInvoiceEnabled();
+            } catch (Exception e) {
+                logger.error("Error checking e-invoice status", e);
+            }
+            eInvoiceNavBtn.setVisible(eInvoiceEnabled);
+            eInvoiceNavBtn.setManaged(eInvoiceEnabled);
         }
         if (purchaseNavBtn != null) {
             purchaseNavBtn.setText(isPharmacy ? "Procurement" : "Purchase");
@@ -345,18 +372,18 @@ public class MainController implements Initializable {
             DashboardStats stats = statsTask.getValue();
             if (stats != null) {
                 if (inventoryLabel != null) {
-                    inventoryLabel.setText("📦 Stock: " + stats.totalItems() + "/" + stats.lowStockItems());
+                    inventoryLabel.setText("📦 Stock: " + stats.getTotalItems() + "/" + stats.getLowStockItems());
                 }
                 if (saleLabel != null) {
-                    saleLabel.setText("💰 Today: Rs. " + String.format("%,.0f", stats.todaySale()));
+                    saleLabel.setText("💰 Today: Rs. " + String.format("%,.0f", stats.getTodaySale()));
                 }
                 if (purchaseLabel != null) {
                     String prefix = FeatureFlags.isPharmacy() ? "📥 Procurement: Rs. " : "📥 Purchase: Rs. ";
-                    purchaseLabel.setText(prefix + String.format("%,.0f", stats.todayPurchase()));
+                    purchaseLabel.setText(prefix + String.format("%,.0f", stats.getTodayPurchase()));
                 }
                 if (expiryLabel != null) {
                     String prefix = FeatureFlags.isPharmacy() ? "⚠️ Expiring: " : "⚠️ Near Expiry: ";
-                    expiryLabel.setText(prefix + stats.expiringSoonItems());
+                    expiryLabel.setText(prefix + stats.getExpiringSoonItems());
                 }
                 
                 // NOTE: customersLabel and vendorsLabel have been removed from this controller
@@ -542,6 +569,7 @@ public class MainController implements Initializable {
         applyFeatureLock(supportNavBtn, LicenseFeature.SUPPORT_DIAGNOSTICS);
         applyFeatureLock(clinicalNavBtn, LicenseFeature.CLINICAL_ANALYTICS);
         applyFeatureLock(intelligenceNavBtn, LicenseFeature.STOCK_FORECASTING);
+        applyFeatureLock(eInvoiceNavBtn, LicenseFeature.E_INVOICE);
     }
 
     private void applyFeatureLock(Button button, LicenseFeature feature) {
@@ -750,6 +778,6 @@ public class MainController implements Initializable {
                 event.consume();
             }
         });
-        logger.info("Global keyboard shortcuts registered (F1-F9, Ctrl+L, F3)");
+        logger.info("SYSTEM STARTUP action=register_shortcuts status=completed");
     }
 }

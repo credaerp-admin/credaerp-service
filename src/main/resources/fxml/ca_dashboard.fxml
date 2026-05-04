@@ -137,7 +137,6 @@
                         <Button mnemonicParsing="false" onAction="#openGstr1" styleClass="btn-secondary" text="Open GSTR-1" />
                         <Button mnemonicParsing="false" onAction="#openGstr3b" styleClass="btn-secondary" text="Open GSTR-3B" />
                         <Button mnemonicParsing="false" onAction="#run2bRecon" styleClass="btn-secondary" text="Run 2B Reconciliation" />
-                        <Button mnemonicParsing="false" onAction="#lockPeriod" styleClass="btn-danger" text="Lock Period" style="-fx-background-color: #dc3545; -fx-text-fill: white;" />
                     </FlowPane>
                 </VBox>
             </VBox>

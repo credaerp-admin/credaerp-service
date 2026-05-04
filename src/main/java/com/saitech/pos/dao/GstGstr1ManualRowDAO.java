@@ -24,54 +24,48 @@ public class GstGstr1ManualRowDAO {
         String tp = taxPeriod.trim();
         String sec = section.trim().toUpperCase();
 
-        Connection conn = null;
-        boolean originalAutoCommit = true;
-        try {
-            conn = DatabaseUtil.getConnection();
-            originalAutoCommit = conn.getAutoCommit();
-            conn.setAutoCommit(false);
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean originalAutoCommit = conn.getAutoCommit();
+            try {
+                conn.setAutoCommit(false);
 
-            String deleteSql = "DELETE FROM gst_gstr1_manual_row WHERE tenant_id = ? AND tax_period = ? AND section = ? AND source = 'MANUAL_IMPORT'";
-            try (PreparedStatement ps = conn.prepareStatement(deleteSql)) {
-                ps.setInt(1, TenantContext.getCurrentTenantId());
-                ps.setString(2, tp);
-                ps.setString(3, sec);
-                ps.executeUpdate();
-            }
-
-            if (payloadJsonRows != null && !payloadJsonRows.isEmpty()) {
-                String insertSql = "INSERT INTO gst_gstr1_manual_row (tenant_id, tax_period, section, source, payload, imported_by) " +
-                        "VALUES (?, ?, ?, 'MANUAL_IMPORT', ?::jsonb, ?)";
-                try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
-                    for (String payload : payloadJsonRows) {
-                        ps.setInt(1, TenantContext.getCurrentTenantId());
-                        ps.setString(2, tp);
-                        ps.setString(3, sec);
-                        ps.setString(4, payload != null ? payload : "{}");
-                        ps.setObject(5, importedBy);
-                        ps.addBatch();
-                    }
-                    ps.executeBatch();
+                String deleteSql = "DELETE FROM gst_gstr1_manual_row WHERE tenant_id = ? AND tax_period = ? AND section = ? AND source = 'MANUAL_IMPORT'";
+                try (PreparedStatement ps = conn.prepareStatement(deleteSql)) {
+                    ps.setInt(1, TenantContext.getCurrentTenantId());
+                    ps.setString(2, tp);
+                    ps.setString(3, sec);
+                    ps.executeUpdate();
                 }
-            }
 
-            conn.commit();
-        } catch (SQLException e) {
-            if (conn != null) {
+                if (payloadJsonRows != null && !payloadJsonRows.isEmpty()) {
+                    String insertSql = "INSERT INTO gst_gstr1_manual_row (tenant_id, tax_period, section, source, payload, imported_by) " +
+                            "VALUES (?, ?, ?, 'MANUAL_IMPORT', ?::jsonb, ?)";
+                    try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
+                        for (String payload : payloadJsonRows) {
+                            ps.setInt(1, TenantContext.getCurrentTenantId());
+                            ps.setString(2, tp);
+                            ps.setString(3, sec);
+                            ps.setString(4, payload != null ? payload : "{}");
+                            ps.setObject(5, importedBy);
+                            ps.addBatch();
+                        }
+                        ps.executeBatch();
+                    }
+                }
+
+                conn.commit();
+            } catch (SQLException e) {
                 try {
                     conn.rollback();
                 } catch (SQLException rollbackEx) {
                     logger.error("Failed to rollback manual GSTR-1 import", rollbackEx);
                 }
-            }
-            throw e;
-        } finally {
-            if (conn != null) {
+                throw e;
+            } finally {
                 try {
                     conn.setAutoCommit(originalAutoCommit);
-                    conn.close();
-                } catch (SQLException closeEx) {
-                    logger.error("Failed to close connection after manual GSTR-1 import", closeEx);
+                } catch (SQLException autoCommitEx) {
+                    logger.error("Failed to restore auto-commit", autoCommitEx);
                 }
             }
         }

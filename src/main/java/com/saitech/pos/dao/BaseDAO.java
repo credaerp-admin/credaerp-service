@@ -2,7 +2,11 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
@@ -98,7 +102,7 @@ public abstract class BaseDAO<T> {
 
     protected abstract int getId(T entity);
 
-    private boolean insert(T entity) {
+    protected boolean insert(T entity) {
         String sql = buildInsertQuery();
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -119,7 +123,7 @@ public abstract class BaseDAO<T> {
         return false;
     }
 
-    private boolean update(T entity) {
+    protected boolean update(T entity) {
         String sql = buildUpdateQuery();
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -142,8 +146,8 @@ public abstract class BaseDAO<T> {
             ps.setInt(2, TenantContext.getCurrentTenantId());
             boolean success = ps.executeUpdate() > 0;
             long duration = System.currentTimeMillis() - startTime;
-            if (duration > 500) {
-                logger.warn("SLOW QUERY: delete() on {} took {} ms", getTableName(), duration);
+            if (duration > 1000) {
+                logger.warn("DB SLOW_QUERY time={}ms operation=DELETE table={}", duration, getTableName());
             }
             return success;
         } catch (SQLException e) {

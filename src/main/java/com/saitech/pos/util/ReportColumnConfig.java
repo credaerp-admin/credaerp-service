@@ -9,7 +9,7 @@ import java.util.function.Function;
 public class ReportColumnConfig<T> {
     private final String header;
     private final String key; // Used for Map-based data
-    private final double widthRatio;
+    private double widthRatio;
     private final ColumnType type;
     private final Function<T, Object> extractor; // Used for POJO-based data
 
@@ -28,6 +28,7 @@ public class ReportColumnConfig<T> {
     public String getHeader() { return header; }
     public String getKey() { return key; }
     public double getWidthRatio() { return widthRatio; }
+    public void setWidthRatio(double widthRatio) { this.widthRatio = widthRatio; }
     public ColumnType getType() { return type; }
     public Function<T, Object> getExtractor() { return extractor; }
 }

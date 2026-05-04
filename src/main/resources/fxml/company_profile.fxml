@@ -6,8 +6,8 @@
 
 <VBox spacing="15" style="-fx-background-color: white; -fx-padding: 25; -fx-background-radius: 10;" prefWidth="700" prefHeight="700" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.CompanyProfileController">
 
-    <Label text="🏥 Pharmacy Profile" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: #2c3e50;" />
-    <Label text="Manage pharmacy name, GSTIN, address, and license details" style="-fx-text-fill: #7f8c8d; -fx-font-size: 13px;" />
+    <Label text="🏢 Business Profile" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: #2c3e50;" />
+    <Label text="Manage business name, GSTIN, address, and license details" style="-fx-text-fill: #7f8c8d; -fx-font-size: 13px;" />
 
     <Separator />
 
@@ -21,8 +21,8 @@
                         <ColumnConstraints hgrow="ALWAYS" />
                     </columnConstraints>
 
-                    <Label text="Pharmacy Name *" GridPane.rowIndex="0" GridPane.columnIndex="0" />
-                    <TextField fx:id="pharmacyNameField" promptText="Enter pharmacy name" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+                    <Label text="Business Name *" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                    <TextField fx:id="pharmacyNameField" promptText="Enter business name" GridPane.rowIndex="0" GridPane.columnIndex="1" />
 
                     <Label text="Address Line 1" GridPane.rowIndex="1" GridPane.columnIndex="0" />
                     <TextField fx:id="addressLine1Field" promptText="Address line 1" GridPane.rowIndex="1" GridPane.columnIndex="1" />
@@ -62,27 +62,48 @@
                 </GridPane>
             </TitledPane>
 
-            <TitledPane text="License &amp; Registration" expanded="true">  <!-- Fixed &amp; -->
+            <TitledPane text="GST &amp; E-Invoice" expanded="true">
+                <VBox spacing="15" style="-fx-padding: 10;">
+                    <GridPane hgap="10" vgap="10">
+                        <columnConstraints>
+                            <ColumnConstraints prefWidth="120" />
+                            <ColumnConstraints hgrow="ALWAYS" />
+                        </columnConstraints>
+
+                        <Label text="GST No" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                        <TextField fx:id="gstNoField" promptText="GST number (27ABCDE1234F1Z5)" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+
+                        <Label text="State Code" GridPane.rowIndex="1" GridPane.columnIndex="0" />
+                        <TextField fx:id="stateCodeField" promptText="State code (e.g., 19 for WB)" GridPane.rowIndex="1" GridPane.columnIndex="1" />
+                    </GridPane>
+
+                    <Separator />
+
+                    <Label text="E-Invoice (IRN) Settings" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
+                    <CheckBox fx:id="eInvoiceEnabledCheck" text="Enable E-Invoice (IRN Generation for B2B invoices)" />
+                    <Label text="When enabled, B2B invoices will generate IRN via NIC portal" style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" />
+                    <Label text="Requires valid GSTIN and internet connection" style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" />
+                </VBox>
+            </TitledPane>
+
+            <TitledPane text="License &amp; Registration" expanded="true">
                 <GridPane hgap="10" vgap="10" style="-fx-padding: 10;">
                     <columnConstraints>
                         <ColumnConstraints prefWidth="120" />
                         <ColumnConstraints hgrow="ALWAYS" />
                     </columnConstraints>
 
-                    <Label text="GST No" GridPane.rowIndex="0" GridPane.columnIndex="0" />
-                    <TextField fx:id="gstNoField" promptText="GST number" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+                    <Label text="Drug License No" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                    <TextField fx:id="drugLicenseNoField" promptText="Drug license number" GridPane.rowIndex="0" GridPane.columnIndex="1" />
 
-                    <Label text="Drug License No" GridPane.rowIndex="1" GridPane.columnIndex="0" />
-                    <TextField fx:id="drugLicenseNoField" promptText="Drug license number" GridPane.rowIndex="1" GridPane.columnIndex="1" />
+                    <Label text="FSSAI No" GridPane.rowIndex="1" GridPane.columnIndex="0" />
+                    <TextField fx:id="fssaiNoField" promptText="FSSAI license number" GridPane.rowIndex="1" GridPane.columnIndex="1" />
 
-                    <Label text="FSSAI No" GridPane.rowIndex="2" GridPane.columnIndex="0" />
-                    <TextField fx:id="fssaiNoField" promptText="FSSAI license number" GridPane.rowIndex="2" GridPane.columnIndex="1" />
+                    <Label text="CIN No" GridPane.rowIndex="2" GridPane.columnIndex="0" />
+                    <TextField fx:id="cinNoField" promptText="Company Identification Number" GridPane.rowIndex="2" GridPane.columnIndex="1" />
 
-                    <Label text="CIN No" GridPane.rowIndex="3" GridPane.columnIndex="0" />
-                    <TextField fx:id="cinNoField" promptText="Company Identification Number" GridPane.rowIndex="3" GridPane.columnIndex="1" />
-
-                    <Label text="PAN No" GridPane.rowIndex="4" GridPane.columnIndex="0" />
-                    <TextField fx:id="panNoField" promptText="PAN number" GridPane.rowIndex="4" GridPane.columnIndex="1" />
+                    <Label text="PAN No" GridPane.rowIndex="3" GridPane.columnIndex="0" />
+                    <TextField fx:id="panNoField" promptText="PAN number" GridPane.rowIndex="3" GridPane.columnIndex="1" />
                 </GridPane>
             </TitledPane>
 
@@ -113,9 +134,10 @@
 
                     <Label text="Connection Mode" GridPane.rowIndex="2" GridPane.columnIndex="0" style="-fx-text-fill: #e67e22; -fx-font-weight: bold;" />
                     <HBox spacing="10" alignment="CENTER_LEFT" GridPane.rowIndex="2" GridPane.columnIndex="1">
-                        <RadioButton fx:id="cloudModeRadio" text="Cloud API" selected="true">
-                            <toggleGroup><ToggleGroup fx:id="connectionModeGroup"/></toggleGroup>
-                        </RadioButton>
+                        <fx:define>
+                            <ToggleGroup fx:id="connectionModeGroup"/>
+                        </fx:define>
+                        <RadioButton fx:id="cloudModeRadio" text="Cloud API" selected="true" toggleGroup="$connectionModeGroup" />
                         <RadioButton fx:id="localModeRadio" text="Local Bridge (Wired/USB)" toggleGroup="$connectionModeGroup" />
                     </HBox>
 

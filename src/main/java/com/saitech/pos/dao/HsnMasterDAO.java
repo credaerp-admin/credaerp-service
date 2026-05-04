@@ -10,7 +10,11 @@ import java.io.InputStream;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -50,47 +54,49 @@ public class HsnMasterDAO {
     }
 
     public void initializeMasterData() {
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            ensureSchema(conn, true);
+        try {
+            ensureSchema(true);
         } catch (SQLException e) {
             logger.error("Error initializing HSN master data schema", e);
         }
     }
 
-    private void ensureSchema(Connection conn, boolean populateIfEmpty) throws SQLException {
-        String schema = "CREATE TABLE IF NOT EXISTS hsn_master (" +
-                "id SERIAL PRIMARY KEY, " +
-                "hsn_code VARCHAR(50) UNIQUE NOT NULL, " +
-                "description TEXT, " +
-                "cgst NUMERIC(5,2), " +
-                "sgst NUMERIC(5,2), " +
-                "igst NUMERIC(5,2)" +
-                ");";
+    private void ensureSchema(boolean populateIfEmpty) throws SQLException {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            String schema = "CREATE TABLE IF NOT EXISTS hsn_master (" +
+                    "id SERIAL PRIMARY KEY, " +
+                    "hsn_code VARCHAR(50) UNIQUE NOT NULL, " +
+                    "description TEXT, " +
+                    "cgst NUMERIC(5,2), " +
+                    "sgst NUMERIC(5,2), " +
+                    "igst NUMERIC(5,2)" +
+                    ");";
 
-        try (Statement st = conn.createStatement()) {
-            st.execute(schema);
-            
-            // Migration: Increase column length if it's an existing table
-            try {
-                st.execute("ALTER TABLE hsn_master ALTER COLUMN hsn_code TYPE VARCHAR(50);");
-            } catch (SQLException e) {
-                // Ignore if it fails (e.g. if column doesn't exist yet, which shouldn't happen after CREATE)
-            }
+            try (Statement st = conn.createStatement()) {
+                st.execute(schema);
+                
+                // Migration: Increase column length if it's an existing table
+                try {
+                    st.execute("ALTER TABLE hsn_master ALTER COLUMN hsn_code TYPE VARCHAR(50);");
+                } catch (SQLException e) {
+                    // Ignore if it fails (e.g. if column doesn't exist yet, which shouldn't happen after CREATE)
+                }
 
-            // Enable Trigram for fast search on description
-            try {
-                st.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm;");
-                st.execute("CREATE INDEX IF NOT EXISTS idx_hsn_master_hsn_trgm ON hsn_master USING gin (hsn_code gin_trgm_ops);");
-                st.execute("CREATE INDEX IF NOT EXISTS idx_hsn_master_desc_trgm ON hsn_master USING gin (description gin_trgm_ops);");
-            } catch (SQLException e) {
-                logger.warn("PostgreSQL pg_trgm extension creation failed for HSN Master.");
-            }
+                // Enable Trigram for fast search on description
+                try {
+                    st.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm;");
+                    st.execute("CREATE INDEX IF NOT EXISTS idx_hsn_master_hsn_trgm ON hsn_master USING gin (hsn_code gin_trgm_ops);");
+                    st.execute("CREATE INDEX IF NOT EXISTS idx_hsn_master_desc_trgm ON hsn_master USING gin (description gin_trgm_ops);");
+                } catch (SQLException e) {
+                    logger.warn("PostgreSQL pg_trgm extension creation failed for HSN Master.");
+                }
 
-            if (populateIfEmpty) {
-                try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM hsn_master")) {
-                    if (rs.next() && rs.getInt(1) == 0) {
-                        logger.info("HSN Master table is empty. Populating data from local JSON resources...");
-                        populateDataFromResources(conn);
+                if (populateIfEmpty) {
+                    try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM hsn_master")) {
+                        if (rs.next() && rs.getInt(1) == 0) {
+                            logger.info("HSN Master table is empty. Populating data from local JSON resources...");
+                            populateDataFromResources();
+                        }
                     }
                 }
             }
@@ -111,13 +117,14 @@ public class HsnMasterDAO {
         return length == 4 || length == 6 || length == 8;
     }
 
-    private void populateDataFromResources(Connection conn) {
+    private void populateDataFromResources() {
         if (!populationInProgress.compareAndSet(false, true)) {
             logger.info("HSN master population is already in progress. Skipping duplicate request.");
             return;
         }
 
-        try (InputStream in = getClass().getResourceAsStream("/data/hsn.json")) {
+        try (Connection conn = DatabaseUtil.getConnection();
+             InputStream in = getClass().getResourceAsStream("/data/hsn.json")) {
             if (in == null) {
                 logger.error("Could not find /data/hsn.json in classpath. HSN Master cannot be populated offline.");
                 return;
@@ -229,7 +236,7 @@ public class HsnMasterDAO {
 
         try (Connection conn = DatabaseUtil.getConnection();
              BufferedReader reader = new BufferedReader(new FileReader(file))) {
-            ensureSchema(conn, false);
+            ensureSchema(false);
 
             boolean originalAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);

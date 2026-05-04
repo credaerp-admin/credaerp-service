@@ -20,7 +20,7 @@ public final class MedicineAutoFillUtil {
     }
 
     public record UnitSuggestion(String unitCode, String unitName, String unitSymbol,
-                                 boolean looseUnit, boolean packingUnit) {
+                                 boolean looseUnit, boolean packingUnit, String uqcCode) {
     }
 
     public static UnitSuggestion suggestUnit(String explicitUnitName, String explicitUnitSymbol,
@@ -36,11 +36,11 @@ public final class MedicineAutoFillUtil {
         Matcher containerMatcher = CONTAINER_PATTERN.matcher(packEvidence);
         if (containerMatcher.find()) {
             return switch (normalizeContainer(containerMatcher.group(1))) {
-                case "STRIP" -> new UnitSuggestion("STRIP", "STRIP", "STRIP", false, true);
-                case "BOX" -> new UnitSuggestion("BOX", "BOX", "BOX", false, true);
-                case "BOTTLE" -> new UnitSuggestion("BOTTLE", "BOTTLE", "BTL", false, true);
-                case "VIAL", "AMPOULE", "AMP" -> new UnitSuggestion("VIAL", "VIAL", "VIAL", false, true);
-                case "SACHET", "PACKET", "PACK", "KIT" -> new UnitSuggestion("PCS", "PCS", "PCS", true, false);
+                case "STRIP" -> new UnitSuggestion("STRIP", "STRIP", "STRIP", false, true, "OTH");
+                case "BOX" -> new UnitSuggestion("BOX", "BOX", "BOX", false, true, "BOX");
+                case "BOTTLE" -> new UnitSuggestion("BOTTLE", "BOTTLE", "BTL", false, true, "BTL");
+                case "VIAL", "AMPOULE", "AMP" -> new UnitSuggestion("VIAL", "VIAL", "VIAL", false, true, "VLS");
+                case "SACHET", "PACKET", "PACK", "KIT" -> new UnitSuggestion("PCS", "PCS", "PCS", true, false, "PCS");
                 default -> null;
             };
         }
@@ -48,37 +48,37 @@ public final class MedicineAutoFillUtil {
         Matcher reverseMatcher = REVERSE_CONTAINER_PATTERN.matcher(packEvidence);
         if (reverseMatcher.find()) {
             return switch (normalizeContainer(reverseMatcher.group(3))) {
-                case "STRIP" -> new UnitSuggestion("STRIP", "STRIP", "STRIP", false, true);
-                case "BOX" -> new UnitSuggestion("BOX", "BOX", "BOX", false, true);
-                case "BOTTLE" -> new UnitSuggestion("BOTTLE", "BOTTLE", "BTL", false, true);
-                case "VIAL", "AMPOULE", "AMP" -> new UnitSuggestion("VIAL", "VIAL", "VIAL", false, true);
-                case "SACHET", "PACKET", "PACK", "KIT" -> new UnitSuggestion("PCS", "PCS", "PCS", true, false);
+                case "STRIP" -> new UnitSuggestion("STRIP", "STRIP", "STRIP", false, true, "OTH");
+                case "BOX" -> new UnitSuggestion("BOX", "BOX", "BOX", false, true, "BOX");
+                case "BOTTLE" -> new UnitSuggestion("BOTTLE", "BOTTLE", "BTL", false, true, "BTL");
+                case "VIAL", "AMPOULE", "AMP" -> new UnitSuggestion("VIAL", "VIAL", "VIAL", false, true, "VLS");
+                case "SACHET", "PACKET", "PACK", "KIT" -> new UnitSuggestion("PCS", "PCS", "PCS", true, false, "PCS");
                 default -> null;
             };
         }
 
         if (containsAny(descriptionEvidence, "TABLET", " TAB", "DT", "MD", "COATED")
                 || containsAny(packEvidence, "TABLET", " TAB")) {
-            return new UnitSuggestion("TAB", "TABLET", "TAB", true, false);
+            return new UnitSuggestion("TAB", "TABLET", "TAB", true, false, "TBS");
         }
 
         if (containsAny(descriptionEvidence, "CAPSULE", " CAP", "SOFTGEL", "SOFGEL")
                 || containsAny(packEvidence, "CAPSULE", " CAP")) {
-            return new UnitSuggestion("CAP", "CAPSULE", "CAP", true, false);
+            return new UnitSuggestion("CAP", "CAPSULE", "CAP", true, false, "CAP");
         }
 
         if (containsAny(packEvidence, "ML", "LITRE", "LITER") || containsAny(descriptionEvidence,
                 "SYRUP", "SUSPENSION", "DROPS", "DROP", "LOTION", "SOLUTION", "MOUTHWASH", "LIQUID", "TONIC", "SUS", "SOLN", "INFUSION")) {
-            return new UnitSuggestion("ML", "ML", "ML", true, false);
+            return new UnitSuggestion("ML", "ML", "ML", true, false, "MLT");
         }
 
         if (containsAny(packEvidence, "GM", " KG", "G ")
                 || containsAny(descriptionEvidence, "OINTMENT", "CREAM", "GEL", "PASTE", "POWDER", "DUSTING", "SUPPOSITORY")) {
-            return new UnitSuggestion("GM", "GM", "GM", true, false);
+            return new UnitSuggestion("GM", "GM", "GM", true, false, "GMS");
         }
 
         if (containsAny(descriptionEvidence, "INJECTION", "VIAL", "AMPOULE", "AMP", "RESPULE", "SACHET", "KIT", "PESSARY")) {
-            return new UnitSuggestion("PCS", "PCS", "PCS", true, false);
+            return new UnitSuggestion("PCS", "PCS", "PCS", true, false, "PCS");
         }
 
         return null;
@@ -167,7 +167,7 @@ public final class MedicineAutoFillUtil {
         }
 
         boolean loose = normalizedCode.equals("PCS") || normalizedCode.equals("ML") || normalizedCode.equals("GM");
-        return new UnitSuggestion(normalizedCode, normalizedName, normalizedSymbol, loose, !loose);
+        return new UnitSuggestion(normalizedCode, normalizedName, normalizedSymbol, loose, !loose, "OTH");
     }
 
     private static boolean matchesUnit(UnitSuggestion unitSuggestion, String unitToken) {

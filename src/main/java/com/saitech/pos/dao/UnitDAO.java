@@ -10,19 +10,20 @@ import java.sql.SQLException;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.saitech.pos.util.QueryResultCache;
 
 public class UnitDAO extends BaseDAO<Unit> {
     private static final Logger logger = LoggerFactory.getLogger(UnitDAO.class);
     private static final List<Unit> DEFAULT_UNITS = List.of(
-            createDefaultUnit("PCS", "PCS", "PCS", "Piece based sale unit", true, false),
-            createDefaultUnit("ML", "ML", "ML", "Millilitre based sale unit", true, false),
-            createDefaultUnit("GM", "GM", "GM", "Gram based sale unit", true, false),
-            createDefaultUnit("BOX", "BOX", "BOX", "Box based packing unit", false, true),
-            createDefaultUnit("STRIP", "STRIP", "STRIP", "Strip based packing unit", false, true),
-            createDefaultUnit("BOTTLE", "BOTTLE", "BTL", "Bottle based packing unit", false, true),
-            createDefaultUnit("VIAL", "VIAL", "VIAL", "Vial based packing unit", false, true),
-            createDefaultUnit("CAP", "CAPSULE", "CAP", "Capsule based sale unit", true, false),
-            createDefaultUnit("TAB", "TABLET", "TAB", "Tablet based sale unit", true, false)
+            createDefaultUnit("PCS", "PCS", "PCS", "Piece based sale unit", true, false, "PCS"),
+            createDefaultUnit("ML", "ML", "ML", "Millilitre based sale unit", true, false, "MLT"),
+            createDefaultUnit("GM", "GM", "GM", "Gram based sale unit", true, false, "GMS"),
+            createDefaultUnit("BOX", "BOX", "BOX", "Box based packing unit", false, true, "BOX"),
+            createDefaultUnit("STRIP", "STRIP", "STRIP", "Strip based packing unit", false, true, "OTH"),
+            createDefaultUnit("BOTTLE", "BOTTLE", "BTL", "Bottle based packing unit", false, true, "BTL"),
+            createDefaultUnit("VIAL", "VIAL", "VIAL", "Vial based packing unit", false, true, "OTH"),
+            createDefaultUnit("CAP", "CAPSULE", "CAP", "Capsule based sale unit", true, false, "OTH"),
+            createDefaultUnit("TAB", "TABLET", "TAB", "Tablet based sale unit", true, false, "OTH")
     );
 
     @Override
@@ -40,8 +41,43 @@ public class UnitDAO extends BaseDAO<Unit> {
         unit.setDescription(rs.getString("description"));
         unit.setLooseUnit(rs.getBoolean("is_loose_unit"));
         unit.setPackingUnit(rs.getBoolean("is_packing_unit"));
+        unit.setUqcCode(rs.getString("uqc_code"));
         unit.setCreatedAt(rs.getString("created_at"));
         return unit;
+    }
+
+    @Override
+    public List<Unit> getAll() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String cacheKey = "tenant_" + tenantId + "_units";
+
+        List<Unit> cached = QueryResultCache.getInstance().get(cacheKey);
+        if (cached != null) {
+            logger.debug("Units retrieved from cache");
+            return cached;
+        }
+
+        List<Unit> units = super.getAll();
+        // Longer TTL for units (1 hour = 3600 seconds) - change very rarely
+        QueryResultCache.getInstance().put(cacheKey, units, 3600);
+        logger.info("Units cached for 1 hour | Count: {}", units.size());
+
+        return units;
+    }
+
+    public void invalidateUnitCache() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        QueryResultCache.getInstance().invalidate("tenant_" + tenantId + "_units");
+        logger.info("Unit cache invalidated for tenant {}", tenantId);
+    }
+
+    @Override
+    public boolean save(Unit unit) {
+        boolean success = super.save(unit);
+        if (success) {
+            invalidateUnitCache();
+        }
+        return success;
     }
 
     @Override
@@ -56,12 +92,12 @@ public class UnitDAO extends BaseDAO<Unit> {
 
     @Override
     protected String buildInsertQuery() {
-        return "INSERT INTO unit (unit_code, name, symbol, description, is_loose_unit, is_packing_unit, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?)";
+        return "INSERT INTO unit (unit_code, name, symbol, description, is_loose_unit, is_packing_unit, uqc_code, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
     }
 
     @Override
     protected String buildUpdateQuery() {
-        return "UPDATE unit SET unit_code = ?, name = ?, symbol = ?, description = ?, is_loose_unit = ?, is_packing_unit = ? WHERE id = ? AND tenant_id = ?";
+        return "UPDATE unit SET unit_code = ?, name = ?, symbol = ?, description = ?, is_loose_unit = ?, is_packing_unit = ?, uqc_code = ? WHERE id = ? AND tenant_id = ?";
     }
 
     @Override
@@ -72,7 +108,8 @@ public class UnitDAO extends BaseDAO<Unit> {
         ps.setString(4, unit.getDescription());
         ps.setBoolean(5, unit.isLooseUnit());
         ps.setBoolean(6, unit.isPackingUnit());
-        ps.setInt(7, TenantContext.getCurrentTenantId());
+        ps.setString(7, unit.getUqcCode());
+        ps.setInt(8, TenantContext.getCurrentTenantId());
     }
 
     @Override
@@ -83,21 +120,27 @@ public class UnitDAO extends BaseDAO<Unit> {
         ps.setString(4, unit.getDescription());
         ps.setBoolean(5, unit.isLooseUnit());
         ps.setBoolean(6, unit.isPackingUnit());
-        ps.setInt(7, unit.getId());
-        ps.setInt(8, TenantContext.getCurrentTenantId());
+        ps.setString(7, unit.getUqcCode());
+        ps.setInt(8, unit.getId());
+        ps.setInt(9, TenantContext.getCurrentTenantId());
     }
 
     public void ensureDefaultUnits() {
         for (Unit defaultUnit : DEFAULT_UNITS) {
             ensureUnit(defaultUnit.getUnitCode(), defaultUnit.getName(), defaultUnit.getSymbol(),
-                    defaultUnit.getDescription(), defaultUnit.isLooseUnit(), defaultUnit.isPackingUnit());
+                    defaultUnit.getDescription(), defaultUnit.isLooseUnit(), defaultUnit.isPackingUnit(), defaultUnit.getUqcCode());
         }
     }
 
     public Unit ensureUnit(String unitCode, String name, String symbol, String description,
-                           boolean isLooseUnit, boolean isPackingUnit) {
+                           boolean isLooseUnit, boolean isPackingUnit, String uqcCode) {
         Unit existing = findByCodeOrSymbolOrName(unitCode, symbol, name);
         if (existing != null) {
+            // Update UQC if missing
+            if (existing.getUqcCode() == null || existing.getUqcCode().isEmpty()) {
+                existing.setUqcCode(uqcCode);
+                save(existing);
+            }
             return existing;
         }
 
@@ -108,6 +151,7 @@ public class UnitDAO extends BaseDAO<Unit> {
         unit.setDescription(description);
         unit.setLooseUnit(isLooseUnit);
         unit.setPackingUnit(isPackingUnit);
+        unit.setUqcCode(uqcCode);
         return save(unit) ? unit : findByCodeOrSymbolOrName(unitCode, symbol, name);
     }
 
@@ -139,7 +183,7 @@ public class UnitDAO extends BaseDAO<Unit> {
     }
 
     private static Unit createDefaultUnit(String code, String name, String symbol,
-                                          String description, boolean loose, boolean packing) {
+                                          String description, boolean loose, boolean packing, String uqc) {
         Unit unit = new Unit();
         unit.setUnitCode(code);
         unit.setName(name);
@@ -147,6 +191,7 @@ public class UnitDAO extends BaseDAO<Unit> {
         unit.setDescription(description);
         unit.setLooseUnit(loose);
         unit.setPackingUnit(packing);
+        unit.setUqcCode(uqc);
         return unit;
     }
 

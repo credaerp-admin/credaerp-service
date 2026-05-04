@@ -25,6 +25,8 @@ public class DatabaseUtil {
     private static final long RETRY_BASE_DELAY_MS = 500;
     private static final ReentrantLock poolLock = new ReentrantLock();
     private static final AtomicBoolean indexesInitialized = new AtomicBoolean(false);
+    private static final AtomicBoolean schemaMigrationTableEnsured = new AtomicBoolean(false);
+    private static final java.util.Set<String> appliedMigrations = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @FunctionalInterface
     interface DataSourceFactory {
@@ -88,7 +90,9 @@ public class DatabaseUtil {
         for (int attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
             try {
                 Connection rawConnection = getOrCreateDataSource().getConnection();
-                return MonitoringJdbc.wrapConnection(rawConnection);
+                Connection wrapped = MonitoringJdbc.wrapConnection(rawConnection);
+                logger.debug("Database connection acquired: {}", wrapped);
+                return wrapped;
             } catch (SQLException e) {
                 lastException = e;
                 if (attempt < MAX_RETRY_ATTEMPTS) {
@@ -106,6 +110,19 @@ public class DatabaseUtil {
         }
         logger.error("Database connection failed after {} attempts", MAX_RETRY_ATTEMPTS);
         throw lastException;
+    }
+
+    /**
+     * Get a standalone connection NOT from the pool.
+     * Useful for long-running tasks like LISTEN/NOTIFY.
+     */
+    public static Connection getStandaloneConnection() throws SQLException {
+        try {
+            Class.forName(Constants.DB_DRIVER);
+            return java.sql.DriverManager.getConnection(Constants.DB_URL, Constants.DB_USER, Constants.DB_PASSWORD);
+        } catch (ClassNotFoundException e) {
+            throw new SQLException("Database driver not found", e);
+        }
     }
 
     public static void closePool() {
@@ -156,21 +173,53 @@ public class DatabaseUtil {
             return;
         }
 
-        logger.info("Ensuring critical database performance indexes exist...");
+        // OPTIMIZATION: Check if indexes are already created via schema_version
+        if (isMigrationApplied("performance_indexes_v4")) {
+            logger.info("Performance indexes (v4) already exist. Skipping index initialization.");
+            return;
+        }
+
+        logger.info("Ensuring critical database performance indexes (v4) exist...");
         String[] indexStatements = {
+            // Extension for fast fuzzy search
+            "CREATE EXTENSION IF NOT EXISTS pg_trgm",
+            
+            // Dashboard & Report Speed
+            "CREATE INDEX IF NOT EXISTS idx_mvw_dashboard_tenant ON mvw_dashboard_stats (tenant_id)",
+            "CREATE INDEX IF NOT EXISTS idx_category_tenant_name ON category (tenant_id, name)",
+            
+            // Inventory & Medicine Master (GIN for fast search)
+            "CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_trgm ON medicine_master USING gin (brand_name gin_trgm_ops)",
+            "CREATE INDEX IF NOT EXISTS idx_medicine_master_generic_trgm ON medicine_master USING gin (generic_name gin_trgm_ops)",
+            
+            // Join Optimizations
+            "CREATE INDEX IF NOT EXISTS idx_sales_item_sales_id ON sales_item (sales_id)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_item_item_id ON sales_item (item_id)",
+            "CREATE INDEX IF NOT EXISTS idx_purchase_item_purchase_id ON purchase_item (purchase_id)",
+            "CREATE INDEX IF NOT EXISTS idx_purchase_item_item_id ON purchase_item (item_id)",
+            
+            // Existing Performance Indexes (Consolidated)
             "CREATE INDEX IF NOT EXISTS idx_held_sale_held_at ON held_sale (held_at)",
-            "CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date ON sales_invoice (tenant_id, invoice_date)",
-            "CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_date ON sales_return (tenant_id, return_date)",
-            "CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date)",
-            "CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item (tenant_id, is_active)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date_status ON sales_invoice (tenant_id, invoice_date DESC, status)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_date ON sales_return (tenant_id, return_date DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_date ON purchase_return (tenant_id, return_date DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item (tenant_id, is_active, current_stock, reorder_level)",
             "CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_btree ON medicine_master (brand_name)",
+            "CREATE INDEX IF NOT EXISTS idx_medicine_master_generic_btree ON medicine_master (generic_name)",
             "CREATE INDEX IF NOT EXISTS idx_customer_tenant_name ON customer (tenant_id, name)",
             "CREATE INDEX IF NOT EXISTS idx_sales_return_sales_id ON sales_return (sales_id)",
             "CREATE INDEX IF NOT EXISTS idx_sales_invoice_customer_id ON sales_invoice (customer_id)",
-            "CREATE INDEX IF NOT EXISTS idx_sales_return_date_id ON sales_return (return_date DESC, id DESC)"
+            "CREATE INDEX IF NOT EXISTS idx_sales_return_date_id ON sales_return (return_date DESC, id DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_sales_item_sales_id_tenant ON sales_item (sales_id, tenant_id)",
+            "CREATE INDEX IF NOT EXISTS idx_purchase_item_purchase_id_tenant ON purchase_item (purchase_id, tenant_id)",
+            "CREATE INDEX IF NOT EXISTS idx_item_batch_item_qty_expiry ON item_batch (item_id, tenant_id, quantity, expiry_date)",
+            "CREATE INDEX IF NOT EXISTS idx_gst_upload_log_period_tenant ON gst_upload_log (tenant_id, period)",
+            "CREATE INDEX IF NOT EXISTS idx_item_name_lower ON item (tenant_id, lower(name))",
+            "CREATE INDEX IF NOT EXISTS idx_medicine_master_lower_brand ON medicine_master (lower(brand_name))"
         };
 
-        try (Connection conn = getConnection();
+        try (Connection conn = getStandaloneConnection();
              Statement stmt = conn.createStatement()) {
             int created = 0;
             for (String sql : indexStatements) {
@@ -178,11 +227,12 @@ public class DatabaseUtil {
                     stmt.execute(sql);
                     created++;
                 } catch (SQLException e) {
-                    // Table may not exist yet (e.g. medicine_master on non-pharmacy verticals)
-                    logger.debug("Index skipped (table may not exist): {}", e.getMessage());
+                    // Table or extension may not exist yet or user lacks permissions
+                    logger.debug("Index/Extension skipped: {}", e.getMessage());
                 }
             }
-            logger.info("Database performance indexes: {}/{} created.", created, indexStatements.length);
+            logger.info("Database performance indexes (v4): {}/{} created.", created, indexStatements.length);
+            markMigrationApplied("performance_indexes_v4");
         } catch (SQLException e) {
             logger.error("Error initializing database indexes", e);
             indexesInitialized.set(false);
@@ -254,17 +304,85 @@ public class DatabaseUtil {
     }
 
     /**
-     * Get the HikariDataSource for monitoring and health checks
-     * Exposed for ApplicationHealthMonitor to check pool status
+     * Get the HikariDataSource for monitoring and health checks.
+     * Triggers pool initialization if it hasn't been created yet.
      */
     public static HikariDataSource getDataSource() {
         try {
-            if (dataSource != null && !dataSource.isClosed()) {
-                return dataSource;
-            }
-        } catch (Exception e) {
-            logger.warn("Error accessing datasource", e);
+            return getOrCreateDataSource();
+        } catch (SQLException e) {
+            logger.error("Failed to initialize DataSource in getDataSource()", e);
+            return null;
         }
-        return null;
+    }
+
+    public static void ensureMigrationTable() {
+        if (schemaMigrationTableEnsured.get()) return;
+        try (Connection conn = getConnection()) {
+            ensureMigrationTable(conn);
+        } catch (SQLException e) {
+            logger.error("Error getting connection for migration table check", e);
+        }
+    }
+
+    public static void ensureMigrationTable(Connection conn) {
+        if (schemaMigrationTableEnsured.get()) return;
+        
+        String sql = "CREATE TABLE IF NOT EXISTS schema_version (" +
+                     "version_id VARCHAR(100) PRIMARY KEY, " +
+                     "applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)";
+        try (Statement stmt = conn.createStatement()) {
+            stmt.execute(sql);
+            schemaMigrationTableEnsured.set(true);
+        } catch (SQLException e) {
+            logger.error("Error creating schema_version table", e);
+        }
+    }
+
+    public static boolean isMigrationApplied(String versionId) {
+        try (Connection conn = getConnection()) {
+            return isMigrationApplied(conn, versionId);
+        } catch (SQLException e) {
+            logger.error("Error getting connection for migration check", e);
+            return false;
+        }
+    }
+
+    public static boolean isMigrationApplied(Connection conn, String versionId) {
+        if (appliedMigrations.contains(versionId)) return true;
+        
+        ensureMigrationTable(conn);
+        String sql = "SELECT 1 FROM schema_version WHERE version_id = ?";
+        try (java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, versionId);
+            try (ResultSet rs = ps.executeQuery()) {
+                boolean applied = rs.next();
+                if (applied) appliedMigrations.add(versionId);
+                return applied;
+            }
+        } catch (SQLException e) {
+            logger.error("Error checking migration status for {}", versionId, e);
+            return false;
+        }
+    }
+
+    public static void markMigrationApplied(String versionId) {
+        try (Connection conn = getConnection()) {
+            markMigrationApplied(conn, versionId);
+        } catch (SQLException e) {
+            logger.error("Error getting connection to mark migration", e);
+        }
+    }
+
+    public static void markMigrationApplied(Connection conn, String versionId) {
+        ensureMigrationTable(conn);
+        String sql = "INSERT INTO schema_version (version_id) VALUES (?) ON CONFLICT (version_id) DO NOTHING";
+        try (java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, versionId);
+            ps.executeUpdate();
+            appliedMigrations.add(versionId);
+        } catch (SQLException e) {
+            logger.error("Error marking migration as applied: {}", versionId, e);
+        }
     }
 }

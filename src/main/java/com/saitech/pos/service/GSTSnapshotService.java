@@ -7,13 +7,17 @@ import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.Optional;
 
 public class GSTSnapshotService {
     private static final Logger logger = LoggerFactory.getLogger(GSTSnapshotService.class);
 
     public void saveSnapshot(GstReturnSnapshot snapshot) {
+        // L1: Save to Database
         String sql = "INSERT INTO gst_return_snapshot (tenant_id, gstin, period, type, json_data, status) " +
                      "VALUES (?, ?, ?, ?, ?, ?)";
         try (Connection conn = DatabaseUtil.getConnection();
@@ -26,7 +30,21 @@ public class GSTSnapshotService {
             ps.setString(6, snapshot.status());
             ps.executeUpdate();
         } catch (SQLException e) {
-            logger.error("Error saving GST snapshot", e);
+            logger.error("Error saving GST snapshot to DB", e);
+        }
+
+        // L2: Save to Disk (Audit Trail / Cache)
+        try {
+            String baseDir = System.getProperty("user.home") + "/Documents/ArogyaPOS/GST/snapshots";
+            java.nio.file.Path dirPath = java.nio.file.Paths.get(baseDir, snapshot.period());
+            java.nio.file.Files.createDirectories(dirPath);
+            
+            String fileName = snapshot.type().toLowerCase() + "_" + System.currentTimeMillis() + ".json";
+            java.nio.file.Path filePath = dirPath.resolve(fileName);
+            java.nio.file.Files.writeString(filePath, snapshot.jsonData());
+            logger.info("L2 Disk Cache: Saved GST snapshot to {}", filePath);
+        } catch (Exception e) {
+            logger.warn("L2 Disk Cache failed (non-blocking): {}", e.getMessage());
         }
     }
 

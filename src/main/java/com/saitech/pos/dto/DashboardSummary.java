@@ -23,7 +23,10 @@ public class DashboardSummary {
     @Builder.Default
     private BigDecimal itcReversed = BigDecimal.ZERO;
     @Builder.Default
+    private BigDecimal openingItc = BigDecimal.ZERO;
+    @Builder.Default
     private BigDecimal netPayable = BigDecimal.ZERO;
+    private String arn;
 
     @Builder.Default
     private BigDecimal igstTotal = BigDecimal.ZERO;

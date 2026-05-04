@@ -4,14 +4,24 @@ import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.Capabilities;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.service.GstComplianceService;
+import com.saitech.pos.model.CompanySettings;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -29,42 +39,51 @@ public class PurchaseDAO {
     private ShortageDAO shortageDAO = new ShortageDAO();
     private AdvanceOrderDAO advanceOrderDAO = new AdvanceOrderDAO();
     private GstFilingPeriodDAO filingPeriodDAO = new GstFilingPeriodDAO();
+    private GstComplianceService gstComplianceService = new GstComplianceService();
+    private CompanySettingsDAO companySettingsDAO = new CompanySettingsDAO();
 
     public int savePurchase(PurchaseInvoice invoice) {
-        Connection conn = null;
-        boolean originalAutoCommit = true;
-        try {
-            conn = DatabaseUtil.getConnection();
-            originalAutoCommit = conn.getAutoCommit();
-            conn.setAutoCommit(false);
-            
-            int invoiceId = savePurchase(conn, invoice);
-            if (invoiceId > 0) {
-                conn.commit();
-                return invoiceId;
-            } else {
-                conn.rollback();
-                return 0;
-            }
-        } catch (Throwable t) {
-            logger.error("Critical error saving purchase invoice", t);
-            if (conn != null) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean originalAutoCommit = conn.getAutoCommit();
+            try {
+                conn.setAutoCommit(false);
+                int invoiceId = savePurchase(conn, invoice);
+                if (invoiceId > 0) {
+                    conn.commit();
+                    
+                    // pg_notify for event-driven dashboard refresh
+                    try (Statement notifyStmt = conn.createStatement()) {
+                        notifyStmt.execute("NOTIFY dashboard_refresh");
+                    } catch (Exception e) {
+                        logger.warn("pg_notify failed: {}", e.getMessage());
+                    }
+
+                    // H1 Fix: Invalidate dashboard cache so next load reflects this purchase immediately.
+                    com.saitech.pos.util.DashboardCache.invalidate(TenantContext.getCurrentTenantId());
+                    com.saitech.pos.util.QueryResultCache.getInstance().invalidateTenant(TenantContext.getCurrentTenantId());
+                    return invoiceId;
+                } else {
+                    conn.rollback();
+                    return 0;
+                }
+            } catch (Throwable t) {
+                logger.error("Critical error saving purchase invoice", t);
                 try {
                     conn.rollback();
                 } catch (SQLException ex) {
                     logger.error("Rollback failed", ex);
                 }
-            }
-            return 0;
-        } finally {
-            if (conn != null) {
+                return 0;
+            } finally {
                 try {
                     conn.setAutoCommit(originalAutoCommit);
-                    conn.close();
                 } catch (SQLException ex) {
-                    logger.error("Clean up failed", ex);
+                    logger.error("Failed to restore auto-commit", ex);
                 }
             }
+        } catch (SQLException e) {
+            logger.error("Failed to obtain database connection for purchase", e);
+            return 0;
         }
     }
 
@@ -93,12 +112,15 @@ public class PurchaseDAO {
         normalizePaymentFields(invoice);
         applyComplianceDefaults(invoice);
         int invoiceId = 0;
+        boolean batchTrackingRequired = Capabilities.requiresBatchTracking();
+        boolean expiryTrackingRequired = Capabilities.requiresExpiryTracking();
 
         try {
             // Insert Purchase Invoice
             String sqlInvoice = "INSERT INTO purchase_invoice (invoice_no, vendor_invoice_no, vendor_id, invoice_date, place_of_supply_state_code, is_reverse_charge, filing_period, itc_eligibility, total_amount, " +
-                    "tax_amount, cgst_amount, sgst_amount, igst_amount, discount_percent, discount_amount, other_charges, other_charges_reason, net_amount, round_off, payment_mode, payment_status, paid_amount, balance_amount, notes, created_by, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "tax_amount, cgst_amount, sgst_amount, igst_amount, discount_percent, discount_amount, other_charges, other_charges_reason, net_amount, round_off, payment_mode, payment_status, paid_amount, balance_amount, notes, created_by, tenant_id, " +
+                    "vendor_gstin_at_entry, vendor_type_at_entry, gst_applicable, rcm_applicable, rcm_tax_payable, itc_eligible, itc_blocked_reason, purchase_category) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             String invNo = invoice.getInvoiceNo();
             if (invNo == null || invNo.trim().isEmpty()) {
@@ -133,6 +155,15 @@ public class PurchaseDAO {
                 psInvoice.setString(24, invoice.getNotes());
                 psInvoice.setInt(25, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
                 psInvoice.setInt(26, TenantContext.getCurrentTenantId());
+                // New compliance fields
+                psInvoice.setString(27, invoice.getVendorGstinAtEntry());
+                psInvoice.setString(28, invoice.getVendorTypeAtEntry());
+                psInvoice.setBoolean(29, invoice.isGstApplicable());
+                psInvoice.setBoolean(30, invoice.isRcmApplicable());
+                psInvoice.setBigDecimal(31, invoice.getRcmTaxPayable() != null ? invoice.getRcmTaxPayable() : BigDecimal.ZERO);
+                psInvoice.setBoolean(32, invoice.isItcEligible());
+                psInvoice.setString(33, invoice.getItcBlockedReason());
+                psInvoice.setString(34, invoice.getPurchaseCategory());
                 psInvoice.executeUpdate();
 
                 try (ResultSet rs = psInvoice.getGeneratedKeys()) {
@@ -157,8 +188,6 @@ public class PurchaseDAO {
 
                 for (PurchaseItem item : invoice.getItems()) {
                     if (item.getItemId() <= 0
-                            || item.getBatchNo() == null || item.getBatchNo().trim().isEmpty()
-                            || item.getExpiryDate() == null
                             || item.getQuantity() <= 0
                             || item.getFreeQuantity() < 0
                             || zero(item.getPurchaseRate()).compareTo(BigDecimal.ZERO) <= 0
@@ -169,12 +198,21 @@ public class PurchaseDAO {
                         logger.warn("Validation failed: invalid purchase item payload for invoice {}", invoice.getInvoiceNo());
                         return 0;
                     }
+                    if (batchTrackingRequired && (item.getBatchNo() == null || item.getBatchNo().trim().isEmpty())) {
+                        logger.warn("Validation failed: batch number required for item {}", item.getItemId());
+                        return 0;
+                    }
+                    if (expiryTrackingRequired && item.getExpiryDate() == null) {
+                        logger.warn("Validation failed: expiry date required for item {}", item.getItemId());
+                        return 0;
+                    }
                     // GST compliance: Enforce strict HSN validation
                     String hsnCode = item.getHsnCode() != null ? item.getHsnCode().trim() : "";
                     if (hsnCode.isEmpty()) {
                         throw new SQLException("HSN Code is mandatory for GST compliance for item: " + item.getItemName());
                     }
 
+                    item.setBatchNo(resolveEffectiveBatchNo(item));
                     int totalStockPieces = item.getTotalPieces();
                     BigDecimal batchRate = effectiveBatchRate(item);
                     int batchId = upsertItemBatch(conn, item, vendorId, tenantId, totalStockPieces, batchRate);
@@ -452,6 +490,15 @@ public class PurchaseDAO {
         invoice.setNotes(JdbcUtil.safeGetString(rs, "notes"));
         invoice.setItemCount(JdbcUtil.safeGetInt(rs, "item_count"));
         invoice.setItcEligibility(JdbcUtil.safeGetString(rs, "itc_eligibility"));
+        // Multi-vertical GST compliance fields
+        invoice.setVendorGstinAtEntry(JdbcUtil.safeGetString(rs, "vendor_gstin_at_entry"));
+        invoice.setVendorTypeAtEntry(JdbcUtil.safeGetString(rs, "vendor_type_at_entry"));
+        invoice.setGstApplicable(JdbcUtil.safeGetBoolean(rs, "gst_applicable"));
+        invoice.setRcmApplicable(JdbcUtil.safeGetBoolean(rs, "rcm_applicable"));
+        invoice.setRcmTaxPayable(JdbcUtil.safeGetBigDecimal(rs, "rcm_tax_payable"));
+        invoice.setItcEligible(JdbcUtil.safeGetBoolean(rs, "itc_eligible"));
+        invoice.setItcBlockedReason(JdbcUtil.safeGetString(rs, "itc_blocked_reason"));
+        invoice.setPurchaseCategory(JdbcUtil.safeGetString(rs, "purchase_category"));
         return invoice;
     }
 
@@ -472,6 +519,11 @@ public class PurchaseDAO {
                 ));
             }
         }
+
+        // ── Multi-vertical GST compliance ──
+        Vendor vendor = invoice.getVendorId() > 0 ? vendorDAO.getVendorById(invoice.getVendorId()) : null;
+        CompanySettings settings = companySettingsDAO.getSettings();
+        gstComplianceService.applyComplianceDefaults(invoice, vendor, settings);
     }
 
     private List<PurchaseItem> getItemsForPurchaseInvoice(Connection conn, int invoiceId) throws SQLException {
@@ -559,6 +611,17 @@ public class PurchaseDAO {
     private BigDecimal effectiveBatchRate(PurchaseItem item) {
         BigDecimal landedCost = zero(item.getLandedCost());
         return landedCost.compareTo(BigDecimal.ZERO) > 0 ? landedCost : zero(item.getPurchaseRate());
+    }
+
+    private String resolveEffectiveBatchNo(PurchaseItem item) {
+        String batchNo = item.getBatchNo() != null ? item.getBatchNo().trim() : "";
+        if (!batchNo.isEmpty()) {
+            return batchNo;
+        }
+        if (item.getVariantId() != null && item.getVariantId() > 0) {
+            return "OPEN-" + item.getItemId() + "-V" + item.getVariantId();
+        }
+        return "OPEN-" + item.getItemId();
     }
 
     private int upsertItemBatch(Connection conn, PurchaseItem item, Integer vendorId, int tenantId,

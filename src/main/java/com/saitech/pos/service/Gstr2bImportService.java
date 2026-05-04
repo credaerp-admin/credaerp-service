@@ -71,6 +71,17 @@ public class Gstr2bImportService {
         }
 
         if (!records.isEmpty()) {
+            // Infer tax period if unknown
+            String period = taxPeriod;
+            if ("UNKNOWN".equals(period) && records.get(0).get("invoice_date") != null) {
+                LocalDate date = (LocalDate) records.get(0).get("invoice_date");
+                period = String.format("%d-%02d", date.getYear(), date.getMonthValue());
+            }
+
+            if (!"UNKNOWN".equals(period)) {
+                importDAO.deleteByPeriod(period);
+            }
+            
             importDAO.saveImportBatch(records);
             logger.info("Imported {} records from GSTR-2B JSON: {}", records.size(), jsonFile.getName());
             return new ImportSummary(records.size(), "SUCCESS", "Successfully imported " + records.size() + " records.", taxPeriod, records.size());

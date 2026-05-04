@@ -6,17 +6,35 @@ package com.saitech.pos.model;
  */
 public enum BusinessVertical {
     PHARMACY("Pharmacy", "💊", "Your Trusted Health Partner",
-            true, true, true, true, true, false),
+            true, true, true, true, true,
+            new BusinessCapabilities(false, true, true, false, false, false, false, false, false)),
     CLOTHING("Clothing & Fashion", "👗", "Style Meets Simplicity",
-            false, false, false, false, false, true),
+            false, false, false, false, false,
+            new BusinessCapabilities(true, false, false, false, false, false, false, false, true)),
     GROCERY("Grocery & FMCG", "🛒", "Fresh. Fast. Organized.",
-            false, true, false, true, false, false),
+            false, true, false, true, false,
+            new BusinessCapabilities(false, true, true, false, false, false, false, false, true)),
+    COSMETICS("Cosmetics & Personal Care", "💄", "Beauty Retail, Simplified.",
+            false, false, false, true, false,
+            new BusinessCapabilities(false, true, true, false, false, false, false, false, true)),
+    FOOTWEAR("Footwear & Accessories", "👟", "Size-led Retail That Moves Fast.",
+            false, false, false, false, false,
+            new BusinessCapabilities(true, false, false, false, false, false, false, false, true)),
+    STATIONERY("Stationery & Bookstore", "📚", "Everyday Retail, Well Organized.",
+            false, false, false, false, false,
+            new BusinessCapabilities(false, false, false, false, false, false, false, false, true)),
     ELECTRONICS("Electronics", "📱", "Smart Retail, Smart Tech",
-            false, false, false, false, false, true),
+            false, false, false, false, false,
+            new BusinessCapabilities(true, false, false, false, false, false, false, false, true)),
     HARDWARE("Hardware & Building", "🔧", "Build Better Business",
-            false, false, false, false, false, false),
+            false, false, false, false, false,
+            new BusinessCapabilities(false, false, false, false, false, false, false, false, true)),
+    WHOLESALE("Wholesale & Distribution", "🏢", "High-Volume Trade, Controlled.",
+            false, false, false, false, false,
+            new BusinessCapabilities(false, false, false, true, true, true, true, true, false)),
     GENERAL("General Retail", "🏪", "Your Complete POS Solution",
-            false, false, false, false, false, false);
+            false, false, false, false, false,
+            new BusinessCapabilities(false, false, false, false, false, false, false, false, true));
 
     private final String displayName;
     private final String icon;
@@ -26,12 +44,12 @@ public enum BusinessVertical {
     private final boolean doctorEnabled;
     private final boolean batchTrackingRequired;
     private final boolean narcoticsEnabled;
-    private final boolean variantsEnabled;
+    private final BusinessCapabilities capabilities;
 
     BusinessVertical(String displayName, String icon, String tagline,
                      boolean drugScheduleEnabled, boolean expiryRequired,
                      boolean doctorEnabled, boolean batchTrackingRequired,
-                     boolean narcoticsEnabled, boolean variantsEnabled) {
+                     boolean narcoticsEnabled, BusinessCapabilities capabilities) {
         this.displayName = displayName;
         this.icon = icon;
         this.tagline = tagline;
@@ -40,7 +58,7 @@ public enum BusinessVertical {
         this.doctorEnabled = doctorEnabled;
         this.batchTrackingRequired = batchTrackingRequired;
         this.narcoticsEnabled = narcoticsEnabled;
-        this.variantsEnabled = variantsEnabled;
+        this.capabilities = capabilities;
     }
 
     public String getDisplayName() { return displayName; }
@@ -51,7 +69,8 @@ public enum BusinessVertical {
     public boolean isDoctorEnabled() { return doctorEnabled; }
     public boolean isBatchTrackingRequired() { return batchTrackingRequired; }
     public boolean isNarcoticsEnabled() { return narcoticsEnabled; }
-    public boolean isVariantsEnabled() { return variantsEnabled; }
+    public boolean isVariantsEnabled() { return capabilities.supportsVariants(); }
+    public BusinessCapabilities getCapabilities() { return capabilities; }
 
     /**
      * Whether this vertical needs the pre-loaded medicine catalog and auto-fill utilities.

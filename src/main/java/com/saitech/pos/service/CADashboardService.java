@@ -17,10 +17,14 @@ import java.time.LocalDate;
 import com.saitech.pos.dao.TaxReportDAO;
 import java.util.Map;
 
+import java.time.format.DateTimeFormatter;
+import com.saitech.pos.dao.GstFilingPeriodDAO;
+
 public class CADashboardService {
     private static final Logger logger = LoggerFactory.getLogger(CADashboardService.class);
 
     private TaxReportDAO taxReportDAO = new TaxReportDAO();
+    private GstFilingPeriodDAO gstFilingPeriodDAO = new GstFilingPeriodDAO();
 
     public DashboardSummary getSummary(LocalDate start, LocalDate end) {
         DashboardSummary summary = new DashboardSummary();
@@ -37,8 +41,21 @@ public class CADashboardService {
         summary.setItcAvailable(itcSummary.getOrDefault("itc_available", BigDecimal.ZERO));
         summary.setItcReversed(itcSummary.getOrDefault("itc_reversed", BigDecimal.ZERO));
 
+        String taxPeriod = start.format(DateTimeFormatter.ofPattern("yyyy-MM"));
+        Map<String, Object> periodInfo = gstFilingPeriodDAO.getPeriod(taxPeriod);
+        BigDecimal openingItc = BigDecimal.ZERO;
+        String arn = null;
+        if (periodInfo != null) {
+            openingItc = (BigDecimal) periodInfo.getOrDefault("opening_itc_balance", BigDecimal.ZERO);
+            arn = (String) periodInfo.get("arn");
+        }
+        summary.setOpeningItc(openingItc);
+        summary.setArn(arn);
+
+        BigDecimal totalItc = summary.getItcAvailable().add(openingItc);
+
         BigDecimal netPayable = summary.getOutputTax()
-                .subtract(summary.getItcAvailable())
+                .subtract(totalItc)
                 .add(summary.getItcReversed())
                 .max(BigDecimal.ZERO);
         summary.setNetPayable(netPayable);

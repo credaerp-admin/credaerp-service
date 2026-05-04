@@ -39,6 +39,17 @@
             <version>${javafx.version}</version>
         </dependency>
 
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+            <version>10.10.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+            <version>10.10.0</version>
+        </dependency>
+
         <!-- PostgreSQL Driver - REPLACE MySQL with this -->
         <dependency>
             <groupId>org.postgresql</groupId>
@@ -189,7 +200,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.2.5</version>
                 <configuration>
-                    <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar} -Djdk.attach.allowAttachSelf=true -XX:+StartAttachListener -Dfile.encoding=${project.build.sourceEncoding}</argLine>
+                    <argLine>@{argLine} -XX:+UseZGC -XX:+ZGenerational -Xmx1G -javaagent:${org.mockito:mockito-core:jar} -Djdk.attach.allowAttachSelf=true -XX:+StartAttachListener -Dfile.encoding=${project.build.sourceEncoding} -Dnet.bytebuddy.experimental=true --add-opens java.base/sun.misc=ALL-UNNAMED -XX:+IgnoreUnrecognizedVMOptions -XX:-PrintWarnings</argLine>
                 </configuration>
             </plugin>
             <plugin>
@@ -200,6 +211,9 @@
                     <mainClass>com.saitech.pos.Launcher</mainClass>
                     <options>
                         <option>--enable-native-access=ALL-UNNAMED</option>
+                        <option>-XX:+UseZGC</option>
+                        <option>-XX:+ZGenerational</option>
+                        <option>-Xmx1G</option>
                     </options>
                 </configuration>
             </plugin>

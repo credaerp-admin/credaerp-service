@@ -74,9 +74,12 @@ public abstract class BaseControllerTest extends ApplicationTest {
             FxToolkit.setupSceneRoot(() -> currentRoot);
             FxToolkit.setupStage(stage -> {
                 if (stage.getScene() != null) {
-                    String css = getClass().getResource("/css/style.css").toExternalForm();
-                    if (!stage.getScene().getStylesheets().contains(css)) {
-                        stage.getScene().getStylesheets().add(css);
+                    URL cssUrl = getClass().getResource("/css/style.css");
+                    if (cssUrl != null) {
+                        String css = cssUrl.toExternalForm();
+                        if (!stage.getScene().getStylesheets().contains(css)) {
+                            stage.getScene().getStylesheets().add(css);
+                        }
                     }
                 }
             });

@@ -114,15 +114,25 @@ public class IRNQueueService {
 
     private List<SaleInvoice> getPendingInvoices() {
         List<SaleInvoice> list = new ArrayList<>();
-        String sql = "SELECT id, invoice_no FROM sales_invoice " +
+        String sql = "SELECT id, tenant_id FROM sales_invoice " +
                      "WHERE irn_status IN ('PENDING', 'FAILED') AND irn_retry_count < 5 " +
                      "ORDER BY created_at ASC LIMIT 10";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
-                SaleInvoice inv = saleDAO.getInvoiceById(rs.getInt("id"));
-                if (inv != null) list.add(inv);
+                int id = rs.getInt("id");
+                int tenantId = rs.getInt("tenant_id");
+                
+                // Set tenant context for this specific invoice lookup
+                TenantContext.setCurrentTenantId(tenantId);
+                try {
+                    // H4 Audit Fix: Reuse the existing connection 'conn' instead of opening a new one
+                    SaleInvoice inv = saleDAO.getInvoiceById(conn, id);
+                    if (inv != null) list.add(inv);
+                } finally {
+                    TenantContext.clear();
+                }
             }
         } catch (SQLException e) {
             logger.error("Error fetching pending invoices", e);

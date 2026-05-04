@@ -1,12 +1,36 @@
 package com.saitech.pos.controller;
 
-import com.saitech.pos.dao.*;
-import com.saitech.pos.model.*;
+import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.dao.BrandDAO;
+import com.saitech.pos.dao.UnitDAO;
+import com.saitech.pos.dao.CategoryDAO;
+import com.saitech.pos.dao.ManufacturerDAO;
+import com.saitech.pos.dao.DoctorDAO;
+import com.saitech.pos.dao.RackDAO;
+import com.saitech.pos.dao.GroupDAO;
+import com.saitech.pos.dao.ScheduleDAO;
+import com.saitech.pos.dao.TaxDAO;
+import com.saitech.pos.dao.GenericContentDAO;
+import com.saitech.pos.dao.YearEndDAO;
+import com.saitech.pos.model.Item;
+import com.saitech.pos.model.Category;
+import com.saitech.pos.model.Brand;
+import com.saitech.pos.model.Unit;
+import com.saitech.pos.model.Manufacturer;
+import com.saitech.pos.model.Doctor;
+import com.saitech.pos.model.Rack;
+import com.saitech.pos.model.ItemGroup;
+import com.saitech.pos.model.ItemVariant;
+import com.saitech.pos.model.Schedule;
+import com.saitech.pos.model.Tax;
+import com.saitech.pos.model.GenericContent;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.DatabaseInitializer;
 import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.util.TableFormatUtil;
+import com.saitech.pos.util.ReportTableConfigurator;
+import com.saitech.pos.model.ColumnType;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import org.slf4j.Logger;
@@ -17,11 +41,28 @@ import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
 import javafx.scene.Scene;
-import javafx.scene.control.*;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.TabPane;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.Label;
+import javafx.scene.control.Button;
+import javafx.scene.control.Tab;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.Tooltip;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.beans.property.SimpleStringProperty;
 
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
@@ -108,6 +149,9 @@ public class InventoryController implements Initializable {
         setupFilters();
         loadItemsAsync(0);
         applyFeatureGuards();
+
+        // Enforce grow priorities for full workspace utilization
+        VBox.setVgrow(itemTable, Priority.ALWAYS);
     }
     
     private void applyFeatureGuards() {
@@ -184,7 +228,7 @@ public class InventoryController implements Initializable {
         statusCombo.getSelectionModel().selectFirst();
 
         // Add Listeners
-        searchDebounce = new PauseTransition(Duration.millis(300));
+        searchDebounce = new PauseTransition(Duration.millis(400)); // 400ms debounce prevents query flooding
         searchDebounce.setOnFinished(e -> applyFilters());
 
         searchField.textProperty().addListener((obs, oldVal, newVal) -> {
@@ -247,16 +291,55 @@ public class InventoryController implements Initializable {
     private void setupTable() {
         TableFormatUtil.configureStandardTable(itemTable);
         
-        // Proportional binding for columns
-        TableFormatUtil.bindColumnWidth(nameCol, itemTable, 0.30);
-        TableFormatUtil.bindColumnWidth(hsnCol, itemTable, 0.10);
-        TableFormatUtil.bindColumnWidth(mfrCol, itemTable, 0.20);
-        TableFormatUtil.bindColumnWidth(rackCol, itemTable, 0.08);
-        TableFormatUtil.bindColumnWidth(mrpCol, itemTable, 0.10);
-        TableFormatUtil.bindColumnWidth(stockCol, itemTable, 0.08);
-        TableFormatUtil.bindColumnWidth(netContentCol, itemTable, 0.08);
-        TableFormatUtil.bindColumnWidth(reorderCol, itemTable, 0.06);
-        TableFormatUtil.bindColumnWidth(actionCol, itemTable, 0.08);
+        // Unbind any conflicting column properties
+        nameCol.prefWidthProperty().unbind();
+        hsnCol.prefWidthProperty().unbind();
+        mfrCol.prefWidthProperty().unbind();
+        rackCol.prefWidthProperty().unbind();
+        mrpCol.prefWidthProperty().unbind();
+        netContentCol.prefWidthProperty().unbind();
+        stockCol.prefWidthProperty().unbind();
+        reorderCol.prefWidthProperty().unbind();
+        actionCol.prefWidthProperty().unbind();
+
+        // Enforce CONSTRAINED_RESIZE_POLICY to prevent horizontal scrolling
+        itemTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+
+        // Define logical layout weights (prefWidth acts as a relative weight in constrained mode)
+        nameCol.setPrefWidth(260);
+        nameCol.setMinWidth(150);
+
+        hsnCol.setPrefWidth(80);
+        hsnCol.setMinWidth(70);
+        hsnCol.setMaxWidth(100);
+
+        mfrCol.setPrefWidth(120);
+        mfrCol.setMinWidth(100);
+
+        rackCol.setPrefWidth(80);
+        rackCol.setMinWidth(60);
+        rackCol.setMaxWidth(100);
+
+        mrpCol.setPrefWidth(100);
+        mrpCol.setMinWidth(80);
+        mrpCol.setMaxWidth(120);
+
+        netContentCol.setPrefWidth(90);
+        netContentCol.setMinWidth(70);
+        netContentCol.setMaxWidth(110);
+
+        stockCol.setPrefWidth(100);
+        stockCol.setMinWidth(80);
+        stockCol.setMaxWidth(120);
+
+        reorderCol.setPrefWidth(70);
+        reorderCol.setMinWidth(50);
+        reorderCol.setMaxWidth(90);
+
+        // Actions column remains strictly fixed
+        actionCol.setPrefWidth(90);
+        actionCol.setMinWidth(90);
+        actionCol.setMaxWidth(90);
 
         if (!itemTable.getStyleClass().contains("entry-ledger-table")) {
             itemTable.getStyleClass().add("entry-ledger-table");
@@ -305,7 +388,7 @@ public class InventoryController implements Initializable {
 
         
         mfrCol.setCellValueFactory(new PropertyValueFactory<>("manufacturerName"));
-        mfrCol.setStyle("-fx-alignment: CENTER;");
+        TableFormatUtil.setupRichCellFactory(mfrCol, ColumnType.TEXT);
 
 
         rackCol.setCellValueFactory(new PropertyValueFactory<>("rackName"));
@@ -508,63 +591,38 @@ public class InventoryController implements Initializable {
         final String status = getSelectedStatus();
         currentPage = pageOffset;
 
-        javafx.concurrent.Task<List<Item>> itemsTask = new javafx.concurrent.Task<>() {
+        // Single task fetches items + count together to halve the number of DB round-trips per search
+        javafx.concurrent.Task<ItemDAO.InventoryPage> pageTask = new javafx.concurrent.Task<>() {
             @Override
-            protected List<Item> call() {
-                return itemDAO.getInventoryItemsPage(searchText, category, status, pageOffset * ITEMS_PER_PAGE, ITEMS_PER_PAGE);
+            protected ItemDAO.InventoryPage call() {
+                return itemDAO.getInventoryPage(searchText, category, status,
+                        pageOffset * ITEMS_PER_PAGE, ITEMS_PER_PAGE);
             }
         };
 
-        itemsTask.setOnSucceeded(e -> {
-            if (requestVersion != loadRequestVersion.get()) {
-                return;
-            }
-            itemList.setAll(itemsTask.getValue());
+        pageTask.setOnSucceeded(e -> {
+            if (requestVersion != loadRequestVersion.get()) return;
+            ItemDAO.InventoryPage page = pageTask.getValue();
+            itemList.setAll(page.items());
+            totalItems = page.totalCount();
             itemTable.setItems(itemList);
             if (itemList.isEmpty()) {
                 itemTable.setPlaceholder(new Label("No inventory items match the selected filters."));
             }
             loadingIndicator.setVisible(false);
             itemTable.setOpacity(1.0);
-            updatePaginationLoadingUI(itemList.size());
+            updatePaginationUI();
         });
 
-        itemsTask.setOnFailed(e -> {
-            if (requestVersion != loadRequestVersion.get()) {
-                return;
-            }
-            logger.error("Failed to load items", itemsTask.getException());
+        pageTask.setOnFailed(e -> {
+            if (requestVersion != loadRequestVersion.get()) return;
+            logger.error("Failed to load inventory page", pageTask.getException());
             loadingIndicator.setVisible(false);
             itemTable.setOpacity(1.0);
             showError("Load Error", "Failed to retrieve inventory items.");
         });
 
-        javafx.concurrent.Task<Integer> countTask = new javafx.concurrent.Task<>() {
-            @Override
-            protected Integer call() {
-                return itemDAO.getInventoryItemCountForFilters(searchText, category, status);
-            }
-        };
-
-        countTask.setOnSucceeded(e -> {
-            if (requestVersion != loadRequestVersion.get()) {
-                return;
-            }
-            totalItems = countTask.getValue();
-            updatePaginationUI();
-        });
-
-        countTask.setOnFailed(e -> {
-            if (requestVersion != loadRequestVersion.get()) {
-                return;
-            }
-            logger.error("Failed to count inventory items", countTask.getException());
-            totalItems = itemList.size();
-            updatePaginationUI();
-        });
-
-        AppExecutor.runTask(itemsTask);
-        AppExecutor.runTask(countTask);
+        AppExecutor.runTask(pageTask);
     }
 
     private void updatePaginationLoadingUI(int visibleItemCount) {

@@ -1761,6 +1761,7 @@ BEGIN
     ALTER TABLE company_settings ADD COLUMN IF NOT EXISTS phonepe_terminal_id VARCHAR(100);
     ALTER TABLE company_settings ADD COLUMN IF NOT EXISTS phonepe_salt_key VARCHAR(255);
     ALTER TABLE company_settings ADD COLUMN IF NOT EXISTS phonepe_salt_index INTEGER DEFAULT 0;
+    ALTER TABLE company_settings ADD COLUMN IF NOT EXISTS e_invoice_enabled BOOLEAN DEFAULT false;
 
     -- Vendor-aware batch uniqueness
     ALTER TABLE item_batch DROP CONSTRAINT IF EXISTS item_batch_item_id_batch_no_tenant_id_key;

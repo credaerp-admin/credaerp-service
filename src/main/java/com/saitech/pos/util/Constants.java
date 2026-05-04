@@ -99,14 +99,16 @@ public class Constants {
     public static final String DB_USER = getProperty("db.user", "postgres");
     public static final String DB_PASSWORD = getProperty("db.password", "");
     public static final String DB_DRIVER = getProperty("db.driver", inferDriver(DB_URL));
-    public static final int DB_POOL_MAX_SIZE = getIntProperty("db.pool.maxSize", 10);
-    public static final int DB_POOL_MIN_IDLE = getIntProperty("db.pool.minIdle", 2);
+    public static final int DB_POOL_MAX_SIZE = getIntProperty("db.pool.maxSize", 20);
+    public static final int DB_POOL_MIN_IDLE = getIntProperty("db.pool.minIdle", 5);
     public static final long DB_POOL_CONNECTION_TIMEOUT = getLongProperty("db.pool.connectionTimeout", 30000L);
     public static final long DB_POOL_IDLE_TIMEOUT = getLongProperty("db.pool.idleTimeout", 600000L);
     public static final long DB_POOL_MAX_LIFETIME = getLongProperty("db.pool.maxLifetime", 1800000L);
-    public static final long DB_POOL_VALIDATION_TIMEOUT = getLongProperty("db.pool.validationTimeout", 5000L);
-    public static final long DB_POOL_KEEPALIVE_TIME = getLongProperty("db.pool.keepaliveTime", 300000L);
-    public static final long DB_POOL_LEAK_DETECTION_THRESHOLD = getLongProperty("db.pool.leakDetectionThreshold", 0L);
+    public static final long DB_POOL_VALIDATION_TIMEOUT = getLongProperty("db.pool.validationTimeout", 3000L);
+    public static final long DB_POOL_KEEPALIVE_TIME = getLongProperty("db.pool.keepaliveTime", 60000L);
+    // Increased to 60s to accommodate long-running startup tasks (ANALYZE, seed, sync)
+    public static final long DB_POOL_LEAK_DETECTION_THRESHOLD = getLongProperty("db.pool.leakDetectionThreshold", 60000L);
+
 
     // Application Info
     public static final String APP_NAME = getProperty("app.name", "Tillio");

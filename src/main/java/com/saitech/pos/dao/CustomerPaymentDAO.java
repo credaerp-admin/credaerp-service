@@ -34,85 +34,84 @@ public class CustomerPaymentDAO {
         String sql = "INSERT INTO customer_payment (receipt_no, customer_id, payment_date, amount, payment_mode, notes, sales_invoice_id, tenant_id) " +
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
 
-        Connection conn = null;
-        try {
-            conn = DatabaseUtil.getConnection();
-            conn.setAutoCommit(false);
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean originalAutoCommit = conn.getAutoCommit();
+            try {
+                conn.setAutoCommit(false);
 
-            if (!validateCustomerPayment(conn, payment)) {
-                conn.rollback();
-                return false;
-            }
-
-            try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, null);
-                ps.setInt(2, payment.getCustomerId());
-                ps.setDate(3, Date.valueOf(payment.getPaymentDate()));
-                ps.setBigDecimal(4, payment.getAmount());
-                ps.setString(5, payment.getPaymentMode());
-                ps.setString(6, payment.getNotes());
-                if (payment.getSalesInvoiceId() != null && payment.getSalesInvoiceId() > 0) {
-                    ps.setInt(7, payment.getSalesInvoiceId());
-                } else {
-                    ps.setNull(7, Types.INTEGER);
-                }
-                ps.setInt(8, TenantContext.getCurrentTenantId());
-
-                if (ps.executeUpdate() == 0) {
+                if (!validateCustomerPayment(conn, payment)) {
                     conn.rollback();
                     return false;
                 }
 
-                try (ResultSet rs = ps.getGeneratedKeys()) {
-                    if (rs.next()) {
-                        payment.setId(rs.getInt(1));
+                try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                    ps.setString(1, null);
+                    ps.setInt(2, payment.getCustomerId());
+                    ps.setDate(3, Date.valueOf(payment.getPaymentDate()));
+                    ps.setBigDecimal(4, payment.getAmount());
+                    ps.setString(5, payment.getPaymentMode());
+                    ps.setString(6, payment.getNotes());
+                    if (payment.getSalesInvoiceId() != null && payment.getSalesInvoiceId() > 0) {
+                        ps.setInt(7, payment.getSalesInvoiceId());
+                    } else {
+                        ps.setNull(7, Types.INTEGER);
+                    }
+                    ps.setInt(8, TenantContext.getCurrentTenantId());
+
+                    if (ps.executeUpdate() == 0) {
+                        conn.rollback();
+                        return false;
+                    }
+
+                    try (ResultSet rs = ps.getGeneratedKeys()) {
+                        if (rs.next()) {
+                            payment.setId(rs.getInt(1));
+                        }
                     }
                 }
-            }
 
-            if (!assignReceiptNo(conn, payment)) {
-                conn.rollback();
-                return false;
-            }
-
-            if (payment.getSalesInvoiceId() != null && payment.getSalesInvoiceId() > 0) {
-                if (!updateSalesInvoiceBalance(conn, payment.getSalesInvoiceId(), payment.getAmount())) {
+                if (!assignReceiptNo(conn, payment)) {
                     conn.rollback();
                     return false;
                 }
-            } else if (!allocateAcrossPendingInvoices(conn, payment.getCustomerId(), payment.getAmount())) {
-                conn.rollback();
-                return false;
-            }
 
-            if (!syncCustomerCreditBalance(conn, payment.getCustomerId())) {
-                conn.rollback();
-                return false;
-            }
+                if (payment.getSalesInvoiceId() != null && payment.getSalesInvoiceId() > 0) {
+                    if (!updateSalesInvoiceBalance(conn, payment.getSalesInvoiceId(), payment.getAmount())) {
+                        conn.rollback();
+                        return false;
+                    }
+                } else if (!allocateAcrossPendingInvoices(conn, payment.getCustomerId(), payment.getAmount())) {
+                    conn.rollback();
+                    return false;
+                }
 
-            conn.commit();
-            auditDAO.log("customer_payment", payment.getId(), "INSERT", buildAuditDescription(payment));
-            return true;
-        } catch (SQLException e) {
-            if (conn != null) {
+                if (!syncCustomerCreditBalance(conn, payment.getCustomerId())) {
+                    conn.rollback();
+                    return false;
+                }
+
+                conn.commit();
+                auditDAO.log("customer_payment", payment.getId(), "INSERT", buildAuditDescription(payment));
+                return true;
+            } catch (SQLException e) {
                 try {
                     conn.rollback();
-                } catch (SQLException ex) {
-                    logger.error("Error rolling back customer payment transaction", ex);
+                } catch (SQLException rollbackError) {
+                    logger.error("Error rolling back customer payment transaction", rollbackError);
                 }
-            }
-            logger.error("Error saving customer payment", e);
-        } finally {
-            if (conn != null) {
+                logger.error("Error saving customer payment", e);
+                return false;
+            } finally {
                 try {
-                    conn.setAutoCommit(true);
-                    conn.close();
-                } catch (SQLException e) {
-                    logger.error("Error closing customer payment connection", e);
+                    conn.setAutoCommit(originalAutoCommit);
+                } catch (SQLException autoCommitEx) {
+                    logger.error("Failed to restore auto-commit", autoCommitEx);
                 }
             }
+        } catch (SQLException e) {
+            logger.error("Failed to obtain database connection for customer payment", e);
+            return false;
         }
-        return false;
     }
 
     public List<SaleInvoice> getPendingInvoicesByCustomer(int customerId) {

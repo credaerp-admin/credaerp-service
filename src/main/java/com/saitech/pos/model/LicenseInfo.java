@@ -20,6 +20,7 @@ public class LicenseInfo {
     private String licenseType; // TRIAL, STANDARD, PREMIUM
     private int maxUsers;
     private LocalDateTime lastValidatedAt;
+    private int lastNotifiedMilestone = -1;
 
     public LicensePlan getPlan() {
         return LicensePlan.fromLicenseType(licenseType);

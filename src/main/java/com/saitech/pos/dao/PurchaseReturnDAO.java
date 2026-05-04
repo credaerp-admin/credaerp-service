@@ -7,7 +7,13 @@ import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import java.math.BigDecimal;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -175,6 +181,14 @@ public class PurchaseReturnDAO {
                 }
 
                 conn.commit();
+                
+                // pg_notify for event-driven dashboard refresh
+                try (Statement notifyStmt = conn.createStatement()) {
+                    notifyStmt.execute("NOTIFY dashboard_refresh");
+                } catch (Exception e) {
+                    logger.warn("pg_notify failed: {}", e.getMessage());
+                }
+
                 return returnId;
             } catch (SQLException e) {
                 try {

@@ -8,7 +8,12 @@ import json
 import re
 import time
 import os
+import ssl
 from bs4 import BeautifulSoup
+
+# Bypass SSL certificate verification for macOS environments with missing certifi bundles
+if hasattr(ssl, '_create_unverified_context'):
+    ssl._create_default_https_context = ssl._create_unverified_context
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 TARGETS_FILE = os.path.join(SCRIPT_DIR, "discrepancy_targets.txt")

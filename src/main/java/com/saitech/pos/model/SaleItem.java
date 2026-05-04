@@ -31,6 +31,7 @@ public class SaleItem {
     private BigDecimal mrp = BigDecimal.ZERO;              // MRP (includes tax)
     private BigDecimal itemPrice = BigDecimal.ZERO;        // Base price before tax
     private BigDecimal discountPercent = BigDecimal.ZERO;  // Cash Discount percentage
+    private BigDecimal flatDiscount = BigDecimal.ZERO;     // Flat cash discount (Rs.)
     private BigDecimal schemeDiscountPercent = BigDecimal.ZERO; // Scheme Discount percentage
     private BigDecimal discountAmount = BigDecimal.ZERO;   // Calculated total discount amount
     private BigDecimal taxableValue = BigDecimal.ZERO;     // Item price after discount

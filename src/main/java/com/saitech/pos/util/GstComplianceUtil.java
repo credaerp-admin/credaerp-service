@@ -89,6 +89,17 @@ public final class GstComplianceUtil {
         return verifyGstinChecksum(normalized);
     }
 
+    /**
+     * Validates GSTIN format (strict - must be non-empty and match pattern).
+     */
+    public static boolean isValidGstin(String gstin) {
+        String normalized = normalizeGstin(gstin);
+        if (normalized.isEmpty()) {
+            return false;
+        }
+        return GSTIN_PATTERN.matcher(normalized).matches();
+    }
+
     public static boolean isValidHsn(String hsn) {
         if (hsn == null) return false;
         String trimmed = hsn.trim();

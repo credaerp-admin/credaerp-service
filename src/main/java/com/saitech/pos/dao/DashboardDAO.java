@@ -5,7 +5,10 @@ import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import java.math.BigDecimal;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -15,336 +18,240 @@ public class DashboardDAO {
     private static final Logger logger = LoggerFactory.getLogger(DashboardDAO.class);
 
     public DashboardStats getDashboardStats() {
-        int totalItems = 0;
-        int lowStockItems = 0;
-        BigDecimal todaySale = BigDecimal.ZERO;
-        BigDecimal todayPurchase = BigDecimal.ZERO;
-        BigDecimal monthSale = BigDecimal.ZERO;
-        BigDecimal monthPurchase = BigDecimal.ZERO;
-        int totalCustomers = 0;
-        int totalVendors = 0;
-        int heldSalesCount = 0;
-        BigDecimal heldSalesValue = BigDecimal.ZERO;
-        Map<String, BigDecimal> monthlySales = new LinkedHashMap<>();
-        Map<String, BigDecimal> paymentSplit = new LinkedHashMap<>();
-        int expiredItems = 0;
-        int expiringSoonItems = 0;
-        BigDecimal grossProfit = BigDecimal.ZERO;
-        int advanceOrdersActive = 0;
-        int advanceOrdersReady = 0;
+        int tenantId = TenantContext.getCurrentTenantId();
 
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            int tenantId = TenantContext.getCurrentTenantId();
+        // 1. Check in-memory cache first (with Stale-While-Revalidate)
+        com.saitech.pos.model.DashboardStats cached = com.saitech.pos.util.DashboardCache.get(tenantId);
+        if (cached != null) {
+            // Trigger background refresh if we haven't already
+            triggerAsyncRefresh(tenantId);
+            return cached;
+        }
 
-            String summarySql = "WITH date_ranges AS (" +
-                    "  SELECT CURRENT_DATE as today_start, CURRENT_DATE + INTERVAL '1 day' as today_end, " +
-                    "    DATE_TRUNC('month', CURRENT_DATE) as month_start, DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' as month_end " +
-                    "), " +
-                    "item_counts AS (" +
-                    "  SELECT " +
-                    "    COUNT(*) as total_items, " +
-                    "    SUM(CASE WHEN current_stock <= reorder_level THEN 1 ELSE 0 END) as low_stock_items " +
-                    "  FROM item WHERE is_active = true AND tenant_id = ?" +
-                    "), " +
-                    "sales_revenue AS (" +
-                    "  SELECT " +
-                    "    SUM(CASE WHEN si.invoice_date >= dr.today_start THEN si.net_amount ELSE 0 END) as ts_val, " +
-                    "    SUM(si.net_amount) as ms_val " +
-                    "  FROM date_ranges dr, sales_invoice si " +
-                    "  WHERE si.tenant_id = ? AND si.invoice_date >= dr.month_start " +
-                    "  AND (si.status IS NULL OR si.status != 'Cancelled')" +
-                    "), " +
-                    "sales_returns AS (" +
-                    "  SELECT " +
-                    "    SUM(CASE WHEN sr.return_date >= dr.today_start THEN sr.net_amount ELSE 0 END) as tr_val, " +
-                    "    SUM(sr.net_amount) as mr_val " +
-                    "  FROM date_ranges dr, sales_return sr " +
-                    "  WHERE sr.tenant_id = ? AND sr.return_date >= dr.month_start" +
-                    "), " +
-                    "purchase_costs AS (" +
-                    "  SELECT " +
-                    "    SUM(CASE WHEN pi.invoice_date >= dr.today_start THEN pi.net_amount ELSE 0 END) as tp_val, " +
-                    "    SUM(pi.net_amount) as mp_val " +
-                    "  FROM date_ranges dr, purchase_invoice pi " +
-                    "  WHERE pi.tenant_id = ? AND pi.invoice_date >= dr.month_start" +
-                    "), " +
-                    "purchase_returns AS (" +
-                    "  SELECT " +
-                    "    SUM(CASE WHEN pr.return_date >= dr.today_start THEN pr.net_amount ELSE 0 END) as tpr_val, " +
-                    "    SUM(pr.net_amount) as mpr_val " +
-                    "  FROM date_ranges dr, purchase_return pr " +
-                    "  WHERE pr.tenant_id = ? AND pr.return_date >= dr.month_start AND COALESCE(pr.financial_impact_applied, false) = true" +
-                    "), " +
-                    "misc_counts AS (" +
-                    "  SELECT " +
-                    "    (SELECT COUNT(*) FROM customer WHERE tenant_id = ?) as total_customers, " +
-                    "    (SELECT COUNT(*) FROM vendor WHERE is_active = true AND tenant_id = ?) as total_vendors, " +
-                    "    (SELECT COUNT(*) FROM held_sale WHERE tenant_id = ?) as held_sales_count, " +
-                    "    (SELECT SUM(total_amount) FROM held_sale WHERE tenant_id = ?) as held_sales_value" +
-                    ") " +
-                    "SELECT " +
-                    "  ic.total_items, COALESCE(ic.low_stock_items, 0) as low_stock_items, " +
-                    "  (COALESCE(sr.ts_val, 0) - COALESCE(srt.tr_val, 0)) as today_sale, " +
-                    "  (COALESCE(pc.tp_val, 0) - COALESCE(prt.tpr_val, 0)) as today_purchase, " +
-                    "  (COALESCE(sr.ms_val, 0) - COALESCE(srt.mr_val, 0)) as month_sale, " +
-                    "  (COALESCE(pc.mp_val, 0) - COALESCE(prt.mpr_val, 0)) as month_purchase, " +
-                    "  mc.total_customers, mc.total_vendors, mc.held_sales_count, COALESCE(mc.held_sales_value, 0) as held_sales_value " +
-                    "FROM item_counts ic, sales_revenue sr, sales_returns srt, purchase_costs pc, purchase_returns prt, misc_counts mc";
+        logger.info("Dashboard cold start: Aggregating stats for tenant {}...", tenantId);
+        return performAggregation(tenantId);
+    }
 
-            try (PreparedStatement ps = conn.prepareStatement(summarySql)) {
-                int paramIndex = 1;
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
-                ps.setInt(paramIndex++, tenantId);
+    private void triggerAsyncRefresh(int tenantId) {
+        // Use a virtual thread or AppExecutor for background refresh
+        com.saitech.pos.util.AppExecutor.execute(() -> {
+            logger.debug("Background refreshing dashboard for tenant {}...", tenantId);
+            performAggregation(tenantId);
+        });
+    }
 
+    private DashboardStats performAggregation(int tenantId) {
+        long startTime = System.currentTimeMillis();
+        // Task 1: Fetch from Materialized View (Historical/Static Stats)
+        java.util.concurrent.CompletableFuture<DashboardStats> mvwFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            DashboardStats stats = new DashboardStats();
+            String mvwSql =
+                "SELECT total_items, low_stock_items, total_customers, total_vendors, " +
+                "       held_sales_count, held_sales_value, advance_orders_active, advance_orders_ready, " +
+                "       monthly_sales_json, payment_modes_json, expired_items, expiring_soon_items, gross_profit " +
+                "FROM mvw_dashboard_stats WHERE tenant_id = ?";
+
+            try (Connection conn = DatabaseUtil.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(mvwSql)) {
+                ps.setInt(1, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        totalItems = rs.getInt("total_items");
-                        lowStockItems = rs.getInt("low_stock_items");
-                        todaySale = JdbcUtil.safeGetBigDecimal(rs, "today_sale");
-                        todayPurchase = JdbcUtil.safeGetBigDecimal(rs, "today_purchase");
-                        monthSale = JdbcUtil.safeGetBigDecimal(rs, "month_sale");
-                        monthPurchase = JdbcUtil.safeGetBigDecimal(rs, "month_purchase");
-                        totalCustomers = rs.getInt("total_customers");
-                        totalVendors = rs.getInt("total_vendors");
-                        heldSalesCount = rs.getInt("held_sales_count");
-                        heldSalesValue = JdbcUtil.safeGetBigDecimal(rs, "held_sales_value");
-                    }
-                }
-            }
+                        stats.setTotalItems(rs.getInt("total_items"));
+                        stats.setLowStockItems(rs.getInt("low_stock_items"));
+                        stats.setTotalCustomers(rs.getInt("total_customers"));
+                        stats.setTotalVendors(rs.getInt("total_vendors"));
+                        stats.setHeldSalesCount(rs.getInt("held_sales_count"));
+                        stats.setHeldSalesValue(JdbcUtil.safeGetBigDecimal(rs, "held_sales_value"));
+                        stats.setAdvanceOrdersActive(rs.getInt("advance_orders_active"));
+                        stats.setAdvanceOrdersReady(rs.getInt("advance_orders_ready"));
+                        stats.setExpiredItems(rs.getInt("expired_items"));
+                        stats.setExpiringSoonItems(rs.getInt("expiring_soon_items"));
+                        stats.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs, "gross_profit"));
 
-            String monthlySql = "SELECT TO_CHAR(month_bucket, 'Mon YY') as month, " +
-                    "COALESCE(SUM(amount), 0) as total " +
-                    "FROM (" +
-                    "  SELECT DATE_TRUNC('month', si.invoice_date) AS month_bucket, si.net_amount AS amount " +
-                    "  FROM sales_invoice si " +
-                    "  WHERE si.invoice_date >= (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '11 months') " +
-                    "  AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled') " +
-                    "  UNION ALL " +
-                    "  SELECT DATE_TRUNC('month', sr.return_date) AS month_bucket, -sr.net_amount AS amount " +
-                    "  FROM sales_return sr " +
-                    "  WHERE sr.return_date >= (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '11 months') " +
-                    "  AND sr.tenant_id = ? " +
-                    "  AND EXISTS (SELECT 1 FROM sales_invoice si WHERE si.id = sr.sales_id AND (si.status IS NULL OR si.status != 'Cancelled')) " +
-                    ") monthly_net " +
-                    "GROUP BY month_bucket " +
-                    "ORDER BY month_bucket";
-            try (PreparedStatement ps = conn.prepareStatement(monthlySql)) {
-                ps.setInt(1, tenantId);
-                ps.setInt(2, tenantId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        monthlySales.put(JdbcUtil.safeGetString(rs, "month"), JdbcUtil.safeGetBigDecimal(rs, "total"));
-                    }
-                }
-            }
+                        String monthlyJson = rs.getString("monthly_sales_json");
+                        if (monthlyJson != null) stats.setMonthlySales(parseJsonToMap(monthlyJson));
 
-            String paymentSql = "SELECT payment_mode, COALESCE(SUM(amount), 0) as total FROM (" +
-                    "SELECT si.payment_mode, si.net_amount AS amount " +
-                    "FROM sales_invoice si " +
-                    "WHERE si.invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
-                    "AND si.invoice_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' " +
-                    "AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled') " +
-                    "AND NOT EXISTS (SELECT 1 FROM sales_invoice_payment sip WHERE sip.sales_invoice_id = si.id AND sip.tenant_id = si.tenant_id) " +
-                    "UNION ALL " +
-                    "SELECT sip.payment_mode, sip.amount " +
-                    "FROM sales_invoice_payment sip " +
-                    "WHERE sip.tenant_id = ? " +
-                    "AND EXISTS (SELECT 1 FROM sales_invoice si WHERE si.id = sip.sales_invoice_id " +
-                    "  AND si.invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
-                    "  AND si.invoice_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' " +
-                    "  AND (si.status IS NULL OR si.status != 'Cancelled')) " +
-                    ") payment_ledger GROUP BY payment_mode";
-            try (PreparedStatement ps = conn.prepareStatement(paymentSql)) {
-                ps.setInt(1, tenantId);
-                ps.setInt(2, tenantId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        paymentSplit.put(JdbcUtil.safeGetString(rs, "payment_mode"), JdbcUtil.safeGetBigDecimal(rs, "total"));
-                    }
-                }
-            }
-
-            String expiryStatsSql = "SELECT " +
-                    "COUNT(DISTINCT CASE WHEN ib.expiry_date < CURRENT_DATE AND ib.quantity > 0 THEN ib.item_id END) AS expired_items, " +
-                    "COUNT(DISTINCT CASE WHEN ib.expiry_date BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '30 days') " +
-                    "AND ib.quantity > 0 THEN ib.item_id END) AS expiring_soon_items " +
-                    "FROM item_batch ib " +
-                    "JOIN item i ON ib.item_id = i.id " +
-                    "WHERE i.tenant_id = ? AND ib.tenant_id = ?";
-            try (PreparedStatement ps = conn.prepareStatement(expiryStatsSql)) {
-                ps.setInt(1, tenantId);
-                ps.setInt(2, tenantId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        expiredItems = rs.getInt("expired_items");
-                        expiringSoonItems = rs.getInt("expiring_soon_items");
-                    }
-                }
-            }
-
-            try {
-                String profitSql = "WITH monthly_sales AS (" +
-                        "  SELECT si.id, si.net_amount, si.status, si.tenant_id, si.invoice_date " +
-                        "  FROM sales_invoice si " +
-                        "  WHERE si.invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
-                        "  AND si.invoice_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' " +
-                        "  AND si.tenant_id = ? " +
-                        "  AND (si.status IS NULL OR si.status != 'Cancelled')" +
-                        "), " +
-                        "sales_costs AS (" +
-                        "  SELECT ms.tenant_id, " +
-                        "    SUM(si_item.net_amount) as total_revenue, " +
-                        "    SUM(COALESCE(si_item.purchase_rate, 0) * (si_item.quantity * COALESCE(si_item.unit_ratio, 1) + COALESCE(si_item.loose_quantity, 0))) as total_cost " +
-                        "  FROM monthly_sales ms " +
-                        "  JOIN sales_item si_item ON ms.id = si_item.sales_id AND ms.tenant_id = si_item.tenant_id " +
-                        "  GROUP BY ms.tenant_id" +
-                        "), " +
-                        "return_costs AS (" +
-                        "  SELECT sr.tenant_id, " +
-                        "    SUM(sri.net_amount) as total_return_revenue, " +
-                        "    SUM(COALESCE(osi.purchase_rate, 0) * (sri.quantity * COALESCE(sri.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0))) as total_return_cost " +
-                        "  FROM sales_return sr " +
-                        "  JOIN sales_return_item sri ON sr.id = sri.return_id AND sr.tenant_id = sri.tenant_id " +
-                        "  LEFT JOIN sales_item osi ON sri.sales_item_id = osi.id AND osi.tenant_id = sri.tenant_id " +
-                        "  WHERE sr.return_date >= DATE_TRUNC('month', CURRENT_DATE) " +
-                        "  AND sr.return_date < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month' " +
-                        "  AND sr.tenant_id = ? " +
-                        "  AND EXISTS (SELECT 1 FROM sales_invoice si WHERE si.id = sr.sales_id AND (si.status IS NULL OR si.status != 'Cancelled')) " +
-                        "  GROUP BY sr.tenant_id" +
-                        ") " +
-                        "SELECT (COALESCE(sc.total_revenue, 0) - COALESCE(sc.total_cost, 0)) - " +
-                        "       (COALESCE(rc.total_return_revenue, 0) - COALESCE(rc.total_return_cost, 0)) as profit " +
-                        "FROM (SELECT ?) as t " +
-                        "LEFT JOIN sales_costs sc ON true " +
-                        "LEFT JOIN return_costs rc ON true";
-
-                try (PreparedStatement ps = conn.prepareStatement(profitSql)) {
-                    ps.setInt(1, tenantId);
-                    ps.setInt(2, tenantId);
-                    ps.setInt(3, tenantId);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (rs.next()) {
-                            grossProfit = JdbcUtil.safeGetBigDecimal(rs, "profit");
-                        }
+                        String paymentJson = rs.getString("payment_modes_json");
+                        if (paymentJson != null) stats.setPaymentModeSplit(parseJsonToMap(paymentJson));
                     }
                 }
             } catch (SQLException e) {
-                logger.warn("Profit calculation failed. Check schema for purchase_rate/loose_quantity.", e);
+                logger.error("Error fetching MVW dashboard stats", e);
             }
+            return stats;
+        }, com.saitech.pos.util.AppExecutor.getExecutorService());
 
-            try {
-                AdvanceOrderDAO aoDAO = new AdvanceOrderDAO();
-                int[] aoStats = aoDAO.getAdvanceOrderStats();
-                advanceOrdersActive = aoStats[0];
-                advanceOrdersReady = aoStats[1];
-            } catch (Exception e) {
-                logger.warn("Could not fetch advance order stats for dashboard", e);
+        // Task 2: Fetch Real-time Aggregates (Today/Month Net Sales & Purchases)
+        java.util.concurrent.CompletableFuture<Map<String, BigDecimal>> realTimeFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            Map<String, BigDecimal> results = new java.util.HashMap<>();
+            String realTimeSql =
+                "WITH today_cutoff AS (SELECT CURRENT_DATE AS d), " +
+                "     month_cutoff AS (SELECT DATE_TRUNC('month', CURRENT_DATE) AS d) " +
+                "SELECT " +
+                "  COALESCE(SUM(CASE WHEN src = 'SALE'     AND dt >= (SELECT d FROM today_cutoff) THEN amt END), 0) AS today_sale, " +
+                "  COALESCE(SUM(CASE WHEN src = 'SALE'                            THEN amt END), 0) AS month_sale, " +
+                "  COALESCE(SUM(CASE WHEN src = 'PURCHASE' AND dt >= (SELECT d FROM today_cutoff) THEN amt END), 0) AS today_purchase, " +
+                "  COALESCE(SUM(CASE WHEN src = 'PURCHASE'                        THEN amt END), 0) AS month_purchase, " +
+                "  COALESCE(SUM(CASE WHEN src = 'RET_SALE' AND dt >= (SELECT d FROM today_cutoff) THEN amt END), 0) AS today_ret_sale, " +
+                "  COALESCE(SUM(CASE WHEN src = 'RET_SALE'                        THEN amt END), 0) AS month_ret_sale, " +
+                "  COALESCE(SUM(CASE WHEN src = 'RET_PUR'  AND dt >= (SELECT d FROM today_cutoff) THEN amt END), 0) AS today_ret_pur, " +
+                "  COALESCE(SUM(CASE WHEN src = 'RET_PUR'                         THEN amt END), 0) AS month_ret_pur " +
+                "FROM ( " +
+                "  SELECT 'SALE'     AS src, invoice_date AS dt, net_amount AS amt FROM sales_invoice " +
+                "    WHERE tenant_id = ? AND invoice_date >= (SELECT d FROM month_cutoff) AND COALESCE(status, '') != 'Cancelled' " +
+                "  UNION ALL " +
+                "  SELECT 'PURCHASE', invoice_date, net_amount FROM purchase_invoice " +
+                "    WHERE tenant_id = ? AND invoice_date >= (SELECT d FROM month_cutoff) " +
+                "  UNION ALL " +
+                "  SELECT 'RET_SALE', return_date, net_amount FROM sales_return " +
+                "    WHERE tenant_id = ? AND return_date >= (SELECT d FROM month_cutoff) " +
+                "  UNION ALL " +
+                "  SELECT 'RET_PUR',  return_date, net_amount FROM purchase_return " +
+                "    WHERE tenant_id = ? AND return_date >= (SELECT d FROM month_cutoff) " +
+                "      AND COALESCE(financial_impact_applied, false) = true " +
+                ") combined";
+
+            try (Connection conn = DatabaseUtil.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(realTimeSql)) {
+                ps.setInt(1, tenantId); ps.setInt(2, tenantId); ps.setInt(3, tenantId); ps.setInt(4, tenantId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        BigDecimal todaySale     = JdbcUtil.safeGetBigDecimal(rs, "today_sale");
+                        BigDecimal monthSale     = JdbcUtil.safeGetBigDecimal(rs, "month_sale");
+                        BigDecimal todayPurchase = JdbcUtil.safeGetBigDecimal(rs, "today_purchase");
+                        BigDecimal monthPurchase = JdbcUtil.safeGetBigDecimal(rs, "month_purchase");
+                        BigDecimal todayRetSale  = JdbcUtil.safeGetBigDecimal(rs, "today_ret_sale");
+                        BigDecimal monthRetSale  = JdbcUtil.safeGetBigDecimal(rs, "month_ret_sale");
+                        BigDecimal todayRetPur   = JdbcUtil.safeGetBigDecimal(rs, "today_ret_pur");
+                        BigDecimal monthRetPur   = JdbcUtil.safeGetBigDecimal(rs, "month_ret_pur");
+
+                        results.put("todaySale", todaySale.subtract(todayRetSale).max(BigDecimal.ZERO));
+                        results.put("monthSale", monthSale.subtract(monthRetSale).max(BigDecimal.ZERO));
+                        results.put("todayPurchase", todayPurchase.subtract(todayRetPur).max(BigDecimal.ZERO));
+                        results.put("monthPurchase", monthPurchase.subtract(monthRetPur).max(BigDecimal.ZERO));
+                    }
+                }
+            } catch (SQLException e) {
+                logger.error("Error fetching real-time dashboard stats", e);
             }
+            return results;
+        }, com.saitech.pos.util.AppExecutor.getExecutorService());
 
-        } catch (SQLException e) {
-            logger.error("Error retrieving dashboard stats", e);
+        try {
+            // Wait for both tasks to complete (max 30s timeout)
+            DashboardStats stats = mvwFuture.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            Map<String, BigDecimal> rtResults = realTimeFuture.get(30, java.util.concurrent.TimeUnit.SECONDS);
+
+            // Merge results
+            stats.setTodaySale(rtResults.getOrDefault("todaySale", BigDecimal.ZERO));
+            stats.setMonthSale(rtResults.getOrDefault("monthSale", BigDecimal.ZERO));
+            stats.setTodayPurchase(rtResults.getOrDefault("todayPurchase", BigDecimal.ZERO));
+            stats.setMonthPurchase(rtResults.getOrDefault("monthPurchase", BigDecimal.ZERO));
+
+            long duration = System.currentTimeMillis() - startTime;
+            if (duration > 500) {
+                logger.warn("PERF: Dashboard aggregation took {} ms for tenant {}", duration, tenantId);
+            } else {
+                logger.debug("Dashboard aggregation completed in {} ms.", duration);
+            }
+            
+            com.saitech.pos.util.DashboardCache.put(tenantId, stats);
+            return stats;
+
+        } catch (Exception e) {
+            logger.error("Parallel dashboard aggregation failed for tenant {}", tenantId, e);
+            return new DashboardStats();
         }
-
-        return new DashboardStats(
-            totalItems, lowStockItems, todaySale, todayPurchase, monthSale, monthPurchase,
-            BigDecimal.ZERO, BigDecimal.ZERO, totalCustomers, totalVendors,
-            monthlySales, paymentSplit, expiredItems, expiringSoonItems,
-            grossProfit, BigDecimal.ZERO, heldSalesCount, heldSalesValue,
-            advanceOrdersActive, advanceOrdersReady
-        );
     }
 
     public Map<String, BigDecimal> getTopSellingItems(int limit) {
         Map<String, BigDecimal> topItems = new LinkedHashMap<>();
-        // CRITICAL OPTIMIZATION: Use pre-filtered subquery to reduce JOIN size
-        // Original query was 821ms due to large result set before GROUP BY
-        // Solution: Filter by date in subquery first, then aggregate
-        String sql = "WITH recent_sales AS (" +
-                     "  SELECT si.item_id, si.quantity " +
-                     "  FROM sales_item si " +
-                     "  WHERE EXISTS (" +
-                     "    SELECT 1 FROM sales_invoice sinv " +
-                     "    WHERE sinv.id = si.sales_id " +
-                     "    AND sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days') " +
-                     "    AND sinv.tenant_id = ? " +
-                     "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled')" +
-                     "  )" +
-                     ") " +
-                     "SELECT i.name, SUM(rs.quantity) as total_qty " +
-                     "FROM recent_sales rs " +
-                     "JOIN item i ON rs.item_id = i.id AND i.tenant_id = ? " +
-                     "GROUP BY i.id, i.name " +
-                     "ORDER BY total_qty DESC " +
-                     "LIMIT ?";
+        String sql = "SELECT top_items_json FROM mvw_dashboard_stats WHERE tenant_id = ?";
 
-         try (Connection conn = DatabaseUtil.getConnection();
-              PreparedStatement ps = conn.prepareStatement(sql)) {
-             int tenantId = TenantContext.getCurrentTenantId();
-             ps.setInt(1, tenantId);
-             ps.setInt(2, tenantId);
-             ps.setInt(3, limit);
-             try (ResultSet rs = ps.executeQuery()) {
-                 while (rs.next()) {
-                     topItems.put(JdbcUtil.safeGetString(rs, "name"), JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
-                 }
-             }
-         } catch (SQLException e) {
-             logger.error("Error retrieving top selling items", e);
-         }
-         return topItems;
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    String json = rs.getString("top_items_json");
+                    if (json != null && !json.equals("{}")) {
+                        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                        Map<String, Object> map = mapper.readValue(json, Map.class);
+                        map.entrySet().stream()
+                           .sorted((e1, e2) -> new BigDecimal(e2.getValue().toString()).compareTo(new BigDecimal(e1.getValue().toString())))
+                           .limit(limit)
+                           .forEach(e -> topItems.put(e.getKey(), new BigDecimal(e.getValue().toString())));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Error retrieving top selling items from MV", e);
+        }
+        return topItems;
     }
 
     public BigDecimal getExpiryValueRisk() {
-        String sql = "SELECT SUM(ib.quantity * ib.purchase_rate) as risk_value " +
-                     "FROM item_batch ib " +
-                     "JOIN item i ON ib.item_id = i.id " +
-                     "WHERE ib.expiry_date BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '90 days') " +
-                     "AND ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ?";
-        
+        String sql = "SELECT expiry_risk_value FROM mvw_dashboard_stats WHERE tenant_id = ?";
+
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            int tenantId = TenantContext.getCurrentTenantId();
-            ps.setInt(1, tenantId);
-            ps.setInt(2, tenantId);
+            ps.setInt(1, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    return JdbcUtil.safeGetBigDecimal(rs, "risk_value");
+                    return JdbcUtil.safeGetBigDecimal(rs, "expiry_risk_value");
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error calculating expiry value at risk", e);
+            logger.error("Error retrieving expiry value at risk from MV", e);
         }
         return BigDecimal.ZERO;
     }
 
     public Map<String, Integer> getDoctorPrescriptionStats() {
         Map<String, Integer> stats = new LinkedHashMap<>();
-        String sql = "SELECT doctor_name, COUNT(*) as count " +
-                     "FROM sales_invoice " +
-                     "WHERE doctor_name IS NOT NULL AND doctor_name != '' " +
-                     "AND invoice_date >= (CURRENT_DATE - INTERVAL '30 days') AND tenant_id = ? " +
-                     "AND (status IS NULL OR status != 'Cancelled') " +
-                     "GROUP BY doctor_name " +
-                     "ORDER BY count DESC LIMIT 5";
-        
+        String sql = "SELECT doctor_stats_json FROM mvw_dashboard_stats WHERE tenant_id = ?";
+
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    stats.put(rs.getString("doctor_name"), rs.getInt("count"));
+                if (rs.next()) {
+                    String json = rs.getString("doctor_stats_json");
+                    if (json != null && !json.equals("{}")) {
+                        Map<String, Object> map = parseJsonToRawMap(json);
+                        map.entrySet().stream()
+                           .sorted((e1, e2) -> Integer.valueOf(e2.getValue().toString()).compareTo(Integer.valueOf(e1.getValue().toString())))
+                           .forEach(e -> stats.put(e.getKey(), Integer.valueOf(e.getValue().toString())));
+                    }
                 }
             }
-        } catch (SQLException e) {
-            logger.error("Error retrieving doctor prescription stats", e);
+        } catch (Exception e) {
+            logger.error("Error retrieving doctor prescription stats from MV", e);
         }
         return stats;
+    }
+
+    private Map<String, BigDecimal> parseJsonToMap(String json) {
+        Map<String, BigDecimal> result = new LinkedHashMap<>();
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            Map<String, Object> rawMap = mapper.readValue(json, Map.class);
+            for (Map.Entry<String, Object> entry : rawMap.entrySet()) {
+                result.put(entry.getKey(), new BigDecimal(entry.getValue().toString()));
+            }
+        } catch (Exception e) {
+            logger.error("Error parsing dashboard JSON trend data", e);
+        }
+        return result;
+    }
+
+    private Map<String, Object> parseJsonToRawMap(String json) {
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            return mapper.readValue(json, Map.class);
+        } catch (Exception e) {
+            logger.error("Error parsing dashboard JSON raw data", e);
+            return Map.of();
+        }
     }
 }

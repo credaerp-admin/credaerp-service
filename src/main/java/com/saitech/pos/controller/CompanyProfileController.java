@@ -5,7 +5,17 @@ import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.AppExecutor;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
-import javafx.scene.control.*;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.PasswordField;
+import javafx.scene.control.RadioButton;
+import javafx.scene.control.Spinner;
+import javafx.scene.control.SpinnerValueFactory;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleGroup;
 import javafx.stage.Stage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,6 +48,10 @@ public class CompanyProfileController implements Initializable {
     private TextField websiteField;
     @FXML
     private TextField gstNoField;
+    @FXML
+    private TextField stateCodeField;
+    @FXML
+    private CheckBox eInvoiceEnabledCheck;
     @FXML
     private TextField drugLicenseNoField;
     @FXML
@@ -138,6 +152,10 @@ public class CompanyProfileController implements Initializable {
         setTextSafely(emailField, settings.getEmail());
         setTextSafely(websiteField, settings.getWebsite());
         setTextSafely(gstNoField, settings.getGstNo());
+        setTextSafely(stateCodeField, settings.getStateCode());
+        if (eInvoiceEnabledCheck != null) {
+            eInvoiceEnabledCheck.setSelected(settings.isEInvoiceEnabled());
+        }
         setTextSafely(drugLicenseNoField, settings.getDrugLicenseNo());
         setTextSafely(fssaiNoField, settings.getFssaiNo());
         setTextSafely(cinNoField, settings.getCinNo());
@@ -184,6 +202,8 @@ public class CompanyProfileController implements Initializable {
         if (emailField != null) emailField.setDisable(busy);
         if (websiteField != null) websiteField.setDisable(busy);
         if (gstNoField != null) gstNoField.setDisable(busy);
+        if (stateCodeField != null) stateCodeField.setDisable(busy);
+        if (eInvoiceEnabledCheck != null) eInvoiceEnabledCheck.setDisable(busy);
         if (drugLicenseNoField != null) drugLicenseNoField.setDisable(busy);
         if (fssaiNoField != null) fssaiNoField.setDisable(busy);
         if (cinNoField != null) cinNoField.setDisable(busy);
@@ -306,11 +326,13 @@ public class CompanyProfileController implements Initializable {
         snapshot.setFooterMessage(getTextSafely(footerMessageField));
 
         snapshot.setGstin(snapshot.getGstNo());
+        snapshot.setStateCode(getTextSafely(stateCodeField));
         snapshot.setDlNo1(snapshot.getDrugLicenseNo());
         snapshot.setFssai(snapshot.getFssaiNo());
         snapshot.setReceiptFooter(snapshot.getFooterMessage());
 
         snapshot.setGstRegistered(!getTextSafely(gstNoField).isEmpty());
+        snapshot.setEInvoiceEnabled(eInvoiceEnabledCheck != null && eInvoiceEnabledCheck.isSelected());
         snapshot.setPrintGst(showGstOnBillCheck != null && showGstOnBillCheck.isSelected());
         snapshot.setShowGstOnBill(showGstOnBillCheck != null && showGstOnBillCheck.isSelected());
         snapshot.setPrintLicense(showLicenseOnBillCheck != null && showLicenseOnBillCheck.isSelected());

@@ -3,7 +3,7 @@
 
 -- 1. Create Audit Log Table
 CREATE TABLE IF NOT EXISTS einvoice_audit_log (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     tenant_id INT NOT NULL,
     invoice_id INT NOT NULL,
     request_json TEXT,
@@ -21,5 +21,5 @@ CREATE TABLE IF NOT EXISTS einvoice_audit_log (
 -- ALTER TABLE sales_invoice ADD CONSTRAINT uk_invoice_no_tenant UNIQUE (invoice_no, tenant_id);
 
 -- 3. Indexes for Audit Log
-CREATE INDEX idx_einvoice_audit_invoice ON einvoice_audit_log(invoice_id);
-CREATE INDEX idx_einvoice_audit_tenant ON einvoice_audit_log(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_einvoice_audit_invoice ON einvoice_audit_log(invoice_id);
+CREATE INDEX IF NOT EXISTS idx_einvoice_audit_tenant ON einvoice_audit_log(tenant_id);

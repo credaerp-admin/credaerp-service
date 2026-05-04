@@ -41,11 +41,16 @@ public class MedicineMasterDAO {
         // Separates prefix matches from substring matches for better index usage
         // Note: ORDER BY column || '' prevents the Postgres planner from doing an expensive sequential
         // scan on the standard b-tree index when it should be using the GIN trigram index instead.
-        String sql = "(SELECT * FROM medicine_master " +
+        // OPTIMIZATION: Select specific columns and use ILIKE with trigram support
+        String sql = "(SELECT id, brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, " +
+                "       pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content " +
+                "FROM medicine_master " +
                 "WHERE brand_name ILIKE ? " +
                 "ORDER BY brand_name ASC LIMIT 25) " +
                 "UNION ALL " +
-                "(SELECT * FROM medicine_master " +
+                "(SELECT id, brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, " +
+                "       pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content " +
+                "FROM medicine_master " +
                 "WHERE generic_name ILIKE ? AND brand_name NOT ILIKE ? " +
                 "ORDER BY generic_name ASC LIMIT 25)";
 
@@ -88,12 +93,12 @@ public class MedicineMasterDAO {
         try (Connection conn = DatabaseUtil.getConnection()) {
             ensureSchema(conn);
             if (isEmpty(conn)) {
-                logger.info("Medicine master is empty. Starting initial population from resources...");
-                populateDataFromResources(conn);
+                logger.info("SYSTEM STARTUP_JOB action=seed_medicine_master status=started");
+                populateDataFromResources();
             }
-            importCuratedFallbackData(conn);
+            importCuratedFallbackData();
             ensureIndexes(conn);
-            logger.info("Medicine master schema and reference data are ready.");
+            logger.info("SYSTEM STARTUP_JOB action=seed_medicine_master status=ready");
         } catch (Exception e) {
             logger.error("Error initializing medicine master data", e);
         }
@@ -107,10 +112,9 @@ public class MedicineMasterDAO {
             logger.warn("Update file not found: {}", file != null ? file.getAbsolutePath() : "null");
             return;
         }
-        logger.info("Importing external medicine update from: {}", file.getAbsolutePath());
-        try (Connection conn = DatabaseUtil.getConnection();
-             java.io.InputStream in = new java.io.FileInputStream(file)) {
-            populateDataFromInputStream(conn, in, file.getName());
+        logger.info("JOB DATA_IMPORT action=import_medicine_master source=\"{}\"", file.getAbsolutePath());
+        try (java.io.InputStream in = new java.io.FileInputStream(file)) {
+            populateDataFromInputStream(in, file.getName());
         } catch (Exception e) {
             logger.error("Failed to import external update file: {}", file.getAbsolutePath(), e);
         }
@@ -118,20 +122,20 @@ public class MedicineMasterDAO {
 
     private void ensureSchema(Connection conn) throws SQLException {
         String schema = "CREATE TABLE IF NOT EXISTS medicine_master (" +
-                "id SERIAL PRIMARY KEY, " +
-                "brand_name VARCHAR(255) UNIQUE NOT NULL, " +
-                "generic_name VARCHAR(500), " +
-                "hsn_code VARCHAR(50), " +
-                "category_name VARCHAR(100), " +
-                "manufacturer_name VARCHAR(255), " +
-                "drug_schedule VARCHAR(50), " +
-                "pack_size_label VARCHAR(100), " +
-                "unit_name VARCHAR(50), " +
-                "unit_symbol VARCHAR(10), " +
-                "mrp NUMERIC(10,2), " +
-                "ratio NUMERIC(10,2), " +
-                "net_content VARCHAR(100)" +
-                ");";
+            "id SERIAL PRIMARY KEY, " +
+            "brand_name VARCHAR(255) UNIQUE NOT NULL, " +
+            "generic_name VARCHAR(500), " +
+            "hsn_code VARCHAR(50), " +
+            "category_name VARCHAR(100), " +
+            "manufacturer_name VARCHAR(255), " +
+            "drug_schedule VARCHAR(50), " +
+            "pack_size_label VARCHAR(100), " +
+            "unit_name VARCHAR(50), " +
+            "unit_symbol VARCHAR(10), " +
+            "mrp NUMERIC(10,2), " +
+            "ratio NUMERIC(10,2), " +
+            "net_content VARCHAR(100)" +
+            ");";
 
         try (Statement st = conn.createStatement()) {
             st.execute(schema);
@@ -163,7 +167,7 @@ public class MedicineMasterDAO {
 
     private void dropTrigramIndexes(Connection conn) {
         try (Statement st = conn.createStatement()) {
-            logger.info("Dropping heavy Trigram indexes for bulk import...");
+            logger.info("DB INDEX_MAINTENANCE action=drop_trigram_indexes context=bulk_import");
             st.execute("DROP INDEX IF EXISTS idx_medicine_master_brand_trgm;");
             st.execute("DROP INDEX IF EXISTS idx_medicine_master_generic_trgm;");
         } catch (SQLException e) {
@@ -173,42 +177,43 @@ public class MedicineMasterDAO {
 
     private boolean isEmpty(Connection conn) throws SQLException {
         try (Statement st = conn.createStatement();
-             ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM medicine_master")) {
-            return rs.next() && rs.getInt(1) == 0;
+             ResultSet rs = st.executeQuery("SELECT 1 FROM medicine_master LIMIT 1")) {
+            return !rs.next();
         }
     }
 
-    private void populateDataFromResources(Connection conn) {
+    private void populateDataFromResources() {
         try (InputStream in = getClass().getResourceAsStream(RESOURCE_PATH)) {
             if (in == null) {
                 logger.error("Could not find {} in classpath. Medicine master cannot be seeded automatically.", RESOURCE_PATH);
                 return;
             }
-            populateDataFromInputStream(conn, in, RESOURCE_PATH);
+            populateDataFromInputStream(in, RESOURCE_PATH);
         } catch (Exception e) {
             logger.error("Failed to seed medicine master from {}", RESOURCE_PATH, e);
         }
     }
 
-    private void importCuratedFallbackData(Connection conn) {
+    private void importCuratedFallbackData() {
         try (InputStream in = getClass().getResourceAsStream(CURATED_RESOURCE_PATH)) {
             if (in == null) {
                 logger.debug("Curated medicine fallback file not found: {}", CURATED_RESOURCE_PATH);
                 return;
             }
-            populateDataFromInputStream(conn, in, CURATED_RESOURCE_PATH);
+            populateDataFromInputStream(in, CURATED_RESOURCE_PATH);
         } catch (Exception e) {
             logger.error("Failed to import curated medicine fallback data from {}", CURATED_RESOURCE_PATH, e);
         }
     }
 
-    private void populateDataFromInputStream(Connection conn, InputStream in, String sourceName) {
+    private void populateDataFromInputStream(InputStream in, String sourceName) {
         if (!populationInProgress.compareAndSet(false, true)) {
-            logger.info("Medicine master population is already in progress. Skipping duplicate request for {}.", sourceName);
+            logger.warn("JOB DATA_IMPORT action=skip_duplicate_import source={}", sourceName);
             return;
         }
 
-        String insertSql = "INSERT INTO medicine_master (brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, " +
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            String insertSql = "INSERT INTO medicine_master (brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, " +
                 "pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content) " +
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
                 "ON CONFLICT (brand_name) DO UPDATE SET " +
@@ -322,6 +327,9 @@ public class MedicineMasterDAO {
 
                         if (imported % IMPORT_BATCH_SIZE == 0) {
                             ps.executeBatch();
+                            if (imported % 10000 == 0) {
+                                logger.info("JOB DATA_IMPORT action=progress records_imported={}", imported);
+                            }
                         }
                     } catch (Throwable t) {
                         failed++;
@@ -333,7 +341,16 @@ public class MedicineMasterDAO {
 
                 ps.executeBatch();
                 conn.commit();
-                logger.info("Medicine master seed completed: {} imported, {} failed rows skipped.", imported, failed);
+                
+                // CRITICAL PERFORMANCE FIX: Update Postgres statistics after bulk import
+                // Without this, the query planner may choose sequential scans for search() queries
+                try (Statement st = conn.createStatement()) {
+                    logger.info("DB MAINTENANCE action=analyze_table table=medicine_master");
+                    st.execute("ANALYZE medicine_master;");
+                }
+                
+                logger.info("JOB DATA_IMPORT action=completed records_imported={} records_failed={}", imported, failed);
+                }
             } catch (Exception e) {
                 conn.rollback();
                 throw e;

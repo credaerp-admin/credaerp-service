@@ -19,6 +19,7 @@ public class Customer {
     private String gstNo;
     private String stateCode;
     private String gstRegistrationType;
+    private java.math.BigDecimal creditLimit;
     private java.math.BigDecimal creditBalance;
     private int loyaltyPoints;
     private java.math.BigDecimal currentBalance;

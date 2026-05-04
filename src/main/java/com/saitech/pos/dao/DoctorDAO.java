@@ -3,16 +3,83 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.Doctor;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.util.QueryResultCache;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Locale;
 
 public class DoctorDAO extends BaseDAO<Doctor> {
 
+    private static final String CACHE_KEY_ALL = "ALL_DOCTORS_";
+    private static final String CACHE_KEY_BY_NAME = "DOCTOR_BY_NAME_";
+
     @Override
     protected String getTableName() {
         return "doctor";
+    }
+
+    @Override
+    public List<Doctor> getAll() {
+        String key = CACHE_KEY_ALL + TenantContext.getCurrentTenantId();
+        List<Doctor> cached = QueryResultCache.getInstance().get(key);
+        if (cached != null) return cached;
+
+        List<Doctor> results = super.getAll();
+        QueryResultCache.getInstance().put(key, results, 900); // 15 mins
+        return results;
+    }
+
+    @Override
+    public boolean save(Doctor entity) {
+        boolean success = super.save(entity);
+        if (success) {
+            invalidateCache();
+        }
+        return success;
+    }
+
+    @Override
+    protected boolean update(Doctor entity) {
+        boolean success = super.update(entity);
+        if (success) {
+            invalidateCache();
+        }
+        return success;
+    }
+
+    private void invalidateCache() {
+        QueryResultCache.getInstance().invalidate(CACHE_KEY_ALL + TenantContext.getCurrentTenantId());
+    }
+
+    public Doctor findByNameExact(String doctorName) {
+        if (doctorName == null || doctorName.isBlank()) {
+            return null;
+        }
+        
+        String cleanName = doctorName.trim().toLowerCase(Locale.ROOT);
+        String key = CACHE_KEY_BY_NAME + TenantContext.getCurrentTenantId() + "_" + cleanName;
+        Doctor cached = QueryResultCache.getInstance().get(key);
+        if (cached != null) return cached;
+
+        String sql = "SELECT * FROM doctor WHERE tenant_id = ? AND LOWER(name) = ? " +
+                "AND COALESCE(is_active, TRUE) = TRUE ORDER BY id LIMIT 1";
+        try (var conn = DatabaseUtil.getConnection();
+             var ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setString(2, cleanName);
+            try (var rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    Doctor doctor = mapResultSetToEntity(rs);
+                    QueryResultCache.getInstance().put(key, doctor, 900); // 15 mins
+                    return doctor;
+                }
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to resolve doctor by name: " + doctorName, e);
+        }
+        return null;
     }
 
     @Override
@@ -73,26 +140,5 @@ public class DoctorDAO extends BaseDAO<Doctor> {
         ps.setString(7, doctor.getClinicName());
         ps.setInt(8, doctor.getId());
         ps.setInt(9, TenantContext.getCurrentTenantId());
-    }
-
-    public Doctor findByNameExact(String doctorName) {
-        if (doctorName == null || doctorName.isBlank()) {
-            return null;
-        }
-        String sql = "SELECT * FROM doctor WHERE tenant_id = ? AND LOWER(name) = ? " +
-                "AND COALESCE(is_active, TRUE) = TRUE ORDER BY id LIMIT 1";
-        try (var conn = DatabaseUtil.getConnection();
-             var ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
-            ps.setString(2, doctorName.trim().toLowerCase(Locale.ROOT));
-            try (var rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapResultSetToEntity(rs);
-                }
-            }
-        } catch (SQLException e) {
-            throw new RuntimeException("Failed to resolve doctor by name: " + doctorName, e);
-        }
-        return null;
     }
 }

@@ -6,7 +6,12 @@ import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 
 import java.math.BigDecimal;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -137,29 +142,28 @@ public class DayClosureDAO {
                 "FROM advance_order " +
                 "WHERE refund_date >= ? AND refund_date <= ? " +
                 "AND tenant_id = ? AND advance_amount_paid > 0 " +
+                "UNION ALL " +
+                "SELECT payment_mode, amount " +
+                "FROM customer_payment " +
+                "WHERE created_at >= ? AND created_at <= ? " +
+                "AND tenant_id = ? " +
+                "UNION ALL " +
+                "SELECT payment_mode, -amount AS amount " +
+                "FROM vendor_payment " +
+                "WHERE created_at >= ? AND created_at <= ? " +
+                "AND tenant_id = ? " +
                 ") payment_ledger GROUP BY payment_mode";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(paymentSql)) {
             int tenantId = TenantContext.getCurrentTenantId();
-            ps.setTimestamp(1, startTime);
-            ps.setTimestamp(2, endTime);
-            ps.setInt(3, tenantId);
-            ps.setTimestamp(4, startTime);
-            ps.setTimestamp(5, endTime);
-            ps.setInt(6, tenantId);
-            ps.setTimestamp(7, startTime);
-            ps.setTimestamp(8, endTime);
-            ps.setInt(9, tenantId);
-            ps.setTimestamp(10, startTime);
-            ps.setTimestamp(11, endTime);
-            ps.setInt(12, tenantId);
-            ps.setTimestamp(13, startTime);
-            ps.setTimestamp(14, endTime);
-            ps.setInt(15, tenantId);
-            ps.setTimestamp(16, startTime);
-            ps.setTimestamp(17, endTime);
-            ps.setInt(18, tenantId);
+            
+            // Set parameters for all UNION branches
+            for (int i = 0; i < 8; i++) {
+                ps.setTimestamp(i * 3 + 1, startTime);
+                ps.setTimestamp(i * 3 + 2, endTime);
+                ps.setInt(i * 3 + 3, tenantId);
+            }
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

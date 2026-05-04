@@ -12,6 +12,7 @@ import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.LicenseManager;
 import com.saitech.pos.util.ProductionMonitoringInitializer;
 import com.saitech.pos.util.UiUtil;
+import com.saitech.pos.service.CacheMonitoringService;
 import com.saitech.pos.util.print.PdfExportRuntime;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
@@ -81,6 +82,12 @@ public class App extends Application {
         // Production monitoring is intentionally skipped in test mode to keep JavaFX startup deterministic.
         if (!testMode) {
             ProductionMonitoringInitializer.initializeMonitoring();
+            try {
+                CacheMonitoringService.schedulePeriodicReporting();
+                logger.info("Cache monitoring service started");
+            } catch (Throwable t) {
+                logger.error("CacheMonitoringService failed to start — app will continue without cache monitoring", t);
+            }
         }
 
         // Check for First-Boot Branding Setup
@@ -117,17 +124,8 @@ public class App extends Application {
             }
         }
 
-        // Show license expiry warning if within 30 days
-        LicenseInfo license = LicenseManager.getLicenseInfo();
-        if (!testMode && license != null && license.isExpiringSoon()) {
-            Alert warning = new Alert(Alert.AlertType.WARNING);
-            warning.setTitle("License Expiry Warning");
-            warning.setHeaderText("Your license is expiring soon!");
-            warning.setContentText("Your " + businessName + " license will expire on " + license.getExpiryDate() + 
-                " (" + license.getDaysRemaining() + " days remaining).\n\n" +
-                    "Please contact your vendor to renew your license.");
-            warning.showAndWait();
-        }
+        // Setup Backup Scheduler
+        setupBackupScheduler();
         if (testMode) {
             logger.info("Bypassing setup/license checks because test mode is active.");
         }
@@ -149,7 +147,6 @@ public class App extends Application {
         if (!testMode) {
             PdfExportRuntime.warmUpAsync();
         }
-        setupBackupScheduler();
     }
 
 
@@ -189,6 +186,12 @@ public class App extends Application {
 
         shutdownBackgroundServices();
         runningInstance = null;
+
+        // Force JVM exit to ensure all background threads (even non-daemon ones) are terminated.
+        // This triggers the registered shutdown hook for final audit/reporting logs.
+        if (!"true".equals(System.getProperty("pos.test.mode"))) {
+            System.exit(0);
+        }
     }
 
     private void shutdownBackgroundServices() {

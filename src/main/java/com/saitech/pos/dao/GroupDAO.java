@@ -2,15 +2,48 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.ItemGroup;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.util.QueryResultCache;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 
 public class GroupDAO extends BaseDAO<ItemGroup> {
+
+    private static final String CACHE_KEY = "ALL_GROUPS_";
 
     @Override
     protected String getTableName() {
         return "item_group";
+    }
+
+    @Override
+    public List<ItemGroup> getAll() {
+        String key = CACHE_KEY + TenantContext.getCurrentTenantId();
+        List<ItemGroup> cached = QueryResultCache.getInstance().get(key);
+        if (cached != null) return cached;
+
+        List<ItemGroup> results = super.getAll();
+        QueryResultCache.getInstance().put(key, results, 3600); // 1 hour TTL
+        return results;
+    }
+
+    @Override
+    public boolean save(ItemGroup entity) {
+        boolean success = super.save(entity);
+        if (success) {
+            QueryResultCache.getInstance().invalidate(CACHE_KEY + TenantContext.getCurrentTenantId());
+        }
+        return success;
+    }
+
+    @Override
+    public boolean update(ItemGroup entity) {
+        boolean success = super.update(entity);
+        if (success) {
+            QueryResultCache.getInstance().invalidate(CACHE_KEY + TenantContext.getCurrentTenantId());
+        }
+        return success;
     }
 
     @Override

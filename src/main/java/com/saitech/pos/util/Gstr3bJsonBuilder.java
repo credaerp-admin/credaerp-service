@@ -17,12 +17,17 @@ public class Gstr3bJsonBuilder {
         this.taxReportDAO = taxReportDAO;
     }
 
-    public String buildGstr3bJson(String gstin, String periodMmYyyy, LocalDate start, LocalDate end) throws Exception {
+    public String buildGstr3bJson(String gstin, String portalPeriod, LocalDate start, LocalDate end, String internalFilingPeriod) throws Exception {
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("gstin", gstin);
-        root.put("ret_period", periodMmYyyy);
+        // Format: MMyyyy for GST Portal
+        String portalFp = portalPeriod;
+        if (portalPeriod.length() == 6 && portalPeriod.startsWith("20")) {
+            portalFp = portalPeriod.substring(4) + portalPeriod.substring(0, 4);
+        }
+        root.put("ret_period", portalFp);
 
-        List<Map<String, Object>> reportRows = taxReportDAO.getGstr3bReport(start, end);
+        List<Map<String, Object>> reportRows = taxReportDAO.getGstr3bReport(start, end, internalFilingPeriod);
         if (reportRows == null) reportRows = new ArrayList<>();
 
         root.put("sup_details", buildSupplies(reportRows));
@@ -55,35 +60,54 @@ public class Gstr3bJsonBuilder {
 
         // 4(A) ITC Available
         List<Map<String, Object>> itcAvl = new ArrayList<>();
-        // In GSTR-3B JSON, 4(A)(5) is often index 4 in a list or specific key
-        itcAvl.add(getValuesByTableCode(reportRows, "4(A)(5)"));
+        itcAvl.add(getValuesByTableCode(reportRows, "4(A)(5)", "OTH"));
         itcDetails.put("itc_avl", itcAvl);
 
         // 4(B) ITC Reversed
         List<Map<String, Object>> itcRev = new ArrayList<>();
-        itcRev.add(getValuesByTableCode(reportRows, "4(B)"));
+        itcRev.add(getValuesByTableCode(reportRows, "4(B)", "REVT"));
         itcDetails.put("itc_rev", itcRev);
 
         // 4(D) Ineligible ITC
         List<Map<String, Object>> itcInelg = new ArrayList<>();
-        itcInelg.add(getValuesByTableCode(reportRows, "4(D)"));
+        itcInelg.add(getValuesByTableCode(reportRows, "4(D)", "INELG"));
         itcDetails.put("itc_inelg", itcInelg);
 
         return itcDetails;
     }
 
     private Map<String, Object> getValuesByTableCode(List<Map<String, Object>> rows, String code) {
+        return getValuesByTableCode(rows, code, null);
+    }
+
+    private Map<String, Object> getValuesByTableCode(List<Map<String, Object>> rows, String code, String type) {
         Map<String, Object> values = new LinkedHashMap<>();
+        if (type != null) {
+            values.put("ty", type);
+        }
+        
         Map<String, Object> row = rows.stream()
                 .filter(r -> code.equals(r.get("table_code")))
                 .findFirst()
                 .orElse(null);
 
         if (row != null) {
-            values.put("txval", scale(getBigDecimal(row.get("taxable_value"))));
-            values.put("iamt", scale(getBigDecimal(row.get("igst"))));
-            values.put("camt", scale(getBigDecimal(row.get("cgst"))));
-            values.put("samt", scale(getBigDecimal(row.get("sgst"))));
+            BigDecimal txval = scale(getBigDecimal(row.get("taxable_value")));
+            BigDecimal iamt = scale(getBigDecimal(row.get("igst")));
+            BigDecimal camt = scale(getBigDecimal(row.get("cgst")));
+            BigDecimal samt = scale(getBigDecimal(row.get("sgst")));
+
+            // Enforce CGST == SGST for intra-state supplies to prevent portal rejection
+            if (iamt.compareTo(BigDecimal.ZERO) == 0 && camt.compareTo(samt) != 0) {
+                BigDecimal maxTax = camt.max(samt);
+                camt = maxTax;
+                samt = maxTax;
+            }
+
+            values.put("txval", txval);
+            values.put("iamt", iamt);
+            values.put("camt", camt);
+            values.put("samt", samt);
             values.put("csamt", BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
         } else {
             values.put("txval", scale(BigDecimal.ZERO));

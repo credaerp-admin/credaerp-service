@@ -30,8 +30,16 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
-import javafx.scene.control.*;
-import javafx.scene.layout.*;
+import javafx.scene.control.Label;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.Button;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.Tooltip;
+import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.util.Duration;
@@ -44,7 +52,15 @@ import java.math.RoundingMode;
 import java.net.URL;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Set;
+import java.util.ResourceBundle;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -150,7 +166,7 @@ public class AdvanceOrderController implements Initializable {
         if (ordersTable == null) return;
         ordersTable.setPlaceholder(new Label("No advance orders found."));
         ordersTable.setItems(orders);
-        ordersTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        ordersTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
 
         colOrderNo.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getOrderNo()));
         colCustomer.setCellValueFactory(c -> {

@@ -6,7 +6,11 @@ import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -17,13 +21,36 @@ public class CompanySettingsDAO {
     private static final Logger logger = LoggerFactory.getLogger(CompanySettingsDAO.class);
     // Tenant-aware static cache
     private static final Map<Integer, CompanySettings> tenantCache = new ConcurrentHashMap<>();
+    private static final Map<Integer, Long> cacheExpiryMap = new ConcurrentHashMap<>();
+    private static final long CACHE_TTL_MS = java.util.concurrent.TimeUnit.MINUTES.toMillis(5);
+
+    /**
+     * Get company settings (cached for performance — used on every invoice print)
+     * H2 Audit Fix: Explicit static access with TTL to prevent redundant DB hits.
+     */
+    public static CompanySettings getCachedSettings() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        long now = System.currentTimeMillis();
+        
+        CompanySettings cached = tenantCache.get(tenantId);
+        Long expiry = cacheExpiryMap.get(tenantId);
+        
+        if (cached != null && expiry != null && now < expiry) {
+            return cached;
+        }
+        
+        // Refresh cache
+        CompanySettings fresh = new CompanySettingsDAO().loadSettings();
+        tenantCache.put(tenantId, fresh);
+        cacheExpiryMap.put(tenantId, now + CACHE_TTL_MS);
+        return fresh;
+    }
 
     /**
      * Get company settings (cached for performance — used on every invoice print)
      */
     public CompanySettings getSettings() {
-        int tenantId = TenantContext.getCurrentTenantId();
-        return tenantCache.computeIfAbsent(tenantId, k -> loadSettings());
+        return getCachedSettings();
     }
 
     /**
@@ -103,19 +130,20 @@ public class CompanySettingsDAO {
                 "ped_enabled, ped_provider, ped_connection_mode, ped_ip_address, ped_config, " +
                 "phonepe_merchant_id, phonepe_terminal_id, phonepe_salt_key, phonepe_salt_index, " +
                 "address_line_2, cin_no, footer_message, gst_no, drug_license_no, fssai_no, " +
-                "loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, e_invoice_enabled, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             setParameters(ps, s);
-            ps.setInt(49, TenantContext.getCurrentTenantId());
+            ps.setInt(50, TenantContext.getCurrentTenantId());
             int affected = ps.executeUpdate();
             if (affected > 0) {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     if (keys.next()) s.setId(keys.getInt(1));
                 }
                 tenantCache.put(TenantContext.getCurrentTenantId(), s);
+                cacheExpiryMap.put(TenantContext.getCurrentTenantId(), System.currentTimeMillis() + CACHE_TTL_MS);
                 return true;
             }
         } catch (SQLException e) {
@@ -134,17 +162,20 @@ public class CompanySettingsDAO {
                 "ped_enabled=?, ped_provider=?, ped_connection_mode=?, ped_ip_address=?, ped_config=?, " +
                 "phonepe_merchant_id=?, phonepe_terminal_id=?, phonepe_salt_key=?, phonepe_salt_index=?, " +
                 "address_line_2=?, cin_no=?, footer_message=?, gst_no=?, drug_license_no=?, fssai_no=?, " +
-                "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, " +
+                "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, e_invoice_enabled=?, " +
                 "updated_at=CURRENT_TIMESTAMP " +
                 "WHERE id=? AND tenant_id=?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             setParameters(ps, s);
-            ps.setInt(49, s.getId());
-            ps.setInt(50, TenantContext.getCurrentTenantId());
+            ps.setInt(50, s.getId());
+            ps.setInt(51, TenantContext.getCurrentTenantId());
             boolean result = ps.executeUpdate() > 0;
-            if (result) tenantCache.put(TenantContext.getCurrentTenantId(), s);
+            if (result) {
+                tenantCache.put(TenantContext.getCurrentTenantId(), s);
+                cacheExpiryMap.put(TenantContext.getCurrentTenantId(), System.currentTimeMillis() + CACHE_TTL_MS);
+            }
             return result;
         } catch (SQLException e) {
             logger.error("Database error in CompanySettingsDAO", e);
@@ -207,6 +238,7 @@ public class CompanySettingsDAO {
         ps.setInt(46, s.getLoyaltyPointsPer100());
         ps.setInt(47, s.getLoyaltyMinimumRedeemPoints());
         ps.setBigDecimal(48, s.getLoyaltyValuePerPoint());
+        ps.setBoolean(49, s.isEInvoiceEnabled());
     }
 
     private CompanySettings mapResultSet(ResultSet rs) throws SQLException {
@@ -264,6 +296,7 @@ public class CompanySettingsDAO {
         s.setLoyaltyPointsPer100(JdbcUtil.safeGetInt(rs, "loyalty_points_per_100"));
         s.setLoyaltyMinimumRedeemPoints(JdbcUtil.safeGetInt(rs, "loyalty_min_redeem_points"));
         s.setLoyaltyValuePerPoint(JdbcUtil.safeGetBigDecimal(rs, "loyalty_value_per_point"));
+        s.setEInvoiceEnabled(JdbcUtil.safeGetBoolean(rs, "e_invoice_enabled"));
         return s;
     }
 
@@ -272,6 +305,7 @@ public class CompanySettingsDAO {
      */
     public static void invalidateCache() {
         tenantCache.clear();
+        cacheExpiryMap.clear();
     }
 
     private CompanySettings getDefaultSettings() {

@@ -15,7 +15,12 @@ import os
 import sys
 import shutil
 import statistics
+import ssl
 from collections import defaultdict
+
+# Bypass SSL certificate verification for macOS environments with missing certifi bundles
+if hasattr(ssl, '_create_unverified_context'):
+    ssl._create_default_https_context = ssl._create_unverified_context
 
 # --- FILE PATHS ---
 # --- DYNAMIC PATHS (Default to legacy if not provided via sys.argv) ---

@@ -15,5 +15,6 @@ public class Unit {
     private String description;
     private boolean isLooseUnit;
     private boolean isPackingUnit;
+    private String uqcCode;
     private String createdAt;
 }

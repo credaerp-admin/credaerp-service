@@ -76,6 +76,20 @@ public class TaxCalculationService {
             }
         }
 
+        // Final Rounding Integrity Check (Point 3: taxable + cgst + sgst = netAmount)
+        BigDecimal sumOfParts = taxableValue.add(cgst).add(sgst).add(igst);
+        if (sumOfParts.compareTo(netAmount) != 0) {
+            BigDecimal diff = netAmount.subtract(sumOfParts);
+            // Adjust the last tax component by the difference (typically ±0.01)
+            if (isInterstate) {
+                igst = igst.add(diff);
+            } else {
+                sgst = sgst.add(diff);
+            }
+            // Re-sync total tax
+            totalTax = cgst.add(sgst).add(igst);
+        }
+
         return new TaxBreakdown(taxableValue, cgst, sgst, igst, totalTax, netAmount);
     }
 }

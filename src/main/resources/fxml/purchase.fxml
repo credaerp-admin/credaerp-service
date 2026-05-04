@@ -26,17 +26,21 @@
                 <VBox spacing="15" VBox.vgrow="ALWAYS">
                     <!-- TOP: Invoice Details Panel -->
                     <HBox spacing="15" styleClass="pos-summary-card" alignment="CENTER_LEFT">
-                        <VBox spacing="8" HBox.hgrow="ALWAYS" maxWidth="400">
-                             <HBox alignment="CENTER_LEFT" spacing="5">
-                                 <HBox spacing="2">
-                                     <Label text="VENDOR / SUPPLIER" styleClass="pos-kpi-label" />
-                                     <Label text="*" style="-fx-text-fill: #ef4444; -fx-font-weight: bold;" />
-                                 </HBox>
-                                 <Region HBox.hgrow="ALWAYS" />
-                                 <Button onAction="#handleNewVendor" style="-fx-background-color: transparent; -fx-text-fill: -t-primary; -fx-padding: 0; -fx-cursor: hand; -fx-font-size: 10px; -fx-font-weight: 800;" text="+ NEW VENDOR" />
-                             </HBox>
-                             <ComboBox fx:id="vendorComboBox" maxWidth="Infinity" promptText="Select Vendor" prefHeight="35" styleClass="premium-combo" />
-                        </VBox>
+                         <VBox spacing="8" HBox.hgrow="ALWAYS" maxWidth="400">
+                              <HBox alignment="CENTER_LEFT" spacing="5">
+                                  <HBox spacing="2">
+                                      <Label text="VENDOR / SUPPLIER" styleClass="pos-kpi-label" />
+                                      <Label text="*" style="-fx-text-fill: #ef4444; -fx-font-weight: bold;" />
+                                  </HBox>
+                                  <Region HBox.hgrow="ALWAYS" />
+                                  <Button onAction="#handleNewVendor" style="-fx-background-color: transparent; -fx-text-fill: -t-primary; -fx-padding: 0; -fx-cursor: hand; -fx-font-size: 10px; -fx-font-weight: 800;" text="+ NEW VENDOR" />
+                              </HBox>
+                              <ComboBox fx:id="vendorComboBox" maxWidth="Infinity" promptText="Select Vendor" prefHeight="35" styleClass="premium-combo" />
+                              <HBox spacing="10" alignment="CENTER_LEFT" style="-fx-padding: 2 0 0 0;">
+                                  <Label fx:id="purchasePlaceOfSupplyLabel" text="POS: --" style="-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: -color-primary;" visible="false" />
+                                  <Label fx:id="purchaseTaxTypeLabel" text="INTRA-STATE" style="-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: -t-success;" visible="false" />
+                              </HBox>
+                         </VBox>
 
                         <VBox spacing="8" prefWidth="180">
                             <HBox spacing="2">
@@ -109,14 +113,14 @@
                                         </HBox>
                                         <TextField fx:id="itemSearchField" promptText="Search item..." prefHeight="38" style="-fx-font-size: 14px; -fx-background-radius: 8;" />
                                     </VBox>
-                                    <VBox spacing="5" minWidth="120" maxWidth="150">
+                                    <VBox fx:id="batchFieldBox" spacing="5" minWidth="120" maxWidth="150">
                                         <HBox spacing="2">
                                             <Label text="BATCH" styleClass="pos-kpi-label" />
                                             <Label text="*" style="-fx-text-fill: #ef4444; -fx-font-weight: bold;" />
                                         </HBox>
                                         <TextField fx:id="batchField" prefHeight="38" style="-fx-background-radius: 8;" />
                                     </VBox>
-                                    <VBox spacing="5" minWidth="135" maxWidth="160">
+                                    <VBox fx:id="expiryFieldBox" spacing="5" minWidth="135" maxWidth="160">
                                         <HBox spacing="2">
                                             <Label text="EXPIRY" styleClass="pos-kpi-label" />
                                             <Label text="*" style="-fx-text-fill: #ef4444; -fx-font-weight: bold;" />

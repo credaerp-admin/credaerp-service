@@ -43,6 +43,16 @@ public class PurchaseInvoice {
     private String itcEligibility = "ELIGIBLE";
     private List<PurchaseItem> items;
 
+    // Multi-vertical GST compliance fields
+    private String vendorGstinAtEntry;        // Snapshot of vendor GSTIN at entry
+    private String vendorTypeAtEntry;          // REGULAR, COMPOSITION, UNREGISTERED, SEZ
+    private boolean gstApplicable = true;      // Master GST switch for this invoice
+    private boolean rcmApplicable = false;     // Reverse Charge Mechanism
+    private BigDecimal rcmTaxPayable = BigDecimal.ZERO;  // RCM tax payable (3B 3.1d)
+    private boolean itcEligible = true;        // Derived ITC eligibility
+    private String itcBlockedReason;           // Why ITC is blocked
+    private String purchaseCategory;           // Category for RCM determination
+
     public BigDecimal getRoundOff() {
         return roundOff != null ? roundOff : BigDecimal.ZERO;
     }

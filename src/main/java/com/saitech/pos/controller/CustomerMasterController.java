@@ -4,13 +4,23 @@ import com.saitech.pos.dao.CustomerDAO;
 import com.saitech.pos.model.Customer;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.UiUtil;
+import com.saitech.pos.util.TableFormatUtil;
+import com.saitech.pos.model.ColumnType;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
 import javafx.scene.Scene;
-import javafx.scene.control.*;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Label;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextField;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
@@ -128,6 +138,14 @@ public class CustomerMasterController implements Initializable {
         creditCol.setCellValueFactory(new PropertyValueFactory<>("creditBalance"));
         addressCol.setCellValueFactory(new PropertyValueFactory<>("address"));
         doctorCol.setCellValueFactory(new PropertyValueFactory<>("doctorName"));
+
+        // Apply wrapping and formatting
+        TableFormatUtil.setupRichCellFactory(nameCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(phoneCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(emailCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(gstCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(addressCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(doctorCol, ColumnType.TEXT);
         dateCol.setCellValueFactory(new PropertyValueFactory<>("createdAt"));
         dateCol.setCellFactory(column -> new TableCell<Customer, String>() {
             @Override

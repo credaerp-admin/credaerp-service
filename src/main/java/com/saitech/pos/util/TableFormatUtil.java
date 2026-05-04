@@ -15,7 +15,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.Map;
 
 /**
- * Centralized utility for standardized TableView formatting, alignment, and wrapping.
+ * Centralized utility for standardized TableView formatting, alignment, and
+ * wrapping.
  * Enforces CA-friendly aesthetics and print-ready layouts.
  */
 public class TableFormatUtil {
@@ -25,12 +26,43 @@ public class TableFormatUtil {
     private static final DateTimeFormatter DATETIME_FORMAT = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
 
     /**
+     * Shorthand to add a formatted column to a Map-based TableView.
+     */
+    public static void addColumn(TableView<Map<String, Object>> table, String header, String key, ColumnType type,
+            double width) {
+        TableColumn<Map<String, Object>, String> col = new TableColumn<>(header.toUpperCase());
+        col.setPrefWidth(width);
+        col.setCellValueFactory(cd -> {
+            Object val = cd.getValue().get(key);
+            return new SimpleStringProperty(formatValue(val, type));
+        });
+        setupRichCellFactory(col, type);
+        table.getColumns().add(col);
+    }
+
+    /**
      * Configures global TableView settings for compliance and responsiveness.
      */
     public static <T> void configureStandardTable(TableView<T> tableView) {
+        // CRITICAL FIX: Do NOT use CONSTRAINED_RESIZE_POLICY when columns have bound widths.
+        // Doing so causes a cyclic layout evaluation loop that crushes all columns into the first one.
         tableView.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
         tableView.setPlaceholder(new Label("No data available for the selected period."));
         tableView.setFixedCellSize(-1); // Enable multi-line row support
+    }
+
+    /**
+     * Enforces strict proportional column widths to prevent infinite layout loops
+     * when combined with text wrapping.
+     */
+    public static void applyStrictColumnWidths(TableColumn<?, ?> col, TableView<?> parent, double ratio) {
+        // We subtract 20px from parent width to account for the vertical scrollbar.
+        // This ensures the total width never exceeds the visible viewport.
+        col.prefWidthProperty().bind(parent.widthProperty().subtract(20).multiply(ratio));
+        col.maxWidthProperty().bind(parent.widthProperty().subtract(20).multiply(ratio));
+        // Provide a robust minimum width for narrow screens
+        col.setMinWidth(70);
+        col.setStyle("-fx-alignment: CENTER-LEFT;");
     }
 
     /**
@@ -38,21 +70,19 @@ public class TableFormatUtil {
      * Prevents horizontal overflow and column collision.
      */
     public static void bindColumnWidth(TableColumn<?, ?> col, TableView<?> parent, double ratio) {
-        col.prefWidthProperty().bind(parent.widthProperty().multiply(ratio));
-        col.setMinWidth(50); // Prevent columns from disappearing
-        col.setStyle("-fx-alignment: CENTER-LEFT;");
+        applyStrictColumnWidths(col, parent, ratio);
     }
 
     /**
-     * Creates a rich column for Map-based data with automatic wrapping and formatting.
+     * Creates a rich column for Map-based data with automatic wrapping and
+     * formatting.
      */
-    public static TableColumn<Map<String, Object>, String> createMapColumn(ReportColumnConfig<?> config, TableView<?> parent) {
+    public static TableColumn<Map<String, Object>, String> createMapColumn(ReportColumnConfig<?> config,
+            TableView<?> parent) {
         TableColumn<Map<String, Object>, String> col = new TableColumn<>(config.getHeader().toUpperCase());
-        
-        // Bind width proportionally
-        col.prefWidthProperty().bind(parent.widthProperty().multiply(config.getWidthRatio()));
-        col.setMinWidth(50);
-        
+
+        applyStrictColumnWidths(col, parent, config.getWidthRatio());
+
         // Value Factory
         col.setCellValueFactory(cd -> {
             Object val = cd.getValue().get(config.getKey());
@@ -64,14 +94,37 @@ public class TableFormatUtil {
     }
 
     /**
-     * Creates a rich column for ObservableList (String) based data (used in legacy ReportsController).
+     * Creates a column for Map-based data intended for CONSTRAINED_RESIZE_POLICY
+     * tables.
+     * Sets preferred width as a weight instead of binding it, preventing layout
+     * distortion.
      */
-    public static TableColumn<ObservableList<String>, String> createListColumn(String header, int index, double ratio, ColumnType type, TableView<?> parent) {
+    public static TableColumn<Map<String, Object>, String> createConstrainedMapColumn(ReportColumnConfig<?> config,
+            TableView<?> parent) {
+        TableColumn<Map<String, Object>, String> col = new TableColumn<>(config.getHeader().toUpperCase());
+
+        // CRITICAL FIX: Unify all map columns to use strict layout bounds, preventing UI breakage
+        applyStrictColumnWidths(col, parent, config.getWidthRatio());
+
+        col.setCellValueFactory(cd -> {
+            Object val = cd.getValue().get(config.getKey());
+            return new SimpleStringProperty(formatValue(val, config.getType()));
+        });
+
+        setupRichCellFactory(col, config.getType());
+        return col;
+    }
+
+    /**
+     * Creates a rich column for ObservableList (String) based data (used in legacy
+     * ReportsController).
+     */
+    public static TableColumn<ObservableList<String>, String> createListColumn(String header, int index, double ratio,
+            ColumnType type, TableView<?> parent) {
         TableColumn<ObservableList<String>, String> col = new TableColumn<>(header.toUpperCase());
-        // Bind width proportionally
-        col.prefWidthProperty().bind(parent.widthProperty().multiply(ratio));
-        col.setMinWidth(30);
         
+        applyStrictColumnWidths(col, parent, ratio);
+
         col.setCellValueFactory(cd -> {
             ObservableList<String> row = cd.getValue();
             return new SimpleStringProperty((row != null && index < row.size()) ? row.get(index) : "");
@@ -83,55 +136,88 @@ public class TableFormatUtil {
 
     /**
      * Sets up a cell factory with text wrapping, alignment, and tooltips.
-     * Handles generic types to prevent ClassCastException when non-string types (like enums) are used.
+     * Handles generic types to prevent ClassCastException when non-string types
+     * (like enums) are used.
      */
     public static <S, T> void setupRichCellFactory(TableColumn<S, T> col, ColumnType type) {
         col.setCellFactory(column -> new TableCell<>() {
-            private final Text text = new Text();
+            private final Text textNode = new Text();
             private final Tooltip tooltip = new Tooltip();
+            private final Label badgeNode = new Label();
 
             {
-                // Align content to center-left by default for better report readability
                 setAlignment(Pos.CENTER_LEFT);
-                // Ensure wrapping width is never negative
-                text.wrappingWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
-                    () -> Math.max(0, column.getWidth() - 15), column.widthProperty()));
-                
-                text.fontProperty().bind(fontProperty());
-                text.fillProperty().bind(textFillProperty());
-                text.setTextAlignment(TextAlignment.LEFT);
-                
-                setGraphic(text);
+                setPadding(new javafx.geometry.Insets(8, 10, 8, 10));
+
+                // We do not globally bind wrappingWidth here to avoid layout cyclic dependencies
+                // It will be bound selectively in updateItem if needed.
+
+                // Standard UI font for reports
+                textNode.setStyle("-fx-font-family: 'Inter', 'Segoe UI', sans-serif; -fx-font-size: 13px;");
+
+                // Pre-configure badge node to avoid object recreation
+                badgeNode.setPadding(new javafx.geometry.Insets(2, 8, 2, 8));
+                badgeNode.setMinWidth(60);
+                badgeNode.setAlignment(Pos.CENTER);
+
+                setGraphic(textNode);
                 setPrefHeight(Control.USE_COMPUTED_SIZE);
-                setMinHeight(Control.USE_COMPUTED_SIZE);
+                setMinHeight(36); // Consistent minimum row height for readability
             }
 
             @Override
             protected void updateItem(T item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
-                    text.setText(null);
+                    textNode.setText(null);
+                    badgeNode.setText(null);
                     setGraphic(null);
                     setTooltip(null);
                     setStyle("");
                 } else {
                     String itemString = String.valueOf(item);
+
                     if (isBadgeColumn(col.getText())) {
-                        text.setText(itemString);
-                        text.setTextAlignment(TextAlignment.CENTER);
-                        setGraphic(text);
-                        setText(null);
+                        badgeNode.setText(itemString);
+                        badgeNode.setStyle(resolveBadgeStyle(itemString));
+                        setGraphic(badgeNode);
                         setAlignment(Pos.CENTER);
-                        setStyle(resolveBadgeStyle(itemString));
                     } else {
-                        text.setText(itemString);
-                        text.setTextAlignment(TextAlignment.LEFT);
-                        setGraphic(text);
-                        setText(null);
-                        setAlignment(Pos.CENTER_LEFT);
-                        setStyle("-fx-alignment: CENTER-LEFT;");
+                        textNode.setText(itemString);
+                        setGraphic(textNode);
+
+                        // Alignment Logic
+                        if (type == ColumnType.AMOUNT || type == ColumnType.QTY || type == ColumnType.INTEGER) {
+                            textNode.setTextAlignment(TextAlignment.RIGHT);
+                            setAlignment(Pos.CENTER_RIGHT);
+                        } else {
+                            textNode.setTextAlignment(TextAlignment.LEFT);
+                            setAlignment(Pos.CENTER_LEFT);
+                        }
+
+                        // Wrapping Logic: Only wrap for long descriptive text fields
+                        // GSTR-3B: METRIC / DESCRIPTION must wrap for readability
+                        String header = (col.getText() != null) ? col.getText().toUpperCase() : "";
+                        boolean allowsWrap = type == ColumnType.TEXT &&
+                                (header.contains("DESCRIPTION") || header.contains("NAME") || header.contains("REASON")
+                                        || header.contains("ITEM") || header.contains("NOTE") || header.contains("METRIC")
+                                        || header.contains("ADDRESS") || header.contains("HINT") || header.contains("REMARK")
+                                        || header.contains("GST") || header.contains("EMAIL") || header.contains("PHONE")
+                                        || header.contains("CONTACT") || header.contains("MFR") || header.contains("MANUFACTURER"));
+
+                        if (!allowsWrap) {
+                            textNode.wrappingWidthProperty().unbind();
+                            textNode.setWrappingWidth(0); // Disable wrapping for IDs/Dates/Amounts
+                        } else {
+                            if (!textNode.wrappingWidthProperty().isBound()) {
+                                textNode.wrappingWidthProperty().bind(column.widthProperty().subtract(20));
+                            }
+                        }
+
+                        // Allow up to 4 lines for GSTR-3B descriptions (enterprise-grade readability)
+                        setMaxHeight(80); 
                     }
-                    
+
                     tooltip.setText(itemString);
                     setTooltip(tooltip);
                 }
@@ -139,8 +225,24 @@ public class TableFormatUtil {
         });
     }
 
+    /**
+     * Replaces standard clipping column headers with multi-line wrapping Labels.
+     * Prevents truncation on narrow but densely packed tables (like GSTR-1).
+     */
+    public static void setupWrappingHeader(TableColumn<?, ?> col) {
+        Label headerLabel = new Label(col.getText());
+        headerLabel.setWrapText(true);
+        headerLabel.setAlignment(Pos.CENTER);
+        headerLabel.setStyle("-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-alignment: center;");
+        // Minimum header height to ensure 2-3 lines can fit if needed
+        headerLabel.setMinHeight(40);
+        col.setGraphic(headerLabel);
+        col.setText(""); // Clear default text to prevent double rendering
+    }
+
     public static String formatValue(Object val, ColumnType type) {
-        if (val == null) return "";
+        if (val == null)
+            return "";
         if (type == ColumnType.AMOUNT && val instanceof BigDecimal) {
             return CURRENCY_FORMAT.format(val);
         }
@@ -154,20 +256,31 @@ public class TableFormatUtil {
     }
 
     private static boolean isBadgeColumn(String title) {
-        if (title == null) return false;
+        if (title == null)
+            return false;
         String t = title.toUpperCase();
-        return t.contains("STATUS") || t.contains("TYPE") || t.contains("PAYMODE") || 
-               t.contains("CLASSIFICATION") || t.contains("SECTION") || t.contains("SUPPLY") || 
-               t.contains("SEVERITY") || t.contains("METRIC");
+        // NOTE: "METRIC" intentionally removed — GSTR-3B description column must render as wrapping text, not badge.
+        // "SUPPLY" kept only for supply_type STATUS badges, not long descriptions.
+        return t.equals("STATUS") || t.equals("TYPE") || t.equals("PAYMODE") ||
+                t.equals("SECTION") || t.equals("SEVERITY") ||
+                t.equals("SUPPLY TYPE") || t.equals("CLASSIFICATION") ||
+                (t.contains("STATUS") && !t.contains("DESCRIPTION") && !t.contains("METRIC"));
     }
 
     private static String resolveBadgeStyle(String value) {
         String val = value.toUpperCase();
-        if (val.contains("EXPIRED") || val.contains("RISK") || val.contains("MISMATCH") || val.contains("HIGH") || val.contains("ERROR")) return "-fx-background-color: #fee2e2; -fx-text-fill: #991b1b; -fx-background-radius: 4; -fx-padding: 2 6; -fx-alignment: CENTER;";
-        if (val.contains("WARNING") || val.contains("CRITICAL") || val.contains("WARN") || val.contains("BLOCKER")) return "-fx-background-color: #ffedd5; -fx-text-fill: #9a3412; -fx-background-radius: 4; -fx-padding: 2 6; -fx-alignment: CENTER;";
-        if (val.contains("REVIEW")) return "-fx-background-color: #fef9c3; -fx-text-fill: #854d0e; -fx-background-radius: 4; -fx-padding: 2 6; -fx-alignment: CENTER;";
-        if (val.contains("RCM")) return "-fx-background-color: #dbeafe; -fx-text-fill: #1d4ed8; -fx-background-radius: 4; -fx-padding: 2 6; -fx-alignment: CENTER;";
-        if (val.contains("FILED") || val.contains("SUCCESS") || val.contains("LOCKED") || val.contains("PAID")) return "-fx-background-color: #dcfce7; -fx-text-fill: #166534; -fx-background-radius: 4; -fx-padding: 2 6; -fx-alignment: CENTER;";
-        return "-fx-background-color: #f1f5f9; -fx-text-fill: #475569; -fx-background-radius: 4; -fx-padding: 2 6; -fx-alignment: CENTER;";
+        if (val.contains("EXPIRED") || val.contains("RISK") || val.contains("MISMATCH") || val.contains("HIGH")
+                || val.contains("ERROR") || val.contains("MISSING"))
+            return "-fx-background-color: #fee2e2; -fx-text-fill: #991b1b; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;";
+        if (val.contains("WARNING") || val.contains("CRITICAL") || val.contains("WARN") || val.contains("BLOCKER"))
+            return "-fx-background-color: #ffedd5; -fx-text-fill: #9a3412; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;";
+        if (val.contains("REVIEW"))
+            return "-fx-background-color: #fef9c3; -fx-text-fill: #854d0e; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;";
+        if (val.contains("RCM"))
+            return "-fx-background-color: #dbeafe; -fx-text-fill: #1d4ed8; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;";
+        if (val.contains("FILED") || val.contains("SUCCESS") || val.contains("LOCKED") || val.contains("PAID")
+                || val.contains("MATCHED"))
+            return "-fx-background-color: #dcfce7; -fx-text-fill: #166534; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;";
+        return "-fx-background-color: #f1f5f9; -fx-text-fill: #475569; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;";
     }
 }

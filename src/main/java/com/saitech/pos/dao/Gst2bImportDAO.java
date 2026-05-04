@@ -45,4 +45,49 @@ public class Gst2bImportDAO {
             logger.error("Failed to save GSTR-2B import batch", e);
         }
     }
+
+    public void deleteByPeriod(String taxPeriod) {
+        String sql = "DELETE FROM gst_2b_import WHERE tenant_id = ? AND TO_CHAR(invoice_date, 'YYYY-MM') = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setString(2, taxPeriod);
+            ps.executeUpdate();
+            logger.info("Cleared existing GSTR-2B imports for period: {}", taxPeriod);
+        } catch (SQLException e) {
+            logger.error("Failed to clear existing GSTR-2B imports for period: {}", taxPeriod, e);
+        }
+    }
+    public java.util.Map<String, BigDecimal> getImportTotals(String taxPeriod) {
+        java.util.Map<String, BigDecimal> totals = new java.util.HashMap<>();
+        totals.put("taxable_value", BigDecimal.ZERO);
+        totals.put("total_tax", BigDecimal.ZERO);
+        
+        // Use DISTINCT ON to match reconciliation UI logic (prevents double counting if same invoice appears multiple times in imports)
+        String sql = "SELECT SUM(txval) as txval, SUM(tax) as tax FROM (" +
+                "  SELECT DISTINCT ON (supplier_gstin, invoice_no) " +
+                "         taxable_value as txval, (COALESCE(cgst,0) + COALESCE(sgst,0) + COALESCE(igst,0)) as tax " +
+                "  FROM gst_2b_import " +
+                "  WHERE tenant_id = ? AND TO_CHAR(invoice_date, 'YYYY-MM') = ? " +
+                "  ORDER BY supplier_gstin, invoice_no, id DESC" +
+                ") t";
+        
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setString(2, taxPeriod);
+            
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    BigDecimal txval = rs.getBigDecimal("txval");
+                    BigDecimal tax = rs.getBigDecimal("tax");
+                    if (txval != null) totals.put("taxable_value", txval);
+                    if (tax != null) totals.put("total_tax", tax);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Failed to fetch GSTR-2B import totals", e);
+        }
+        return totals;
+    }
 }

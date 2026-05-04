@@ -66,7 +66,7 @@ class DashboardDAOTest {
         assertNotNull(stats);
         // The mock will return same values for different queries in this simplified mock
         // but it tests the basic flow.
-        assertTrue(stats.totalItems() >= 0);
+        assertTrue(stats.getTotalItems() >= 0);
     }
 
     @Test

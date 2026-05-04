@@ -21,12 +21,21 @@
         </encoder>
     </appender>
 
-    <!-- Set logging levels -->
-    <logger name="com.saitech.pos" level="DEBUG"/>
-    <logger name="com.zaxxer.hikari" level="INFO"/>
+    <!-- Async Appender for better performance (non-blocking I/O) -->
+    <appender name="ASYNC_FILE" class="ch.qos.logback.classic.AsyncAppender">
+        <appender-ref ref="FILE" />
+        <queueSize>512</queueSize>
+        <discardingThreshold>0</discardingThreshold> <!-- Never discard logs -->
+    </appender>
+
+    <!-- Set logging levels: Enforce INFO for production to eliminate DEBUG noise -->
+    <logger name="com.saitech.pos" level="INFO"/>
+    
+    <!-- Reduce HikariCP noise (housekeeper, pool validation) while keeping LEAK detection -->
+    <logger name="com.zaxxer.hikari" level="WARN"/>
 
     <root level="INFO">
         <appender-ref ref="CONSOLE"/>
-        <appender-ref ref="FILE"/>
+        <appender-ref ref="ASYNC_FILE"/>
     </root>
 </configuration>

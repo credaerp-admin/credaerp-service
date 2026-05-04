@@ -1,40 +1,38 @@
 package com.saitech.pos.model;
 
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import lombok.AllArgsConstructor;
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Immutable data record for Dashboard statistics.
- * Optimized for Java 25 performance.
+ * Data model for Dashboard statistics.
+ * Refactored to support multi-phase population in DashboardDAO.
  */
-public record DashboardStats(
-    int totalItems,
-    int lowStockItems,
-    BigDecimal todaySale,
-    BigDecimal todayPurchase,
-    BigDecimal monthSale,
-    BigDecimal monthPurchase,
-    BigDecimal cashInHand,
-    BigDecimal bankBalance,
-    int totalCustomers,
-    int totalVendors,
-    Map<String, BigDecimal> monthlySales,
-    Map<String, BigDecimal> paymentModeSplit,
-    int expiredItems,
-    int expiringSoonItems,
-    BigDecimal grossProfit,
-    BigDecimal expiryValueRisk,
-    int heldSalesCount,
-    BigDecimal heldSalesValue,
-    int advanceOrdersActive,
-    int advanceOrdersReady
-) {
-    /**
-     * Default constructor for empty stats.
-     */
-    public DashboardStats() {
-        this(0, 0, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 
-             BigDecimal.ZERO, BigDecimal.ZERO, 0, 0, Map.of(), Map.of(), 
-             0, 0, BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO, 0, 0);
-    }
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class DashboardStats {
+    private int totalItems;
+    private int lowStockItems;
+    private BigDecimal todaySale = BigDecimal.ZERO;
+    private BigDecimal todayPurchase = BigDecimal.ZERO;
+    private BigDecimal monthSale = BigDecimal.ZERO;
+    private BigDecimal monthPurchase = BigDecimal.ZERO;
+    private BigDecimal cashInHand = BigDecimal.ZERO;
+    private BigDecimal bankBalance = BigDecimal.ZERO;
+    private int totalCustomers;
+    private int totalVendors;
+    private Map<String, BigDecimal> monthlySales = new HashMap<>();
+    private Map<String, BigDecimal> paymentModeSplit = new HashMap<>();
+    private int expiredItems;
+    private int expiringSoonItems;
+    private BigDecimal grossProfit = BigDecimal.ZERO;
+    private BigDecimal expiryValueRisk = BigDecimal.ZERO;
+    private int heldSalesCount;
+    private BigDecimal heldSalesValue = BigDecimal.ZERO;
+    private int advanceOrdersActive;
+    private int advanceOrdersReady;
 }

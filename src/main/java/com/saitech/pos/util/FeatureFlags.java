@@ -1,6 +1,7 @@
 package com.saitech.pos.util;
 
 import com.saitech.pos.model.BusinessProfile;
+import com.saitech.pos.model.BusinessCapabilities;
 import com.saitech.pos.model.BusinessVertical;
 
 /**
@@ -37,6 +38,10 @@ public final class FeatureFlags {
     /** Get the active business vertical. */
     public static BusinessVertical getVertical() {
         return vertical;
+    }
+
+    public static BusinessCapabilities getCapabilities() {
+        return vertical.getCapabilities();
     }
 
     // ─── Pharmacy-Specific Features ──────────────────────────────────
@@ -85,12 +90,12 @@ public final class FeatureFlags {
 
     /** Batch tracking — mandatory for pharmacy & grocery. */
     public static boolean isBatchTrackingRequired() {
-        return vertical.isBatchTrackingRequired();
+        return vertical.getCapabilities().requiresBatchTracking();
     }
 
     /** Size/color variant management — clothing & electronics. */
     public static boolean isVariantsEnabled() {
-        return vertical.isVariantsEnabled();
+        return vertical.getCapabilities().supportsVariants();
     }
 
     /** Drug License and FSSAI numbers on invoices/settings — pharmacy & grocery. */
@@ -106,6 +111,10 @@ public final class FeatureFlags {
     /** Check if the current vertical is a retail/fashion/general vertical. */
     public static boolean isRetail() {
         return vertical != BusinessVertical.PHARMACY;
+    }
+
+    public static boolean isWholesaleEnabled() {
+        return vertical == BusinessVertical.WHOLESALE;
     }
 
     /** Get the appropriate term for customer/patient (e.g., 'Patient' or 'Customer'). */

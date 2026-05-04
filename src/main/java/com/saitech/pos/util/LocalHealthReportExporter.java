@@ -83,7 +83,7 @@ public class LocalHealthReportExporter {
     public static String exportCacheReport() {
         try {
             QueryResultCache cache = QueryResultCache.getInstance();
-            QueryResultCache.CacheStats stats = cache.getStats();
+            CacheStats stats = cache.getStats();
             
             String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss"));
             String filename = reportDirectory + File.separator + "cache_" + timestamp + ".txt";
@@ -112,7 +112,7 @@ public class LocalHealthReportExporter {
             
             ApplicationHealthMonitor.ApplicationHealth health = monitor.getOverallHealth();
             ResourceAuditor.AuditReport audit = auditor.getAuditReport();
-            QueryResultCache.CacheStats cacheStats = cache.getStats();
+            CacheStats cacheStats = cache.getStats();
             
             String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss"));
             String filename = reportDirectory + File.separator + "daily_" + timestamp + ".txt";
@@ -244,14 +244,14 @@ public class LocalHealthReportExporter {
         return sb.toString();
     }
     
-    private static String generateCacheReport(QueryResultCache.CacheStats stats) {
+    private static String generateCacheReport(CacheStats stats) {
         StringBuilder sb = new StringBuilder();
         
-        sb.append("Total Entries: ").append(stats.entryCount).append("\n");
-        sb.append("Total Accesses: ").append(stats.totalAccesses).append("\n");
-        sb.append("Cache Hits: ").append(stats.totalHits).append("\n");
-        sb.append("Hit Rate: ").append(String.format("%.1f%%", stats.hitRatePercent)).append("\n");
-        sb.append("Status: ").append(stats.hitRatePercent > 70 ? "GOOD ✓" : "NEEDS OPTIMIZATION ⚠").append("\n");
+        sb.append("Total Entries: ").append(stats.entryCount()).append("\n");
+        sb.append("Total Accesses: ").append(stats.totalAccesses()).append("\n");
+        sb.append("Cache Hits: ").append(stats.totalHits()).append("\n");
+        sb.append("Hit Rate: ").append(String.format("%.1f%%", stats.hitRatePercent())).append("\n");
+        sb.append("Status: ").append(stats.hitRatePercent() > 70 ? "GOOD ✓" : "NEEDS OPTIMIZATION ⚠").append("\n");
         
         return sb.toString();
     }
