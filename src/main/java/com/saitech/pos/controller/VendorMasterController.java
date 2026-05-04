@@ -4,6 +4,8 @@ import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.UiUtil;
+import com.saitech.pos.util.TableFormatUtil;
+import com.saitech.pos.model.ColumnType;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -97,6 +99,14 @@ public class VendorMasterController implements Initializable {
         emailCol.setCellValueFactory(new PropertyValueFactory<>("email"));
         gstCol.setCellValueFactory(new PropertyValueFactory<>("gstNo"));
         addressCol.setCellValueFactory(new PropertyValueFactory<>("address"));
+
+        // Apply wrapping and formatting
+        TableFormatUtil.setupRichCellFactory(nameCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(contactPersonCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(phoneCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(emailCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(gstCol, ColumnType.TEXT);
+        TableFormatUtil.setupRichCellFactory(addressCol, ColumnType.TEXT);
 
         // Double-click to edit vendor
         vendorTable.setOnMouseClicked(event -> {

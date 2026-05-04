@@ -388,7 +388,7 @@ public class InventoryController implements Initializable {
 
         
         mfrCol.setCellValueFactory(new PropertyValueFactory<>("manufacturerName"));
-        mfrCol.setStyle("-fx-alignment: CENTER;");
+        TableFormatUtil.setupRichCellFactory(mfrCol, ColumnType.TEXT);
 
 
         rackCol.setCellValueFactory(new PropertyValueFactory<>("rackName"));

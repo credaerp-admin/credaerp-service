@@ -201,7 +201,9 @@ public class TableFormatUtil {
                         boolean allowsWrap = type == ColumnType.TEXT &&
                                 (header.contains("DESCRIPTION") || header.contains("NAME") || header.contains("REASON")
                                         || header.contains("ITEM") || header.contains("NOTE") || header.contains("METRIC")
-                                        || header.contains("ADDRESS") || header.contains("HINT") || header.contains("REMARK"));
+                                        || header.contains("ADDRESS") || header.contains("HINT") || header.contains("REMARK")
+                                        || header.contains("GST") || header.contains("EMAIL") || header.contains("PHONE")
+                                        || header.contains("CONTACT") || header.contains("MFR") || header.contains("MANUFACTURER"));
 
                         if (!allowsWrap) {
                             textNode.wrappingWidthProperty().unbind();
