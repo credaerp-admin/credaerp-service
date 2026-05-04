@@ -142,9 +142,13 @@ public class ResourceAuditor {
             long currentTime = System.currentTimeMillis();
             
             openResources.forEach((id, handle) -> {
-                // Determine threshold based on resource type
-                // ResultSets might legitimately stay open longer during heavy exports or reports
-                long leakThreshold = "ResultSet".equals(handle.resourceType) ? 60000 : 30000;
+                // Use the global leak detection threshold from Constants
+                long leakThreshold = Constants.DB_POOL_LEAK_DETECTION_THRESHOLD;
+                
+                // ResultSets might legitimately stay open slightly longer, give them a buffer
+                if ("ResultSet".equals(handle.resourceType)) {
+                    leakThreshold *= 2;
+                }
                 
                 // Check if resource has been open for more than threshold (likely leak)
                 if (currentTime - handle.createdTime > leakThreshold) {

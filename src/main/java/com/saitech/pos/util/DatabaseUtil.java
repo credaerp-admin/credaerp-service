@@ -90,7 +90,9 @@ public class DatabaseUtil {
         for (int attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
             try {
                 Connection rawConnection = getOrCreateDataSource().getConnection();
-                return MonitoringJdbc.wrapConnection(rawConnection);
+                Connection wrapped = MonitoringJdbc.wrapConnection(rawConnection);
+                logger.debug("Database connection acquired: {}", wrapped);
+                return wrapped;
             } catch (SQLException e) {
                 lastException = e;
                 if (attempt < MAX_RETRY_ATTEMPTS) {

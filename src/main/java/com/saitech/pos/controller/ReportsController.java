@@ -179,6 +179,7 @@ public class ReportsController implements Initializable {
     private LocalDateTime endDateTime;
     private boolean activeReportFiltersPinned;
     private final Map<Integer, ColumnType> columnTypeMap = new HashMap<>();
+    private final Map<Integer, String> columnTitleMap = new HashMap<>(); // Logical title tracker for totals
     private final AtomicLong serverPageRequestVersion = new AtomicLong();
     private final AtomicLong gstWorkspaceRequestVersion = new AtomicLong();
     private boolean reportGenerated = false;
@@ -511,37 +512,46 @@ public class ReportsController implements Initializable {
         BigDecimal totalTax = BigDecimal.ZERO;
         BigDecimal totalNet = BigDecimal.ZERO;
 
-        // Cache column titles once outside the loop — avoids repeated JavaFX node lookup per row
-        List<TableColumn<ObservableList<String>, ?>> cols = reportsTable.getColumns();
-        Map<Integer, String> cachedColTitles = new HashMap<>();
-        for (Map.Entry<Integer, ColumnType> entry : columnTypeMap.entrySet()) {
-            int idx = entry.getKey();
-            if (idx < cols.size()) {
-                cachedColTitles.put(idx, cols.get(idx).getText().toUpperCase());
-            }
-        }
-
         for (ObservableList<String> row : filteredData) {
             for (Map.Entry<Integer, ColumnType> entry : columnTypeMap.entrySet()) {
                 int idx = entry.getKey();
                 ColumnType type = entry.getValue();
+                
                 if (idx < row.size()) {
                     String val = row.get(idx);
                     if (val == null || val.isBlank()) continue;
+                    
                     try {
-                        BigDecimal amt = new BigDecimal(val.replace(",", ""));
-                        if (type == ColumnType.AMOUNT) {
-                            String title = cachedColTitles.getOrDefault(idx, "");
-                            if (title.contains("TAXABLE")) totalTaxable = totalTaxable.add(amt);
-                            else if (title.contains("TAX")) totalTax = totalTax.add(amt);
-                            else if (title.contains("NET") || title.contains("TOTAL") || title.contains("GROSS")) totalNet = totalNet.add(amt);
+                        // Clean currency symbols, commas, and formatting noise (e.g., 'Rs. ', '%')
+                        String cleanVal = val.replaceAll("[^0-9.\\-]", "");
+                        if (cleanVal.isEmpty() || cleanVal.equals("-")) continue;
+                        
+                        BigDecimal amt = new BigDecimal(cleanVal);
+                        if (type == ColumnType.AMOUNT || type == ColumnType.QTY) {
+                            String title = columnTitleMap.getOrDefault(idx, "").toUpperCase();
+                            
+                            // 1. Primary Taxable/Debit Slot
+                            if (title.contains("TAXABLE") || title.contains("DEBIT")) {
+                                totalTaxable = totalTaxable.add(amt);
+                            } 
+                            // 2. Primary Tax/Credit Slot
+                            else if (title.contains("TAX") || title.contains("CREDIT") || 
+                                     title.equals("CGST") || title.equals("SGST") || title.equals("IGST")) {
+                                totalTax = totalTax.add(amt);
+                            } 
+                            // 3. Primary Total/Balance Slot
+                            else if (title.contains("NET") || title.contains("TOTAL") || title.contains("GROSS") || 
+                                     title.contains("BALANCE") || title.contains("AMOUNT") || title.contains("VALUE") ||
+                                     title.contains("DEBIT NOTE") || title.contains("CREDIT NOTE")) {
+                                totalNet = totalNet.add(amt);
+                            }
                         }
                     } catch (Exception ignored) {}
                 }
             }
         }
 
-        final String summaryText = String.format("Taxable: Rs. %,.2f | Tax: Rs. %,.2f | Total: Rs. %,.2f",
+        final String summaryText = String.format("Taxable/Debit: Rs. %,.2f | Tax/Credit: Rs. %,.2f | Total: Rs. %,.2f",
                 totalTaxable, totalTax, totalNet);
         Platform.runLater(() -> reportSummaryLabel.setText(summaryText));
     }
@@ -886,6 +896,7 @@ public class ReportsController implements Initializable {
         reportsTable.getColumns().clear();
         reportsTable.getItems().clear();
         columnTypeMap.clear();      // CRITICAL — prevents type corruption on report switch
+        columnTitleMap.clear();     // CRITICAL — prevents stale floating total calculation
         reportRowMeta.clear();      // CRITICAL — prevents stale drill-down metadata
         masterData.clear();
         filteredData.clear();
@@ -1138,8 +1149,15 @@ public class ReportsController implements Initializable {
             @Override
             protected void succeeded() {
                 setUIBusy(false);
-                renderCurrentPage();
-                reportsTable.setVisible(true);
+                // CRITICAL: Use Platform.runLater to defer renderCurrentPage() so that any
+                // data-setting Platform.runLater() calls queued from inside the background thread
+                // (e.g., filteredData.setAll()) are guaranteed to execute first.
+                // Without this deferral, renderCurrentPage() → updatePaginationUI() sees
+                // filteredData.size() == 0 (race condition) and shows "Showing 0-0 of 0 items".
+                Platform.runLater(() -> {
+                    renderCurrentPage();
+                    reportsTable.setVisible(true);
+                });
             }
 
             @Override
@@ -1259,6 +1277,8 @@ public class ReportsController implements Initializable {
     private void addColumn(String title, int index, double ratio, ColumnType type) {
         // Using the new hybrid configurator to handle fixed (Date/Amount) vs flexible (Text) sizing
         reportsTable.getColumns().add(ReportTableConfigurator.buildListColumn(title, index, ratio, type, reportsTable));
+        columnTypeMap.put(index, type);
+        columnTitleMap.put(index, title.toUpperCase());
     }
 
 
@@ -1268,17 +1288,20 @@ public class ReportsController implements Initializable {
         addColumn("Invoice No", 0, 0.104); addColumn("Date/Time", 1, 0.122, ColumnType.DATETIME); addColumn("Customer", 2, 0.13); addColumn("PayMode", 3, 0.087); addColumn("Tax", 4, 0.078, ColumnType.AMOUNT); addColumn("Total", 5, 0.104, ColumnType.AMOUNT);
     }
     private void setupGstr1Columns() {
-        addColumn("Table", 0, 0.07);
-        addColumn("Ref / Invoice", 1, 0.11);
-        addColumn("Date", 2, 0.08, ColumnType.DATE);
-        addColumn("GSTIN / POS", 3, 0.10);
-        addColumn("Recipient", 4, 0.18);
-        addColumn("POS / Nature", 5, 0.12);
-        addColumn("Docs", 6, 0.05, ColumnType.INTEGER);
-        addColumn("Taxable", 7, 0.08, ColumnType.AMOUNT);
-        addColumn("Rate%", 8, 0.06, ColumnType.INTEGER);
-        addColumn("Tax", 9, 0.08, ColumnType.AMOUNT);
-        addColumn("Total", 10, 0.07, ColumnType.AMOUNT);
+        addColumn("Table", 0, 0.06);
+        addColumn("Ref / Invoice", 1, 0.09);
+        addColumn("Date", 2, 0.07, ColumnType.DATE);
+        addColumn("GSTIN / POS", 3, 0.09);
+        addColumn("Recipient", 4, 0.15);
+        addColumn("POS / Nature", 5, 0.09);
+        addColumn("Taxable", 6, 0.07, ColumnType.AMOUNT);
+        addColumn("Rate%", 7, 0.04, ColumnType.INTEGER);
+        addColumn("CGST", 8, 0.07, ColumnType.AMOUNT);
+        addColumn("SGST", 9, 0.07, ColumnType.AMOUNT);
+        addColumn("IGST", 10, 0.07, ColumnType.AMOUNT);
+        addColumn("Tax", 11, 0.07, ColumnType.AMOUNT);
+        addColumn("Inv Value", 12, 0.07, ColumnType.AMOUNT);
+        addColumn("RCM", 13, 0.03);
     }
     private void setupGstr1FiledVsBooksColumns() {
         addColumn("Section", 0, 0.096);
@@ -1299,31 +1322,33 @@ public class ReportsController implements Initializable {
         addColumn("Med Name", 0, 0.174); addColumn("Net Content", 1, 0.087); addColumn("Batch", 2, 0.087); addColumn("Qty", 3, 0.052, ColumnType.QTY); addColumn("Expiry", 4, 0.078, ColumnType.DATE); addColumn("Value", 5, 0.087, ColumnType.AMOUNT); addColumn("Status", 6, 0.087);
     }
     private void setupHsnColumns() {
-        addColumn("Classification", 0, 0.096);
-        addColumn("HSN", 1, 0.078);
-        addColumn("Item Name", 2, 0.191);
-        addColumn("UQC", 3, 0.061);
-        addColumn("Qty", 4, 0.07, ColumnType.QTY);
-        addColumn("Net Content", 5, 0.096, ColumnType.QTY);
-        addColumn("Taxable", 6, 0.096, ColumnType.AMOUNT);
-        addColumn("IGST", 7, 0.087, ColumnType.AMOUNT);
-        addColumn("CGST", 8, 0.087, ColumnType.AMOUNT);
-        addColumn("SGST", 9, 0.087, ColumnType.AMOUNT);
-        addColumn("Tax", 10, 0.087, ColumnType.AMOUNT);
-        addColumn("Total", 11, 0.104, ColumnType.AMOUNT);
+        addColumn("Classification", 0, 0.08);
+        addColumn("HSN", 1, 0.07);
+        addColumn("Description", 2, 0.15);
+        addColumn("Item Name", 3, 0.15);
+        addColumn("UQC", 4, 0.05);
+        addColumn("Qty", 5, 0.06, ColumnType.QTY);
+        addColumn("Net Content", 6, 0.08, ColumnType.QTY);
+        addColumn("Taxable", 7, 0.08, ColumnType.AMOUNT);
+        addColumn("IGST", 8, 0.07, ColumnType.AMOUNT);
+        addColumn("CGST", 9, 0.07, ColumnType.AMOUNT);
+        addColumn("SGST", 10, 0.07, ColumnType.AMOUNT);
+        addColumn("Tax", 11, 0.07, ColumnType.AMOUNT);
+        addColumn("Total", 12, 0.08, ColumnType.AMOUNT);
     }
     private void setupHsnInwardColumns() {
-        addColumn("HSN", 0, 0.078);
-        addColumn("Item Name", 1, 0.209);
-        addColumn("UQC", 2, 0.061);
-        addColumn("Qty", 3, 0.07, ColumnType.QTY);
-        addColumn("Net Content", 4, 0.096, ColumnType.QTY);
-        addColumn("Taxable", 5, 0.096, ColumnType.AMOUNT);
-        addColumn("IGST", 6, 0.087, ColumnType.AMOUNT);
-        addColumn("CGST", 7, 0.087, ColumnType.AMOUNT);
-        addColumn("SGST", 8, 0.087, ColumnType.AMOUNT);
-        addColumn("Tax", 9, 0.087, ColumnType.AMOUNT);
-        addColumn("Total", 10, 0.104, ColumnType.AMOUNT);
+        addColumn("HSN", 0, 0.07);
+        addColumn("Description", 1, 0.15);
+        addColumn("Item Name", 2, 0.15);
+        addColumn("UQC", 3, 0.05);
+        addColumn("Qty", 4, 0.06, ColumnType.QTY);
+        addColumn("Net Content", 5, 0.08, ColumnType.QTY);
+        addColumn("Taxable", 6, 0.08, ColumnType.AMOUNT);
+        addColumn("IGST", 7, 0.07, ColumnType.AMOUNT);
+        addColumn("CGST", 8, 0.07, ColumnType.AMOUNT);
+        addColumn("SGST", 9, 0.07, ColumnType.AMOUNT);
+        addColumn("Tax", 10, 0.07, ColumnType.AMOUNT);
+        addColumn("Total", 11, 0.08, ColumnType.AMOUNT);
     }
     private void setupPurchaseColumns() {
         addColumn("Inv No", 0, 0.096); addColumn("Vendor", 1, 0.13); addColumn("Date", 2, 0.078, ColumnType.DATE); addColumn("Gross", 3, 0.087, ColumnType.AMOUNT); addColumn("Tax", 4, 0.078, ColumnType.AMOUNT); addColumn("Net", 5, 0.096, ColumnType.AMOUNT);
@@ -2263,11 +2288,14 @@ public class ReportsController implements Initializable {
                 (String) m.get("gstin"),
                 (String) m.get("recipient_name"),
                 (String) m.get("supply_nature"),
-                m.get("document_count").toString(),
                 formatAmount((BigDecimal) m.get("taxable_value")),
                 m.get("rate").toString(),
+                formatAmount((BigDecimal) m.get("total_cgst")),
+                formatAmount((BigDecimal) m.get("total_sgst")),
+                formatAmount((BigDecimal) m.get("total_igst")),
                 formatAmount((BigDecimal) m.get("total_tax")),
-                formatAmount((BigDecimal) m.get("total_value"))
+                formatAmount((BigDecimal) m.get("total_invoice_value")),
+                (Boolean) m.get("reverse_charge") ? "Y" : "N"
             );
             Integer saleId = (Integer) m.get("sales_invoice_id");
             if (saleId != null) {
@@ -2546,6 +2574,7 @@ public class ReportsController implements Initializable {
         return list.stream().map(m -> FXCollections.observableArrayList(
                 (String) m.get("classification"),
                 (String) m.get("hsn"),
+                (String) m.get("hsn_description"),
                 (String) m.get("item_name"),
                 Objects.toString(m.get("uqc"), "OTH"),
                 formatQuantity(m.get("unit_qty")),
@@ -2561,6 +2590,7 @@ public class ReportsController implements Initializable {
     private List<ObservableList<String>> mapHsnInwardToReportData(List<Map<String, Object>> list) {
         return list.stream().map(m -> FXCollections.observableArrayList(
                 (String) m.get("hsn"),
+                (String) m.get("hsn_description"),
                 (String) m.get("item_name"),
                 Objects.toString(m.get("uqc"), "OTH"),
                 formatQuantity(m.get("unit_qty")),

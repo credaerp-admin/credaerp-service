@@ -574,68 +574,100 @@ public class GstFilingController implements Initializable {
                 gstr1Table.getColumns().clear();
                 if (data != null && !data.isEmpty()) {
                     gstr1Table.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
-                    Map<String, Object> firstRow = data.getFirst();
+                    TableFormatUtil.configureStandardTable(gstr1Table);
 
-                    // Deterministic ordered column keys to prevent layout shifting
-                    List<String> orderedKeys = Arrays.asList(
-                            "type", "hsn_sac", "description", "uqc", "gstin", "recipient_name", 
-                            "invoice_no", "invoice_date", "original_invoice_no", "original_invoice_date", 
-                            "note_no", "note_date", "note_type", "pos", "section", "total_quantity", 
-                            "rate", "invoice_value", "total_value", "taxable_value", 
-                            "integrated_tax_amount", "central_tax_amount", "state_tax_amount", "cess_amount"
-                    );
+                    // ── Section-aware GST portal column definitions ─────────────────────────────
+                    // Keys MUST match mapGstResultSet() output in TaxReportDAO
+                    record GstrCol(String header, String key, double ratio, ColumnType type) {}
 
-                    // Smart width allocation for GSTR-1 columns
-                    List<ReportColumnConfig<Map<String, Object>>> configs = new ArrayList<>();
-                    double totalWeight = 0;
-                    
-                    for (String key : orderedKeys) {
-                        if (!firstRow.containsKey(key)) continue;
-                        
-                        double weight = 0.10; // Default
-                        if (key.contains("recipient") || key.contains("description"))
-                            weight = 0.30;
-                        else if (key.contains("invoice_no") || key.contains("note_no"))
-                            weight = 0.20;
-                        else if (key.contains("gstin"))
-                            weight = 0.18;
-                        else if (key.contains("original_invoice_no"))
-                            weight = 0.18; // The "Note" reference
-                        else if (key.contains("date"))
-                            weight = 0.12;
-                        else if (key.contains("pos") || key.contains("section") || key.contains("type"))
-                            weight = 0.10;
-                        else if (key.contains("value") || key.contains("tax") || key.contains("amount") || key.contains("rate") || key.contains("quantity"))
-                            weight = 0.14;
-
-                        totalWeight += weight;
-                        String header = key.replace("_", " ").toUpperCase();
-                        if (key.equals("original_invoice_no"))
-                            header = "ORIGINAL INV / NOTE";
-
-                        ColumnType type = ColumnType.TEXT;
-                        if (key.contains("value") || key.contains("tax") || key.contains("amount") || key.contains("rate") || key.contains("quantity"))
-                            type = ColumnType.AMOUNT;
-                        else if (key.contains("date"))
-                            type = ColumnType.DATE;
-
-                        configs.add(new ReportColumnConfig<>(header, key, weight, type));
+                    List<GstrCol> columns;
+                    if ("B2B Invoices".equals(selection) || "B2CL (Large)".equals(selection)) {
+                        columns = List.of(
+                            new GstrCol("GSTIN",                  "gstin",                0.16, ColumnType.TEXT),
+                            new GstrCol("RECIPIENT NAME",         "recipient_name",        0.18, ColumnType.TEXT),
+                            new GstrCol("INVOICE NO",             "invoice_no",            0.12, ColumnType.TEXT),
+                            new GstrCol("INVOICE DATE",           "invoice_date",          0.10, ColumnType.DATE),
+                            new GstrCol("INVOICE VALUE",          "total_invoice_value",   0.10, ColumnType.AMOUNT),
+                            new GstrCol("POS STATE",              "pos_state",             0.08, ColumnType.TEXT),
+                            new GstrCol("REVERSE CHARGE",         "reverse_charge",        0.07, ColumnType.TEXT),
+                            new GstrCol("INV TYPE",               "invoice_type",          0.07, ColumnType.TEXT),
+                            new GstrCol("RATE (%)",               "rate",                  0.06, ColumnType.AMOUNT),
+                            new GstrCol("TAXABLE VALUE",          "taxable_value",         0.10, ColumnType.AMOUNT),
+                            new GstrCol("IGST",                   "total_igst",            0.09, ColumnType.AMOUNT),
+                            new GstrCol("CGST",                   "total_cgst",            0.09, ColumnType.AMOUNT),
+                            new GstrCol("SGST/UTGST",             "total_sgst",            0.09, ColumnType.AMOUNT),
+                            new GstrCol("CESS",                   "cess_amount",           0.07, ColumnType.AMOUNT)
+                        );
+                    } else if ("B2CS (Small)".equals(selection)) {
+                        columns = List.of(
+                            new GstrCol("TYPE",                   "supply_nature",         0.10, ColumnType.TEXT),
+                            new GstrCol("POS STATE",              "pos_state",             0.10, ColumnType.TEXT),
+                            new GstrCol("RATE (%)",               "rate",                  0.08, ColumnType.AMOUNT),
+                            new GstrCol("TAXABLE VALUE",          "taxable_value",         0.14, ColumnType.AMOUNT),
+                            new GstrCol("IGST",                   "total_igst",            0.12, ColumnType.AMOUNT),
+                            new GstrCol("CGST",                   "total_cgst",            0.12, ColumnType.AMOUNT),
+                            new GstrCol("SGST/UTGST",             "total_sgst",            0.12, ColumnType.AMOUNT),
+                            new GstrCol("CESS",                   "cess_amount",           0.10, ColumnType.AMOUNT),
+                            new GstrCol("TOTAL TAX",              "total_tax",             0.12, ColumnType.AMOUNT)
+                        );
+                    } else if ("Credit/Debit Notes".equals(selection)) {
+                        columns = List.of(
+                            new GstrCol("SECTION",                "section",               0.07, ColumnType.TEXT),
+                            new GstrCol("GSTIN",                  "gstin",                0.14, ColumnType.TEXT),
+                            new GstrCol("RECIPIENT NAME",         "recipient_name",        0.16, ColumnType.TEXT),
+                            new GstrCol("NOTE NO",                "invoice_no",            0.10, ColumnType.TEXT),
+                            new GstrCol("NOTE DATE",              "invoice_date",          0.09, ColumnType.DATE),
+                            new GstrCol("ORIGINAL INVOICE",       "original_invoice_no",   0.10, ColumnType.TEXT),
+                            new GstrCol("ORIGINAL DATE",          "original_invoice_date", 0.09, ColumnType.DATE),
+                            new GstrCol("RATE (%)",               "rate",                  0.06, ColumnType.AMOUNT),
+                            new GstrCol("TAXABLE VALUE",          "taxable_value",         0.10, ColumnType.AMOUNT),
+                            new GstrCol("IGST",                   "total_igst",            0.08, ColumnType.AMOUNT),
+                            new GstrCol("CGST",                   "total_cgst",            0.08, ColumnType.AMOUNT),
+                            new GstrCol("SGST/UTGST",             "total_sgst",            0.08, ColumnType.AMOUNT),
+                            new GstrCol("CESS",                   "cess_amount",           0.05, ColumnType.AMOUNT)
+                        );
+                    } else if ("HSN Summary".equals(selection)) {
+                        // HSN data comes from getHSNSummary — different DAO method, different keys
+                        columns = List.of(
+                            new GstrCol("CLASS",                  "classification",        0.06, ColumnType.TEXT),
+                            new GstrCol("HSN/SAC CODE",           "hsn",                   0.10, ColumnType.TEXT),
+                            new GstrCol("DESCRIPTION",            "hsn_description",       0.22, ColumnType.TEXT),
+                            new GstrCol("UQC",                    "uqc",                   0.06, ColumnType.TEXT),
+                            new GstrCol("TOTAL QUANTITY",         "total_pieces",          0.08, ColumnType.QTY),
+                            new GstrCol("TOTAL VALUE",            "total",                 0.10, ColumnType.AMOUNT),
+                            new GstrCol("TAXABLE VALUE",          "taxable_value",         0.10, ColumnType.AMOUNT),
+                            new GstrCol("IGST",                   "igst",                  0.09, ColumnType.AMOUNT),
+                            new GstrCol("CGST",                   "cgst",                  0.09, ColumnType.AMOUNT),
+                            new GstrCol("SGST/UTGST",             "sgst",                  0.09, ColumnType.AMOUNT),
+                            new GstrCol("CESS",                   "cess_amount",           0.01, ColumnType.AMOUNT)
+                        );
+                    } else {
+                        // Fallback for future sections
+                        columns = List.of(
+                            new GstrCol("SECTION",      "section",        0.10, ColumnType.TEXT),
+                            new GstrCol("INVOICE NO",   "invoice_no",     0.15, ColumnType.TEXT),
+                            new GstrCol("DATE",         "invoice_date",   0.10, ColumnType.DATE),
+                            new GstrCol("TAXABLE",      "taxable_value",  0.15, ColumnType.AMOUNT),
+                            new GstrCol("CGST",         "total_cgst",     0.12, ColumnType.AMOUNT),
+                            new GstrCol("SGST",         "total_sgst",     0.12, ColumnType.AMOUNT),
+                            new GstrCol("IGST",         "total_igst",     0.12, ColumnType.AMOUNT),
+                            new GstrCol("TOTAL TAX",    "total_tax",      0.14, ColumnType.AMOUNT)
+                        );
                     }
 
-                    // Normalize weights and add columns using hybrid sizing model
-                    for (ReportColumnConfig<Map<String, Object>> config : configs) {
-                        config.setWidthRatio(config.getWidthRatio() / totalWeight);
-                        
-                        var col = ReportTableConfigurator.buildMapColumn(
-                            config.getHeader(), config.getKey(), config.getWidthRatio(), config.getType(), gstr1Table
-                        );
-                        
-                        TableFormatUtil.setupWrappingHeader(col); // Apply multi-line headers
+                    // Build columns — only show columns whose key exists in the first data row
+                    Map<String, Object> firstRow = data.getFirst();
+                    for (GstrCol c : columns) {
+                        if (!firstRow.containsKey(c.key())) continue; // Skip if key missing from DAO
+                        var col = ReportTableConfigurator.buildMapColumn(c.header(), c.key(), c.ratio(), c.type(), gstr1Table);
+                        TableFormatUtil.setupWrappingHeader(col);
                         gstr1Table.getColumns().add(col);
                     }
+
                     gstr1Table.setItems(FXCollections.observableArrayList(data));
                 } else {
                     gstr1Table.setItems(FXCollections.observableArrayList());
+                    gstr1Table.setPlaceholder(new Label("No data found for this section in the selected period."));
                 }
             });
         });
@@ -697,15 +729,16 @@ public class GstFilingController implements Initializable {
         boolean isGstr3b = firstRow.containsKey("table_code") && firstRow.containsKey("metric");
 
         if (isGstr3b) {
-            // Explicit column definitions for GSTR-3B with optimized hybrid sizing
-            addCol(table, "TABLE", "table_code", 0.08, ColumnType.TEXT);
-            addCol(table, "METRIC / DESCRIPTION", "metric", 0.45, ColumnType.TEXT);
-            addCol(table, "TAXABLE VALUE", "taxable_value", 0.15, ColumnType.AMOUNT);
-            addCol(table, "IGST", "igst", 0.12, ColumnType.AMOUNT);
-            addCol(table, "CGST", "cgst", 0.10, ColumnType.AMOUNT);
-            addCol(table, "SGST", "sgst", 0.10, ColumnType.AMOUNT);
-            addCol(table, "TOTAL TAX", "total_tax", 0.12, ColumnType.AMOUNT);
-            addCol(table, "NOTE", "note", 0.10, ColumnType.TEXT);
+            // Explicit column definitions for GSTR-3B with balanced proportional widths (total = 1.0)
+            // METRIC column deliberately kept wide so descriptions don't truncate — they now wrap
+            addCol(table, "TABLE",        "table_code",   0.07, ColumnType.TEXT);
+            addCol(table, "METRIC / DESCRIPTION", "metric", 0.38, ColumnType.TEXT); // wrapText applied by TableFormatUtil
+            addCol(table, "TAXABLE VALUE", "taxable_value", 0.13, ColumnType.AMOUNT);
+            addCol(table, "IGST",          "igst",          0.10, ColumnType.AMOUNT);
+            addCol(table, "CGST",          "cgst",          0.10, ColumnType.AMOUNT);
+            addCol(table, "SGST/UTGST",    "sgst",          0.10, ColumnType.AMOUNT);
+            addCol(table, "TOTAL TAX",     "total_tax",     0.10, ColumnType.AMOUNT);
+            addCol(table, "REMARKS",       "note",          0.12, ColumnType.TEXT); // "REMARKS" triggers wrap
         } else {
             // Generic fallback for other dynamic tables
             TableFormatUtil.configureStandardTable(table);

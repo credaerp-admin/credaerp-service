@@ -195,23 +195,25 @@ public class TableFormatUtil {
                             setAlignment(Pos.CENTER_LEFT);
                         }
 
-                        // Wrapping Logic: Only wrap for long text fields
+                        // Wrapping Logic: Only wrap for long descriptive text fields
+                        // GSTR-3B: METRIC / DESCRIPTION must wrap for readability
                         String header = (col.getText() != null) ? col.getText().toUpperCase() : "";
                         boolean allowsWrap = type == ColumnType.TEXT &&
                                 (header.contains("DESCRIPTION") || header.contains("NAME") || header.contains("REASON")
-                                        || header.contains("ITEM") || header.contains("NOTE"));
+                                        || header.contains("ITEM") || header.contains("NOTE") || header.contains("METRIC")
+                                        || header.contains("ADDRESS") || header.contains("HINT") || header.contains("REMARK"));
 
                         if (!allowsWrap) {
                             textNode.wrappingWidthProperty().unbind();
-                            textNode.setWrappingWidth(0); // Disable wrapping for IDs/Dates
+                            textNode.setWrappingWidth(0); // Disable wrapping for IDs/Dates/Amounts
                         } else {
                             if (!textNode.wrappingWidthProperty().isBound()) {
                                 textNode.wrappingWidthProperty().bind(column.widthProperty().subtract(20));
                             }
                         }
 
-                        // Limit row height to approximately 3 lines for clean Tally-like data grid
-                        setMaxHeight(64); 
+                        // Allow up to 4 lines for GSTR-3B descriptions (enterprise-grade readability)
+                        setMaxHeight(80); 
                     }
 
                     tooltip.setText(itemString);
@@ -255,9 +257,12 @@ public class TableFormatUtil {
         if (title == null)
             return false;
         String t = title.toUpperCase();
-        return t.contains("STATUS") || t.contains("TYPE") || t.contains("PAYMODE") ||
-                t.contains("CLASSIFICATION") || t.contains("SECTION") || t.contains("SUPPLY") ||
-                t.contains("SEVERITY") || t.contains("METRIC");
+        // NOTE: "METRIC" intentionally removed — GSTR-3B description column must render as wrapping text, not badge.
+        // "SUPPLY" kept only for supply_type STATUS badges, not long descriptions.
+        return t.equals("STATUS") || t.equals("TYPE") || t.equals("PAYMODE") ||
+                t.equals("SECTION") || t.equals("SEVERITY") ||
+                t.equals("SUPPLY TYPE") || t.equals("CLASSIFICATION") ||
+                (t.contains("STATUS") && !t.contains("DESCRIPTION") && !t.contains("METRIC"));
     }
 
     private static String resolveBadgeStyle(String value) {

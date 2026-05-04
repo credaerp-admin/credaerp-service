@@ -356,6 +356,7 @@ public class TaxReportDAO {
                     String reportHsn = normalizedHsn.isBlank() ? "UNSPECIFIED" : normalizedHsn;
                     map.put("classification", JdbcUtil.safeGetString(rs, "classification"));
                     map.put("hsn", reportHsn);
+                    map.put("hsn_description", resolveHsnDescription(reportHsn, JdbcUtil.safeGetInt(rs, "item_count")));
                     map.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
                     map.put("uqc", JdbcUtil.safeGetString(rs, "uqc"));
                     map.put("unit_qty", JdbcUtil.safeGetBigDecimal(rs, "unit_qty"));
@@ -366,6 +367,8 @@ public class TaxReportDAO {
                     map.put("igst", JdbcUtil.safeGetBigDecimal(rs, "total_igst"));
                     map.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
                     map.put("total", JdbcUtil.safeGetBigDecimal(rs, "total_value"));
+                    map.put("cess_amount", BigDecimal.ZERO); // GST portal compliance — Cess not applicable for pharmacy
+
                     reports.add(map);
                 }
             }
@@ -397,8 +400,8 @@ public class TaxReportDAO {
         map.put("invoice_date", rs.getDate("invoice_date") != null ? rs.getDate("invoice_date").toLocalDate() : null);
         map.put("gstin", JdbcUtil.safeGetString(rs, "gstin"));
         map.put("recipient_name", JdbcUtil.safeGetString(rs, "recipient_name"));
-        map.put("pos_state", JdbcUtil.safeGetString(rs, "pos_state_code"));
-        map.put("supply_nature", JdbcUtil.safeGetString(rs, "supply_nature"));
+        map.put("pos_state", JdbcUtil.safeGetString(rs, "pos_state_code"));   // Display key
+        map.put("supply_nature", JdbcUtil.safeGetString(rs, "supply_nature")); // INTRA/INTER
         map.put("rate", JdbcUtil.safeGetBigDecimal(rs, "rate"));
         map.put("taxable_value", JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
         map.put("total_cgst", JdbcUtil.safeGetBigDecimal(rs, "total_cgst"));
@@ -406,8 +409,18 @@ public class TaxReportDAO {
         map.put("total_igst", JdbcUtil.safeGetBigDecimal(rs, "total_igst"));
         map.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
         map.put("total_value", JdbcUtil.safeGetBigDecimal(rs, "total_value"));
+        map.put("total_invoice_value", JdbcUtil.safeGetBigDecimal(rs, "total_invoice_value"));
+        map.put("reverse_charge", rs.getBoolean("reverse_charge") ? "Y" : "N"); // String for UI display
         map.put("invoice_type", JdbcUtil.safeGetString(rs, "invoice_type"));
-        
+        map.put("document_type", JdbcUtil.safeGetString(rs, "document_type"));
+        // Credit/Debit Note specific fields
+        map.put("original_invoice_no", JdbcUtil.safeGetString(rs, "original_invoice_no"));
+        map.put("original_invoice_date", rs.getDate("original_invoice_date") != null
+                ? rs.getDate("original_invoice_date").toLocalDate() : null);
+        // Document summary fields
+        map.put("document_count", rs.getInt("document_count"));
+        // Cess — pharmacy/FMCG: always zero; included for GST portal structure completeness
+        map.put("cess_amount", BigDecimal.ZERO);
         return map;
     }
 
@@ -582,32 +595,32 @@ public class TaxReportDAO {
                 " WHERE return_date >= ? AND return_date <= ? AND tenant_id = ? " +
                 ") " +
                 "SELECT section, invoice_no, invoice_date, gstin, recipient_name, pos_state_code, supply_nature, rate, " +
-                "       taxable_value, total_cgst, total_sgst, total_igst, total_tax, row_total_value AS total_value, 1 AS document_count, " +
+                "       taxable_value, total_cgst, total_sgst, total_igst, total_tax, row_total_value AS total_value, total_invoice_value, 1 AS document_count, " +
                 "       reverse_charge, document_type, invoice_type, original_invoice_no, original_invoice_date, sales_invoice_id " +
                 "FROM prepared_rows WHERE section IN ('B2B', 'B2CL', 'B2BA', 'B2CLA') " +
                 "UNION ALL " +
                 "SELECT section, 'SUMMARY' AS invoice_no, MAX(invoice_date) AS invoice_date, 'URP' AS gstin, " +
                 "       'B2C Small Supplies' AS recipient_name, pos_state_code, supply_nature, rate, " +
-                "       SUM(taxable_value) AS taxable_value, SUM(total_cgst) AS total_cgst, SUM(total_sgst) AS total_sgst, SUM(total_igst) AS total_igst, SUM(total_tax) AS total_tax, SUM(row_total_value) AS total_value, COUNT(DISTINCT sales_invoice_id) AS document_count, " +
+                "       SUM(taxable_value) AS taxable_value, SUM(total_cgst) AS total_cgst, SUM(total_sgst) AS total_sgst, SUM(total_igst) AS total_igst, SUM(total_tax) AS total_tax, SUM(row_total_value) AS total_value, SUM(row_total_value) AS total_invoice_value, COUNT(DISTINCT sales_invoice_id) AS document_count, " +
                 "       FALSE AS reverse_charge, 'INV' AS document_type, 'REGULAR' AS invoice_type, NULL AS original_invoice_no, NULL AS original_invoice_date, NULL AS sales_invoice_id " +
                 "FROM prepared_rows WHERE section IN ('B2CS', 'B2CSA') " +
                 "GROUP BY section, pos_state_code, supply_nature, rate " +
                 "UNION ALL " +
                 "SELECT section, note_no AS invoice_no, note_date AS invoice_date, gstin, recipient_name, pos_state_code, supply_nature, rate, " +
-                "       taxable_value, total_cgst, total_sgst, total_igst, total_tax, total_value, 1 AS document_count, " +
+                "       taxable_value, total_cgst, total_sgst, total_igst, total_tax, total_value, total_value AS total_invoice_value, 1 AS document_count, " +
                 "       reverse_charge, document_type, invoice_type, original_invoice_no, original_invoice_date, sales_return_id AS sales_invoice_id " +
                 "FROM prepared_notes " +
                 "UNION ALL " +
                 "SELECT section, 'SUMMARY' AS invoice_no, (SELECT MIN(invoice_date) FROM prepared_rows) AS invoice_date, '' AS gstin, " +
                 "       CASE section WHEN 'NIL_RATED' THEN 'Nil Rated Supplies' WHEN 'EXEMPT' THEN 'Exempt Supplies' ELSE 'Non-GST Supplies' END AS recipient_name, " +
-                "       pos_state_code, supply_nature, 0::numeric AS rate, taxable_value, 0::numeric AS total_cgst, 0::numeric AS total_sgst, 0::numeric AS total_igst, 0::numeric AS total_tax, total_value, document_count " +
+                "       pos_state_code, supply_nature, 0::numeric AS rate, taxable_value, 0::numeric AS total_cgst, 0::numeric AS total_sgst, 0::numeric AS total_igst, 0::numeric AS total_tax, total_value, total_value AS total_invoice_value, document_count " +
                 "       , FALSE AS reverse_charge, 'INV' AS document_type, 'REGULAR' AS invoice_type, NULL::text AS original_invoice_no, NULL::date AS original_invoice_date, NULL::int AS sales_invoice_id " +
                 "FROM non_taxable_summary " +
                 "UNION ALL " +
                 "SELECT 'DOC' AS section, document_category AS invoice_no, (SELECT MIN(invoice_date) FROM prepared_rows) AS invoice_date, '' AS gstin, " +
                 "       COALESCE(from_no, '-') || ' -> ' || COALESCE(to_no, '-') AS recipient_name, '' AS pos_state_code, " +
                 "       'Total ' || total_docs || ' | Cancelled ' || cancelled_docs AS supply_nature, 0::numeric AS rate, " +
-                "       0::numeric AS taxable_value, 0::numeric AS total_cgst, 0::numeric AS total_sgst, 0::numeric AS total_igst, 0::numeric AS total_tax, 0::numeric AS total_value, " +
+                "       0::numeric AS taxable_value, 0::numeric AS total_cgst, 0::numeric AS total_sgst, 0::numeric AS total_igst, 0::numeric AS total_tax, 0::numeric AS total_value, 0::numeric AS total_invoice_value, " +
                 "       net_docs AS document_count, FALSE AS reverse_charge, 'INV' AS document_type, 'REGULAR' AS invoice_type, NULL::text AS original_invoice_no, NULL::date AS original_invoice_date, NULL::int AS sales_invoice_id " +
                 "FROM document_summary WHERE total_docs > 0";
     }
@@ -678,6 +691,7 @@ public class TaxReportDAO {
                     String normalizedHsn = HsnMasterDAO.normalizeHsnCode(rawHsn);
                     String reportHsn = normalizedHsn.isBlank() ? "UNSPECIFIED" : normalizedHsn;
                     map.put("hsn", reportHsn);
+                    map.put("hsn_description", resolveHsnDescription(reportHsn, JdbcUtil.safeGetInt(rs, "item_count")));
                     map.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
                     map.put("uqc", JdbcUtil.safeGetString(rs, "uqc"));
                     map.put("unit_qty", JdbcUtil.safeGetBigDecimal(rs, "unit_qty"));

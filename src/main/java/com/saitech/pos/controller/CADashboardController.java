@@ -6,7 +6,6 @@ import com.saitech.pos.service.CADashboardService;
 import com.saitech.pos.service.GstDiagnosticService;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
-import com.saitech.pos.util.AppLogger;
 import com.saitech.pos.util.ExportStatusPopup;
 import com.saitech.pos.util.TableFormatUtil;
 import com.saitech.pos.model.ColumnType;
@@ -29,7 +28,6 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Button;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
-import javafx.scene.control.cell.MapValueFactory;
 import javafx.scene.layout.VBox;
 
 import java.io.File;
