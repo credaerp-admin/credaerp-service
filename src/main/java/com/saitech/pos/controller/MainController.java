@@ -118,7 +118,7 @@ public class MainController implements Initializable {
                     if (settings != null && settings.isEInvoiceEnabled()) {
                         new com.saitech.pos.service.IRNQueueService().startQueueProcessor();
                     } else {
-                        logger.info("E-Invoice is disabled in settings. Skipping background IRN processor.");
+                        logger.info("SYSTEM BACKGROUND_JOB action=irn_processor status=skipped reason=disabled");
                     }
                 } catch (Exception e) {
                     logger.error("Error checking E-Invoice status for background processor", e);
@@ -261,7 +261,7 @@ public class MainController implements Initializable {
         }
 
         String role = user.getRole();
-        logger.info("Applying role-based access for user: {} with role: {}", user.getUsername(), role);
+        logger.info("AUTH ROLE_ACCESS_APPLIED user={} role={}", user.getUsername(), role);
 
         // Find nav buttons and disable based on role
         navMenu.getChildren().forEach(node -> {
@@ -271,38 +271,30 @@ public class MainController implements Initializable {
                 if (text == null) return;
                 
                 text = text.trim();
-                logger.debug("Checking nav button: '{}'", text);
-
                 if (text.contains("Settings")) {
                     boolean canSettings = SessionManager.isAdmin();
                     btn.setDisable(!canSettings);
                     btn.setOpacity(canSettings ? 1.0 : 0.6);
-                    logger.debug("Button 'Settings' access: {}", canSettings);
                 } else if (text.contains("Purchase") || text.contains("Procurement")) {
                     boolean canManage = SessionManager.isManager();
                     btn.setDisable(!canManage);
                     btn.setOpacity(canManage ? 1.0 : 0.6);
-                    logger.debug("Button 'Procurement' access: {}", canManage);
                 } else if (text.contains("Reports")) {
                     boolean canManage = SessionManager.isManager();
                     btn.setDisable(!canManage);
                     btn.setOpacity(canManage ? 1.0 : 0.6);
-                    logger.debug("Button 'Reports' access: {}", canManage);
                 } else if (text.contains("Inventory")) {
                     boolean canInventory = SessionManager.hasAccess("INVENTORY");
                     btn.setDisable(!canInventory);
                     btn.setOpacity(canInventory ? 1.0 : 0.6);
-                    logger.debug("Button 'Inventory' access: {}", canInventory);
                 } else if (text.contains("Day Closure") || text.contains("EOD")) {
                     boolean canManage = SessionManager.isManager();
                     btn.setDisable(!canManage);
                     btn.setOpacity(canManage ? 1.0 : 0.6);
-                    logger.debug("Button 'Day Closure' access: {}", canManage);
                 } else if (text.contains("Vendors")) {
                     boolean canManage = SessionManager.isManager();
                     btn.setDisable(!canManage);
                     btn.setOpacity(canManage ? 1.0 : 0.6);
-                    logger.debug("Button 'Vendors' access: {}", canManage);
                 } else {
                     // POS, Dashboard, Customers, GST, E-Invoice — fully accessible
                     btn.setDisable(false);
@@ -786,6 +778,6 @@ public class MainController implements Initializable {
                 event.consume();
             }
         });
-        logger.info("Global keyboard shortcuts registered (F1-F9, Ctrl+L, F3)");
+        logger.info("SYSTEM STARTUP action=register_shortcuts status=completed");
     }
 }

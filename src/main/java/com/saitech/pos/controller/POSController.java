@@ -107,15 +107,11 @@ public class POSController implements Initializable {
     @FXML
     private TableColumn<SaleItem, String> qtyCol;
     @FXML
-    private TableColumn<SaleItem, Integer> freeQtyCol;
-    @FXML
     private TableColumn<SaleItem, Integer> looseQtyCol;
     @FXML
     private TableColumn<SaleItem, BigDecimal> mrpCol; // MRP (incl tax)
     @FXML
     private TableColumn<SaleItem, String> discCol; // Item-level discount %
-    @FXML
-    private TableColumn<SaleItem, String> discAmountCol; // Item-level flat discount (Rs.)
     @FXML
     private TableColumn<SaleItem, BigDecimal> itemPriceCol; // Base price (excl tax)
     @FXML
@@ -181,8 +177,7 @@ public class POSController implements Initializable {
     private Button splitPaymentBtn;
     @FXML
     private Label paymentSummaryLabel;
-    @FXML
-    private Button ewayBillBtn;
+
 
     // Transport Details (Phase 2)
     private String transporterId;
@@ -631,18 +626,16 @@ public class POSController implements Initializable {
     private void setupTableColumns() {
         TableFormatUtil.configureStandardTable(billTable);
         
-        // Proportional binding for columns
-        TableFormatUtil.bindColumnWidth(itemNameCol, billTable, 0.21);
+        // Proportional binding for columns (adjusted for removed free and flat disc columns)
+        TableFormatUtil.bindColumnWidth(itemNameCol, billTable, 0.25);
         TableFormatUtil.bindColumnWidth(hsnCol, billTable, 0.09);
         TableFormatUtil.bindColumnWidth(rackCol, billTable, 0.06);
         TableFormatUtil.bindColumnWidth(batchCol, billTable, 0.08);
         TableFormatUtil.bindColumnWidth(expiryCol, billTable, 0.06);
-        TableFormatUtil.bindColumnWidth(qtyCol, billTable, 0.05);
-        TableFormatUtil.bindColumnWidth(freeQtyCol, billTable, 0.04);
+        TableFormatUtil.bindColumnWidth(qtyCol, billTable, 0.07);
         TableFormatUtil.bindColumnWidth(looseQtyCol, billTable, 0.04);
         TableFormatUtil.bindColumnWidth(mrpCol, billTable, 0.07);
         TableFormatUtil.bindColumnWidth(discCol, billTable, 0.05);
-        TableFormatUtil.bindColumnWidth(discAmountCol, billTable, 0.05);
         TableFormatUtil.bindColumnWidth(cgstCol, billTable, 0.05);
         TableFormatUtil.bindColumnWidth(sgstCol, billTable, 0.05);
         TableFormatUtil.bindColumnWidth(netCol, billTable, 0.09);
@@ -825,17 +818,6 @@ public class POSController implements Initializable {
             Platform.runLater(() -> focusBillCellForEditing(item, discCol));
         });
 
-        // Free Qty Column
-        freeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
-        freeQtyCol.setCellFactory(column -> createIntegerEntryEditCell());
-        freeQtyCol.setOnEditCommit(event -> {
-            SaleItem item = event.getRowValue();
-            item.setFreeQuantity(event.getNewValue() != null ? event.getNewValue() : 0);
-            recalculateItemTaxes(item);
-            updateTotals();
-            billTable.refresh();
-            focusBillCellForEditing(item, discCol);
-        });
 
 
 
@@ -895,34 +877,6 @@ public class POSController implements Initializable {
             }
         });
 
-        // Discount Amount Column (Flat Rs)
-        discAmountCol.setCellValueFactory(cellData -> {
-            BigDecimal da = cellData.getValue().getFlatDiscount();
-            return new SimpleStringProperty(da == null || da.compareTo(BigDecimal.ZERO) == 0 ? "" : String.format("%.2f", da));
-        });
-        discAmountCol.setStyle("-fx-alignment: CENTER-RIGHT; -fx-font-weight: bold; -fx-text-fill: -t-danger;");
-        discAmountCol.setCellFactory(TextFieldTableCell.forTableColumn());
-        discAmountCol.setOnEditCommit(event -> {
-            SaleItem item = event.getRowValue();
-            String newVal = event.getNewValue();
-            try {
-                if (newVal == null || newVal.trim().isEmpty()) {
-                    item.setFlatDiscount(BigDecimal.ZERO);
-                } else {
-                    BigDecimal da = new BigDecimal(newVal.trim());
-                    if (da.compareTo(BigDecimal.ZERO) < 0) da = BigDecimal.ZERO;
-                    item.setFlatDiscount(da);
-                }
-                updateTotals();
-                billTable.refresh();
-                Platform.runLater(() -> {
-                    billTable.getSelectionModel().clearSelection();
-                    searchField.requestFocus();
-                });
-            } catch (Exception e) {
-                billTable.refresh();
-            }
-        });
 
         // Item Price Column (Base price before tax)
         itemPriceCol.setCellValueFactory(new PropertyValueFactory<>("itemPrice"));
@@ -1902,7 +1856,6 @@ public class POSController implements Initializable {
             return true;
         }
 
-        logger.debug("POS save blocked: customer selection is mandatory and dialog was dismissed.");
         showAlert("Please select a patient / customer before saving the bill.",
                 Alert.AlertType.WARNING);
         return false;
@@ -1912,7 +1865,6 @@ public class POSController implements Initializable {
     private void saveBill() {
         // Industry Standard: Check if a shift is started (Secondary Safety Check)
         if (!dayClosureDAO.hasActiveShift()) {
-            logger.debug("POS save blocked: no active shift.");
             Alert alert = new Alert(Alert.AlertType.WARNING);
             alert.setTitle("Shift Required");
             alert.setHeaderText("Till is Closed / No Active Shift");
@@ -1922,18 +1874,15 @@ public class POSController implements Initializable {
         }
 
         if (billItems.isEmpty()) {
-            logger.debug("POS save blocked: bill is empty.");
             showAlert("No items in bill", Alert.AlertType.WARNING);
             return;
         }
 
         if (!validateControlledSaleCompliance()) {
-            logger.debug("POS save blocked: controlled-sale compliance validation failed.");
             return;
         }
 
         if (!validateGstCompliance()) {
-            logger.debug("POS save blocked: GST compliance validation failed.");
             return;
         }
 
@@ -1945,20 +1894,17 @@ public class POSController implements Initializable {
         List<SalePayment> payments = buildActivePayments(netAmount);
 
         if (!payments.isEmpty() && SalePaymentUtil.total(payments).compareTo(netAmount) != 0) {
-            logger.debug("POS save blocked: payment split {} does not match net amount {}.", SalePaymentUtil.total(payments), netAmount);
             showAlert("Configured payment split no longer matches the bill total. Please reconfigure split tender.",
                     Alert.AlertType.WARNING);
             configureSplitTender();
             return;
         }
 
-        logger.debug("Proceeding with POS save. items={}, customerId={}, paymentMode={}, netAmount={}, appliedCreditNote={}, appliedCreditAmount={}",
+        logger.info("POS BILL_SAVE status=started items={} customerId={} paymentMode={} netAmount={}",
                 billItems.size(),
                 selectedCustomer != null ? selectedCustomer.getId() : 0,
                 SalePaymentUtil.summaryMode(payments, paymentMode),
-                netAmount,
-                appliedCreditNote != null ? appliedCreditNote.getReturnNo() : null,
-                appliedCreditAmountVal);
+                netAmount);
 
         PaymentService paymentService = getIntegratedPaymentService(payments);
 
@@ -3494,57 +3440,7 @@ public class POSController implements Initializable {
         });
     }
     @FXML
-    private void configureEwayBill() {
-        Dialog<Boolean> dialog = new Dialog<>();
-        dialog.setTitle("E-Way Bill / Transport Details");
-        dialog.setHeaderText("Enter transport details for GST compliance");
-        dialog.getDialogPane().getStylesheets().add(getClass().getResource("/css/style.css").toExternalForm());
-        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
 
-        GridPane grid = new GridPane();
-        grid.setHgap(10);
-        grid.setVgap(10);
-        grid.setPadding(new Insets(20, 10, 10, 10));
-
-        TextField tidField = new TextField(transporterId != null ? transporterId : "");
-        TextField tnameField = new TextField(transporterName != null ? transporterName : "");
-        TextField vnoField = new TextField(vehicleNo != null ? vehicleNo : "");
-        TextField distField = new TextField(transportDistance != null ? transportDistance.toPlainString() : "");
-
-        tidField.setPromptText("Transporter GSTIN/ID");
-        tnameField.setPromptText("Transporter Name");
-        vnoField.setPromptText("e.g. MH01AB1234");
-        distField.setPromptText("Distance in km");
-
-        grid.add(new Label("Transporter ID:"), 0, 0);
-        grid.add(tidField, 1, 0);
-        grid.add(new Label("Transporter Name:"), 0, 1);
-        grid.add(tnameField, 1, 1);
-        grid.add(new Label("Vehicle No:"), 0, 2);
-        grid.add(vnoField, 1, 2);
-        grid.add(new Label("Distance (km):"), 0, 3);
-        grid.add(distField, 1, 3);
-
-        dialog.getDialogPane().setContent(grid);
-
-        dialog.setResultConverter(dialogButton -> {
-            if (dialogButton == ButtonType.OK) {
-                transporterId = tidField.getText().trim();
-                transporterName = tnameField.getText().trim();
-                vehicleNo = vnoField.getText().trim();
-                try {
-                    String dText = distField.getText().trim();
-                    transportDistance = dText.isEmpty() ? BigDecimal.ZERO : new BigDecimal(dText);
-                } catch (Exception e) {
-                    transportDistance = BigDecimal.ZERO;
-                }
-                return true;
-            }
-            return null;
-        });
-
-        dialog.showAndWait();
-    }
     private BigDecimal parseSafeBigDecimal(String text) {
         if (text == null || text.trim().isEmpty()) return BigDecimal.ZERO;
         try {

@@ -280,7 +280,6 @@ public class DashboardController implements Initializable {
 
     private void refreshDashboard() {
         if (!refreshInProgress.compareAndSet(false, true)) {
-            logger.debug("Dashboard refresh already in progress, skipping duplicate refresh request.");
             return;
         }
 
@@ -338,7 +337,6 @@ public class DashboardController implements Initializable {
             protected void succeeded() {
                 try {
                     if (!isViewAttached()) {
-                        logger.debug("Skipping dashboard UI update because the dashboard view is detached.");
                         return;
                     }
                     DashboardData data = getValue();
@@ -366,17 +364,15 @@ public class DashboardController implements Initializable {
         LocalDateTime lastRefresh = lastAnalyticsRefresh;
         if (lastRefresh != null
                 && java.time.Duration.between(lastRefresh, LocalDateTime.now()).toMinutes() < ANALYTICS_REFRESH_COOLDOWN_MINUTES) {
-            logger.debug("Skipping analytics refresh (cooldown active). Last refresh: {}", lastRefresh);
             return;
         }
         if (!analyticsRefreshInProgress.compareAndSet(false, true)) {
-            logger.debug("Analytics cache refresh already in progress.");
             return;
         }
 
         AppExecutor.execute(() -> {
             try {
-                logger.info("Refreshing dashboard analytics cache in the background.");
+                logger.info("JOB ANALYTICS_CACHE action=refresh status=started");
                 if (analyticsDAO.refreshAnalyticsCache()) {
                     lastAnalyticsRefresh = LocalDateTime.now();
                 }
@@ -421,9 +417,7 @@ public class DashboardController implements Initializable {
         XYChart.Series<String, Number> salesSeries = new XYChart.Series<>();
         salesSeries.setName("Monthly Revenue");
         if (stats.getMonthlySales() != null) {
-            logger.info("Updating sales chart with {} data points", stats.getMonthlySales().size());
             stats.getMonthlySales().forEach((k, v) -> {
-                logger.debug("Chart Data: Month={}, Total={}", k, v);
                 salesSeries.getData().add(new XYChart.Data<>(k, v != null ? v : java.math.BigDecimal.ZERO));
             });
         } else {
@@ -494,7 +488,6 @@ public class DashboardController implements Initializable {
             return;
         }
         refreshTimeline = new Timeline(new KeyFrame(Duration.minutes(5), event -> {
-            logger.info("Auto-refreshing dashboard stats...");
             refreshDashboard();
         }));
         refreshTimeline.setCycleCount(Animation.INDEFINITE);

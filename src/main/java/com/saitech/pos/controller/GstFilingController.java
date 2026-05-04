@@ -719,7 +719,7 @@ public class GstFilingController implements Initializable {
     }
 
     private void setupDynamicTable(TableView<Map<String, Object>> table, List<Map<String, Object>> data) {
-        table.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        TableFormatUtil.configureStandardTable(table);
         table.getColumns().clear();
         if (data == null || data.isEmpty())
             return;
@@ -730,20 +730,18 @@ public class GstFilingController implements Initializable {
 
         if (isGstr3b) {
             // Explicit column definitions for GSTR-3B with balanced proportional widths (total = 1.0)
-            // METRIC column deliberately kept wide so descriptions don't truncate — they now wrap
-            addCol(table, "TABLE",        "table_code",   0.07, ColumnType.TEXT);
-            addCol(table, "METRIC / DESCRIPTION", "metric", 0.38, ColumnType.TEXT); // wrapText applied by TableFormatUtil
-            addCol(table, "TAXABLE VALUE", "taxable_value", 0.13, ColumnType.AMOUNT);
-            addCol(table, "IGST",          "igst",          0.10, ColumnType.AMOUNT);
-            addCol(table, "CGST",          "cgst",          0.10, ColumnType.AMOUNT);
-            addCol(table, "SGST/UTGST",    "sgst",          0.10, ColumnType.AMOUNT);
-            addCol(table, "TOTAL TAX",     "total_tax",     0.10, ColumnType.AMOUNT);
-            addCol(table, "REMARKS",       "note",          0.12, ColumnType.TEXT); // "REMARKS" triggers wrap
+            // METRIC column is reduced to allow wrapping, and ALL columns are forced proportional 
+            // to ensure they fit in a single view point without horizontal scrolling.
+            table.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("TABLE", "table_code", 0.07, ColumnType.TEXT), table));
+            table.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("METRIC / DESCRIPTION", "metric", 0.28, ColumnType.TEXT), table));
+            table.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("TAXABLE VALUE", "taxable_value", 0.12, ColumnType.AMOUNT), table));
+            table.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("IGST", "igst", 0.11, ColumnType.AMOUNT), table));
+            table.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("CGST", "cgst", 0.11, ColumnType.AMOUNT), table));
+            table.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("SGST/UTGST", "sgst", 0.11, ColumnType.AMOUNT), table));
+            table.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("TOTAL TAX", "total_tax", 0.11, ColumnType.AMOUNT), table));
+            table.getColumns().add(TableFormatUtil.createMapColumn(new ReportColumnConfig<>("REMARKS", "note", 0.09, ColumnType.TEXT), table));
         } else {
             // Generic fallback for other dynamic tables
-            TableFormatUtil.configureStandardTable(table);
-            table.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
-
             List<ReportColumnConfig<Map<String, Object>>> configs = new ArrayList<>();
             double totalWeight = 0;
             for (String key : firstRow.keySet()) {

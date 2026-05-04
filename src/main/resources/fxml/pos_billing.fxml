@@ -54,11 +54,9 @@
                             <TableColumn fx:id="batchCol" text="Batch" />
                             <TableColumn fx:id="expiryCol" text="Expiry" />
                             <TableColumn fx:id="qtyCol" text="Qty" />
-                            <TableColumn fx:id="freeQtyCol" text="Free" />
                             <TableColumn fx:id="looseQtyCol" text="Pcs" />
                             <TableColumn fx:id="mrpCol" text="MRP" />
                             <TableColumn fx:id="discCol" text="Disc%" />
-                            <TableColumn fx:id="discAmountCol" text="Disc ₹" />
                             <TableColumn fx:id="itemPriceCol" text="Rate" visible="false" />
                             <TableColumn fx:id="cgstCol" text="CGST" visible="true" />
                             <TableColumn fx:id="sgstCol" text="SGST" visible="true" />
@@ -203,11 +201,7 @@
                             <Region HBox.hgrow="ALWAYS" />
                             <Button fx:id="splitPaymentBtn" id="posSplitPaymentBtn" onAction="#configureSplitTender" prefHeight="32" styleClass="action-button-subtle" text="SPLIT TENDER" />
                         </HBox>
-                        <HBox alignment="CENTER_LEFT" spacing="10">
-                            <Label text="Logistics" styleClass="pos-kpi-label" />
-                            <Region HBox.hgrow="ALWAYS" />
-                            <Button fx:id="ewayBillBtn" onAction="#configureEwayBill" prefHeight="32" styleClass="action-button-subtle" text="E-WAY BILL" />
-                        </HBox>
+
                         <Label fx:id="paymentSummaryLabel" id="posPaymentSummaryLabel" text="Select payment mode" styleClass="text-muted" wrapText="true" />
                     </VBox>
 

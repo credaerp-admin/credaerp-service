@@ -146,8 +146,8 @@ public abstract class BaseDAO<T> {
             ps.setInt(2, TenantContext.getCurrentTenantId());
             boolean success = ps.executeUpdate() > 0;
             long duration = System.currentTimeMillis() - startTime;
-            if (duration > 500) {
-                logger.warn("SLOW QUERY: delete() on {} took {} ms", getTableName(), duration);
+            if (duration > 1000) {
+                logger.warn("DB SLOW_QUERY time={}ms operation=DELETE table={}", duration, getTableName());
             }
             return success;
         } catch (SQLException e) {

@@ -291,23 +291,55 @@ public class InventoryController implements Initializable {
     private void setupTable() {
         TableFormatUtil.configureStandardTable(itemTable);
         
-        // Hybrid Sizing Model: Fixed vs Flexible
-        // Standard data points use fixed widths for consistency
-        ReportTableConfigurator.configureHybridWidth(hsnCol, itemTable, 0, ColumnType.TEXT); // Fixed HSN
-        ReportTableConfigurator.configureHybridWidth(rackCol, itemTable, 0, ColumnType.TEXT); // Fixed Rack
-        ReportTableConfigurator.configureHybridWidth(mrpCol, itemTable, 0, ColumnType.AMOUNT); // Fixed MRP
-        ReportTableConfigurator.configureHybridWidth(stockCol, itemTable, 0, ColumnType.AMOUNT); // Fixed Stock
-        ReportTableConfigurator.configureHybridWidth(netContentCol, itemTable, 0, ColumnType.TEXT); // Fixed Net Content
-        ReportTableConfigurator.configureHybridWidth(reorderCol, itemTable, 0, ColumnType.INTEGER); // Fixed Min Level
-        
-        // Action column is strictly fixed
-        actionCol.setMinWidth(100);
-        actionCol.setMaxWidth(100);
-        actionCol.setPrefWidth(100);
+        // Unbind any conflicting column properties
+        nameCol.prefWidthProperty().unbind();
+        hsnCol.prefWidthProperty().unbind();
+        mfrCol.prefWidthProperty().unbind();
+        rackCol.prefWidthProperty().unbind();
+        mrpCol.prefWidthProperty().unbind();
+        netContentCol.prefWidthProperty().unbind();
+        stockCol.prefWidthProperty().unbind();
+        reorderCol.prefWidthProperty().unbind();
+        actionCol.prefWidthProperty().unbind();
 
-        // Flexible columns expand to fill the remaining space
-        TableFormatUtil.bindColumnWidth(nameCol, itemTable, 0.45);
-        TableFormatUtil.bindColumnWidth(mfrCol, itemTable, 0.25);
+        // Enforce CONSTRAINED_RESIZE_POLICY to prevent horizontal scrolling
+        itemTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+
+        // Define logical layout weights (prefWidth acts as a relative weight in constrained mode)
+        nameCol.setPrefWidth(260);
+        nameCol.setMinWidth(150);
+
+        hsnCol.setPrefWidth(80);
+        hsnCol.setMinWidth(70);
+        hsnCol.setMaxWidth(100);
+
+        mfrCol.setPrefWidth(120);
+        mfrCol.setMinWidth(100);
+
+        rackCol.setPrefWidth(80);
+        rackCol.setMinWidth(60);
+        rackCol.setMaxWidth(100);
+
+        mrpCol.setPrefWidth(100);
+        mrpCol.setMinWidth(80);
+        mrpCol.setMaxWidth(120);
+
+        netContentCol.setPrefWidth(90);
+        netContentCol.setMinWidth(70);
+        netContentCol.setMaxWidth(110);
+
+        stockCol.setPrefWidth(100);
+        stockCol.setMinWidth(80);
+        stockCol.setMaxWidth(120);
+
+        reorderCol.setPrefWidth(70);
+        reorderCol.setMinWidth(50);
+        reorderCol.setMaxWidth(90);
+
+        // Actions column remains strictly fixed
+        actionCol.setPrefWidth(90);
+        actionCol.setMinWidth(90);
+        actionCol.setMaxWidth(90);
 
         if (!itemTable.getStyleClass().contains("entry-ledger-table")) {
             itemTable.getStyleClass().add("entry-ledger-table");

@@ -93,12 +93,12 @@ public class MedicineMasterDAO {
         try (Connection conn = DatabaseUtil.getConnection()) {
             ensureSchema(conn);
             if (isEmpty(conn)) {
-                logger.info("Medicine master is empty. Starting initial population from resources...");
+                logger.info("SYSTEM STARTUP_JOB action=seed_medicine_master status=started");
                 populateDataFromResources();
             }
             importCuratedFallbackData();
             ensureIndexes(conn);
-            logger.info("Medicine master schema and reference data are ready.");
+            logger.info("SYSTEM STARTUP_JOB action=seed_medicine_master status=ready");
         } catch (Exception e) {
             logger.error("Error initializing medicine master data", e);
         }
@@ -112,7 +112,7 @@ public class MedicineMasterDAO {
             logger.warn("Update file not found: {}", file != null ? file.getAbsolutePath() : "null");
             return;
         }
-        logger.info("Importing external medicine update from: {}", file.getAbsolutePath());
+        logger.info("JOB DATA_IMPORT action=import_medicine_master source=\"{}\"", file.getAbsolutePath());
         try (java.io.InputStream in = new java.io.FileInputStream(file)) {
             populateDataFromInputStream(in, file.getName());
         } catch (Exception e) {
@@ -167,7 +167,7 @@ public class MedicineMasterDAO {
 
     private void dropTrigramIndexes(Connection conn) {
         try (Statement st = conn.createStatement()) {
-            logger.info("Dropping heavy Trigram indexes for bulk import...");
+            logger.info("DB INDEX_MAINTENANCE action=drop_trigram_indexes context=bulk_import");
             st.execute("DROP INDEX IF EXISTS idx_medicine_master_brand_trgm;");
             st.execute("DROP INDEX IF EXISTS idx_medicine_master_generic_trgm;");
         } catch (SQLException e) {
@@ -208,7 +208,7 @@ public class MedicineMasterDAO {
 
     private void populateDataFromInputStream(InputStream in, String sourceName) {
         if (!populationInProgress.compareAndSet(false, true)) {
-            logger.info("Medicine master population is already in progress. Skipping duplicate request for {}.", sourceName);
+            logger.warn("JOB DATA_IMPORT action=skip_duplicate_import source={}", sourceName);
             return;
         }
 
@@ -328,7 +328,7 @@ public class MedicineMasterDAO {
                         if (imported % IMPORT_BATCH_SIZE == 0) {
                             ps.executeBatch();
                             if (imported % 10000 == 0) {
-                                logger.info("Imported {} medicine records so far...", imported);
+                                logger.info("JOB DATA_IMPORT action=progress records_imported={}", imported);
                             }
                         }
                     } catch (Throwable t) {
@@ -345,11 +345,11 @@ public class MedicineMasterDAO {
                 // CRITICAL PERFORMANCE FIX: Update Postgres statistics after bulk import
                 // Without this, the query planner may choose sequential scans for search() queries
                 try (Statement st = conn.createStatement()) {
-                    logger.info("Updating database statistics for medicine_master...");
+                    logger.info("DB MAINTENANCE action=analyze_table table=medicine_master");
                     st.execute("ANALYZE medicine_master;");
                 }
                 
-                logger.info("Medicine master seed completed: {} imported, {} failed rows skipped.", imported, failed);
+                logger.info("JOB DATA_IMPORT action=completed records_imported={} records_failed={}", imported, failed);
                 }
             } catch (Exception e) {
                 conn.rollback();

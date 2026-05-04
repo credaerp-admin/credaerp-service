@@ -25,7 +25,7 @@ public class ApplicationHealthMonitor {
     private static final int CONNECTION_POOL_WARNING_THRESHOLD = 80;  // 80%
     private static final int CONNECTION_POOL_CRITICAL_THRESHOLD = 95; // 95%
     private static final long MEMORY_WARNING_THRESHOLD = 85;           // 85% of max
-    private static final long QUERY_SLOW_THRESHOLD_MS = 200;           // 200ms
+    private static final long QUERY_SLOW_THRESHOLD_MS = 1000;          // 1000ms
     
     // Metrics storage
     private final Map<String, Long> queryExecutionTimes = Collections.synchronizedMap(new LinkedHashMap<String, Long>() {
@@ -59,7 +59,7 @@ public class ApplicationHealthMonitor {
         
         if (executionTimeMs > QUERY_SLOW_THRESHOLD_MS) {
             slowQueries.incrementAndGet();
-            logger.warn("SLOW QUERY ({} ms): {}", executionTimeMs, 
+            logger.warn("DB SLOW_QUERY time={}ms operation=EXECUTE query=\"{}\"", executionTimeMs, 
                 query.length() > 100 ? query.substring(0, 100) + "..." : query);
         }
         
@@ -80,7 +80,7 @@ public class ApplicationHealthMonitor {
     public void recordTransactionFailure(String type, String details) {
         totalTransactions.incrementAndGet();
         transactionFailures.incrementAndGet();
-        logger.error("TRANSACTION FAILURE [{}]: {}", type, details);
+        logger.error("DB TRANSACTION_FAILURE type={} details=\"{}\"", type, details);
     }
     
     /**
@@ -210,7 +210,7 @@ public class ApplicationHealthMonitor {
         totalTransactions.set(0);
         transactionFailures.set(0);
         queryExecutionTimes.clear();
-        logger.info("Daily monitoring metrics reset");
+        logger.info("APP METRICS_RESET context=daily_reset - Daily monitoring metrics reset");
     }
     
     // ============ Inner Classes ============

@@ -1624,13 +1624,12 @@ public class ReportsController implements Initializable {
     }
 
     private void updateReportData(ObservableList<ObservableList<String>> data) {
+        // DESIGN: Only set the data — renderCurrentPage() is called exclusively from
+        // Task.succeeded() via Platform.runLater, which is guaranteed to run AFTER this
+        // Platform.runLater. This avoids double-render and stale pagination label overwrites.
         Platform.runLater(() -> {
             masterData.setAll(data);
             filteredData.setAll(data);
-            System.out.println("Rows fetched for report: " + data.size());
-            // No need to call renderCurrentPage here if it's already called in Task.succeeded()
-            // but for standard reports we might need it if they aren't paginated.
-            renderCurrentPage(); 
         });
     }
 
@@ -2203,13 +2202,27 @@ public class ReportsController implements Initializable {
         int total = totalCountForPagination();
         int from = total == 0 ? 0 : (currentPage * ROWS_PER_PAGE) + 1;
         int to = Math.min((currentPage + 1) * ROWS_PER_PAGE, total);
-        
-        Platform.runLater(() -> {
-            paginationLabel.setText(String.format("Showing %d-%d of %d items", from, to, total));
-            prevPageBtn.setDisable(currentPage == 0);
-            int maxPage = (int) Math.ceil((double) total / ROWS_PER_PAGE) - 1;
-            nextPageBtn.setDisable(currentPage >= maxPage || total == 0);
-        });
+
+        // Run synchronously on the FX thread — avoids nested Platform.runLater deferred overwrites
+        // that caused stale "0-0 of 0 items" labels when called from within an already-queued runLater.
+        Runnable update = () -> {
+            if (paginationLabel != null)
+                paginationLabel.setText(String.format("Showing %d-%d of %d items", from, to, total));
+            if (prevPageBtn != null) prevPageBtn.setDisable(currentPage == 0);
+            if (nextPageBtn != null) {
+                int maxPage = Math.max(0, (int) Math.ceil((double) total / ROWS_PER_PAGE) - 1);
+                nextPageBtn.setDisable(currentPage >= maxPage || total == 0);
+            }
+            // CRITICAL: Update the top "Showing X records" labels at the exact same time
+            // as the bottom pagination label. Previously, updateRecordMetrics(0) was called
+            // during init and never updated again upon data load completion.
+            updateRecordMetrics(total);
+        };
+        if (javafx.application.Platform.isFxApplicationThread()) {
+            update.run(); // Already on FX thread — execute immediately, no deferral
+        } else {
+            Platform.runLater(update); // Called from background thread — safe to queue
+        }
     }
 
     private void loadReportPageFromServer(int pageIdx) {
