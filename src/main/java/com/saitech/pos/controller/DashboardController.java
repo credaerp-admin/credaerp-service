@@ -49,7 +49,7 @@ public class DashboardController implements Initializable {
     private static final int EXPIRY_PREVIEW_LIMIT = 12;
     private static final int ANALYTICS_REFRESH_COOLDOWN_MINUTES = 60;
     private static final java.time.Duration BACKUP_WARNING_THRESHOLD = java.time.Duration.ofHours(24);
-    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
+    private static final Executor BACKGROUND_EXECUTOR = task -> AppExecutor.executeDbTask(task);
 
     @FXML
     private ScrollPane dashboardRoot;
@@ -101,8 +101,6 @@ public class DashboardController implements Initializable {
     private com.saitech.pos.dao.AnalyticsDAO analyticsDAO = new com.saitech.pos.dao.AnalyticsDAO();
     private Timeline refreshTimeline;
     private final AtomicBoolean refreshInProgress = new AtomicBoolean(false);
-    private static final AtomicBoolean analyticsRefreshInProgress = new AtomicBoolean(false);
-    private static volatile LocalDateTime lastAnalyticsRefresh = null;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -290,47 +288,33 @@ public class DashboardController implements Initializable {
             todayPurchaseLabel.setText("...");
         }
 
-        requestAnalyticsRefreshIfDue();
-
         javafx.concurrent.Task<DashboardData> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected DashboardData call() throws Exception {
+                // Primary stats: single connection via DashboardDAO (cached or aggregated)
                 CompletableFuture<DashboardStats> statsFuture =
                         CompletableFuture.supplyAsync(dashboardDAO::getDashboardStats, BACKGROUND_EXECUTOR);
-                CompletableFuture<Map<String, BigDecimal>> topItemsFuture =
-                        CompletableFuture.supplyAsync(() -> dashboardDAO.getTopSellingItems(8), BACKGROUND_EXECUTOR);
-                
-                CompletableFuture<Map<String, Integer>> topDoctorsFuture;
-                if (FeatureFlags.isPharmacy()) {
-                    topDoctorsFuture = CompletableFuture.supplyAsync(dashboardDAO::getDoctorPrescriptionStats, BACKGROUND_EXECUTOR);
-                } else {
-                    topDoctorsFuture = CompletableFuture.completedFuture(new HashMap<>());
-                }
-                
-                CompletableFuture<BigDecimal> riskValueFuture =
-                        CompletableFuture.supplyAsync(dashboardDAO::getExpiryValueRisk, BACKGROUND_EXECUTOR);
-                CompletableFuture<List<SaleInvoice>> todaySalesFuture =
-                        CompletableFuture.supplyAsync(() -> saleDAO.getTodaySales(RECENT_SALES_PREVIEW_LIMIT), BACKGROUND_EXECUTOR);
-                CompletableFuture<List<ItemBatch>> expiringBatchesFuture =
-                        CompletableFuture.supplyAsync(() -> itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT), BACKGROUND_EXECUTOR);
 
-                CompletableFuture.allOf(
-                        statsFuture,
-                        topItemsFuture,
-                        topDoctorsFuture,
-                        riskValueFuture,
-                        todaySalesFuture,
-                        expiringBatchesFuture
-                ).join();
+                // Supplementary data: bundled into ONE future so they share a sequential
+                // execution slot instead of each consuming a separate pool connection.
+                CompletableFuture<DashboardData> supplementaryFuture =
+                        CompletableFuture.supplyAsync(() -> {
+                            DashboardData d = new DashboardData();
+                            d.topItems = dashboardDAO.getTopSellingItems(8);
+                            d.topDoctors = FeatureFlags.isPharmacy()
+                                    ? dashboardDAO.getDoctorPrescriptionStats()
+                                    : new HashMap<>();
+                            d.riskValue = dashboardDAO.getExpiryValueRisk();
+                            d.todaySales = saleDAO.getTodaySales(RECENT_SALES_PREVIEW_LIMIT);
+                            d.expiringBatches = itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT);
+                            return d;
+                        }, BACKGROUND_EXECUTOR);
 
-                DashboardData data = new DashboardData();
-                data.stats = statsFuture.join();
-                data.topItems = topItemsFuture.join();
-                data.topDoctors = topDoctorsFuture.join();
-                data.riskValue = riskValueFuture.join();
-                data.todaySales = todaySalesFuture.join();
-                data.expiringBatches = expiringBatchesFuture.join();
-                return data;
+                CompletableFuture.allOf(statsFuture, supplementaryFuture).join();
+
+                DashboardData supplementary = supplementaryFuture.join();
+                supplementary.stats = statsFuture.join();
+                return supplementary;
             }
 
             @Override
@@ -360,29 +344,6 @@ public class DashboardController implements Initializable {
         AppExecutor.runTask(loadTask);
     }
 
-    private void requestAnalyticsRefreshIfDue() {
-        LocalDateTime lastRefresh = lastAnalyticsRefresh;
-        if (lastRefresh != null
-                && java.time.Duration.between(lastRefresh, LocalDateTime.now()).toMinutes() < ANALYTICS_REFRESH_COOLDOWN_MINUTES) {
-            return;
-        }
-        if (!analyticsRefreshInProgress.compareAndSet(false, true)) {
-            return;
-        }
-
-        AppExecutor.execute(() -> {
-            try {
-                logger.info("JOB ANALYTICS_CACHE action=refresh status=started");
-                if (analyticsDAO.refreshAnalyticsCache()) {
-                    lastAnalyticsRefresh = LocalDateTime.now();
-                }
-            } catch (Exception e) {
-                logger.error("Failed to refresh analytics cache", e);
-            } finally {
-                analyticsRefreshInProgress.set(false);
-            }
-        });
-    }
 
     private void updateUI(DashboardData data) {
         DashboardData resolvedData = data != null ? data : new DashboardData();

@@ -174,12 +174,12 @@ public class DatabaseUtil {
         }
 
         // OPTIMIZATION: Check if indexes are already created via schema_version
-        if (isMigrationApplied("performance_indexes_v4")) {
-            logger.info("Performance indexes (v4) already exist. Skipping index initialization.");
+        if (isMigrationApplied("performance_indexes_v5")) {
+            logger.info("Performance indexes (v5) already exist. Skipping index initialization.");
             return;
         }
 
-        logger.info("Ensuring critical database performance indexes (v4) exist...");
+        logger.info("Ensuring critical database performance indexes (v5) exist...");
         String[] indexStatements = {
             // Extension for fast fuzzy search
             "CREATE EXTENSION IF NOT EXISTS pg_trgm",
@@ -216,7 +216,19 @@ public class DatabaseUtil {
             "CREATE INDEX IF NOT EXISTS idx_item_batch_item_qty_expiry ON item_batch (item_id, tenant_id, quantity, expiry_date)",
             "CREATE INDEX IF NOT EXISTS idx_gst_upload_log_period_tenant ON gst_upload_log (tenant_id, period)",
             "CREATE INDEX IF NOT EXISTS idx_item_name_lower ON item (tenant_id, lower(name))",
-            "CREATE INDEX IF NOT EXISTS idx_medicine_master_lower_brand ON medicine_master (lower(brand_name))"
+            "CREATE INDEX IF NOT EXISTS idx_medicine_master_lower_brand ON medicine_master (lower(brand_name))",
+
+            // v5: Partial/composite indexes for optimized real-time dashboard queries
+            // Covers fetchRealTimeStats() salesSql — sargable with 'status IS DISTINCT FROM Cancelled'
+            "CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_month_active " +
+                "ON sales_invoice (tenant_id, invoice_date, net_amount) " +
+                "WHERE status IS DISTINCT FROM 'Cancelled'",
+            // Covers fetchRealTimeStats() purchaseSql
+            "CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_month " +
+                "ON purchase_invoice (tenant_id, invoice_date, net_amount)",
+            // Covers analytics calculateLiveAnalytics() — heavy join on sales_item
+            "CREATE INDEX IF NOT EXISTS idx_sales_item_tenant_item_id " +
+                "ON sales_item (tenant_id, item_id, sales_id)"
         };
 
         try (Connection conn = getStandaloneConnection();
@@ -231,8 +243,8 @@ public class DatabaseUtil {
                     logger.debug("Index/Extension skipped: {}", e.getMessage());
                 }
             }
-            logger.info("Database performance indexes (v4): {}/{} created.", created, indexStatements.length);
-            markMigrationApplied("performance_indexes_v4");
+            logger.info("Database performance indexes (v5): {}/{} created.", created, indexStatements.length);
+            markMigrationApplied("performance_indexes_v5");
         } catch (SQLException e) {
             logger.error("Error initializing database indexes", e);
             indexesInitialized.set(false);

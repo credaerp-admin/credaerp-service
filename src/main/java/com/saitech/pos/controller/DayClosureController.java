@@ -40,6 +40,7 @@ public class DayClosureController implements Initializable {
 
     private DayClosureDAO dao = new DayClosureDAO();
     private com.saitech.pos.dao.AuditDAO auditDAO = new com.saitech.pos.dao.AuditDAO();
+    private com.saitech.pos.dao.AnalyticsDAO analyticsDAO = new com.saitech.pos.dao.AnalyticsDAO();
     private DayClosure currentClosure;
 
     @Override
@@ -325,6 +326,12 @@ public class DayClosureController implements Initializable {
                         currentClosure.getCashShortExcess(),
                         currentClosure.getNotes());
                     auditDAO.log("day_closure", currentClosure.getId(), "SHIFT_CLOSE", auditDesc);
+                    
+                    // Trigger background analytics refresh now that the day's sales are finalized
+                    AppExecutor.execute(() -> {
+                        logger.info("JOB ANALYTICS_CACHE action=refresh status=started trigger=day_closure");
+                        analyticsDAO.refreshAnalyticsCache();
+                    });
                 } else {
                     AlertUtil.showInfo("Shift Management", "Shift started successfully. You can now track sales for this period.");
                     // Audit shift open
