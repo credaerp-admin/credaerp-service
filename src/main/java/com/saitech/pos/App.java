@@ -82,8 +82,12 @@ public class App extends Application {
         // Production monitoring is intentionally skipped in test mode to keep JavaFX startup deterministic.
         if (!testMode) {
             ProductionMonitoringInitializer.initializeMonitoring();
-            CacheMonitoringService.schedulePeriodicReporting();
-            logger.info("Cache monitoring service started");
+            try {
+                CacheMonitoringService.schedulePeriodicReporting();
+                logger.info("Cache monitoring service started");
+            } catch (Throwable t) {
+                logger.error("CacheMonitoringService failed to start — app will continue without cache monitoring", t);
+            }
         }
 
         // Check for First-Boot Branding Setup
@@ -120,17 +124,8 @@ public class App extends Application {
             }
         }
 
-        // Show license expiry warning if within 30 days
-        LicenseInfo license = LicenseManager.getLicenseInfo();
-        if (!testMode && license != null && license.isExpiringSoon()) {
-            Alert warning = new Alert(Alert.AlertType.WARNING);
-            warning.setTitle("License Expiry Warning");
-            warning.setHeaderText("Your license is expiring soon!");
-            warning.setContentText("Your " + businessName + " license will expire on " + license.getExpiryDate() + 
-                " (" + license.getDaysRemaining() + " days remaining).\n\n" +
-                    "Please contact your vendor to renew your license.");
-            warning.showAndWait();
-        }
+        // Setup Backup Scheduler
+        setupBackupScheduler();
         if (testMode) {
             logger.info("Bypassing setup/license checks because test mode is active.");
         }
@@ -152,7 +147,6 @@ public class App extends Application {
         if (!testMode) {
             PdfExportRuntime.warmUpAsync();
         }
-        setupBackupScheduler();
     }
 
 

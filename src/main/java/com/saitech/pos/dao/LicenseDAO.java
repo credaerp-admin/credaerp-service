@@ -75,8 +75,8 @@ public class LicenseDAO {
         // Delete any existing license and insert new one (only one license active at a time)
         String deleteSql = "DELETE FROM license_info WHERE tenant_id = ?";
         String insertSql = "INSERT INTO license_info (license_key, pharmacy_name, activation_date, " +
-                "expiry_date, hardware_fingerprint, license_type, max_users, last_validated_at, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "expiry_date, hardware_fingerprint, license_type, max_users, last_validated_at, tenant_id, last_notified_milestone) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection()) {
             boolean previousAutoCommit = conn.getAutoCommit();
@@ -99,6 +99,7 @@ public class LicenseDAO {
                     ps.setTimestamp(8, Timestamp.valueOf(
                             license.getLastValidatedAt() != null ? license.getLastValidatedAt() : LocalDateTime.now()));
                     ps.setInt(9, TenantContext.getCurrentTenantId());
+                    ps.setInt(10, license.getLastNotifiedMilestone());
 
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -148,6 +149,22 @@ public class LicenseDAO {
         }
     }
 
+    /**
+     * Update the last_notified_milestone column.
+     */
+    public void updateLastNotifiedMilestone(int licenseId, int milestone) {
+        String sql = "UPDATE license_info SET last_notified_milestone = ? WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, milestone);
+            ps.setInt(2, licenseId);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Error updating license notification milestone", e);
+        }
+    }
+
     private LicenseInfo mapResultSet(ResultSet rs) throws SQLException {
         LicenseInfo info = new LicenseInfo();
         info.setId(JdbcUtil.safeGetInt(rs, "id"));
@@ -159,6 +176,7 @@ public class LicenseDAO {
         info.setLicenseType(JdbcUtil.safeGetString(rs, "license_type"));
         info.setMaxUsers(JdbcUtil.safeGetInt(rs, "max_users"));
         info.setLastValidatedAt(JdbcUtil.safeGetLocalDateTime(rs, "last_validated_at"));
+        info.setLastNotifiedMilestone(JdbcUtil.safeGetInt(rs, "last_notified_milestone"));
         return info;
     }
 }

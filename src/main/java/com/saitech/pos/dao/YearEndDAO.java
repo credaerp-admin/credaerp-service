@@ -191,27 +191,6 @@ public class YearEndDAO {
         return String.format("FY %d-%d", startYear, startYear + 1);
     }
 
-    private void rollbackQuietly(Connection conn) {
-        if (conn == null) {
-            return;
-        }
-        try {
-            conn.rollback();
-        } catch (SQLException rollbackError) {
-            logger.warn("Rollback failed during year-end closure", rollbackError);
-        }
-    }
-
-    private void closeQuietly(Connection conn) {
-        if (conn == null) {
-            return;
-        }
-        try {
-            conn.close();
-        } catch (SQLException closeError) {
-            logger.warn("Error closing connection after year-end closure", closeError);
-        }
-    }
 
     public record YearEndResult(
             int closureId,

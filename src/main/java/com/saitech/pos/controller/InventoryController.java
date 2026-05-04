@@ -1,12 +1,36 @@
 package com.saitech.pos.controller;
 
-import com.saitech.pos.dao.*;
-import com.saitech.pos.model.*;
+import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.dao.BrandDAO;
+import com.saitech.pos.dao.UnitDAO;
+import com.saitech.pos.dao.CategoryDAO;
+import com.saitech.pos.dao.ManufacturerDAO;
+import com.saitech.pos.dao.DoctorDAO;
+import com.saitech.pos.dao.RackDAO;
+import com.saitech.pos.dao.GroupDAO;
+import com.saitech.pos.dao.ScheduleDAO;
+import com.saitech.pos.dao.TaxDAO;
+import com.saitech.pos.dao.GenericContentDAO;
+import com.saitech.pos.dao.YearEndDAO;
+import com.saitech.pos.model.Item;
+import com.saitech.pos.model.Category;
+import com.saitech.pos.model.Brand;
+import com.saitech.pos.model.Unit;
+import com.saitech.pos.model.Manufacturer;
+import com.saitech.pos.model.Doctor;
+import com.saitech.pos.model.Rack;
+import com.saitech.pos.model.ItemGroup;
+import com.saitech.pos.model.ItemVariant;
+import com.saitech.pos.model.Schedule;
+import com.saitech.pos.model.Tax;
+import com.saitech.pos.model.GenericContent;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.DatabaseInitializer;
 import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.util.TableFormatUtil;
+import com.saitech.pos.util.ReportTableConfigurator;
+import com.saitech.pos.model.ColumnType;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import org.slf4j.Logger;
@@ -17,11 +41,28 @@ import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
 import javafx.scene.Scene;
-import javafx.scene.control.*;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.TabPane;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.Label;
+import javafx.scene.control.Button;
+import javafx.scene.control.Tab;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.Tooltip;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.beans.property.SimpleStringProperty;
 
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
@@ -108,6 +149,9 @@ public class InventoryController implements Initializable {
         setupFilters();
         loadItemsAsync(0);
         applyFeatureGuards();
+
+        // Enforce grow priorities for full workspace utilization
+        VBox.setVgrow(itemTable, Priority.ALWAYS);
     }
     
     private void applyFeatureGuards() {
@@ -247,16 +291,23 @@ public class InventoryController implements Initializable {
     private void setupTable() {
         TableFormatUtil.configureStandardTable(itemTable);
         
-        // Proportional binding for columns
-        TableFormatUtil.bindColumnWidth(nameCol, itemTable, 0.30);
-        TableFormatUtil.bindColumnWidth(hsnCol, itemTable, 0.10);
-        TableFormatUtil.bindColumnWidth(mfrCol, itemTable, 0.20);
-        TableFormatUtil.bindColumnWidth(rackCol, itemTable, 0.08);
-        TableFormatUtil.bindColumnWidth(mrpCol, itemTable, 0.10);
-        TableFormatUtil.bindColumnWidth(stockCol, itemTable, 0.08);
-        TableFormatUtil.bindColumnWidth(netContentCol, itemTable, 0.08);
-        TableFormatUtil.bindColumnWidth(reorderCol, itemTable, 0.06);
-        TableFormatUtil.bindColumnWidth(actionCol, itemTable, 0.08);
+        // Hybrid Sizing Model: Fixed vs Flexible
+        // Standard data points use fixed widths for consistency
+        ReportTableConfigurator.configureHybridWidth(hsnCol, itemTable, 0, ColumnType.TEXT); // Fixed HSN
+        ReportTableConfigurator.configureHybridWidth(rackCol, itemTable, 0, ColumnType.TEXT); // Fixed Rack
+        ReportTableConfigurator.configureHybridWidth(mrpCol, itemTable, 0, ColumnType.AMOUNT); // Fixed MRP
+        ReportTableConfigurator.configureHybridWidth(stockCol, itemTable, 0, ColumnType.AMOUNT); // Fixed Stock
+        ReportTableConfigurator.configureHybridWidth(netContentCol, itemTable, 0, ColumnType.TEXT); // Fixed Net Content
+        ReportTableConfigurator.configureHybridWidth(reorderCol, itemTable, 0, ColumnType.INTEGER); // Fixed Min Level
+        
+        // Action column is strictly fixed
+        actionCol.setMinWidth(100);
+        actionCol.setMaxWidth(100);
+        actionCol.setPrefWidth(100);
+
+        // Flexible columns expand to fill the remaining space
+        TableFormatUtil.bindColumnWidth(nameCol, itemTable, 0.45);
+        TableFormatUtil.bindColumnWidth(mfrCol, itemTable, 0.25);
 
         if (!itemTable.getStyleClass().contains("entry-ledger-table")) {
             itemTable.getStyleClass().add("entry-ledger-table");

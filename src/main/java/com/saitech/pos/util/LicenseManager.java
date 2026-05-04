@@ -216,6 +216,42 @@ public class LicenseManager {
         return getCurrentPlan().includes(requiredPlan);
     }
 
+    /**
+     * Check for license expiry milestones and show notification if needed.
+     */
+    public static void checkAndNotifyExpiry() {
+        LicenseInfo license = getLicenseInfo();
+        if (license == null) return;
+
+        long days = license.getDaysRemaining();
+        int milestone = -1;
+
+        if (days == 30) milestone = 30;
+        else if (days == 15) milestone = 15;
+        else if (days == 7) milestone = 7;
+        else if (days == 0) milestone = 0;
+
+        if (milestone == -1) return;
+
+        // "last day everytime whenever login" -> milestone 0
+        // Others are one-time per milestone
+        if (milestone == 0 || license.getLastNotifiedMilestone() != milestone) {
+            String title = "License Expiry Warning";
+            String msg = "Your license will expire in " + days + " days (on " + license.getExpiryDate() + ").";
+            if (days == 0) {
+                title = "License Expires Today";
+                msg = "Your license expires TODAY! Please contact your vendor immediately to avoid interruption.";
+            }
+
+            AlertUtil.showWarning(title, msg + "\n\nPlease contact your vendor to renew your license.");
+
+            if (milestone > 0) {
+                license.setLastNotifiedMilestone(milestone);
+                licenseDAO.updateLastNotifiedMilestone(license.getId(), milestone);
+            }
+        }
+    }
+
     public static boolean hasFeature(LicenseFeature feature) {
         if (feature == null) {
             return false;

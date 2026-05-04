@@ -1,15 +1,37 @@
 package com.saitech.pos.controller;
 
-import com.saitech.pos.dao.*;
-import com.saitech.pos.model.*;
-import com.saitech.pos.service.*;
-import com.saitech.pos.util.*;
+import com.saitech.pos.dao.TaxReportDAO;
+import com.saitech.pos.dao.GstFilingPeriodDAO;
+import com.saitech.pos.dao.SaleDAO;
+import com.saitech.pos.dao.ExtendedReportDAO;
+import com.saitech.pos.dao.CompanySettingsDAO;
+import com.saitech.pos.dao.GstReconciliationDAO;
+import com.saitech.pos.dao.GstUploadDAO;
+import com.saitech.pos.dao.Gst2bImportDAO;
+import com.saitech.pos.model.GstUploadLog;
+import com.saitech.pos.model.CompanySettings;
+import com.saitech.pos.model.GstReturnSnapshot;
+import com.saitech.pos.model.SaleInvoice;
+import com.saitech.pos.service.CADashboardService;
+import com.saitech.pos.service.GSTUploadService;
+import com.saitech.pos.service.GSTUploadQueueService;
+import com.saitech.pos.util.Gstr1JsonBuilder;
+import com.saitech.pos.util.Gstr3bJsonBuilder;
+import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.AlertUtil;
+import com.saitech.pos.util.UiUtil;
+import com.saitech.pos.util.ReportTableConfigurator;
+import com.saitech.pos.util.ReportColumnConfig;
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.TableFormatUtil;
 import com.saitech.pos.model.ColumnType;
 import com.saitech.pos.service.ValidationIssue;
 import com.saitech.pos.service.GSTExportService;
 import com.saitech.pos.service.GSTSnapshotService;
 import com.saitech.pos.service.GstValidationService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 
 import java.util.Arrays;
@@ -18,7 +40,21 @@ import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
-import javafx.scene.control.*;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.TabPane;
+import javafx.scene.control.Label;
+import javafx.scene.control.Button;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.Tooltip;
+import javafx.scene.control.TextInputDialog;
+import javafx.scene.control.TextArea;
 import javafx.scene.control.cell.PropertyValueFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -173,6 +209,12 @@ public class GstFilingController implements Initializable {
             }
             targetTabIndex = 0; // Reset for next time
         });
+
+        // Enforce grow priorities for full workspace utilization
+        VBox.setVgrow(gstr1Table, Priority.ALWAYS);
+        VBox.setVgrow(gstr3bOutwardTable, Priority.ALWAYS);
+        VBox.setVgrow(gstr3bItcTable, Priority.ALWAYS);
+        VBox.setVgrow(validationTable, Priority.ALWAYS);
     }
 
     private void setupDrillDowns() {
@@ -580,10 +622,14 @@ public class GstFilingController implements Initializable {
                         configs.add(new ReportColumnConfig<>(header, key, weight, type));
                     }
 
-                    // Normalize weights and add columns
+                    // Normalize weights and add columns using hybrid sizing model
                     for (ReportColumnConfig<Map<String, Object>> config : configs) {
                         config.setWidthRatio(config.getWidthRatio() / totalWeight);
-                        var col = TableFormatUtil.createConstrainedMapColumn(config, gstr1Table);
+                        
+                        var col = ReportTableConfigurator.buildMapColumn(
+                            config.getHeader(), config.getKey(), config.getWidthRatio(), config.getType(), gstr1Table
+                        );
+                        
                         TableFormatUtil.setupWrappingHeader(col); // Apply multi-line headers
                         gstr1Table.getColumns().add(col);
                     }
@@ -651,7 +697,7 @@ public class GstFilingController implements Initializable {
         boolean isGstr3b = firstRow.containsKey("table_code") && firstRow.containsKey("metric");
 
         if (isGstr3b) {
-            // Explicit column definitions for GSTR-3B with optimized logical widths
+            // Explicit column definitions for GSTR-3B with optimized hybrid sizing
             addCol(table, "TABLE", "table_code", 0.08, ColumnType.TEXT);
             addCol(table, "METRIC / DESCRIPTION", "metric", 0.45, ColumnType.TEXT);
             addCol(table, "TAXABLE VALUE", "taxable_value", 0.15, ColumnType.AMOUNT);
@@ -693,9 +739,7 @@ public class GstFilingController implements Initializable {
 
     private void addCol(TableView<Map<String, Object>> table, String header, String key, double ratio,
             ColumnType type) {
-        ReportColumnConfig<Map<String, Object>> config = new ReportColumnConfig<>(header, key, ratio, type);
-        TableColumn<Map<String, Object>, String> col = TableFormatUtil.createConstrainedMapColumn(config, table);
-        table.getColumns().add(col);
+        table.getColumns().add(ReportTableConfigurator.buildMapColumn(header, key, ratio, type, table));
     }
 
     @FXML
