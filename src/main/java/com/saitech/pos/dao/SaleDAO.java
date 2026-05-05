@@ -1141,6 +1141,7 @@ public class SaleDAO {
 
     public Map<String, BigDecimal> getInvoiceTotals(String query, LocalDateTime start, LocalDateTime end) {
         Map<String, BigDecimal> totals = new HashMap<>();
+        totals.put("total_taxable", BigDecimal.ZERO);
         totals.put("total_net", BigDecimal.ZERO);
         totals.put("total_tax", BigDecimal.ZERO);
         totals.put("total_cash", BigDecimal.ZERO);
@@ -1148,15 +1149,28 @@ public class SaleDAO {
         totals.put("total_upi", BigDecimal.ZERO);
         totals.put("total_credit", BigDecimal.ZERO);
 
+        // Audit-Grade Day Book Query:
+        // 1. Join with aggregated payment modes from sales_invoice_payment for true multi-mode split.
+        // 2. Use 'balance_amount' from sales_invoice to track actual Credit/Outstanding.
         StringBuilder sql = new StringBuilder(
                 "SELECT " +
-                "  SUM(s.net_amount) as total_net, " +
-                "  SUM(s.tax_amount) as total_tax, " +
-                "  SUM(CASE WHEN s.payment_mode ILIKE 'Cash' THEN s.net_amount ELSE 0 END) as cash_sim, " +
-                "  SUM(CASE WHEN s.payment_mode ILIKE 'Card' THEN s.net_amount ELSE 0 END) as card_sim, " +
-                "  SUM(CASE WHEN s.payment_mode ILIKE 'UPI' THEN s.net_amount ELSE 0 END) as upi_sim, " +
-                "  SUM(CASE WHEN s.payment_mode ILIKE 'Credit' THEN s.net_amount ELSE 0 END) as credit_sim " +
+                "  COALESCE(SUM(s.taxable_amount), 0) as total_taxable, " +
+                "  COALESCE(SUM(s.net_amount), 0) as total_net, " +
+                "  COALESCE(SUM(s.tax_amount), 0) as total_tax, " +
+                "  COALESCE(SUM(s.balance_amount), 0) as total_credit, " +
+                "  COALESCE(SUM(p.cash), 0) as total_cash, " +
+                "  COALESCE(SUM(p.card), 0) as total_card, " +
+                "  COALESCE(SUM(p.upi), 0) as total_upi " +
                 "FROM sales_invoice s " +
+                "LEFT JOIN (" +
+                "  SELECT sales_invoice_id, " +
+                "    SUM(CASE WHEN payment_mode ILIKE 'Cash' THEN amount ELSE 0 END) as cash, " +
+                "    SUM(CASE WHEN payment_mode ILIKE 'Card' THEN amount ELSE 0 END) as card, " +
+                "    SUM(CASE WHEN payment_mode ILIKE 'UPI' THEN amount ELSE 0 END) as upi " +
+                "  FROM sales_invoice_payment " +
+                "  WHERE tenant_id = ? " +
+                "  GROUP BY sales_invoice_id " +
+                ") p ON s.id = p.sales_invoice_id " +
                 "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
                 "WHERE s.tenant_id = ? AND s.invoice_date BETWEEN ? AND ? AND (s.status != 'Cancelled' OR s.status IS NULL) ");
         
@@ -1167,7 +1181,9 @@ public class SaleDAO {
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql.toString())) {
             int idx = 1;
-            ps.setInt(idx++, TenantContext.getCurrentTenantId());
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(idx++, tenantId);
+            ps.setInt(idx++, tenantId);
             ps.setTimestamp(idx++, Timestamp.valueOf(start));
             ps.setTimestamp(idx++, Timestamp.valueOf(end));
             
@@ -1179,18 +1195,17 @@ public class SaleDAO {
 
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
+                    totals.put("total_taxable", JdbcUtil.safeGetBigDecimal(rs, "total_taxable"));
                     totals.put("total_net", JdbcUtil.safeGetBigDecimal(rs, "total_net"));
                     totals.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
-                    // Note: This is a simplified split for Day Book. 
-                    // True split requires joining sales_invoice_payment, but for quick summary 'payment_mode' column is usually sufficient.
-                    totals.put("total_cash", JdbcUtil.safeGetBigDecimal(rs, "cash_sim"));
-                    totals.put("total_card", JdbcUtil.safeGetBigDecimal(rs, "card_sim"));
-                    totals.put("total_upi", JdbcUtil.safeGetBigDecimal(rs, "upi_sim"));
-                    totals.put("total_credit", JdbcUtil.safeGetBigDecimal(rs, "credit_sim"));
+                    totals.put("total_cash", JdbcUtil.safeGetBigDecimal(rs, "total_cash"));
+                    totals.put("total_card", JdbcUtil.safeGetBigDecimal(rs, "total_card"));
+                    totals.put("total_upi", JdbcUtil.safeGetBigDecimal(rs, "total_upi"));
+                    totals.put("total_credit", JdbcUtil.safeGetBigDecimal(rs, "total_credit"));
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error calculating invoice totals", e);
+            logger.error("Error calculating audit-grade invoice totals", e);
         }
         return totals;
     }

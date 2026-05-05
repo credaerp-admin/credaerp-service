@@ -26,6 +26,8 @@ import com.saitech.pos.util.FeatureFlags;
 public class DatabaseInitializer {
     private static final Logger logger = LoggerFactory.getLogger(DatabaseInitializer.class);
     private static final AtomicBoolean initialized = new AtomicBoolean(false);
+    /** Set true before pool closure so the pg_notify listener can exit silently. */
+    private static final AtomicBoolean shuttingDown = new AtomicBoolean(false);
     // Check Tillio home dir first, fallback to legacy ArogyaPOS
     private static final String APP_HOME_DIR = resolveAppHomeDir();
     private static final String UPDATE_FILE_NAME = "medicines_update.csv";
@@ -37,6 +39,14 @@ public class DatabaseInitializer {
         File legacy = new File(System.getProperty("user.home"), "ArogyaPOS");
         if (legacy.exists()) return "ArogyaPOS";
         return "Tillio"; // default for new installs
+    }
+
+    /**
+     * Signal that the application is shutting down so long-running background
+     * threads (pg_notify listener) can exit cleanly without logging false errors.
+     */
+    public static void notifyShutdown() {
+        shuttingDown.set(true);
     }
 
 
@@ -154,9 +164,15 @@ public class DatabaseInitializer {
                     }
                 }
             } catch (SQLException e) {
-                logger.error("pg_notify listener failed: {}. Dashboard auto-refresh may be degraded.", e.getMessage());
+                if (shuttingDown.get()) {
+                    logger.debug("pg_notify listener closed cleanly during shutdown.");
+                } else {
+                    logger.error("pg_notify listener failed: {}. Dashboard auto-refresh may be degraded.", e.getMessage());
+                }
             } catch (Exception e) {
-                logger.error("Unexpected error in pg_notify listener", e);
+                if (!shuttingDown.get()) {
+                    logger.error("Unexpected error in pg_notify listener", e);
+                }
             }
         });
 

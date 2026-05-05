@@ -527,22 +527,33 @@ public class ReportsController implements Initializable {
                         if (cleanVal.isEmpty() || cleanVal.equals("-")) continue;
                         
                         BigDecimal amt = new BigDecimal(cleanVal);
-                        if (type == ColumnType.AMOUNT || type == ColumnType.QTY) {
+                        if (type == ColumnType.AMOUNT) {
                             String title = columnTitleMap.getOrDefault(idx, "").toUpperCase();
                             
-                            // 1. Primary Taxable/Debit Slot
+                            // Skip percentages, rates, and negation columns
+                            if (title.contains("%") || title.contains("PERCENT") || title.contains("RATE")) {
+                                continue;
+                            }
+
+                            // Skip columns that should NOT be summed into any financial bucket.
+                            // DISCOUNT, ROUND-OFF, SCHEME, and MRP are cost-adjustment/pricing columns,
+                            // not revenue, tax, or net receivable values. Summing them would inflate
+                            // the Total bucket via the fallback path.
+                            if (title.contains("DISCOUNT") || title.contains("ROUND") ||
+                                title.contains("SCHEME") || title.contains("MRP")) {
+                                continue;
+                            }
+                            
+                            // Categorize based on keywords
                             if (title.contains("TAXABLE") || title.contains("DEBIT")) {
                                 totalTaxable = totalTaxable.add(amt);
-                            } 
-                            // 2. Primary Tax/Credit Slot
-                            else if (title.contains("TAX") || title.contains("CREDIT") || 
-                                     title.equals("CGST") || title.equals("SGST") || title.equals("IGST")) {
+                            } else if (title.contains("TAX") || title.contains("GST") || title.contains("CREDIT") || title.contains("VAT")) {
                                 totalTax = totalTax.add(amt);
-                            } 
-                            // 3. Primary Total/Balance Slot
-                            else if (title.contains("NET") || title.contains("TOTAL") || title.contains("GROSS") || 
-                                     title.contains("BALANCE") || title.contains("AMOUNT") || title.contains("VALUE") ||
-                                     title.contains("DEBIT NOTE") || title.contains("CREDIT NOTE")) {
+                            } else if (title.contains("NET") || title.contains("TOTAL") || title.contains("VALUE") || 
+                                       title.contains("AMOUNT") || title.contains("GROSS") || title.contains("BALANCE")) {
+                                totalNet = totalNet.add(amt);
+                            } else {
+                                // Ultimate fallback for any unhandled AMOUNT column that isn't a rate/%
                                 totalNet = totalNet.add(amt);
                             }
                         }
@@ -551,9 +562,13 @@ public class ReportsController implements Initializable {
             }
         }
 
-        final String summaryText = String.format("Taxable/Debit: Rs. %,.2f | Tax/Credit: Rs. %,.2f | Total: Rs. %,.2f",
-                totalTaxable, totalTax, totalNet);
-        Platform.runLater(() -> reportSummaryLabel.setText(summaryText));
+        final String reportTitle = activeReport != null ? activeReport.title() : "Report";
+        final int rowCount = filteredData.size();
+        final String summaryText = String.format("%s | Records: %d", reportTitle, rowCount);
+        Platform.runLater(() -> {
+            if (reportSummaryLabel != null) reportSummaryLabel.setText(summaryText);
+            if (toolbarReportSummaryLabel != null) toolbarReportSummaryLabel.setText(summaryText);
+        });
     }
 
     private void setupSelectors() {
@@ -714,10 +729,10 @@ public class ReportsController implements Initializable {
         String lowerTerm = term.toLowerCase();
         return List.of(
             new ExtendedReportMeta("salesSummary", "Sales Summary", "Day-wise sales rollup for revenue review, cashier reconciliation, and management reporting.", "Review daily topline before drilling into invoice-level sales.", "Operations workspace", "Business analytics", "Aggregated from posted sales invoices excluding cancelled bills.", false, new ReportColumn[]{
-                new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Invoices", "invoice_count", 0.078, ColumnType.INTEGER), new ReportColumn("Gross", "gross_amount", 0.104, ColumnType.AMOUNT), new ReportColumn("Discount", "discount_amount", 0.096, ColumnType.AMOUNT), new ReportColumn("Taxable", "taxable_amount", 0.096, ColumnType.AMOUNT), new ReportColumn("Tax", "tax_amount", 0.087, ColumnType.AMOUNT), new ReportColumn("Net Sales", "net_amount", 0.104, ColumnType.AMOUNT)
+                new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Invoices", "invoice_count", 0.078, ColumnType.INTEGER), new ReportColumn("Gross", "gross_amount", 0.104, ColumnType.AMOUNT), new ReportColumn("Discount", "discount_amount", 0.096, ColumnType.AMOUNT), new ReportColumn("Taxable", "total_taxable", 0.096, ColumnType.AMOUNT), new ReportColumn("Tax", "total_tax", 0.087, ColumnType.AMOUNT), new ReportColumn("Net Sales", "total_net", 0.104, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("purchaseSummary", "Purchase Summary", "Detailed inward supply register showing vendor references, tax breakdown, and total values.", "Use this for vendor reconciliation and auditing inward supplies.", "Operations workspace", "Procurement control", "Detailed list from posted purchase invoices.", false, new ReportColumn[]{
-                new ReportColumn("Date", "report_date", 0.087, ColumnType.DATE), new ReportColumn("Vendor", "vendor_name", 0.157, ColumnType.TEXT), new ReportColumn("Vendor Inv", "vendor_invoice_no", 0.104, ColumnType.TEXT), new ReportColumn("Sys No", "invoice_no", 0.087, ColumnType.TEXT), new ReportColumn("Gross", "gross_amount", 0.087, ColumnType.AMOUNT), new ReportColumn("Discount", "discount_amount", 0.078, ColumnType.AMOUNT), new ReportColumn("Taxable", "taxable_amount", 0.087, ColumnType.AMOUNT), new ReportColumn("Tax", "tax_amount", 0.078, ColumnType.AMOUNT), new ReportColumn("Net Amt", "net_amount", 0.096, ColumnType.AMOUNT)
+                new ReportColumn("Date", "report_date", 0.087, ColumnType.DATE), new ReportColumn("Vendor", "vendor_name", 0.157, ColumnType.TEXT), new ReportColumn("Vendor Inv", "vendor_invoice_no", 0.104, ColumnType.TEXT), new ReportColumn("Sys No", "invoice_no", 0.087, ColumnType.TEXT), new ReportColumn("Gross", "gross_amount", 0.087, ColumnType.AMOUNT), new ReportColumn("Discount", "discount_amount", 0.078, ColumnType.AMOUNT), new ReportColumn("Taxable", "total_taxable", 0.087, ColumnType.AMOUNT), new ReportColumn("Tax", "total_tax", 0.078, ColumnType.AMOUNT), new ReportColumn("Net Amt", "total_net", 0.096, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("stockRegister", "Stock Register", "Inventory movement ledger with inward, outward, and running balance by batch.", "Use during stock disputes, verification, and audit back-tracing.", "Operations workspace", "Inventory control", "Built from the inventory ledger for traceable movement reporting.", false, new ReportColumn[]{
                 new ReportColumn("Date/Time", "txn_date", 0.13, ColumnType.DATETIME), 
@@ -737,13 +752,20 @@ public class ReportsController implements Initializable {
                 new ReportColumn("Date/Time", "txn_date", 0.13, ColumnType.DATETIME), new ReportColumn("Vendor", "vendor_name", 0.174, ColumnType.TEXT), new ReportColumn("Entry Type", "entry_type", 0.13, ColumnType.TEXT), new ReportColumn("Vendor Inv", "reference_no", 0.113, ColumnType.TEXT), new ReportColumn("Debit", "debit", 0.087, ColumnType.AMOUNT), new ReportColumn("Credit", "credit", 0.087, ColumnType.AMOUNT), new ReportColumn("Balance", "running_balance", 0.096, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("itemWisePurchase", "Item Wise Purchase", "SKU-level inward purchase summary with quantity, free stock, rate, tax, and net value.", "Use this for buying analysis and vendor negotiation by item.", "Operations workspace", "Procurement analytics", "Built from purchase invoice line items.", false, new ReportColumn[]{
-                new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), new ReportColumn("Invoices", "invoice_count", 0.078, ColumnType.INTEGER), new ReportColumn("Purchased Qty", "purchased_qty", 0.096, ColumnType.QTY), new ReportColumn("Free Qty", "free_qty", 0.078, ColumnType.QTY), new ReportColumn("Avg Rate", "avg_rate", 0.087, ColumnType.AMOUNT), new ReportColumn("Tax %", "avg_tax_percent", 0.078, ColumnType.QTY), new ReportColumn("Net Value", "total_net", 0.104, ColumnType.AMOUNT)
+                new ReportColumn("Item", "item_name", 0.157, ColumnType.TEXT), 
+                new ReportColumn("Inv", "invoice_count", 0.043, ColumnType.INTEGER), 
+                new ReportColumn("Qty", "purchased_qty", 0.07, ColumnType.QTY), 
+                new ReportColumn("Rate", "avg_rate", 0.078, ColumnType.AMOUNT), 
+                new ReportColumn("Tax (%)", "avg_tax_percent", 0.07, ColumnType.QTY), 
+                new ReportColumn("Taxable", "total_taxable", 0.096, ColumnType.AMOUNT), 
+                new ReportColumn("Tax", "total_tax", 0.087, ColumnType.AMOUNT), 
+                new ReportColumn("Total Value", "total_net", 0.104, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("salesReturnSummary", "Sales Return Summary", "Detailed view of sales returns, tax reversals, and original invoice references.", "Use this for reverse-flow review and customer credit liability tracking.", "Operations workspace", "Returns control", "Derived from posted sales return documents.", false, new ReportColumn[]{
-                new ReportColumn("Return No", "return_no", 0.096, ColumnType.TEXT), new ReportColumn("Ref Invoice", "ref_invoice", 0.096, ColumnType.TEXT), new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Total Amount", "total_amount", 0.104, ColumnType.AMOUNT), new ReportColumn("Tax Amount", "tax_amount", 0.096, ColumnType.AMOUNT), new ReportColumn("Net Amount", "net_amount", 0.096, ColumnType.AMOUNT), new ReportColumn("Credit Available", "redeemable_amount", 0.113, ColumnType.AMOUNT)
+                new ReportColumn("Return No", "return_no", 0.096, ColumnType.TEXT), new ReportColumn("Ref Invoice", "ref_invoice", 0.096, ColumnType.TEXT), new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Total Amount", "total_amount", 0.104, ColumnType.AMOUNT), new ReportColumn("Taxable", "total_taxable", 0.096, ColumnType.AMOUNT), new ReportColumn("Tax", "total_tax", 0.087, ColumnType.AMOUNT), new ReportColumn("Net Amount", "total_net", 0.096, ColumnType.AMOUNT), new ReportColumn("Credit Available", "redeemable_amount", 0.113, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("purchaseReturnSummary", "Purchase Return Summary", "Detailed view of purchase returns, original invoice references, and debit note value.", "Use this while reconciling vendor claims and inward rejections.", "Operations workspace", "Returns control", "Derived from posted purchase return documents.", false, new ReportColumn[]{
-                new ReportColumn("Return No", "return_no", 0.096, ColumnType.TEXT), new ReportColumn("Ref Invoice", "ref_invoice", 0.096, ColumnType.TEXT), new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Total Amount", "total_amount", 0.104, ColumnType.AMOUNT), new ReportColumn("Tax Amount", "tax_amount", 0.096, ColumnType.AMOUNT), new ReportColumn("Net Amount", "net_amount", 0.096, ColumnType.AMOUNT)
+                new ReportColumn("Return No", "return_no", 0.096, ColumnType.TEXT), new ReportColumn("Ref Invoice", "ref_invoice", 0.096, ColumnType.TEXT), new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Total Amount", "total_amount", 0.104, ColumnType.AMOUNT), new ReportColumn("Taxable", "total_taxable", 0.096, ColumnType.AMOUNT), new ReportColumn("Tax", "total_tax", 0.087, ColumnType.AMOUNT), new ReportColumn("Net Amount", "total_net", 0.096, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("itemWiseSalesReturn", "Item Wise Sales Return", "SKU-level sales return summary for return-prone items and quality complaints.", "Use this to identify repeat return patterns by item.", "Operations workspace", "Returns analytics", "Built from sales return line items.", false, new ReportColumn[]{
                 new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), new ReportColumn("Returns", "return_count", 0.078, ColumnType.INTEGER), new ReportColumn("Returned Qty", "total_qty", 0.096, ColumnType.QTY), new ReportColumn("Avg Rate", "avg_rate", 0.087, ColumnType.AMOUNT), new ReportColumn("Net Value", "total_net", 0.104, ColumnType.AMOUNT)
@@ -836,25 +858,25 @@ public class ReportsController implements Initializable {
                 new ReportColumn("SKU", "sku", 0.20, ColumnType.TEXT),
                 new ReportColumn("Stock Qty", "stock_qty", 0.15, ColumnType.QTY)
             }),
-            new ExtendedReportMeta("brandSales", "Brand Wise Sales", "Sales performance rollup by item brand.", "Review brand contribution and performance trends.", "Operations workspace", "Sales analytics", "Aggregated from posted sales invoices.", false, new ReportColumn[]{
+            new ExtendedReportMeta("brandSales", "Brand Wise Sales", "Sales performance rollup by item brand.", "Review brand contribution and performance trends.", "Operations workspace", "Business analytics", "Aggregated from posted sales invoices.", false, new ReportColumn[]{
                 new ReportColumn("Brand", "brand_name", 0.20, ColumnType.TEXT),
                 new ReportColumn("Bills", "total_bills", 0.10, ColumnType.INTEGER),
                 new ReportColumn("Qty Sold", "total_qty", 0.10, ColumnType.QTY),
-                new ReportColumn("Gross", "total_gross_value", 0.12, ColumnType.AMOUNT),
-                new ReportColumn("Discount", "total_discount_value", 0.12, ColumnType.AMOUNT),
-                new ReportColumn("Taxable", "total_taxable_value", 0.12, ColumnType.AMOUNT),
-                new ReportColumn("Tax", "total_tax_value", 0.12, ColumnType.AMOUNT),
-                new ReportColumn("Net Sales", "total_sales_value", 0.12, ColumnType.AMOUNT)
+                new ReportColumn("Gross", "gross_amount", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Discount", "discount_amount", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Taxable", "total_taxable", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Tax", "total_tax", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Net Sales", "total_net", 0.12, ColumnType.AMOUNT)
             }),
-            new ExtendedReportMeta("categorySales", "Category Wise Sales", "Sales performance rollup by item category.", "Review category-level sales contribution.", "Operations workspace", "Sales analytics", "Aggregated from posted sales invoices.", false, new ReportColumn[]{
+            new ExtendedReportMeta("categorySales", "Category Wise Sales", "Sales performance rollup by item category.", "Review category-level sales contribution.", "Operations workspace", "Business analytics", "Aggregated from posted sales invoices.", false, new ReportColumn[]{
                 new ReportColumn("Category", "category_name", 0.20, ColumnType.TEXT),
                 new ReportColumn("Bills", "total_bills", 0.10, ColumnType.INTEGER),
                 new ReportColumn("Qty Sold", "total_qty", 0.10, ColumnType.QTY),
-                new ReportColumn("Gross", "total_gross_value", 0.12, ColumnType.AMOUNT),
-                new ReportColumn("Discount", "total_discount_value", 0.12, ColumnType.AMOUNT),
-                new ReportColumn("Taxable", "total_taxable_value", 0.12, ColumnType.AMOUNT),
-                new ReportColumn("Tax", "total_tax_value", 0.12, ColumnType.AMOUNT),
-                new ReportColumn("Net Sales", "total_sales_value", 0.12, ColumnType.AMOUNT)
+                new ReportColumn("Gross", "gross_amount", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Discount", "discount_amount", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Taxable", "total_taxable", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Tax", "total_tax", 0.12, ColumnType.AMOUNT),
+                new ReportColumn("Net Sales", "total_net", 0.12, ColumnType.AMOUNT)
             })
         );
     }
@@ -1227,7 +1249,8 @@ public class ReportsController implements Initializable {
         Platform.runLater(() -> {
             masterData.setAll(data);
             filteredData.setAll(data);
-            setReportSummaryText(String.format("%s | Rows: %d", meta.title(), records.size()));
+            // Manually trigger summary update to ensure it uses the fresh data and titles
+            updateFloatingTotals();
         });
     }
 
@@ -1236,11 +1259,18 @@ public class ReportsController implements Initializable {
         if (id.equals("DAY_BOOK") || id.equals("SALES_REGISTER")) {
             totalRecordsCount = saleDAO.getInvoiceCount("", sDT, eDT);
             reportTotals = saleDAO.getInvoiceTotals("", sDT, eDT);
-            Platform.runLater(() -> setReportSummaryText(String.format("Net Total: Rs. %,.2f | Invoices: %d", reportTotals.get("total_net"), totalRecordsCount)));
+            // Capture into effectively-final local so the lambda can close over it
+            final int count = totalRecordsCount;
+            Platform.runLater(() -> setReportSummaryText(String.format(
+                    "%s | Invoices: %d",
+                    report.title(), count)));
         } else if (id.equals("PURCHASE_REGISTER")) {
             totalRecordsCount = purchaseDAO.getInvoiceCount("", sDT, eDT);
             reportTotals = purchaseDAO.getPurchaseInvoiceTotals("", sDT, eDT);
-            Platform.runLater(() -> setReportSummaryText(String.format("Net Total: Rs. %,.2f | Invoices: %d", reportTotals.get("total_net"), totalRecordsCount)));
+            final int count = totalRecordsCount;
+            Platform.runLater(() -> setReportSummaryText(String.format(
+                    "%s | Invoices: %d",
+                    report.title(), count)));
         } else if (id.equals("MOVEMENT_ANALYSIS")) {
             totalRecordsCount = analyticsDAO.getMovementAnalysisCount();
         } else if (id.equals("SCHEDULE_H1")) {

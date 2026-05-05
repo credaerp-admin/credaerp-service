@@ -1045,13 +1045,13 @@ public class GstFilingController implements Initializable {
             List<Map<String, Object>> sales = extendedReportDAO.getSalesSummary(periodStart, periodEnd);
             if (sales != null) {
                 for (Map<String, Object> r : sales) {
-                    booksSales = booksSales.add((BigDecimal) r.getOrDefault("taxable_amount", BigDecimal.ZERO));
+                    booksSales = booksSales.add((BigDecimal) r.getOrDefault("total_taxable", BigDecimal.ZERO));
                 }
             }
             List<Map<String, Object>> salesRet = extendedReportDAO.getSalesReturnSummary(periodStart, periodEnd);
             if (salesRet != null) {
                 for (Map<String, Object> r : salesRet) {
-                    booksSales = booksSales.subtract((BigDecimal) r.getOrDefault("taxable_amount", BigDecimal.ZERO));
+                    booksSales = booksSales.subtract((BigDecimal) r.getOrDefault("total_taxable", BigDecimal.ZERO));
                 }
             }
 
@@ -1069,14 +1069,14 @@ public class GstFilingController implements Initializable {
             List<Map<String, Object>> purchases = extendedReportDAO.getPurchaseSummary(periodStart, periodEnd);
             if (purchases != null) {
                 for (Map<String, Object> r : purchases) {
-                    booksPurchase = booksPurchase.add((BigDecimal) r.getOrDefault("taxable_amount", BigDecimal.ZERO));
+                    booksPurchase = booksPurchase.add((BigDecimal) r.getOrDefault("total_taxable", BigDecimal.ZERO));
                 }
             }
             List<Map<String, Object>> purchaseRet = extendedReportDAO.getPurchaseReturnSummary(periodStart, periodEnd);
             if (purchaseRet != null) {
                 for (Map<String, Object> r : purchaseRet) {
                     booksPurchase = booksPurchase
-                            .subtract((BigDecimal) r.getOrDefault("taxable_amount", BigDecimal.ZERO));
+                            .subtract((BigDecimal) r.getOrDefault("total_taxable", BigDecimal.ZERO));
                 }
             }
 

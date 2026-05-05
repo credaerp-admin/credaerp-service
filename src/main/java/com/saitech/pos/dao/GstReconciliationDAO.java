@@ -159,54 +159,54 @@ public class GstReconciliationDAO {
                  "  LEFT JOIN vendor v ON pi.vendor_id = v.id AND v.tenant_id = pi.tenant_id " +
                  "  WHERE pi.tenant_id = ? AND (" +
                  "    TO_CHAR(pi.invoice_date, 'YYYY-MM') = ? OR " +
-                 "    EXISTS (SELECT 1 FROM gst_2b_import g WHERE g.tenant_id = pi.tenant_id AND g.supplier_gstin = COALESCE(v.gst_no, '') AND g.invoice_no = pi.invoice_no AND TO_CHAR(g.invoice_date, 'YYYY-MM') = ?) " +
+                 "    EXISTS (SELECT 1 FROM gst_portal_purchase_doc g WHERE g.tenant_id = pi.tenant_id AND g.supplier_gstin = COALESCE(v.gst_no, '') AND g.document_number = pi.invoice_no AND g.tax_period = ?) " +
                  "  ) " +
-                "), portal AS (" +
-                "  SELECT DISTINCT ON (g2b.supplier_gstin, g2b.invoice_no) " +
-                "         g2b.id as portal_id, g2b.supplier_gstin, g2b.invoice_no, g2b.invoice_date, " +
-                "         g2b.taxable_value, g2b.cgst, g2b.sgst, g2b.igst " +
-                "  FROM gst_2b_import g2b " +
-                "  WHERE g2b.tenant_id = ? AND TO_CHAR(g2b.invoice_date, 'YYYY-MM') = ?" +
-                "  ORDER BY g2b.supplier_gstin, g2b.invoice_no, g2b.id DESC" +
-                ") " +
-                "SELECT " +
-                "  b.book_id, " +
-                "  COALESCE(b.supplier_gstin, p.supplier_gstin) as gstin, " +
-                "  COALESCE(b.invoice_no, p.invoice_no) as inv_no, " +
-                "  b.invoice_date as book_date, p.invoice_date as portal_date, " +
-                "  b.taxable_value as book_txval, p.taxable_value as portal_txval, " +
-                "  b.igst as book_igst, p.igst as portal_igst, " +
-                "  COALESCE(b.taxable_value, 0) - COALESCE(p.taxable_value, 0) AS difference, " +
-                "  CASE WHEN COALESCE(p.taxable_value, 0) = 0 THEN NULL " +
-                "       ELSE ROUND(((COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) / COALESCE(p.taxable_value,1)) * 100, 2) END AS difference_pct, " +
-                "  CASE " +
-                "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) < 0.01 THEN 'Fully Matched' " +
-                "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL AND b.discount_amount > 0 " +
-                "         AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) BETWEEN 0.01 AND b.discount_amount + 0.01 " +
-                "         THEN 'Trade Discount Applied in Books' " +
-                "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL " +
-                "         AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) < 1.0 " +
-                "         THEN 'Rounding Difference' " +
-                "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NULL THEN 'Supplier not filed in GSTR-2B' " +
-                "    WHEN b.book_id IS NULL AND p.portal_id IS NOT NULL THEN 'Invoice not in Books' " +
-                "    ELSE 'Genuine Value Discrepancy - Verify with Supplier' " +
-                "  END as mismatch_reason, " +
-                "  CASE " +
-                "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL THEN " +
-                "      CASE " +
-                "        WHEN ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) < 1.0 THEN 'MATCHED' " +
-                "        WHEN b.discount_amount > 0 " +
-                "             AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) <= b.discount_amount + 0.01 " +
-                "             THEN 'TOLERABLE_MISMATCH' " +
-                "        WHEN ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) / NULLIF(COALESCE(p.taxable_value,b.taxable_value), 0) <= 0.02 " +
-                "             THEN 'TOLERABLE_MISMATCH' " +
-                "        ELSE 'VALUE_MISMATCH' " +
-                "      END " +
-                "    WHEN b.book_id IS NOT NULL THEN 'MISSING_IN_2B' " +
-                "    ELSE 'MISSING_IN_BOOKS' " +
-                "  END as status " +
-                "FROM books b " +
-                "FULL OUTER JOIN portal p ON b.supplier_gstin = p.supplier_gstin AND b.invoice_no = p.invoice_no";
+                 "), portal AS (" +
+                 "  SELECT DISTINCT ON (g2b.supplier_gstin, g2b.document_number) " +
+                 "         g2b.id as portal_id, g2b.supplier_gstin, g2b.document_number as invoice_no, g2b.document_date as invoice_date, " +
+                 "         g2b.taxable_value, g2b.cgst_amount as cgst, g2b.sgst_amount as sgst, g2b.igst_amount as igst " +
+                 "  FROM gst_portal_purchase_doc g2b " +
+                 "  WHERE g2b.tenant_id = ? AND g2b.tax_period = ? AND g2b.source_type = 'GSTR2B'" +
+                 "  ORDER BY g2b.supplier_gstin, g2b.document_number, g2b.id DESC" +
+                 ") " +
+                 "SELECT " +
+                 "  b.book_id, " +
+                 "  COALESCE(b.supplier_gstin, p.supplier_gstin) as gstin, " +
+                 "  COALESCE(b.invoice_no, p.invoice_no) as inv_no, " +
+                 "  b.invoice_date as book_date, p.invoice_date as portal_date, " +
+                 "  b.taxable_value as book_txval, p.taxable_value as portal_txval, " +
+                 "  b.igst as book_igst, p.igst as portal_igst, " +
+                 "  COALESCE(b.taxable_value, 0) - COALESCE(p.taxable_value, 0) AS difference, " +
+                 "  CASE WHEN COALESCE(p.taxable_value, 0) = 0 THEN NULL " +
+                 "       ELSE ROUND(((COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) / COALESCE(p.taxable_value,1)) * 100, 2) END AS difference_pct, " +
+                 "  CASE " +
+                 "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) < 0.01 THEN 'Fully Matched' " +
+                 "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL AND b.discount_amount > 0 " +
+                 "         AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) BETWEEN 0.01 AND b.discount_amount + 0.01 " +
+                 "         THEN 'Trade Discount Applied in Books' " +
+                 "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL " +
+                 "         AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) < 1.0 " +
+                 "         THEN 'Rounding Difference' " +
+                 "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NULL THEN 'Supplier not filed in GSTR-2B' " +
+                 "    WHEN b.book_id IS NULL AND p.portal_id IS NOT NULL THEN 'Invoice not in Books' " +
+                 "    ELSE 'Genuine Value Discrepancy - Verify with Supplier' " +
+                 "  END as mismatch_reason, " +
+                 "  CASE " +
+                 "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL THEN " +
+                 "      CASE " +
+                 "        WHEN ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) < 1.0 THEN 'MATCHED' " +
+                 "        WHEN b.discount_amount > 0 " +
+                 "             AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) <= b.discount_amount + 0.01 " +
+                 "             THEN 'TOLERABLE_MISMATCH' " +
+                 "        WHEN ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) / NULLIF(COALESCE(p.taxable_value,b.taxable_value), 0) <= 0.02 " +
+                 "             THEN 'TOLERABLE_MISMATCH' " +
+                 "        ELSE 'VALUE_MISMATCH' " +
+                 "      END " +
+                 "    WHEN b.book_id IS NOT NULL THEN 'MISSING_IN_2B' " +
+                 "    ELSE 'MISSING_IN_BOOKS' " +
+                 "  END as status " +
+                 "FROM books b " +
+                 "FULL OUTER JOIN portal p ON b.supplier_gstin = p.supplier_gstin AND b.invoice_no = p.invoice_no";
         
         List<Map<String, Object>> results = new java.util.ArrayList<>();
         try (Connection conn = DatabaseUtil.getConnection();

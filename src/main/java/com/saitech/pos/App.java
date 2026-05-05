@@ -195,9 +195,18 @@ public class App extends Application {
     }
 
     private void shutdownBackgroundServices() {
+        // Step 1: Signal background threads to stop BEFORE any resource is torn down.
+        // This prevents CacheMonitor from racing class-unloading (NoClassDefFoundError)
+        // and prevents pg_notify listener from logging a false I/O error on pool close.
+        CacheMonitoringService.shutdown();
+        com.saitech.pos.util.DatabaseInitializer.notifyShutdown();
+
+        // Step 2: Backup, scheduler, executor
         performBackupOnExitIfConfigured();
         shutdownBackupScheduler();
         com.saitech.pos.util.AppExecutor.shutdown();
+
+        // Step 3: Close DB pool last — after all threads that use it are stopped.
         DatabaseUtil.closePool();
     }
 
