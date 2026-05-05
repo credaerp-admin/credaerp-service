@@ -32,7 +32,6 @@ import java.net.URL;
 import java.util.List;
 import java.util.Optional;
 import java.util.ResourceBundle;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
@@ -256,13 +255,9 @@ public class CustomerMasterController implements Initializable {
         javafx.concurrent.Task<CustomerPage> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected CustomerPage call() throws Exception {
-                CompletableFuture<Integer> totalCountFuture = CompletableFuture.supplyAsync(
-                        () -> customerDAO.getCustomerCount(query),
-                        BACKGROUND_EXECUTOR);
-                CompletableFuture<List<Customer>> customersFuture = CompletableFuture.supplyAsync(
-                        () -> customerDAO.getCustomersPage(query, offset, ITEMS_PER_PAGE),
-                        BACKGROUND_EXECUTOR);
-                return new CustomerPage(customersFuture.join(), totalCountFuture.join());
+                int count = customerDAO.getCustomerCount(query);
+                List<Customer> list = customerDAO.getCustomersPage(query, offset, ITEMS_PER_PAGE);
+                return new CustomerPage(list, count);
             }
 
             @Override

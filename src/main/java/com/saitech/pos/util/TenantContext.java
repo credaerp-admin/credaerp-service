@@ -14,35 +14,15 @@ public class TenantContext {
     public static final ScopedValue<Integer> TENANT_ID = ScopedValue.newInstance();
 
     /**
-     * The session-wide tenant ID (fallback for the UI thread).
-     */
-    private static volatile int sessionTenantId = 1;
-
-    /**
-     * The cached business profile for the current session.
-     */
-    private static volatile BusinessProfile sessionBusinessProfile;
-
-    /**
-     * Set the session-wide tenant ID (typically at login).
-     */
-    public static void setSessionTenantId(int tenantId) {
-        sessionTenantId = tenantId > 0 ? tenantId : 1;
-    }
-
-    /**
-     * Backward-compatible alias retained for older tests and utilities.
-     */
-    public static void setCurrentTenantId(int tenantId) {
-        setSessionTenantId(tenantId);
-    }
-
-    /**
      * Get the current tenant ID.
-     * Priorities: ScopedValue (High) > Session ID (Default)
+     * Priorities: ScopedValue (High) > SessionManager (Default)
      */
     public static int getCurrentTenantId() {
-        return TENANT_ID.isBound() ? TENANT_ID.get() : sessionTenantId;
+        if (TENANT_ID.isBound()) {
+            return TENANT_ID.get();
+        }
+        // Fallback to the globally authenticated session (non-recursive)
+        return SessionManager.getBaseTenantId();
     }
 
     /**
@@ -58,6 +38,11 @@ public class TenantContext {
     public static String getTenantWhereClause() {
         return " WHERE tenant_id = " + getCurrentTenantId();
     }
+
+    /**
+     * The cached business profile for the current session.
+     */
+    private static volatile BusinessProfile sessionBusinessProfile;
 
     /**
      * Set the cached business profile for this session.
@@ -92,7 +77,6 @@ public class TenantContext {
      * Clear the session context (call on logout).
      */
     public static void clear() {
-        sessionTenantId = 1;
         sessionBusinessProfile = null;
     }
 }

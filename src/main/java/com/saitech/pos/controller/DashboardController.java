@@ -39,9 +39,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.saitech.pos.util.EventBus;
+import com.saitech.pos.event.SaleCompletedEvent;
 
 public class DashboardController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(DashboardController.class);
@@ -107,12 +108,14 @@ public class DashboardController implements Initializable {
         try {
             setupTables();
             setupQuickProductSearch();
-            setupAutoRefresh();      // create timeline once
-            registerLifecycleHooks(); // stop/start on scene change
+            
+            // Subscribe to real-time events instead of polling
+            EventBus.subscribe(SaleCompletedEvent.class, event -> refreshDashboard());
+            
             if (dashboardRoot != null && dashboardRoot.getScene() != null) {
-                startAutoRefresh();
                 refreshDashboard();
             }
+            registerLifecycleHooks();
             applyFeatureGuards();
         } catch (Exception e) {
             logger.error("Failed to initialize dashboard", e);
@@ -291,30 +294,21 @@ public class DashboardController implements Initializable {
         javafx.concurrent.Task<DashboardData> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected DashboardData call() throws Exception {
-                // Primary stats: single connection via DashboardDAO (cached or aggregated)
-                CompletableFuture<DashboardStats> statsFuture =
-                        CompletableFuture.supplyAsync(dashboardDAO::getDashboardStats, BACKGROUND_EXECUTOR);
-
-                // Supplementary data: bundled into ONE future so they share a sequential
-                // execution slot instead of each consuming a separate pool connection.
-                CompletableFuture<DashboardData> supplementaryFuture =
-                        CompletableFuture.supplyAsync(() -> {
-                            DashboardData d = new DashboardData();
-                            d.topItems = dashboardDAO.getTopSellingItems(8);
-                            d.topDoctors = FeatureFlags.isPharmacy()
-                                    ? dashboardDAO.getDoctorPrescriptionStats()
-                                    : new HashMap<>();
-                            d.riskValue = dashboardDAO.getExpiryValueRisk();
-                            d.todaySales = saleDAO.getTodaySales(RECENT_SALES_PREVIEW_LIMIT);
-                            d.expiringBatches = itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT);
-                            return d;
-                        }, BACKGROUND_EXECUTOR);
-
-                CompletableFuture.allOf(statsFuture, supplementaryFuture).join();
-
-                DashboardData supplementary = supplementaryFuture.join();
-                supplementary.stats = statsFuture.join();
-                return supplementary;
+                // Sequential execution within a Virtual Thread is efficient and 
+                // avoids preview-feature compatibility issues across Java versions.
+                DashboardStats stats = dashboardDAO.getDashboardStats();
+                
+                DashboardData d = new DashboardData();
+                d.topItems = dashboardDAO.getTopSellingItems(8);
+                d.topDoctors = FeatureFlags.isPharmacy()
+                        ? dashboardDAO.getDoctorPrescriptionStats()
+                        : new HashMap<>();
+                d.riskValue = dashboardDAO.getExpiryValueRisk();
+                d.todaySales = saleDAO.getTodaySales(RECENT_SALES_PREVIEW_LIMIT);
+                d.expiringBatches = itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT);
+                d.stats = stats;
+                
+                return d;
             }
 
             @Override
@@ -444,42 +438,15 @@ public class DashboardController implements Initializable {
         List<ItemBatch> expiringBatches;
     }
 
-    private void setupAutoRefresh() {
-        if (refreshTimeline != null) {
-            return;
-        }
-        refreshTimeline = new Timeline(new KeyFrame(Duration.minutes(5), event -> {
-            refreshDashboard();
-        }));
-        refreshTimeline.setCycleCount(Animation.INDEFINITE);
-    }
-
     private void registerLifecycleHooks() {
         if (dashboardRoot == null) {
             return;
         }
-        // registerLifecycleHooks() starts the timeline when scene attaches, and
-        // stops it when the dashboard is navigated away from.
         dashboardRoot.sceneProperty().addListener((obs, oldScene, newScene) -> {
-            if (newScene == null) {
-                stopAutoRefresh();
-            } else {
-                startAutoRefresh();
+            if (newScene != null) {
                 refreshDashboard(); // refresh when user navigates back
             }
         });
-    }
-
-    private void startAutoRefresh() {
-        if (refreshTimeline != null && refreshTimeline.getStatus() != Animation.Status.RUNNING) {
-            refreshTimeline.play();
-        }
-    }
-
-    private void stopAutoRefresh() {
-        if (refreshTimeline != null) {
-            refreshTimeline.stop();
-        }
     }
 
     private boolean isViewAttached() {

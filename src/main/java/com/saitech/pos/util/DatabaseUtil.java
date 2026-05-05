@@ -168,6 +168,27 @@ public class DatabaseUtil {
         return 0;
     }
 
+    public static void refreshDashboardMaterializedView(boolean concurrently) {
+        String sql = concurrently 
+            ? "REFRESH MATERIALIZED VIEW CONCURRENTLY mvw_dashboard_stats"
+            : "REFRESH MATERIALIZED VIEW mvw_dashboard_stats";
+        
+        try (Connection conn = getConnection();
+             Statement stmt = conn.createStatement()) {
+            stmt.execute(sql);
+            logger.info("Dashboard materialized view refreshed (concurrently={}).", concurrently);
+        } catch (SQLException e) {
+            // PostgreSQL Error 55000: 'mvw_dashboard_stats' has not yet been populated
+            // If concurrent refresh fails because it's not populated, retry non-concurrently.
+            if (concurrently && "55000".equals(e.getSQLState())) {
+                logger.warn("Concurrent refresh failed (not populated). Retrying non-concurrently...");
+                refreshDashboardMaterializedView(false);
+            } else {
+                logger.error("Failed to refresh dashboard materialized view: {}", e.getMessage());
+            }
+        }
+    }
+
     public static void initializeIndexes() {
         if (!indexesInitialized.compareAndSet(false, true)) {
             return;

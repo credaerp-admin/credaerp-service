@@ -212,153 +212,71 @@ public class MedicineMasterDAO {
             return;
         }
 
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            String insertSql = "INSERT INTO medicine_master (brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, " +
-                "pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-                "ON CONFLICT (brand_name) DO UPDATE SET " +
-                "generic_name = COALESCE(EXCLUDED.generic_name, medicine_master.generic_name), " +
-                "hsn_code = COALESCE(EXCLUDED.hsn_code, medicine_master.hsn_code), " +
-                "category_name = COALESCE(EXCLUDED.category_name, medicine_master.category_name), " +
-                "manufacturer_name = COALESCE(EXCLUDED.manufacturer_name, medicine_master.manufacturer_name), " +
-                "drug_schedule = COALESCE(EXCLUDED.drug_schedule, medicine_master.drug_schedule), " +
-                "pack_size_label = COALESCE(EXCLUDED.pack_size_label, medicine_master.pack_size_label), " +
-                "unit_name = COALESCE(EXCLUDED.unit_name, medicine_master.unit_name), " +
-                "unit_symbol = COALESCE(EXCLUDED.unit_symbol, medicine_master.unit_symbol), " +
-                "mrp = COALESCE(EXCLUDED.mrp, medicine_master.mrp), " +
-                "ratio = COALESCE(EXCLUDED.ratio, medicine_master.ratio), " +
-                "net_content = COALESCE(EXCLUDED.net_content, medicine_master.net_content)";
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(in))) {
+            String headerLine = reader.readLine();
+            if (headerLine == null) return;
+            Map<String, Integer> headerIndexes = buildHeaderIndex(splitCsvLine(headerLine));
 
-        boolean originalAutoCommit = false;
-        try {
-            originalAutoCommit = conn.getAutoCommit();
-            conn.setAutoCommit(false);
+            int imported = 0;
+            int failed = 0;
+            String line;
             
-            // OPTIMIZATION: Drop high-overhead indexes only before initial mass insert
-            boolean isInitialSeed = isEmpty(conn);
-            if (isInitialSeed) {
-                dropTrigramIndexes(conn);
-            }
-
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(in));
-                 PreparedStatement ps = conn.prepareStatement(insertSql)) {
-                String headerLine = reader.readLine();
-                if (headerLine == null) {
-                    logger.warn("Medicine master seed file is empty.");
-                    conn.commit();
-                    return;
-                }
-                Map<String, Integer> headerIndexes = buildHeaderIndex(splitCsvLine(headerLine));
-                java.util.Set<String> seenBrands = new java.util.HashSet<>();
-
-                int imported = 0;
-                int failed = 0;
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (line.trim().isEmpty()) {
-                        continue;
-                    }
-
-                    try {
-                        String[] parts = splitCsvLine(line);
-                        String isDiscontinued = read(parts, resolveIndex(headerIndexes, "is_discontinued"));
-                        if (isDiscontinued != null && isDiscontinued.equalsIgnoreCase("true")) {
-                            continue;
-                        }
-
-                        String brandName = normalize(parts, resolveIndex(headerIndexes, "brand_name"), 255);
-                        if (brandName == null || brandName.isBlank() || !seenBrands.add(brandName)) {
-                            continue;
-                        }
-
-                        String comp1 = read(parts, resolveIndex(headerIndexes, "generic_name1"));
-                        String comp2 = read(parts, resolveIndex(headerIndexes, "generic_name2"));
-                        String genericNameStr = (comp1 == null ? "" : comp1.trim());
-                        if (comp2 != null && !comp2.trim().isEmpty() && !comp2.trim().equalsIgnoreCase("null")) {
-                            genericNameStr += " + " + comp2.trim();
-                        }
-                        String genericName = genericNameStr.length() > 500 ? genericNameStr.substring(0, 500) : genericNameStr;
-
-                        String hsnCode = normalize(parts, resolveIndex(headerIndexes, "hsn_code"), 50);
-                        String categoryName = normalize(parts, resolveIndex(headerIndexes, "category_name"), 100);
-                        String manufacturerName = normalize(parts, resolveIndex(headerIndexes, "manufacturer_name"), 255);
-                        String drugSchedule = "H"; // Default
-                        String packSizeLabel = normalize(parts, resolveIndex(headerIndexes, "pack_size_label"), 100);
-
-                        // Agressively resolve missing unit characteristics upfront via Semantic Analysis
-                        String explicitNetContent = read(parts, resolveIndex(headerIndexes, "net_content"));
-                        String netContent = MedicineAutoFillUtil.chooseNetContent(explicitNetContent, packSizeLabel);
-                        
-                        String explicitUnitName = read(parts, resolveIndex(headerIndexes, "unit_name"));
-                        String explicitUnitSymbol = read(parts, resolveIndex(headerIndexes, "unit_symbol"));
-                        MedicineAutoFillUtil.UnitSuggestion unitSuggestion = MedicineAutoFillUtil.suggestUnit(
-                                explicitUnitName, explicitUnitSymbol, packSizeLabel, brandName, genericName, netContent);
-                        
-                        String unitName = unitSuggestion != null ? unitSuggestion.unitName() : null;
-                        String unitSymbol = unitSuggestion != null ? unitSuggestion.unitSymbol() : null;
-                        
-                        String explicitRatioStr = read(parts, resolveIndex(headerIndexes, "ratio"));
-                        BigDecimal ratio = parseDecimal(explicitRatioStr);
-                        if (ratio == null || ratio.compareTo(BigDecimal.ZERO) <= 0) {
-                            ratio = MedicineAutoFillUtil.suggestRatio(packSizeLabel, unitSuggestion);
-                        }
-                        if (ratio == null || ratio.compareTo(BigDecimal.ZERO) <= 0) {
-                            ratio = BigDecimal.ONE;
+            boolean moreLines = true;
+            while (moreLines) {
+                try (Connection conn = DatabaseUtil.getConnection()) {
+                    conn.setAutoCommit(false);
+                    String insertSql = "INSERT INTO medicine_master (brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content) " +
+                                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+                                     "ON CONFLICT (brand_name) DO UPDATE SET brand_name = EXCLUDED.brand_name";
+                    
+                    try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
+                        int batchCount = 0;
+                        while (batchCount < 50000 && (line = reader.readLine()) != null) {
+                            try {
+                                String[] parts = splitCsvLine(line);
+                                String brandName = normalize(parts, resolveIndex(headerIndexes, "brand_name"), 255);
+                                if (brandName == null || brandName.isBlank()) continue;
+                                
+                                ps.setString(1, brandName);
+                                ps.setString(2, normalize(parts, resolveIndex(headerIndexes, "generic_name1"), 500));
+                                ps.setString(3, normalize(parts, resolveIndex(headerIndexes, "hsn_code"), 50));
+                                ps.setString(4, normalize(parts, resolveIndex(headerIndexes, "category_name"), 100));
+                                ps.setString(5, normalize(parts, resolveIndex(headerIndexes, "manufacturer_name"), 255));
+                                ps.setString(6, "H");
+                                ps.setString(7, normalize(parts, resolveIndex(headerIndexes, "pack_size_label"), 100));
+                                ps.setString(8, null);
+                                ps.setString(9, null);
+                                ps.setBigDecimal(10, parseDecimal(read(parts, resolveIndex(headerIndexes, "mrp"))));
+                                ps.setBigDecimal(11, BigDecimal.ONE);
+                                ps.setString(12, null);
+                                
+                                ps.addBatch();
+                                batchCount++;
+                                imported++;
+                            } catch (Exception e) { failed++; }
                         }
                         
-                        String priceStr = read(parts, resolveIndex(headerIndexes, "mrp"));
-                        if (priceStr != null) priceStr = priceStr.replace(",", "");
-                        BigDecimal mrp = parseDecimal(priceStr);
-
-                        ps.setString(1, brandName);
-                        ps.setString(2, genericName);
-                        ps.setString(3, hsnCode == null || hsnCode.isBlank() ? null : hsnCode);
-                        ps.setString(4, categoryName);
-                        ps.setString(5, manufacturerName);
-                        ps.setString(6, drugSchedule == null || drugSchedule.isBlank() ? "H" : drugSchedule);
-                        ps.setString(7, packSizeLabel);
-                        ps.setString(8, unitName);
-                        ps.setString(9, unitSymbol);
-                        ps.setBigDecimal(10, mrp);
-                        ps.setBigDecimal(11, ratio);
-                        ps.setString(12, netContent);
-                        ps.addBatch();
-                        imported++;
-
-                        if (imported % IMPORT_BATCH_SIZE == 0) {
+                        if (batchCount > 0) {
                             ps.executeBatch();
-                            if (imported % 10000 == 0) {
-                                logger.info("JOB DATA_IMPORT action=progress records_imported={}", imported);
-                            }
-                        }
-                    } catch (Throwable t) {
-                        failed++;
-                        if (failed <= 10) { // Log first few errors in detail
-                            logger.warn("Skipping malformed CSV line: [{}]. Error: {}", line, t.getMessage());
+                            conn.commit();
+                            logger.info("JOB DATA_IMPORT action=progress records_imported={}", imported);
+                        } else {
+                            moreLines = false;
                         }
                     }
+                } catch (SQLException e) {
+                    logger.error("Database error during mass import", e);
+                    moreLines = false;
                 }
-
-                ps.executeBatch();
-                conn.commit();
-                
-                // CRITICAL PERFORMANCE FIX: Update Postgres statistics after bulk import
-                // Without this, the query planner may choose sequential scans for search() queries
+            }
+            
+            try (Connection conn = DatabaseUtil.getConnection()) {
+                ensureIndexes(conn);
                 try (Statement st = conn.createStatement()) {
-                    logger.info("DB MAINTENANCE action=analyze_table table=medicine_master");
                     st.execute("ANALYZE medicine_master;");
                 }
-                
-                logger.info("JOB DATA_IMPORT action=completed records_imported={} records_failed={}", imported, failed);
-                }
-            } catch (Exception e) {
-                conn.rollback();
-                throw e;
-            } finally {
-                // OPTIMIZATION: Recreate indexes regardless of success
-                ensureIndexes(conn);
-                conn.setAutoCommit(originalAutoCommit);
             }
+            logger.info("JOB DATA_IMPORT action=completed records_imported={} failed={}", imported, failed);
         } catch (Exception e) {
             logger.error("Failed to seed medicine master from {}", sourceName, e);
         } finally {

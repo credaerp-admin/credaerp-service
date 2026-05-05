@@ -124,15 +124,16 @@ public class IRNQueueService {
                 int id = rs.getInt("id");
                 int tenantId = rs.getInt("tenant_id");
                 
-                // Set tenant context for this specific invoice lookup
-                TenantContext.setCurrentTenantId(tenantId);
-                try {
-                    // H4 Audit Fix: Reuse the existing connection 'conn' instead of opening a new one
-                    SaleInvoice inv = saleDAO.getInvoiceById(conn, id);
-                    if (inv != null) list.add(inv);
-                } finally {
-                    TenantContext.clear();
-                }
+                // Set tenant context for this specific invoice lookup using ScopedValue
+                TenantContext.runWithTenant(tenantId, () -> {
+                    try {
+                        // H4 Audit Fix: Reuse the existing connection 'conn' instead of opening a new one
+                        SaleInvoice inv = saleDAO.getInvoiceById(conn, id);
+                        if (inv != null) list.add(inv);
+                    } catch (SQLException e) {
+                        logger.error("Failed to fetch invoice {} for tenant {}", id, tenantId, e);
+                    }
+                });
             }
         } catch (SQLException e) {
             logger.error("Error fetching pending invoices", e);

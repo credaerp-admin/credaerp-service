@@ -12,10 +12,14 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import com.saitech.pos.util.JdbcTemplate;
 import com.saitech.pos.util.QueryResultCache;
 
 public class TaxDAO extends BaseDAO<Tax> {
     private static final Logger logger = LoggerFactory.getLogger(TaxDAO.class);
+    private static final Map<Integer, List<Tax>> STATIC_CACHE = new ConcurrentHashMap<>();
 
     @Override
     protected String getTableName() {
@@ -38,29 +42,29 @@ public class TaxDAO extends BaseDAO<Tax> {
     @Override
     public List<Tax> getAll() {
         int tenantId = TenantContext.getCurrentTenantId();
-        String cacheKey = "tenant_" + tenantId + "_tax_rates";
-
-        // Try cache first (5-minute TTL for tax rates - stable data)
-        List<Tax> cached = QueryResultCache.getInstance().get(cacheKey);
+        
+        // Try static local cache first
+        List<Tax> cached = STATIC_CACHE.get(tenantId);
         if (cached != null) {
-            logger.debug("Tax rates retrieved from cache (hit!)");
             return cached;
         }
 
-        // Fetch from database if not cached
-        List<Tax> taxes = super.getAll();
+        // Fetch from database using JdbcTemplate
+        String sql = "SELECT * FROM tax WHERE tenant_id = ? ORDER BY name";
+        List<Tax> taxes = JdbcTemplate.query(sql, this::mapResultSetToEntity, tenantId);
 
-        // Cache for 5 minutes (300 seconds)
-        QueryResultCache.getInstance().put(cacheKey, taxes, 300);
-        logger.info("Tax rates cached for 5 minutes | Count: {}", taxes.size());
+        if (!taxes.isEmpty()) {
+            STATIC_CACHE.put(tenantId, taxes);
+            logger.info("Tax rates cached locally | Count: {}", taxes.size());
+        }
 
         return taxes;
     }
 
     public void invalidateTaxCache() {
         int tenantId = TenantContext.getCurrentTenantId();
-        String cacheKey = "tenant_" + tenantId + "_tax_rates";
-        QueryResultCache.getInstance().invalidate(cacheKey);
+        STATIC_CACHE.remove(tenantId);
+        QueryResultCache.getInstance().invalidate("tenant_" + tenantId + "_tax_rates");
         logger.info("Tax cache invalidated for tenant {}", tenantId);
     }
 
@@ -115,19 +119,7 @@ public class TaxDAO extends BaseDAO<Tax> {
     }
 
     public Tax getDefaultTax() {
-        String sql = "SELECT * FROM " + getTableName() + " WHERE is_default = true AND tenant_id = ? LIMIT 1";
-
-        try (Connection conn = com.saitech.pos.util.DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapResultSetToEntity(rs);
-                }
-            }
-        } catch (SQLException e) {
-            logger.error("Error retrieving default tax", e);
-        }
-        return null;
+        String sql = "SELECT * FROM tax WHERE is_default = true AND tenant_id = ? LIMIT 1";
+        return JdbcTemplate.queryForObject(sql, this::mapResultSetToEntity, TenantContext.getCurrentTenantId());
     }
 }

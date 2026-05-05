@@ -67,9 +67,9 @@ public class DatabaseInitializer {
                 flyway.migrate();
                 logger.info("Flyway migrations applied successfully.");
 
-                // PHASE 2: Non-Critical (Asynchronous) Initialization
+                // PHASE 2: Urgent Background Initialization (Dashboard readiness)
                 AppExecutor.execute(() -> {
-                    logger.info("Background task: Starting secondary DB initialization...");
+                    logger.info("Background task: Starting urgent DB initialization (MV Refresh)...");
                     
                     try {
                         // Load business profile
@@ -80,6 +80,19 @@ public class DatabaseInitializer {
                         logger.error("Error in profile initialization", e);
                     }
 
+                    // 1. Initial Dashboard Refresh (Sync for this thread, ensures charts load)
+                    DatabaseUtil.refreshDashboardMaterializedView(false);
+                    
+                    // 2. Start MV refresh listener (pg_notify)
+                    startDatabaseMaintenanceTasks();
+                    
+                    logger.info("Background task: Urgent DB initialization completed.");
+                });
+
+                // PHASE 3: Heavy Background Initialization (Catalog import)
+                AppExecutor.execute(() -> {
+                    logger.info("Background task: Starting heavy DB initialization (Medicine Catalog)...");
+                    
                     // 1. Initialize performance indexes (idempotent)
                     DatabaseUtil.initializeIndexes();
 
@@ -92,10 +105,7 @@ public class DatabaseInitializer {
                         new HsnMasterDAO().initializeMasterData();
                     }
                     
-                    // 3. Start MV refresh listener (pg_notify) and maintenance scheduler
-                    startDatabaseMaintenanceTasks();
-
-                    logger.info("Background task: Secondary DB initialization completed.");
+                    logger.info("Background task: Heavy DB initialization completed.");
                 });
 
                 initialized.set(true);
@@ -134,9 +144,8 @@ public class DatabaseInitializer {
                         for (org.postgresql.PGNotification notification : notifications) {
                             if ("dashboard_refresh".equals(notification.getName())) {
                                 logger.debug("Received pg_notify: Refreshing MV concurrently...");
-                                try (Connection refreshConn = DatabaseUtil.getConnection();
-                                     Statement refreshStmt = refreshConn.createStatement()) {
-                                    refreshStmt.execute("REFRESH MATERIALIZED VIEW CONCURRENTLY mvw_dashboard_stats");
+                                try {
+                                    DatabaseUtil.refreshDashboardMaterializedView(true);
                                 } catch (Exception e) {
                                     logger.warn("Failed to refresh MV on notification: {}", e.getMessage());
                                 }
@@ -153,10 +162,7 @@ public class DatabaseInitializer {
 
         // 2. Legacy Fallback Refresh (Every 30 mins) - in case LISTEN fails or is blocked
         AppExecutor.scheduleAtFixedRate(() -> {
-            try (Connection conn = DatabaseUtil.getConnection();
-                 Statement stmt = conn.createStatement()) {
-                stmt.execute("REFRESH MATERIALIZED VIEW CONCURRENTLY mvw_dashboard_stats");
-            } catch (Exception e) { /* logged above */ }
+            DatabaseUtil.refreshDashboardMaterializedView(true);
         }, 30, 30, java.util.concurrent.TimeUnit.MINUTES);
 
         // 3. Weekly Maintenance (C3 Fix: Targeted ANALYZE)

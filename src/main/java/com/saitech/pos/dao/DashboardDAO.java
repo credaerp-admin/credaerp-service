@@ -21,10 +21,10 @@ public class DashboardDAO {
     private static final Logger logger = LoggerFactory.getLogger(DashboardDAO.class);
 
     /**
-     * Guard to ensure only one background refresh runs at a time.
+     * Guards to ensure only one background refresh runs at a time per tenant.
      * Prevents thundering-herd from Stale-While-Revalidate cache hits.
      */
-    private static final AtomicBoolean asyncRefreshInProgress = new AtomicBoolean(false);
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, AtomicBoolean> refreshGuards = new java.util.concurrent.ConcurrentHashMap<>();
 
     public DashboardStats getDashboardStats() {
         int tenantId = TenantContext.getCurrentTenantId();
@@ -46,16 +46,18 @@ public class DashboardDAO {
      * concurrent refresh storms when the cache is hit many times before expiry.
      */
     private void triggerAsyncRefresh(int tenantId) {
-        if (!asyncRefreshInProgress.compareAndSet(false, true)) {
-            return; // Another refresh is already in progress
+        AtomicBoolean guard = refreshGuards.computeIfAbsent(tenantId, k -> new AtomicBoolean(false));
+        if (!guard.compareAndSet(false, true)) {
+            return; // Another refresh is already in progress for this tenant
         }
+        
         // Use the DB-bounded executor to respect the semaphore concurrency limit
         AppExecutor.executeDbTask(() -> {
             try {
                 logger.debug("Background refreshing dashboard for tenant {}...", tenantId);
                 performAggregation(tenantId);
             } finally {
-                asyncRefreshInProgress.set(false);
+                guard.set(false);
             }
         });
     }
@@ -91,7 +93,10 @@ public class DashboardDAO {
             logger.debug("Dashboard aggregation completed in {} ms.", duration);
         }
 
-        DashboardCache.put(tenantId, stats);
+        // Only cache if we actually have some data (avoid caching zeros from a failed fetch)
+        if (stats.getTotalItems() > 0 || stats.getTodaySale().compareTo(BigDecimal.ZERO) > 0) {
+            DashboardCache.put(tenantId, stats);
+        }
         return stats;
     }
 
@@ -105,7 +110,7 @@ public class DashboardDAO {
             "       held_sales_count, held_sales_value, advance_orders_active, advance_orders_ready, " +
             "       monthly_sales_json, payment_modes_json, expired_items, expiring_soon_items, gross_profit " +
             "FROM mvw_dashboard_stats WHERE tenant_id = ?";
-
+ 
         try (PreparedStatement ps = conn.prepareStatement(mvwSql)) {
             ps.setInt(1, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -121,12 +126,43 @@ public class DashboardDAO {
                     stats.setExpiredItems(rs.getInt("expired_items"));
                     stats.setExpiringSoonItems(rs.getInt("expiring_soon_items"));
                     stats.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs, "gross_profit"));
-
+ 
                     String monthlyJson = rs.getString("monthly_sales_json");
                     if (monthlyJson != null) stats.setMonthlySales(parseJsonToMap(monthlyJson));
-
+ 
                     String paymentJson = rs.getString("payment_modes_json");
                     if (paymentJson != null) stats.setPaymentModeSplit(parseJsonToMap(paymentJson));
+                } else {
+                    // FALLBACK: If MV is empty for this tenant (e.g. fresh install), trigger a synchronous refresh
+                    // for the first load to ensure charts are populated.
+                    logger.warn("Dashboard MV is empty for tenant {}. Performing urgent synchronous refresh...", tenantId);
+                    DatabaseUtil.refreshDashboardMaterializedView(false);
+                    
+                    // Re-try once
+                    try (PreparedStatement ps2 = conn.prepareStatement(mvwSql)) {
+                        ps2.setInt(1, tenantId);
+                        try (ResultSet rs2 = ps2.executeQuery()) {
+                            if (rs2.next()) {
+                                stats.setTotalItems(rs2.getInt("total_items"));
+                                stats.setLowStockItems(rs2.getInt("low_stock_items"));
+                                stats.setTotalCustomers(rs2.getInt("total_customers"));
+                                stats.setTotalVendors(rs2.getInt("total_vendors"));
+                                stats.setHeldSalesCount(rs2.getInt("held_sales_count"));
+                                stats.setHeldSalesValue(JdbcUtil.safeGetBigDecimal(rs2, "held_sales_value"));
+                                stats.setAdvanceOrdersActive(rs2.getInt("advance_orders_active"));
+                                stats.setAdvanceOrdersReady(rs2.getInt("advance_orders_ready"));
+                                stats.setExpiredItems(rs2.getInt("expired_items"));
+                                stats.setExpiringSoonItems(rs2.getInt("expiring_soon_items"));
+                                stats.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs2, "gross_profit"));
+                                
+                                String monthlyJson = rs2.getString("monthly_sales_json");
+                                if (monthlyJson != null) stats.setMonthlySales(parseJsonToMap(monthlyJson));
+                                
+                                String paymentJson = rs2.getString("payment_modes_json");
+                                if (paymentJson != null) stats.setPaymentModeSplit(parseJsonToMap(paymentJson));
+                            }
+                        }
+                    }
                 }
             }
         }

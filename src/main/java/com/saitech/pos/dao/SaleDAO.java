@@ -17,6 +17,8 @@ import com.saitech.pos.util.TenantContext;
 import com.saitech.pos.util.GstEInvoiceUtil;
 import com.saitech.pos.dao.InventoryLedgerDAO;
 import com.saitech.pos.dao.CompanySettingsDAO;
+import com.saitech.pos.event.SaleCompletedEvent;
+import com.saitech.pos.util.EventBus;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -298,6 +300,9 @@ public class SaleDAO {
 
                 invoice.setId(invoiceId);
                 invoice.setInvoiceNo(invoiceNo);
+
+                // Publish Event to UI
+                EventBus.publish(new SaleCompletedEvent(invoiceId, invoice.getNetAmount()));
 
                 // H1 Fix: Invalidate dashboard cache so next load reflects this sale immediately.
                 com.saitech.pos.util.DashboardCache.invalidate(TenantContext.getCurrentTenantId());

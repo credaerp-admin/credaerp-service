@@ -16,10 +16,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Executor;
+import com.saitech.pos.util.BackgroundTaskManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import com.saitech.pos.util.AppExecutor;
 
 /**
  * Audit Trail DAO — logs all critical operations for regulatory compliance.
@@ -27,23 +26,12 @@ import com.saitech.pos.util.AppExecutor;
  */
 public class AuditDAO {
     private static final Logger logger = LoggerFactory.getLogger(AuditDAO.class);
-    private static final Executor DEFAULT_EXECUTOR = AppExecutor::execute;
-    private static Executor executor = DEFAULT_EXECUTOR;
-
-    /**
-     * Set a custom executor for testing (e.g., synchronous executor)
-     */
-    public static void setExecutor(Executor exec) {
-        executor = exec != null ? exec : DEFAULT_EXECUTOR;
-    }
 
     public void log(String tableName, int recordId, String action, String description) {
         final int tenantId = TenantContext.getCurrentTenantId();
         final com.saitech.pos.model.User user = SessionManager.getCurrentUser();
         
-        Executor effectiveExecutor = executor != null ? executor : DEFAULT_EXECUTOR;
-
-        effectiveExecutor.execute(() -> {
+        BackgroundTaskManager.submit(() -> {
             try (Connection conn = DatabaseUtil.getConnection()) {
                 String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id) " +
                              "VALUES (?, ?, ?, ?, ?, ?, ?)";
@@ -134,22 +122,24 @@ public class AuditDAO {
     }
 
     /**
-     * Log login attempts
+     * Log login attempts — offloaded to background worker to prevent UI freezes.
      */
     public void logLogin(String username, boolean success) {
-        String sql = "INSERT INTO audit_log (table_name, action, description, username, tenant_id) VALUES (?, ?, ?, ?, ?)";
-
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, "app_user");
-            ps.setString(2, success ? "LOGIN" : "LOGIN_FAILED");
-            ps.setString(3, success ? "User logged in successfully" : "Failed login attempt");
-            ps.setString(4, username);
-            ps.setInt(5, TenantContext.getCurrentTenantId());
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            logger.error("Audit log error: {}", e.getMessage());
-        }
+        int tenantId = TenantContext.getCurrentTenantId();
+        BackgroundTaskManager.submit(() -> {
+            String sql = "INSERT INTO audit_log (table_name, action, description, username, tenant_id) VALUES (?, ?, ?, ?, ?)";
+            try (Connection conn = DatabaseUtil.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, "app_user");
+                ps.setString(2, success ? "LOGIN" : "LOGIN_FAILED");
+                ps.setString(3, success ? "User logged in successfully" : "Failed login attempt");
+                ps.setString(4, username);
+                ps.setInt(5, tenantId);
+                ps.executeUpdate();
+            } catch (SQLException e) {
+                logger.error("Async login audit error: {}", e.getMessage());
+            }
+        });
     }
 
     /**
