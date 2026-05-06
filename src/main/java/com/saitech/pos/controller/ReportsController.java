@@ -263,6 +263,11 @@ public class ReportsController implements Initializable {
         
         // Ensure table is bound to currentData
         reportsTable.setItems(currentData);
+        
+        // Register for cache invalidation events
+        com.saitech.pos.util.EventBus.subscribe(com.saitech.pos.event.SaleCompletedEvent.class, evt -> {
+            com.saitech.pos.util.CacheManager.removeByPrefix("extended_report_");
+        });
     }
 
     private void setupReportRowActions() {
@@ -1218,6 +1223,24 @@ public class ReportsController implements Initializable {
     }
 
     private void generateExtendedReport(ExtendedReportMeta meta, LocalDate sDate, LocalDate eDate, LocalDateTime sDT, LocalDateTime eDT) {
+        String cacheKey = "extended_report_" + meta.key() + "_" + TenantContext.getCurrentTenantId() + "_" + sDate + "_" + eDate;
+
+        // 1. Stale-While-Revalidate: Show cached data immediately if available
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> cachedRecords = com.saitech.pos.util.CacheManager.get(cacheKey);
+        if (cachedRecords != null) {
+            ObservableList<ObservableList<String>> cachedData = mapExtendedRecordsToData(cachedRecords, meta.columns());
+            Platform.runLater(() -> {
+                masterData.setAll(cachedData);
+                filteredData.setAll(cachedData);
+                updateFloatingTotals();
+                reportsTable.setVisible(true);
+                setUIBusy(false);
+                setReportSummaryText(String.format("%s | Records: %d (Cached)", meta.title(), cachedData.size()));
+            });
+        }
+
+        // 2. Fetch fresh data in the background thread (since this is called from within the Task)
         List<Map<String, Object>> records = switch (meta.key()) {
             case "salesSummary" -> extendedReportDAO.getSalesSummary(sDate, eDate);
             case "purchaseSummary" -> extendedReportDAO.getPurchaseSummary(sDate, eDate);
@@ -1245,12 +1268,16 @@ public class ReportsController implements Initializable {
             default -> Collections.emptyList();
         };
 
+        com.saitech.pos.util.CacheManager.put(cacheKey, records, 300000); // 5 mins TTL
+
         ObservableList<ObservableList<String>> data = mapExtendedRecordsToData(records, meta.columns());
         Platform.runLater(() -> {
             masterData.setAll(data);
             filteredData.setAll(data);
             // Manually trigger summary update to ensure it uses the fresh data and titles
             updateFloatingTotals();
+            setUIBusy(false);
+            setReportSummaryText(String.format("%s | Records: %d", meta.title(), data.size()));
         });
     }
 

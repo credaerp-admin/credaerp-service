@@ -6,6 +6,9 @@ import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.util.CacheManager;
+import com.saitech.pos.util.EventBus;
+import com.saitech.pos.event.ItemUpdatedEvent;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -49,7 +52,16 @@ public class ItemDAO {
         if (trimmedQuery.isEmpty()) {
             return Collections.emptyList();
         }
-        return getInventorySearchItems(trimmedQuery, null, null, 0, SEARCH_RESULT_LIMIT);
+        
+        String cacheKey = "item_search_" + TenantContext.getCurrentTenantId() + "_" + trimmedQuery.toLowerCase();
+        List<Item> cached = CacheManager.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+
+        List<Item> results = getInventorySearchItems(trimmedQuery, null, null, 0, SEARCH_RESULT_LIMIT);
+        CacheManager.put(cacheKey, results, 60000); // cache for 1 minute
+        return results;
     }
 
     public Item findByBarcode(String barcode) {
@@ -150,6 +162,12 @@ public class ItemDAO {
     }
 
     public List<Item> getAllItems() {
+        String cacheKey = "item_all_" + TenantContext.getCurrentTenantId();
+        List<Item> cached = CacheManager.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+
         List<Item> items = new ArrayList<>();
         String sql = ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
                 "WHERE i.is_active = true AND i.tenant_id = ? " +
@@ -166,6 +184,8 @@ public class ItemDAO {
         } catch (SQLException e) {
             logger.error("Error retrieving all items", e);
         }
+        
+        CacheManager.put(cacheKey, items, 300000); // 5 minutes cache
         return items;
     }
 
@@ -275,11 +295,19 @@ public class ItemDAO {
     }
 
     public boolean saveItem(Connection conn, Item item) {
+        boolean success;
         if (item.getId() == 0) {
-            return insertItem(conn, item);
+            success = insertItem(conn, item);
         } else {
-            return updateItem(conn, item);
+            success = updateItem(conn, item);
         }
+
+        if (success) {
+            CacheManager.removeByPrefix("item_search_" + TenantContext.getCurrentTenantId() + "_");
+            CacheManager.remove("item_all_" + TenantContext.getCurrentTenantId());
+            EventBus.publish(new ItemUpdatedEvent(item));
+        }
+        return success;
     }
 
     /**
@@ -485,6 +513,13 @@ public class ItemDAO {
             boolean success = ps.executeUpdate() > 0;
             if (success) {
                 auditDAO.log("item", id, "DELETE", "Soft deleted item with ID: " + id);
+                CacheManager.removeByPrefix("item_search_" + TenantContext.getCurrentTenantId() + "_");
+                CacheManager.remove("item_all_" + TenantContext.getCurrentTenantId());
+                
+                Item deletedItem = new Item();
+                deletedItem.setId(id);
+                deletedItem.setActive(false);
+                EventBus.publish(new ItemUpdatedEvent(deletedItem));
             }
             return success;
         } catch (SQLException e) {

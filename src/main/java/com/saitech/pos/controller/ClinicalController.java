@@ -143,8 +143,13 @@ public class ClinicalController implements Initializable {
 
         for (Map<String, Object> entry : data) {
             String doctor = (String) entry.get("doctor");
+            if (doctor == null) doctor = "Unknown";
+
             BigDecimal revenue = (BigDecimal) entry.get("revenue");
-            int visits = (Integer) entry.get("visits");
+            if (revenue == null) revenue = BigDecimal.ZERO;
+
+            Integer visits = (Integer) entry.get("visits");
+            if (visits == null) visits = 0;
 
             // Chart expects Number
             series.getData().add(new XYChart.Data<>(doctor, revenue));
@@ -176,11 +181,15 @@ public class ClinicalController implements Initializable {
         try (PrintWriter writer = new PrintWriter(file)) {
             writer.println("Doctor Name,Total Prescriptions,Total Revenue,Average Prescription Value");
             for (Map<String, Object> row : doctorData) {
+                Number visits = (Number) row.get("visits");
+                BigDecimal revenue = (BigDecimal) row.get("revenue");
+                BigDecimal apv = (BigDecimal) row.get("apv");
+                
                 writer.printf("\"%s\",%d,%.2f,%.2f%n",
                         escapeCsv(String.valueOf(row.get("doctor"))),
-                        ((Number) row.get("visits")).intValue(),
-                        ((BigDecimal) row.get("revenue")).doubleValue(),
-                        ((BigDecimal) row.get("apv")).doubleValue());
+                        visits != null ? visits.intValue() : 0,
+                        revenue != null ? revenue.doubleValue() : 0.0,
+                        apv != null ? apv.doubleValue() : 0.0);
             }
             showAlert(Alert.AlertType.INFORMATION, "Export Complete", "Clinical analytics exported to " + file.getName() + ".");
         } catch (Exception e) {

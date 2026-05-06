@@ -42,6 +42,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import com.saitech.pos.util.EventBus;
+import com.saitech.pos.util.CacheManager;
 import com.saitech.pos.event.SaleCompletedEvent;
 
 public class DashboardController implements Initializable {
@@ -109,8 +110,8 @@ public class DashboardController implements Initializable {
             setupTables();
             setupQuickProductSearch();
             
-            // Subscribe to real-time events instead of polling
-            EventBus.subscribe(SaleCompletedEvent.class, event -> refreshDashboard());
+            // Subscribe to real-time events for incremental updates
+            EventBus.subscribe(SaleCompletedEvent.class, this::handleSaleCompleted);
             
             if (dashboardRoot != null && dashboardRoot.getScene() != null) {
                 refreshDashboard();
@@ -120,6 +121,38 @@ public class DashboardController implements Initializable {
         } catch (Exception e) {
             logger.error("Failed to initialize dashboard", e);
             showAlert("Error", "Failed to initialize dashboard. Please check logs.");
+        }
+    }
+
+    private void handleSaleCompleted(SaleCompletedEvent event) {
+        DashboardData cachedData = CacheManager.get("dashboard_data");
+        if (cachedData != null && cachedData.stats != null && cachedData.todaySales != null) {
+            // Update stats in-memory
+            BigDecimal newNet = event.getNetAmount() != null ? event.getNetAmount() : BigDecimal.ZERO;
+            
+            BigDecimal currentToday = cachedData.stats.getTodaySale() != null ? cachedData.stats.getTodaySale() : BigDecimal.ZERO;
+            cachedData.stats.setTodaySale(currentToday.add(newNet));
+            
+            BigDecimal currentMonth = cachedData.stats.getMonthSale() != null ? cachedData.stats.getMonthSale() : BigDecimal.ZERO;
+            cachedData.stats.setMonthSale(currentMonth.add(newNet));
+
+            // Update recent sales list in-memory
+            SaleInvoice invoice = event.getSaleInvoice();
+            if (invoice != null) {
+                // Create a mutable list if it's currently immutable or backed by Arrays.asList
+                List<SaleInvoice> mutableSales = new ArrayList<>(cachedData.todaySales);
+                mutableSales.add(0, invoice);
+                if (mutableSales.size() > RECENT_SALES_PREVIEW_LIMIT) {
+                    mutableSales.remove(mutableSales.size() - 1);
+                }
+                cachedData.todaySales = mutableSales;
+            }
+
+            // Update UI instantly without flickering
+            updateUI(cachedData);
+        } else {
+            // Fallback to full refresh if cache is empty
+            refreshDashboard();
         }
     }
 
@@ -284,8 +317,12 @@ public class DashboardController implements Initializable {
             return;
         }
 
-        // Show "Refreshing" state if labels are already initialized
-        if (inventoryQtyLabel != null) {
+        // 1. Try to render instantly from cache
+        DashboardData cachedData = CacheManager.get("dashboard_data");
+        if (cachedData != null && isViewAttached()) {
+            updateUI(cachedData);
+        } else if (inventoryQtyLabel != null) {
+            // Show "Refreshing" state ONLY if no cache is available
             inventoryQtyLabel.setText("Loading...");
             todaySaleLabel.setText("...");
             todayPurchaseLabel.setText("...");
@@ -318,6 +355,8 @@ public class DashboardController implements Initializable {
                         return;
                     }
                     DashboardData data = getValue();
+                    // 2. Cache the data for 60 seconds (60000 ms)
+                    CacheManager.put("dashboard_data", data, 60000);
                     updateUI(data);
                 } finally {
                     refreshInProgress.set(false);

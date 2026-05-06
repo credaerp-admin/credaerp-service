@@ -302,7 +302,7 @@ public class SaleDAO {
                 invoice.setInvoiceNo(invoiceNo);
 
                 // Publish Event to UI
-                EventBus.publish(new SaleCompletedEvent(invoiceId, invoice.getNetAmount()));
+                EventBus.publish(new SaleCompletedEvent(invoiceId, invoice.getNetAmount(), invoice));
 
                 // H1 Fix: Invalidate dashboard cache so next load reflects this sale immediately.
                 com.saitech.pos.util.DashboardCache.invalidate(TenantContext.getCurrentTenantId());

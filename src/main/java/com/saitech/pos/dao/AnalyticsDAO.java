@@ -785,7 +785,7 @@ public class AnalyticsDAO {
         }
 
         String sql = "SELECT MIN(TRIM(doctor_name)) as doctor_name, COUNT(id) as visit_count, " +
-                     "SUM(COALESCE(taxable_value, 0)) as total_taxable, " +
+                     "SUM(COALESCE(taxable_amount, 0)) as total_taxable, " +
                      "SUM(COALESCE(tax_amount, 0)) as total_tax, " +
                      "SUM(COALESCE(net_amount, 0)) as total_net, " +
                      "AVG(net_amount) as avg_value " +
@@ -963,7 +963,7 @@ public class AnalyticsDAO {
     public List<Map<String, Object>> getReturnsRegisterPage(LocalDate start, LocalDate end, int offset, int limit) {
         List<Map<String, Object>> results = new ArrayList<>();
         String sql = "SELECT sr.return_no as no, si.invoice_no as ref_invoice, sr.return_date as date, " +
-                     "  'SALE_RETURN' as type, sr.net_amount as total_net, sr.taxable_value as total_taxable, " +
+                     "  'SALE_RETURN' as type, sr.net_amount as total_net, sr.taxable_amount as total_taxable, " +
                      "  sr.tax_amount as total_tax, sr.reason " +
                      "FROM sales_return sr " +
                      "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
@@ -1058,7 +1058,7 @@ public class AnalyticsDAO {
     public List<Map<String, Object>> getProfitLossPage(LocalDateTime start, LocalDateTime end, int offset, int limit) {
         List<Map<String, Object>> results = new ArrayList<>();
         String sql = "SELECT s.id, s.invoice_no as ref, 'SALE' as type, s.invoice_date as date, COALESCE(c.name, 'Walk-in') as party, " +
-                      "  s.net_amount as revenue, s.taxable_value as total_taxable, s.tax_amount as total_tax, " +
+                      "  s.net_amount as revenue, s.taxable_amount as total_taxable, s.tax_amount as total_tax, " +
                       "  COALESCE(cost_agg.total_cost, 0) as cost " +
                       "FROM sales_invoice s " +
                       "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +

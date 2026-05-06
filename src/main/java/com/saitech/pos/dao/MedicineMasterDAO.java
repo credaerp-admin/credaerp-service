@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import com.saitech.pos.util.MedicineAutoFillUtil;
+import com.saitech.pos.util.CacheManager;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MedicineMasterDAO {
@@ -31,11 +32,18 @@ public class MedicineMasterDAO {
     private static final int IMPORT_BATCH_SIZE = 2500;
 
     public List<MedicineMaster> search(String query) {
-        List<MedicineMaster> results = new ArrayList<>();
         String normalized = query != null ? query.trim() : "";
         if (normalized.isBlank()) {
-            return results;
+            return new ArrayList<>();
         }
+
+        String cacheKey = "medicine_master_search_" + normalized.toLowerCase();
+        List<MedicineMaster> cached = CacheManager.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+
+        List<MedicineMaster> results = new ArrayList<>();
 
         // CRITICAL OPTIMIZATION: Use UNION to avoid CASE in ORDER BY (was 2.8 seconds!)
         // Separates prefix matches from substring matches for better index usage
@@ -86,6 +94,8 @@ public class MedicineMasterDAO {
         } catch (SQLException e) {
             logger.error("Error searching medicine master with query: {}", query, e);
         }
+        
+        CacheManager.put(cacheKey, results, 60000); // Cache for 1 minute
         return results;
     }
 
@@ -115,6 +125,7 @@ public class MedicineMasterDAO {
         logger.info("JOB DATA_IMPORT action=import_medicine_master source=\"{}\"", file.getAbsolutePath());
         try (java.io.InputStream in = new java.io.FileInputStream(file)) {
             populateDataFromInputStream(in, file.getName());
+            CacheManager.removeByPrefix("medicine_master_search_");
         } catch (Exception e) {
             logger.error("Failed to import external update file: {}", file.getAbsolutePath(), e);
         }
