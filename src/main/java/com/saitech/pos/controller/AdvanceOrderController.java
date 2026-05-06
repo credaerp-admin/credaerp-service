@@ -166,9 +166,21 @@ public class AdvanceOrderController implements Initializable {
         if (ordersTable == null) return;
         ordersTable.setPlaceholder(new Label("No advance orders found."));
         ordersTable.setItems(orders);
-        ordersTable.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        ordersTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
 
         colOrderNo.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getOrderNo()));
+        colOrderNo.setCellFactory(col -> new TableCell<>() {
+            private final javafx.scene.text.Text text = new javafx.scene.text.Text();
+            {
+                text.wrappingWidthProperty().bind(col.widthProperty().subtract(10));
+                text.setStyle("-fx-fill: -t-text-primary;");
+            }
+            @Override protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) { setGraphic(null); }
+                else { text.setText(item); setGraphic(text); }
+            }
+        });
         colCustomer.setCellValueFactory(c -> {
             AdvanceOrder o = c.getValue();
             String phone = o.getCustomerPhone() != null && !o.getCustomerPhone().isBlank()
@@ -178,8 +190,21 @@ public class AdvanceOrderController implements Initializable {
         colMedicines.setCellValueFactory(c -> {
             List<AdvanceOrderItem> items = c.getValue().getItems();
             if (items == null || items.isEmpty()) return new SimpleStringProperty("Loading...");
-            if (items.size() == 1) return new SimpleStringProperty(items.get(0).getItemName());
-            return new SimpleStringProperty(items.get(0).getItemName() + " +" + (items.size()-1) + " more");
+            return new SimpleStringProperty(items.stream()
+                .map(i -> i.getItemName() + " (" + i.getQuantity() + ")")
+                .collect(java.util.stream.Collectors.joining("\n")));
+        });
+        colMedicines.setCellFactory(col -> new TableCell<>() {
+            private final javafx.scene.text.Text text = new javafx.scene.text.Text();
+            {
+                text.wrappingWidthProperty().bind(col.widthProperty().subtract(10));
+                text.setStyle("-fx-fill: -t-text-primary;");
+            }
+            @Override protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) { setGraphic(null); }
+                else { text.setText(item); setGraphic(text); }
+            }
         });
         colRequiredBy.setCellValueFactory(c -> {
             LocalDate d = c.getValue().getRequiredByDate();
@@ -206,7 +231,7 @@ public class AdvanceOrderController implements Initializable {
         });
         colCreatedAt.setCellValueFactory(c -> {
             if (c.getValue().getCreatedAt() == null) return new SimpleStringProperty("—");
-            return new SimpleStringProperty(c.getValue().getCreatedAt().format(DT_FMT));
+            return new SimpleStringProperty(c.getValue().getCreatedAt().toLocalDate().format(DATE_FMT));
         });
 
         colActions.setCellFactory(col -> new TableCell<>() {
