@@ -731,7 +731,7 @@ public class SaleDAO {
 
     private List<SaleItem> getItemsForInvoice(Connection conn, int invoiceId) throws SQLException {
         List<SaleItem> items = new ArrayList<>();
-        String sql = "SELECT si.*, i.name as item_name, i.generic_name, COALESCE(m.name, '') as manufacturer_name, iv.variant_name " +
+        String sql = "SELECT si.*, i.name as item_name, i.generic_name, i.net_content, COALESCE(m.name, '') as manufacturer_name, iv.variant_name " +
                 "FROM sales_item si " +
                 "JOIN item i ON si.item_id = i.id " +
                 "LEFT JOIN item_variant iv ON si.variant_id = iv.id " +
@@ -753,6 +753,7 @@ public class SaleDAO {
                     item.setVariantName(JdbcUtil.safeGetString(rs, "variant_name"));
                     item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
                     item.setGenericName(JdbcUtil.safeGetString(rs, "generic_name"));
+                    item.setNetContent(JdbcUtil.safeGetString(rs, "net_content"));
                     item.setManufacturerName(JdbcUtil.safeGetString(rs, "manufacturer_name"));
                     item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
                     item.setHsnCode(JdbcUtil.safeGetString(rs, "hsn_code"));

@@ -62,4 +62,12 @@ public class CADashboardService {
 
         return summary;
     }
+
+    public java.util.List<Map<String, Object>> getTrendData(LocalDate start, LocalDate end) {
+        return taxReportDAO.getTrendData(start, end);
+    }
+
+    public java.util.List<Map<String, Object>> getDiagnostics(LocalDate start, LocalDate end) {
+        return taxReportDAO.getGstDiagnosticIssues(start, end);
+    }
 }

@@ -78,6 +78,7 @@ public record GstInvoiceDocument(
             String itemName,
             String hsnCode,
             String manufacturerName,
+            String netContent,
             String quantityText,
             String unitText,
             String batchNumber,
@@ -95,6 +96,7 @@ public record GstInvoiceDocument(
             itemName = GstInvoiceSupport.safe(itemName, "Item");
             hsnCode = GstInvoiceSupport.safe(hsnCode, "-");
             manufacturerName = GstInvoiceSupport.safe(manufacturerName, "-");
+            netContent = GstInvoiceSupport.safe(netContent, "-");
             quantityText = GstInvoiceSupport.safe(quantityText, "0");
             unitText = GstInvoiceSupport.safe(unitText, "Unit");
             batchNumber = GstInvoiceSupport.safe(batchNumber, "-");

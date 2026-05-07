@@ -10,6 +10,7 @@ import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
+import javafx.geometry.Pos;
 import javafx.scene.control.*;
 import javafx.util.Duration;
 import org.slf4j.Logger;
@@ -89,18 +90,31 @@ public class InventoryIntelligenceController implements Initializable {
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : formatNumber(item));
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    Map<String, Object> rowData = getTableView().getItems().get(getIndex());
+                    int stock = (int) rowData.getOrDefault("current_stock", 0);
+                    String netContent = (String) rowData.getOrDefault("net_content", "");
+                    BigDecimal ratioBD = (BigDecimal) rowData.getOrDefault("ratio", BigDecimal.ONE);
+                    
+                    int multiplier = calculateMultiplier(ratioBD, netContent);
+                    
+                    if (multiplier <= 1) {
+                        setText(String.valueOf(stock));
+                    } else {
+                        int qty = stock / multiplier;
+                        int loose = stock % multiplier;
+                        if (qty == 0) setText(String.valueOf(loose));
+                        else if (loose == 0) setText(String.valueOf(qty));
+                        else setText(qty + " + " + loose);
+                    }
+                    setAlignment(Pos.CENTER);
+                    setStyle("-fx-font-weight: bold;");
+                }
             }
         });
-
-        adsColumn.setCellFactory(column -> new TableCell<>() {
-            @Override
-            protected void updateItem(BigDecimal item, boolean empty) {
-                super.updateItem(item, empty);
-                setText(empty || item == null ? null : String.format("%.2f", item));
-            }
-        });
-
+        
         docColumn.setCellFactory(column -> new TableCell<>() {
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
@@ -110,8 +124,18 @@ public class InventoryIntelligenceController implements Initializable {
                 } else if (item.compareTo(new BigDecimal("999")) >= 0) {
                     setText("NA");
                 } else {
-                    setText(String.format("%.1f", item));
+                    setText(String.format("%.1f days", item));
                 }
+                setAlignment(Pos.CENTER);
+            }
+        });
+
+        adsColumn.setCellFactory(column -> new TableCell<>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : String.format("%.2f", item));
+                setAlignment(Pos.CENTER);
             }
         });
 
@@ -119,7 +143,18 @@ public class InventoryIntelligenceController implements Initializable {
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : formatNumber(item));
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    Map<String, Object> rowData = getTableView().getItems().get(getIndex());
+                    BigDecimal ratio = (BigDecimal) rowData.getOrDefault("ratio", BigDecimal.ONE);
+                    if (ratio.compareTo(BigDecimal.ONE) > 0) {
+                        setText(formatNumber(item) + " packs");
+                    } else {
+                        setText(formatNumber(item));
+                    }
+                }
+                setAlignment(Pos.CENTER);
             }
         });
     }
@@ -244,6 +279,48 @@ public class InventoryIntelligenceController implements Initializable {
     private String formatNumber(BigDecimal value) {
         BigDecimal normalized = value.stripTrailingZeros();
         return normalized.scale() < 0 ? normalized.setScale(0).toPlainString() : normalized.toPlainString();
+    }
+
+    private int calculateMultiplier(BigDecimal ratio, String netContent) {
+        if (netContent == null || netContent.isBlank()) {
+            return ratio.intValue();
+        }
+
+        String upperContent = netContent.toUpperCase(java.util.Locale.ENGLISH);
+        
+        // Multiplier should be 1 for liquids/powders unless explicitly marked as multiple containers
+        if (upperContent.contains("ML") || upperContent.contains(" L") || 
+            upperContent.contains("GM") || upperContent.contains("KG")) {
+            return ratio.intValue();
+        }
+
+        // Try to match formats like "1x15 TABS" or "10 * 15"
+        java.util.regex.Matcher m1 = java.util.regex.Pattern.compile("(?:\\d+\\s*[xX*]\\s*)(\\d+(?:\\.\\d+)?)").matcher(upperContent);
+        if (m1.find()) {
+            try { return ratio.multiply(new BigDecimal(m1.group(1))).intValue(); } catch (Exception e) {}
+        }
+
+        // Try to match formats like "15 TABS"
+        java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(TAB|CAP|PC|PILL|SUPP|VAG)").matcher(upperContent);
+        if (m2.find()) {
+            try { return ratio.multiply(new BigDecimal(m2.group(1))).intValue(); } catch (Exception e) {}
+        }
+
+        // Fallback to the first number
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)").matcher(upperContent);
+        if (matcher.find()) {
+            try {
+                BigDecimal firstMatch = new BigDecimal(matcher.group(1));
+                if (firstMatch.compareTo(BigDecimal.ONE) == 0 && matcher.find()) {
+                    return ratio.multiply(new BigDecimal(matcher.group(1))).intValue();
+                }
+                return ratio.multiply(firstMatch).intValue();
+            } catch (Exception e) {
+                return ratio.intValue();
+            }
+        }
+
+        return ratio.intValue();
     }
 
     private record LoadResult(InventoryIntelligencePage page,

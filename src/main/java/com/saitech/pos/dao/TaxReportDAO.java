@@ -981,6 +981,46 @@ public class TaxReportDAO {
         return report;
     }
 
+    public List<Map<String, Object>> getTrendData(LocalDate start, LocalDate end) {
+        List<Map<String, Object>> trend = new ArrayList<>();
+        int tenantId = TenantContext.getCurrentTenantId();
+        String sql = "SELECT d.dt, " +
+                     "  COALESCE(s.sales, 0) as sales, " +
+                     "  COALESCE(p.purchase, 0) as purchase " +
+                     "FROM (SELECT generate_series(?::timestamp, ?::timestamp, '1 day')::date as dt) d " +
+                     "LEFT JOIN (" +
+                     "  SELECT invoice_date::date as dt, SUM(net_amount) as sales " +
+                     "  FROM sales_invoice WHERE tenant_id = ? AND (status IS NULL OR status != 'Cancelled') " +
+                     "  GROUP BY invoice_date::date" +
+                     ") s ON d.dt = s.dt " +
+                     "LEFT JOIN (" +
+                     "  SELECT invoice_date::date as dt, SUM(net_amount) as purchase " +
+                     "  FROM purchase_invoice WHERE tenant_id = ? " +
+                     "  GROUP BY invoice_date::date" +
+                     ") p ON d.dt = p.dt " +
+                     "ORDER BY d.dt";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDate(1, Date.valueOf(start));
+            ps.setDate(2, Date.valueOf(end));
+            ps.setInt(3, tenantId);
+            ps.setInt(4, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("date", rs.getDate("dt").toLocalDate());
+                    map.put("sales", JdbcUtil.safeGetBigDecimal(rs, "sales"));
+                    map.put("purchase", JdbcUtil.safeGetBigDecimal(rs, "purchase"));
+                    trend.add(map);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching trend data", e);
+        }
+        return trend;
+    }
+
     public List<Map<String, Object>> getGstDiagnosticIssues(LocalDate start, LocalDate end) {
         List<Map<String, Object>> issues = new ArrayList<>();
         int tenantId = TenantContext.getCurrentTenantId();
@@ -997,17 +1037,29 @@ public class TaxReportDAO {
                 "WHERE si.tenant_id = ? AND sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
                 "AND (si.hsn_code IS NULL OR si.hsn_code = '') GROUP BY sinv.invoice_no, sinv.invoice_date";
 
-        // 3. GSTIN Validation (Basic regex)
+        // 3. GSTIN Validation
         String gstinSql = "SELECT sinv.invoice_no, sinv.invoice_date, 'WARNING' as severity, 'Invalid Buyer GSTIN format' as message " +
                 "FROM sales_invoice sinv JOIN customer c ON sinv.customer_id = c.id " +
                 "WHERE sinv.tenant_id = ? AND sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
                 "AND c.gst_no IS NOT NULL AND c.gst_no != '' " +
                 "AND c.gst_no !~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$'";
+                
+        // 4. Business Health: Negative Stock
+        String negativeStockSql = "SELECT name as invoice_no, CURRENT_DATE as invoice_date, 'ERROR' as severity, 'Negative stock detected' as message " +
+                "FROM item WHERE tenant_id = ? AND current_stock < 0 AND is_active = true";
+
+        // 5. Business Health: Low Margin Sales (< 5%)
+        String lowMarginSql = "SELECT sinv.invoice_no, sinv.invoice_date, 'WARNING' as severity, 'Low margin sale detected' as message " +
+                "FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                "WHERE si.tenant_id = ? AND sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
+                "AND si.net_amount > 0 AND (si.net_amount - si.purchase_value) / si.net_amount < 0.05";
 
         try (Connection conn = DatabaseUtil.getConnection()) {
             runDiagnostic(conn, igstSql, tenantId, start, end, true, issues);
             runDiagnostic(conn, hsnSql, tenantId, start, end, false, issues);
             runDiagnostic(conn, gstinSql, tenantId, start, end, false, issues);
+            runDiagnostic(conn, negativeStockSql, tenantId, start, end, false, issues);
+            runDiagnostic(conn, lowMarginSql, tenantId, start, end, false, issues);
         } catch (SQLException e) {
             logger.error("Error running GST diagnostics", e);
         }
@@ -1016,10 +1068,15 @@ public class TaxReportDAO {
 
     private void runDiagnostic(Connection conn, String sql, int tenantId, LocalDate start, LocalDate end, boolean needExtraParam, List<Map<String, Object>> issues) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            int paramCount = ps.getParameterMetaData().getParameterCount();
             ps.setInt(1, tenantId);
-            ps.setDate(2, Date.valueOf(start));
-            ps.setDate(3, Date.valueOf(end));
-            if (needExtraParam) ps.setInt(4, tenantId);
+            if (paramCount >= 3) {
+                ps.setDate(2, Date.valueOf(start));
+                ps.setDate(3, Date.valueOf(end));
+            }
+            if (needExtraParam && paramCount >= 4) {
+                ps.setInt(4, tenantId);
+            }
             
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

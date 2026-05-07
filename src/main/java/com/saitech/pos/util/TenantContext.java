@@ -74,6 +74,19 @@ public class TenantContext {
     }
 
     /**
+     * Set the current tenant ID for the session.
+     * @deprecated For testing purposes only. Use runWithTenant for production code.
+     */
+    @Deprecated
+    public static void setCurrentTenantId(int tenantId) {
+        com.saitech.pos.model.User user = new com.saitech.pos.model.User();
+        user.setId(0);
+        user.setUsername("TEST");
+        user.setTenantId(tenantId);
+        SessionManager.setCurrentUser(user);
+    }
+
+    /**
      * Clear the session context (call on logout).
      */
     public static void clear() {

@@ -240,25 +240,77 @@ public final class UiUtil {
 
     public static void installChartTooltips(XYChart<?, ?> chart) {
         if (chart == null) return;
+        
+        // Install on current data
         for (XYChart.Series<?, ?> series : chart.getData()) {
-            for (XYChart.Data<?, ?> data : series.getData()) {
-                installDataTooltip(data, series.getName());
-            }
+            installSeriesTooltips(series);
         }
+
+        // Listen for new series being added
+        chart.getData().addListener((javafx.collections.ListChangeListener<XYChart.Series<?, ?>>) c -> {
+            while (c.next()) {
+                if (c.wasAdded()) {
+                    for (XYChart.Series<?, ?> series : c.getAddedSubList()) {
+                        installSeriesTooltips(series);
+                    }
+                }
+            }
+        });
+    }
+
+    private static void installSeriesTooltips(XYChart.Series<?, ?> series) {
+        // Install on current data points
+        for (XYChart.Data<?, ?> data : series.getData()) {
+            installDataTooltip(data, series.getName());
+        }
+        
+        // Listen for new data points in this series
+        series.getData().addListener((javafx.collections.ListChangeListener<XYChart.Data<?, ?>>) c -> {
+            while (c.next()) {
+                if (c.wasAdded()) {
+                    for (XYChart.Data<?, ?> data : c.getAddedSubList()) {
+                        installDataTooltip(data, series.getName());
+                    }
+                }
+            }
+        });
     }
 
     public static void installChartTooltips(PieChart chart) {
         if (chart == null) return;
+        
+        // Install on current data
         for (PieChart.Data data : chart.getData()) {
+            installPieDataTooltip(data);
+        }
+
+        // Listen for new data points
+        chart.getData().addListener((javafx.collections.ListChangeListener<PieChart.Data>) c -> {
+            while (c.next()) {
+                if (c.wasAdded()) {
+                    for (PieChart.Data data : c.getAddedSubList()) {
+                        installPieDataTooltip(data);
+                    }
+                }
+            }
+        });
+    }
+
+    private static void installPieDataTooltip(PieChart.Data data) {
+        // Pre-calculate message; listener handles node creation
+        data.nodeProperty().addListener((obs, oldNode, newNode) -> {
+            if (newNode != null) {
+                String msg = String.format("%s\nRs. %,.2f", data.getName(), data.getPieValue());
+                Tooltip tooltip = createStandardTooltip(msg);
+                bindStableTooltip(newNode, tooltip);
+            }
+        });
+        
+        // If node already exists
+        if (data.getNode() != null) {
             String msg = String.format("%s\nRs. %,.2f", data.getName(), data.getPieValue());
             Tooltip tooltip = createStandardTooltip(msg);
-            if (data.getNode() != null) {
-                bindStableTooltip(data.getNode(), tooltip);
-            } else {
-                data.nodeProperty().addListener((obs, oldNode, newNode) -> {
-                    if (newNode != null) bindStableTooltip(newNode, tooltip);
-                });
-            }
+            bindStableTooltip(data.getNode(), tooltip);
         }
     }
 
@@ -266,7 +318,15 @@ public final class UiUtil {
         Object yVal = data.getYValue();
         String formattedVal;
         if (yVal instanceof Number) {
-            formattedVal = String.format("Rs. %,.2f", ((Number) yVal).doubleValue());
+            double d = ((Number) yVal).doubleValue();
+            if (d == (long) d) {
+                formattedVal = String.format("%,d", (long) d);
+            } else {
+                formattedVal = String.format("%,.2f", d);
+            }
+            if (seriesName != null && (seriesName.toLowerCase().contains("revenue") || seriesName.toLowerCase().contains("sales") || seriesName.toLowerCase().contains("tax"))) {
+                formattedVal = "Rs. " + formattedVal;
+            }
         } else {
             formattedVal = String.valueOf(yVal);
         }
@@ -276,11 +336,12 @@ public final class UiUtil {
         
         if (data.getNode() != null) {
             bindStableTooltip(data.getNode(), tooltip);
-        } else {
-            data.nodeProperty().addListener((obs, oldNode, newNode) -> {
-                if (newNode != null) bindStableTooltip(newNode, tooltip);
-            });
         }
+        
+        // Always listen for node changes as AreaChart/BarChart may recreate nodes
+        data.nodeProperty().addListener((obs, oldNode, newNode) -> {
+            if (newNode != null) bindStableTooltip(newNode, tooltip);
+        });
     }
 
     private static void bindStableTooltip(Node node, Tooltip tooltip) {

@@ -187,9 +187,9 @@ public class AnalyticsDAO {
     public Map<Integer, BigDecimal> getAverageDailySales(int days) {
         Map<Integer, BigDecimal> adsMap = new HashMap<>();
         int effectiveDays = positiveOrDefault(days, 30);
-        String sql = "SELECT item_id, SUM(net_pieces)::numeric / ? as ads " +
+        String sql = "SELECT item_id, (SUM(net_pieces)::numeric / COALESCE(MAX(ratio), 1)) / ? as ads " +
                      "FROM (" +
-                     "    SELECT si.item_id, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces " +
+                     "    SELECT si.item_id, (si.quantity * COALESCE(i.ratio, 1) + COALESCE(si.loose_quantity, 0)) as net_pieces, i.ratio " +
                      "    FROM sales_item si " +
                      "    JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "    JOIN item i ON si.item_id = i.id " +
@@ -374,7 +374,8 @@ public class AnalyticsDAO {
         String suggestionExpr = inventoryIntelligenceSuggestionExpression("base");
 
         StringBuilder sql = new StringBuilder(inventoryIntelligenceBaseCte(searchMode));
-        sql.append("SELECT base.id, base.name, base.stock, base.reorder_level, base.ads, base.doc, ");
+        sql.append("SELECT base.id, base.name, base.ratio, base.net_content, base.current_stock, ");
+        sql.append("base.stock, base.reorder_level, base.ads, base.doc, ");
         sql.append(riskExpr).append(" AS risk, ");
         sql.append(suggestionExpr).append(" AS suggestion ");
         sql.append("FROM base WHERE 1=1 ");
@@ -411,13 +412,14 @@ public class AnalyticsDAO {
 
         StringBuilder sql = new StringBuilder(
                 "WITH combined_stock AS (" +
-                "    SELECT i.id, i.name, i.current_stock, i.reorder_level, i.is_active, i.tenant_id, i.ratio " +
+                "    SELECT i.id, i.name, i.net_content, i.current_stock, i.reorder_level, i.is_active, i.tenant_id, i.ratio " +
                 "    FROM item i WHERE NOT EXISTS (SELECT 1 FROM item_variant iv WHERE iv.item_id = i.id) " +
                 "    UNION ALL " +
-                "    SELECT i.id, i.name || ' [' || iv.variant_name || ']' as name, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id, i.ratio " +
+                "    SELECT i.id, i.name || ' [' || iv.variant_name || ']' as name, i.net_content, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id, i.ratio " +
                 "    FROM item_variant iv JOIN item i ON iv.item_id = i.id" +
                 ") " +
-                "SELECT i.id, i.name, (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) AS stock, " +
+                "SELECT i.id, i.name, i.net_content, COALESCE(i.ratio, 1) as ratio, COALESCE(i.current_stock, 0) as current_stock, " +
+                " (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) AS stock, " +
                 "COALESCE(i.reorder_level, 0)::numeric AS reorder_level, " +
                 "0::numeric AS ads, 999::numeric AS doc, " +
                 riskExpr + " AS risk, " +
@@ -457,10 +459,10 @@ public class AnalyticsDAO {
 
         StringBuilder sql = new StringBuilder(
                 "WITH combined_stock AS (" +
-                "    SELECT i.id, i.name, i.current_stock, i.reorder_level, i.is_active, i.tenant_id, i.ratio " +
+                "    SELECT i.id, i.name, i.net_content, i.current_stock, i.reorder_level, i.is_active, i.tenant_id, i.ratio " +
                 "    FROM item i WHERE NOT EXISTS (SELECT 1 FROM item_variant iv WHERE iv.item_id = i.id) " +
                 "    UNION ALL " +
-                "    SELECT i.id, i.name || ' [' || iv.variant_name || ']' as name, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id, i.ratio " +
+                "    SELECT i.id, i.name || ' [' || iv.variant_name || ']' as name, i.net_content, iv.current_stock, iv.reorder_level, iv.is_active, iv.tenant_id, i.ratio " +
                 "    FROM item_variant iv JOIN item i ON iv.item_id = i.id" +
                 ") " +
                 "SELECT COUNT(*) FROM combined_stock i WHERE i.is_active = true AND i.tenant_id = ? ");
@@ -565,12 +567,18 @@ public class AnalyticsDAO {
         map.put("doc", JdbcUtil.safeGetBigDecimal(rs, "doc"));
         map.put("risk", JdbcUtil.safeGetString(rs, "risk"));
         map.put("suggestion", JdbcUtil.safeGetBigDecimal(rs, "suggestion"));
+        
+        // UI support fields
+        map.put("ratio", JdbcUtil.safeGetBigDecimal(rs, "ratio"));
+        map.put("net_content", JdbcUtil.safeGetString(rs, "net_content"));
+        map.put("current_stock", JdbcUtil.safeGetInt(rs, "current_stock"));
         return map;
     }
 
     private String inventoryIntelligenceBaseCte(InventoryIntelligenceSearchMode searchMode) {
         StringBuilder sql = new StringBuilder("WITH base AS (");
-        sql.append(" SELECT i.id, i.name, (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) AS stock, ");
+        sql.append(" SELECT i.id, i.name, i.net_content, COALESCE(i.ratio, 1) as ratio, COALESCE(i.current_stock, 0) as current_stock, ");
+        sql.append("        (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) AS stock, ");
         sql.append("        COALESCE(i.reorder_level, 0)::numeric AS reorder_level, ");
         sql.append("        COALESCE(ia.average_daily_sales, 0)::numeric AS ads, ");
         sql.append("        CASE WHEN COALESCE(ia.average_daily_sales, 0) > 0 ");
@@ -738,20 +746,18 @@ public class AnalyticsDAO {
             ps.setInt(5, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    BigDecimal multiplier = calculateMultiplier(rs.getBigDecimal("ratio"), rs.getString("net_content"));
                     BigDecimal stock = JdbcUtil.safeGetBigDecimal(rs, "current_stock");
                     BigDecimal ads_pieces = JdbcUtil.safeGetBigDecimal(rs, "ads_pieces");
                     BigDecimal reorderLevel = JdbcUtil.safeGetBigDecimal(rs, "reorder_level");
-                    BigDecimal ratio = JdbcUtil.safeGetBigDecimal(rs, "ratio");
-                    if (ratio.compareTo(BigDecimal.ZERO) == 0) ratio = BigDecimal.ONE;
 
-                    // ADS in packs = pieces / ratio
-                    BigDecimal ads = ads_pieces.divide(ratio, 4, RoundingMode.HALF_UP);
+                    // Standardize all units to PACKS for intelligence calculations using the same logic as Stock view
+                    BigDecimal ads = ads_pieces.divide(multiplier, 4, RoundingMode.HALF_UP);
+                    BigDecimal currentStockInPacks = stock.divide(multiplier, 4, RoundingMode.HALF_UP);
 
                     BigDecimal doc = ads.compareTo(BigDecimal.ZERO) > 0 ? 
-                                     stock.divide(ads, 1, RoundingMode.HALF_UP) : BigDecimal.valueOf(999);
+                                     currentStockInPacks.divide(ads, 1, RoundingMode.HALF_UP) : BigDecimal.valueOf(999);
                 
-                    BigDecimal currentStockInPacks = stock.divide(ratio, 2, RoundingMode.HALF_UP);
-                    
                     Map<String, Object> map = new HashMap<>();
                     map.put("id", JdbcUtil.safeGetInt(rs, "id"));
                     map.put("ads", ads);
@@ -763,6 +769,43 @@ public class AnalyticsDAO {
             }
         } catch (SQLException e) { logger.error("Calculation error", e); }
         return data;
+    }
+
+    /**
+     * Replicates the complex multiplier logic from Item model for background analytics.
+     */
+    private BigDecimal calculateMultiplier(BigDecimal ratio, String netContent) {
+        BigDecimal baseRatio = ratio != null && ratio.compareTo(BigDecimal.ZERO) > 0 ? ratio : BigDecimal.ONE;
+        if (netContent == null || netContent.isBlank()) return baseRatio;
+
+        String upperContent = netContent.toUpperCase(java.util.Locale.ENGLISH);
+        if (upperContent.contains("ML") || upperContent.contains(" L") || 
+            upperContent.contains("GM") || upperContent.contains("KG")) return baseRatio;
+
+        // Try to match formats like "1x15 TABS" or "10 * 15"
+        java.util.regex.Matcher m1 = java.util.regex.Pattern.compile("(?:\\d+\\s*[xX*]\\s*)(\\d+(?:\\.\\d+)?)").matcher(upperContent);
+        if (m1.find()) {
+            try { return baseRatio.multiply(new BigDecimal(m1.group(1))); } catch (Exception e) {}
+        }
+
+        // Try to match formats like "15 TABS"
+        java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(TAB|CAP|PC|PILL|SUPP|VAG)").matcher(upperContent);
+        if (m2.find()) {
+            try { return baseRatio.multiply(new BigDecimal(m2.group(1))); } catch (Exception e) {}
+        }
+
+        // Fallback to the first number
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)").matcher(upperContent);
+        if (matcher.find()) {
+            try {
+                BigDecimal firstMatch = new BigDecimal(matcher.group(1));
+                if (firstMatch.compareTo(BigDecimal.ONE) == 0 && matcher.find()) {
+                    return baseRatio.multiply(new BigDecimal(matcher.group(1)));
+                }
+                return baseRatio.multiply(firstMatch);
+            } catch (Exception e) {}
+        }
+        return baseRatio;
     }
 
 

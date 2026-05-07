@@ -638,22 +638,22 @@ public class POSController implements Initializable {
     private void setupTableColumns() {
         billTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
 
-        itemNameCol.setPrefWidth(250);
-        hsnCol.setPrefWidth(80);
-        rackCol.setPrefWidth(60);
-        batchCol.setPrefWidth(90);
-        expiryCol.setPrefWidth(85);
+        itemNameCol.setPrefWidth(210);
+        hsnCol.setPrefWidth(95);
+        rackCol.setPrefWidth(85);
+        batchCol.setPrefWidth(85);
+        expiryCol.setPrefWidth(70);
         qtyCol.setPrefWidth(60);
         looseQtyCol.setMinWidth(40);
         looseQtyCol.setPrefWidth(50);
-        mrpCol.setPrefWidth(85);
-        discCol.setMinWidth(40);
-        discCol.setPrefWidth(50);
+        mrpCol.setPrefWidth(80);
+        discCol.setMinWidth(60);
+        discCol.setPrefWidth(75);
         cgstCol.setMinWidth(40);
         cgstCol.setPrefWidth(55);
         sgstCol.setMinWidth(40);
         sgstCol.setPrefWidth(55);
-        netCol.setPrefWidth(110);
+        netCol.setPrefWidth(95);
         
         actionCol.setMinWidth(35);
         actionCol.setPrefWidth(35);
@@ -1283,6 +1283,7 @@ public class POSController implements Initializable {
             saleItem.setGenericName(item.getGenericName());
             saleItem.setRackName(item.getRackName());
             saleItem.setManufacturerName(item.getManufacturerName());
+            saleItem.setNetContent(item.getNetContent());
 
             saleItem.setVendorName(batch != null ? batch.getVendorName() : null);
             saleItem.setHsnCode(item.getHsnCode());

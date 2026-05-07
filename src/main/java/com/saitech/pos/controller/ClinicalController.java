@@ -2,6 +2,7 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.AnalyticsDAO;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.UiUtil;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -66,7 +67,7 @@ public class ClinicalController implements Initializable {
         visitsColumn.setCellValueFactory(cellData -> 
             new SimpleObjectProperty<>((Integer) cellData.getValue().get("visits")));
         revenueColumn.setCellValueFactory(cellData -> 
-            new SimpleObjectProperty<>((BigDecimal) cellData.getValue().get("revenue")));
+            new SimpleObjectProperty<>((BigDecimal) cellData.getValue().get("total_net")));
         apvColumn.setCellValueFactory(cellData -> 
             new SimpleObjectProperty<>((BigDecimal) cellData.getValue().get("apv")));
 
@@ -145,7 +146,7 @@ public class ClinicalController implements Initializable {
             String doctor = (String) entry.get("doctor");
             if (doctor == null) doctor = "Unknown";
 
-            BigDecimal revenue = (BigDecimal) entry.get("revenue");
+            BigDecimal revenue = (BigDecimal) entry.get("total_net");
             if (revenue == null) revenue = BigDecimal.ZERO;
 
             Integer visits = (Integer) entry.get("visits");
@@ -159,6 +160,10 @@ public class ClinicalController implements Initializable {
         }
 
         doctorRevenueChart.getData().add(series);
+
+        // Install tooltips for interactivity
+        UiUtil.installChartTooltips(doctorRevenueChart);
+        UiUtil.installChartTooltips(volumePieChart);
     }
 
     @FXML

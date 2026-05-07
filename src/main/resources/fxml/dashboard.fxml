@@ -156,7 +156,7 @@
             <!-- Area Chart (Monthly Revenue) -->
             <VBox spacing="12" HBox.hgrow="ALWAYS" styleClass="kpi-card">
                 <Label text="Monthly Revenue Analytics" style="-fx-font-weight: 800; -fx-font-size: 15px; -fx-text-fill: -t-text-primary;" />
-                <AreaChart fx:id="salesChart" animated="false" createSymbols="false" HBox.hgrow="ALWAYS" prefHeight="300" legendVisible="false">
+                <AreaChart fx:id="salesChart" animated="false" HBox.hgrow="ALWAYS" prefHeight="300" legendVisible="false">
                     <xAxis><CategoryAxis side="BOTTOM" /></xAxis>
                     <yAxis><NumberAxis side="LEFT" /></yAxis>
                 </AreaChart>

@@ -78,6 +78,7 @@ final class GstInvoiceDocumentFactory {
                     GstInvoiceSupport.safe(displayName, "Item"),
                     GstInvoiceSupport.safe(item.getHsnCode(), "-"),
                     GstInvoiceSupport.safe(item.getManufacturerName(), "-"),
+                    GstInvoiceSupport.safe(item.getNetContent(), "-"),
                     quantityDisplay(item),
                     unitDisplay(item),
                     GstInvoiceSupport.safe(item.getBatchNo(), "-"),

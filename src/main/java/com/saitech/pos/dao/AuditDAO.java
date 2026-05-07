@@ -26,12 +26,29 @@ import org.slf4j.LoggerFactory;
  */
 public class AuditDAO {
     private static final Logger logger = LoggerFactory.getLogger(AuditDAO.class);
+    private static java.util.concurrent.Executor testExecutor;
+
+    /**
+     * @deprecated For testing purposes only.
+     */
+    @Deprecated
+    public static void setExecutor(java.util.concurrent.Executor executor) {
+        testExecutor = executor;
+    }
+
+    private void submitTask(Runnable task) {
+        if (testExecutor != null) {
+            testExecutor.execute(task);
+        } else {
+            BackgroundTaskManager.submit(task);
+        }
+    }
 
     public void log(String tableName, int recordId, String action, String description) {
         final int tenantId = TenantContext.getCurrentTenantId();
         final com.saitech.pos.model.User user = SessionManager.getCurrentUser();
         
-        BackgroundTaskManager.submit(() -> {
+        submitTask(() -> {
             try (Connection conn = DatabaseUtil.getConnection()) {
                 String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id) " +
                              "VALUES (?, ?, ?, ?, ?, ?, ?)";
@@ -126,7 +143,7 @@ public class AuditDAO {
      */
     public void logLogin(String username, boolean success) {
         int tenantId = TenantContext.getCurrentTenantId();
-        BackgroundTaskManager.submit(() -> {
+        submitTask(() -> {
             String sql = "INSERT INTO audit_log (table_name, action, description, username, tenant_id) VALUES (?, ?, ?, ?, ?)";
             try (Connection conn = DatabaseUtil.getConnection();
                  PreparedStatement ps = conn.prepareStatement(sql)) {

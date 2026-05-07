@@ -108,6 +108,7 @@ public class DashboardController implements Initializable {
     public void initialize(URL url, ResourceBundle rb) {
         try {
             setupTables();
+            setupCharts();
             setupQuickProductSearch();
             
             // Subscribe to real-time events for incremental updates
@@ -122,6 +123,13 @@ public class DashboardController implements Initializable {
             logger.error("Failed to initialize dashboard", e);
             showAlert("Error", "Failed to initialize dashboard. Please check logs.");
         }
+    }
+
+    private void setupCharts() {
+        com.saitech.pos.util.UiUtil.installChartTooltips(salesChart);
+        com.saitech.pos.util.UiUtil.installChartTooltips(paymentPieChart);
+        com.saitech.pos.util.UiUtil.installChartTooltips(topItemsChart);
+        com.saitech.pos.util.UiUtil.installChartTooltips(topDoctorsChart);
     }
 
     private void handleSaleCompleted(SaleCompletedEvent event) {
@@ -459,12 +467,6 @@ public class DashboardController implements Initializable {
         }
 
         refreshFooterAlerts();
-        
-        // Install tooltips for interactivity
-        com.saitech.pos.util.UiUtil.installChartTooltips(salesChart);
-        com.saitech.pos.util.UiUtil.installChartTooltips(paymentPieChart);
-        com.saitech.pos.util.UiUtil.installChartTooltips(topItemsChart);
-        com.saitech.pos.util.UiUtil.installChartTooltips(topDoctorsChart);
     }
 
     // Helper class for bundled data

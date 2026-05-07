@@ -20,6 +20,7 @@ public class SaleItem {
     private String genericName;
     private String manufacturerName;
     private String vendorName;
+    private String netContent;
     private String batchNo;
     private String hsnCode;
     private LocalDate expiryDate;
