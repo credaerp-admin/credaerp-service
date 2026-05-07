@@ -202,10 +202,10 @@
                 <TableView fx:id="recentSalesTable" prefHeight="250" styleClass="table-view" style="-fx-border-width: 1 0 0 0; -fx-background-radius: 0 0 14 14; -fx-border-radius: 0;">
                     <placeholder><Label text="No records available for today." style="-fx-text-fill: -t-text-muted;" /></placeholder>
                     <columns>
-                        <TableColumn fx:id="saleInvoiceCol" text="Invoice No" prefWidth="250" />
-                        <TableColumn fx:id="saleCustomerCol" text="Customer Name" prefWidth="350" />
-                        <TableColumn fx:id="saleAmountCol" text="Net Amount" prefWidth="200" />
-                        <TableColumn fx:id="saleTimeCol" text="Time" prefWidth="200" />
+                        <TableColumn fx:id="saleInvoiceCol" text="Invoice No" prefWidth="150" />
+                        <TableColumn fx:id="saleCustomerCol" text="Customer Name" prefWidth="220" />
+                        <TableColumn fx:id="saleAmountCol" text="Net Amount" prefWidth="90" />
+                        <TableColumn fx:id="saleTimeCol" text="Time" prefWidth="100" />
                     </columns>
                     <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
                 </TableView>
@@ -221,10 +221,10 @@
                 <TableView fx:id="expiryTable" prefHeight="250" styleClass="table-view" style="-fx-border-width: 1 0 0 0; -fx-background-radius: 0 0 14 14; -fx-border-radius: 0;">
                     <placeholder><Label text="No stock expiring within 30 days." style="-fx-text-fill: -t-text-muted;" /></placeholder>
                     <columns>
-                        <TableColumn fx:id="expiryItemCol" text="Item Name" prefWidth="400" />
-                        <TableColumn fx:id="expiryBatchCol" text="Batch No" prefWidth="200" />
-                        <TableColumn fx:id="expiryDateCol" text="Expiry Date" prefWidth="200" />
-                        <TableColumn fx:id="expiryQtyCol" text="Units Left" prefWidth="200" />
+                        <TableColumn fx:id="expiryItemCol" text="Item Name" prefWidth="260" />
+                        <TableColumn fx:id="expiryBatchCol" text="Batch No" prefWidth="130" />
+                        <TableColumn fx:id="expiryDateCol" text="Expiry Date" prefWidth="80" />
+                        <TableColumn fx:id="expiryQtyCol" text="Units Left" prefWidth="90" />
                     </columns>
                     <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
                 </TableView>
