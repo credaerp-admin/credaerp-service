@@ -12,9 +12,9 @@ on:
         default: 'v1.0.0-manual'
 
 jobs:
-  build-macos:
-    name: Build macOS DMG
-    runs-on: macos-latest
+  build-macos-intel:
+    name: Build macOS DMG (Intel)
+    runs-on: macos-13
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -32,11 +32,44 @@ jobs:
       - name: Build macOS Application
         run: ./packaging/build-mac.sh
         
-      - name: Upload macOS Artifact
+      - name: Rename Artifact for Intel
+        run: mv packaging/output/mac/*.dmg packaging/output/mac/TillioPOS-macOS-Intel.dmg
+        
+      - name: Upload macOS Intel Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TillioPOS-macOS
-          path: packaging/output/mac/TillioPOS*.dmg
+          name: TillioPOS-macOS-Intel
+          path: packaging/output/mac/TillioPOS-macOS-Intel.dmg
+          retention-days: 7
+
+  build-macos-silicon:
+    name: Build macOS DMG (Apple Silicon)
+    runs-on: macos-14
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+      
+      - name: Setup Java 25
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+          cache: 'maven'
+          
+      - name: Make Script Executable
+        run: chmod +x packaging/build-mac.sh
+        
+      - name: Build macOS Application
+        run: ./packaging/build-mac.sh
+        
+      - name: Rename Artifact for Apple Silicon
+        run: mv packaging/output/mac/*.dmg packaging/output/mac/TillioPOS-macOS-AppleSilicon.dmg
+        
+      - name: Upload macOS Silicon Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TillioPOS-macOS-AppleSilicon
+          path: packaging/output/mac/TillioPOS-macOS-AppleSilicon.dmg
           retention-days: 7
 
   build-windows:
@@ -67,7 +100,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [build-macos, build-windows]
+    needs: [build-macos-intel, build-macos-silicon, build-windows]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     permissions:
@@ -85,7 +118,8 @@ jobs:
           prerelease: false
           generate_release_notes: true
           files: |
-            TillioPOS-macOS/*
+            TillioPOS-macOS-Intel/*
+            TillioPOS-macOS-AppleSilicon/*
             TillioPOS-Windows/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
