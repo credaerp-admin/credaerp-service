@@ -1006,10 +1006,15 @@ public class AnalyticsDAO {
     public List<Map<String, Object>> getReturnsRegisterPage(LocalDate start, LocalDate end, int offset, int limit) {
         List<Map<String, Object>> results = new ArrayList<>();
         String sql = "SELECT sr.return_no as no, si.invoice_no as ref_invoice, sr.return_date as date, " +
-                     "  'SALE_RETURN' as type, sr.net_amount as total_net, sr.taxable_amount as total_taxable, " +
-                     "  sr.tax_amount as total_tax, sr.reason " +
+                     "  'SALE_RETURN' as type, sr.net_amount as total_net, " +
+                     "  COALESCE(ret_agg.total_taxable, 0) as total_taxable, " +
+                     "  COALESCE(ret_agg.total_tax, 0) as total_tax, sr.reason " +
                      "FROM sales_return sr " +
                      "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                     "LEFT JOIN (" +
+                     "  SELECT return_id, SUM(taxable_value) as total_taxable, SUM(tax_amount) as total_tax " +
+                     "  FROM sales_return_item WHERE tenant_id = ? GROUP BY return_id" +
+                     ") ret_agg ON sr.id = ret_agg.return_id " +
                      "WHERE sr.return_date BETWEEN ? AND ? AND sr.tenant_id = ? " +
                      "ORDER BY sr.return_date DESC, sr.return_no DESC LIMIT ? OFFSET ?";
         
@@ -1019,11 +1024,12 @@ public class AnalyticsDAO {
             Timestamp startTs = Timestamp.valueOf(start.atStartOfDay());
             Timestamp endTs = Timestamp.valueOf(end.atTime(23, 59, 59));
             
-            ps.setTimestamp(1, startTs);
-            ps.setTimestamp(2, endTs);
-            ps.setInt(3, tenantId);
-            ps.setInt(4, limit);
-            ps.setInt(5, offset);
+            ps.setInt(1, tenantId); // for subquery
+            ps.setTimestamp(2, startTs);
+            ps.setTimestamp(3, endTs);
+            ps.setInt(4, tenantId);
+            ps.setInt(5, limit);
+            ps.setInt(6, offset);
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -1100,30 +1106,60 @@ public class AnalyticsDAO {
 
     public List<Map<String, Object>> getProfitLossPage(LocalDateTime start, LocalDateTime end, int offset, int limit) {
         List<Map<String, Object>> results = new ArrayList<>();
-        String sql = "SELECT s.id, s.invoice_no as ref, 'SALE' as type, s.invoice_date as date, COALESCE(c.name, 'Walk-in') as party, " +
-                      "  s.net_amount as revenue, s.taxable_amount as total_taxable, s.tax_amount as total_tax, " +
-                      "  COALESCE(cost_agg.total_cost, 0) as cost " +
-                      "FROM sales_invoice s " +
-                      "LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id " +
-                      "LEFT JOIN (" +
-                      "  SELECT sales_id, SUM((quantity * COALESCE(unit_ratio, 1) + COALESCE(loose_quantity, 0)) * COALESCE(purchase_rate, 0)) as total_cost " +
-                      "  FROM sales_item " +
-                      "  WHERE tenant_id = ? " +
-                      "  GROUP BY sales_id " +
-                      ") cost_agg ON s.id = cost_agg.sales_id " +
-                      "WHERE s.invoice_date >= ? AND s.invoice_date <= ? AND s.tenant_id = ? AND (s.status IS NULL OR s.status != 'Cancelled') " +
-                      "ORDER BY s.invoice_date DESC, s.invoice_no DESC " +
-                      "LIMIT ? OFFSET ?";
+        // FIX GAP 5: Include sales return lines so drill-down reconciles with P&L summary totals
+        String sql = "SELECT ref, type, date, party, revenue, total_taxable, total_tax, cost FROM (" +
+                      "  SELECT s.invoice_no as ref, 'SALE' as type, s.invoice_date as date, COALESCE(c.name, 'Walk-in') as party," +
+                      "    s.net_amount as revenue, s.taxable_amount as total_taxable, s.tax_amount as total_tax," +
+                      "    COALESCE(cost_agg.total_cost, 0) as cost" +
+                      "  FROM sales_invoice s" +
+                      "  LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id" +
+                      "  LEFT JOIN (" +
+                      "    SELECT sales_id, SUM((quantity * COALESCE(unit_ratio, 1) + COALESCE(loose_quantity, 0)) * COALESCE(purchase_rate, 0)) as total_cost" +
+                      "    FROM sales_item WHERE tenant_id = ? GROUP BY sales_id" +
+                      "  ) cost_agg ON s.id = cost_agg.sales_id" +
+                      "  WHERE s.invoice_date >= ? AND s.invoice_date <= ? AND s.tenant_id = ?" +
+                      "    AND (s.status IS NULL OR s.status != 'Cancelled')" +
+                      "  UNION ALL" +
+                      // FIX: sales_return has no taxable_amount/tax_amount columns — aggregate from sales_return_item
+                      "  SELECT sr.return_no as ref, 'RETURN' as type, sr.return_date as date, COALESCE(c.name, 'Walk-in') as party," +
+                      "    -sr.net_amount as revenue," +
+                      "    -COALESCE(ret_agg.total_taxable, 0) as total_taxable," +
+                      "    -COALESCE(ret_agg.total_tax, 0) as total_tax," +
+                      "    -COALESCE(ret_agg.total_cost, 0) as cost" +
+                      "  FROM sales_return sr" +
+                      "  LEFT JOIN sales_invoice sinv ON sr.sales_id = sinv.id AND sinv.tenant_id = sr.tenant_id" +
+                      "  LEFT JOIN customer c ON sinv.customer_id = c.id AND c.tenant_id = sinv.tenant_id" +
+                      "  LEFT JOIN (" +
+                      "    SELECT sri.return_id," +
+                      "      SUM(COALESCE(sri.taxable_value, 0)) as total_taxable," +
+                      "      SUM(COALESCE(sri.tax_amount, 0)) as total_tax," +
+                      "      SUM((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0)) as total_cost" +
+                      "    FROM sales_return_item sri" +
+                      "    JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id" +
+                      "    WHERE sri.tenant_id = ? GROUP BY sri.return_id" +
+                      "  ) ret_agg ON sr.id = ret_agg.return_id" +
+                      "  WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ?" +
+                      ") combined ORDER BY date DESC, ref DESC LIMIT ? OFFSET ?";
+
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();
+            Timestamp startTs = Timestamp.valueOf(start);
+            Timestamp endTs = Timestamp.valueOf(end);
+            // Sales branch: cost_agg tenant, start, end, tenant
             ps.setInt(1, tenantId);
-            ps.setTimestamp(2, Timestamp.valueOf(start));
-            ps.setTimestamp(3, Timestamp.valueOf(end));
+            ps.setTimestamp(2, startTs);
+            ps.setTimestamp(3, endTs);
             ps.setInt(4, tenantId);
-            ps.setInt(5, limit);
-            ps.setInt(6, offset);
+            // Return branch: ret_cost tenant, start, end, tenant
+            ps.setInt(5, tenantId);
+            ps.setTimestamp(6, startTs);
+            ps.setTimestamp(7, endTs);
+            ps.setInt(8, tenantId);
+            // Pagination
+            ps.setInt(9, limit);
+            ps.setInt(10, offset);
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
