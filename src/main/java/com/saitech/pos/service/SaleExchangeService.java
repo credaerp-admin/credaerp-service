@@ -39,7 +39,7 @@ public class SaleExchangeService {
             int newSaleId = saleDAO.saveSale(newSaleTransaction);
             if (newSaleId <= 0) {
                 // Warning: In a fully ACID system we would rollback the return here.
-                // ArogyaPOS DAOs manage their own connections, so we throw to alert the user.
+                // Tillio DAOs manage their own connections, so we throw to alert the user.
                 throw new RuntimeException("Return was created (ID: " + returnTransaction.getId() + ") but new sale failed to save.");
             }
             newSaleTransaction.setId(newSaleId);

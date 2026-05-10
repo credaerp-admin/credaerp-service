@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 /**
- * Centralised print/export gateway for ArogyaPOS.
+ * Centralised print/export gateway for Tillio POS.
  *
  * <p>The in-app preview is treated as the source of truth for printable business
  * documents. PDF save and hard-copy print now render from the same JavaFX preview
@@ -360,7 +360,7 @@ public class PrinterUtil {
         PdfExportRuntime.executeExport(jobName, () -> {
             File tmp = null;
             try {
-                tmp = File.createTempFile("arogya_print_", ".pdf");
+                tmp = File.createTempFile("tillio_print_", ".pdf");
                 generateTransactionPdf(doc, cs, tmp, previewPagesSupplier);
                 if (hasPrinters()) {
                     sendToPrinter(tmp, cs, jobName);
@@ -388,7 +388,7 @@ public class PrinterUtil {
         PdfExportRuntime.executeExport(jobName, () -> {
             File tmp = null;
             try {
-                tmp = File.createTempFile("arogya_report_", ".pdf");
+                tmp = File.createTempFile("tillio_report_", ".pdf");
                 exportPreviewPagesToPdf(previewPagesSupplier, tmp);
                 if (hasPrinters()) {
                     sendToPrinter(tmp, cs, jobName);

@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Represents a customer's advance medicine order in ArogyaPOS.
+ * Represents a customer's advance medicine order in Tillio POS.
  *
  * Status Lifecycle:
  *   PENDING → STOCK_AVAILABLE → READY_FOR_PICKUP → CONVERTED

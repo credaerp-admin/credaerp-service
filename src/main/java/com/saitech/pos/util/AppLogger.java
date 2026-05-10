@@ -16,7 +16,7 @@ import java.time.format.DateTimeFormatter;
  */
 public class AppLogger {
     private static final Logger logger = LoggerFactory.getLogger(AppLogger.class);
-    private static final String LOG_DIR = System.getProperty("user.home") + File.separator + "ArogyaPOS" + File.separator + "logs";
+    private static final String LOG_DIR = Constants.getAppHome() + File.separator + "logs";
     private static final String ERROR_LOG_FILE = "critical_errors.log";
 
     static {

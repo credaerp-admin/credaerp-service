@@ -1369,8 +1369,9 @@ public class SaleDAO {
                         psItem.setBigDecimal(16, item.getTaxAmount());
                         psItem.setBigDecimal(17, item.getCgstAmount());
                         psItem.setBigDecimal(18, item.getSgstAmount());
-                        psItem.setBigDecimal(19, item.getNetAmount());
-                        psItem.setInt(20, tenantId);
+                        psItem.setBigDecimal(19, item.getIgstAmount());
+                        psItem.setBigDecimal(20, item.getNetAmount());
+                        psItem.setInt(21, tenantId);
                         psItem.executeUpdate();
 
                         int totalPiecesToRestore = item.getTotalPieces();

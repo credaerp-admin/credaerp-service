@@ -28,18 +28,10 @@ public class DatabaseInitializer {
     private static final AtomicBoolean initialized = new AtomicBoolean(false);
     /** Set true before pool closure so the pg_notify listener can exit silently. */
     private static final AtomicBoolean shuttingDown = new AtomicBoolean(false);
-    // Check Tillio home dir first, fallback to legacy ArogyaPOS
-    private static final String APP_HOME_DIR = resolveAppHomeDir();
+    // Check Tillio home dir
+    private static final String APP_HOME_DIR = "Tillio";
     private static final String UPDATE_FILE_NAME = "medicines_update.csv";
     private static final MedicineCatalogSyncService medicineCatalogSyncService = new MedicineCatalogSyncService();
-
-    private static String resolveAppHomeDir() {
-        File tillio = new File(System.getProperty("user.home"), "Tillio");
-        if (tillio.exists()) return "Tillio";
-        File legacy = new File(System.getProperty("user.home"), "ArogyaPOS");
-        if (legacy.exists()) return "ArogyaPOS";
-        return "Tillio"; // default for new installs
-    }
 
     /**
      * Signal that the application is shutting down so long-running background

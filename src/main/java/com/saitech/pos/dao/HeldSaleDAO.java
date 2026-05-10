@@ -259,7 +259,7 @@ public class HeldSaleDAO {
     /**
      * Cleans up held sales older than 24 hours.
      * Due to ON DELETE CASCADE, this automatically clears held_sale_items and held_sale_payments.
-     * Note: Held sales do NOT reserve inventory in ArogyaPOS, so no stock ledger release is necessary.
+     * Note: Held sales do NOT reserve inventory in Tillio POS, so no stock ledger release is necessary.
      */
     public void cleanupExpiredHeldSales() {
         String sql = "DELETE FROM held_sale WHERE held_at < CURRENT_TIMESTAMP - INTERVAL '24 hours'";

@@ -1166,10 +1166,18 @@ public class AnalyticsDAO {
                           "WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')";
         String purchaseSql = "SELECT SUM(net_amount) as total_purchases FROM purchase_invoice " +
                              "WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ?";
-        String profitSql = "SELECT SUM(si.taxable_value - ((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0))) as gross_profit " +
-                           "FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
-                           "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? AND sinv.tenant_id = ? AND si.tenant_id = ? " +
-                           "AND (sinv.status IS NULL OR sinv.status != 'Cancelled')";
+        String profitSql = "WITH profit_base AS ( " +
+                           "  SELECT si.taxable_value - ((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0)) as profit " +
+                           "  FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
+                           "  WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? AND sinv.tenant_id = ? " +
+                           "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+                           "  UNION ALL " +
+                           "  SELECT -(sri.taxable_value - ((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
+                           "  FROM sales_return_item sri " +
+                           "  JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
+                           "  JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +
+                           "  WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ? " +
+                           ") SELECT COALESCE(SUM(profit), 0) as gross_profit FROM profit_base";
 
         try (Connection conn = DatabaseUtil.getConnection()) {
             int tenantId = TenantContext.getCurrentTenantId();
@@ -1196,7 +1204,9 @@ public class AnalyticsDAO {
                 ps.setTimestamp(1, Timestamp.valueOf(start));
                 ps.setTimestamp(2, Timestamp.valueOf(end));
                 ps.setInt(3, tenantId);
-                ps.setInt(4, tenantId);
+                ps.setTimestamp(4, Timestamp.valueOf(start));
+                ps.setTimestamp(5, Timestamp.valueOf(end));
+                ps.setInt(6, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) summary.put("grossProfit", JdbcUtil.safeGetBigDecimal(rs, "gross_profit"));
                 }

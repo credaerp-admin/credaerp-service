@@ -10,6 +10,8 @@ import com.saitech.pos.util.BackupManager;
 import com.saitech.pos.util.BackupSettings;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.LicenseManager;
+import com.saitech.pos.util.PostgresManager;
+import com.saitech.pos.util.PostgresStartupException;
 import com.saitech.pos.util.ProductionMonitoringInitializer;
 import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.service.CacheMonitoringService;
@@ -71,6 +73,25 @@ public class App extends Application {
             Thread.currentThread().getName(), System.getProperty("pos.test.mode"));
         logger.info("Application started.");
 
+        // ===== PHASE 1: BUNDLED POSTGRESQL STARTUP =====
+        // Must run before Constants loads DB_URL (system property is set inside PostgresManager.start()).
+        // In dev mode (no bundled pg_ctl) this is a safe no-op.
+        if (!testMode) {
+            try {
+                PostgresManager.start();
+            } catch (PostgresStartupException e) {
+                logger.error("Bundled PostgreSQL failed to start", e);
+                AlertUtil.showError("Database Startup Failed",
+                    "Tillio POS could not start its internal database.\n\n" +
+                    e.getMessage() + "\n\n" +
+                    "Please restart the application. If the problem persists, " +
+                    "contact support and share the file:\n" +
+                    System.getProperty("user.home") + "/Tillio/logs/pgsql.log");
+                System.exit(1);
+            }
+        }
+
+        // ===== PHASE 2: SCHEMA MIGRATION =====
         // BaseE2ETest initializes the shared test database before launching JavaFX.
         // Repeating full schema and seed setup on the FX thread materially slows startup.
         if (testMode && DatabaseUtil.isConnectionHealthy()) {
@@ -206,8 +227,12 @@ public class App extends Application {
         shutdownBackupScheduler();
         com.saitech.pos.util.AppExecutor.shutdown();
 
-        // Step 3: Close DB pool last — after all threads that use it are stopped.
+        // Step 3: Close DB pool — after all threads that use it are stopped.
         DatabaseUtil.closePool();
+
+        // Step 4: Stop bundled PostgreSQL LAST — after pool is closed so no
+        // connections are open when pg_ctl sends the shutdown signal.
+        PostgresManager.stop();
     }
 
     private void shutdownBackupScheduler() {
@@ -341,10 +366,7 @@ public class App extends Application {
 
     private void checkFirstBootBranding(Stage stage) {
         // 1. Check Properties File
-        java.io.File configFile = new java.io.File(System.getProperty("user.home") + "/Tillio/config.properties");
-        if (!configFile.exists()) {
-            configFile = new java.io.File(System.getProperty("user.home") + "/ArogyaPOS/config.properties");
-        }
+        java.io.File configFile = new java.io.File(com.saitech.pos.util.Constants.getAppHome() + "/config.properties");
         boolean configuredInProps = false;
         if (configFile.exists()) {
             try (java.io.FileInputStream fis = new java.io.FileInputStream(configFile)) {

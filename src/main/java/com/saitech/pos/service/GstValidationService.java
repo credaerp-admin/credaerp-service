@@ -209,9 +209,16 @@ public class GstValidationService {
             if (gstr1Sales != null) {
                 for (Map<String, Object> sale : gstr1Sales) {
                     String section = (String) sale.get("section");
-                    if (section != null && !section.equals("DOC") && !section.equals("SUMMARY")) {
-                        java.math.BigDecimal tax = (java.math.BigDecimal) sale.getOrDefault("total_tax", java.math.BigDecimal.ZERO);
-                        java.math.BigDecimal txval = (java.math.BigDecimal) sale.getOrDefault("taxable_value", java.math.BigDecimal.ZERO);
+                    if (section == null || section.equals("DOC") || section.equals("SUMMARY")) {
+                        continue;
+                    }
+                    java.math.BigDecimal tax = (java.math.BigDecimal) sale.getOrDefault("total_tax", java.math.BigDecimal.ZERO);
+                    java.math.BigDecimal txval = (java.math.BigDecimal) sale.getOrDefault("taxable_value", java.math.BigDecimal.ZERO);
+
+                    if ("CDNR".equals(section) || "CDNUR".equals(section)) {
+                        gstr1TotalTax = gstr1TotalTax.subtract(tax);
+                        gstr1TotalTaxable = gstr1TotalTaxable.subtract(txval);
+                    } else {
                         gstr1TotalTax = gstr1TotalTax.add(tax);
                         gstr1TotalTaxable = gstr1TotalTaxable.add(txval);
                     }
@@ -263,8 +270,14 @@ public class GstValidationService {
             if (gstr1Rows != null) {
                 for (Map<String, Object> row : gstr1Rows) {
                     String section = (String) row.get("section");
-                    if (section != null && !section.equals("DOC") && !section.equals("SUMMARY")) {
-                        gstr1TotalTax = gstr1TotalTax.add((java.math.BigDecimal) row.getOrDefault("total_tax", java.math.BigDecimal.ZERO));
+                    if (section == null || section.equals("DOC") || section.equals("SUMMARY")) {
+                        continue;
+                    }
+                    java.math.BigDecimal tax = (java.math.BigDecimal) row.getOrDefault("total_tax", java.math.BigDecimal.ZERO);
+                    if ("CDNR".equals(section) || "CDNUR".equals(section)) {
+                        gstr1TotalTax = gstr1TotalTax.subtract(tax);
+                    } else {
+                        gstr1TotalTax = gstr1TotalTax.add(tax);
                     }
                 }
             }
@@ -303,8 +316,14 @@ public class GstValidationService {
             if (gstr1Rows != null) {
                 for (Map<String, Object> row : gstr1Rows) {
                     String section = (String) row.get("section");
-                    if (section != null && !section.equals("DOC") && !section.equals("SUMMARY")) {
-                        gstr1TotalTax = gstr1TotalTax.add((java.math.BigDecimal) row.getOrDefault("total_tax", java.math.BigDecimal.ZERO));
+                    if (section == null || section.equals("DOC") || section.equals("SUMMARY")) {
+                        continue;
+                    }
+                    java.math.BigDecimal tax = (java.math.BigDecimal) row.getOrDefault("total_tax", java.math.BigDecimal.ZERO);
+                    if ("CDNR".equals(section) || "CDNUR".equals(section)) {
+                        gstr1TotalTax = gstr1TotalTax.subtract(tax);
+                    } else {
+                        gstr1TotalTax = gstr1TotalTax.add(tax);
                     }
                 }
             }

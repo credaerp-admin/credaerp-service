@@ -91,13 +91,14 @@ public class CADashboardController implements Initializable {
 
     private void setupTable() {
         TableFormatUtil.configureStandardTable(tblGstSummary);
+        tblGstSummary.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         
-        colRate.prefWidthProperty().bind(tblGstSummary.widthProperty().multiply(0.10));
-        colTaxable.prefWidthProperty().bind(tblGstSummary.widthProperty().multiply(0.20));
-        colCgst.prefWidthProperty().bind(tblGstSummary.widthProperty().multiply(0.15));
-        colSgst.prefWidthProperty().bind(tblGstSummary.widthProperty().multiply(0.15));
-        colIgst.prefWidthProperty().bind(tblGstSummary.widthProperty().multiply(0.15));
-        colTotalTax.prefWidthProperty().bind(tblGstSummary.widthProperty().multiply(0.25));
+        colRate.setMaxWidth(1f * Integer.MAX_VALUE * 10);
+        colTaxable.setMaxWidth(1f * Integer.MAX_VALUE * 20);
+        colCgst.setMaxWidth(1f * Integer.MAX_VALUE * 15);
+        colSgst.setMaxWidth(1f * Integer.MAX_VALUE * 15);
+        colIgst.setMaxWidth(1f * Integer.MAX_VALUE * 15);
+        colTotalTax.setMaxWidth(1f * Integer.MAX_VALUE * 25);
 
         colRate.setCellValueFactory(cd -> new SimpleStringProperty(String.valueOf(cd.getValue().get("rate")) + "%"));
         colTaxable.setCellValueFactory(cd -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("taxable_value"), ColumnType.AMOUNT)));

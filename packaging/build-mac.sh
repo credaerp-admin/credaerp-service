@@ -1,0 +1,56 @@
+#!/bin/bash
+set -e
+
+# Configuration
+APP_NAME="TillioPOS"
+APP_VERSION="1.0.0"
+MAIN_CLASS="com.saitech.pos.Launcher"
+FAT_JAR="pos-1.0-SNAPSHOT.jar"
+# Modules identified by jdeps plus desktop/security extensions for JavaFX/Postgres/HTTPS
+MODULES="java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml"
+OUTPUT_DIR="packaging/output/mac"
+
+echo "=== Building Tillio POS for macOS ==="
+
+# Ensure JAVA_HOME is set
+if [ -z "$JAVA_HOME" ]; then
+    echo "Setting JAVA_HOME to default Java 25..."
+    export JAVA_HOME=/Library/Java/JavaVirtualMachines/microsoft-25.jdk/Contents/Home
+fi
+
+# 1. Clean and build the fat jar
+echo "Packaging Maven project..."
+#mvn clean package -DskipTests
+
+# 2. Clean previous build artifacts
+echo "Cleaning output directory..."
+rm -rf "$OUTPUT_DIR"
+mkdir -p "$OUTPUT_DIR/app-image"
+
+# 3. Create Custom JRE via jlink
+echo "Generating custom JRE with jlink..."
+$JAVA_HOME/bin/jlink \
+  --no-header-files \
+  --no-man-pages \
+  --compress=zip-6 \
+  --add-modules "$MODULES" \
+  --output "$OUTPUT_DIR/custom-jre"
+
+# 4. Generate native app image and dmg with jpackage
+echo "Running jpackage..."
+$JAVA_HOME/bin/jpackage \
+  --type dmg \
+  --dest "$OUTPUT_DIR" \
+  --name "$APP_NAME" \
+  --input target \
+  --main-jar "$FAT_JAR" \
+  --main-class "$MAIN_CLASS" \
+  --runtime-image "$OUTPUT_DIR/custom-jre" \
+  --app-version "$APP_VERSION" \
+  --java-options "-XX:+UseZGC" \
+  --java-options "-XX:+ZGenerational" \
+  --java-options "-Xmx1G" \
+  --java-options "--enable-native-access=ALL-UNNAMED"
+
+echo "=== Build Complete! ==="
+echo "Application DMG available at: $OUTPUT_DIR"

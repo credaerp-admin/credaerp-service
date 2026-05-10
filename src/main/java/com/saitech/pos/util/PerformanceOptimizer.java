@@ -5,7 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Performance optimization utilities for ArogyaPOS
+ * Performance optimization utilities for Tillio POS
  *
  * CRITICAL RULES:
  * ✅ Optimize UI responsiveness without changing business logic

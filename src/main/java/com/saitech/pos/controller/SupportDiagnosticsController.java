@@ -295,8 +295,8 @@ public class SupportDiagnosticsController implements Initializable {
             report.append("============================================================\n");
 
             // Save to file
-            String userHome = System.getProperty("user.home");
-            String reportsDir = userHome + "/ArogyaPOS_HealthReports";
+            // Save to file
+            String reportsDir = Constants.getAppHome() + "/health_reports";
             Files.createDirectories(java.nio.file.Paths.get(reportsDir));
 
             String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss"));

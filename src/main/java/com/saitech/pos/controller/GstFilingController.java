@@ -1055,12 +1055,29 @@ public class GstFilingController implements Initializable {
                 }
             }
 
-            // Portal GSTR-1
+            // Portal GSTR-1 — FIX: Credit notes (CDNR/CDNUR) must be SUBTRACTED from gross sales.
+            // Previously ALL taxable_value rows were added, causing CDNR to inflate the total:
+            //   ₹420 (B2CS) + ₹210 (CDNR) = ₹630  ← OLD BUG
+            //   ₹420 (B2CS) - ₹210 (CDNR) = ₹210  ← CORRECT (net outward supply)
             BigDecimal portalGstr1 = BigDecimal.ZERO;
             List<Map<String, Object>> gstr1 = taxReportDAO.getGSTR1Report(periodStart, periodEnd);
             if (gstr1 != null) {
                 for (Map<String, Object> r : gstr1) {
-                    portalGstr1 = portalGstr1.add((BigDecimal) r.getOrDefault("taxable_value", BigDecimal.ZERO));
+                    String section = (String) r.get("section");
+                    if (section == null) continue;
+                    BigDecimal taxable = (BigDecimal) r.getOrDefault("taxable_value", BigDecimal.ZERO);
+                    if (taxable == null) taxable = BigDecimal.ZERO;
+                    // Credit notes reduce taxable turnover — subtract them
+                    if ("CDNR".equals(section) || "CDNUR".equals(section)) {
+                        portalGstr1 = portalGstr1.subtract(taxable);
+                    // Non-financial summary rows — skip entirely
+                    } else if ("DOC".equals(section) || "NIL_RATED".equals(section)
+                            || "EXEMPT".equals(section) || "NON_GST".equals(section)) {
+                        // skip
+                    } else {
+                        // B2B, B2BA, B2CL, B2CLA, B2CS, B2CSA, EXP, EXPA — add
+                        portalGstr1 = portalGstr1.add(taxable);
+                    }
                 }
             }
 
