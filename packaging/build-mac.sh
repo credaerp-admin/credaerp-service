@@ -20,7 +20,7 @@ fi
 
 # 1. Clean and build the fat jar
 echo "Packaging Maven project..."
-#mvn clean package -DskipTests
+mvn clean package -DskipTests
 
 # 2. Clean previous build artifacts
 echo "Cleaning output directory..."
