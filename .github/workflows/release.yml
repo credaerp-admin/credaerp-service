@@ -4,7 +4,12 @@ on:
   push:
     tags:
       - 'v*' # Trigger automatically when a version tag is pushed (e.g., v1.0.0)
-  workflow_dispatch: # Allow manual trigger from the GitHub Actions UI
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Tag name for the manual release (e.g., v1.0.1)'
+        required: true
+        default: 'v1.0.0-manual'
 
 jobs:
   build-macos:
@@ -74,7 +79,8 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
         with:
-          name: Tillio POS Release ${{ github.ref_name }}
+          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
+          name: Tillio POS Release ${{ github.event.inputs.tag_name || github.ref_name }}
           draft: false
           prerelease: false
           generate_release_notes: true
