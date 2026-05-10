@@ -21,9 +21,6 @@ public class SessionManager {
         trainingMode = false;
         loginTime = LocalDateTime.now();
         lastActivityTime = LocalDateTime.now();
-        if (currentUser != null) {
-            applyTenant(currentUser.getTenantId());
-        }
     }
 
     public static User getCurrentUser() {
@@ -59,7 +56,6 @@ public class SessionManager {
         currentUser = copyUser(shadowUser);
         trainingMode = true;
         lastActivityTime = LocalDateTime.now();
-        applyTenant(currentUser.getTenantId());
     }
 
     public static void disableTrainingMode() {
@@ -69,7 +65,6 @@ public class SessionManager {
         currentUser = copyUser(liveUser);
         trainingMode = false;
         lastActivityTime = LocalDateTime.now();
-        applyTenant(currentUser.getTenantId());
     }
 
     public static boolean isLoggedIn() {
@@ -169,10 +164,6 @@ public class SessionManager {
         TenantContext.clear();
     }
 
-    private static void applyTenant(int tenantId) {
-        int normalizedTenantId = tenantId > 0 ? tenantId : 1;
-        TenantContext.setSessionTenantId(normalizedTenantId);
-    }
 
     private static User copyUser(User user) {
         if (user == null) {

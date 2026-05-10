@@ -88,7 +88,7 @@ public class HealthDiagnosticsController implements Initializable {
                     // Build detailed health text
                     StringBuilder details = new StringBuilder();
                     details.append("╔════════════════════════════════════════════════════════╗\n");
-                    details.append("║          AROGYAPOS HEALTH & DIAGNOSTICS REPORT        ║\n");
+                    details.append("║         TILLIO POS HEALTH & DIAGNOSTICS REPORT        ║\n");
                     details.append("╚════════════════════════════════════════════════════════╝\n\n");
                     
                     details.append("Overall Status: ").append(health.status).append("\n");

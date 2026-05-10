@@ -40,14 +40,19 @@ public final class DataPortabilityUtil {
 
         try {
             DatabaseInitializer.initialize();
-            TenantContext.setSessionTenantId(1);
-            if ("export".equals(action)) {
-                exportData(filePath);
-            } else if ("import".equals(action)) {
-                importData(filePath);
-            } else {
-                System.out.println("Invalid action. Use 'export' or 'import'.");
-            }
+            TenantContext.runWithTenant(1, () -> {
+                try {
+                    if ("export".equals(action)) {
+                        exportData(filePath);
+                    } else if ("import".equals(action)) {
+                        importData(filePath);
+                    } else {
+                        System.out.println("Invalid action. Use 'export' or 'import'.");
+                    }
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
         } catch (Exception e) {
             logger.error("Data portability operation failed for action {}", action, e);
             System.err.println("Operation failed: " + e.getMessage());

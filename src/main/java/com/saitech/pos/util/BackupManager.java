@@ -75,19 +75,20 @@ public class BackupManager {
                 dir.mkdirs();
             }
 
-            // Build pg_dump command
+            // Build pg_dump command using bundled binary when available
             String dbUrl = Constants.DB_URL;
             String dbUser = Constants.DB_USER;
             String dbPassword = Constants.DB_PASSWORD;
 
             // Extract host, port, database from JDBC URL
-            String[] urlParts = dbUrl.replace("jdbc:postgresql://", "").split("[:/]");
-            String host = urlParts.length > 0 ? urlParts[0] : "localhost";
-            String port = urlParts.length > 1 ? urlParts[1] : "5432";
-            String database = urlParts.length > 2 ? urlParts[2] : "pos_db";
+            String[] urlParts = dbUrl.replace("jdbc:postgresql://", "").split("[:/\\?]");
+            String host     = urlParts.length > 0 ? urlParts[0] : "127.0.0.1";
+            String port     = urlParts.length > 1 ? urlParts[1] : "5432";
+            String database = urlParts.length > 2 ? urlParts[2].replaceAll("\\?.*", "") : "pos_db";
 
+            String pgDump = resolvePgToolPath("pg_dump");
             ProcessBuilder pb = new ProcessBuilder(
-                    "pg_dump",
+                    pgDump,
                     "-h", host,
                     "-p", port,
                     "-U", dbUser,
@@ -173,10 +174,10 @@ public class BackupManager {
             String dbUser = Constants.DB_USER;
             String dbPassword = Constants.DB_PASSWORD;
 
-            String[] urlParts = dbUrl.replace("jdbc:postgresql://", "").split("[:/]");
-            String host = urlParts.length > 0 ? urlParts[0] : "localhost";
-            String port = urlParts.length > 1 ? urlParts[1] : "5432";
-            String database = urlParts.length > 2 ? urlParts[2] : "pos_db";
+            String[] urlParts = dbUrl.replace("jdbc:postgresql://", "").split("[:/\\?]");
+            String host     = urlParts.length > 0 ? urlParts[0] : "127.0.0.1";
+            String port     = urlParts.length > 1 ? urlParts[1] : "5432";
+            String database = urlParts.length > 2 ? urlParts[2].replaceAll("\\?.*", "") : "pos_db";
 
             ProcessBuilder pb = createRestoreProcessBuilder(host, port, dbUser, database, backupFilePath);
 
@@ -266,28 +267,34 @@ public class BackupManager {
         return Constants.DB_URL != null && Constants.DB_URL.startsWith("jdbc:postgresql:");
     }
 
-    private static ProcessBuilder createRestoreProcessBuilder(String host, String port, String dbUser, String database, String backupFilePath) {
+    private static ProcessBuilder createRestoreProcessBuilder(
+            String host, String port, String dbUser, String database, String backupFilePath) {
+        String pgRestore = resolvePgToolPath("pg_restore");
+        String psql      = resolvePgToolPath("psql");
         if (backupFilePath != null && backupFilePath.toLowerCase().endsWith(".sql")) {
-            return new ProcessBuilder(
-                    "psql",
-                    "-h", host,
-                    "-p", port,
-                    "-U", dbUser,
-                    "-d", database,
-                    "-f", backupFilePath
-            );
+            return new ProcessBuilder(psql,
+                    "-h", host, "-p", port, "-U", dbUser, "-d", database, "-f", backupFilePath);
         }
+        return new ProcessBuilder(pgRestore,
+                "-h", host, "-p", port, "-U", dbUser, "-d", database, "-c", "-v", backupFilePath);
+    }
 
-        return new ProcessBuilder(
-                "pg_restore",
-                "-h", host,
-                "-p", port,
-                "-U", dbUser,
-                "-d", database,
-                "-c",
-                "-v",
-                backupFilePath
-        );
+    /**
+     * Resolve the absolute path to a PostgreSQL client tool (pg_dump, pg_restore, psql).
+     * Prefers the bundled binary co-located with pg_ctl, falls back to system PATH.
+     */
+    private static String resolvePgToolPath(String toolName) {
+        String exe = System.getProperty("os.name", "").toLowerCase().contains("win")
+                     ? toolName + ".exe" : toolName;
+        // Use the same pg_ctl directory that PostgresManager resolved
+        java.nio.file.Path pgCtl = PostgresManager.findPgCtl();
+        if (pgCtl != null) {
+            java.nio.file.Path candidate = pgCtl.getParent().resolve(exe);
+            if (java.nio.file.Files.isExecutable(candidate)) {
+                return candidate.toString();
+            }
+        }
+        return toolName; // fall back to system PATH
     }
 
     /**

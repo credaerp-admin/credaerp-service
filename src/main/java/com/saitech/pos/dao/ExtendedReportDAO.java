@@ -347,25 +347,51 @@ public class ExtendedReportDAO {
 
     public List<Map<String, Object>> getSalesSummary(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> rows = new ArrayList<>();
-        String sql = "SELECT DATE(invoice_date) AS report_date, " +
-                "COUNT(*) AS invoice_count, " +
-                "SUM(COALESCE(total_amount, 0)) AS gross_amount, " +
-                "SUM(COALESCE(discount_amount, 0)) AS discount_amount, " +
-                "SUM(COALESCE(taxable_amount, 0)) AS taxable_amount, " +
-                "SUM(COALESCE(tax_amount, 0)) AS tax_amount, " +
-                "SUM(COALESCE(net_amount, 0)) AS net_amount " +
-                "FROM sales_invoice " +
-                "WHERE invoice_date BETWEEN ? AND ? " +
-                "AND tenant_id = ? " +
-                "AND (status IS NULL OR status != 'Cancelled') " +
-                "GROUP BY DATE(invoice_date) " +
-                "ORDER BY report_date DESC";
+        // FIX GAP 1: Net sales returns — show NET daily revenue instead of GROSS
+        String sql = "WITH daily_sales AS (" +
+                "  SELECT DATE(invoice_date) AS report_date," +
+                "    COUNT(*) AS invoice_count," +
+                "    SUM(COALESCE(total_amount, 0)) AS gross_amount," +
+                "    SUM(COALESCE(discount_amount, 0)) AS discount_amount," +
+                "    SUM(COALESCE(taxable_amount, 0)) AS total_taxable," +
+                "    SUM(COALESCE(tax_amount, 0)) AS total_tax," +
+                "    SUM(COALESCE(net_amount, 0)) AS total_net" +
+                "  FROM sales_invoice" +
+                "  WHERE invoice_date BETWEEN ? AND ?" +
+                "    AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')" +
+                "  GROUP BY DATE(invoice_date)" +
+                "), daily_returns AS (" +
+                "  SELECT DATE(return_date) AS report_date," +
+                "    0 AS invoice_count," +
+                "    0::numeric AS gross_amount," +
+                "    0::numeric AS discount_amount," +
+                "    -SUM(COALESCE(net_amount - tax_amount, 0)) AS total_taxable," +
+                "    -SUM(COALESCE(tax_amount, 0)) AS total_tax," +
+                "    -SUM(COALESCE(net_amount, 0)) AS total_net" +
+                "  FROM sales_return" +
+                "  WHERE return_date BETWEEN ? AND ? AND tenant_id = ?" +
+                "  GROUP BY DATE(return_date)" +
+                ")" +
+                "SELECT report_date, SUM(invoice_count) AS invoice_count," +
+                "  SUM(gross_amount) AS gross_amount, SUM(discount_amount) AS discount_amount," +
+                "  SUM(total_taxable) AS total_taxable, SUM(total_tax) AS total_tax," +
+                "  SUM(total_net) AS total_net" +
+                " FROM (SELECT * FROM daily_sales UNION ALL SELECT * FROM daily_returns) combined" +
+                " GROUP BY report_date ORDER BY report_date DESC";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.valueOf(startDate.atStartOfDay()));
-            ps.setTimestamp(2, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
-            ps.setInt(3, TenantContext.getCurrentTenantId());
+            int tenantId = TenantContext.getCurrentTenantId();
+            Timestamp startTs = Timestamp.valueOf(startDate.atStartOfDay());
+            Timestamp endTs = Timestamp.valueOf(endDate.atTime(23, 59, 59));
+            // Sales CTE params
+            ps.setTimestamp(1, startTs);
+            ps.setTimestamp(2, endTs);
+            ps.setInt(3, tenantId);
+            // Returns CTE params
+            ps.setTimestamp(4, startTs);
+            ps.setTimestamp(5, endTs);
+            ps.setInt(6, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> row = new LinkedHashMap<>();
@@ -373,9 +399,9 @@ public class ExtendedReportDAO {
                     row.put("invoice_count", JdbcUtil.safeGetInt(rs, "invoice_count"));
                     row.put("gross_amount", JdbcUtil.safeGetBigDecimal(rs, "gross_amount"));
                     row.put("discount_amount", JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
-                    row.put("taxable_amount", JdbcUtil.safeGetBigDecimal(rs, "taxable_amount"));
-                    row.put("tax_amount", JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
-                    row.put("net_amount", JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    row.put("total_taxable", JdbcUtil.safeGetBigDecimal(rs, "total_taxable"));
+                    row.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
+                    row.put("total_net", JdbcUtil.safeGetBigDecimal(rs, "total_net"));
                     rows.add(row);
                 }
             }
@@ -387,26 +413,47 @@ public class ExtendedReportDAO {
 
     public List<Map<String, Object>> getPurchaseSummary(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> rows = new ArrayList<>();
+        // FIX GAP 6: Show purchase invoices and purchase returns as separate rows for transparency
         String sql = "SELECT pi.invoice_date AS report_date, " +
                 "v.name AS vendor_name, " +
                 "pi.vendor_invoice_no, " +
                 "('PUR-' || pi.id) AS invoice_no, " +
-                "pi.total_amount AS gross_amount, " +
-                "pi.discount_amount, " +
-                "(pi.total_amount - COALESCE(pi.discount_amount, 0)) AS taxable_amount, " +
-                "pi.tax_amount, " +
-                "pi.net_amount " +
+                "COALESCE(pi.total_amount, 0) AS gross_amount, " +
+                "COALESCE(pi.discount_amount, 0) AS discount_amount, " +
+                "(COALESCE(pi.total_amount, 0) - COALESCE(pi.discount_amount, 0)) AS total_taxable, " +
+                "COALESCE(pi.tax_amount, 0) AS total_tax, " +
+                "COALESCE(pi.net_amount, 0) AS total_net " +
                 "FROM purchase_invoice pi " +
                 "JOIN vendor v ON pi.vendor_id = v.id AND v.tenant_id = pi.tenant_id " +
                 "WHERE pi.invoice_date BETWEEN ? AND ? " +
                 "AND pi.tenant_id = ? " +
-                "ORDER BY pi.invoice_date DESC, pi.invoice_no DESC";
+                "UNION ALL " +
+                "SELECT pr.return_date::timestamp AS report_date, " +
+                "v.name AS vendor_name, " +
+                "pr.return_no AS vendor_invoice_no, " +
+                "('RET-' || pr.id) AS invoice_no, " +
+                "-COALESCE(pr.total_amount, 0) AS gross_amount, " +
+                "0::numeric AS discount_amount, " +
+                "-(COALESCE(pr.net_amount, 0) - COALESCE(pr.tax_amount, 0)) AS total_taxable, " +
+                "-COALESCE(pr.tax_amount, 0) AS total_tax, " +
+                "-COALESCE(pr.net_amount, 0) AS total_net " +
+                "FROM purchase_return pr " +
+                "JOIN vendor v ON pr.vendor_id = v.id AND v.tenant_id = pr.tenant_id " +
+                "WHERE pr.return_date BETWEEN ? AND ? " +
+                "AND pr.tenant_id = ? " +
+                "ORDER BY report_date DESC, invoice_no DESC";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            // Purchase invoice params
             ps.setObject(1, startDate);
             ps.setObject(2, endDate);
-            ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setInt(3, tenantId);
+            // Purchase return params
+            ps.setObject(4, startDate);
+            ps.setObject(5, endDate);
+            ps.setInt(6, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> row = new LinkedHashMap<>();
@@ -416,9 +463,9 @@ public class ExtendedReportDAO {
                     row.put("invoice_no", JdbcUtil.safeGetString(rs, "invoice_no"));
                     row.put("gross_amount", JdbcUtil.safeGetBigDecimal(rs, "gross_amount"));
                     row.put("discount_amount", JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
-                    row.put("taxable_amount", JdbcUtil.safeGetBigDecimal(rs, "taxable_amount"));
-                    row.put("tax_amount", JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
-                    row.put("net_amount", JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    row.put("total_taxable", JdbcUtil.safeGetBigDecimal(rs, "total_taxable"));
+                    row.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
+                    row.put("total_net", JdbcUtil.safeGetBigDecimal(rs, "total_net"));
                     rows.add(row);
                 }            }
         } catch (SQLException e) {
@@ -429,30 +476,67 @@ public class ExtendedReportDAO {
 
     public List<Map<String, Object>> getItemWisePurchaseSummary(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> rows = new ArrayList<>();
-        String sql = "SELECT COALESCE(NULLIF(TRIM(pi.item_name), ''), i.name) AS item_name, " +
-                "iv.variant_name, " +
-                "COUNT(DISTINCT p.id) AS invoice_count, " +
-                "SUM(COALESCE(pi.quantity, 0) + COALESCE(pi.loose_quantity, 0)) AS purchased_qty, " +
-                "SUM(COALESCE(pi.free_quantity, 0)) AS free_qty, " +
-                "ROUND(AVG(COALESCE(pi.purchase_rate, 0))::numeric, 2) AS avg_rate, " +
-                "ROUND(AVG(COALESCE(pi.tax_percent, 0))::numeric, 2) AS avg_tax_percent, " +
-                "SUM(COALESCE(pi.net_amount, 0)) AS total_net " +
-                "FROM purchase_item pi " +
-                "JOIN purchase_invoice p ON pi.purchase_id = p.id AND p.tenant_id = pi.tenant_id " +
-                "LEFT JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id " +
-                "LEFT JOIN item_variant iv ON pi.variant_id = iv.id AND iv.tenant_id = pi.tenant_id " +
-                "WHERE p.invoice_date BETWEEN ? AND ? " +
-                "AND pi.tenant_id = ? AND p.tenant_id = ? " +
-                "GROUP BY COALESCE(NULLIF(TRIM(pi.item_name), ''), i.name), iv.variant_name " +
-                "ORDER BY total_net DESC, item_name ASC, variant_name ASC";
+        // FIX GAP 6: Net purchase returns from item-wise purchase totals
+        String sql = "SELECT item_name, variant_name," +
+                "  SUM(invoice_count) AS invoice_count," +
+                "  SUM(purchased_qty) AS purchased_qty," +
+                "  SUM(free_qty) AS free_qty," +
+                "  ROUND(AVG(avg_rate)::numeric, 2) AS avg_rate," +
+                "  ROUND(AVG(avg_tax_percent)::numeric, 2) AS avg_tax_percent," +
+                "  SUM(total_taxable) AS total_taxable," +
+                "  SUM(total_tax) AS total_tax," +
+                "  SUM(total_net) AS total_net" +
+                " FROM (" +
+                "  SELECT COALESCE(NULLIF(TRIM(pi.item_name), ''), i.name) AS item_name," +
+                "    iv.variant_name," +
+                "    COUNT(DISTINCT p.id) AS invoice_count," +
+                "    SUM(COALESCE(pi.quantity, 0) + COALESCE(pi.loose_quantity, 0)) AS purchased_qty," +
+                "    SUM(COALESCE(pi.free_quantity, 0)) AS free_qty," +
+                "    AVG(COALESCE(pi.purchase_rate, 0)) AS avg_rate," +
+                "    AVG(COALESCE(pi.tax_percent, 0)) AS avg_tax_percent," +
+                "    SUM(COALESCE(pi.taxable_value, 0)) AS total_taxable," +
+                "    SUM(COALESCE(pi.tax_amount, 0)) AS total_tax," +
+                "    SUM(COALESCE(pi.net_amount, 0)) AS total_net" +
+                "  FROM purchase_item pi" +
+                "  JOIN purchase_invoice p ON pi.purchase_id = p.id AND p.tenant_id = pi.tenant_id" +
+                "  LEFT JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id" +
+                "  LEFT JOIN item_variant iv ON pi.variant_id = iv.id AND iv.tenant_id = pi.tenant_id" +
+                "  WHERE p.invoice_date BETWEEN ? AND ? AND pi.tenant_id = ? AND p.tenant_id = ?" +
+                "  GROUP BY COALESCE(NULLIF(TRIM(pi.item_name), ''), i.name), iv.variant_name" +
+                "  UNION ALL" +
+                "  SELECT COALESCE(i.name, 'Unknown') AS item_name," +
+                "    iv.variant_name," +
+                "    0 AS invoice_count," +
+                "    -SUM(COALESCE(pri.quantity, 0) + COALESCE(pri.loose_quantity, 0)) AS purchased_qty," +
+                "    0::numeric AS free_qty," +
+                "    AVG(COALESCE(pri.rate, 0)) AS avg_rate," +
+                "    NULL::numeric AS avg_tax_percent," +
+                "    -SUM(COALESCE(pri.taxable_value, 0)) AS total_taxable," +
+                "    -SUM(COALESCE(pri.tax_amount, 0)) AS total_tax," +
+                "    -SUM(COALESCE(pri.net_amount, 0)) AS total_net" +
+                "  FROM purchase_return_item pri" +
+                "  JOIN purchase_return pr ON pri.return_id = pr.id AND pr.tenant_id = pri.tenant_id" +
+                "  LEFT JOIN item i ON pri.item_id = i.id AND i.tenant_id = pri.tenant_id" +
+                "  LEFT JOIN item_variant iv ON pri.variant_id = iv.id AND iv.tenant_id = pri.tenant_id" +
+                "  WHERE pr.return_date BETWEEN ? AND ? AND pri.tenant_id = ? AND pr.tenant_id = ?" +
+                "  GROUP BY COALESCE(i.name, 'Unknown'), iv.variant_name" +
+                " ) combined" +
+                " GROUP BY item_name, variant_name" +
+                " ORDER BY total_net DESC, item_name ASC, variant_name ASC";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();
+            // Purchase items params
             ps.setObject(1, startDate);
             ps.setObject(2, endDate);
             ps.setInt(3, tenantId);
             ps.setInt(4, tenantId);
+            // Purchase return items params
+            ps.setObject(5, startDate);
+            ps.setObject(6, endDate);
+            ps.setInt(7, tenantId);
+            ps.setInt(8, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> row = new LinkedHashMap<>();
@@ -463,6 +547,8 @@ public class ExtendedReportDAO {
                     row.put("free_qty", JdbcUtil.safeGetBigDecimal(rs, "free_qty"));
                     row.put("avg_rate", JdbcUtil.safeGetBigDecimal(rs, "avg_rate"));
                     row.put("avg_tax_percent", JdbcUtil.safeGetBigDecimal(rs, "avg_tax_percent"));
+                    row.put("total_taxable", JdbcUtil.safeGetBigDecimal(rs, "total_taxable"));
+                    row.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
                     row.put("total_net", JdbcUtil.safeGetBigDecimal(rs, "total_net"));
                     rows.add(row);
                 }
@@ -478,10 +564,11 @@ public class ExtendedReportDAO {
         String sql = "SELECT sr.return_no, " +
                 "DATE(sr.return_date) AS report_date, " +
                 "si.invoice_no AS ref_invoice, " +
-                "sr.total_amount, " +
-                "sr.tax_amount, " +
-                "sr.net_amount, " +
-                "sr.redeemable_amount " +
+                "COALESCE(sr.total_amount, 0) AS total_amount, " +
+                "(COALESCE(sr.net_amount, 0) - COALESCE(sr.tax_amount, 0)) AS total_taxable, " +
+                "COALESCE(sr.tax_amount, 0) AS total_tax, " +
+                "COALESCE(sr.net_amount, 0) AS total_net, " +
+                "COALESCE(sr.redeemable_amount, 0) AS redeemable_amount " +
                 "FROM sales_return sr " +
                 "LEFT JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
                 "WHERE sr.return_date BETWEEN ? AND ? " +
@@ -500,8 +587,9 @@ public class ExtendedReportDAO {
                     row.put("report_date", JdbcUtil.safeGetLocalDate(rs, "report_date"));
                     row.put("ref_invoice", JdbcUtil.safeGetString(rs, "ref_invoice"));
                     row.put("total_amount", JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
-                    row.put("tax_amount", JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
-                    row.put("net_amount", JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    row.put("total_taxable", JdbcUtil.safeGetBigDecimal(rs, "total_taxable"));
+                    row.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
+                    row.put("total_net", JdbcUtil.safeGetBigDecimal(rs, "total_net"));
                     row.put("redeemable_amount", JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount"));
                     rows.add(row);
                 }
@@ -517,9 +605,10 @@ public class ExtendedReportDAO {
         String sql = "SELECT pr.return_no, " +
                 "DATE(pr.return_date) AS report_date, " +
                 "pi.invoice_no AS ref_invoice, " +
-                "pr.total_amount, " +
-                "pr.tax_amount, " +
-                "pr.net_amount " +
+                "COALESCE(pr.total_amount, 0) AS total_amount, " +
+                "(COALESCE(pr.net_amount, 0) - COALESCE(pr.tax_amount, 0)) AS total_taxable, " +
+                "COALESCE(pr.tax_amount, 0) AS total_tax, " +
+                "COALESCE(pr.net_amount, 0) AS total_net " +
                 "FROM purchase_return pr " +
                 "LEFT JOIN purchase_invoice pi ON pr.purchase_id = pi.id AND pi.tenant_id = pr.tenant_id " +
                 "WHERE pr.return_date BETWEEN ? AND ? " +
@@ -538,8 +627,9 @@ public class ExtendedReportDAO {
                     row.put("report_date", JdbcUtil.safeGetLocalDate(rs, "report_date"));
                     row.put("ref_invoice", JdbcUtil.safeGetString(rs, "ref_invoice"));
                     row.put("total_amount", JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
-                    row.put("tax_amount", JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
-                    row.put("net_amount", JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    row.put("total_taxable", JdbcUtil.safeGetBigDecimal(rs, "total_taxable"));
+                    row.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
+                    row.put("total_net", JdbcUtil.safeGetBigDecimal(rs, "total_net"));
                     rows.add(row);
                 }
             }
@@ -556,6 +646,8 @@ public class ExtendedReportDAO {
                 "COUNT(DISTINCT sr.id) AS return_count, " +
                 "SUM(COALESCE(sri.quantity, 0) + COALESCE(sri.loose_quantity, 0)) AS total_qty, " +
                 "ROUND(AVG(COALESCE(sri.rate, 0))::numeric, 2) AS avg_rate, " +
+                "SUM(COALESCE(sri.taxable_value, 0)) AS total_taxable, " +
+                "SUM(COALESCE(sri.tax_amount, 0)) AS total_tax, " +
                 "SUM(COALESCE(sri.net_amount, 0)) AS total_net " +
                 "FROM sales_return_item sri " +
                 "JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
@@ -581,6 +673,8 @@ public class ExtendedReportDAO {
                     row.put("return_count", JdbcUtil.safeGetInt(rs, "return_count"));
                     row.put("total_qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
                     row.put("avg_rate", JdbcUtil.safeGetBigDecimal(rs, "avg_rate"));
+                    row.put("total_taxable", JdbcUtil.safeGetBigDecimal(rs, "total_taxable"));
+                    row.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
                     row.put("total_net", JdbcUtil.safeGetBigDecimal(rs, "total_net"));
                     rows.add(row);
                 }
@@ -598,6 +692,8 @@ public class ExtendedReportDAO {
                 "COUNT(DISTINCT pr.id) AS return_count, " +
                 "SUM(COALESCE(pri.quantity, 0) + COALESCE(pri.loose_quantity, 0)) AS total_qty, " +
                 "ROUND(AVG(COALESCE(pri.rate, 0))::numeric, 2) AS avg_rate, " +
+                "SUM(COALESCE(pri.taxable_value, 0)) AS total_taxable, " +
+                "SUM(COALESCE(pri.tax_amount, 0)) AS total_tax, " +
                 "SUM(COALESCE(pri.net_amount, 0)) AS total_net " +
                 "FROM purchase_return_item pri " +
                 "JOIN purchase_return pr ON pri.return_id = pr.id AND pr.tenant_id = pri.tenant_id " +
@@ -623,6 +719,8 @@ public class ExtendedReportDAO {
                     row.put("return_count", JdbcUtil.safeGetInt(rs, "return_count"));
                     row.put("total_qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
                     row.put("avg_rate", JdbcUtil.safeGetBigDecimal(rs, "avg_rate"));
+                    row.put("total_taxable", JdbcUtil.safeGetBigDecimal(rs, "total_taxable"));
+                    row.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
                     row.put("total_net", JdbcUtil.safeGetBigDecimal(rs, "total_net"));
                     rows.add(row);
                 }
@@ -728,7 +826,7 @@ public class ExtendedReportDAO {
                 "(COALESCE(ib.quantity, 0)::numeric * COALESCE(ib.mrp, 0)) AS mrp_value " +
                 "FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id AND i.tenant_id = ib.tenant_id " +
-                "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = ib.tenant_id " +
+                "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = v.tenant_id " +
                 "WHERE ib.tenant_id = ? AND COALESCE(ib.quantity, 0) > 0 " +
                 "ORDER BY vendor_name ASC, item_name ASC, ib.expiry_date ASC, batch_no ASC, ib.id ASC";
 
@@ -1642,11 +1740,11 @@ public class ExtendedReportDAO {
         String sql = "SELECT b.name AS brand_name, " +
                 "COUNT(DISTINCT si.sales_id) AS total_bills, " +
                 "SUM(si.quantity) AS total_qty, " +
-                "SUM(COALESCE(si.net_amount, 0) + COALESCE(si.discount_amount, 0)) AS total_gross_value, " +
-                "SUM(COALESCE(si.discount_amount, 0)) AS total_discount_value, " +
-                "SUM(COALESCE(si.taxable_value, 0)) AS total_taxable_value, " +
-                "SUM(COALESCE(si.tax_amount, 0)) AS total_tax_value, " +
-                "SUM(COALESCE(si.net_amount, 0)) AS total_sales_value " +
+                "SUM(COALESCE(si.taxable_value, 0)) AS total_taxable, " +
+                "SUM(COALESCE(si.tax_amount, 0)) AS total_tax, " +
+                "SUM(COALESCE(si.net_amount, 0) + COALESCE(si.discount_amount, 0)) AS gross_amount, " +
+                "SUM(COALESCE(si.discount_amount, 0)) AS discount_amount, " +
+                "SUM(COALESCE(si.net_amount, 0)) AS total_net " +
                 "FROM sales_item si " +
                 "JOIN sales_invoice s ON si.sales_id = s.id AND si.tenant_id = s.tenant_id " +
                 "JOIN item i ON si.item_id = i.id AND si.tenant_id = i.tenant_id " +
@@ -1654,7 +1752,7 @@ public class ExtendedReportDAO {
                 "WHERE s.invoice_date BETWEEN ? AND ? " +
                 "AND s.tenant_id = ? " +
                 "GROUP BY b.id, b.name " +
-                "ORDER BY total_sales_value DESC";
+                "ORDER BY total_net DESC";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -1667,11 +1765,11 @@ public class ExtendedReportDAO {
                     row.put("brand_name", JdbcUtil.safeGetString(rs, "brand_name"));
                     row.put("total_bills", JdbcUtil.safeGetLong(rs, "total_bills"));
                     row.put("total_qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
-                    row.put("total_gross_value", JdbcUtil.safeGetBigDecimal(rs, "total_gross_value"));
-                    row.put("total_discount_value", JdbcUtil.safeGetBigDecimal(rs, "total_discount_value"));
-                    row.put("total_taxable_value", JdbcUtil.safeGetBigDecimal(rs, "total_taxable_value"));
-                    row.put("total_tax_value", JdbcUtil.safeGetBigDecimal(rs, "total_tax_value"));
-                    row.put("total_sales_value", JdbcUtil.safeGetBigDecimal(rs, "total_sales_value"));
+                    row.put("total_taxable", JdbcUtil.safeGetBigDecimal(rs, "total_taxable"));
+                    row.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
+                    row.put("gross_amount", JdbcUtil.safeGetBigDecimal(rs, "gross_amount"));
+                    row.put("discount_amount", JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
+                    row.put("total_net", JdbcUtil.safeGetBigDecimal(rs, "total_net"));
                     rows.add(row);
                 }
             }
@@ -1686,11 +1784,11 @@ public class ExtendedReportDAO {
         String sql = "SELECT c.name AS category_name, " +
                 "COUNT(DISTINCT si.sales_id) AS total_bills, " +
                 "SUM(si.quantity) AS total_qty, " +
-                "SUM(COALESCE(si.net_amount, 0) + COALESCE(si.discount_amount, 0)) AS total_gross_value, " +
-                "SUM(COALESCE(si.discount_amount, 0)) AS total_discount_value, " +
-                "SUM(COALESCE(si.taxable_value, 0)) AS total_taxable_value, " +
-                "SUM(COALESCE(si.tax_amount, 0)) AS total_tax_value, " +
-                "SUM(COALESCE(si.net_amount, 0)) AS total_sales_value " +
+                "SUM(COALESCE(si.taxable_value, 0)) AS total_taxable, " +
+                "SUM(COALESCE(si.tax_amount, 0)) AS total_tax, " +
+                "SUM(COALESCE(si.net_amount, 0) + COALESCE(si.discount_amount, 0)) AS gross_amount, " +
+                "SUM(COALESCE(si.discount_amount, 0)) AS discount_amount, " +
+                "SUM(COALESCE(si.net_amount, 0)) AS total_net " +
                 "FROM sales_item si " +
                 "JOIN sales_invoice s ON si.sales_id = s.id AND si.tenant_id = s.tenant_id " +
                 "JOIN item i ON si.item_id = i.id AND si.tenant_id = i.tenant_id " +
@@ -1698,7 +1796,7 @@ public class ExtendedReportDAO {
                 "WHERE s.invoice_date BETWEEN ? AND ? " +
                 "AND s.tenant_id = ? " +
                 "GROUP BY c.id, c.name " +
-                "ORDER BY total_sales_value DESC";
+                "ORDER BY total_net DESC";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -1711,11 +1809,11 @@ public class ExtendedReportDAO {
                     row.put("category_name", JdbcUtil.safeGetString(rs, "category_name"));
                     row.put("total_bills", JdbcUtil.safeGetLong(rs, "total_bills"));
                     row.put("total_qty", JdbcUtil.safeGetBigDecimal(rs, "total_qty"));
-                    row.put("total_gross_value", JdbcUtil.safeGetBigDecimal(rs, "total_gross_value"));
-                    row.put("total_discount_value", JdbcUtil.safeGetBigDecimal(rs, "total_discount_value"));
-                    row.put("total_taxable_value", JdbcUtil.safeGetBigDecimal(rs, "total_taxable_value"));
-                    row.put("total_tax_value", JdbcUtil.safeGetBigDecimal(rs, "total_tax_value"));
-                    row.put("total_sales_value", JdbcUtil.safeGetBigDecimal(rs, "total_sales_value"));
+                    row.put("gross_amount", JdbcUtil.safeGetBigDecimal(rs, "gross_amount"));
+                    row.put("discount_amount", JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
+                    row.put("total_taxable", JdbcUtil.safeGetBigDecimal(rs, "total_taxable"));
+                    row.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
+                    row.put("total_net", JdbcUtil.safeGetBigDecimal(rs, "total_net"));
                     rows.add(row);
                 }
             }
@@ -2168,18 +2266,45 @@ public class ExtendedReportDAO {
 
     public List<Map<String, Object>> getStateWiseSales(LocalDate start, LocalDate end) {
         List<Map<String, Object>> rows = new ArrayList<>();
-        String sql = "SELECT pos_state_code, " +
-                "COUNT(*) as inv_count, SUM(taxable_amount) as taxable, " +
-                "SUM(igst_amount) as igst, SUM(cgst_amount) as cgst, SUM(sgst_amount) as sgst " +
-                "FROM sales_invoice WHERE tenant_id = ? AND invoice_date >= ? AND invoice_date <= ? " +
-                "AND (status IS NULL OR status != 'Cancelled') " +
-                "GROUP BY pos_state_code ORDER BY taxable DESC";
+        // FIX GAP 2: Net sales returns from state-wise figures so they reconcile with GSTR-1
+        String sql = "SELECT pos_state_code," +
+                "  SUM(inv_count) AS inv_count, SUM(taxable) AS taxable," +
+                "  SUM(igst) AS igst, SUM(cgst) AS cgst, SUM(sgst) AS sgst" +
+                " FROM (" +
+                "  SELECT pos_state_code, COUNT(*) AS inv_count," +
+                "    SUM(COALESCE(taxable_amount, 0)) AS taxable," +
+                "    SUM(COALESCE(igst_amount, 0)) AS igst," +
+                "    SUM(COALESCE(cgst_amount, 0)) AS cgst," +
+                "    SUM(COALESCE(sgst_amount, 0)) AS sgst" +
+                "  FROM sales_invoice" +
+                "  WHERE tenant_id = ? AND invoice_date >= ? AND invoice_date <= ?" +
+                "    AND (status IS NULL OR status != 'Cancelled')" +
+                "  GROUP BY pos_state_code" +
+                "  UNION ALL" +
+                "  SELECT sinv.pos_state_code, 0 AS inv_count," +
+                "    -SUM(COALESCE(sri.taxable_value, 0)) AS taxable," +
+                "    -SUM(COALESCE(sri.igst_amount, 0)) AS igst," +
+                "    -SUM(COALESCE(sri.cgst_amount, 0)) AS cgst," +
+                "    -SUM(COALESCE(sri.sgst_amount, 0)) AS sgst" +
+                "  FROM sales_return sr" +
+                "  JOIN sales_return_item sri ON sr.id = sri.return_id AND sr.tenant_id = sri.tenant_id" +
+                "  JOIN sales_invoice sinv ON sr.sales_id = sinv.id AND sinv.tenant_id = sr.tenant_id" +
+                "  WHERE sr.tenant_id = ? AND sr.return_date >= ? AND sr.return_date <= ?" +
+                "  GROUP BY sinv.pos_state_code" +
+                " ) combined" +
+                " GROUP BY pos_state_code ORDER BY taxable DESC";
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
+            int tenantId = TenantContext.getCurrentTenantId();
+            // Sales invoice params
+            ps.setInt(1, tenantId);
             ps.setDate(2, java.sql.Date.valueOf(start));
             ps.setDate(3, java.sql.Date.valueOf(end));
+            // Sales return params
+            ps.setInt(4, tenantId);
+            ps.setDate(5, java.sql.Date.valueOf(start));
+            ps.setDate(6, java.sql.Date.valueOf(end));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> row = new HashMap<>();

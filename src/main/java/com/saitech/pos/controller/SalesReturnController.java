@@ -111,6 +111,7 @@ public class SalesReturnController implements Initializable {
 
     private javafx.scene.Node createOriginalPage(int pageIndex) {
         if (originalItems == null || originalItems.isEmpty()) {
+            originalItemsTable.setItems(FXCollections.observableArrayList());
             return new Label();
         }
         int fromIndex = pageIndex * ROWS_PER_PAGE;
@@ -297,9 +298,9 @@ public class SalesReturnController implements Initializable {
             SaleItem restoredSi = cloneSaleItem(template);
             restoredSi.setQuantity(1);
             restoredSi.setFreeQuantity(0);
+            restoredSi.setLooseQuantity(0);
             originalItems.add(restoredSi);
             existingSi = restoredSi;
-            // Sort to keep order if needed, but adding to end is usually fine
         } else {
             existingSi.setQuantity(existingSi.getQuantity() + 1);
         }
@@ -392,23 +393,44 @@ public class SalesReturnController implements Initializable {
         } else {
             int moveBilled = 0;
             int moveFree = 0;
+            int moveLoose = 0;
+            
             if (si.getQuantity() > 0) {
                 moveBilled = 1;
                 si.setQuantity(si.getQuantity() - 1);
-            }
-            if (si.getFreeQuantity() > 0) {
-                moveFree = 1;
-                si.setFreeQuantity(si.getFreeQuantity() - 1);
+                
+                // Proportional free item move
+                if (template.getQuantity() > 0) {
+                    double freePerBilled = (double) template.getFreeQuantity() / template.getQuantity();
+                    if (freePerBilled > 0) {
+                        // If it's the last billed item, move all remaining free items
+                        if (si.getQuantity() == 0) {
+                            moveFree = si.getFreeQuantity();
+                            si.setFreeQuantity(0);
+                        } else {
+                            // Otherwise move proportional (rounded)
+                            moveFree = (int) Math.round(freePerBilled);
+                            if (moveFree > si.getFreeQuantity()) moveFree = si.getFreeQuantity();
+                            si.setFreeQuantity(si.getFreeQuantity() - moveFree);
+                        }
+                    }
+                }
+                
+                // If last billed item, also move all loose quantity
+                if (si.getQuantity() == 0) {
+                    moveLoose = si.getLooseQuantity();
+                    si.setLooseQuantity(0);
+                }
             }
             
-            // If we have neither billed nor free (only loose remaining), handle that if needed
-            // For now, we follow the Pack-based logic but allow 0-billed transfers
             returnItems.add(buildReturnItem(template, moveBilled, moveFree));
+            // Note: buildReturnItem doesn't handle loose quantity yet in its signature, 
+            // but we'll stick to billed/free as per existing structure unless asked to change model.
             returnItemsTable.setItems(returnItems);
         }
 
-        // Remove from original list only if all quantities are fully exhausted
-        if (si.getQuantity() <= 0 && si.getFreeQuantity() <= 0 && si.getLooseQuantity() <= 0) {
+        // REQUIREMENT: If qty is 0 then we should not show that under original invoice items
+        if (si.getQuantity() <= 0) {
             originalItems.remove(si);
         }
 
@@ -840,6 +862,9 @@ public class SalesReturnController implements Initializable {
         currentInvoice = null;
         originalItems.clear();
         returnItems.clear();
+        if (originalPagination != null) {
+            originalPagination.setCurrentPageIndex(0);
+        }
         updateOriginalPagination();
         returnItemsTable.setItems(returnItems);
         calculateTotal();

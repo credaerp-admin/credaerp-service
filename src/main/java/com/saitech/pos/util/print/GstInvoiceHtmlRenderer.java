@@ -313,7 +313,7 @@ final class GstInvoiceHtmlRenderer {
         for (GstInvoiceDocument.ItemLine item : document.items()) {
             rows.append("<tr>")
                     .append(cell(String.valueOf(item.serialNo()), false))
-                    .append(cell(item.itemName(), false))
+                    .append(cell(item.itemName() + (item.netContent() != null && !item.netContent().equals("-") ? " (" + item.netContent() + ")" : ""), false))
                     .append(cell(item.hsnCode(), false))
                     .append(cell(item.manufacturerName(), false))
                     .append(cell(item.quantityText(), true))

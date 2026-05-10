@@ -18,7 +18,7 @@ public class BackupService {
         File dir = new File(backupDir);
         if (!dir.exists()) dir.mkdirs();
 
-        String fileName = "arogyapos_backup_" + LocalDateTime.now().format(FILE_DATE_FORMAT) + ".sql";
+        String fileName = "tillio_backup_" + LocalDateTime.now().format(FILE_DATE_FORMAT) + ".sql";
         File backupFile = new File(dir, fileName);
 
         // This assumes PostgreSQL. For H2/SQLite, different commands would be used.
@@ -51,7 +51,7 @@ public class BackupService {
     }
 
     private void cleanupOldBackups(File dir, int keepDays) {
-        File[] files = dir.listFiles((d, name) -> name.startsWith("arogyapos_backup_"));
+        File[] files = dir.listFiles((d, name) -> name.startsWith("tillio_backup_"));
         if (files == null) return;
         
         long cutoff = System.currentTimeMillis() - (keepDays * 24 * 60 * 60 * 1000L);

@@ -1,19 +1,22 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.model.Unit;
-import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.JdbcTemplate;
 import com.saitech.pos.util.TenantContext;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
+import com.saitech.pos.util.QueryResultCache;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import com.saitech.pos.util.QueryResultCache;
 
+/**
+ * UnitDAO — optimized for Java 21+ Virtual Threads using JdbcTemplate.
+ */
 public class UnitDAO extends BaseDAO<Unit> {
     private static final Logger logger = LoggerFactory.getLogger(UnitDAO.class);
+    
     private static final List<Unit> DEFAULT_UNITS = List.of(
             createDefaultUnit("PCS", "PCS", "PCS", "Piece based sale unit", true, false, "PCS"),
             createDefaultUnit("ML", "ML", "ML", "Millilitre based sale unit", true, false, "MLT"),
@@ -53,14 +56,15 @@ public class UnitDAO extends BaseDAO<Unit> {
 
         List<Unit> cached = QueryResultCache.getInstance().get(cacheKey);
         if (cached != null) {
-            logger.debug("Units retrieved from cache");
             return cached;
         }
 
-        List<Unit> units = super.getAll();
-        // Longer TTL for units (1 hour = 3600 seconds) - change very rarely
+        String sql = "SELECT * FROM unit WHERE tenant_id = ? ORDER BY name";
+        List<Unit> units = JdbcTemplate.query(sql, this::mapResultSetToEntity, tenantId);
+        
+        // 1 hour TTL for units (change very rarely)
         QueryResultCache.getInstance().put(cacheKey, units, 3600);
-        logger.info("Units cached for 1 hour | Count: {}", units.size());
+        logger.debug("Units cached for tenant {} | Count: {}", tenantId, units.size());
 
         return units;
     }
@@ -73,56 +77,47 @@ public class UnitDAO extends BaseDAO<Unit> {
 
     @Override
     public boolean save(Unit unit) {
-        boolean success = super.save(unit);
+        boolean success;
+        int tenantId = TenantContext.getCurrentTenantId();
+
+        if (unit.getId() > 0) {
+            String sql = "UPDATE unit SET unit_code = ?, name = ?, symbol = ?, description = ?, " +
+                         "is_loose_unit = ?, is_packing_unit = ?, uqc_code = ? " +
+                         "WHERE id = ? AND tenant_id = ?";
+            success = JdbcTemplate.update(sql, 
+                unit.getUnitCode(), 
+                unit.getName(), 
+                unit.getSymbol(), 
+                unit.getDescription(), 
+                unit.isLooseUnit(), 
+                unit.isPackingUnit(), 
+                unit.getUqcCode(),
+                unit.getId(), 
+                tenantId) > 0;
+        } else {
+            String sql = "INSERT INTO unit (unit_code, name, symbol, description, is_loose_unit, is_packing_unit, uqc_code, tenant_id) " +
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+            int id = JdbcTemplate.insertAndReturnKey(sql, 
+                unit.getUnitCode(), 
+                unit.getName(), 
+                unit.getSymbol(), 
+                unit.getDescription(), 
+                unit.isLooseUnit(), 
+                unit.isPackingUnit(), 
+                unit.getUqcCode(),
+                tenantId);
+            if (id > 0) {
+                unit.setId(id);
+                success = true;
+            } else {
+                success = false;
+            }
+        }
+
         if (success) {
             invalidateUnitCache();
         }
         return success;
-    }
-
-    @Override
-    protected int getId(Unit unit) {
-        return unit.getId();
-    }
-
-    @Override
-    protected void setId(Unit unit, int id) {
-        unit.setId(id);
-    }
-
-    @Override
-    protected String buildInsertQuery() {
-        return "INSERT INTO unit (unit_code, name, symbol, description, is_loose_unit, is_packing_unit, uqc_code, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-    }
-
-    @Override
-    protected String buildUpdateQuery() {
-        return "UPDATE unit SET unit_code = ?, name = ?, symbol = ?, description = ?, is_loose_unit = ?, is_packing_unit = ?, uqc_code = ? WHERE id = ? AND tenant_id = ?";
-    }
-
-    @Override
-    protected void setInsertParameters(PreparedStatement ps, Unit unit) throws SQLException {
-        ps.setString(1, unit.getUnitCode());
-        ps.setString(2, unit.getName());
-        ps.setString(3, unit.getSymbol());
-        ps.setString(4, unit.getDescription());
-        ps.setBoolean(5, unit.isLooseUnit());
-        ps.setBoolean(6, unit.isPackingUnit());
-        ps.setString(7, unit.getUqcCode());
-        ps.setInt(8, TenantContext.getCurrentTenantId());
-    }
-
-    @Override
-    protected void setUpdateParameters(PreparedStatement ps, Unit unit) throws SQLException {
-        ps.setString(1, unit.getUnitCode());
-        ps.setString(2, unit.getName());
-        ps.setString(3, unit.getSymbol());
-        ps.setString(4, unit.getDescription());
-        ps.setBoolean(5, unit.isLooseUnit());
-        ps.setBoolean(6, unit.isPackingUnit());
-        ps.setString(7, unit.getUqcCode());
-        ps.setInt(8, unit.getId());
-        ps.setInt(9, TenantContext.getCurrentTenantId());
     }
 
     public void ensureDefaultUnits() {
@@ -162,24 +157,12 @@ public class UnitDAO extends BaseDAO<Unit> {
                 "(? IS NOT NULL AND name IS NOT NULL AND UPPER(name) = UPPER(?))" +
                 ") ORDER BY id LIMIT 1";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
-            ps.setString(2, blankToNull(unitCode));
-            ps.setString(3, blankToNull(unitCode));
-            ps.setString(4, blankToNull(symbol));
-            ps.setString(5, blankToNull(symbol));
-            ps.setString(6, blankToNull(name));
-            ps.setString(7, blankToNull(name));
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapResultSetToEntity(rs);
-                }
-            }
-        } catch (SQLException e) {
-            logger.error("Database error resolving unit by code/symbol/name", e);
-        }
-        return null;
+        return JdbcTemplate.queryForObject(sql, this::mapResultSetToEntity, 
+            TenantContext.getCurrentTenantId(),
+            blankToNull(unitCode), blankToNull(unitCode),
+            blankToNull(symbol), blankToNull(symbol),
+            blankToNull(name), blankToNull(name)
+        );
     }
 
     private static Unit createDefaultUnit(String code, String name, String symbol,
@@ -196,10 +179,16 @@ public class UnitDAO extends BaseDAO<Unit> {
     }
 
     private static String blankToNull(String value) {
-        if (value == null) {
-            return null;
-        }
+        if (value == null) return null;
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
     }
+
+    // Obsolete methods from BaseDAO
+    @Override protected int getId(Unit u) { return u.getId(); }
+    @Override protected void setId(Unit u, int id) { u.setId(id); }
+    @Override protected String buildInsertQuery() { return ""; }
+    @Override protected String buildUpdateQuery() { return ""; }
+    @Override protected void setInsertParameters(java.sql.PreparedStatement ps, Unit u) {}
+    @Override protected void setUpdateParameters(java.sql.PreparedStatement ps, Unit u) {}
 }

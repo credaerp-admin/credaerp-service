@@ -25,12 +25,9 @@ public class Constants {
             logger.error("Error loading internal config.properties", e);
         }
 
-        // Then overlay external values (if present) to keep backward compatibility.
-        // Check Tillio path first, then fallback to legacy ArogyaPOS path
+        // Overlay external config from user's Tillio home directory.
+        // Legacy ~/ArogyaPOS/config.properties is intentionally no longer supported.
         java.io.File externalConfig = new java.io.File(System.getProperty("user.home") + "/Tillio/config.properties");
-        if (!externalConfig.exists()) {
-            externalConfig = new java.io.File(System.getProperty("user.home") + "/ArogyaPOS/config.properties");
-        }
         if (ignoreExternalConfig) {
             logger.info("Ignoring external config.properties because pos.config.ignoreExternal=true");
         } else if (externalConfig.exists()) {

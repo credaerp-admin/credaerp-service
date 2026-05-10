@@ -141,7 +141,7 @@ public class HeldSaleDAO {
 
     public List<HeldSale> getHeldSales() {
         List<HeldSale> heldSales = new ArrayList<>();
-        String sql = "SELECT * FROM held_sale WHERE tenant_id = ? ORDER BY held_at DESC";
+        String sql = "SELECT id, hold_no, customer_id, customer_name, customer_phone, doctor_name, payment_mode, applied_credit_note_no, applied_credit_amount, item_count, total_amount, notes, created_by, held_at FROM held_sale WHERE tenant_id = ? ORDER BY held_at DESC";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
@@ -199,7 +199,7 @@ public class HeldSaleDAO {
     }
 
     private HeldSale getHeldSaleById(Connection conn, int heldSaleId) throws SQLException {
-        String saleSql = "SELECT * FROM held_sale WHERE id = ? AND tenant_id = ?";
+        String saleSql = "SELECT id, hold_no, customer_id, customer_name, customer_phone, doctor_name, payment_mode, applied_credit_note_no, applied_credit_amount, item_count, total_amount, notes, created_by, held_at FROM held_sale WHERE id = ? AND tenant_id = ?";
         HeldSale heldSale = null;
         try (PreparedStatement ps = conn.prepareStatement(saleSql)) {
             ps.setInt(1, heldSaleId);
@@ -214,7 +214,7 @@ public class HeldSaleDAO {
             return null;
         }
 
-        String itemSql = "SELECT * FROM held_sale_item WHERE held_sale_id = ? AND tenant_id = ? ORDER BY id";
+        String itemSql = "SELECT id, item_id, batch_id, item_name, generic_name, batch_no, hsn_code, expiry_date, quantity, loose_quantity, unit_ratio, is_loose, free_quantity, mrp, item_price, discount_percent, discount_amount, taxable_value, tax_percent, cgst_amount, sgst_amount, tax_amount, net_amount, purchase_rate FROM held_sale_item WHERE held_sale_id = ? AND tenant_id = ? ORDER BY id";
         try (PreparedStatement ps = conn.prepareStatement(itemSql)) {
             ps.setInt(1, heldSaleId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
@@ -259,7 +259,7 @@ public class HeldSaleDAO {
     /**
      * Cleans up held sales older than 24 hours.
      * Due to ON DELETE CASCADE, this automatically clears held_sale_items and held_sale_payments.
-     * Note: Held sales do NOT reserve inventory in ArogyaPOS, so no stock ledger release is necessary.
+     * Note: Held sales do NOT reserve inventory in Tillio POS, so no stock ledger release is necessary.
      */
     public void cleanupExpiredHeldSales() {
         String sql = "DELETE FROM held_sale WHERE held_at < CURRENT_TIMESTAMP - INTERVAL '24 hours'";

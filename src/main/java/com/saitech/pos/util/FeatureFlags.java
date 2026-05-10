@@ -10,7 +10,7 @@ import com.saitech.pos.model.BusinessVertical;
  *
  * <p>Initialized once at app startup from the tenant's {@link BusinessProfile}.
  * Defaults to {@link BusinessVertical#PHARMACY} for backward compatibility with
- * existing ArogyaPOS deployments.
+ * existing Tillio POS deployments.
  */
 public final class FeatureFlags {
 

@@ -91,13 +91,14 @@ public class CADashboardController implements Initializable {
 
     private void setupTable() {
         TableFormatUtil.configureStandardTable(tblGstSummary);
+        tblGstSummary.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         
-        colRate.prefWidthProperty().bind(tblGstSummary.widthProperty().multiply(0.10));
-        colTaxable.prefWidthProperty().bind(tblGstSummary.widthProperty().multiply(0.20));
-        colCgst.prefWidthProperty().bind(tblGstSummary.widthProperty().multiply(0.15));
-        colSgst.prefWidthProperty().bind(tblGstSummary.widthProperty().multiply(0.15));
-        colIgst.prefWidthProperty().bind(tblGstSummary.widthProperty().multiply(0.15));
-        colTotalTax.prefWidthProperty().bind(tblGstSummary.widthProperty().multiply(0.25));
+        colRate.setMaxWidth(1f * Integer.MAX_VALUE * 10);
+        colTaxable.setMaxWidth(1f * Integer.MAX_VALUE * 20);
+        colCgst.setMaxWidth(1f * Integer.MAX_VALUE * 15);
+        colSgst.setMaxWidth(1f * Integer.MAX_VALUE * 15);
+        colIgst.setMaxWidth(1f * Integer.MAX_VALUE * 15);
+        colTotalTax.setMaxWidth(1f * Integer.MAX_VALUE * 25);
 
         colRate.setCellValueFactory(cd -> new SimpleStringProperty(String.valueOf(cd.getValue().get("rate")) + "%"));
         colTaxable.setCellValueFactory(cd -> new SimpleStringProperty(TableFormatUtil.formatValue(cd.getValue().get("taxable_value"), ColumnType.AMOUNT)));
@@ -205,6 +206,7 @@ public class CADashboardController implements Initializable {
             protected Void call() {
                 DashboardSummary summary = dashboardService.getSummary(start, end);
                 List<Map<String, Object>> gstSummary = taxReportDAO.getGSTSummaryReport(start, end);
+                List<Map<String, Object>> trendData = dashboardService.getTrendData(start, end);
                 GstDiagnosticService.DiagnosticResult diagnostics = diagnosticService.runHealthCheck(start, end);
                 
                 Platform.runLater(() -> {
@@ -213,7 +215,7 @@ public class CADashboardController implements Initializable {
                     currentPeriod = monthSelector.getValue() + " " + yearSelector.getValue();
                     
                     updateKpis(summary);
-                    updateCharts(summary);
+                    updateCharts(summary, trendData);
                     tblGstSummary.setItems(FXCollections.observableArrayList(gstSummary));
                     updateAlerts(diagnostics);
                     updateInsights(summary, diagnostics);
@@ -240,7 +242,22 @@ public class CADashboardController implements Initializable {
         lblNetPayable.setText(String.format("Rs. %,.2f", summary.getNetPayable()));
     }
 
-    private void updateCharts(DashboardSummary summary) {
+    private void updateCharts(DashboardSummary summary, List<Map<String, Object>> trendData) {
+        // Trend Chart
+        trendChart.getData().clear();
+        XYChart.Series<String, Number> salesSeries = new XYChart.Series<>();
+        salesSeries.setName("Net Sales");
+        XYChart.Series<String, Number> purchaseSeries = new XYChart.Series<>();
+        purchaseSeries.setName("Net Purchase");
+
+        for (Map<String, Object> point : trendData) {
+            String day = ((LocalDate) point.get("date")).getDayOfMonth() + "";
+            salesSeries.getData().add(new XYChart.Data<>(day, (BigDecimal) point.get("sales")));
+            purchaseSeries.getData().add(new XYChart.Data<>(day, (BigDecimal) point.get("purchase")));
+        }
+        trendChart.getData().addAll(salesSeries, purchaseSeries);
+
+        // Tax Pie Chart
         taxPieChart.getData().clear();
         if (summary.getOutputTax().compareTo(BigDecimal.ZERO) > 0) {
             taxPieChart.getData().add(new PieChart.Data("CGST", summary.getCgstTotal().doubleValue()));
@@ -248,6 +265,7 @@ public class CADashboardController implements Initializable {
             taxPieChart.getData().add(new PieChart.Data("IGST", summary.getIgstTotal().doubleValue()));
         }
 
+        // ITC Bar Chart
         itcBarChart.getData().clear();
         XYChart.Series<String, Number> series = new XYChart.Series<>();
         series.setName("GST Overview");

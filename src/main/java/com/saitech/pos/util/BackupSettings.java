@@ -17,7 +17,7 @@ public final class BackupSettings {
     private static final String KEY_MINUTE = "minute";
     private static final String KEY_BACKUP_ON_EXIT = "backup_on_exit";
 
-    private static final String DEFAULT_DIR = System.getProperty("user.home") + File.separator + "ArogyaPOS_Backups";
+    private static final String DEFAULT_DIR = Constants.getAppHome() + File.separator + "backup";
     private static final String DEFAULT_SCHEDULE = "Daily";
     private static final boolean DEFAULT_AUTO_ENABLED = true;
     private static final boolean DEFAULT_BACKUP_ON_EXIT = false;

@@ -11,7 +11,7 @@ import java.nio.file.Paths;
 
 public class GSTExportService {
     private static final Logger logger = LoggerFactory.getLogger(GSTExportService.class);
-    private static final String BASE_DIR = System.getProperty("user.home") + "/Documents/ArogyaPOS/GST";
+    private static final String BASE_DIR = System.getProperty("user.home") + "/Documents/Tillio/GST";
 
     public File exportJson(String period, String type, String json) throws IOException {
         if (!isFromGstFilingModule()) {

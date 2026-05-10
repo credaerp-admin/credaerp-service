@@ -20,8 +20,8 @@ public class LocalHealthReportExporter {
     private static final Logger logger = LoggerFactory.getLogger(LocalHealthReportExporter.class);
     
     // Default export directory: {APP_HOME}/health_reports/
-    private static String reportDirectory = System.getProperty("user.home") + 
-                                           File.separator + "ArogyaPOS_HealthReports";
+    private static String reportDirectory = Constants.getAppHome() + 
+                                           File.separator + "health_reports";
     
     static {
         // Create directory if doesn't exist
@@ -119,7 +119,7 @@ public class LocalHealthReportExporter {
             
             try (BufferedWriter writer = new BufferedWriter(new FileWriter(filename))) {
                 writer.write("=" .repeat(70) + "\n");
-                writer.write("AROGYAPOS DAILY HEALTH REPORT\n");
+                writer.write("TILLIO POS DAILY HEALTH REPORT\n");
                 writer.write("=" .repeat(70) + "\n\n");
                 writer.write("Generated: " + LocalDateTime.now() + "\n\n");
                 

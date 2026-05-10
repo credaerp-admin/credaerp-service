@@ -22,7 +22,7 @@ public class CustomerDAO {
 
     public List<Customer> getAllCustomers() {
         List<Customer> customers = new ArrayList<>();
-        String sql = "SELECT * FROM customer WHERE tenant_id = ? ORDER BY name";
+        String sql = "SELECT id, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE tenant_id = ? ORDER BY name";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -44,7 +44,7 @@ public class CustomerDAO {
 
     public List<Customer> searchCustomers(String query, int limit) {
         List<Customer> customers = new ArrayList<>();
-        String sql = "SELECT * FROM customer WHERE (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) AND tenant_id = ? ORDER BY name LIMIT ?";
+        String sql = "SELECT id, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) AND tenant_id = ? ORDER BY name LIMIT ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -66,7 +66,7 @@ public class CustomerDAO {
 
     public List<Customer> getCustomersPage(String query, int offset, int limit) {
         List<Customer> customers = new ArrayList<>();
-        StringBuilder sql = new StringBuilder("SELECT * FROM customer WHERE tenant_id = ? ");
+        StringBuilder sql = new StringBuilder("SELECT id, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE tenant_id = ? ");
         if (query != null && !query.trim().isEmpty()) {
             sql.append("AND (name ILIKE ? OR phone LIKE ? OR email ILIKE ?) ");
         }
@@ -122,7 +122,7 @@ public class CustomerDAO {
     }
 
     public Customer getCustomerById(int id) {
-        String sql = "SELECT * FROM customer WHERE id = ? AND tenant_id = ?";
+        String sql = "SELECT id, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -140,7 +140,7 @@ public class CustomerDAO {
     }
 
     public Customer getCustomerByPhone(String phone) {
-        String sql = "SELECT * FROM customer WHERE phone = ? AND tenant_id = ?";
+        String sql = "SELECT id, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE phone = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {

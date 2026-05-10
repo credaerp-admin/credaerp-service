@@ -1,18 +1,19 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.model.Category;
+import com.saitech.pos.util.JdbcTemplate;
 import com.saitech.pos.util.TenantContext;
-
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.List;
+import com.saitech.pos.util.QueryResultCache;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import com.saitech.pos.util.QueryResultCache;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.List;
+
+/**
+ * CategoryDAO — optimized for Java 21+ Virtual Threads using JdbcTemplate.
+ */
 public class CategoryDAO extends BaseDAO<Category> {
     private static final Logger logger = LoggerFactory.getLogger(CategoryDAO.class);
 
@@ -27,6 +28,7 @@ public class CategoryDAO extends BaseDAO<Category> {
         category.setId(rs.getInt("id"));
         category.setName(rs.getString("name"));
         category.setParentId(rs.getInt("parent_id"));
+        if (rs.wasNull()) category.setParentId(null);
         category.setDescription(rs.getString("description"));
         category.setCreatedAt(rs.getString("created_at"));
         return category;
@@ -39,14 +41,15 @@ public class CategoryDAO extends BaseDAO<Category> {
 
         List<Category> cached = QueryResultCache.getInstance().get(cacheKey);
         if (cached != null) {
-            logger.debug("Categories retrieved from cache");
             return cached;
         }
 
-        List<Category> categories = super.getAll();
+        String sql = "SELECT * FROM category WHERE tenant_id = ? ORDER BY name";
+        List<Category> categories = JdbcTemplate.query(sql, this::mapResultSetToEntity, tenantId);
+        
         // 30 minute TTL for categories
         QueryResultCache.getInstance().put(cacheKey, categories, 1800);
-        logger.info("Categories cached for 30 minutes | Count: {}", categories.size());
+        logger.debug("Categories cached for tenant {} | Count: {}", tenantId, categories.size());
 
         return categories;
     }
@@ -59,73 +62,49 @@ public class CategoryDAO extends BaseDAO<Category> {
 
     @Override
     public boolean save(Category category) {
-        boolean success = super.save(category);
+        boolean success;
+        int tenantId = TenantContext.getCurrentTenantId();
+
+        if (category.getId() > 0) {
+            String sql = "UPDATE category SET name = ?, parent_id = ?, description = ? WHERE id = ? AND tenant_id = ?";
+            success = JdbcTemplate.update(sql, 
+                category.getName(), 
+                category.getParentId(), 
+                category.getDescription(), 
+                category.getId(), 
+                tenantId) > 0;
+        } else {
+            String sql = "INSERT INTO category (name, parent_id, description, tenant_id) VALUES (?, ?, ?, ?)";
+            int id = JdbcTemplate.insertAndReturnKey(sql, 
+                category.getName(), 
+                category.getParentId(), 
+                category.getDescription(), 
+                tenantId);
+            if (id > 0) {
+                category.setId(id);
+                success = true;
+            } else {
+                success = false;
+            }
+        }
+
         if (success) {
             invalidateCategoryCache();
         }
         return success;
     }
 
-    @Override
-    protected int getId(Category category) {
-        return category.getId();
-    }
-
-    @Override
-    protected void setId(Category category, int id) {
-        category.setId(id);
-    }
-
-    @Override
-    protected String buildInsertQuery() {
-        return "INSERT INTO category (name, parent_id, description, tenant_id) VALUES (?, ?, ?, ?)";
-    }
-
-    @Override
-    protected String buildUpdateQuery() {
-        return "UPDATE category SET name = ?, parent_id = ?, description = ? WHERE id = ? AND tenant_id = ?";
-    }
-
-    @Override
-    protected void setInsertParameters(PreparedStatement ps, Category category) throws SQLException {
-        ps.setString(1, category.getName());
-        if (category.getParentId() != null && category.getParentId() > 0) {
-            ps.setInt(2, category.getParentId());
-        } else {
-            ps.setNull(2, java.sql.Types.INTEGER);
-        }
-        ps.setString(3, category.getDescription());
-        ps.setInt(4, TenantContext.getCurrentTenantId());
-    }
-
-    @Override
-    protected void setUpdateParameters(PreparedStatement ps, Category category) throws SQLException {
-        ps.setString(1, category.getName());
-        if (category.getParentId() != null && category.getParentId() > 0) {
-            ps.setInt(2, category.getParentId());
-        } else {
-            ps.setNull(2, java.sql.Types.INTEGER);
-        }
-        ps.setString(3, category.getDescription());
-        ps.setInt(4, category.getId());
-        ps.setInt(5, TenantContext.getCurrentTenantId());
-    }
-
     public List<Category> getParentCategories() {
-        List<Category> list = new ArrayList<>();
-        String sql = "SELECT * FROM " + getTableName() + " WHERE parent_id IS NULL AND tenant_id = ? ORDER BY name";
-
-        try (Connection conn = com.saitech.pos.util.DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    list.add(mapResultSetToEntity(rs));
-                }
-            }
-        } catch (SQLException e) {
-            logger.error("Error in getParentCategories", e);
-        }
-        return list;
+        int tenantId = TenantContext.getCurrentTenantId();
+        String sql = "SELECT * FROM category WHERE parent_id IS NULL AND tenant_id = ? ORDER BY name";
+        return JdbcTemplate.query(sql, this::mapResultSetToEntity, tenantId);
     }
+
+    // Obsolete methods from BaseDAO that we are overriding with JdbcTemplate
+    @Override protected int getId(Category c) { return c.getId(); }
+    @Override protected void setId(Category c, int id) { c.setId(id); }
+    @Override protected String buildInsertQuery() { return ""; }
+    @Override protected String buildUpdateQuery() { return ""; }
+    @Override protected void setInsertParameters(java.sql.PreparedStatement ps, Category c) {}
+    @Override protected void setUpdateParameters(java.sql.PreparedStatement ps, Category c) {}
 }

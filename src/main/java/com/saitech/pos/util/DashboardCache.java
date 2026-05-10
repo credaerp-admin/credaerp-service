@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit;
  * Uses a TTL (Time-To-Live) of 60 seconds by default.
  */
 public class DashboardCache {
-    private static final long TTL_MS = TimeUnit.SECONDS.toMillis(60);
+    private static final long TTL_MS = TimeUnit.SECONDS.toMillis(120);
     private static final ConcurrentHashMap<Integer, CacheEntry> cache = new ConcurrentHashMap<>();
 
     public static DashboardStats get(int tenantId) {

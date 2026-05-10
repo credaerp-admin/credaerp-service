@@ -499,20 +499,35 @@ public class PurchaseController implements Initializable {
         purchaseTable.setItems(purchaseItems);
 
         // Proportional binding for columns
-        TableFormatUtil.bindColumnWidth(itemNameCol, purchaseTable, 0.28);
-        TableFormatUtil.bindColumnWidth(batchCol, purchaseTable, 0.10);
-        TableFormatUtil.bindColumnWidth(expiryCol, purchaseTable, 0.07);
-        TableFormatUtil.bindColumnWidth(qtyCol, purchaseTable, 0.05);
-        TableFormatUtil.bindColumnWidth(looseQtyCol, purchaseTable, 0.05);
-        TableFormatUtil.bindColumnWidth(freeQtyCol, purchaseTable, 0.05);
-        TableFormatUtil.bindColumnWidth(mrpCol, purchaseTable, 0.08);
-        TableFormatUtil.bindColumnWidth(rateCol, purchaseTable, 0.08);
-        TableFormatUtil.bindColumnWidth(cgstCol, purchaseTable, 0.05);
-        TableFormatUtil.bindColumnWidth(sgstCol, purchaseTable, 0.05);
-        TableFormatUtil.bindColumnWidth(igstCol, purchaseTable, 0.05);
-        TableFormatUtil.bindColumnWidth(itcEligibilityCol, purchaseTable, 0.05);
-        TableFormatUtil.bindColumnWidth(netCol, purchaseTable, 0.08);
-        TableFormatUtil.bindColumnWidth(actionCol, purchaseTable, 0.04);
+        purchaseTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        
+        itemNameCol.setPrefWidth(250);
+        batchCol.setPrefWidth(100);
+        expiryCol.setPrefWidth(90);
+        qtyCol.setMinWidth(40);
+        qtyCol.setPrefWidth(60);
+        looseQtyCol.setMinWidth(40);
+        looseQtyCol.setPrefWidth(60);
+        freeQtyCol.setMinWidth(40);
+        freeQtyCol.setPrefWidth(60);
+        mrpCol.setPrefWidth(90);
+        rateCol.setPrefWidth(90);
+        cgstCol.setMinWidth(40);
+        cgstCol.setPrefWidth(60);
+        sgstCol.setMinWidth(40);
+        sgstCol.setPrefWidth(60);
+        igstCol.setMinWidth(40);
+        igstCol.setPrefWidth(60);
+        itcEligibilityCol.setMinWidth(40);
+        itcEligibilityCol.setPrefWidth(60);
+        netCol.setPrefWidth(100);
+        
+        actionCol.setMinWidth(35);
+        actionCol.setPrefWidth(35);
+        actionCol.setMaxWidth(35);
+
+        com.saitech.pos.model.ColumnType textType = com.saitech.pos.model.ColumnType.TEXT;
+        TableFormatUtil.setupRichCellFactory(itemNameCol, textType);
 
         if (!purchaseTable.getStyleClass().contains("entry-ledger-table")) {
             purchaseTable.getStyleClass().add("entry-ledger-table");

@@ -40,22 +40,33 @@ advance_order_agg AS (
 ),
 -- FIX H4: Use RANK() OVER PARTITION so each tenant gets its own top-10,
 -- not a shared global top-10.
+-- FIX: Top items now reflect NET quantity (sales minus returns)
 top_selling_ranked AS (
     SELECT
-        si.tenant_id,
-        si.item_id,
-        SUM(si.quantity) as qty,
-        RANK() OVER (PARTITION BY si.tenant_id ORDER BY SUM(si.quantity) DESC) as rnk
-    FROM sales_item si
-    JOIN sales_invoice sinv ON si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id
-    WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
-    AND (sinv.status IS NULL OR sinv.status != 'Cancelled')
-    GROUP BY si.tenant_id, si.item_id
+        tenant_id,
+        item_id,
+        SUM(qty) as net_qty,
+        RANK() OVER (PARTITION BY tenant_id ORDER BY SUM(qty) DESC) as rnk
+    FROM (
+        SELECT si.tenant_id, si.item_id, si.quantity as qty
+        FROM sales_item si
+        JOIN sales_invoice sinv ON si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id
+        WHERE sinv.invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
+        AND (sinv.status IS NULL OR sinv.status != 'Cancelled')
+        
+        UNION ALL
+        
+        SELECT sri.tenant_id, sri.item_id, -sri.quantity as qty
+        FROM sales_return_item sri
+        JOIN sales_return sr ON sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id
+        WHERE sr.return_date >= (CURRENT_DATE - INTERVAL '30 days')
+    ) q
+    GROUP BY tenant_id, item_id
 ),
 top_selling AS (
     SELECT
         tsr.tenant_id,
-        jsonb_object_agg(i.name, tsr.qty) as top_items_json
+        jsonb_object_agg(i.name, tsr.net_qty) as top_items_json
     FROM top_selling_ranked tsr
     JOIN item i ON tsr.item_id = i.id AND tsr.tenant_id = i.tenant_id
     WHERE tsr.rnk <= 10
@@ -77,6 +88,7 @@ doctor_stats AS (
     WHERE d.rnk <= 10
     GROUP BY tenant_id
 ),
+-- FIX: Monthly trends now reflect NET revenue (sales minus returns)
 monthly_trends AS (
     SELECT
         tenant_id,
@@ -84,16 +96,26 @@ monthly_trends AS (
     FROM (
         SELECT
             tenant_id,
-            TO_CHAR(DATE_TRUNC('month', invoice_date), 'Mon YY') as month_name,
-            SUM(net_amount) as total
-        FROM sales_invoice
-        WHERE invoice_date >= (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '12 months')
-        AND (status IS NULL OR status != 'Cancelled')
-        GROUP BY tenant_id, DATE_TRUNC('month', invoice_date)
-        ORDER BY DATE_TRUNC('month', invoice_date)
+            TO_CHAR(dt, 'Mon YY') as month_name,
+            SUM(amount) as total
+        FROM (
+            SELECT tenant_id, DATE_TRUNC('month', invoice_date) as dt, net_amount as amount
+            FROM sales_invoice
+            WHERE invoice_date >= (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '12 months')
+            AND (status IS NULL OR status != 'Cancelled')
+            
+            UNION ALL
+            
+            SELECT tenant_id, DATE_TRUNC('month', return_date) as dt, -net_amount as amount
+            FROM sales_return
+            WHERE return_date >= (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '12 months')
+        ) m_base
+        GROUP BY tenant_id, dt
+        ORDER BY dt
     ) m
     GROUP BY tenant_id
 ),
+-- FIX: Payment modes now reflect NET distribution (sales minus returns)
 payment_modes AS (
     SELECT
         tenant_id,
@@ -101,11 +123,20 @@ payment_modes AS (
     FROM (
         SELECT
             tenant_id,
-            COALESCE(payment_mode, 'Cash') as payment_mode,
-            SUM(net_amount) as total
-        FROM sales_invoice
-        WHERE invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
-        AND (status IS NULL OR status != 'Cancelled')
+            payment_mode,
+            SUM(amount) as total
+        FROM (
+            SELECT tenant_id, COALESCE(payment_mode, 'Cash') as payment_mode, net_amount as amount
+            FROM sales_invoice
+            WHERE invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
+            AND (status IS NULL OR status != 'Cancelled')
+            
+            UNION ALL
+            
+            SELECT tenant_id, COALESCE(refund_mode, 'Cash') as payment_mode, -net_amount as amount
+            FROM sales_return
+            WHERE return_date >= (CURRENT_DATE - INTERVAL '30 days')
+        ) p_base
         GROUP BY tenant_id, payment_mode
     ) p
     GROUP BY tenant_id
@@ -137,13 +168,31 @@ item_cost_agg AS (
 ),
 monthly_profit AS (
     SELECT
-        sinv.tenant_id,
-        SUM(sinv.net_amount - COALESCE(ica.total_cost, 0)) AS gross_profit
-    FROM sales_invoice sinv
-    LEFT JOIN item_cost_agg ica ON ica.sales_id = sinv.id AND ica.tenant_id = sinv.tenant_id
-    WHERE sinv.invoice_date >= DATE_TRUNC('month', CURRENT_DATE)
-    AND (sinv.status IS NULL OR sinv.status != 'Cancelled')
-    GROUP BY sinv.tenant_id
+        tenant_id,
+        SUM(profit) AS gross_profit
+    FROM (
+        -- Sales Profit (Positive)
+        SELECT
+            si.tenant_id,
+            (si.taxable_value - ((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0))) AS profit
+        FROM sales_item si
+        JOIN sales_invoice sinv ON si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id
+        WHERE sinv.invoice_date >= DATE_TRUNC('month', CURRENT_DATE)
+        AND (sinv.status IS NULL OR sinv.status != 'Cancelled')
+
+        UNION ALL
+
+        -- Return Loss (Negative Profit)
+        -- We join with original sales_item to ensure we use the correct original purchase_rate and unit_ratio
+        SELECT
+            sri.tenant_id,
+            -(sri.taxable_value - ((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0))) AS profit
+        FROM sales_return_item sri
+        JOIN sales_return sr ON sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id
+        JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id
+        WHERE sr.return_date >= DATE_TRUNC('month', CURRENT_DATE)
+    ) p
+    GROUP BY tenant_id
 )
 SELECT
     t.tenant_id,

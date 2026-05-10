@@ -32,7 +32,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Manages offline license validation for ArogyaPOS.
+ * Manages offline license validation for Tillio POS.
  * 
  * License Key Format: BASE64(payload|SIG|rsaSignatureBase64)
  * Payload: pharmacyName|hardwareFingerprint|expiryDate|licenseType|maxUsers
@@ -59,7 +59,7 @@ public class LicenseManager {
     private static final int CLOCK_TAMPER_TOLERANCE_HOURS = 48;
     private static final int PROCESS_TIMEOUT_SECONDS = 3;
     private static final String MACHINE_ID_OVERRIDE_PROPERTY = "pos.license.machineId";
-    private static final String MACHINE_ID_OVERRIDE_ENV = "AROGYAPOS_MACHINE_ID";
+    private static final String MACHINE_ID_OVERRIDE_ENV = "TILLIO_MACHINE_ID";
     private static final Pattern MAC_IOREG_PATTERN = Pattern.compile("\"IOPlatformUUID\"\\s*=\\s*\"([^\"]+)\"");
     private static final Pattern WINDOWS_MACHINE_GUID_PATTERN = Pattern.compile("MachineGuid\\s+REG_SZ\\s+(.+)");
     

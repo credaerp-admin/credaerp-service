@@ -32,21 +32,35 @@ public class TaxReportDAO {
 
     public List<Map<String, Object>> getGSTSummaryReport(LocalDate start, LocalDate end) {
         List<Map<String, Object>> reports = new ArrayList<>();
-        String sql = "SELECT " +
-                     "  si.tax_percent as gst_rate, " +
-                     "  COALESCE(SUM(si.cgst_amount), 0) as total_cgst, " +
-                     "  COALESCE(SUM(si.sgst_amount), 0) as total_sgst, " +
-                     "  COALESCE(SUM(si.igst_amount), 0) as total_igst, " +
-                     "  COALESCE(SUM(si.tax_amount), 0) as total_tax, " +
-                     "  COALESCE(SUM(si.taxable_value), 0) as taxable_value, " +
-                     "  COALESCE(SUM(si.net_amount), 0) as total_value " +
-                     "FROM sales_item si " +
-                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
-                     "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
-                     "AND sinv.tenant_id = ? AND si.tenant_id = ? " +
-                     "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
-                     "GROUP BY si.tax_percent " +
-                     "ORDER BY si.tax_percent";
+        String sql = "WITH net_base AS (" +
+                     "  SELECT " +
+                     "    si.tax_percent as gst_rate, " +
+                     "    si.cgst_amount, si.sgst_amount, si.igst_amount, si.tax_amount, si.taxable_value, si.net_amount " +
+                     "  FROM sales_item si " +
+                     "  JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
+                     "  WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
+                     "    AND sinv.tenant_id = ? AND si.tenant_id = ? " +
+                     "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+                     "  UNION ALL " +
+                     "  SELECT " +
+                     "    sri.tax_percent as gst_rate, " +
+                     "    -sri.cgst_amount, -sri.sgst_amount, -sri.igst_amount, -sri.tax_amount, -sri.taxable_value, -sri.net_amount " +
+                     "  FROM sales_return_item sri " +
+                     "  JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
+                     "  WHERE sr.return_date >= ? AND sr.return_date <= ? " +
+                     "    AND sr.tenant_id = ? AND sri.tenant_id = ? " +
+                     ") " +
+                     "SELECT " +
+                     "  gst_rate, " +
+                     "  COALESCE(SUM(cgst_amount), 0) as total_cgst, " +
+                     "  COALESCE(SUM(sgst_amount), 0) as total_sgst, " +
+                     "  COALESCE(SUM(igst_amount), 0) as total_igst, " +
+                     "  COALESCE(SUM(tax_amount), 0) as total_tax, " +
+                     "  COALESCE(SUM(taxable_value), 0) as taxable_value, " +
+                     "  COALESCE(SUM(net_amount), 0) as total_value " +
+                     "FROM net_base " +
+                     "GROUP BY gst_rate " +
+                     "ORDER BY gst_rate";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -54,6 +68,10 @@ public class TaxReportDAO {
             ps.setTimestamp(2, Timestamp.valueOf(end.atTime(23, 59, 59)));
             ps.setInt(3, TenantContext.getCurrentTenantId());
             ps.setInt(4, TenantContext.getCurrentTenantId());
+            ps.setTimestamp(5, Timestamp.valueOf(start.atStartOfDay()));
+            ps.setTimestamp(6, Timestamp.valueOf(end.atTime(23, 59, 59)));
+            ps.setInt(7, TenantContext.getCurrentTenantId());
+            ps.setInt(8, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> map = new HashMap<>();
@@ -86,21 +104,40 @@ public class TaxReportDAO {
 
     public Map<String, BigDecimal> getGSTOverallSummary(LocalDate start, LocalDate end) {
         Map<String, BigDecimal> summary = new HashMap<>();
-        String sql = "SELECT " +
-                     "  COALESCE(SUM(sitem.taxable_value), 0) as total_sales, " +
-                     "  COALESCE(SUM(sitem.cgst_amount), 0) as total_cgst, " +
-                     "  COALESCE(SUM(sitem.sgst_amount), 0) as total_sgst, " +
-                     "  COALESCE(SUM(sitem.igst_amount), 0) as total_igst " +
-                     "FROM sales_invoice sinv " +
-                     "JOIN sales_item sitem ON sinv.id = sitem.sales_id AND sinv.tenant_id = sitem.tenant_id " +
-                     "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
-                     "AND sinv.tenant_id = ? AND (sinv.status IS NULL OR UPPER(sinv.status) != 'CANCELLED')";
+        // FIX: Use net approach (sales MINUS returns) — same pattern as GSTR-3B outward_base CTE.
+        // Previously this query only summed sales_item and never subtracted sales_return_item,
+        // causing the dashboard to show GROSS sales instead of net outward taxable supply.
+        String sql =
+            "WITH outward_base AS (" +
+            "  SELECT sitem.taxable_value, sitem.cgst_amount, sitem.sgst_amount, sitem.igst_amount, sitem.tax_amount" +
+            "  FROM sales_item sitem" +
+            "  JOIN sales_invoice sinv ON sinv.id = sitem.sales_id AND sinv.tenant_id = sitem.tenant_id" +
+            "  WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ?" +
+            "    AND sinv.tenant_id = ? AND (sinv.status IS NULL OR UPPER(sinv.status) != 'CANCELLED')" +
+            "  UNION ALL" +
+            "  SELECT -sri.taxable_value, -sri.cgst_amount, -sri.sgst_amount, -sri.igst_amount, -sri.tax_amount" +
+            "  FROM sales_return_item sri" +
+            "  JOIN sales_return sr ON sr.id = sri.return_id AND sr.tenant_id = sri.tenant_id" +
+            "  WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ?" +
+            ")" +
+            "SELECT" +
+            "  COALESCE(SUM(taxable_value), 0) AS total_sales," +
+            "  COALESCE(SUM(cgst_amount), 0) AS total_cgst," +
+            "  COALESCE(SUM(sgst_amount), 0) AS total_sgst," +
+            "  COALESCE(SUM(igst_amount), 0) AS total_igst" +
+            " FROM outward_base";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.valueOf(start.atStartOfDay()));
-            ps.setTimestamp(2, Timestamp.valueOf(end.atTime(23, 59, 59)));
-            ps.setInt(3, TenantContext.getCurrentTenantId());
+            Timestamp startTs = Timestamp.valueOf(start.atStartOfDay());
+            Timestamp endTs = Timestamp.valueOf(end.atTime(23, 59, 59));
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setTimestamp(1, startTs);
+            ps.setTimestamp(2, endTs);
+            ps.setInt(3, tenantId);
+            ps.setTimestamp(4, startTs);
+            ps.setTimestamp(5, endTs);
+            ps.setInt(6, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     BigDecimal cgst = JdbcUtil.safeGetBigDecimal(rs, "total_cgst");
@@ -125,7 +162,6 @@ public class TaxReportDAO {
         }
         return summary;
     }
-
     public BigDecimal getPreviousFinancialYearTurnover(LocalDate currentPeriodStart) {
         int currentYear = currentPeriodStart.getYear();
         int currentMonth = currentPeriodStart.getMonthValue();
@@ -149,14 +185,23 @@ public class TaxReportDAO {
 
     public Map<String, BigDecimal> getITCOverallSummary(LocalDate start, LocalDate end) {
         Map<String, BigDecimal> summary = new HashMap<>();
-        String itcSql = "SELECT " +
-                        "  SUM(CASE WHEN COALESCE(pinv.is_reverse_charge, FALSE) = FALSE THEN pitem.cgst_amount ELSE 0 END) as cgst, " +
-                        "  SUM(CASE WHEN COALESCE(pinv.is_reverse_charge, FALSE) = FALSE THEN pitem.sgst_amount ELSE 0 END) as sgst, " +
-                        "  SUM(CASE WHEN COALESCE(pinv.is_reverse_charge, FALSE) = FALSE THEN pitem.igst_amount ELSE 0 END) as igst, " +
-                        "  SUM(pitem.net_amount - pitem.tax_amount) as total_purchase " +
-                        "FROM purchase_invoice pinv " +
-                        "JOIN purchase_item pitem ON pinv.id = pitem.purchase_id AND pinv.tenant_id = pitem.tenant_id " +
-                        "WHERE pinv.invoice_date >= ? AND pinv.invoice_date <= ? AND pinv.tenant_id = ?";
+        String itcSql = "WITH purchase_base AS (" +
+                        "  SELECT pitem.net_amount - pitem.tax_amount as taxable, pitem.cgst_amount, pitem.sgst_amount, pitem.igst_amount, pinv.is_reverse_charge " +
+                        "  FROM purchase_invoice pinv " +
+                        "  JOIN purchase_item pitem ON pinv.id = pitem.purchase_id AND pinv.tenant_id = pitem.tenant_id " +
+                        "  WHERE pinv.invoice_date >= ? AND pinv.invoice_date <= ? AND pinv.tenant_id = ? " +
+                        "  UNION ALL " +
+                        "  SELECT -(pri.net_amount - pri.tax_amount) as taxable, -pri.cgst_amount, -pri.sgst_amount, -pri.igst_amount, FALSE as is_reverse_charge " +
+                        "  FROM purchase_return pr " +
+                        "  JOIN purchase_return_item pri ON pr.id = pri.return_id AND pr.tenant_id = pri.tenant_id " +
+                        "  WHERE pr.return_date >= ? AND pr.return_date <= ? AND pr.tenant_id = ? " +
+                        ") " +
+                        "SELECT " +
+                        "  SUM(CASE WHEN COALESCE(is_reverse_charge, FALSE) = FALSE THEN cgst_amount ELSE 0 END) as cgst, " +
+                        "  SUM(CASE WHEN COALESCE(is_reverse_charge, FALSE) = FALSE THEN sgst_amount ELSE 0 END) as sgst, " +
+                        "  SUM(CASE WHEN COALESCE(is_reverse_charge, FALSE) = FALSE THEN igst_amount ELSE 0 END) as igst, " +
+                        "  SUM(taxable) as total_purchase " +
+                        "FROM purchase_base";
 
         String itcReversedSql = "SELECT SUM(pri.tax_amount) as itc_reversed " +
                                 "FROM purchase_return pr " +
@@ -168,6 +213,9 @@ public class TaxReportDAO {
                 ps.setTimestamp(1, Timestamp.valueOf(start.atStartOfDay()));
                 ps.setTimestamp(2, Timestamp.valueOf(end.atTime(23, 59, 59)));
                 ps.setInt(3, TenantContext.getCurrentTenantId());
+                ps.setTimestamp(4, Timestamp.valueOf(start.atStartOfDay()));
+                ps.setTimestamp(5, Timestamp.valueOf(end.atTime(23, 59, 59)));
+                ps.setInt(6, TenantContext.getCurrentTenantId());
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         BigDecimal cgst = JdbcUtil.safeGetBigDecimal(rs, "cgst");
@@ -183,6 +231,9 @@ public class TaxReportDAO {
                         
                         summary.put("itc_available", cgst.add(sgst).add(igst));
                         summary.put("total_purchase", JdbcUtil.safeGetBigDecimal(rs, "total_purchase"));
+                        summary.put("total_cgst", cgst);
+                        summary.put("total_sgst", sgst);
+                        summary.put("total_igst", igst);
                     }
                 }
             }
@@ -204,33 +255,60 @@ public class TaxReportDAO {
 
     public List<Map<String, Object>> getSlabWiseSalesRegister(LocalDate start, LocalDate end) {
         List<Map<String, Object>> reports = new ArrayList<>();
-        String sql = "SELECT " +
-                     "  sinv.invoice_no, " +
-                     "  sinv.invoice_date, " +
-                     "  c.name as customer_name, " +
-                     "  si.tax_percent as rate, " +
-                     "  SUM(si.taxable_value) as taxable_amount, " +
-                     "  SUM(si.cgst_amount) as cgst_amount, " +
-                     "  SUM(si.sgst_amount) as sgst_amount, " +
-                     "  SUM(si.igst_amount) as igst_amount, " +
-                     "  SUM(si.tax_amount) as total_tax, " +
-                     "  SUM(si.net_amount) as total_value, " +
-                     "  sinv.id as sales_invoice_id " +
-                     "FROM sales_item si " +
-                     "JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
-                     "LEFT JOIN customer c ON sinv.customer_id = c.id AND c.tenant_id = sinv.tenant_id " +
-                     "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
-                     "AND sinv.tenant_id = ? AND si.tenant_id = ? " +
-                     "AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
-                     "GROUP BY sinv.id, sinv.invoice_no, sinv.invoice_date, c.name, si.tax_percent " +
-                     "ORDER BY sinv.invoice_date DESC, sinv.invoice_no DESC, si.tax_percent";
+        // FIX GAP 4: Include return rows as negative entries for audit completeness
+        String sql = "SELECT invoice_no, invoice_date, customer_name, rate," +
+                     "  taxable_amount, cgst_amount, sgst_amount, igst_amount, total_tax, total_value," +
+                     "  sales_invoice_id, doc_type FROM (" +
+                     "  SELECT sinv.invoice_no, sinv.invoice_date, c.name as customer_name," +
+                     "    si.tax_percent as rate," +
+                     "    SUM(si.taxable_value) as taxable_amount," +
+                     "    SUM(si.cgst_amount) as cgst_amount," +
+                     "    SUM(si.sgst_amount) as sgst_amount," +
+                     "    SUM(si.igst_amount) as igst_amount," +
+                     "    SUM(si.tax_amount) as total_tax," +
+                     "    SUM(si.net_amount) as total_value," +
+                     "    sinv.id as sales_invoice_id, 'INVOICE' AS doc_type" +
+                     "  FROM sales_item si" +
+                     "  JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id" +
+                     "  LEFT JOIN customer c ON sinv.customer_id = c.id AND c.tenant_id = sinv.tenant_id" +
+                     "  WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ?" +
+                     "    AND sinv.tenant_id = ? AND si.tenant_id = ?" +
+                     "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled')" +
+                     "  GROUP BY sinv.id, sinv.invoice_no, sinv.invoice_date, c.name, si.tax_percent" +
+                     "  UNION ALL" +
+                     "  SELECT sr.return_no AS invoice_no, sr.return_date AS invoice_date," +
+                     "    c.name as customer_name, sri.tax_percent as rate," +
+                     "    -SUM(sri.taxable_value) as taxable_amount," +
+                     "    -SUM(sri.cgst_amount) as cgst_amount," +
+                     "    -SUM(sri.sgst_amount) as sgst_amount," +
+                     "    -SUM(sri.igst_amount) as igst_amount," +
+                     "    -SUM(sri.tax_amount) as total_tax," +
+                     "    -SUM(sri.net_amount) as total_value," +
+                     "    sr.id AS sales_invoice_id, 'RETURN' AS doc_type" +
+                     "  FROM sales_return_item sri" +
+                     "  JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id" +
+                     "  JOIN sales_invoice sinv ON sr.sales_id = sinv.id AND sinv.tenant_id = sr.tenant_id" +
+                     "  LEFT JOIN customer c ON sinv.customer_id = c.id AND c.tenant_id = sinv.tenant_id" +
+                     "  WHERE sr.return_date >= ? AND sr.return_date <= ?" +
+                     "    AND sr.tenant_id = ? AND sri.tenant_id = ?" +
+                     "  GROUP BY sr.id, sr.return_no, sr.return_date, c.name, sri.tax_percent" +
+                     ") combined ORDER BY invoice_date DESC, invoice_no DESC, rate";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.valueOf(start.atStartOfDay()));
-            ps.setTimestamp(2, Timestamp.valueOf(end.atTime(23, 59, 59)));
-            ps.setInt(3, TenantContext.getCurrentTenantId());
-            ps.setInt(4, TenantContext.getCurrentTenantId());
+            int tenantId = TenantContext.getCurrentTenantId();
+            Timestamp startTs = Timestamp.valueOf(start.atStartOfDay());
+            Timestamp endTs = Timestamp.valueOf(end.atTime(23, 59, 59));
+            // Sales params
+            ps.setTimestamp(1, startTs);
+            ps.setTimestamp(2, endTs);
+            ps.setInt(3, tenantId);
+            ps.setInt(4, tenantId);
+            // Return params
+            ps.setTimestamp(5, startTs);
+            ps.setTimestamp(6, endTs);
+            ps.setInt(7, tenantId);
+            ps.setInt(8, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> map = new HashMap<>();
@@ -238,8 +316,9 @@ public class TaxReportDAO {
                     map.put("invoice_date", rs.getTimestamp("invoice_date").toLocalDateTime().toLocalDate());
                     map.put("customer_name", rs.getString("customer_name") != null ? rs.getString("customer_name") : "Walk-in");
                     map.put("rate", JdbcUtil.safeGetBigDecimal(rs, "rate"));
+                    map.put("doc_type", JdbcUtil.safeGetString(rs, "doc_type"));
                     map.put("taxable_value", JdbcUtil.safeGetBigDecimal(rs, "taxable_amount"));
-                    
+
                     BigDecimal cgst = JdbcUtil.safeGetBigDecimal(rs, "cgst_amount");
                     BigDecimal sgst = JdbcUtil.safeGetBigDecimal(rs, "sgst_amount");
                     BigDecimal igst = JdbcUtil.safeGetBigDecimal(rs, "igst_amount");
@@ -321,7 +400,8 @@ public class TaxReportDAO {
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            bindBasicDateRange(ps, start, end);
+            // Bind parameters for BOTH parts of the UNION ALL query (sales and returns)
+            bindHsnSummaryParameters(ps, start, end);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) return rs.getInt(1);
             }
@@ -345,7 +425,7 @@ public class TaxReportDAO {
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            int idx = bindBasicDateRange(ps, start, end);
+            int idx = bindHsnSummaryParameters(ps, start, end);
             ps.setInt(idx++, limit);
             ps.setInt(idx, offset);
             try (ResultSet rs = ps.executeQuery()) {
@@ -422,6 +502,28 @@ public class TaxReportDAO {
         // Cess — pharmacy/FMCG: always zero; included for GST portal structure completeness
         map.put("cess_amount", BigDecimal.ZERO);
         return map;
+    }
+
+
+    private int bindHsnSummaryParameters(PreparedStatement ps, LocalDate start, LocalDate end) throws SQLException {
+        Timestamp startTs = Timestamp.valueOf(start.atStartOfDay());
+        Timestamp endTs = Timestamp.valueOf(end.atTime(23, 59, 59));
+        int tenantId = TenantContext.getCurrentTenantId();
+
+        int idx = 1;
+        // Bind for Sales part
+        ps.setTimestamp(idx++, startTs);
+        ps.setTimestamp(idx++, endTs);
+        ps.setInt(idx++, tenantId);
+        ps.setInt(idx++, tenantId);
+
+        // Bind for Returns part
+        ps.setTimestamp(idx++, startTs);
+        ps.setTimestamp(idx++, endTs);
+        ps.setInt(idx++, tenantId);
+        ps.setInt(idx++, tenantId);
+
+        return idx;
     }
 
     private int bindBasicDateRange(PreparedStatement ps, LocalDate start, LocalDate end) throws SQLException {
@@ -626,32 +728,74 @@ public class TaxReportDAO {
     }
 
     private String buildHsnSummaryQuery() {
-        String hsnExpr = "COALESCE(NULLIF(regexp_replace(COALESCE(si.hsn_code, ''), '[^0-9]', '', 'g'), ''), 'UNSPECIFIED')";
-        String classificationExpr = "CASE WHEN COALESCE(NULLIF(c.gst_no, ''), '') <> '' THEN 'B2B' ELSE 'B2C' END";
-        String uqcExpr = "COALESCE(NULLIF(u.uqc_code, ''), NULLIF(u.unit_code, ''), 'OTH')";
-        return "SELECT " +
-                "  " + classificationExpr + " AS classification, " +
-                "  " + hsnExpr + " AS hsn_code, " +
-                "  i.name AS item_name, " +
-                "  " + uqcExpr + " AS uqc, " +
-                "  COUNT(DISTINCT si.item_id) AS item_count, " +
-                "  COALESCE(SUM(si.quantity), 0) AS unit_qty, " +
-                "  COALESCE(SUM((COALESCE(si.quantity, 0) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0)), 0) AS total_pieces, " +
-                "  COALESCE(SUM(si.taxable_value), 0) AS total_taxable, " +
-                "  COALESCE(SUM(si.cgst_amount), 0) AS total_cgst, " +
-                "  COALESCE(SUM(si.sgst_amount), 0) AS total_sgst, " +
-                "  COALESCE(SUM(si.igst_amount), 0) AS total_igst, " +
-                "  COALESCE(SUM(si.tax_amount), 0) AS total_tax, " +
-                "  COALESCE(SUM(si.net_amount), 0) AS total_value " +
-                "FROM sales_item si " +
-                "JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
-                "LEFT JOIN customer c ON sinv.customer_id = c.id AND c.tenant_id = sinv.tenant_id " +
-                "LEFT JOIN item i ON si.item_id = i.id AND i.tenant_id = si.tenant_id " +
-                "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id " +
-                "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
-                "  AND sinv.tenant_id = ? AND si.tenant_id = ? " +
-                "  AND (sinv.status IS NULL OR sinv.status <> 'Cancelled') " +
-                "GROUP BY " + classificationExpr + ", " + hsnExpr + ", i.name, " + uqcExpr;
+        // FIX: HSN Summary now shows NET values by deducting sales returns.
+        // Uses a CTE that unions sales_item (positive) with sales_return_item (negative),
+        // grouped by the same HSN/classification/UQC key — mirrors the GSTR-3B outward_base pattern.
+        return "WITH hsn_base AS (" +
+                // ── Sales (positive) ──
+                "  SELECT" +
+                "    CASE WHEN COALESCE(NULLIF(c.gst_no, ''), '') <> '' THEN 'B2B' ELSE 'B2C' END AS classification," +
+                "    COALESCE(NULLIF(regexp_replace(COALESCE(si.hsn_code, ''), '[^0-9]', '', 'g'), ''), 'UNSPECIFIED') AS hsn_code," +
+                "    i.name AS item_name," +
+                "    COALESCE(NULLIF(u.uqc_code, ''), NULLIF(u.unit_code, ''), 'OTH') AS uqc," +
+                "    si.item_id," +
+                "    COALESCE(si.quantity, 0) AS unit_qty," +
+                "    (COALESCE(si.quantity, 0) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0) AS total_pieces," +
+                "    COALESCE(si.taxable_value, 0) AS taxable_value," +
+                "    COALESCE(si.cgst_amount, 0) AS cgst_amount," +
+                "    COALESCE(si.sgst_amount, 0) AS sgst_amount," +
+                "    COALESCE(si.igst_amount, 0) AS igst_amount," +
+                "    COALESCE(si.tax_amount, 0) AS tax_amount," +
+                "    COALESCE(si.net_amount, 0) AS net_amount" +
+                "  FROM sales_item si" +
+                "  JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id" +
+                "  LEFT JOIN customer c ON sinv.customer_id = c.id AND c.tenant_id = sinv.tenant_id" +
+                "  LEFT JOIN item i ON si.item_id = i.id AND i.tenant_id = si.tenant_id" +
+                "  LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id" +
+                "  WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ?" +
+                "    AND sinv.tenant_id = ? AND si.tenant_id = ?" +
+                "    AND (sinv.status IS NULL OR sinv.status <> 'Cancelled')" +
+                "  UNION ALL" +
+                // ── Returns (negated) — deduct from HSN totals ──
+                "  SELECT" +
+                "    CASE WHEN COALESCE(NULLIF(c.gst_no, ''), '') <> '' THEN 'B2B' ELSE 'B2C' END AS classification," +
+                "    COALESCE(NULLIF(regexp_replace(COALESCE(si_orig.hsn_code, ''), '[^0-9]', '', 'g'), ''), 'UNSPECIFIED') AS hsn_code," +
+                "    i.name AS item_name," +
+                "    COALESCE(NULLIF(u.uqc_code, ''), NULLIF(u.unit_code, ''), 'OTH') AS uqc," +
+                "    sri.item_id," +
+                "    -(COALESCE(sri.quantity, 0) + (COALESCE(sri.loose_quantity, 0)::NUMERIC / NULLIF(COALESCE(si_orig.unit_ratio, 1), 0))) AS unit_qty," +
+                "    -((COALESCE(sri.quantity, 0) * COALESCE(si_orig.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0)) AS total_pieces," +
+                "    -COALESCE(sri.taxable_value, 0) AS taxable_value," +
+                "    -COALESCE(sri.cgst_amount, 0) AS cgst_amount," +
+                "    -COALESCE(sri.sgst_amount, 0) AS sgst_amount," +
+                "    -COALESCE(sri.igst_amount, 0) AS igst_amount," +
+                "    -COALESCE(sri.tax_amount, 0) AS tax_amount," +
+                "    -COALESCE(sri.net_amount, 0) AS net_amount" +
+                "  FROM sales_return_item sri" +
+                "  JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id" +
+                "  JOIN sales_invoice sinv ON sr.sales_id = sinv.id AND sinv.tenant_id = sr.tenant_id" +
+                "  LEFT JOIN sales_item si_orig ON si_orig.id = sri.sales_item_id AND si_orig.tenant_id = sri.tenant_id" +
+                "  LEFT JOIN customer c ON sinv.customer_id = c.id AND c.tenant_id = sinv.tenant_id" +
+                "  LEFT JOIN item i ON sri.item_id = i.id AND i.tenant_id = sri.tenant_id" +
+                "  LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id" +
+                "  WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ? AND sri.tenant_id = ?" +
+                ") " +
+                "SELECT" +
+                "  classification," +
+                "  hsn_code," +
+                "  item_name," +
+                "  uqc," +
+                "  COUNT(DISTINCT item_id) AS item_count," +
+                "  COALESCE(SUM(unit_qty), 0) AS unit_qty," +
+                "  COALESCE(SUM(total_pieces), 0) AS total_pieces," +
+                "  COALESCE(SUM(taxable_value), 0) AS total_taxable," +
+                "  COALESCE(SUM(cgst_amount), 0) AS total_cgst," +
+                "  COALESCE(SUM(sgst_amount), 0) AS total_sgst," +
+                "  COALESCE(SUM(igst_amount), 0) AS total_igst," +
+                "  COALESCE(SUM(tax_amount), 0) AS total_tax," +
+                "  COALESCE(SUM(net_amount), 0) AS total_value" +
+                " FROM hsn_base" +
+                " GROUP BY classification, hsn_code, item_name, uqc";
     }
 
     // ── HSN Inward (Purchase) Summary ──────────────────────────────────
@@ -660,7 +804,8 @@ public class TaxReportDAO {
         String sql = "SELECT COUNT(*) FROM (" + buildHsnInwardSummaryQuery() + ") AS hsn_inward_count";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            bindBasicDateRange(ps, start, end);
+            // Bind parameters for BOTH parts of the UNION ALL query (purchases and returns)
+            bindHsnSummaryParameters(ps, start, end);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) return rs.getInt(1);
             }
@@ -681,7 +826,7 @@ public class TaxReportDAO {
         String sql = buildHsnInwardSummaryQuery() + " ORDER BY hsn_code ASC, item_name ASC LIMIT ? OFFSET ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            int idx = bindBasicDateRange(ps, start, end);
+            int idx = bindHsnSummaryParameters(ps, start, end);
             ps.setInt(idx++, limit);
             ps.setInt(idx, offset);
             try (ResultSet rs = ps.executeQuery()) {
@@ -712,27 +857,69 @@ public class TaxReportDAO {
     }
 
     private String buildHsnInwardSummaryQuery() {
-        return "SELECT " +
-                "  COALESCE(NULLIF(pi.hsn_code, ''), 'UNSPECIFIED') AS hsn_code, " +
-                "  COALESCE(NULLIF(u.uqc_code, ''), NULLIF(u.unit_code, ''), 'OTH') AS uqc, " +
-                "  i.name AS item_name, " +
-                "  COUNT(DISTINCT pi.item_id) AS item_count, " +
-                "  COALESCE(SUM(pi.quantity), 0) AS unit_qty, " +
-                "  COALESCE(SUM(pi.quantity * COALESCE(pi.unit_ratio, 1) + COALESCE(pi.loose_quantity, 0)), 0) AS total_pieces, " +
-                "  COALESCE(SUM(pi.net_amount - pi.tax_amount), 0) AS total_taxable, " +
-                "  COALESCE(SUM(pi.cgst_amount), 0) AS total_cgst, " +
-                "  COALESCE(SUM(pi.sgst_amount), 0) AS total_sgst, " +
-                "  COALESCE(SUM(pi.igst_amount), 0) AS total_igst, " +
-                "  COALESCE(SUM(pi.tax_amount), 0) AS total_tax, " +
-                "  COALESCE(SUM(pi.net_amount), 0) AS total_value " +
-                "FROM purchase_item pi " +
-                "JOIN purchase_invoice pinv ON pi.purchase_id = pinv.id AND pinv.tenant_id = pi.tenant_id " +
-                "LEFT JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id " +
-                "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id " +
-                "WHERE pinv.invoice_date >= ? AND pinv.invoice_date <= ? " +
-                "  AND pinv.tenant_id = ? AND pi.tenant_id = ? " +
-                "GROUP BY COALESCE(NULLIF(pi.hsn_code, ''), 'UNSPECIFIED'), COALESCE(NULLIF(u.unit_code, ''), 'OTH'), i.name";
+        // FIX: HSN Inward Summary now shows NET values by deducting purchase returns.
+        // Similar to outward summary, we union purchase_item (positive) and purchase_return_item (negative).
+        return "WITH hsn_inward_base AS (" +
+                // ── Purchases (positive) ──
+                "  SELECT " +
+                "    COALESCE(NULLIF(pi.hsn_code, ''), 'UNSPECIFIED') AS hsn_code, " +
+                "    COALESCE(NULLIF(u.uqc_code, ''), NULLIF(u.unit_code, ''), 'OTH') AS uqc, " +
+                "    i.name AS item_name, " +
+                "    pi.item_id, " +
+                "    COALESCE(pi.quantity, 0) AS unit_qty, " +
+                "    COALESCE(pi.quantity * COALESCE(pi.unit_ratio, 1) + COALESCE(pi.loose_quantity, 0), 0) AS total_pieces, " +
+                "    COALESCE(pi.taxable_value, 0) AS taxable_value, " +
+                "    COALESCE(pi.cgst_amount, 0) AS cgst_amount, " +
+                "    COALESCE(pi.sgst_amount, 0) AS sgst_amount, " +
+                "    COALESCE(pi.igst_amount, 0) AS igst_amount, " +
+                "    COALESCE(pi.tax_amount, 0) AS tax_amount, " +
+                "    COALESCE(pi.net_amount, 0) AS net_amount " +
+                "  FROM purchase_item pi " +
+                "  JOIN purchase_invoice pinv ON pi.purchase_id = pinv.id AND pinv.tenant_id = pi.tenant_id " +
+                "  LEFT JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id " +
+                "  LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id " +
+                "  WHERE pinv.invoice_date >= ? AND pinv.invoice_date <= ? " +
+                "    AND pinv.tenant_id = ? AND pi.tenant_id = ? " +
+                "  UNION ALL " +
+                // ── Purchase Returns (negated) ──
+                "  SELECT " +
+                "    COALESCE(NULLIF(pi_orig.hsn_code, ''), 'UNSPECIFIED') AS hsn_code, " +
+                "    COALESCE(NULLIF(u.uqc_code, ''), NULLIF(u.unit_code, ''), 'OTH') AS uqc, " +
+                "    i.name AS item_name, " +
+                "    pri.item_id, " +
+                "    -(COALESCE(pri.quantity, 0) + (COALESCE(pri.loose_quantity, 0)::NUMERIC / NULLIF(COALESCE(pi_orig.unit_ratio, 1), 0))) AS unit_qty, " +
+                "    -(COALESCE(pri.quantity * COALESCE(pi_orig.unit_ratio, 1) + COALESCE(pri.loose_quantity, 0), 0)) AS total_pieces, " +
+                "    -COALESCE(pri.taxable_value, 0) AS taxable_value, " +
+                "    -COALESCE(pri.cgst_amount, 0) AS cgst_amount, " +
+                "    -COALESCE(pri.sgst_amount, 0) AS sgst_amount, " +
+                "    -COALESCE(pri.igst_amount, 0) AS igst_amount, " +
+                "    -COALESCE(pri.tax_amount, 0) AS tax_amount, " +
+                "    -COALESCE(pri.net_amount, 0) AS net_amount " +
+                "  FROM purchase_return_item pri " +
+                "  JOIN purchase_return pr ON pri.return_id = pr.id AND pr.tenant_id = pri.tenant_id " +
+                "  LEFT JOIN purchase_item pi_orig ON pri.purchase_item_id = pi_orig.id AND pi_orig.tenant_id = pri.tenant_id " +
+                "  LEFT JOIN item i ON pri.item_id = i.id AND i.tenant_id = pri.tenant_id " +
+                "  LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id " +
+                "  WHERE pr.return_date >= ? AND pr.return_date <= ? " +
+                "    AND pr.tenant_id = ? AND pri.tenant_id = ? " +
+                ") " +
+                "SELECT " +
+                "  hsn_code, " +
+                "  uqc, " +
+                "  item_name, " +
+                "  COUNT(DISTINCT item_id) AS item_count, " +
+                "  COALESCE(SUM(unit_qty), 0) AS unit_qty, " +
+                "  COALESCE(SUM(total_pieces), 0) AS total_pieces, " +
+                "  COALESCE(SUM(taxable_value), 0) AS total_taxable, " +
+                "  COALESCE(SUM(cgst_amount), 0) AS total_cgst, " +
+                "  COALESCE(SUM(sgst_amount), 0) AS total_sgst, " +
+                "  COALESCE(SUM(igst_amount), 0) AS total_igst, " +
+                "  COALESCE(SUM(tax_amount), 0) AS total_tax, " +
+                "  COALESCE(SUM(net_amount), 0) AS total_value " +
+                "FROM hsn_inward_base " +
+                "GROUP BY hsn_code, uqc, item_name";
     }
+
 
     public List<Map<String, Object>> getGstr1ExempSummary(LocalDate start, LocalDate end) {
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -757,6 +944,24 @@ public class TaxReportDAO {
                 "   AND (sinv.status IS NULL OR sinv.status <> 'Cancelled') " +
                 "   AND sinv.tenant_id = ? AND si.tenant_id = ? " +
                 "   AND (c.id IS NULL OR c.tenant_id = ?) " +
+                " UNION ALL " +
+                " SELECT " +
+                "   COALESCE(NULLIF(sinv.place_of_supply_state_code, ''), NULLIF(c.state_code, ''), " +
+                "     CASE WHEN COALESCE(c.gst_no, '') ~ '^[0-9]{2}' THEN substring(c.gst_no from 1 for 2) ELSE ? END" +
+                "   ) AS pos_state_code, " +
+                "   CASE WHEN COALESCE(NULLIF(c.gst_no, ''), '') <> '' THEN 'REG' ELSE 'UNREG' END AS recipient_type, " +
+                "   CASE WHEN COALESCE(NULLIF(COALESCE(sinv.place_of_supply_state_code, ''), NULLIF(c.state_code, ''), " +
+                "     CASE WHEN COALESCE(c.gst_no, '') ~ '^[0-9]{2}' THEN substring(c.gst_no from 1 for 2) ELSE ? END" +
+                "   ), ''), '' ) = ? THEN 'INTRA' ELSE 'INTER' END AS supply_nature, " +
+                "   COALESCE(NULLIF(sri.gst_supply_category, ''), 'TAXABLE') AS gst_supply_category, " +
+                "   -COALESCE(sri.taxable_value, 0) AS taxable_value " +
+                " FROM sales_return_item sri " +
+                " JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
+                " JOIN sales_invoice sinv ON sr.sales_id = sinv.id AND sinv.tenant_id = sr.tenant_id " +
+                " LEFT JOIN customer c ON sinv.customer_id = c.id AND c.tenant_id = sinv.tenant_id " +
+                " WHERE sr.return_date >= ? AND sr.return_date <= ? " +
+                "   AND sr.tenant_id = ? AND sri.tenant_id = ? " +
+                "   AND (c.id IS NULL OR c.tenant_id = ?) " +
                 "), bucketed AS (" +
                 " SELECT supply_nature, recipient_type, " +
                 "   SUM(CASE WHEN gst_supply_category = 'NIL_RATED' THEN taxable_value ELSE 0 END) AS nil_value, " +
@@ -773,6 +978,14 @@ public class TaxReportDAO {
             Timestamp startTs = Timestamp.valueOf(start.atStartOfDay());
             Timestamp endTs = Timestamp.valueOf(end.atTime(23, 59, 59));
             int idx = 1;
+            ps.setString(idx++, companyStateCode);
+            ps.setString(idx++, companyStateCode);
+            ps.setString(idx++, companyStateCode);
+            ps.setTimestamp(idx++, startTs);
+            ps.setTimestamp(idx++, endTs);
+            ps.setInt(idx++, tenantId);
+            ps.setInt(idx++, tenantId);
+            ps.setInt(idx++, tenantId);
             ps.setString(idx++, companyStateCode);
             ps.setString(idx++, companyStateCode);
             ps.setString(idx++, companyStateCode);
@@ -981,6 +1194,52 @@ public class TaxReportDAO {
         return report;
     }
 
+    public List<Map<String, Object>> getTrendData(LocalDate start, LocalDate end) {
+        List<Map<String, Object>> trend = new ArrayList<>();
+        int tenantId = TenantContext.getCurrentTenantId();
+        String sql = "WITH net_sales AS (" +
+                     "  SELECT invoice_date::date as dt, net_amount as val " +
+                     "  FROM sales_invoice WHERE tenant_id = ? AND (status IS NULL OR status != 'Cancelled') " +
+                     "  UNION ALL " +
+                     "  SELECT return_date::date as dt, -net_amount as val " +
+                     "  FROM sales_return WHERE tenant_id = ? " +
+                     "), " +
+                     "net_purchase AS (" +
+                     "  SELECT invoice_date::date as dt, net_amount as val " +
+                     "  FROM purchase_invoice WHERE tenant_id = ? " +
+                     "  UNION ALL " +
+                     "  SELECT return_date::date as dt, -net_amount as val " +
+                     "  FROM purchase_return WHERE tenant_id = ? " +
+                     ") " +
+                     "SELECT d.dt, " +
+                     "  COALESCE((SELECT SUM(val) FROM net_sales ns WHERE ns.dt = d.dt), 0) as sales, " +
+                     "  COALESCE((SELECT SUM(val) FROM net_purchase np WHERE np.dt = d.dt), 0) as purchase " +
+                     "FROM (SELECT generate_series(?::timestamp, ?::timestamp, '1 day')::date as dt) d " +
+                     "ORDER BY d.dt";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
+            ps.setInt(4, tenantId);
+            ps.setTimestamp(5, java.sql.Timestamp.valueOf(start.atStartOfDay()));
+            ps.setTimestamp(6, java.sql.Timestamp.valueOf(end.atTime(23, 59, 59)));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("date", rs.getDate("dt").toLocalDate());
+                    map.put("sales", JdbcUtil.safeGetBigDecimal(rs, "sales"));
+                    map.put("purchase", JdbcUtil.safeGetBigDecimal(rs, "purchase"));
+                    trend.add(map);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching trend data", e);
+        }
+        return trend;
+    }
+
     public List<Map<String, Object>> getGstDiagnosticIssues(LocalDate start, LocalDate end) {
         List<Map<String, Object>> issues = new ArrayList<>();
         int tenantId = TenantContext.getCurrentTenantId();
@@ -997,17 +1256,29 @@ public class TaxReportDAO {
                 "WHERE si.tenant_id = ? AND sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
                 "AND (si.hsn_code IS NULL OR si.hsn_code = '') GROUP BY sinv.invoice_no, sinv.invoice_date";
 
-        // 3. GSTIN Validation (Basic regex)
+        // 3. GSTIN Validation
         String gstinSql = "SELECT sinv.invoice_no, sinv.invoice_date, 'WARNING' as severity, 'Invalid Buyer GSTIN format' as message " +
                 "FROM sales_invoice sinv JOIN customer c ON sinv.customer_id = c.id " +
                 "WHERE sinv.tenant_id = ? AND sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
                 "AND c.gst_no IS NOT NULL AND c.gst_no != '' " +
                 "AND c.gst_no !~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$'";
+                
+        // 4. Business Health: Negative Stock
+        String negativeStockSql = "SELECT name as invoice_no, CURRENT_DATE as invoice_date, 'ERROR' as severity, 'Negative stock detected' as message " +
+                "FROM item WHERE tenant_id = ? AND current_stock < 0 AND is_active = true";
+
+        // 5. Business Health: Low Margin Sales (< 5%)
+        String lowMarginSql = "SELECT sinv.invoice_no, sinv.invoice_date, 'WARNING' as severity, 'Low margin sale detected' as message " +
+                "FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
+                "WHERE si.tenant_id = ? AND sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
+                "AND si.taxable_value > 0 AND (si.taxable_value - (COALESCE(si.purchase_rate, 0) * (si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0)))) / si.taxable_value < 0.05";
 
         try (Connection conn = DatabaseUtil.getConnection()) {
             runDiagnostic(conn, igstSql, tenantId, start, end, true, issues);
             runDiagnostic(conn, hsnSql, tenantId, start, end, false, issues);
             runDiagnostic(conn, gstinSql, tenantId, start, end, false, issues);
+            runDiagnostic(conn, negativeStockSql, tenantId, start, end, false, issues);
+            runDiagnostic(conn, lowMarginSql, tenantId, start, end, false, issues);
         } catch (SQLException e) {
             logger.error("Error running GST diagnostics", e);
         }
@@ -1016,10 +1287,15 @@ public class TaxReportDAO {
 
     private void runDiagnostic(Connection conn, String sql, int tenantId, LocalDate start, LocalDate end, boolean needExtraParam, List<Map<String, Object>> issues) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            int paramCount = ps.getParameterMetaData().getParameterCount();
             ps.setInt(1, tenantId);
-            ps.setDate(2, Date.valueOf(start));
-            ps.setDate(3, Date.valueOf(end));
-            if (needExtraParam) ps.setInt(4, tenantId);
+            if (paramCount >= 3) {
+                ps.setDate(2, Date.valueOf(start));
+                ps.setDate(3, Date.valueOf(end));
+            }
+            if (needExtraParam && paramCount >= 4) {
+                ps.setInt(4, tenantId);
+            }
             
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

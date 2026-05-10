@@ -39,9 +39,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.saitech.pos.util.EventBus;
+import com.saitech.pos.util.CacheManager;
+import com.saitech.pos.event.SaleCompletedEvent;
 
 public class DashboardController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(DashboardController.class);
@@ -49,7 +51,7 @@ public class DashboardController implements Initializable {
     private static final int EXPIRY_PREVIEW_LIMIT = 12;
     private static final int ANALYTICS_REFRESH_COOLDOWN_MINUTES = 60;
     private static final java.time.Duration BACKUP_WARNING_THRESHOLD = java.time.Duration.ofHours(24);
-    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::execute;
+    private static final Executor BACKGROUND_EXECUTOR = task -> AppExecutor.executeDbTask(task);
 
     @FXML
     private ScrollPane dashboardRoot;
@@ -101,24 +103,64 @@ public class DashboardController implements Initializable {
     private com.saitech.pos.dao.AnalyticsDAO analyticsDAO = new com.saitech.pos.dao.AnalyticsDAO();
     private Timeline refreshTimeline;
     private final AtomicBoolean refreshInProgress = new AtomicBoolean(false);
-    private static final AtomicBoolean analyticsRefreshInProgress = new AtomicBoolean(false);
-    private static volatile LocalDateTime lastAnalyticsRefresh = null;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         try {
             setupTables();
+            setupCharts();
             setupQuickProductSearch();
-            setupAutoRefresh();      // create timeline once
-            registerLifecycleHooks(); // stop/start on scene change
+            
+            // Subscribe to real-time events for incremental updates
+            EventBus.subscribe(SaleCompletedEvent.class, this::handleSaleCompleted);
+            
             if (dashboardRoot != null && dashboardRoot.getScene() != null) {
-                startAutoRefresh();
                 refreshDashboard();
             }
+            registerLifecycleHooks();
             applyFeatureGuards();
         } catch (Exception e) {
             logger.error("Failed to initialize dashboard", e);
             showAlert("Error", "Failed to initialize dashboard. Please check logs.");
+        }
+    }
+
+    private void setupCharts() {
+        com.saitech.pos.util.UiUtil.installChartTooltips(salesChart);
+        com.saitech.pos.util.UiUtil.installChartTooltips(paymentPieChart);
+        com.saitech.pos.util.UiUtil.installChartTooltips(topItemsChart);
+        com.saitech.pos.util.UiUtil.installChartTooltips(topDoctorsChart);
+    }
+
+    private void handleSaleCompleted(SaleCompletedEvent event) {
+        DashboardData cachedData = CacheManager.get("dashboard_data");
+        if (cachedData != null && cachedData.stats != null && cachedData.todaySales != null) {
+            // Update stats in-memory
+            BigDecimal newNet = event.getNetAmount() != null ? event.getNetAmount() : BigDecimal.ZERO;
+            
+            BigDecimal currentToday = cachedData.stats.getTodaySale() != null ? cachedData.stats.getTodaySale() : BigDecimal.ZERO;
+            cachedData.stats.setTodaySale(currentToday.add(newNet));
+            
+            BigDecimal currentMonth = cachedData.stats.getMonthSale() != null ? cachedData.stats.getMonthSale() : BigDecimal.ZERO;
+            cachedData.stats.setMonthSale(currentMonth.add(newNet));
+
+            // Update recent sales list in-memory
+            SaleInvoice invoice = event.getSaleInvoice();
+            if (invoice != null) {
+                // Create a mutable list if it's currently immutable or backed by Arrays.asList
+                List<SaleInvoice> mutableSales = new ArrayList<>(cachedData.todaySales);
+                mutableSales.add(0, invoice);
+                if (mutableSales.size() > RECENT_SALES_PREVIEW_LIMIT) {
+                    mutableSales.remove(mutableSales.size() - 1);
+                }
+                cachedData.todaySales = mutableSales;
+            }
+
+            // Update UI instantly without flickering
+            updateUI(cachedData);
+        } else {
+            // Fallback to full refresh if cache is empty
+            refreshDashboard();
         }
     }
 
@@ -283,54 +325,35 @@ public class DashboardController implements Initializable {
             return;
         }
 
-        // Show "Refreshing" state if labels are already initialized
-        if (inventoryQtyLabel != null) {
+        // 1. Try to render instantly from cache
+        DashboardData cachedData = CacheManager.get("dashboard_data");
+        if (cachedData != null && isViewAttached()) {
+            updateUI(cachedData);
+        } else if (inventoryQtyLabel != null) {
+            // Show "Refreshing" state ONLY if no cache is available
             inventoryQtyLabel.setText("Loading...");
             todaySaleLabel.setText("...");
             todayPurchaseLabel.setText("...");
         }
 
-        requestAnalyticsRefreshIfDue();
-
         javafx.concurrent.Task<DashboardData> loadTask = new javafx.concurrent.Task<>() {
             @Override
             protected DashboardData call() throws Exception {
-                CompletableFuture<DashboardStats> statsFuture =
-                        CompletableFuture.supplyAsync(dashboardDAO::getDashboardStats, BACKGROUND_EXECUTOR);
-                CompletableFuture<Map<String, BigDecimal>> topItemsFuture =
-                        CompletableFuture.supplyAsync(() -> dashboardDAO.getTopSellingItems(8), BACKGROUND_EXECUTOR);
+                // Sequential execution within a Virtual Thread is efficient and 
+                // avoids preview-feature compatibility issues across Java versions.
+                DashboardStats stats = dashboardDAO.getDashboardStats();
                 
-                CompletableFuture<Map<String, Integer>> topDoctorsFuture;
-                if (FeatureFlags.isPharmacy()) {
-                    topDoctorsFuture = CompletableFuture.supplyAsync(dashboardDAO::getDoctorPrescriptionStats, BACKGROUND_EXECUTOR);
-                } else {
-                    topDoctorsFuture = CompletableFuture.completedFuture(new HashMap<>());
-                }
+                DashboardData d = new DashboardData();
+                d.topItems = dashboardDAO.getTopSellingItems(8);
+                d.topDoctors = FeatureFlags.isPharmacy()
+                        ? dashboardDAO.getDoctorPrescriptionStats()
+                        : new HashMap<>();
+                d.riskValue = dashboardDAO.getExpiryValueRisk();
+                d.todaySales = saleDAO.getTodaySales(RECENT_SALES_PREVIEW_LIMIT);
+                d.expiringBatches = itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT);
+                d.stats = stats;
                 
-                CompletableFuture<BigDecimal> riskValueFuture =
-                        CompletableFuture.supplyAsync(dashboardDAO::getExpiryValueRisk, BACKGROUND_EXECUTOR);
-                CompletableFuture<List<SaleInvoice>> todaySalesFuture =
-                        CompletableFuture.supplyAsync(() -> saleDAO.getTodaySales(RECENT_SALES_PREVIEW_LIMIT), BACKGROUND_EXECUTOR);
-                CompletableFuture<List<ItemBatch>> expiringBatchesFuture =
-                        CompletableFuture.supplyAsync(() -> itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT), BACKGROUND_EXECUTOR);
-
-                CompletableFuture.allOf(
-                        statsFuture,
-                        topItemsFuture,
-                        topDoctorsFuture,
-                        riskValueFuture,
-                        todaySalesFuture,
-                        expiringBatchesFuture
-                ).join();
-
-                DashboardData data = new DashboardData();
-                data.stats = statsFuture.join();
-                data.topItems = topItemsFuture.join();
-                data.topDoctors = topDoctorsFuture.join();
-                data.riskValue = riskValueFuture.join();
-                data.todaySales = todaySalesFuture.join();
-                data.expiringBatches = expiringBatchesFuture.join();
-                return data;
+                return d;
             }
 
             @Override
@@ -340,6 +363,8 @@ public class DashboardController implements Initializable {
                         return;
                     }
                     DashboardData data = getValue();
+                    // 2. Cache the data for 60 seconds (60000 ms)
+                    CacheManager.put("dashboard_data", data, 60000);
                     updateUI(data);
                 } finally {
                     refreshInProgress.set(false);
@@ -360,29 +385,6 @@ public class DashboardController implements Initializable {
         AppExecutor.runTask(loadTask);
     }
 
-    private void requestAnalyticsRefreshIfDue() {
-        LocalDateTime lastRefresh = lastAnalyticsRefresh;
-        if (lastRefresh != null
-                && java.time.Duration.between(lastRefresh, LocalDateTime.now()).toMinutes() < ANALYTICS_REFRESH_COOLDOWN_MINUTES) {
-            return;
-        }
-        if (!analyticsRefreshInProgress.compareAndSet(false, true)) {
-            return;
-        }
-
-        AppExecutor.execute(() -> {
-            try {
-                logger.info("JOB ANALYTICS_CACHE action=refresh status=started");
-                if (analyticsDAO.refreshAnalyticsCache()) {
-                    lastAnalyticsRefresh = LocalDateTime.now();
-                }
-            } catch (Exception e) {
-                logger.error("Failed to refresh analytics cache", e);
-            } finally {
-                analyticsRefreshInProgress.set(false);
-            }
-        });
-    }
 
     private void updateUI(DashboardData data) {
         DashboardData resolvedData = data != null ? data : new DashboardData();
@@ -465,12 +467,6 @@ public class DashboardController implements Initializable {
         }
 
         refreshFooterAlerts();
-        
-        // Install tooltips for interactivity
-        com.saitech.pos.util.UiUtil.installChartTooltips(salesChart);
-        com.saitech.pos.util.UiUtil.installChartTooltips(paymentPieChart);
-        com.saitech.pos.util.UiUtil.installChartTooltips(topItemsChart);
-        com.saitech.pos.util.UiUtil.installChartTooltips(topDoctorsChart);
     }
 
     // Helper class for bundled data
@@ -483,42 +479,15 @@ public class DashboardController implements Initializable {
         List<ItemBatch> expiringBatches;
     }
 
-    private void setupAutoRefresh() {
-        if (refreshTimeline != null) {
-            return;
-        }
-        refreshTimeline = new Timeline(new KeyFrame(Duration.minutes(5), event -> {
-            refreshDashboard();
-        }));
-        refreshTimeline.setCycleCount(Animation.INDEFINITE);
-    }
-
     private void registerLifecycleHooks() {
         if (dashboardRoot == null) {
             return;
         }
-        // registerLifecycleHooks() starts the timeline when scene attaches, and
-        // stops it when the dashboard is navigated away from.
         dashboardRoot.sceneProperty().addListener((obs, oldScene, newScene) -> {
-            if (newScene == null) {
-                stopAutoRefresh();
-            } else {
-                startAutoRefresh();
+            if (newScene != null) {
                 refreshDashboard(); // refresh when user navigates back
             }
         });
-    }
-
-    private void startAutoRefresh() {
-        if (refreshTimeline != null && refreshTimeline.getStatus() != Animation.Status.RUNNING) {
-            refreshTimeline.play();
-        }
-    }
-
-    private void stopAutoRefresh() {
-        if (refreshTimeline != null) {
-            refreshTimeline.stop();
-        }
     }
 
     private boolean isViewAttached() {

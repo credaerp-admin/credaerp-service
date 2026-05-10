@@ -636,23 +636,31 @@ public class POSController implements Initializable {
     }
 
     private void setupTableColumns() {
-        TableFormatUtil.configureStandardTable(billTable);
+        billTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
 
-        // Proportional binding for columns (adjusted for removed free and flat disc
-        // columns)
-        TableFormatUtil.bindColumnWidth(itemNameCol, billTable, 0.25);
-        TableFormatUtil.bindColumnWidth(hsnCol, billTable, 0.09);
-        TableFormatUtil.bindColumnWidth(rackCol, billTable, 0.06);
-        TableFormatUtil.bindColumnWidth(batchCol, billTable, 0.08);
-        TableFormatUtil.bindColumnWidth(expiryCol, billTable, 0.06);
-        TableFormatUtil.bindColumnWidth(qtyCol, billTable, 0.07);
-        TableFormatUtil.bindColumnWidth(looseQtyCol, billTable, 0.04);
-        TableFormatUtil.bindColumnWidth(mrpCol, billTable, 0.07);
-        TableFormatUtil.bindColumnWidth(discCol, billTable, 0.05);
-        TableFormatUtil.bindColumnWidth(cgstCol, billTable, 0.05);
-        TableFormatUtil.bindColumnWidth(sgstCol, billTable, 0.05);
-        TableFormatUtil.bindColumnWidth(netCol, billTable, 0.09);
-        TableFormatUtil.bindColumnWidth(actionCol, billTable, 0.04);
+        itemNameCol.setPrefWidth(210);
+        hsnCol.setPrefWidth(95);
+        rackCol.setPrefWidth(85);
+        batchCol.setPrefWidth(85);
+        expiryCol.setPrefWidth(70);
+        qtyCol.setPrefWidth(60);
+        looseQtyCol.setMinWidth(40);
+        looseQtyCol.setPrefWidth(50);
+        mrpCol.setPrefWidth(80);
+        discCol.setMinWidth(60);
+        discCol.setPrefWidth(75);
+        cgstCol.setMinWidth(40);
+        cgstCol.setPrefWidth(55);
+        sgstCol.setMinWidth(40);
+        sgstCol.setPrefWidth(55);
+        netCol.setPrefWidth(95);
+        
+        actionCol.setMinWidth(35);
+        actionCol.setPrefWidth(35);
+        actionCol.setMaxWidth(35);
+
+        com.saitech.pos.model.ColumnType textType = com.saitech.pos.model.ColumnType.TEXT;
+        TableFormatUtil.setupRichCellFactory(itemNameCol, textType);
 
         if (variantCol != null) {
             variantCol.setCellValueFactory(new PropertyValueFactory<>("variantName"));
@@ -1275,6 +1283,7 @@ public class POSController implements Initializable {
             saleItem.setGenericName(item.getGenericName());
             saleItem.setRackName(item.getRackName());
             saleItem.setManufacturerName(item.getManufacturerName());
+            saleItem.setNetContent(item.getNetContent());
 
             saleItem.setVendorName(batch != null ? batch.getVendorName() : null);
             saleItem.setHsnCode(item.getHsnCode());
