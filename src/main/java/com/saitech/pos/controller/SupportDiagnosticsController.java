@@ -388,12 +388,13 @@ public class SupportDiagnosticsController implements Initializable {
                 }
 
                 File zipFile = new File(exportDir, Constants.APP_NAME + "_Support_" + timestamp + ".zip");
-                File logDir = new File("logs");
+                
+                List<File> logFiles = collectAllLogFiles();
 
                 try (FileOutputStream fos = new FileOutputStream(zipFile);
                      ZipOutputStream zos = new ZipOutputStream(fos)) {
                     writeTextEntry(zos, "diagnostics.txt", diagnosticsSnapshot);
-                    writeLogEntries(zos, logDir);
+                    writeLogEntries(zos, logFiles);
                     writeConfigEntry(zos);
                 }
                 if (!FileSecurityUtil.ensureOwnerOnlyFile(zipFile)) {
@@ -424,24 +425,65 @@ public class SupportDiagnosticsController implements Initializable {
         AppExecutor.runTask(exportTask);
     }
 
-    private void writeLogEntries(ZipOutputStream zos, File logDir) throws IOException {
-        if (!logDir.exists() || !logDir.isDirectory()) {
-            writeTextEntry(zos, "logs/README.txt",
-                    "Application log directory was not found at " + logDir.getAbsolutePath());
+    private List<File> collectAllLogFiles() {
+        List<File> allLogs = new ArrayList<>();
+        
+        // 1. Check for 'logs' directory in working dir and app home
+        List<File> logDirs = List.of(
+            new File("logs"),
+            new File(Constants.getAppHome(), "logs")
+        );
+
+        for (File dir : logDirs) {
+            if (dir.exists() && dir.isDirectory()) {
+                File[] files = dir.listFiles((d, name) -> 
+                    name.endsWith(".log") || name.matches(".*\\.log\\.\\d+") || name.endsWith(".txt")
+                );
+                if (files != null) {
+                    allLogs.addAll(Arrays.asList(files));
+                }
+            }
+        }
+
+        // 2. Check for individual log files in working dir and app home
+        List<File> possibleRoots = List.of(
+            new File("."),
+            new File(Constants.getAppHome())
+        );
+
+        for (File root : possibleRoots) {
+            if (root.exists() && root.isDirectory()) {
+                File[] files = root.listFiles((d, name) -> 
+                    name.equals("pos-application.log") || name.equals("app.log") || name.equals("out.log")
+                );
+                if (files != null) {
+                    allLogs.addAll(Arrays.asList(files));
+                }
+            }
+        }
+
+        // De-duplicate by absolute path
+        return allLogs.stream()
+            .filter(f -> f.exists() && f.isFile())
+            .collect(java.util.stream.Collectors.toMap(
+                File::getAbsolutePath,
+                f -> f,
+                (f1, f2) -> f1
+            ))
+            .values().stream()
+            .sorted(Comparator.comparing(File::getName))
+            .toList();
+    }
+
+    private void writeLogEntries(ZipOutputStream zos, List<File> logFiles) throws IOException {
+        if (logFiles.isEmpty()) {
+            writeTextEntry(zos, "logs/README.txt", "No log files were found in the standard locations.");
             return;
         }
 
-        File[] logs = logDir.listFiles((dir, name) ->
-                name.endsWith(".log") || name.matches(".*\\.log\\.\\d+") || name.endsWith(".txt"));
-        if (logs == null || logs.length == 0) {
-            writeTextEntry(zos, "logs/README.txt",
-                    "No log files were found in " + logDir.getAbsolutePath());
-            return;
-        }
-
-        Arrays.sort(logs, Comparator.comparing(File::getName));
         byte[] bytes = new byte[ZIP_BUFFER_SIZE];
-        for (File file : logs) {
+        for (File file : logFiles) {
+            // Use a flat 'logs/' structure in the ZIP regardless of source location
             ZipEntry zipEntry = new ZipEntry("logs/" + file.getName());
             zos.putNextEntry(zipEntry);
             try (FileInputStream fis = new FileInputStream(file)) {

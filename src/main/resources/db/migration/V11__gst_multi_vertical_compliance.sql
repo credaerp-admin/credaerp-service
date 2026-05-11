@@ -89,7 +89,7 @@ UPDATE vendor SET vendor_type = 'COMPOSITION', itc_blocked = TRUE
 WHERE gst_registration_type = 'COMPOSITION' AND tenant_id = 1;
 
 UPDATE vendor SET vendor_type = 'UNREGISTERED', itc_blocked = TRUE
-WHERE (gst_no IS NULL OR gst_no = '') AND is_registered = FALSE AND tenant_id = 1;
+WHERE (gst_no IS NULL OR gst_no = '') AND gst_registration_type = 'UNREGISTERED' AND tenant_id = 1;
 
 UPDATE vendor SET vendor_type = 'REGULAR', itc_blocked = FALSE
 WHERE gst_registration_type = 'REGISTERED' AND tenant_id = 1;

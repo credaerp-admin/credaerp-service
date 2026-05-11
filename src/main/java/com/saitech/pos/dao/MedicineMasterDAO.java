@@ -100,17 +100,27 @@ public class MedicineMasterDAO {
     }
 
     public void initializeMasterData() {
+        boolean empty = false;
         try (Connection conn = DatabaseUtil.getConnection()) {
             ensureSchema(conn);
-            if (isEmpty(conn)) {
-                logger.info("SYSTEM STARTUP_JOB action=seed_medicine_master status=started");
-                populateDataFromResources();
-            }
-            importCuratedFallbackData();
+            empty = isEmpty(conn);
+        } catch (Exception e) {
+            logger.error("Error during medicine master schema initialization", e);
+            return;
+        }
+
+        if (empty) {
+            logger.info("SYSTEM STARTUP_JOB action=seed_medicine_master status=started");
+            populateDataFromResources();
+        }
+        
+        importCuratedFallbackData();
+
+        try (Connection conn = DatabaseUtil.getConnection()) {
             ensureIndexes(conn);
             logger.info("SYSTEM STARTUP_JOB action=seed_medicine_master status=ready");
         } catch (Exception e) {
-            logger.error("Error initializing medicine master data", e);
+            logger.error("Error during medicine master index maintenance", e);
         }
     }
 
@@ -242,7 +252,7 @@ public class MedicineMasterDAO {
                     
                     try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
                         int batchCount = 0;
-                        while (batchCount < 50000 && (line = reader.readLine()) != null) {
+                        while (batchCount < 10000 && (line = reader.readLine()) != null) {
                             try {
                                 String[] parts = splitCsvLine(line);
                                 String brandName = normalize(parts, resolveIndex(headerIndexes, "brand_name"), 255);

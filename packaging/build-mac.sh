@@ -1,9 +1,12 @@
 #!/bin/bash
 set -e
 
+# Change to the project root directory (parent of the script's directory)
+cd "$(dirname "$0")/.."
+
 # Configuration
 APP_NAME="TillioPOS"
-APP_VERSION="1.0.0"
+APP_VERSION="1.0.1"
 MAIN_CLASS="com.saitech.pos.Launcher"
 FAT_JAR="pos-1.0-SNAPSHOT.jar"
 # Modules identified by jdeps plus desktop/security extensions for JavaFX/Postgres/HTTPS
