@@ -41,8 +41,8 @@ jobs:
           git config --global user.name "Arogya-Sync-Bot"
           git config --global user.email "bot@saitech-systems.com"
           
-          # Clone the destination repo
-          git clone https://x-access-token:${API_TOKEN_GITHUB}@github.com/SAdhikari2/medicines-catalog.git dest_repo
+          # Clone the destination repo using the PAT for authentication
+          git clone https://${API_TOKEN_GITHUB}@github.com/SAdhikari2/medicines-catalog.git dest_repo
           
           # Move the updated CSV
           mv output/medicines_latest.csv dest_repo/medicines_latest.csv
