@@ -53,7 +53,8 @@ $JAVA_HOME/bin/jpackage \
   --java-options "-XX:+UseZGC" \
   --java-options "-XX:+ZGenerational" \
   --java-options "-Xmx1G" \
-  --java-options "--enable-native-access=ALL-UNNAMED"
+  --java-options "--enable-native-access=ALL-UNNAMED" \
+  --icon assets/arogyapos_icon.icns
 
 echo "=== Build Complete! ==="
 echo "Application DMG available at: $OUTPUT_DIR"
