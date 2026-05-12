@@ -27,11 +27,12 @@ jobs:
         run: |
           mkdir -p output
           echo "Running OTC Scraper..."
-          python3 scripts/scrape_1mg_otc.py output/medicines_latest.csv
+          # Append new OTC items to our master repository file
+          python3 scripts/scrape_1mg_otc.py scripts/medicines_master.csv
           
           echo "Running Enrichment Pipeline..."
-          # Pass paths: master_csv, harvest_json, output_csv
-          python3 scripts/enrich_all_600k.py output/medicines_latest.csv scripts/mrp_harvest_clean.json output/medicines_latest.csv
+          # Process the entire master file and output the final synced CSV
+          python3 scripts/enrich_all_600k.py scripts/medicines_master.csv scripts/mrp_harvest_clean.json output/medicines_latest.csv
 
       - name: Push to Catalog Repository
         env:

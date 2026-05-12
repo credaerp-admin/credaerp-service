@@ -8,6 +8,7 @@ import csv
 import re
 import sys
 import time
+import os
 import requests
 from xml.etree import ElementTree as ET
 
@@ -47,8 +48,15 @@ def main():
     
     otc_urls = [s.find("s:loc", NS).text for s in root.findall("s:sitemap", NS) if "sitemap_otc_" in s.find("s:loc", NS).text]
     
+    # Prepare file
+    file_exists = os.path.isfile(OUTPUT_CSV)
+    
     with open(OUTPUT_CSV, 'a', newline='', encoding='utf-8') as f:
         writer = csv.writer(f)
+        
+        # Write header if new file
+        if not file_exists or os.path.getsize(OUTPUT_CSV) == 0:
+            writer.writerow(['brand_name', 'generic_name1', 'manufacturer_name', 'is_prescription_required', 'pack_size_label', 'category', 'hsn_code', 'mrp'])
         for i, sm_url in enumerate(otc_urls):
             print(f"[{i+1}/{len(otc_urls)}] {sm_url.split('/')[-1]}")
             sm_root = fetch_xml(sm_url)
