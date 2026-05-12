@@ -134,7 +134,7 @@ public class Constants {
     public static final boolean MEDICINE_UPDATE_AUTO_ENABLED =
             getBooleanProperty("app.medicine.update.auto.enabled", true);
     public static final String MEDICINE_UPDATE_URL =
-            getProperty("app.medicine.update.url", "https://raw.githubusercontent.com/saitech-systems/medicines-catalog/main/medicines_latest.csv");
+            getProperty("app.medicine.update.url", "https://raw.githubusercontent.com/SAdhikari2/medicines-catalog/main/medicines_latest.csv");
     public static final int MEDICINE_UPDATE_CHECK_INTERVAL_HOURS =
             getIntProperty("app.medicine.update.check.interval.hours", 168);
     public static final int MEDICINE_UPDATE_CONNECT_TIMEOUT_MS =

@@ -1,9 +1,12 @@
 #!/bin/bash
 set -e
 
+# Change to the project root directory (parent of the script's directory)
+cd "$(dirname "$0")/.."
+
 # Configuration
 APP_NAME="TillioPOS"
-APP_VERSION="1.0.0"
+APP_VERSION="1.0.1"
 MAIN_CLASS="com.saitech.pos.Launcher"
 FAT_JAR="pos-1.0-SNAPSHOT.jar"
 # Modules identified by jdeps plus desktop/security extensions for JavaFX/Postgres/HTTPS
@@ -50,7 +53,8 @@ $JAVA_HOME/bin/jpackage \
   --java-options "-XX:+UseZGC" \
   --java-options "-XX:+ZGenerational" \
   --java-options "-Xmx1G" \
-  --java-options "--enable-native-access=ALL-UNNAMED"
+  --java-options "--enable-native-access=ALL-UNNAMED" \
+  --icon assets/arogyapos_icon.icns
 
 echo "=== Build Complete! ==="
 echo "Application DMG available at: $OUTPUT_DIR"

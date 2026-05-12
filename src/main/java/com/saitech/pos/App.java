@@ -160,6 +160,11 @@ public class App extends Application {
         Scene scene = UiUtil.createStyledScene(getClass(), root);
 
         stage.setTitle(businessName + " — Tillio POS");
+        try {
+            stage.getIcons().add(new javafx.scene.image.Image(getClass().getResourceAsStream("/images/icon.png")));
+        } catch (Exception e) {
+            logger.warn("Could not load application icon: {}", e.getMessage());
+        }
         stage.setScene(scene);
         stage.setMaximized(false);
         stage.show();
