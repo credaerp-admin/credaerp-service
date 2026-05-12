@@ -204,7 +204,7 @@ def main():
     # ================================================================
     # STEP 3: Ultra-Fidelity Enrichment Pass
     # ================================================================
-    print(f"\n[3/4] Enriching 600,000 records...")
+    print(f"\n[3/4] Enriching master records...")
 
     stats = {
         'total': 0, 'price_refreshed': 0,
