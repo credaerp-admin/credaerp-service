@@ -40,16 +40,11 @@ public class LicenseActivationController implements Initializable {
     @FXML private Button exportInstalledKeyButton;
 
     private final CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
-    private static class LicenseScreenState {
-        final String fingerprint;
-        final String branding;
-        final LicenseInfo existingLicense;
-        LicenseScreenState(String fingerprint, String branding, LicenseInfo existingLicense) {
-            this.fingerprint = fingerprint;
-            this.branding = branding;
-            this.existingLicense = existingLicense;
-        }
-    }
+    static record LicenseScreenState(
+        String fingerprint,
+        String branding,
+        LicenseInfo existingLicense
+    ) {}
 
     private boolean activated = false;
     private LicenseInfo currentLicense;
@@ -72,11 +67,11 @@ public class LicenseActivationController implements Initializable {
             @Override
             protected void succeeded() {
                 LicenseScreenState screenState = getValue();
-                fingerprintLabel.setText("Machine ID: " + screenState.fingerprint);
-                brandingLabel.setText(screenState.branding);
-                if (screenState.existingLicense != null) {
-                    currentLicense = screenState.existingLicense;
-                    showLicenseStatus(screenState.existingLicense);
+                fingerprintLabel.setText("Machine ID: " + screenState.fingerprint());
+                brandingLabel.setText(screenState.branding());
+                if (screenState.existingLicense() != null) {
+                    currentLicense = screenState.existingLicense();
+                    showLicenseStatus(screenState.existingLicense());
                     statusLabel.setText("Existing license detected.");
                     statusLabel.setStyle("-fx-text-fill: #dfe6e9; -fx-font-weight: bold;");
                 } else {

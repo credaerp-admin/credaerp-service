@@ -100,11 +100,12 @@ public class DatabaseInitializer {
 
                     // 2. Medicine catalog and HSN init
                     if (FeatureFlags.isMedicineCatalogEnabled()) {
-                        new MedicineMasterDAO().initializeMasterData();
-                        new HsnMasterDAO().initializeMasterData();
-                        checkForMedicineUpdates(false);
+                        new MedicineMasterDAO().ensureInfrastructure();
+                        new HsnMasterDAO().ensureInfrastructure(true); // HSN is small and vital, keep seeding
+                        // We no longer call checkForMedicineUpdates(false) on startup 
+                        // to maximize performance. User can sync manually.
                     } else {
-                        new HsnMasterDAO().initializeMasterData();
+                        new HsnMasterDAO().ensureInfrastructure(true);
                     }
                     
                     logger.info("Background task: Heavy DB initialization completed.");

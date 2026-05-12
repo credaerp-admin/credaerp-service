@@ -100,27 +100,19 @@ public class MedicineMasterDAO {
     }
 
     public void initializeMasterData() {
-        boolean empty = false;
+        ensureInfrastructure();
+    }
+
+    /**
+     * Ensures the database table and performance indexes exist, but does NOT
+     * load any data. This is called on startup for performance.
+     */
+    public void ensureInfrastructure() {
         try (Connection conn = DatabaseUtil.getConnection()) {
             ensureSchema(conn);
-            empty = isEmpty(conn);
-        } catch (Exception e) {
-            logger.error("Error during medicine master schema initialization", e);
-            return;
-        }
-
-        if (empty) {
-            logger.info("SYSTEM STARTUP_JOB action=seed_medicine_master status=started");
-            populateDataFromResources();
-        }
-        
-        importCuratedFallbackData();
-
-        try (Connection conn = DatabaseUtil.getConnection()) {
             ensureIndexes(conn);
-            logger.info("SYSTEM STARTUP_JOB action=seed_medicine_master status=ready");
         } catch (Exception e) {
-            logger.error("Error during medicine master index maintenance", e);
+            logger.error("Error ensuring medicine master infrastructure", e);
         }
     }
 
