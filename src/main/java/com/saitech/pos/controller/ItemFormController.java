@@ -1125,6 +1125,10 @@ public class ItemFormController {
     @FXML
     private Button cancelButton;
 
+    private String safeTrim(String text) {
+        return text == null ? "" : text.trim();
+    }
+
     @FXML
     public void handleSave() {
         if (isInputValid()) {
@@ -1141,7 +1145,7 @@ public class ItemFormController {
             setHsnFieldValue(effectiveHsn);
 
             // Populate currentItem from fields
-            currentItem.setName(nameField.getText().toUpperCase());
+            currentItem.setName(safeTrim(nameField.getText()).toUpperCase());
             currentItem.setHsnCode(effectiveHsn);
             // Auto-generate barcode at save time if still blank (e.g. manual entry without autocomplete)
             if (barcodeField.getText() == null || barcodeField.getText().trim().isEmpty()) {
@@ -1155,16 +1159,16 @@ public class ItemFormController {
             currentItem.setReorderLevel(Integer.parseInt(reorderLevelField.getText()));
             currentItem.setPrescriptionRequired(rxRequiredCheckBox.isSelected());
             currentItem.setLooseSale(looseSaleCheckBox.isSelected());
-            currentItem.setNetContent(netContentField.getText().trim());
-            currentItem.setNote(noteField.getText().trim());
+            currentItem.setNetContent(safeTrim(netContentField.getText()));
+            currentItem.setNote(safeTrim(noteField.getText()));
             currentItem.setRatio(parseRequiredPositiveRatio(ratioField.getText() != null && !ratioField.getText().trim().isEmpty() ? ratioField.getText().trim() : "1"));
-            try { currentItem.setMarkupPercentage(new BigDecimal(markupField.getText().trim())); } catch (Exception e) { currentItem.setMarkupPercentage(null); }
+            try { currentItem.setMarkupPercentage(new BigDecimal(safeTrim(markupField.getText()))); } catch (Exception e) { currentItem.setMarkupPercentage(null); }
 
             // Populate Retail Fields
-            if (colorField != null) currentItem.setColor(colorField.getText().trim());
-            if (sizeField != null) currentItem.setSize(sizeField.getText().trim());
-            if (styleCodeField != null) currentItem.setStyleCode(styleCodeField.getText().trim());
-            if (materialField != null) currentItem.setMaterial(materialField.getText().trim());
+            if (colorField != null) currentItem.setColor(safeTrim(colorField.getText()));
+            if (sizeField != null) currentItem.setSize(safeTrim(sizeField.getText()));
+            if (styleCodeField != null) currentItem.setStyleCode(safeTrim(styleCodeField.getText()));
+            if (materialField != null) currentItem.setMaterial(safeTrim(materialField.getText()));
             if (genderComboBox != null) currentItem.setGender(genderComboBox.getValue());
 
             Schedule schedule = scheduleComboBox.getValue();
@@ -1196,8 +1200,8 @@ public class ItemFormController {
 
 
             final Item itemToSave = currentItem;
-            final String manufacturerName = manufacturerField.getText().trim().toUpperCase();
-            final String brandName = brandField.getText().trim().toUpperCase();
+            final String manufacturerName = safeTrim(manufacturerField.getText()).toUpperCase();
+            final String brandName = safeTrim(brandField.getText()).toUpperCase();
             final Tax selectedTax = taxComboBox.getValue();
             if (selectedTax != null) {
                 itemToSave.setTaxId(selectedTax.getId());
