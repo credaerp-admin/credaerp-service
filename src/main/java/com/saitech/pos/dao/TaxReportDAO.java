@@ -3,6 +3,7 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
+import com.saitech.pos.util.QueryResultCache;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,6 +32,10 @@ public class TaxReportDAO {
     private final CompanySettingsDAO companySettingsDAO = new CompanySettingsDAO();
 
     public List<Map<String, Object>> getGSTSummaryReport(LocalDate start, LocalDate end) {
+        String cacheKey = "tenant_" + TenantContext.getCurrentTenantId() + "_gst_summary_" + start + "_" + end;
+        List<Map<String, Object>> cached = QueryResultCache.getInstance().get(cacheKey);
+        if (cached != null) return cached;
+
         List<Map<String, Object>> reports = new ArrayList<>();
         String sql = "WITH net_base AS (" +
                      "  SELECT " +
@@ -99,10 +104,18 @@ public class TaxReportDAO {
         } catch (SQLException e) {
             logger.error("Error generating GST summary report", e);
         }
+        
+        if (!reports.isEmpty()) {
+            QueryResultCache.getInstance().put(cacheKey, reports, 300); // Cache for 5 mins
+        }
         return reports;
     }
 
     public Map<String, BigDecimal> getGSTOverallSummary(LocalDate start, LocalDate end) {
+        String cacheKey = "tenant_" + TenantContext.getCurrentTenantId() + "_gst_overall_" + start + "_" + end;
+        Map<String, BigDecimal> cached = QueryResultCache.getInstance().get(cacheKey);
+        if (cached != null) return cached;
+
         Map<String, BigDecimal> summary = new HashMap<>();
         // FIX: Use net approach (sales MINUS returns) — same pattern as GSTR-3B outward_base CTE.
         // Previously this query only summed sales_item and never subtracted sales_return_item,
@@ -158,7 +171,11 @@ public class TaxReportDAO {
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error generating overall GST summary", e);
+            logger.error("Error getting GST overall summary", e);
+        }
+        
+        if (!summary.isEmpty()) {
+            QueryResultCache.getInstance().put(cacheKey, summary, 300); // 5 mins
         }
         return summary;
     }
@@ -184,6 +201,10 @@ public class TaxReportDAO {
     }
 
     public Map<String, BigDecimal> getITCOverallSummary(LocalDate start, LocalDate end) {
+        String cacheKey = "tenant_" + TenantContext.getCurrentTenantId() + "_itc_overall_" + start + "_" + end;
+        Map<String, BigDecimal> cached = QueryResultCache.getInstance().get(cacheKey);
+        if (cached != null) return cached;
+
         Map<String, BigDecimal> summary = new HashMap<>();
         String itcSql = "WITH purchase_base AS (" +
                         "  SELECT pitem.net_amount - pitem.tax_amount as taxable, pitem.cgst_amount, pitem.sgst_amount, pitem.igst_amount, pinv.is_reverse_charge " +
@@ -248,7 +269,11 @@ public class TaxReportDAO {
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error generating overall ITC summary", e);
+            logger.error("Error getting ITC overall summary", e);
+        }
+        
+        if (!summary.isEmpty()) {
+            QueryResultCache.getInstance().put(cacheKey, summary, 300); // 5 mins
         }
         return summary;
     }
