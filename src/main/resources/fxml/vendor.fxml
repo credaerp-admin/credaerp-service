@@ -10,7 +10,6 @@
     <HBox spacing="15" alignment="CENTER_LEFT">
         <Label text="🏭 Vendor / Supplier Master" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: #1e293b;" />
         <Region HBox.hgrow="ALWAYS" />
-        <Button text="✖ CLOSE" onAction="#handleClose" styleClass="action-button" style="-fx-background-color: #64748b;" />
         <Button fx:id="newVendorBtn" text="➕ NEW VENDOR" onAction="#handleNewVendor" styleClass="action-button, success" />
     </HBox>
 

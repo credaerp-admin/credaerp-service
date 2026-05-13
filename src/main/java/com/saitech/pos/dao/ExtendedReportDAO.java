@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
+import com.saitech.pos.util.QueryResultCache;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -972,6 +973,10 @@ public class ExtendedReportDAO {
     }
 
     public List<Map<String, Object>> getAdvanceOrderFulfillmentReport(LocalDate startDate, LocalDate endDate) {
+        String cacheKey = "tenant_" + TenantContext.getCurrentTenantId() + "_ao_fulfillment_" + startDate + "_" + endDate;
+        List<Map<String, Object>> cached = QueryResultCache.getInstance().get(cacheKey);
+        if (cached != null) return cached;
+
         List<Map<String, Object>> rows = new ArrayList<>();
         String sql = "SELECT ao.order_no, " +
                 "COALESCE(aor.received_at::date, DATE(ao.created_at)) AS report_date, " +
@@ -1039,6 +1044,10 @@ public class ExtendedReportDAO {
             }
         } catch (SQLException e) {
             logger.error("Error generating advance order fulfillment report", e);
+        }
+        
+        if (!rows.isEmpty()) {
+            QueryResultCache.getInstance().put(cacheKey, rows, 300); // 5 mins
         }
         return rows;
     }
@@ -1172,6 +1181,10 @@ public class ExtendedReportDAO {
     }
 
     public List<Map<String, Object>> getPurchaseReconciliationReport(LocalDate startDate, LocalDate endDate) {
+        String cacheKey = "tenant_" + TenantContext.getCurrentTenantId() + "_purchase_recon_" + startDate + "_" + endDate;
+        List<Map<String, Object>> cached = QueryResultCache.getInstance().get(cacheKey);
+        if (cached != null) return cached;
+
         List<Map<String, Object>> rows = new ArrayList<>();
         String sql = "WITH line_summary AS (" +
                 "  SELECT p.id AS purchase_id, " +
@@ -1476,6 +1489,10 @@ public class ExtendedReportDAO {
             }
         } catch (SQLException e) {
             logger.error("Error generating purchase reconciliation report", e);
+        }
+        
+        if (!rows.isEmpty()) {
+            QueryResultCache.getInstance().put(cacheKey, rows, 300); // 5 mins
         }
         return rows;
     }

@@ -228,13 +228,6 @@ public class VendorMasterController implements Initializable {
     }
 
     @FXML
-    private void handleClose() {
-        if (vendorTable != null && vendorTable.getScene() != null && vendorTable.getScene().getWindow() != null) {
-            vendorTable.getScene().getWindow().hide();
-        }
-    }
-
-    @FXML
     public void handleSearch() {
         currentPage = 0;
         loadVendors();

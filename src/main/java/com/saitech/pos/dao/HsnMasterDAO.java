@@ -54,10 +54,14 @@ public class HsnMasterDAO {
     }
 
     public void initializeMasterData() {
+        ensureInfrastructure(true);
+    }
+
+    public void ensureInfrastructure(boolean populateIfEmpty) {
         try {
-            ensureSchema(true);
+            ensureSchema(populateIfEmpty);
         } catch (SQLException e) {
-            logger.error("Error initializing HSN master data schema", e);
+            logger.error("Error ensuring HSN master infrastructure", e);
         }
     }
 
