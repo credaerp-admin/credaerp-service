@@ -1297,6 +1297,7 @@ public class PurchaseController implements Initializable {
             pi.setMrp(mrp);
             pi.setTaxPercent(taxPercent);
             pi.setPurchaseRate(purchaseRate);
+            pi.setCessPercent(selectedItem.getCessPercent() != null ? selectedItem.getCessPercent() : BigDecimal.ZERO);
 
             purchaseItems.add(pi);
             updateTotals();
@@ -1572,6 +1573,7 @@ public class PurchaseController implements Initializable {
 
         BigDecimal totalTax = BigDecimal.ZERO;
         BigDecimal totalSubtotal = BigDecimal.ZERO;
+        BigDecimal sumLineNet = BigDecimal.ZERO;
 
         // Step 2: Proportional Allocation and Tax Calculation
         for (PurchaseItem item : purchaseItems) {
@@ -1586,13 +1588,13 @@ public class PurchaseController implements Initializable {
             
             BigDecimal adjustedTaxableValue = itemGrossBase.subtract(allocatedDiscount);
             
-            // Centralized Tax Calculation
+            BigDecimal cessPct = item.getCessPercent() != null ? item.getCessPercent() : BigDecimal.ZERO;
             TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
                     adjustedTaxableValue,
                     item.getTaxPercent(),
                     isInterstatePurchase,
-                    false // Exclusive (base rate given)
-            );
+                    false,
+                    cessPct);
             
             // Update Item state (transient/calculated fields)
             item.setDiscountAmount(allocatedDiscount);
@@ -1600,6 +1602,7 @@ public class PurchaseController implements Initializable {
             item.setSgstAmount(breakdown.getSgst());
             item.setIgstAmount(breakdown.getIgst());
             item.setTaxAmount(breakdown.getTotalTax());
+            item.setCessAmount(breakdown.getCessAmount());
             item.setNetAmount(breakdown.getNetAmount());
             
             // Landed Cost per piece
@@ -1611,11 +1614,12 @@ public class PurchaseController implements Initializable {
             }
             
             totalSubtotal = totalSubtotal.add(itemGrossBase);
-            totalTax = totalTax.add(breakdown.getTotalTax());
+            totalTax = totalTax.add(breakdown.getTotalTax()).add(breakdown.getCessAmount());
+            sumLineNet = sumLineNet.add(breakdown.getNetAmount());
         }
 
         BigDecimal otherCharges = parseSafeBigDecimal(otherChargesField.getText());
-        BigDecimal unroundedTotal = totalSubtotal.subtract(cashDiscount).add(totalTax).add(otherCharges);
+        BigDecimal unroundedTotal = sumLineNet.add(otherCharges);
         BigDecimal netTotal = unroundedTotal.setScale(0, RoundingMode.HALF_UP);
         BigDecimal roundOff = netTotal.subtract(unroundedTotal);
 

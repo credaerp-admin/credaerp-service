@@ -783,13 +783,14 @@ public class ExtendedReportDAO {
     public List<Map<String, Object>> getGroupwiseStockValue() {
         List<Map<String, Object>> rows = new ArrayList<>();
         String sql = "SELECT COALESCE(NULLIF(TRIM(g.name), ''), 'Ungrouped') AS group_name, " +
-                "COUNT(i.id) AS item_count, " +
-                "SUM(COALESCE(i.current_stock, 0)) AS stock_qty, " +
-                "SUM((COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(i.purchase_rate, 0)) AS cost_value, " +
-                "SUM((COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(i.mrp, 0)) AS mrp_value " +
+                "COUNT(DISTINCT i.id) AS item_count, " +
+                "SUM(COALESCE(ib.quantity, 0)) AS stock_qty, " +
+                "SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
+                "SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(ib.mrp, 0)) AS mrp_value " +
                 "FROM item i " +
+                "JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
                 "LEFT JOIN item_group g ON i.item_group_id = g.id AND g.tenant_id = i.tenant_id " +
-                "WHERE i.tenant_id = ? AND COALESCE(i.current_stock, 0) > 0 " +
+                "WHERE i.tenant_id = ? AND COALESCE(ib.quantity, 0) > 0 " +
                 "GROUP BY COALESCE(NULLIF(TRIM(g.name), ''), 'Ungrouped') " +
                 "ORDER BY cost_value DESC, group_name ASC";
 
@@ -809,6 +810,70 @@ public class ExtendedReportDAO {
             }
         } catch (SQLException e) {
             logger.error("Error generating groupwise stock value report", e);
+        }
+        return rows;
+    }
+
+    /**
+     * Item-level stock valuation: batch quantities × batch rates (Tally/Marg-style).
+     * Items with stock on the master only (no positive batch rows) use item master purchase/MRP rates.
+     */
+    public List<Map<String, Object>> getItemWiseStockValuationReport() {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String sql =
+                "WITH batch_lines AS (" +
+                "  SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, " +
+                "         SUM(ib.quantity)::bigint AS stock_qty, " +
+                "         SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
+                "         SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(ib.mrp, 0)) AS mrp_value " +
+                "  FROM item i " +
+                "  JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
+                "  WHERE i.tenant_id = ? AND COALESCE(ib.quantity, 0) > 0 " +
+                "  GROUP BY i.id, i.name, i.ratio " +
+                "), master_only AS (" +
+                "  SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, i.current_stock::bigint AS stock_qty, " +
+                "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(i.purchase_rate, 0) AS cost_value, " +
+                "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(i.mrp, 0) AS mrp_value " +
+                "  FROM item i " +
+                "  WHERE i.tenant_id = ? AND COALESCE(i.current_stock, 0) > 0 " +
+                "    AND NOT EXISTS (" +
+                "      SELECT 1 FROM item_batch ib2 WHERE ib2.item_id = i.id AND ib2.tenant_id = i.tenant_id AND COALESCE(ib2.quantity, 0) > 0" +
+                "    )" +
+                ") " +
+                "SELECT * FROM batch_lines WHERE stock_qty > 0 " +
+                "UNION ALL " +
+                "SELECT * FROM master_only WHERE stock_qty > 0 " +
+                "ORDER BY item_name";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(1, tenantId);
+            ps.setInt(2, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("item_id", JdbcUtil.safeGetInt(rs, "item_id"));
+                    row.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
+                    row.put("ratio", JdbcUtil.safeGetBigDecimal(rs, "ratio"));
+                    row.put("stock_qty", JdbcUtil.safeGetBigDecimal(rs, "stock_qty"));
+                    row.put("cost_value", JdbcUtil.safeGetBigDecimal(rs, "cost_value"));
+                    row.put("mrp_value", JdbcUtil.safeGetBigDecimal(rs, "mrp_value"));
+                    BigDecimal ratio = JdbcUtil.safeGetBigDecimal(rs, "ratio");
+                    BigDecimal stockQty = JdbcUtil.safeGetBigDecimal(rs, "stock_qty");
+                    BigDecimal costVal = JdbcUtil.safeGetBigDecimal(rs, "cost_value");
+                    BigDecimal packEq = ratio != null && ratio.compareTo(BigDecimal.ZERO) > 0
+                            ? stockQty.divide(ratio, 8, RoundingMode.HALF_UP)
+                            : stockQty;
+                    BigDecimal avgPurchase = packEq.compareTo(BigDecimal.ZERO) > 0
+                            ? costVal.divide(packEq, 4, RoundingMode.HALF_UP)
+                            : BigDecimal.ZERO;
+                    row.put("avg_purchase_rate", avgPurchase);
+                    rows.add(row);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error generating item-wise stock valuation report", e);
         }
         return rows;
     }
@@ -2366,5 +2431,23 @@ public class ExtendedReportDAO {
             logger.error("Error generating audit trail report", e);
         }
         return rows;
+    }
+
+    public List<Map<String, Object>> getTrialBalanceReport(LocalDate start, LocalDate end) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return new GlVoucherDAO().trialBalance(conn, TenantContext.getCurrentTenantId(), start, end);
+        } catch (SQLException e) {
+            logger.error("Error generating trial balance", e);
+            return new ArrayList<>();
+        }
+    }
+
+    public List<Map<String, Object>> getGlVoucherRegisterReport(LocalDate start, LocalDate end) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return new GlVoucherDAO().voucherRegister(conn, TenantContext.getCurrentTenantId(), start, end);
+        } catch (SQLException e) {
+            logger.error("Error generating GL voucher register", e);
+            return new ArrayList<>();
+        }
     }
 }

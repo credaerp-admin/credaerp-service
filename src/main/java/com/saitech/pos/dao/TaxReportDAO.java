@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.GstGstr1TurnoverUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.QueryResultCache;
 import com.saitech.pos.util.TenantContext;
@@ -25,6 +26,11 @@ import com.saitech.pos.exception.GstReportingException;
 
 public class TaxReportDAO {
     private static final Logger logger = LoggerFactory.getLogger(TaxReportDAO.class);
+
+    /** Logs intra-state CGST/SGST asymmetry without altering book values (Tally-grade fidelity). */
+    private static void logIntraStateCgstSgstMismatchIfAny(BigDecimal igst, BigDecimal cgst, BigDecimal sgst, String context) {
+        GstGstr1TurnoverUtil.warnIfIntraStateCgstSgstMismatch(logger, igst, cgst, sgst, context);
+    }
     private static final LocalDate B2CL_THRESHOLD_CHANGE_DATE = LocalDate.of(2024, 8, 1);
     private static final BigDecimal B2CL_THRESHOLD_OLD = new BigDecimal("250000");
     private static final BigDecimal B2CL_THRESHOLD_CURRENT = new BigDecimal("100000");
@@ -85,11 +91,7 @@ public class TaxReportDAO {
                     BigDecimal sgst = JdbcUtil.safeGetBigDecimal(rs, "total_sgst");
                     BigDecimal igst = JdbcUtil.safeGetBigDecimal(rs, "total_igst");
 
-                    if (igst.compareTo(BigDecimal.ZERO) == 0 && cgst.compareTo(sgst) != 0) {
-                        BigDecimal maxTax = cgst.max(sgst);
-                        cgst = maxTax;
-                        sgst = maxTax;
-                    }
+                    logIntraStateCgstSgstMismatchIfAny(igst, cgst, sgst, "getGSTSummaryReport");
 
                     map.put("rate", rate);
                     map.put("taxable_value", JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
@@ -157,11 +159,7 @@ public class TaxReportDAO {
                     BigDecimal sgst = JdbcUtil.safeGetBigDecimal(rs, "total_sgst");
                     BigDecimal igst = JdbcUtil.safeGetBigDecimal(rs, "total_igst");
 
-                    if (igst.compareTo(BigDecimal.ZERO) == 0 && cgst.compareTo(sgst) != 0) {
-                        BigDecimal maxTax = cgst.max(sgst);
-                        cgst = maxTax;
-                        sgst = maxTax;
-                    }
+                    logIntraStateCgstSgstMismatchIfAny(igst, cgst, sgst, "getGSTOverallSummary");
 
                     summary.put("total_sales", JdbcUtil.safeGetBigDecimal(rs, "total_sales"));
                     summary.put("total_cgst", cgst);
@@ -243,12 +241,7 @@ public class TaxReportDAO {
                         BigDecimal sgst = JdbcUtil.safeGetBigDecimal(rs, "sgst");
                         BigDecimal igst = JdbcUtil.safeGetBigDecimal(rs, "igst");
                         
-                        // Force balance for Intra-state ITC
-                        if (igst.compareTo(BigDecimal.ZERO) == 0 && cgst.compareTo(sgst) != 0) {
-                            BigDecimal maxTax = cgst.max(sgst);
-                            cgst = maxTax;
-                            sgst = maxTax;
-                        }
+                        logIntraStateCgstSgstMismatchIfAny(igst, cgst, sgst, "getITCOverallSummary");
                         
                         summary.put("itc_available", cgst.add(sgst).add(igst));
                         summary.put("total_purchase", JdbcUtil.safeGetBigDecimal(rs, "total_purchase"));
@@ -348,11 +341,7 @@ public class TaxReportDAO {
                     BigDecimal sgst = JdbcUtil.safeGetBigDecimal(rs, "sgst_amount");
                     BigDecimal igst = JdbcUtil.safeGetBigDecimal(rs, "igst_amount");
 
-                    if (igst.compareTo(BigDecimal.ZERO) == 0 && cgst.compareTo(sgst) != 0) {
-                        BigDecimal maxTax = cgst.max(sgst);
-                        cgst = maxTax;
-                        sgst = maxTax;
-                    }
+                    logIntraStateCgstSgstMismatchIfAny(igst, cgst, sgst, "getSlabWiseSalesRegister");
 
                     map.put("cgst", cgst);
                     map.put("sgst", sgst);
@@ -472,7 +461,7 @@ public class TaxReportDAO {
                     map.put("igst", JdbcUtil.safeGetBigDecimal(rs, "total_igst"));
                     map.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
                     map.put("total", JdbcUtil.safeGetBigDecimal(rs, "total_value"));
-                    map.put("cess_amount", BigDecimal.ZERO); // GST portal compliance — Cess not applicable for pharmacy
+                    map.put("cess_amount", JdbcUtil.safeGetBigDecimal(rs, "total_cess"));
 
                     reports.add(map);
                 }
@@ -524,8 +513,7 @@ public class TaxReportDAO {
                 ? rs.getDate("original_invoice_date").toLocalDate() : null);
         // Document summary fields
         map.put("document_count", rs.getInt("document_count"));
-        // Cess — pharmacy/FMCG: always zero; included for GST portal structure completeness
-        map.put("cess_amount", BigDecimal.ZERO);
+        map.put("cess_amount", JdbcUtil.safeGetBigDecimal(rs, "cess_amount"));
         return map;
     }
 
@@ -567,26 +555,45 @@ public class TaxReportDAO {
         Timestamp startTs = Timestamp.valueOf(start.atStartOfDay());
         Timestamp endTs = Timestamp.valueOf(end.atTime(23, 59, 59));
         int tenantId = TenantContext.getCurrentTenantId();
+        
+        // invoice_source
         ps.setString(idx++, companyStateCode);
         ps.setTimestamp(idx++, startTs);
         ps.setTimestamp(idx++, endTs);
         ps.setInt(idx++, tenantId);
         ps.setInt(idx++, tenantId);
         ps.setInt(idx++, tenantId);
+        
+        // invoice_rate_base
         ps.setString(idx++, companyStateCode);
+        
+        // prepared_rows (threshold parameters)
+        ps.setDate(idx++, java.sql.Date.valueOf(B2CL_THRESHOLD_CHANGE_DATE));
+        ps.setBigDecimal(idx++, B2CL_THRESHOLD_CURRENT);
+        ps.setBigDecimal(idx++, B2CL_THRESHOLD_OLD);
+        
+        // return_note_base
         ps.setString(idx++, companyStateCode);
         ps.setTimestamp(idx++, startTs);
         ps.setTimestamp(idx++, endTs);
         ps.setInt(idx++, tenantId);
         ps.setInt(idx++, tenantId);
         ps.setInt(idx++, tenantId);
+        
+        // prepared_notes
         ps.setString(idx++, companyStateCode);
+        ps.setString(idx++, companyStateCode);
+        
+        // prepared_notes (threshold parameters)
+        ps.setDate(idx++, java.sql.Date.valueOf(B2CL_THRESHOLD_CHANGE_DATE));
+        ps.setBigDecimal(idx++, B2CL_THRESHOLD_CURRENT);
+        ps.setBigDecimal(idx++, B2CL_THRESHOLD_OLD);
+        
+        // document_summary
         ps.setTimestamp(idx++, startTs);
         ps.setTimestamp(idx++, endTs);
         ps.setInt(idx++, tenantId);
-        ps.setTimestamp(idx++, startTs);
-        ps.setTimestamp(idx++, endTs);
-        ps.setInt(idx++, tenantId);
+        
         return idx;
     }
 
@@ -604,6 +611,7 @@ public class TaxReportDAO {
                 "   COALESCE(NULLIF(si.gst_supply_category, ''), NULLIF(t.tax_type, ''), 'TAXABLE') AS gst_supply_category, " +
                 "   COALESCE(si.taxable_value, 0) AS taxable_value, " +
                 "   COALESCE(si.cgst_amount, 0) AS cgst_amount, COALESCE(si.sgst_amount, 0) AS sgst_amount, COALESCE(si.igst_amount, 0) AS igst_amount, COALESCE(si.tax_amount, 0) AS tax_amount, " +
+                "   COALESCE(si.cess_amount, 0) AS line_cess, " +
                 "   COALESCE(sinv.is_amendment, FALSE) AS is_amendment, sinv.original_invoice_no, sinv.original_invoice_date::date AS original_invoice_date, " +
                 "   CASE " +
                 "     WHEN UPPER(COALESCE(sinv.supply_type, '')) IN ('SEZ_WP','SEZWP','SEZ_WITH_PAYMENT','SEZ WITH PAYMENT') THEN 'SEZWP' " +
@@ -627,20 +635,20 @@ public class TaxReportDAO {
                 "   bool_or(reverse_charge) AS reverse_charge, MAX(document_type) AS document_type, MAX(invoice_type) AS invoice_type, " +
                 "   rate, COALESCE(SUM(taxable_value), 0) AS taxable_value, COALESCE(SUM(cgst_amount), 0) AS total_cgst, " +
                 "   COALESCE(SUM(sgst_amount), 0) AS total_sgst, COALESCE(SUM(igst_amount), 0) AS total_igst, COALESCE(SUM(tax_amount), 0) AS total_tax, " +
-                "   COALESCE(SUM(taxable_value + tax_amount), 0) AS row_total_value, COALESCE(MAX(net_amount), 0) AS total_invoice_value, " +
+                "   COALESCE(SUM(line_cess), 0) AS cess_amount, " +
+                "   COALESCE(SUM(taxable_value + tax_amount + line_cess), 0) AS row_total_value, COALESCE(MAX(net_amount), 0) AS total_invoice_value, " +
                 "   bool_or(is_amendment) AS is_amendment, MAX(original_invoice_no) AS original_invoice_no, MAX(original_invoice_date) AS original_invoice_date " +
                 " FROM invoice_source " +
                 " GROUP BY sales_invoice_id, invoice_no, invoice_date, gstin, recipient_name, pos_state_code, gst_supply_category, rate" +
                 "), prepared_rows AS (" +
                 " SELECT sales_invoice_id, invoice_no, invoice_date, gstin, recipient_name, pos_state_code, supply_nature, rate, " +
-                "   taxable_value, total_cgst, total_sgst, total_igst, total_tax, row_total_value, total_invoice_value, reverse_charge, document_type, " +
-                "   original_invoice_no, original_invoice_date, invoice_type, " +
+                "   taxable_value, total_cgst, total_sgst, total_igst, total_tax, cess_amount, row_total_value, total_invoice_value, reverse_charge, document_type, " +
+                "   original_invoice_no, original_invoice_date, invoice_type, 1 AS document_count, " +
                 "   CASE " +
                 "     WHEN invoice_type IN ('EXPWP', 'EXPWOP') THEN CASE WHEN is_amendment THEN 'EXPA' ELSE 'EXP' END " +
                 "     WHEN gstin <> '' THEN CASE WHEN is_amendment THEN 'B2BA' ELSE 'B2B' END " +
                 "     WHEN supply_nature = 'INTER' AND total_invoice_value > " +
-                "       CASE WHEN invoice_date >= DATE '" + B2CL_THRESHOLD_CHANGE_DATE + "' THEN " + B2CL_THRESHOLD_CURRENT.toPlainString() +
-                "            ELSE " + B2CL_THRESHOLD_OLD.toPlainString() + " END THEN CASE WHEN is_amendment THEN 'B2CLA' ELSE 'B2CL' END " +
+                "       CASE WHEN invoice_date >= ? THEN ? ELSE ? END THEN CASE WHEN is_amendment THEN 'B2CLA' ELSE 'B2CL' END " +
                 "     ELSE CASE WHEN is_amendment THEN 'B2CSA' ELSE 'B2CS' END " +
                 "   END AS section " +
                 " FROM invoice_rate_base WHERE gst_supply_category = 'TAXABLE'" +
@@ -662,7 +670,7 @@ public class TaxReportDAO {
                 " GROUP BY sales_invoice_id" +
                 "), return_note_base AS (" +
                 " SELECT sr.id AS sales_return_id, sr.return_no AS note_no, sr.return_date::date AS note_date, " +
-                "   sinv.invoice_no AS original_invoice_no, sinv.invoice_date::date AS original_invoice_date, " +
+                "   sinv.invoice_no AS original_invoice_no, sinv.invoice_date::date AS original_invoice_date, sinv.net_amount AS original_net_amount, " +
                 "   COALESCE(NULLIF(sinv.supply_type, ''), 'REGULAR') AS supply_type, " +
                 "   COALESCE(sinv.is_reverse_charge, FALSE) AS reverse_charge, " +
                 "   COALESCE(NULLIF(sinv.document_type, ''), 'INV') AS document_type, " +
@@ -674,7 +682,7 @@ public class TaxReportDAO {
                 "   COALESCE(NULLIF(sri.gst_supply_category, ''), NULLIF(t.tax_type, ''), 'TAXABLE') AS gst_supply_category, " +
                 "   COALESCE(SUM(sri.taxable_value), 0) AS taxable_value, " +
                 "   COALESCE(SUM(sri.cgst_amount), 0) AS total_cgst, COALESCE(SUM(sri.sgst_amount), 0) AS total_sgst, COALESCE(SUM(sri.igst_amount), 0) AS total_igst, " +
-                "   COALESCE(SUM(sri.tax_amount), 0) AS total_tax, COALESCE(SUM(sri.net_amount), 0) AS total_value, " +
+                "   COALESCE(SUM(sri.tax_amount), 0) AS total_tax, COALESCE(SUM(sri.cess_amount), 0) AS cess_amount, COALESCE(SUM(sri.net_amount), 0) AS total_value, " +
                 "   CASE " +
                 "     WHEN UPPER(COALESCE(sinv.supply_type, '')) IN ('SEZ_WP','SEZWP','SEZ_WITH_PAYMENT','SEZ WITH PAYMENT') THEN 'SEZWP' " +
                 "     WHEN UPPER(COALESCE(sinv.supply_type, '')) IN ('SEZ_WOP','SEZWOP','SEZ_WITHOUT_PAYMENT','SEZ WITHOUT PAYMENT') THEN 'SEZWOP' " +
@@ -691,15 +699,19 @@ public class TaxReportDAO {
                 " WHERE sr.return_date >= ? AND sr.return_date <= ? " +
                 "   AND sr.tenant_id = ? AND sri.tenant_id = ? " +
                 "   AND (c.id IS NULL OR c.tenant_id = ?) " +
-                " GROUP BY sr.id, sr.return_no, sr.return_date::date, sinv.invoice_no, sinv.invoice_date::date, sinv.supply_type, sinv.is_reverse_charge, sinv.document_type, " +
+                " GROUP BY sr.id, sr.return_no, sr.return_date::date, sinv.invoice_no, sinv.invoice_date::date, sinv.net_amount, sinv.supply_type, sinv.is_reverse_charge, sinv.document_type, " +
                 "   c.gst_no, c.legal_name, c.name, sinv.place_of_supply_state_code, c.state_code, " +
                 "   sri.tax_percent, sri.gst_supply_category, t.tax_type" +
                 "), prepared_notes AS (" +
-                " SELECT sales_return_id, note_no, note_date, original_invoice_no, original_invoice_date, reverse_charge, document_type, invoice_type, " +
+                " SELECT sales_return_id AS sales_invoice_id, note_no AS invoice_no, note_date AS invoice_date, original_invoice_no, original_invoice_date, reverse_charge, document_type, invoice_type, " +
                 "   gstin, recipient_name, pos_state_code, " +
                 "   CASE WHEN COALESCE(pos_state_code, '') = ? THEN 'INTRA' ELSE 'INTER' END AS supply_nature, " +
-                "   rate, taxable_value, total_cgst, total_sgst, total_igst, total_tax, total_value, " +
-                "   CASE WHEN gstin <> '' THEN 'CDNR' ELSE 'CDNUR' END AS section " +
+                "   rate, taxable_value, total_cgst, total_sgst, total_igst, total_tax, cess_amount, total_value, " +
+                "   CASE " +
+                "     WHEN gstin <> '' THEN 'CDNR' " +
+                "     WHEN (COALESCE(pos_state_code, '') <> ? AND original_net_amount > " +
+                "       CASE WHEN original_invoice_date >= ? THEN ? ELSE ? END) THEN 'CDNUR' " +
+                "     ELSE 'B2CS_RETURN' END AS section " +
                 " FROM return_note_base" +
                 "), document_summary AS (" +
                 " SELECT CASE " +
@@ -722,32 +734,38 @@ public class TaxReportDAO {
                 " WHERE return_date >= ? AND return_date <= ? AND tenant_id = ? " +
                 ") " +
                 "SELECT section, invoice_no, invoice_date, gstin, recipient_name, pos_state_code, supply_nature, rate, " +
-                "       taxable_value, total_cgst, total_sgst, total_igst, total_tax, row_total_value AS total_value, total_invoice_value, 1 AS document_count, " +
+                "       taxable_value, total_cgst, total_sgst, total_igst, total_tax, cess_amount, row_total_value AS total_value, total_invoice_value, 1 AS document_count, " +
                 "       reverse_charge, document_type, invoice_type, original_invoice_no, original_invoice_date, sales_invoice_id " +
                 "FROM prepared_rows WHERE section IN ('B2B', 'B2CL', 'B2BA', 'B2CLA') " +
                 "UNION ALL " +
-                "SELECT section, 'SUMMARY' AS invoice_no, MAX(invoice_date) AS invoice_date, 'URP' AS gstin, " +
+                "SELECT 'B2CS' AS section, 'SUMMARY' AS invoice_no, MAX(invoice_date) AS invoice_date, 'URP' AS gstin, " +
                 "       'B2C Small Supplies' AS recipient_name, pos_state_code, supply_nature, rate, " +
-                "       SUM(taxable_value) AS taxable_value, SUM(total_cgst) AS total_cgst, SUM(total_sgst) AS total_sgst, SUM(total_igst) AS total_igst, SUM(total_tax) AS total_tax, SUM(row_total_value) AS total_value, SUM(row_total_value) AS total_invoice_value, COUNT(DISTINCT sales_invoice_id) AS document_count, " +
+                "       SUM(taxable_value) AS taxable_value, SUM(total_cgst) AS total_cgst, SUM(total_sgst) AS total_sgst, SUM(total_igst) AS total_igst, SUM(total_tax) AS total_tax, SUM(cess_amount) AS cess_amount, SUM(total_value) AS total_value, SUM(total_value) AS total_invoice_value, SUM(document_count) AS document_count, " +
                 "       FALSE AS reverse_charge, 'INV' AS document_type, 'REGULAR' AS invoice_type, NULL AS original_invoice_no, NULL AS original_invoice_date, NULL AS sales_invoice_id " +
-                "FROM prepared_rows WHERE section IN ('B2CS', 'B2CSA') " +
-                "GROUP BY section, pos_state_code, supply_nature, rate " +
+                "FROM (" +
+                "  SELECT section, invoice_date, pos_state_code, supply_nature, rate, taxable_value, total_cgst, total_sgst, total_igst, total_tax, cess_amount, row_total_value AS total_value, document_count " +
+                "  FROM prepared_rows WHERE section IN ('B2CS', 'B2CSA') " +
+                "  UNION ALL " +
+                "  SELECT section, invoice_date, pos_state_code, supply_nature, rate, -taxable_value, -total_cgst, -total_sgst, -total_igst, -total_tax, -cess_amount, -total_value, 0 AS document_count " +
+                "  FROM prepared_notes WHERE section = 'B2CS_RETURN'" +
+                ") b2cs_net " +
+                "GROUP BY pos_state_code, supply_nature, rate " +
                 "UNION ALL " +
-                "SELECT section, note_no AS invoice_no, note_date AS invoice_date, gstin, recipient_name, pos_state_code, supply_nature, rate, " +
-                "       taxable_value, total_cgst, total_sgst, total_igst, total_tax, total_value, total_value AS total_invoice_value, 1 AS document_count, " +
-                "       reverse_charge, document_type, invoice_type, original_invoice_no, original_invoice_date, sales_return_id AS sales_invoice_id " +
-                "FROM prepared_notes " +
+                "SELECT section, invoice_no, invoice_date, gstin, recipient_name, pos_state_code, supply_nature, rate, " +
+                "       taxable_value, total_cgst, total_sgst, total_igst, total_tax, cess_amount, total_value, total_value AS total_invoice_value, 1 AS document_count, " +
+                "       reverse_charge, document_type, invoice_type, original_invoice_no, original_invoice_date, sales_invoice_id " +
+                "FROM prepared_notes WHERE section IN ('CDNR', 'CDNUR') " +
                 "UNION ALL " +
                 "SELECT section, 'SUMMARY' AS invoice_no, (SELECT MIN(invoice_date) FROM prepared_rows) AS invoice_date, '' AS gstin, " +
                 "       CASE section WHEN 'NIL_RATED' THEN 'Nil Rated Supplies' WHEN 'EXEMPT' THEN 'Exempt Supplies' ELSE 'Non-GST Supplies' END AS recipient_name, " +
-                "       pos_state_code, supply_nature, 0::numeric AS rate, taxable_value, 0::numeric AS total_cgst, 0::numeric AS total_sgst, 0::numeric AS total_igst, 0::numeric AS total_tax, total_value, total_value AS total_invoice_value, document_count " +
+                "       pos_state_code, supply_nature, 0::numeric AS rate, taxable_value, 0::numeric AS total_cgst, 0::numeric AS total_sgst, 0::numeric AS total_igst, 0::numeric AS total_tax, 0::numeric AS cess_amount, total_value, total_value AS total_invoice_value, document_count " +
                 "       , FALSE AS reverse_charge, 'INV' AS document_type, 'REGULAR' AS invoice_type, NULL::text AS original_invoice_no, NULL::date AS original_invoice_date, NULL::int AS sales_invoice_id " +
                 "FROM non_taxable_summary " +
                 "UNION ALL " +
                 "SELECT 'DOC' AS section, document_category AS invoice_no, (SELECT MIN(invoice_date) FROM prepared_rows) AS invoice_date, '' AS gstin, " +
                 "       COALESCE(from_no, '-') || ' -> ' || COALESCE(to_no, '-') AS recipient_name, '' AS pos_state_code, " +
                 "       'Total ' || total_docs || ' | Cancelled ' || cancelled_docs AS supply_nature, 0::numeric AS rate, " +
-                "       0::numeric AS taxable_value, 0::numeric AS total_cgst, 0::numeric AS total_sgst, 0::numeric AS total_igst, 0::numeric AS total_tax, 0::numeric AS total_value, 0::numeric AS total_invoice_value, " +
+                "       0::numeric AS taxable_value, 0::numeric AS total_cgst, 0::numeric AS total_sgst, 0::numeric AS total_igst, 0::numeric AS total_tax, 0::numeric AS cess_amount, 0::numeric AS total_value, 0::numeric AS total_invoice_value, " +
                 "       net_docs AS document_count, FALSE AS reverse_charge, 'INV' AS document_type, 'REGULAR' AS invoice_type, NULL::text AS original_invoice_no, NULL::date AS original_invoice_date, NULL::int AS sales_invoice_id " +
                 "FROM document_summary WHERE total_docs > 0";
     }
@@ -771,6 +789,7 @@ public class TaxReportDAO {
                 "    COALESCE(si.sgst_amount, 0) AS sgst_amount," +
                 "    COALESCE(si.igst_amount, 0) AS igst_amount," +
                 "    COALESCE(si.tax_amount, 0) AS tax_amount," +
+                "    COALESCE(si.cess_amount, 0) AS cess_amount," +
                 "    COALESCE(si.net_amount, 0) AS net_amount" +
                 "  FROM sales_item si" +
                 "  JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id" +
@@ -795,6 +814,7 @@ public class TaxReportDAO {
                 "    -COALESCE(sri.sgst_amount, 0) AS sgst_amount," +
                 "    -COALESCE(sri.igst_amount, 0) AS igst_amount," +
                 "    -COALESCE(sri.tax_amount, 0) AS tax_amount," +
+                "    -COALESCE(sri.cess_amount, 0) AS cess_amount," +
                 "    -COALESCE(sri.net_amount, 0) AS net_amount" +
                 "  FROM sales_return_item sri" +
                 "  JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id" +
@@ -818,6 +838,7 @@ public class TaxReportDAO {
                 "  COALESCE(SUM(sgst_amount), 0) AS total_sgst," +
                 "  COALESCE(SUM(igst_amount), 0) AS total_igst," +
                 "  COALESCE(SUM(tax_amount), 0) AS total_tax," +
+                "  COALESCE(SUM(cess_amount), 0) AS total_cess," +
                 "  COALESCE(SUM(net_amount), 0) AS total_value" +
                 " FROM hsn_base" +
                 " GROUP BY classification, hsn_code, item_name, uqc";
@@ -871,6 +892,7 @@ public class TaxReportDAO {
                     map.put("sgst", JdbcUtil.safeGetBigDecimal(rs, "total_sgst"));
                     map.put("igst", JdbcUtil.safeGetBigDecimal(rs, "total_igst"));
                     map.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
+                    map.put("cess_amount", JdbcUtil.safeGetBigDecimal(rs, "total_cess"));
                     map.put("total", JdbcUtil.safeGetBigDecimal(rs, "total_value"));
                     reports.add(map);
                 }
@@ -898,6 +920,7 @@ public class TaxReportDAO {
                 "    COALESCE(pi.sgst_amount, 0) AS sgst_amount, " +
                 "    COALESCE(pi.igst_amount, 0) AS igst_amount, " +
                 "    COALESCE(pi.tax_amount, 0) AS tax_amount, " +
+                "    COALESCE(pi.cess_amount, 0) AS cess_amount, " +
                 "    COALESCE(pi.net_amount, 0) AS net_amount " +
                 "  FROM purchase_item pi " +
                 "  JOIN purchase_invoice pinv ON pi.purchase_id = pinv.id AND pinv.tenant_id = pi.tenant_id " +
@@ -919,6 +942,7 @@ public class TaxReportDAO {
                 "    -COALESCE(pri.sgst_amount, 0) AS sgst_amount, " +
                 "    -COALESCE(pri.igst_amount, 0) AS igst_amount, " +
                 "    -COALESCE(pri.tax_amount, 0) AS tax_amount, " +
+                "    -COALESCE(pri.cess_amount, 0) AS cess_amount, " +
                 "    -COALESCE(pri.net_amount, 0) AS net_amount " +
                 "  FROM purchase_return_item pri " +
                 "  JOIN purchase_return pr ON pri.return_id = pr.id AND pr.tenant_id = pri.tenant_id " +
@@ -940,6 +964,7 @@ public class TaxReportDAO {
                 "  COALESCE(SUM(sgst_amount), 0) AS total_sgst, " +
                 "  COALESCE(SUM(igst_amount), 0) AS total_igst, " +
                 "  COALESCE(SUM(tax_amount), 0) AS total_tax, " +
+                "  COALESCE(SUM(cess_amount), 0) AS total_cess, " +
                 "  COALESCE(SUM(net_amount), 0) AS total_value " +
                 "FROM hsn_inward_base " +
                 "GROUP BY hsn_code, uqc, item_name";
@@ -1199,11 +1224,7 @@ public class TaxReportDAO {
                     BigDecimal sgst = JdbcUtil.safeGetBigDecimal(rs, "sgst");
                     BigDecimal igst = JdbcUtil.safeGetBigDecimal(rs, "igst");
 
-                    if (igst.compareTo(BigDecimal.ZERO) == 0 && cgst.compareTo(sgst) != 0) {
-                        BigDecimal maxTax = cgst.max(sgst);
-                        cgst = maxTax;
-                        sgst = maxTax;
-                    }
+                    logIntraStateCgstSgstMismatchIfAny(igst, cgst, sgst, "getGstr3bReport");
 
                     map.put("igst", igst);
                     map.put("cgst", cgst);

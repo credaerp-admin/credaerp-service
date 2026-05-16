@@ -24,6 +24,8 @@ public class Item {
     private int taxId;
     private String taxName;
     private BigDecimal taxPercentage;
+    /** Optional ad valorem cess % on taxable (0 = none). */
+    private BigDecimal cessPercent = BigDecimal.ZERO;
     private String taxType;
     private int reorderLevel;
     private int currentStock;

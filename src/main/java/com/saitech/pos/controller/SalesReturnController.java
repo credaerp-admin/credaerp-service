@@ -331,6 +331,8 @@ public class SalesReturnController implements Initializable {
         ri.setTaxAmount(temp.getTaxAmount());
         ri.setCgstAmount(temp.getCgstAmount());
         ri.setSgstAmount(temp.getSgstAmount());
+        ri.setIgstAmount(temp.getIgstAmount());
+        ri.setCessAmount(temp.getCessAmount());
         ri.setNetAmount(temp.getNetAmount());
     }
 
@@ -356,6 +358,8 @@ public class SalesReturnController implements Initializable {
         copy.setCgstAmount(si.getCgstAmount());
         copy.setSgstAmount(si.getSgstAmount());
         copy.setTaxAmount(si.getTaxAmount());
+        copy.setCessPercent(si.getCessPercent());
+        copy.setCessAmount(si.getCessAmount());
         copy.setNetAmount(si.getNetAmount());
         copy.setUnitRatio(si.getUnitRatio());
         return copy;
@@ -479,16 +483,17 @@ public class SalesReturnController implements Initializable {
         if (zero(template.getNetAmount()).compareTo(BigDecimal.ZERO) > 0) {
             // PROPORTIONAL MODE: Exact scaling from original invoice totals (preserves historical precision)
             // 1. Scale the primary components
-            BigDecimal net = scaleLineComponent(template.getNetAmount(), quantity, originalQty);
             BigDecimal cgst = scaleLineComponent(template.getCgstAmount(), quantity, originalQty);
             BigDecimal sgst = scaleLineComponent(template.getSgstAmount(), quantity, originalQty);
             BigDecimal igst = scaleLineComponent(template.getIgstAmount(), quantity, originalQty);
-            BigDecimal totalTax = cgst.add(sgst).add(igst).setScale(2, java.math.RoundingMode.HALF_UP);
+            BigDecimal cess = scaleLineComponent(zero(template.getCessAmount()), quantity, originalQty);
+            BigDecimal totalGst = cgst.add(sgst).add(igst).setScale(2, java.math.RoundingMode.HALF_UP);
+            BigDecimal net = scaleLineComponent(template.getNetAmount(), quantity, originalQty);
+            BigDecimal taxable = net.subtract(totalGst).subtract(cess).setScale(2, java.math.RoundingMode.HALF_UP);
+            if (taxable.compareTo(BigDecimal.ZERO) < 0) {
+                taxable = BigDecimal.ZERO;
+            }
             
-            // 2. Derive taxable value from net and tax to avoid rounding mismatches (penny drift)
-            BigDecimal taxable = net.subtract(totalTax);
-            
-            // 3. Fallback for other components
             BigDecimal price = scaleLineComponent(template.getItemPrice(), quantity, originalQty);
             BigDecimal discount = scaleLineComponent(template.getDiscountAmount(), quantity, originalQty);
 
@@ -498,7 +503,8 @@ public class SalesReturnController implements Initializable {
             returnItem.setCgstAmount(cgst);
             returnItem.setSgstAmount(sgst);
             returnItem.setIgstAmount(igst);
-            returnItem.setTaxAmount(totalTax);
+            returnItem.setTaxAmount(totalGst);
+            returnItem.setCessAmount(cess);
             returnItem.setNetAmount(net);
         } else {
             // RATE-BASED MODE: Calculated from base price and percentages (fallback for unit tests/POJOs)
@@ -511,7 +517,8 @@ public class SalesReturnController implements Initializable {
                     taxable, 
                     returnItem.getTaxPercent(), 
                     template.isInterstate() || (zero(template.getIgstAmount()).compareTo(BigDecimal.ZERO) > 0), 
-                    false
+                    false,
+                    zero(template.getCessPercent())
             );
 
             returnItem.setPrice(baseAmount);
@@ -521,6 +528,7 @@ public class SalesReturnController implements Initializable {
             returnItem.setSgstAmount(breakdown.getSgst());
             returnItem.setIgstAmount(breakdown.getIgst());
             returnItem.setTaxAmount(breakdown.getTotalTax());
+            returnItem.setCessAmount(breakdown.getCessAmount());
             returnItem.setNetAmount(breakdown.getNetAmount());
         }
         
@@ -693,7 +701,7 @@ public class SalesReturnController implements Initializable {
         sr.setItems(new ArrayList<>(returnItems));
         
         BigDecimal totalAmount = returnItems.stream()
-                .map(ri -> ri.getNetAmount().subtract(ri.getTaxAmount()))
+                .map(ri -> ri.getNetAmount().subtract(ri.getTaxAmount()).subtract(zero(ri.getCessAmount())))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalTax = returnItems.stream().map(SaleReturnItem::getTaxAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal totalCgst = returnItems.stream().map(SaleReturnItem::getCgstAmount).reduce(BigDecimal.ZERO, BigDecimal::add);

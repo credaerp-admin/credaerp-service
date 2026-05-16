@@ -18,12 +18,17 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import com.saitech.pos.dao.InventoryLedgerDAO;
+import com.saitech.pos.service.GeneralLedgerService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class PurchaseReturnDAO {
     private static final Logger logger = LoggerFactory.getLogger(PurchaseReturnDAO.class);
     private GstFilingPeriodDAO filingPeriodDAO = new GstFilingPeriodDAO();
+    private DayClosureDAO dayClosureDAO = new DayClosureDAO();
+    private YearEndDAO yearEndDAO = new YearEndDAO();
+    private VendorDAO vendorDAO = new VendorDAO();
+    private VendorLedgerDAO vendorLedgerDAO = new VendorLedgerDAO();
 
     public int saveReturn(PurchaseReturn pReturn) {
         if (pReturn == null || pReturn.getItems() == null || pReturn.getItems().isEmpty()) {
@@ -32,6 +37,12 @@ public class PurchaseReturnDAO {
         }
         if (pReturn.getReturnDate() != null && filingPeriodDAO.isPeriodLocked(pReturn.getReturnDate().toLocalDate())) {
             throw new IllegalStateException("GST Period is locked. No returns allowed for this date.");
+        }
+        if (pReturn.getReturnDate() != null && dayClosureDAO.isDateClosed(pReturn.getReturnDate().toLocalDate())) {
+            throw new IllegalStateException("The selected date is already closed for day closure. No returns allowed.");
+        }
+        if (pReturn.getReturnDate() != null && yearEndDAO.isYearClosed(pReturn.getReturnDate().toLocalDate())) {
+            throw new IllegalStateException("The financial year for this date is already closed. No returns allowed.");
         }
 
         int returnId = 0;
@@ -100,7 +111,7 @@ public class PurchaseReturnDAO {
 
                 // 2. Prepare statements for items and stock update
                 String sqlItem = "INSERT INTO purchase_return_item (return_id, purchase_item_id, item_id, batch_id, batch_no, " +
-                        "quantity, loose_quantity, free_quantity, unit_ratio, rate, discount_amount, taxable_value, tax_amount, cgst_amount, sgst_amount, igst_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                        "quantity, loose_quantity, free_quantity, unit_ratio, rate, discount_amount, taxable_value, tax_amount, cgst_amount, sgst_amount, igst_amount, net_amount, cess_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
                 String sqlUpdateBatchById = "UPDATE item_batch SET quantity = quantity - ? WHERE id = ? AND tenant_id = ? AND quantity >= ?";
                 String sqlUpdateBatchByKey = "UPDATE item_batch SET quantity = quantity - ? WHERE id = (" +
                         "SELECT id FROM item_batch WHERE item_id = ? AND batch_no = ? AND tenant_id = ? ORDER BY id LIMIT 1" +
@@ -138,7 +149,8 @@ public class PurchaseReturnDAO {
                         psItem.setBigDecimal(15, item.getSgstAmount() != null ? item.getSgstAmount() : BigDecimal.ZERO);
                         psItem.setBigDecimal(16, item.getIgstAmount() != null ? item.getIgstAmount() : BigDecimal.ZERO);
                         psItem.setBigDecimal(17, item.getNetAmount());
-                        psItem.setInt(18, tenantId);
+                        psItem.setBigDecimal(18, item.getCessAmount() != null ? item.getCessAmount() : BigDecimal.ZERO);
+                        psItem.setInt(19, tenantId);
                         psItem.executeUpdate();
 
                         int totalPiecesToDeduct = item.getTotalPieces();
@@ -177,7 +189,26 @@ public class PurchaseReturnDAO {
 
                 if (financialImpactApplied) {
                     applyPurchaseAdjustmentToInvoice(conn, pReturn.getPurchaseId(), pReturn.getNetAmount());
+                    
+                    // Post to Vendor Ledger (SSOT for financial position)
+                    com.saitech.pos.model.VendorLedgerEntry ledgerEntry = com.saitech.pos.model.VendorLedgerEntry.builder()
+                            .vendorId(pReturn.getVendorId())
+                            .transactionDate(pReturn.getReturnDate() != null ? pReturn.getReturnDate().toLocalDate() : null)
+                            .transactionType("PURCHASE_RETURN")
+                            .referenceId(returnId)
+                            .referenceNo(pReturn.getReturnNo())
+                            .debitAmount(pReturn.getNetAmount()) // Return decreases payable (Debit)
+                            .creditAmount(BigDecimal.ZERO)
+                            .notes("Purchase Return recording [" + pReturn.getDocumentType() + "]")
+                            .build();
+                    
+                    if (!vendorLedgerDAO.postEntry(conn, ledgerEntry)) {
+                        throw new SQLException("Failed to post return to vendor ledger");
+                    }
+                    
                     syncVendorOutstandingBalance(conn, pReturn.getVendorId());
+
+                    GeneralLedgerService.tryPostPurchaseReturnVoucher(conn, pReturn, returnId);
                 }
 
                 conn.commit();

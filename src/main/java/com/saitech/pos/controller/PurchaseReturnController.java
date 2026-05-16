@@ -236,6 +236,7 @@ public class PurchaseReturnController {
                 ri.setSgstAmount(wrapper.getSgstAmount());
                 ri.setIgstAmount(wrapper.getIgstAmount());
                 ri.setNetAmount(wrapper.getNetAmount());
+                ri.setCessAmount(wrapper.getCessAmount());
                 returnItems.add(ri);
                 totalReturn = totalReturn.add(wrapper.getNetAmount());
                 totalTax = totalTax.add(wrapper.getTaxAmount());
@@ -298,7 +299,7 @@ public class PurchaseReturnController {
                     pReturn.setRoundOff(propRoundOff);
                     pReturn.setNetAmount(finalSumItemsNet.add(propRoundOff));
                 }
-                pReturn.setTotalAmount(pReturn.getNetAmount().subtract(pReturn.getTaxAmount()).subtract(pReturn.getRoundOff()));
+                pReturn.setTotalAmount(finalSumItemsNet);
                 pReturn.setDocumentType("Purchase Return");
                 pReturn.setIssueType("Physical Return");
                 pReturn.setClaimStatus("Processed");
@@ -394,6 +395,7 @@ public class PurchaseReturnController {
         private BigDecimal sgstAmount;
         private BigDecimal igstAmount;
         private BigDecimal netAmount;
+        private BigDecimal cessAmount = BigDecimal.ZERO;
         private BigDecimal unitRatio;
         
         private final PurchaseItem originalItem;
@@ -432,6 +434,7 @@ public class PurchaseReturnController {
                 this.cgstAmount = BigDecimal.ZERO;
                 this.sgstAmount = BigDecimal.ZERO;
                 this.igstAmount = BigDecimal.ZERO;
+                this.cessAmount = BigDecimal.ZERO;
                 this.discountAmount = BigDecimal.ZERO;
                 this.netAmount = BigDecimal.ZERO;
                 return;
@@ -446,8 +449,10 @@ public class PurchaseReturnController {
                 this.cgstAmount = scale(originalItem.getCgstAmount(), qty, originalQty);
                 this.sgstAmount = scale(originalItem.getSgstAmount(), qty, originalQty);
                 this.igstAmount = scale(originalItem.getIgstAmount(), qty, originalQty);
+                this.cessAmount = scale(originalItem.getCessAmount(), qty, originalQty);
                 this.netAmount = scale(originalItem.getNetAmount(), qty, originalQty);
-                this.taxableValue = this.netAmount.subtract(this.taxAmount);
+                this.taxableValue = this.netAmount.subtract(this.taxAmount).subtract(this.cessAmount)
+                        .setScale(2, java.math.RoundingMode.HALF_UP);
             } else {
                 // Fallback to rate-based calculation (ensures tests pass when netAmount isn't set)
                 BigDecimal currentRate = (rate != null) ? rate : BigDecimal.ZERO;
@@ -462,13 +467,15 @@ public class PurchaseReturnController {
                         this.taxableValue, 
                         currentTaxRate, 
                         originalItem.isInterstate() || (originalItem.getIgstAmount() != null && originalItem.getIgstAmount().compareTo(BigDecimal.ZERO) > 0), 
-                        false
+                        false,
+                        originalItem.getCessPercent() != null ? originalItem.getCessPercent() : BigDecimal.ZERO
                 );
                 
                 this.taxAmount = breakdown.getTotalTax();
                 this.cgstAmount = breakdown.getCgst();
                 this.sgstAmount = breakdown.getSgst();
                 this.igstAmount = breakdown.getIgst();
+                this.cessAmount = breakdown.getCessAmount();
                 this.netAmount = breakdown.getNetAmount();
             }
         }
@@ -504,5 +511,6 @@ public class PurchaseReturnController {
         public BigDecimal getSgstAmount() { return sgstAmount; }
         public BigDecimal getIgstAmount() { return igstAmount; }
         public BigDecimal getNetAmount() { return netAmount; }
+        public BigDecimal getCessAmount() { return cessAmount; }
     }
 }

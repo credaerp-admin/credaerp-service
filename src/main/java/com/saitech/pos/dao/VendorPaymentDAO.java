@@ -4,6 +4,7 @@ import com.saitech.pos.model.VendorPayment;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.service.GeneralLedgerService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,6 +22,7 @@ import java.util.List;
 public class VendorPaymentDAO {
     private static final Logger logger = LoggerFactory.getLogger(VendorPaymentDAO.class);
     private final AuditDAO auditDAO = new AuditDAO();
+    private final VendorLedgerDAO vendorLedgerDAO = new VendorLedgerDAO();
 
     public boolean savePayment(VendorPayment payment) {
         if (payment == null || payment.getVendorId() <= 0 || payment.getPaymentDate() == null
@@ -39,8 +41,7 @@ public class VendorPaymentDAO {
 
             try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
                 if (!validateVendorPayment(conn, payment)) {
-                    conn.rollback();
-                    return false;
+                    // Note: validateVendorPayment now allows advances but might log warnings for drift
                 }
 
                 ps.setInt(1, payment.getVendorId());
@@ -62,20 +63,46 @@ public class VendorPaymentDAO {
                             payment.setId(rs.getInt(1));
                         }
                     }
+
+                    // 1. Update Invoice Balances (if possible)
                     if (payment.getPurchaseInvoiceId() != null && payment.getPurchaseInvoiceId() > 0) {
                         if (!updatePurchaseInvoiceBalance(conn, payment.getPurchaseInvoiceId(), payment.getAmount())) {
                             conn.rollback();
                             return false;
                         }
-                    } else if (!allocateAcrossPendingInvoices(conn, payment.getVendorId(), payment.getAmount())) {
+                    } else {
+                        // Allocate across pending invoices if any exist
+                        allocateAcrossPendingInvoices(conn, payment.getVendorId(), payment.getAmount());
+                        // Note: If no invoices exist, the amount remains unallocated in the invoice-level tracking
+                        // but is fully captured in the Vendor Ledger as a Debit.
+                    }
+
+                    // 2. Post to Vendor Ledger (SSOT for financial position)
+                    com.saitech.pos.model.VendorLedgerEntry ledgerEntry = com.saitech.pos.model.VendorLedgerEntry.builder()
+                            .vendorId(payment.getVendorId())
+                            .transactionDate(payment.getPaymentDate())
+                            .transactionType("PAYMENT")
+                            .referenceId(payment.getId())
+                            .referenceNo("PAY-" + payment.getId())
+                            .debitAmount(payment.getAmount()) // Payment decreases payable
+                            .creditAmount(BigDecimal.ZERO)
+                            .notes((payment.getNotes() != null ? payment.getNotes() : "") + (payment.getPurchaseInvoiceId() != null ? " [Bill-wise]" : " [Unallocated/Advance]"))
+                            .build();
+                    
+                    if (!vendorLedgerDAO.postEntry(conn, ledgerEntry)) {
                         conn.rollback();
                         return false;
                     }
 
+                    // 3. Sync Vendor Master Outstanding
                     if (!syncVendorOutstandingBalance(conn, payment.getVendorId())) {
                         conn.rollback();
                         return false;
                     }
+
+                    GeneralLedgerService.tryPostVendorPaymentVoucher(conn, payment.getId(), payment.getPaymentDate(),
+                            payment.getAmount(), payment.getPaymentMode());
+
                     conn.commit();
                     auditDAO.log("vendor_payment", payment.getId(), "INSERT", buildAuditDescription(payment));
                     return true;
@@ -112,18 +139,12 @@ public class VendorPaymentDAO {
         }
 
         BigDecimal openInvoiceBalance = getVendorOpenInvoiceBalance(conn, payment.getVendorId());
-        if (openInvoiceBalance.compareTo(BigDecimal.ZERO) <= 0) {
-            logger.warn("Vendor {} has no open payable balance for an unallocated payment.", payment.getVendorId());
-            return false;
-        }
+        // REMOVED: Blocking check for openInvoiceBalance <= 0. 
+        // Advances are now allowed.
+        
         if (payment.getAmount().compareTo(openInvoiceBalance) > 0) {
-            logger.warn("Vendor payment {} exceeds open invoice balance {} for vendor {}.",
+            logger.info("Vendor payment {} exceeds open invoice balance {} for vendor {}. Remaining will be treated as Advance.",
                     payment.getAmount(), openInvoiceBalance, payment.getVendorId());
-            return false;
-        }
-        if (storedOutstanding.compareTo(openInvoiceBalance) != 0) {
-            logger.info("Vendor {} outstanding drift detected. stored={}, openInvoices={}. Payment flow will resync.",
-                    payment.getVendorId(), storedOutstanding, openInvoiceBalance);
         }
         return true;
     }
@@ -225,9 +246,8 @@ public class VendorPaymentDAO {
         }
 
         if (remaining.compareTo(BigDecimal.ZERO) > 0) {
-            logger.warn("Unable to allocate full vendor payment {} for vendor {}. Unallocated amount={}",
+            logger.info("Unallocated vendor payment {} for vendor {}. Amount={}",
                     paymentAmount, vendorId, remaining);
-            return false;
         }
         return true;
     }

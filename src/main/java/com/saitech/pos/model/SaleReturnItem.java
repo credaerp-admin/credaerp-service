@@ -33,6 +33,7 @@ public class SaleReturnItem {
     private BigDecimal sgstAmount = BigDecimal.ZERO;
     private BigDecimal igstAmount = BigDecimal.ZERO;
     private BigDecimal netAmount = BigDecimal.ZERO;
+    private BigDecimal cessAmount = BigDecimal.ZERO;
 
     public BigDecimal getUnitRatio() {
         return unitRatio != null && unitRatio.compareTo(BigDecimal.ZERO) > 0 ? unitRatio : BigDecimal.ONE;

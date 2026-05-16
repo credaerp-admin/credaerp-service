@@ -76,6 +76,7 @@ public class MainController implements Initializable {
     @FXML private Button clinicalNavBtn;
     @FXML private Button intelligenceNavBtn;
     @FXML private Button eodNavBtn;
+    @FXML private Button yearEndNavBtn;
     @FXML private Button supportNavBtn;
     @FXML private Button eInvoiceNavBtn;
     @FXML private Button caDashboardNavBtn;
@@ -512,6 +513,12 @@ public class MainController implements Initializable {
             return;
         }
         loadView("day_closure.fxml");
+    }
+
+    @FXML
+    private void showYearEnd() {
+        SessionManager.touchSession();
+        loadView("year_end_wizard.fxml");
     }
 
     @FXML

@@ -44,6 +44,17 @@ public class AuditDAO {
         }
     }
 
+    private boolean hasPersistableUser(com.saitech.pos.model.User user) {
+        return user != null && user.getId() > 0;
+    }
+
+    private String resolveUsername(com.saitech.pos.model.User user) {
+        if (user != null && user.getUsername() != null && !user.getUsername().isBlank()) {
+            return user.getUsername();
+        }
+        return "SYSTEM";
+    }
+
     public void log(String tableName, int recordId, String action, String description) {
         final int tenantId = TenantContext.getCurrentTenantId();
         final com.saitech.pos.model.User user = SessionManager.getCurrentUser();
@@ -59,12 +70,12 @@ public class AuditDAO {
                     ps.setString(3, action);
                     ps.setString(4, description);
 
-                    if (user != null) {
+                    if (hasPersistableUser(user)) {
                         ps.setInt(5, user.getId());
-                        ps.setString(6, user.getUsername());
+                        ps.setString(6, resolveUsername(user));
                     } else {
                         ps.setNull(5, Types.INTEGER);
-                        ps.setString(6, "SYSTEM");
+                        ps.setString(6, resolveUsername(user));
                     }
 
                     ps.setInt(7, tenantId);
@@ -86,12 +97,13 @@ public class AuditDAO {
             ps.setString(3, action);
             ps.setString(4, description);
 
-            if (SessionManager.getCurrentUser() != null) {
-                ps.setInt(5, SessionManager.getCurrentUser().getId());
-                ps.setString(6, SessionManager.getCurrentUser().getUsername());
+            com.saitech.pos.model.User user = SessionManager.getCurrentUser();
+            if (hasPersistableUser(user)) {
+                ps.setInt(5, user.getId());
+                ps.setString(6, resolveUsername(user));
             } else {
                 ps.setNull(5, Types.INTEGER);
-                ps.setString(6, "SYSTEM");
+                ps.setString(6, resolveUsername(user));
             }
 
             ps.setInt(7, TenantContext.getCurrentTenantId());
@@ -123,12 +135,13 @@ public class AuditDAO {
             ps.setString(5, newValues);
             ps.setString(6, description);
 
-            if (SessionManager.getCurrentUser() != null) {
-                ps.setInt(7, SessionManager.getCurrentUser().getId());
-                ps.setString(8, SessionManager.getCurrentUser().getUsername());
+            com.saitech.pos.model.User user = SessionManager.getCurrentUser();
+            if (hasPersistableUser(user)) {
+                ps.setInt(7, user.getId());
+                ps.setString(8, resolveUsername(user));
             } else {
                 ps.setNull(7, Types.INTEGER);
-                ps.setString(8, "SYSTEM");
+                ps.setString(8, resolveUsername(user));
             }
 
             ps.setInt(9, TenantContext.getCurrentTenantId());
@@ -283,5 +296,45 @@ public class AuditDAO {
         } catch (SQLException e) {
             logger.error("Connection error during audit log archiving", e);
         }
+    }
+
+    /**
+     * Performs a deep reconciliation between item master stock and batch-wise stock totals.
+     * Logs any discrepancies to the audit log for administrative review.
+     * Tally/Marg-grade integrity check.
+     */
+    public void reconcilePhysicalStock() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        submitTask(() -> {
+            String sql = "SELECT i.id, i.name, i.current_stock AS master_stock, " +
+                         "COALESCE(SUM(ib.quantity), 0) AS batch_total " +
+                         "FROM item i " +
+                         "LEFT JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
+                         "WHERE i.tenant_id = ? AND i.is_active = true " +
+                         "GROUP BY i.id, i.name, i.current_stock " +
+                         "HAVING i.current_stock <> COALESCE(SUM(ib.quantity), 0)";
+
+            try (Connection conn = DatabaseUtil.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, tenantId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        int itemId = rs.getInt("id");
+                        String itemName = rs.getString("name");
+                        int masterStock = rs.getInt("master_stock");
+                        int batchTotal = rs.getInt("batch_total");
+
+                        String desc = String.format("Stock Drift Detected: Item '%s' (ID:%d) has %d in master but %d in batches.",
+                                itemName, itemId, masterStock, batchTotal);
+                        logger.warn(desc);
+                        
+                        // Log using existing transaction-safe log method
+                        log(conn, "item", itemId, "RECON_DRIFT", desc);
+                    }
+                }
+            } catch (SQLException e) {
+                logger.error("Error during physical stock reconciliation: {}", e.getMessage());
+            }
+        });
     }
 }

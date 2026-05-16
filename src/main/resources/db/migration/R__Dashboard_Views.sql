@@ -145,11 +145,12 @@ expiry_risk AS (
     SELECT
         ib.tenant_id,
         SUM(CASE WHEN ib.expiry_date < (CURRENT_DATE + INTERVAL '90 days') AND ib.quantity > 0
-            THEN ib.quantity * ib.purchase_rate ELSE 0 END) as risk_value,
+            THEN (ib.quantity::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * ib.purchase_rate ELSE 0 END) as risk_value,
         COUNT(DISTINCT CASE WHEN ib.expiry_date < CURRENT_DATE AND ib.quantity > 0 THEN ib.item_id END) AS expired_items,
         COUNT(DISTINCT CASE WHEN ib.expiry_date BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '90 days')
               AND ib.quantity > 0 THEN ib.item_id END) AS expiring_soon_items
     FROM item_batch ib
+    JOIN item i ON ib.item_id = i.id AND ib.tenant_id = i.tenant_id
     GROUP BY ib.tenant_id
 ),
 -- FIX C4: Replace correlated subquery with a pre-aggregated JOIN.
@@ -161,7 +162,7 @@ item_cost_agg AS (
         si.tenant_id,
         SUM(
             COALESCE(si.purchase_rate, 0) *
-            (si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))
+            ((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0))
         ) AS total_cost
     FROM sales_item si
     GROUP BY si.sales_id, si.tenant_id
@@ -174,7 +175,7 @@ monthly_profit AS (
         -- Sales Profit (Positive)
         SELECT
             si.tenant_id,
-            (si.taxable_value - ((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0))) AS profit
+            (si.taxable_value - (((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) AS profit
         FROM sales_item si
         JOIN sales_invoice sinv ON si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id
         WHERE sinv.invoice_date >= DATE_TRUNC('month', CURRENT_DATE)
@@ -186,7 +187,7 @@ monthly_profit AS (
         -- We join with original sales_item to ensure we use the correct original purchase_rate and unit_ratio
         SELECT
             sri.tenant_id,
-            -(sri.taxable_value - ((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0))) AS profit
+            -(sri.taxable_value - (((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) AS profit
         FROM sales_return_item sri
         JOIN sales_return sr ON sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id
         JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id

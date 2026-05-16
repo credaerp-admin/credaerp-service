@@ -172,7 +172,7 @@ public class SessionManager {
         User copy = new User();
         copy.setId(user.getId());
         copy.setUsername(user.getUsername());
-        copy.setPassword(user.getPassword());
+        copy.setPassword(null); // Security S1: Do not retain password hash in session memory
         copy.setFullName(user.getFullName());
         copy.setRole(user.getRole());
         copy.setActive(user.isActive());

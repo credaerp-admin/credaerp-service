@@ -10,6 +10,8 @@ public class DayClosure {
     private int closedBy;
     private String closedByName;
     private LocalDateTime closedAt;
+    private Integer terminalId;
+    private String denominationJson;
     
     private LocalDateTime openedAt = LocalDate.now().atStartOfDay();
     private String status = "OPEN"; // OPEN or CLOSED
@@ -23,6 +25,18 @@ public class DayClosure {
     private BigDecimal cashShortExcess = BigDecimal.ZERO;
     
     private String notes;
+
+    // Financial Summary Fields (Phase 2)
+    private int salesCount = 0;
+    private BigDecimal salesValue = BigDecimal.ZERO;
+    private int returnsCount = 0;
+    private BigDecimal returnsValue = BigDecimal.ZERO;
+    private BigDecimal totalCgst = BigDecimal.ZERO;
+    private BigDecimal totalSgst = BigDecimal.ZERO;
+    private BigDecimal totalIgst = BigDecimal.ZERO;
+    private BigDecimal outstandingReceivables = BigDecimal.ZERO;
+    private BigDecimal outstandingPayables = BigDecimal.ZERO;
+    private BigDecimal grossProfit = BigDecimal.ZERO;
 
     // Getters and Setters
     public int getId() { return id; }
@@ -55,4 +69,30 @@ public class DayClosure {
     public void setStatus(String status) { this.status = status; }
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
+
+    public int getSalesCount() { return salesCount; }
+    public void setSalesCount(int salesCount) { this.salesCount = salesCount; }
+    public BigDecimal getSalesValue() { return salesValue; }
+    public void setSalesValue(BigDecimal salesValue) { this.salesValue = salesValue; }
+    public int getReturnsCount() { return returnsCount; }
+    public void setReturnsCount(int returnsCount) { this.returnsCount = returnsCount; }
+    public BigDecimal getReturnsValue() { return returnsValue; }
+    public void setReturnsValue(BigDecimal returnsValue) { this.returnsValue = returnsValue; }
+    public BigDecimal getTotalCgst() { return totalCgst; }
+    public void setTotalCgst(BigDecimal totalCgst) { this.totalCgst = totalCgst; }
+    public BigDecimal getTotalSgst() { return totalSgst; }
+    public void setTotalSgst(BigDecimal totalSgst) { this.totalSgst = totalSgst; }
+    public BigDecimal getTotalIgst() { return totalIgst; }
+    public void setTotalIgst(BigDecimal totalIgst) { this.totalIgst = totalIgst; }
+    public BigDecimal getOutstandingReceivables() { return outstandingReceivables; }
+    public void setOutstandingReceivables(BigDecimal outstandingReceivables) { this.outstandingReceivables = outstandingReceivables; }
+    public BigDecimal getOutstandingPayables() { return outstandingPayables; }
+    public void setOutstandingPayables(BigDecimal outstandingPayables) { this.outstandingPayables = outstandingPayables; }
+    public BigDecimal getGrossProfit() { return grossProfit; }
+    public void setGrossProfit(BigDecimal grossProfit) { this.grossProfit = grossProfit; }
+
+    public Integer getTerminalId() { return terminalId; }
+    public void setTerminalId(Integer terminalId) { this.terminalId = terminalId; }
+    public String getDenominationJson() { return denominationJson; }
+    public void setDenominationJson(String denominationJson) { this.denominationJson = denominationJson; }
 }

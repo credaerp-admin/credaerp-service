@@ -14,17 +14,18 @@ class InventoryWorkflowRulesTest {
 
     @Test
     void itemFormRejectsInvalidPricingCombinations() {
-        String errors = ItemFormController.validatePricingRules("100", "120", "-1", "0", "-5");
+        String errors = ItemFormController.validatePricingRules("100", "120", "-1", "0", "-5", "-10");
 
         assertTrue(errors.contains("Sale Rate cannot exceed MRP."));
         assertTrue(errors.contains("Reorder Level cannot be negative."));
         assertTrue(errors.contains("Ratio must be greater than zero."));
         assertTrue(errors.contains("Markup Percentage cannot be negative."));
+        assertTrue(errors.contains("Cess Percentage cannot be negative."));
     }
 
     @Test
     void itemFormRequiresRatio() {
-        String errors = ItemFormController.validatePricingRules("100", "90", "1", "", "5");
+        String errors = ItemFormController.validatePricingRules("100", "90", "1", "", "5", "");
 
         assertTrue(errors.contains("Ratio is required."));
     }

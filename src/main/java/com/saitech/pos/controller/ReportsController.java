@@ -681,7 +681,7 @@ public class ReportsController implements Initializable {
         allReports.add(new ReportDefinition("RETURNS_REGISTER", "Returns Register", "Unified view of sales and purchase returns for disputes, stock correction, and audit traceability.", "Procurement", "Operations workspace", "Use during month-end reconciliation to reconcile reverse flows.", false, false, null));
 
         // Standard Inventory Reports
-        allReports.add(new ReportDefinition("STOCK_VALUATION", "Stock Valuation", "Cost and MRP-based inventory valuation for working-capital and stock health review.", "Inventory", "Operations workspace", "Helps owners and managers understand locked inventory value.", false, true, null));
+        allReports.add(new ReportDefinition("STOCK_VALUATION", "Stock Valuation", "Batch-wise cost and MRP valuation (aligned with group stock reports); items without batch rows use master rates.", "Inventory", "Operations workspace", "Helps owners and managers understand locked inventory value.", false, true, null));
         allReports.add(new ReportDefinition("MOVEMENT_ANALYSIS", "Movement Analysis", "Fast, slow, and non-moving analysis to improve cash flow and reduce dead inventory.", "Inventory", "Operations workspace", "Review weekly to tighten buying decisions and shelf rotation.", false, false, null));
         allReports.add(new ReportDefinition("REORDER_ALERTS", "Reorder Alerts", "Low-stock monitoring report to prevent stock-outs on high-demand items.", "Inventory", "Operations workspace", "Review every morning before raising purchase orders.", false, true, null));
         allReports.add(new ReportDefinition("EXPIRY_MONITORING", "Expiry Monitoring", "Batch-level expiry risk report to prevent dead stock, regulatory exposure, and quality issues.", "Inventory", "Compliance workspace", "Prioritize expired and near-expiry batches during daily stock rounds.", false, true, null));
@@ -718,6 +718,7 @@ public class ReportsController implements Initializable {
 
     private String determineCategory(ExtendedReportMeta meta) {
         String key = meta.key().toLowerCase(Locale.ROOT);
+        if (key.equals("trialBalance") || key.equals("glVoucherRegister")) return "GST Audit Reports";
         if (key.equals("stockregister") || key.equals("groupwisestockvalue") || key.equals("vendorwisestock")) return "Inventory";
         if (key.equals("customerledger")) return "Sale";
         if (key.equals("vendorledger")) return "Procurement";
@@ -828,6 +829,25 @@ public class ReportsController implements Initializable {
             }),
             new ExtendedReportMeta("taxIntegrity", "Tax Integrity", "Self-audit report to find tax drift, invoice mismatch, and missing tax maintenance.", "Run monthly before statutory review and accountant handoff.", "Compliance workspace", "Tax control", "Highlights data integrity issues; not a statutory filing output.", false, new ReportColumn[]{
                 new ReportColumn("Issue Type", "issue_type", 0.139, ColumnType.TEXT), new ReportColumn("Reference", "reference_no", 0.113, ColumnType.TEXT), new ReportColumn("Date", "issue_date", 0.096, ColumnType.DATE), new ReportColumn("Detail", "detail", 0.278, ColumnType.TEXT), new ReportColumn("Expected", "expected_value", 0.096, ColumnType.AMOUNT), new ReportColumn("Actual", "actual_value", 0.096, ColumnType.AMOUNT)
+            }),
+            new ExtendedReportMeta("trialBalance", "Trial Balance (GL)", "Posted debits and credits by chart account for the selected period (double-entry vouchers).", "Use for month-end GL tie-out with accountant packs.", "Compliance workspace", "GST audit", "Includes only accounts with movement in the date range.", false, new ReportColumn[]{
+                new ReportColumn("Code", "code", 0.087, ColumnType.TEXT),
+                new ReportColumn("Account", "name", 0.191, ColumnType.TEXT),
+                new ReportColumn("Type", "account_type", 0.096, ColumnType.TEXT),
+                new ReportColumn("Debit", "total_debit", 0.113, ColumnType.AMOUNT),
+                new ReportColumn("Credit", "total_credit", 0.113, ColumnType.AMOUNT),
+                new ReportColumn("Net (Dr−Cr)", "net_balance", 0.113, ColumnType.AMOUNT)
+            }),
+            new ExtendedReportMeta("glVoucherRegister", "GL Voucher Register", "Posted GL vouchers with line-level debits and credits for audit trail.", "Drill into source documents using source_module and source_id.", "Compliance workspace", "GST audit", "Ordered by voucher date and line number.", false, new ReportColumn[]{
+                new ReportColumn("Date", "voucher_date", 0.087, ColumnType.DATE),
+                new ReportColumn("Type", "voucher_type", 0.078, ColumnType.TEXT),
+                new ReportColumn("Ref", "reference_no", 0.096, ColumnType.TEXT),
+                new ReportColumn("Account", "account_code", 0.087, ColumnType.TEXT),
+                new ReportColumn("Name", "account_name", 0.157, ColumnType.TEXT),
+                new ReportColumn("Debit", "debit", 0.096, ColumnType.AMOUNT),
+                new ReportColumn("Credit", "credit", 0.096, ColumnType.AMOUNT),
+                new ReportColumn("Source", "source_module", 0.096, ColumnType.TEXT),
+                new ReportColumn("Narration", "narration", 0.174, ColumnType.TEXT)
             }),
             new ExtendedReportMeta("hRegister", "H Register", "Schedule H sales register for prescription drugs derived from schedule-tagged item sales.", "Use this where clients require an H register in addition to H1.", "Compliance workspace", "Prescription audit", "Operational Schedule H visibility built from tagged item sales.", false, new ReportColumn[]{
                 new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Invoice No", "invoice_no", 0.113, ColumnType.TEXT), new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), new ReportColumn("Batch", "batch_no", 0.104, ColumnType.TEXT), new ReportColumn(term, "customer_name", 0.157, ColumnType.TEXT), new ReportColumn("Doctor", "doctor_name", 0.157, ColumnType.TEXT), new ReportColumn("Qty", "quantity", 0.078, ColumnType.QTY)
@@ -1260,6 +1280,8 @@ public class ReportsController implements Initializable {
             case "customerLedger" -> extendedReportDAO.getCustomerLedger(sDate, eDate);
             case "vendorLedger" -> extendedReportDAO.getVendorLedger(sDate, eDate);
             case "taxIntegrity" -> extendedReportDAO.getTaxIntegrityReport(sDate, eDate);
+            case "trialBalance" -> extendedReportDAO.getTrialBalanceReport(sDate, eDate);
+            case "glVoucherRegister" -> extendedReportDAO.getGlVoucherRegisterReport(sDate, eDate);
             case "hRegister" -> extendedReportDAO.getScheduleHRegister(sDate, eDate);
             case "inventoryAging" -> extendedReportDAO.getInventoryAgingReport();
             case "movementAnalysisExtended" -> extendedReportDAO.getInventoryMovementAnalysis();
@@ -1653,23 +1675,20 @@ public class ReportsController implements Initializable {
     }
 
     private void generateStockValueReport() {
-        List<Item> items = itemDAO.getItemsForStockValuation();
+        List<Map<String, Object>> valuations = extendedReportDAO.getItemWiseStockValuationReport();
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
         BigDecimal totalCost = BigDecimal.ZERO;
-        for (Item it : items) {
-            if (it.getCurrentStock() <= 0) continue;
-            BigDecimal purchaseRate = it.getPurchaseRate() != null ? it.getPurchaseRate() : BigDecimal.ZERO;
-            BigDecimal mrp = it.getMrp() != null ? it.getMrp() : BigDecimal.ZERO;
-            BigDecimal unitRatio = it.getUnitRatio() != null && it.getUnitRatio().compareTo(BigDecimal.ZERO) > 0
-                    ? it.getUnitRatio()
-                    : BigDecimal.ONE;
-            BigDecimal stockQty = new BigDecimal(it.getCurrentStock());
-            BigDecimal costVal = purchaseRate.multiply(stockQty).divide(unitRatio, 2, RoundingMode.HALF_UP);
-            BigDecimal mrpVal = mrp.multiply(stockQty).divide(unitRatio, 2, RoundingMode.HALF_UP);
+        for (Map<String, Object> r : valuations) {
+            BigDecimal costVal = r.get("cost_value") instanceof BigDecimal bd ? bd : BigDecimal.ZERO;
+            String name = r.get("item_name") != null ? r.get("item_name").toString() : "";
+            BigDecimal stockQty = r.get("stock_qty") instanceof BigDecimal sq ? sq : BigDecimal.ZERO;
+            BigDecimal avgRate = r.get("avg_purchase_rate") instanceof BigDecimal ar ? ar : BigDecimal.ZERO;
+            BigDecimal mrpVal = r.get("mrp_value") instanceof BigDecimal mv ? mv : BigDecimal.ZERO;
+
             ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(it.getName());
-            row.add(String.valueOf(it.getCurrentStock()));
-            row.add(formatAmount(purchaseRate));
+            row.add(name);
+            row.add(stockQty.stripTrailingZeros().toPlainString());
+            row.add(formatAmount(avgRate));
             row.add(formatAmount(costVal));
             row.add(formatAmount(mrpVal));
             data.add(row);
@@ -1677,7 +1696,8 @@ public class ReportsController implements Initializable {
         }
         final BigDecimal costTotal = totalCost;
         updateReportData(data);
-        Platform.runLater(() -> setReportSummaryText(String.format("Stock Valuation | Cost: Rs. %,.2f | Items: %d", costTotal, data.size())));
+        Platform.runLater(() -> setReportSummaryText(String.format(
+                "Stock Valuation (batch-based) | Cost: Rs. %,.2f | Items: %d", costTotal, data.size())));
     }
 
     private void updateReportData(ObservableList<ObservableList<String>> data) {

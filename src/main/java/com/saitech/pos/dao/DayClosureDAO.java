@@ -58,6 +58,56 @@ public class DayClosureDAO {
         return null;
     }
 
+    /**
+     * Returns true if a CLOSED shift record exists for the given date.
+     * Used by Sales/Purchase DAOs to enforce the edit-lock on closed periods.
+     */
+    public boolean isDateClosed(LocalDate date) {
+        String sql = "SELECT 1 FROM day_closure WHERE closure_date = ? AND status = 'CLOSED' AND tenant_id = ? LIMIT 1";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDate(1, Date.valueOf(date));
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            logger.error("Error checking if date is closed", e);
+        }
+        return false;
+    }
+
+    /**
+     * Returns counts of business items that should be resolved before closing:
+     * held_sales, pending advance_orders.
+     * Used by the pre-flight validation in DayClosureController.
+     */
+    public PendingItemCounts getPendingItemCounts() {
+        int heldSales = 0;
+        int pendingAdvanceOrders = 0;
+        int tenantId = TenantContext.getCurrentTenantId();
+        String heldSql = "SELECT COUNT(*) FROM held_sale WHERE tenant_id = ?";
+        String advSql  = "SELECT COUNT(*) FROM advance_order WHERE tenant_id = ? AND status IN ('ACTIVE','READY')";
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            try (PreparedStatement ps = conn.prepareStatement(heldSql)) {
+                ps.setInt(1, tenantId);
+                try (ResultSet rs = ps.executeQuery()) { if (rs.next()) heldSales = rs.getInt(1); }
+            }
+            try (PreparedStatement ps = conn.prepareStatement(advSql)) {
+                ps.setInt(1, tenantId);
+                try (ResultSet rs = ps.executeQuery()) { if (rs.next()) pendingAdvanceOrders = rs.getInt(1); }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching pending item counts for pre-flight check", e);
+        }
+        return new PendingItemCounts(heldSales, pendingAdvanceOrders);
+    }
+
+    /** Immutable value object for pre-flight check results. */
+    public record PendingItemCounts(int heldSales, int pendingAdvanceOrders) {
+        public boolean hasIssues() { return heldSales > 0 || pendingAdvanceOrders > 0; }
+    }
+
     public DayClosure generateClosureSummary(LocalDate date) {
         // 1. Check if there is an active (OPEN) shift for today
         String activeSql = "SELECT * FROM day_closure WHERE closure_date = ? AND status = 'OPEN' AND tenant_id = ? ORDER BY opened_at DESC LIMIT 1";
@@ -183,6 +233,89 @@ public class DayClosureDAO {
         closure.setSystemCard(systemCard);
         closure.setSystemTotalExpected(closure.getOpeningBalance().add(systemCash).add(systemUpi).add(systemCard));
 
+        // 3. Fetch detailed financial metrics (Phase 2)
+        String financialSql = "SELECT " +
+            "(SELECT COUNT(*) FROM sales_invoice WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')) as s_count, " +
+            "(SELECT SUM(net_amount) FROM sales_invoice WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')) as s_value, " +
+            "(SELECT COUNT(*) FROM sales_return WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?) as r_count, " +
+            "(SELECT SUM(net_amount) FROM sales_return WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?) as r_value, " +
+            "(SELECT SUM(cgst_amount) FROM sales_invoice WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')) as s_cgst, " +
+            "(SELECT SUM(sgst_amount) FROM sales_invoice WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')) as s_sgst, " +
+            "(SELECT SUM(igst_amount) FROM sales_invoice WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')) as s_igst, " +
+            "(SELECT SUM(cgst_amount) FROM sales_return WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?) as r_cgst, " +
+            "(SELECT SUM(sgst_amount) FROM sales_return WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?) as r_sgst, " +
+            "(SELECT SUM(igst_amount) FROM sales_return WHERE return_date >= ? AND return_date <= ? AND tenant_id = ?) as r_igst, " +
+            "(SELECT COALESCE(SUM(current_balance), 0) FROM customer WHERE tenant_id = ?) as out_rec, " +
+            "(SELECT COALESCE(SUM(outstanding_balance), 0) FROM vendor WHERE tenant_id = ?) as out_pay";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(financialSql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            for (int i = 0; i < 10; i++) {
+                ps.setTimestamp(i * 3 + 1, startTime);
+                ps.setTimestamp(i * 3 + 2, endTime);
+                ps.setInt(i * 3 + 3, tenantId);
+            }
+            ps.setInt(31, tenantId);
+            ps.setInt(32, tenantId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    closure.setSalesCount(rs.getInt("s_count"));
+                    closure.setSalesValue(JdbcUtil.safeGetBigDecimal(rs, "s_value"));
+                    closure.setReturnsCount(rs.getInt("r_count"));
+                    closure.setReturnsValue(JdbcUtil.safeGetBigDecimal(rs, "r_value"));
+                    
+                    BigDecimal sCgst = JdbcUtil.safeGetBigDecimal(rs, "s_cgst");
+                    BigDecimal sSgst = JdbcUtil.safeGetBigDecimal(rs, "s_sgst");
+                    BigDecimal sIgst = JdbcUtil.safeGetBigDecimal(rs, "s_igst");
+                    BigDecimal rCgst = JdbcUtil.safeGetBigDecimal(rs, "r_cgst");
+                    BigDecimal rSgst = JdbcUtil.safeGetBigDecimal(rs, "r_sgst");
+                    BigDecimal rIgst = JdbcUtil.safeGetBigDecimal(rs, "r_igst");
+                    
+                    closure.setTotalCgst(sCgst.subtract(rCgst));
+                    closure.setTotalSgst(sSgst.subtract(rSgst));
+                    closure.setTotalIgst(sIgst.subtract(rIgst));
+                    
+                    closure.setOutstandingReceivables(JdbcUtil.safeGetBigDecimal(rs, "out_rec"));
+                    closure.setOutstandingPayables(JdbcUtil.safeGetBigDecimal(rs, "out_pay"));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error fetching financial metrics for shift", e);
+        }
+
+        // 4. Calculate Gross Profit for the period
+        String profitSql = "SELECT SUM(profit) as total_profit FROM (" +
+            "SELECT (si.taxable_value - (si.quantity * si.purchase_rate)) as profit " +
+            "FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id " +
+            "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? AND sinv.tenant_id = ? AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+            "UNION ALL " +
+            "SELECT -(sri.taxable_value - (sri.quantity * si.purchase_rate)) as profit " +
+            "FROM sales_return_item sri JOIN sales_return sr ON sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id " +
+            "JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +
+            "WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ?" +
+            ") p";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(profitSql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setTimestamp(1, startTime);
+            ps.setTimestamp(2, endTime);
+            ps.setInt(3, tenantId);
+            ps.setTimestamp(4, startTime);
+            ps.setTimestamp(5, endTime);
+            ps.setInt(6, tenantId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    closure.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs, "total_profit"));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error calculating gross profit for shift", e);
+        }
+
         return closure;
     }
 
@@ -200,6 +333,20 @@ public class DayClosureDAO {
         closure.setActualCashCounted(JdbcUtil.safeGetBigDecimal(rs, "actual_cash_counted"));
         closure.setCashShortExcess(JdbcUtil.safeGetBigDecimal(rs, "cash_short_excess"));
         closure.setNotes(rs.getString("notes"));
+        
+        // Phase 2 fields
+        closure.setSalesCount(rs.getInt("sales_count"));
+        closure.setSalesValue(JdbcUtil.safeGetBigDecimal(rs, "sales_value"));
+        closure.setReturnsCount(rs.getInt("returns_count"));
+        closure.setReturnsValue(JdbcUtil.safeGetBigDecimal(rs, "returns_value"));
+        closure.setTotalCgst(JdbcUtil.safeGetBigDecimal(rs, "total_cgst"));
+        closure.setTotalSgst(JdbcUtil.safeGetBigDecimal(rs, "total_sgst"));
+        closure.setTotalIgst(JdbcUtil.safeGetBigDecimal(rs, "total_igst"));
+        closure.setOutstandingReceivables(JdbcUtil.safeGetBigDecimal(rs, "outstanding_receivables"));
+        closure.setOutstandingPayables(JdbcUtil.safeGetBigDecimal(rs, "outstanding_payables"));
+        closure.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs, "gross_profit"));
+        closure.setTerminalId((Integer) rs.getObject("terminal_id"));
+        closure.setDenominationJson(rs.getString("denomination_json"));
     }
 
     public BigDecimal getLatestClosureActualCash() {
@@ -225,67 +372,175 @@ public class DayClosureDAO {
         return BigDecimal.ZERO;
     }
 
+    /**
+     * Atomically saves a closure record and its audit trail in a single DB transaction.
+     * If either the save or the audit write fails, the entire operation is rolled back,
+     * preventing the system from entering a partial-closure state.
+     */
     public boolean saveClosure(DayClosure closure, int userId) {
         boolean isUpdate = closure.getId() > 0;
         String sql;
         if (isUpdate) {
             sql = "UPDATE day_closure SET opening_balance = ?, system_cash = ?, system_upi = ?, system_card = ?, " +
                   "system_total_expected = ?, actual_cash_counted = ?, cash_short_excess = ?, notes = ?, " +
-                  "closed_by = ?, closed_at = ?, status = ? WHERE id = ? AND tenant_id = ?";
+                  "closed_by = ?, closed_at = ?, status = ?, " +
+                  "sales_count = ?, sales_value = ?, returns_count = ?, returns_value = ?, " +
+                  "total_cgst = ?, total_sgst = ?, total_igst = ?, outstanding_receivables = ?, " +
+                  "outstanding_payables = ?, gross_profit = ?, terminal_id = ?, denomination_json = CAST(? AS jsonb) " +
+                  "WHERE id = ? AND tenant_id = ?";
         } else {
             sql = "INSERT INTO day_closure (closure_date, closed_by, opening_balance, " +
                   "system_cash, system_upi, system_card, system_total_expected, actual_cash_counted, " +
-                  "cash_short_excess, notes, tenant_id, status, opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                  "cash_short_excess, notes, tenant_id, status, opened_at, " +
+                  "sales_count, sales_value, returns_count, returns_value, " +
+                  "total_cgst, total_sgst, total_igst, outstanding_receivables, " +
+                  "outstanding_payables, gross_profit, terminal_id, denomination_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))";
         }
-                
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            
-            if (isUpdate) {
-                ps.setBigDecimal(1, closure.getOpeningBalance());
-                ps.setBigDecimal(2, closure.getSystemCash());
-                ps.setBigDecimal(3, closure.getSystemUpi());
-                ps.setBigDecimal(4, closure.getSystemCard());
-                ps.setBigDecimal(5, closure.getSystemTotalExpected());
-                ps.setBigDecimal(6, closure.getActualCashCounted());
-                ps.setBigDecimal(7, closure.getCashShortExcess());
-                ps.setString(8, closure.getNotes());
-                ps.setInt(9, userId);
-                ps.setTimestamp(10, Timestamp.valueOf(LocalDateTime.now()));
-                ps.setString(11, closure.getStatus());
-                ps.setInt(12, closure.getId());
-                ps.setInt(13, TenantContext.getCurrentTenantId());
-            } else {
-                ps.setDate(1, Date.valueOf(closure.getClosureDate()));
-                ps.setInt(2, userId);
-                ps.setBigDecimal(3, closure.getOpeningBalance());
-                ps.setBigDecimal(4, closure.getSystemCash());
-                ps.setBigDecimal(5, closure.getSystemUpi());
-                ps.setBigDecimal(6, closure.getSystemCard());
-                ps.setBigDecimal(7, closure.getSystemTotalExpected());
-                ps.setBigDecimal(8, closure.getActualCashCounted());
-                ps.setBigDecimal(9, closure.getCashShortExcess());
-                ps.setString(10, closure.getNotes());
-                ps.setInt(11, TenantContext.getCurrentTenantId());
-                ps.setString(12, closure.getStatus());
-                ps.setTimestamp(13, Timestamp.valueOf(closure.getOpenedAt()));
-            }
-            
-            if (ps.executeUpdate() > 0) {
-                if (!isUpdate) {
-                    try (ResultSet rs = ps.getGeneratedKeys()) {
-                        if (rs.next()) {
-                            closure.setId(rs.getInt(1));
+
+        Connection conn = null;
+        try {
+            conn = DatabaseUtil.getConnection();
+            conn.setAutoCommit(false); // Begin atomic transaction
+
+            try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                if (isUpdate) {
+                    ps.setBigDecimal(1, closure.getOpeningBalance());
+                    ps.setBigDecimal(2, closure.getSystemCash());
+                    ps.setBigDecimal(3, closure.getSystemUpi());
+                    ps.setBigDecimal(4, closure.getSystemCard());
+                    ps.setBigDecimal(5, closure.getSystemTotalExpected());
+                    ps.setBigDecimal(6, closure.getActualCashCounted());
+                    ps.setBigDecimal(7, closure.getCashShortExcess());
+                    ps.setString(8, closure.getNotes());
+                    ps.setInt(9, userId);
+                    ps.setTimestamp(10, Timestamp.valueOf(LocalDateTime.now()));
+                    ps.setString(11, closure.getStatus());
+                    ps.setInt(12, closure.getSalesCount());
+                    ps.setBigDecimal(13, closure.getSalesValue());
+                    ps.setInt(14, closure.getReturnsCount());
+                    ps.setBigDecimal(15, closure.getReturnsValue());
+                    ps.setBigDecimal(16, closure.getTotalCgst());
+                    ps.setBigDecimal(17, closure.getTotalSgst());
+                    ps.setBigDecimal(18, closure.getTotalIgst());
+                    ps.setBigDecimal(19, closure.getOutstandingReceivables());
+                    ps.setBigDecimal(20, closure.getOutstandingPayables());
+                    ps.setBigDecimal(21, closure.getGrossProfit());
+                    ps.setObject(22, closure.getTerminalId());
+                    ps.setString(23, closure.getDenominationJson());
+                    ps.setInt(24, closure.getId());
+                    ps.setInt(25, TenantContext.getCurrentTenantId());
+                } else {
+                    ps.setDate(1, Date.valueOf(closure.getClosureDate()));
+                    ps.setInt(2, userId);
+                    ps.setBigDecimal(3, closure.getOpeningBalance());
+                    ps.setBigDecimal(4, closure.getSystemCash());
+                    ps.setBigDecimal(5, closure.getSystemUpi());
+                    ps.setBigDecimal(6, closure.getSystemCard());
+                    ps.setBigDecimal(7, closure.getSystemTotalExpected());
+                    ps.setBigDecimal(8, closure.getActualCashCounted());
+                    ps.setBigDecimal(9, closure.getCashShortExcess());
+                    ps.setString(10, closure.getNotes());
+                    ps.setInt(11, TenantContext.getCurrentTenantId());
+                    ps.setString(12, closure.getStatus());
+                    ps.setTimestamp(13, Timestamp.valueOf(closure.getOpenedAt()));
+                    ps.setInt(14, closure.getSalesCount());
+                    ps.setBigDecimal(15, closure.getSalesValue());
+                    ps.setInt(16, closure.getReturnsCount());
+                    ps.setBigDecimal(17, closure.getReturnsValue());
+                    ps.setBigDecimal(18, closure.getTotalCgst());
+                    ps.setBigDecimal(19, closure.getTotalSgst());
+                    ps.setBigDecimal(20, closure.getTotalIgst());
+                    ps.setBigDecimal(21, closure.getOutstandingReceivables());
+                    ps.setBigDecimal(22, closure.getOutstandingPayables());
+                    ps.setBigDecimal(23, closure.getGrossProfit());
+                    ps.setObject(24, closure.getTerminalId());
+                    ps.setString(25, closure.getDenominationJson());
+                }
+
+                if (ps.executeUpdate() > 0) {
+                    if (!isUpdate) {
+                        try (ResultSet rs = ps.getGeneratedKeys()) {
+                            if (rs.next()) closure.setId(rs.getInt(1));
                         }
                     }
+
+                    // Phase 3: Capture Inventory Snapshot and Tax Digest (only on final closure)
+                    if ("CLOSED".equals(closure.getStatus())) {
+                        snapshotStock(conn, closure.getId());
+                        snapshotTaxDigest(conn, closure);
+                    }
+
+                    // Audit write inside the SAME transaction
+                    new AuditDAO().log(conn, "day_closure", closure.getId(),
+                        isUpdate ? "UPDATE" : "INSERT",
+                        "Shift " + closure.getStatus() + " for " + closure.getClosureDate());
+                    
+                    conn.commit(); // Atomic commit
+                    return true;
                 }
-                new AuditDAO().log(conn, "day_closure", closure.getId(), isUpdate ? "UPDATE" : "INSERT", 
-                    "Shift " + closure.getStatus() + " for " + closure.getClosureDate());
-                return true;
             }
+            conn.rollback();
         } catch (SQLException e) {
-            logger.error("Error saving day closure", e);
+            logger.error("Error saving day closure — rolling back transaction", e);
+            if (conn != null) {
+                try { conn.rollback(); } catch (SQLException rb) {
+                    logger.error("Rollback failed after closure save error", rb);
+                }
+            }
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.setAutoCommit(true);
+                    conn.close();
+                } catch (SQLException e) {
+                    logger.warn("Failed to restore connection state", e);
+                }
+            }
         }
         return false;
+    }
+
+    private void snapshotStock(Connection conn, int closureId) throws SQLException {
+        String sql = "INSERT INTO day_closure_stock_snapshot (closure_id, item_id, batch_id, quantity, reserved_quantity, sellable_quantity, valuation, tenant_id) " +
+                     "SELECT ?, ib.item_id, ib.id, ib.quantity, " +
+                     "COALESCE(res.reserved_qty, 0), " +
+                     "(ib.quantity - COALESCE(res.reserved_qty, 0)) as sellable_quantity, " +
+                     "(ib.quantity * ib.purchase_rate), ib.tenant_id " +
+                     "FROM item_batch ib " +
+                     "LEFT JOIN (" +
+                     "    SELECT aoi.item_id, SUM(GREATEST(COALESCE(aoi.reserved_quantity, 0), COALESCE(aoi.procured_quantity, 0))) as reserved_qty " +
+                     "    FROM advance_order_item aoi " +
+                     "    JOIN advance_order ao ON ao.id = aoi.advance_order_id " +
+                     "    WHERE ao.status NOT IN ('CANCELLED','EXPIRED','CONVERTED') AND ao.tenant_id = ? " +
+                     "    GROUP BY aoi.item_id" +
+                     ") res ON ib.item_id = res.item_id " +
+                     "WHERE ib.quantity > 0 AND ib.tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(1, closureId);
+            ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
+            ps.executeUpdate();
+            logger.info("Inventory snapshot (including reservations) created for closure_id={}", closureId);
+        }
+    }
+
+    private void snapshotTaxDigest(Connection conn, DayClosure closure) throws SQLException {
+        String sql = "INSERT INTO day_closure_tax_digest (closure_id, total_taxable, total_cgst, total_sgst, total_igst, invoice_count, tenant_id) " +
+                     "VALUES (?, ?, ?, ?, ?, ?, ?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, closure.getId());
+            // Approximate taxable value: Sales Value - (Returns Value + Taxes)
+            BigDecimal netValue = closure.getSalesValue().subtract(closure.getReturnsValue());
+            BigDecimal netTax = closure.getTotalCgst().add(closure.getTotalSgst()).add(closure.getTotalIgst());
+            ps.setBigDecimal(2, netValue.subtract(netTax)); 
+            ps.setBigDecimal(3, closure.getTotalCgst());
+            ps.setBigDecimal(4, closure.getTotalSgst());
+            ps.setBigDecimal(5, closure.getTotalIgst());
+            ps.setInt(6, closure.getSalesCount());
+            ps.setInt(7, TenantContext.getCurrentTenantId());
+            ps.executeUpdate();
+            logger.info("Tax digest archived for closure_id={}", closure.getId());
+        }
     }
 }

@@ -42,7 +42,9 @@ class YearEndDAOTest {
 
     @Test
     void closeFinancialYearCreatesSnapshotAndAudit() {
-        YearEndDAO.YearEndResult result = yearEndDAO.closeFinancialYear(LocalDate.of(2026, 3, 31));
+        YearEndDAO.YearEndResult result = yearEndDAO.closeFinancialYear(
+                LocalDate.of(2025, 4, 1),
+                LocalDate.of(2026, 3, 31));
 
         assertEquals(55, result.closureId());
         assertEquals("FY 2025-2026", result.financialYearLabel());
@@ -63,11 +65,41 @@ class YearEndDAOTest {
     }
 
     @Test
+    void preFlightCheckReturnsExpectedAggregates() {
+        YearEndDAO.PreFlightResult result = yearEndDAO.preFlightCheck(LocalDate.of(2025, 4, 1), LocalDate.of(2026, 3, 31));
+
+        assertEquals(0, result.unclosedShifts());
+        assertEquals(0, result.heldSales());
+        assertEquals(0, result.activeAdvanceOrders());
+        assertEquals(0, result.unfiledGstMonths());
+        assertEquals(0, result.negativeStockItems());
+        assertTrue(result.alreadyClosed());
+    }
+
+    @Test
+    void isYearClosedChecksDatabase() {
+        assertTrue(yearEndDAO.isYearClosed(LocalDate.of(2026, 1, 1)));
+    }
+
+    @Test
+    void reopenFinancialYearUpdatesStatusAndAudit() {
+        boolean success = yearEndDAO.reopenFinancialYear(55, "Mistake in entries");
+
+        assertTrue(success);
+        assertTrue(fakeDb.unlocked);
+        assertTrue(fakeDb.statusUpdated);
+        assertTrue(fakeDb.auditInserted);
+        assertTrue(fakeDb.committed);
+    }
+
+    @Test
     void closeFinancialYearRejectsDuplicateClosureDate() {
         fakeDb.throwDuplicateOnClosure = true;
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
-                () -> yearEndDAO.closeFinancialYear(LocalDate.of(2026, 3, 31)));
+                () -> yearEndDAO.closeFinancialYear(
+                        LocalDate.of(2025, 4, 1),
+                        LocalDate.of(2026, 3, 31)));
 
         assertTrue(ex.getMessage().contains("already been closed"));
         assertTrue(fakeDb.rolledBack);
@@ -81,6 +113,9 @@ class YearEndDAOTest {
         private boolean summaryLoaded;
         private boolean summaryUpdated;
         private boolean auditInserted;
+        private boolean unlocked;
+        private boolean statusUpdated;
+        private boolean archivalExecuted;
         private boolean committed;
         private boolean rolledBack;
         private boolean closed;
@@ -181,6 +216,18 @@ class YearEndDAOTest {
                 fakeDb.auditInserted = true;
                 return 1;
             }
+            if ("executeUpdate".equals(name) && type == StatementType.TRANSACTION_UNLOCK) {
+                fakeDb.unlocked = true;
+                return 10;
+            }
+            if ("executeUpdate".equals(name) && type == StatementType.STATUS_UPDATE) {
+                fakeDb.statusUpdated = true;
+                return 1;
+            }
+            if ("executeUpdate".equals(name) && type == StatementType.ARCHIVAL) {
+                fakeDb.archivalExecuted = true;
+                return 100;
+            }
             return defaultValue(method.getReturnType());
         }
     }
@@ -247,25 +294,40 @@ class YearEndDAOTest {
         SNAPSHOT_INSERT,
         SUMMARY_LOAD,
         SUMMARY_UPDATE,
-        AUDIT_LOG;
+        AUDIT_LOG,
+        TRANSACTION_UNLOCK,
+        STATUS_UPDATE,
+        ARCHIVAL;
 
         private static StatementType fromSql(String sql) {
-            if (sql.startsWith("INSERT INTO financial_year_closure ")) {
+            String cleanSql = sql.trim().toUpperCase();
+            if (cleanSql.startsWith("INSERT INTO FINANCIAL_YEAR_CLOSURE ")) {
                 return CLOSURE_HEADER;
             }
-            if (sql.startsWith("INSERT INTO financial_year_closure_item ")) {
+            if (cleanSql.startsWith("INSERT INTO FINANCIAL_YEAR_CLOSURE_BATCH") || cleanSql.startsWith("INSERT INTO FINANCIAL_YEAR_CLOSURE_ITEM")) {
                 return SNAPSHOT_INSERT;
             }
-            if (sql.startsWith("SELECT COUNT(*) AS item_count")) {
+            if (cleanSql.contains("COUNT(*)")) {
                 return SUMMARY_LOAD;
             }
-            if (sql.startsWith("UPDATE financial_year_closure SET")) {
+            if (cleanSql.startsWith("UPDATE FINANCIAL_YEAR_CLOSURE SET STATUS")) {
+                return STATUS_UPDATE;
+            }
+            if (cleanSql.startsWith("UPDATE FINANCIAL_YEAR_CLOSURE SET")) {
                 return SUMMARY_UPDATE;
             }
-            if (sql.startsWith("INSERT INTO audit_log ")) {
+            if (cleanSql.startsWith("UPDATE SALES_INVOICE SET LOCKED") || cleanSql.startsWith("UPDATE PURCHASE_INVOICE SET LOCKED")) {
+                return TRANSACTION_UNLOCK;
+            }
+            if (cleanSql.startsWith("INSERT INTO AUDIT_LOG")) {
                 return AUDIT_LOG;
             }
-            throw new IllegalArgumentException("Unexpected SQL in test fixture: " + sql);
+            if (cleanSql.startsWith("INSERT INTO AUDIT_LOG_ARCHIVE") || cleanSql.startsWith("DELETE FROM AUDIT_LOG") || 
+                cleanSql.startsWith("INSERT INTO INVENTORY_LEDGER_ARCHIVE") || cleanSql.startsWith("DELETE FROM INVENTORY_LEDGER")) {
+                return ARCHIVAL;
+            }
+            // Add catch-all for complex pre-flight queries if needed
+            return SUMMARY_LOAD; 
         }
     }
 

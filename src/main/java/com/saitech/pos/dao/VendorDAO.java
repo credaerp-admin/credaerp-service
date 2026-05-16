@@ -247,22 +247,39 @@ public class VendorDAO {
     }
 
     public boolean syncOutstandingBalance(Connection conn, int vendorId) throws SQLException {
-        String query = "SELECT COALESCE(opening_balance, 0) + " +
-                       "COALESCE((SELECT SUM(balance_amount) FROM purchase_invoice WHERE vendor_id = ? AND tenant_id = ?), 0) - " +
-                       "COALESCE((SELECT SUM(net_amount) FROM purchase_return WHERE vendor_id = ? AND (LOWER(claim_status) IN ('settled', 'closed', 'processed')) AND tenant_id = ?), 0) " +
-                       "FROM vendor WHERE id = ? AND tenant_id = ?";
+        // Primary source: Vendor Ledger running balance
+        String ledgerQuery = "SELECT running_balance FROM vendor_ledger WHERE vendor_id = ? AND tenant_id = ? " +
+                             "ORDER BY transaction_date DESC, id DESC LIMIT 1";
         
-        BigDecimal total = BigDecimal.ZERO;
-        try (PreparedStatement ps = conn.prepareStatement(query)) {
+        BigDecimal total = null;
+        try (PreparedStatement ps = conn.prepareStatement(ledgerQuery)) {
             ps.setInt(1, vendorId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
-            ps.setInt(3, vendorId);
-            ps.setInt(4, TenantContext.getCurrentTenantId());
-            ps.setInt(5, vendorId);
-            ps.setInt(6, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     total = JdbcUtil.safeGetBigDecimal(rs, 1);
+                }
+            }
+        }
+        
+        // Fallback: If ledger is empty, use the invoice-wise calculation (Legacy)
+        if (total == null) {
+            String legacyQuery = "SELECT COALESCE(opening_balance, 0) + " +
+                           "COALESCE((SELECT SUM(balance_amount) FROM purchase_invoice WHERE vendor_id = ? AND tenant_id = ?), 0) - " +
+                           "COALESCE((SELECT SUM(net_amount) FROM purchase_return WHERE vendor_id = ? AND (LOWER(claim_status) IN ('settled', 'closed', 'processed')) AND tenant_id = ?), 0) " +
+                           "FROM vendor WHERE id = ? AND tenant_id = ?";
+            
+            try (PreparedStatement ps = conn.prepareStatement(legacyQuery)) {
+                ps.setInt(1, vendorId);
+                ps.setInt(2, TenantContext.getCurrentTenantId());
+                ps.setInt(3, vendorId);
+                ps.setInt(4, TenantContext.getCurrentTenantId());
+                ps.setInt(5, vendorId);
+                ps.setInt(6, TenantContext.getCurrentTenantId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        total = JdbcUtil.safeGetBigDecimal(rs, 1);
+                    }
                 }
             }
         }

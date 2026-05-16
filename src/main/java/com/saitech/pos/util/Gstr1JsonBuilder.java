@@ -3,6 +3,8 @@ package com.saitech.pos.util;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.saitech.pos.dao.TaxReportDAO;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -13,6 +15,7 @@ import java.util.stream.Collectors;
 
 public class Gstr1JsonBuilder {
 
+    private static final Logger logger = LoggerFactory.getLogger(Gstr1JsonBuilder.class);
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd-MM-yyyy");
     private final TaxReportDAO taxReportDAO;
 
@@ -34,11 +37,8 @@ public class Gstr1JsonBuilder {
         List<Map<String, Object>> allRows = taxReportDAO.getGSTR1Report(start, end);
         if (allRows == null) allRows = new ArrayList<>();
 
-        // Automated Turnover Calculation (Rule 9)
-        BigDecimal curGt = allRows.stream()
-                .filter(r -> !List.of("DOC", "SUMMARY").contains(r.get("section")))
-                .map(r -> getBigDecimal(r.get("total_value")))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        // Rule 9 aggregate turnover: net outward taxable (sales sections add; CDNR/CDNUR subtract) — same basis as filing recon.
+        BigDecimal curGt = GstGstr1TurnoverUtil.netOutwardTaxableFromGstr1Rows(allRows);
         
         BigDecimal gt = taxReportDAO.getPreviousFinancialYearTurnover(start);
         
@@ -113,19 +113,14 @@ public class Gstr1JsonBuilder {
                     BigDecimal camt = scale(getBigDecimal(itemRow.get("total_cgst")));
                     BigDecimal samt = scale(getBigDecimal(itemRow.get("total_sgst")));
 
-                    // Balanced Tax Rule
-                    if (iamt.compareTo(BigDecimal.ZERO) == 0 && camt.compareTo(samt) != 0) {
-                        BigDecimal maxTax = camt.max(samt);
-                        camt = maxTax;
-                        samt = maxTax;
-                    }
+                    GstGstr1TurnoverUtil.warnIfIntraStateCgstSgstMismatch(logger, iamt, camt, samt, "GSTR1 JSON B2B line");
 
                     itmDet.put("rt", rt);
                     itmDet.put("txval", txval);
                     itmDet.put("iamt", iamt);
                     itmDet.put("camt", camt);
                     itmDet.put("samt", samt);
-                    itmDet.put("csamt", BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+                    itmDet.put("csamt", scaledCess(itemRow.get("cess_amount")));
                     
                     itmNode.put("itm_det", itmDet);
                     itmsList.add(itmNode);
@@ -161,12 +156,7 @@ public class Gstr1JsonBuilder {
                 BigDecimal camt = rows.stream().map(r -> getBigDecimal(r.get("total_cgst"))).reduce(BigDecimal.ZERO, BigDecimal::add);
                 BigDecimal samt = rows.stream().map(r -> getBigDecimal(r.get("total_sgst"))).reduce(BigDecimal.ZERO, BigDecimal::add);
 
-                // Balanced Tax Rule
-                if (iamt.compareTo(BigDecimal.ZERO) == 0 && camt.compareTo(samt) != 0) {
-                    BigDecimal maxTax = camt.max(samt);
-                    camt = maxTax;
-                    samt = maxTax;
-                }
+                GstGstr1TurnoverUtil.warnIfIntraStateCgstSgstMismatch(logger, iamt, camt, samt, "GSTR1 JSON B2CS aggregate");
 
                 Map<String, Object> node = new LinkedHashMap<>();
                 // sply_ty is required for interstate B2CS (though pharmacy is mostly intra)
@@ -177,7 +167,8 @@ public class Gstr1JsonBuilder {
                 node.put("iamt", scale(iamt));
                 node.put("camt", scale(camt));
                 node.put("samt", scale(samt));
-                node.put("csamt", BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+                BigDecimal cs = rows.stream().map(r -> getBigDecimal(r.get("cess_amount"))).reduce(BigDecimal.ZERO, BigDecimal::add);
+                node.put("csamt", scale(cs));
                 b2csList.add(node);
             }
         }
@@ -284,19 +275,14 @@ public class Gstr1JsonBuilder {
                     BigDecimal camt = scale(getBigDecimal(itemRow.get("total_cgst")));
                     BigDecimal samt = scale(getBigDecimal(itemRow.get("total_sgst")));
 
-                    // Balanced Tax Rule
-                    if (iamt.compareTo(BigDecimal.ZERO) == 0 && camt.compareTo(samt) != 0) {
-                        BigDecimal maxTax = camt.max(samt);
-                        camt = maxTax;
-                        samt = maxTax;
-                    }
+                    GstGstr1TurnoverUtil.warnIfIntraStateCgstSgstMismatch(logger, iamt, camt, samt, "GSTR1 JSON CDNR line");
 
                     itmDet.put("rt", rt);
                     itmDet.put("txval", txval);
                     itmDet.put("iamt", iamt);
                     itmDet.put("camt", camt);
                     itmDet.put("samt", samt);
-                    itmDet.put("csamt", BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+                    itmDet.put("csamt", scaledCess(itemRow.get("cess_amount")));
                     
                     itmNode.put("itm_det", itmDet);
                     itmsList.add(itmNode);
@@ -374,17 +360,12 @@ public class Gstr1JsonBuilder {
             BigDecimal camt = scale(getBigDecimal(row.get("cgst")));
             BigDecimal samt = scale(getBigDecimal(row.get("sgst")));
 
-            // Balanced Tax Rule
-            if (iamt.compareTo(BigDecimal.ZERO) == 0 && camt.compareTo(samt) != 0) {
-                BigDecimal maxTax = camt.max(samt);
-                camt = maxTax;
-                samt = maxTax;
-            }
+            GstGstr1TurnoverUtil.warnIfIntraStateCgstSgstMismatch(logger, iamt, camt, samt, "GSTR1 JSON HSN row");
 
             item.put("iamt", iamt);
             item.put("camt", camt);
             item.put("samt", samt);
-            item.put("csamt", BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+            item.put("csamt", scaledCess(row.get("cess_amount")));
             dataList.add(item);
         }
 
@@ -435,6 +416,10 @@ public class Gstr1JsonBuilder {
 
     private BigDecimal scale(BigDecimal value) {
         return value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal scaledCess(Object raw) {
+        return scale(getBigDecimal(raw));
     }
 
     private String formatDate(Object dateObj) {

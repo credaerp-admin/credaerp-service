@@ -19,6 +19,7 @@ import com.saitech.pos.dao.InventoryLedgerDAO;
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.event.SaleCompletedEvent;
 import com.saitech.pos.util.EventBus;
+import com.saitech.pos.service.GeneralLedgerService;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -26,6 +27,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.sql.Date;
+import java.time.LocalDate;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
@@ -43,6 +45,9 @@ public class SaleDAO {
     private static final Logger logger = LoggerFactory.getLogger(SaleDAO.class);
     private AuditDAO auditDAO = new AuditDAO();
     private GstFilingPeriodDAO filingPeriodDAO = new GstFilingPeriodDAO();
+    private DayClosureDAO dayClosureDAO = new DayClosureDAO();
+    private YearEndDAO yearEndDAO = new YearEndDAO();
+    private CustomerLedgerDAO customerLedgerDAO = new CustomerLedgerDAO();
 
     public int saveSale(SaleInvoice invoice) {
         if (invoice == null || invoice.getItems() == null || invoice.getItems().isEmpty()) {
@@ -55,6 +60,12 @@ public class SaleDAO {
         }
         if (filingPeriodDAO.isPeriodLocked(invoice.getInvoiceDate().toLocalDate())) {
             throw new IllegalStateException("GST Period is locked. No new sales allowed for this date.");
+        }
+        if (dayClosureDAO.isDateClosed(invoice.getInvoiceDate().toLocalDate())) {
+            throw new IllegalStateException("The selected date is already closed for day closure. No new sales allowed.");
+        }
+        if (yearEndDAO.isYearClosed(invoice.getInvoiceDate().toLocalDate())) {
+            throw new IllegalStateException("The financial year for this date is already closed. No new sales allowed.");
         }
         for (SaleItem item : invoice.getItems()) {
             if (item.getItemId() <= 0 || item.getQuantity() <= 0) {
@@ -194,8 +205,8 @@ public class SaleDAO {
                 String sqlItem = "INSERT INTO sales_item (" +
                         "sales_id, item_id, batch_id, variant_id, batch_no, hsn_code, expiry_date, quantity, loose_quantity, unit_ratio, " +
                         "rate, mrp, item_price, discount_percent, scheme_discount_percent, discount_amount, taxable_value, " +
-                        "tax_percent, gst_supply_category, cgst_amount, sgst_amount, igst_amount, is_interstate, tax_amount, net_amount, purchase_rate, free_quantity, tenant_id) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                        "tax_percent, gst_supply_category, cgst_amount, sgst_amount, igst_amount, is_interstate, tax_amount, net_amount, purchase_rate, free_quantity, cess_amount, tenant_id) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
                 try (PreparedStatement psItem = conn.prepareStatement(sqlItem);
                      PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
@@ -237,6 +248,7 @@ public class SaleDAO {
                         psItem.setBigDecimal(paramIndex++, item.getNetAmount() != null ? item.getNetAmount() : BigDecimal.ZERO);
                         psItem.setBigDecimal(paramIndex++, item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO);
                         psItem.setInt(paramIndex++, item.getFreeQuantity());
+                        psItem.setBigDecimal(paramIndex++, item.getCessAmount() != null ? item.getCessAmount() : BigDecimal.ZERO);
                         psItem.setInt(paramIndex++, tenantId);
                         psItem.executeUpdate();
 
@@ -272,11 +284,38 @@ public class SaleDAO {
                     }
                 }
 
-                // Credit sales increase customer outstanding within the same transaction.
-                if (invoice.getCustomerId() > 0
-                        && invoice.getBalanceAmount() != null
-                        && invoice.getBalanceAmount().compareTo(BigDecimal.ZERO) > 0) {
-                    updateCustomerCreditBalance(conn, invoice.getCustomerId(), invoice.getBalanceAmount());
+                // Financial Integration: Post to Customer Ledger (SSOT)
+                if (invoice.getCustomerId() > 0) {
+                    // 1. Post the Sale (Debit)
+                    com.saitech.pos.model.CustomerLedgerEntry saleEntry = com.saitech.pos.model.CustomerLedgerEntry.builder()
+                            .customerId(invoice.getCustomerId())
+                            .transactionDate(invoice.getInvoiceDate().toLocalDate())
+                            .transactionType("SALE")
+                            .referenceId(invoiceId)
+                            .referenceNo(invoiceNo)
+                            .debitAmount(invoice.getNetAmount())
+                            .creditAmount(BigDecimal.ZERO)
+                            .notes("Sales Invoice recording")
+                            .build();
+                    customerLedgerDAO.postEntry(conn, saleEntry);
+
+                    // 2. Post the Payment if any (Credit)
+                    if (invoice.getPaidAmount() != null && invoice.getPaidAmount().compareTo(BigDecimal.ZERO) > 0) {
+                        com.saitech.pos.model.CustomerLedgerEntry paymentEntry = com.saitech.pos.model.CustomerLedgerEntry.builder()
+                                .customerId(invoice.getCustomerId())
+                                .transactionDate(invoice.getInvoiceDate().toLocalDate())
+                                .transactionType("PAYMENT")
+                                .referenceId(invoiceId)
+                                .referenceNo(invoiceNo)
+                                .debitAmount(BigDecimal.ZERO)
+                                .creditAmount(invoice.getPaidAmount())
+                                .notes("Auto-payment for sales invoice")
+                                .build();
+                        customerLedgerDAO.postEntry(conn, paymentEntry);
+                    }
+                    
+                    // 3. Sync customer outstanding from ledger
+                    new CustomerDAO().syncOutstandingBalance(conn, invoice.getCustomerId());
                 }
 
                 // Deduct from Credit Note if applied
@@ -288,6 +327,8 @@ public class SaleDAO {
                         updateReissuedCreditTracking(conn, invoiceId, reissuedCreditNote);
                     }
                 }
+
+                GeneralLedgerService.tryPostSaleVoucher(conn, invoice, invoiceId, invoiceNo);
 
                 conn.commit();
                 
@@ -545,7 +586,8 @@ public class SaleDAO {
             return;
         }
 
-        String sql = "SELECT name, COALESCE(credit_limit, 0) AS credit_limit, COALESCE(credit_balance, 0) AS credit_balance " +
+        String sql = "SELECT name, COALESCE(credit_limit, 0) AS credit_limit, " +
+                "COALESCE(current_balance, credit_balance, 0) AS outstanding_for_limit " +
                 "FROM customer WHERE id = ? AND tenant_id = ? FOR UPDATE";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, invoice.getCustomerId());
@@ -558,7 +600,7 @@ public class SaleDAO {
                 if (creditLimit == null || creditLimit.compareTo(BigDecimal.ZERO) <= 0) {
                     return;
                 }
-                BigDecimal currentOutstanding = JdbcUtil.safeGetBigDecimal(rs, "credit_balance");
+                BigDecimal currentOutstanding = JdbcUtil.safeGetBigDecimal(rs, "outstanding_for_limit");
                 BigDecimal projectedOutstanding = currentOutstanding.add(incrementalReceivable);
                 if (projectedOutstanding.compareTo(creditLimit) > 0) {
                     throw new SQLException("Credit limit exceeded for customer '" + JdbcUtil.safeGetString(rs, "name")
@@ -731,7 +773,7 @@ public class SaleDAO {
 
     private List<SaleItem> getItemsForInvoice(Connection conn, int invoiceId) throws SQLException {
         List<SaleItem> items = new ArrayList<>();
-        String sql = "SELECT si.*, i.name as item_name, i.generic_name, i.net_content, COALESCE(m.name, '') as manufacturer_name, iv.variant_name " +
+        String sql = "SELECT si.*, i.cess_percent AS item_cess_percent, i.name as item_name, i.generic_name, i.net_content, COALESCE(m.name, '') as manufacturer_name, iv.variant_name " +
                 "FROM sales_item si " +
                 "JOIN item i ON si.item_id = i.id " +
                 "LEFT JOIN item_variant iv ON si.variant_id = iv.id " +
@@ -777,6 +819,8 @@ public class SaleDAO {
                     item.setIgstAmount(JdbcUtil.safeGetBigDecimal(rs, "igst_amount"));
                     item.setInterstate(JdbcUtil.safeGetBoolean(rs, "is_interstate"));
                     item.setTaxAmount(JdbcUtil.safeGetBigDecimal(rs, "tax_amount"));
+                    item.setCessAmount(JdbcUtil.safeGetBigDecimal(rs, "cess_amount"));
+                    item.setCessPercent(JdbcUtil.safeGetBigDecimal(rs, "item_cess_percent"));
                     item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
                     item.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
                     item.setFreeQuantity(JdbcUtil.safeGetInt(rs, "free_quantity"));
@@ -924,12 +968,16 @@ public class SaleDAO {
                     throw new IllegalStateException("Cannot modify data in filed GST period");
                 }
 
+                if (invoice.getInvoiceDate() != null && dayClosureDAO.isDateClosed(invoice.getInvoiceDate().toLocalDate())) {
+                    throw new IllegalStateException("Cannot modify data for a closed day closure period.");
+                }
+
                 String sqlStatus = "UPDATE sales_invoice SET status = 'Cancelled', notes = notes || ? WHERE id = ? AND tenant_id = ?";
                 try (PreparedStatement ps = conn.prepareStatement(sqlStatus)) {
                     ps.setString(1, "\n[Cancellation Reason: " + finalReason + "]");
                     ps.setInt(2, invoiceId);
                     ps.setInt(3, TenantContext.getCurrentTenantId());
-                    ps.executeUpdate();
+                    ensureUpdateSucceeded(ps.executeUpdate(), "invoice cancellation");
                 }
 
                 // Requirement: Regulatory Audit Log for Cancellation
@@ -963,7 +1011,7 @@ public class SaleDAO {
                             ps.setInt(1, totalPiecesToRestore);
                             ps.setInt(2, item.getItemId());
                             ps.setInt(3, TenantContext.getCurrentTenantId());
-                            ps.executeUpdate();
+                            ensureUpdateSucceeded(ps.executeUpdate(), "sale cancellation master stock restoration");
                         }
 
                         try (PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
@@ -1262,6 +1310,12 @@ public class SaleDAO {
         if (sr.getReturnDate() != null && filingPeriodDAO.isPeriodLocked(sr.getReturnDate().toLocalDate())) {
             throw new IllegalStateException("GST Period is locked. No sales returns allowed for this date.");
         }
+        if (sr.getReturnDate() != null && dayClosureDAO.isDateClosed(sr.getReturnDate().toLocalDate())) {
+            throw new IllegalStateException("The selected date is already closed for day closure. No sales returns allowed.");
+        }
+        if (sr.getReturnDate() != null && yearEndDAO.isYearClosed(sr.getReturnDate().toLocalDate())) {
+            throw new IllegalStateException("The financial year for this date is already closed. No sales returns allowed.");
+        }
         for (SaleReturnItem item : sr.getItems()) {
             if (item == null || item.getItemId() <= 0 || item.getQuantity() <= 0
                     || item.getBatchNo() == null || item.getBatchNo().trim().isEmpty()) {
@@ -1274,7 +1328,7 @@ public class SaleDAO {
                 "cgst_amount, sgst_amount, igst_amount, net_amount, round_off, redeemable_amount, refund_mode, refund_amount, credit_status, reason, created_by, tenant_id) " +
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-        String sqlItem = "INSERT INTO sales_return_item (return_id, sales_item_id, item_id, batch_id, batch_no, quantity, loose_quantity, free_quantity, unit_ratio, rate, price, discount_amount, taxable_value, tax_percent, gst_supply_category, tax_amount, cgst_amount, sgst_amount, igst_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sqlItem = "INSERT INTO sales_return_item (return_id, sales_item_id, item_id, batch_id, batch_no, quantity, loose_quantity, free_quantity, unit_ratio, rate, price, discount_amount, taxable_value, tax_percent, gst_supply_category, tax_amount, cgst_amount, sgst_amount, igst_amount, net_amount, cess_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         String sqlItemStock = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection()) {
@@ -1371,7 +1425,8 @@ public class SaleDAO {
                         psItem.setBigDecimal(18, item.getSgstAmount());
                         psItem.setBigDecimal(19, item.getIgstAmount());
                         psItem.setBigDecimal(20, item.getNetAmount());
-                        psItem.setInt(21, tenantId);
+                        psItem.setBigDecimal(21, item.getCessAmount() != null ? item.getCessAmount() : BigDecimal.ZERO);
+                        psItem.setInt(22, tenantId);
                         psItem.executeUpdate();
 
                         int totalPiecesToRestore = item.getTotalPieces();
@@ -1391,10 +1446,26 @@ public class SaleDAO {
                     }
                 }
 
-                // Financial Integrity: returns first reduce receivable, then create redeemable credit for the overpaid portion.
-                if (saleContext.customerId > 0 && adjustedAgainstReceivable.compareTo(BigDecimal.ZERO) > 0) {
-                    updateCustomerCreditBalance(conn, saleContext.customerId, adjustedAgainstReceivable.negate());
-                    reduceSalesInvoiceBalance(conn, sr.getSalesId(), adjustedAgainstReceivable);
+                // Financial Integrity: Post to Customer Ledger (SSOT)
+                if (saleContext.customerId > 0) {
+                    com.saitech.pos.model.CustomerLedgerEntry returnEntry = com.saitech.pos.model.CustomerLedgerEntry.builder()
+                            .customerId(saleContext.customerId)
+                            .transactionDate(sr.getReturnDate() != null ? sr.getReturnDate().toLocalDate() : LocalDate.now())
+                            .transactionType("SALE_RETURN")
+                            .referenceId(returnId)
+                            .referenceNo(returnNo)
+                            .debitAmount(BigDecimal.ZERO)
+                            .creditAmount(sr.getNetAmount()) // Return decreases receivable
+                            .notes("Sales Return / Credit Note recording")
+                            .build();
+                    customerLedgerDAO.postEntry(conn, returnEntry);
+                    
+                    // Reduce specific invoice balance for bill-wise tracking
+                    if (adjustedAgainstReceivable.compareTo(BigDecimal.ZERO) > 0) {
+                        reduceSalesInvoiceBalance(conn, sr.getSalesId(), adjustedAgainstReceivable);
+                    }
+                    
+                    new CustomerDAO().syncOutstandingBalance(conn, saleContext.customerId);
                 }
 
                 // Reverse loyalty points for the returned amount
@@ -1409,6 +1480,8 @@ public class SaleDAO {
                     ps.setInt(3, TenantContext.getCurrentTenantId());
                     ps.executeUpdate();
                 }
+
+                GeneralLedgerService.tryPostSaleReturnVoucher(conn, sr, returnId, returnNo);
 
                 conn.commit();
                 
