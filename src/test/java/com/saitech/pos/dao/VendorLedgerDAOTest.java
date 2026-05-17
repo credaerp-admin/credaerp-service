@@ -4,11 +4,13 @@ import com.saitech.pos.model.VendorPayment;
 import com.saitech.pos.model.VendorLedgerEntry;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.LocalDate;
 
@@ -25,6 +27,30 @@ public class VendorLedgerDAOTest {
         ledgerDAO = new VendorLedgerDAO();
         paymentDAO = new VendorPaymentDAO();
         vendorDAO = new VendorDAO();
+    }
+
+    @AfterEach
+    void tearDown() throws SQLException {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                // Delete test payments and ledger entries created by the test
+                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM vendor_payment WHERE notes = 'Audit Test Advance'")) {
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM vendor_ledger WHERE notes LIKE '%Audit Test Advance%'")) {
+                    ps.executeUpdate();
+                }
+                // Restore test vendor outstanding balance to ₹0.00
+                try (PreparedStatement ps = conn.prepareStatement("UPDATE vendor SET outstanding_balance = 0.00 WHERE id = 2")) {
+                    ps.executeUpdate();
+                }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            }
+        }
     }
 
     @Test

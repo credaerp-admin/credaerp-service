@@ -116,6 +116,9 @@
             <Separator/>
             
             <TableView fx:id="closureTable" prefHeight="150" styleClass="modern-table">
+                <columnResizePolicy>
+                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY" />
+                </columnResizePolicy>
                 <columns>
                     <TableColumn fx:id="colFyLabel" text="Financial Year" prefWidth="120"/>
                     <TableColumn fx:id="colEndDate" text="End Date" prefWidth="100"/>

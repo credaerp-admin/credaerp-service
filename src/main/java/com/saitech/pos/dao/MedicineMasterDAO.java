@@ -225,7 +225,12 @@ public class MedicineMasterDAO {
             return;
         }
 
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(in))) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(in));
+             Connection conn = DatabaseUtil.getConnection()) {
+            
+            // 1. Drop slow GIN Trigram indexes before doing mass insertions to speed up import by 10-20x
+            dropTrigramIndexes(conn);
+            
             String headerLine = reader.readLine();
             if (headerLine == null) return;
             Map<String, Integer> headerIndexes = buildHeaderIndex(splitCsvLine(headerLine));
@@ -234,61 +239,65 @@ public class MedicineMasterDAO {
             int failed = 0;
             String line;
             
-            boolean moreLines = true;
-            while (moreLines) {
-                try (Connection conn = DatabaseUtil.getConnection()) {
-                    conn.setAutoCommit(false);
-                    String insertSql = "INSERT INTO medicine_master (brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content) " +
-                                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-                                     "ON CONFLICT (brand_name) DO UPDATE SET brand_name = EXCLUDED.brand_name";
-                    
-                    try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
-                        int batchCount = 0;
-                        while (batchCount < 10000 && (line = reader.readLine()) != null) {
-                            try {
-                                String[] parts = splitCsvLine(line);
-                                String brandName = normalize(parts, resolveIndex(headerIndexes, "brand_name"), 255);
-                                if (brandName == null || brandName.isBlank()) continue;
-                                
-                                ps.setString(1, brandName);
-                                ps.setString(2, normalize(parts, resolveIndex(headerIndexes, "generic_name1"), 500));
-                                ps.setString(3, normalize(parts, resolveIndex(headerIndexes, "hsn_code"), 50));
-                                ps.setString(4, normalize(parts, resolveIndex(headerIndexes, "category_name"), 100));
-                                ps.setString(5, normalize(parts, resolveIndex(headerIndexes, "manufacturer_name"), 255));
-                                ps.setString(6, "H");
-                                ps.setString(7, normalize(parts, resolveIndex(headerIndexes, "pack_size_label"), 100));
-                                ps.setString(8, null);
-                                ps.setString(9, null);
-                                ps.setBigDecimal(10, parseDecimal(read(parts, resolveIndex(headerIndexes, "mrp"))));
-                                ps.setBigDecimal(11, BigDecimal.ONE);
-                                ps.setString(12, null);
-                                
-                                ps.addBatch();
-                                batchCount++;
-                                imported++;
-                            } catch (Exception e) { failed++; }
-                        }
+            conn.setAutoCommit(false);
+            String insertSql = "INSERT INTO medicine_master (brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content) " +
+                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+                             "ON CONFLICT (brand_name) DO UPDATE SET brand_name = EXCLUDED.brand_name";
+            
+            try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
+                int batchCount = 0;
+                while ((line = reader.readLine()) != null) {
+                    try {
+                        String[] parts = splitCsvLine(line);
+                        String brandName = normalize(parts, resolveIndex(headerIndexes, "brand_name"), 255);
+                        if (brandName == null || brandName.isBlank()) continue;
                         
-                        if (batchCount > 0) {
+                        ps.setString(1, brandName);
+                        ps.setString(2, normalize(parts, resolveIndex(headerIndexes, "generic_name1"), 500));
+                        ps.setString(3, normalize(parts, resolveIndex(headerIndexes, "hsn_code"), 50));
+                        ps.setString(4, normalize(parts, resolveIndex(headerIndexes, "category_name"), 100));
+                        ps.setString(5, normalize(parts, resolveIndex(headerIndexes, "manufacturer_name"), 255));
+                        ps.setString(6, "H");
+                        ps.setString(7, normalize(parts, resolveIndex(headerIndexes, "pack_size_label"), 100));
+                        ps.setString(8, null);
+                        ps.setString(9, null);
+                        ps.setBigDecimal(10, parseDecimal(read(parts, resolveIndex(headerIndexes, "mrp"))));
+                        ps.setBigDecimal(11, BigDecimal.ONE);
+                        ps.setString(12, null);
+                        
+                        ps.addBatch();
+                        batchCount++;
+                        imported++;
+                        
+                        // Execute and commit batch every 10,000 rows to keep WAL/memory small
+                        if (batchCount >= 10000) {
                             ps.executeBatch();
                             conn.commit();
                             logger.info("JOB DATA_IMPORT action=progress records_imported={}", imported);
-                        } else {
-                            moreLines = false;
+                            batchCount = 0;
                         }
+                    } catch (Exception e) { 
+                        failed++; 
                     }
-                } catch (SQLException e) {
-                    logger.error("Database error during mass import", e);
-                    moreLines = false;
                 }
+                
+                // Commit any remaining rows
+                if (batchCount > 0) {
+                    ps.executeBatch();
+                    conn.commit();
+                }
+            } catch (SQLException e) {
+                conn.rollback();
+                logger.error("Database error during mass import", e);
+                throw e;
             }
             
-            try (Connection conn = DatabaseUtil.getConnection()) {
-                ensureIndexes(conn);
-                try (Statement st = conn.createStatement()) {
-                    st.execute("ANALYZE medicine_master;");
-                }
+            // 2. Re-create trigram GIN indexes and analyze table for high-performance searching
+            ensureIndexes(conn);
+            try (Statement st = conn.createStatement()) {
+                st.execute("ANALYZE medicine_master;");
             }
+            
             logger.info("JOB DATA_IMPORT action=completed records_imported={} failed={}", imported, failed);
         } catch (Exception e) {
             logger.error("Failed to seed medicine master from {}", sourceName, e);
