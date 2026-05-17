@@ -11,7 +11,6 @@ import com.saitech.pos.dao.GroupDAO;
 import com.saitech.pos.dao.ScheduleDAO;
 import com.saitech.pos.dao.TaxDAO;
 import com.saitech.pos.dao.GenericContentDAO;
-import com.saitech.pos.dao.YearEndDAO;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.model.Category;
 import com.saitech.pos.model.Brand;
@@ -136,7 +135,6 @@ public class InventoryController implements Initializable {
     private ScheduleDAO scheduleDAO = new ScheduleDAO();
     private TaxDAO taxDAO = new TaxDAO();
     private GenericContentDAO contentDAO = new GenericContentDAO();
-    private YearEndDAO yearEndDAO = new YearEndDAO();
 
     private PauseTransition searchDebounce;
     private ObservableList<Item> itemList = FXCollections.observableArrayList();
@@ -1043,52 +1041,6 @@ public class InventoryController implements Initializable {
                 TaxFormController.class);
     }
 
-    @FXML
-    private void handleYearEnd() {
-        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
-        alert.setTitle("Year End Process");
-        alert.setHeaderText("Financial Year Closing");
-        alert.setContentText("This will capture a year-end opening stock snapshot and create an audit trail for the next financial year. Do you want to continue?");
-
-        Optional<ButtonType> result = alert.showAndWait();
-        if (result.isPresent() && result.get() == ButtonType.OK) {
-            ProgressDialog progress = new ProgressDialog();
-            progress.show();
-
-            javafx.concurrent.Task<YearEndDAO.YearEndResult> yearEndTask = new javafx.concurrent.Task<>() {
-                @Override
-                protected YearEndDAO.YearEndResult call() {
-                    updateMessage("Capturing year-end stock snapshot...");
-                    return yearEndDAO.closeFinancialYear(java.time.LocalDate.now());
-                }
-            };
-
-            yearEndTask.setOnSucceeded(e -> {
-                progress.close();
-                YearEndDAO.YearEndResult closure = yearEndTask.getValue();
-                Alert complete = new Alert(Alert.AlertType.INFORMATION);
-                complete.setTitle("Year End Complete");
-                complete.setHeaderText(null);
-                complete.setContentText(String.format(
-                        "%s closed successfully.%n%nSnapshot ID: %d%nItems Captured: %d%nUnits Captured: %d%nCost Value: Rs. %,.2f%nMRP Value: Rs. %,.2f",
-                        closure.financialYearLabel(),
-                        closure.closureId(),
-                        closure.itemCount(),
-                        closure.totalQuantity(),
-                        closure.totalCostValue(),
-                        closure.totalMrpValue()));
-                complete.showAndWait();
-            });
-
-            yearEndTask.setOnFailed(e -> {
-                progress.close();
-                logger.error("Year end process failed", yearEndTask.getException());
-                showError("Process Failed", "An error occurred during year end processing: " + yearEndTask.getException().getMessage());
-            });
-
-            AppExecutor.runTask(yearEndTask);
-        }
-    }
 
     @FXML
     private void handleBrandSetup() {

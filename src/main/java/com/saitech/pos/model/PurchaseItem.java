@@ -35,6 +35,8 @@ public class PurchaseItem {
     private BigDecimal igstAmount = BigDecimal.ZERO;
     private boolean interstate = false;
     private BigDecimal taxAmount = BigDecimal.ZERO;
+    private BigDecimal cessAmount = BigDecimal.ZERO;
+    private BigDecimal cessPercent = BigDecimal.ZERO;
     private BigDecimal netAmount = BigDecimal.ZERO;
     private BigDecimal landedCost = BigDecimal.ZERO;
 

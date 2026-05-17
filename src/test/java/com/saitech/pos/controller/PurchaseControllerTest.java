@@ -72,7 +72,7 @@ public class PurchaseControllerTest extends BaseControllerTest {
         TextField rateField = getField(controller, "rateField");
         TextField cgstField = getField(controller, "cgstPercentField");
         TextField sgstField = getField(controller, "sgstPercentField");
-        TextField discField = getField(controller, "discountPercentField");
+        TextField discField = getField(controller, "vendorMrpDiscountField");
         TextField batchField = getField(controller, "batchField");
         ComboBox<String> taxModeComboBox = getField(controller, "taxModeComboBox");
         

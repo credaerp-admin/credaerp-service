@@ -352,6 +352,14 @@ public class DatabaseInitializer {
     }
 
     private static String readSchema() {
-        return null; // Obsolete
+        try (InputStream is = DatabaseInitializer.class.getResourceAsStream("/schema.sql")) {
+            if (is == null) return null;
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(is, java.nio.charset.StandardCharsets.UTF_8))) {
+                return reader.lines().collect(Collectors.joining("\n"));
+            }
+        } catch (Exception e) {
+            logger.error("Failed to read schema.sql", e);
+            return null;
+        }
     }
 }

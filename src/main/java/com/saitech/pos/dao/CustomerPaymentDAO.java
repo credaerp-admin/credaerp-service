@@ -5,6 +5,7 @@ import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.service.GeneralLedgerService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -80,18 +81,34 @@ public class CustomerPaymentDAO {
                         conn.rollback();
                         return false;
                     }
-                } else if (!allocateAcrossPendingInvoices(conn, payment.getCustomerId(), payment.getAmount())) {
-                    conn.rollback();
-                    return false;
+                } else {
+                    allocateAcrossPendingInvoices(conn, payment.getCustomerId(), payment.getAmount());
                 }
+
+                // Post to Customer Ledger
+                CustomerLedgerDAO customerLedgerDAO = new CustomerLedgerDAO();
+                com.saitech.pos.model.CustomerLedgerEntry ledgerEntry = com.saitech.pos.model.CustomerLedgerEntry.builder()
+                        .customerId(payment.getCustomerId())
+                        .transactionDate(payment.getPaymentDate())
+                        .transactionType("PAYMENT")
+                        .referenceId(payment.getId())
+                        .referenceNo(payment.getReceiptNo())
+                        .debitAmount(BigDecimal.ZERO)
+                        .creditAmount(payment.getAmount())
+                        .notes(payment.getNotes() != null ? payment.getNotes() : "Customer Payment")
+                        .build();
+                customerLedgerDAO.postEntry(conn, ledgerEntry);
 
                 if (!syncCustomerCreditBalance(conn, payment.getCustomerId())) {
                     conn.rollback();
                     return false;
                 }
 
+                GeneralLedgerService.tryPostCustomerPaymentVoucher(conn, payment.getId(), payment.getPaymentDate(),
+                        payment.getAmount(), payment.getReceiptNo());
+
                 conn.commit();
-                auditDAO.log("customer_payment", payment.getId(), "INSERT", buildAuditDescription(payment));
+                auditDAO.log(conn, "customer_payment", payment.getId(), "INSERT", buildAuditDescription(payment));
                 return true;
             } catch (SQLException e) {
                 try {
@@ -163,30 +180,24 @@ public class CustomerPaymentDAO {
     }
 
     private boolean validateCustomerPayment(Connection conn, CustomerPayment payment) throws SQLException {
-        BigDecimal storedOutstanding = getCustomerOutstandingBalance(conn, payment.getCustomerId());
-        if (storedOutstanding == null) {
-            logger.warn("Customer {} not found for payment validation.", payment.getCustomerId());
-            return false;
+        // High-fidelity validation: Customer must exist, but advances are now allowed
+        String sqlCheck = "SELECT id FROM customer WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sqlCheck)) {
+            ps.setInt(1, payment.getCustomerId());
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    logger.warn("Customer {} not found for payment validation.", payment.getCustomerId());
+                    return false;
+                }
+            }
         }
 
         if (payment.getSalesInvoiceId() != null && payment.getSalesInvoiceId() > 0) {
             return validateInvoicePayment(conn, payment.getCustomerId(), payment.getSalesInvoiceId(), payment.getAmount());
         }
 
-        BigDecimal openInvoiceBalance = getCustomerOpenInvoiceBalance(conn, payment.getCustomerId());
-        if (openInvoiceBalance.compareTo(BigDecimal.ZERO) <= 0) {
-            logger.warn("Customer {} has no open receivable balance for unallocated payment.", payment.getCustomerId());
-            return false;
-        }
-        if (payment.getAmount().compareTo(openInvoiceBalance) > 0) {
-            logger.warn("Customer payment {} exceeds open invoice balance {} for customer {}.",
-                    payment.getAmount(), openInvoiceBalance, payment.getCustomerId());
-            return false;
-        }
-        if (storedOutstanding.compareTo(openInvoiceBalance) != 0) {
-            logger.info("Customer {} outstanding drift detected. stored={}, openInvoices={}. Payment flow will resync.",
-                    payment.getCustomerId(), storedOutstanding, openInvoiceBalance);
-        }
+        // Advance payments are now supported (Enterprise-grade accounting)
         return true;
     }
 
@@ -289,9 +300,8 @@ public class CustomerPaymentDAO {
         }
 
         if (remaining.compareTo(BigDecimal.ZERO) > 0) {
-            logger.warn("Unable to allocate full customer payment {} for customer {}. Unallocated amount={}",
+            logger.info("Customer payment of {} for customer {} has unallocated advance of {}",
                     paymentAmount, customerId, remaining);
-            return false;
         }
         return true;
     }

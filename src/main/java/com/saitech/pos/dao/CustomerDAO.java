@@ -276,31 +276,13 @@ public class CustomerDAO {
     }
 
     public boolean syncOutstandingBalance(Connection conn, int customerId) throws SQLException {
-        String query = "SELECT " +
-                       "COALESCE((SELECT SUM(balance_amount) FROM sales_invoice WHERE customer_id = ? AND status <> 'Cancelled' AND tenant_id = ?), 0) - " +
-                       "COALESCE((SELECT SUM(r.redeemable_amount) FROM sales_return r JOIN sales_invoice i ON r.sales_id = i.id WHERE i.customer_id = ? AND r.credit_status = 'Available' AND r.tenant_id = ?), 0) " +
-                       "FROM customer WHERE id = ? AND tenant_id = ?";
-        
-        BigDecimal total = BigDecimal.ZERO;
-        try (PreparedStatement ps = conn.prepareStatement(query)) {
-            ps.setInt(1, customerId);
-            ps.setInt(2, TenantContext.getCurrentTenantId());
-            ps.setInt(3, customerId);
-            ps.setInt(4, TenantContext.getCurrentTenantId());
-            ps.setInt(5, customerId);
-            ps.setInt(6, TenantContext.getCurrentTenantId());
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    total = JdbcUtil.safeGetBigDecimal(rs, 1);
-                }
-            }
-        }
+        CustomerLedgerDAO ledgerDAO = new CustomerLedgerDAO();
+        BigDecimal balance = ledgerDAO.getCustomerRunningBalance(conn, customerId);
         
         String update = "UPDATE customer SET credit_balance = ?, current_balance = ? WHERE id = ? AND tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(update)) {
-            BigDecimal finalTotal = (total != null ? total : BigDecimal.ZERO);
-            ps.setBigDecimal(1, finalTotal);
-            ps.setBigDecimal(2, finalTotal);
+            ps.setBigDecimal(1, balance);
+            ps.setBigDecimal(2, balance);
             ps.setInt(3, customerId);
             ps.setInt(4, TenantContext.getCurrentTenantId());
             return ps.executeUpdate() > 0;

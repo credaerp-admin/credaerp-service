@@ -8,6 +8,8 @@ import com.saitech.pos.model.BusinessProfile;
  * in background tasks, with a stable fallback for the main UI session.
  */
 public class TenantContext {
+    private static volatile int fallbackTenantId = 1;
+
     /**
      * The scoped value for the current tenant ID (used primarily by background threads).
      */
@@ -21,8 +23,13 @@ public class TenantContext {
         if (TENANT_ID.isBound()) {
             return TENANT_ID.get();
         }
-        // Fallback to the globally authenticated session (non-recursive)
-        return SessionManager.getBaseTenantId();
+        if (SessionManager.getCurrentUser() != null && SessionManager.getCurrentUser().getTenantId() > 0) {
+            return SessionManager.getCurrentUser().getTenantId();
+        }
+        if (SessionManager.getLiveUser() != null && SessionManager.getLiveUser().getTenantId() > 0) {
+            return SessionManager.getLiveUser().getTenantId();
+        }
+        return fallbackTenantId;
     }
 
     /**
@@ -74,14 +81,25 @@ public class TenantContext {
     }
 
     /**
-     * Set the current tenant ID for the session.
-     * @deprecated For testing purposes only. Use runWithTenant for production code.
+     * Set the current tenant ID for the session fallback.
+     * Use {@link #runWithTenant(int, Runnable)} for request-scoped execution.
      */
-    @Deprecated
     public static void setCurrentTenantId(int tenantId) {
+        fallbackTenantId = tenantId;
+
+        com.saitech.pos.model.User existingUser = SessionManager.getCurrentUser();
+        if (existingUser == null) {
+            return;
+        }
+
         com.saitech.pos.model.User user = new com.saitech.pos.model.User();
-        user.setId(0);
-        user.setUsername("TEST");
+        user.setId(existingUser.getId());
+        user.setUsername(existingUser.getUsername());
+        user.setPassword(existingUser.getPassword());
+        user.setFullName(existingUser.getFullName());
+        user.setRole(existingUser.getRole());
+        user.setActive(existingUser.isActive());
+        user.setCreatedAt(existingUser.getCreatedAt());
         user.setTenantId(tenantId);
         SessionManager.setCurrentUser(user);
     }
@@ -91,5 +109,6 @@ public class TenantContext {
      */
     public static void clear() {
         sessionBusinessProfile = null;
+        fallbackTenantId = 1;
     }
 }

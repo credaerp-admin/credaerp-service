@@ -72,7 +72,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.concurrent.atomic.AtomicLong;
-import com.saitech.pos.service.TaxCalculationService;
+import com.saitech.pos.service.*;
 import com.saitech.pos.service.payment.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -205,7 +205,9 @@ public class POSController implements Initializable {
     @FXML
     private Button exchangeBtn;
 
-    private ObservableList<SaleItem> billItems = FXCollections.observableArrayList();
+    private final POSCartService cartService = new POSCartService();
+    private ObservableList<SaleItem> billItems = cartService.getBillItems();
+    private final BarcodeProcessingService barcodeProcessingService = new BarcodeProcessingService();
     private ItemDAO itemDAO = new ItemDAO();
     private CustomerDAO customerDAO = new CustomerDAO();
     private DoctorDAO doctorDAO = new DoctorDAO();
@@ -1029,6 +1031,9 @@ public class POSController implements Initializable {
         BigDecimal effectiveTaxPercent = taxableSupply
                 ? (item.getTaxPercent() != null ? item.getTaxPercent() : BigDecimal.ZERO)
                 : BigDecimal.ZERO;
+        BigDecimal cessPct = taxableSupply
+                ? (item.getCessPercent() != null ? item.getCessPercent() : BigDecimal.ZERO)
+                : BigDecimal.ZERO;
 
         BigDecimal discPercent = item.getDiscountPercent() != null ? item.getDiscountPercent() : BigDecimal.ZERO;
         BigDecimal flatDisc = item.getFlatDiscount() != null ? item.getFlatDiscount() : BigDecimal.ZERO;
@@ -1042,8 +1047,8 @@ public class POSController implements Initializable {
                 discountedMrp,
                 effectiveTaxPercent,
                 isInterstate,
-                true // Inclusive (MRP based)
-        );
+                true,
+                cessPct);
 
         item.setItemPrice(breakdown.getTaxableValue());
         item.setCgstAmount(breakdown.getCgst());
@@ -1051,6 +1056,7 @@ public class POSController implements Initializable {
         item.setIgstAmount(breakdown.getIgst());
         item.setTaxableValue(breakdown.getTaxableValue());
         item.setTaxAmount(breakdown.getTotalTax());
+        item.setCessAmount(breakdown.getCessAmount());
         item.setNetAmount(breakdown.getNetAmount());
         item.setInterstate(isInterstate);
 
@@ -1166,44 +1172,23 @@ public class POSController implements Initializable {
 
         setUIBusy(true);
 
-        Task<Object> findItemTask = new Task<>() {
-            private List<Item> multipleItems = null;
-
+        Task<BarcodeProcessingService.BarcodeResult> findItemTask = new Task<>() {
             @Override
-            protected Object call() throws Exception {
-                // 1. Try specific variant barcode (Highest Priority for Retail)
-                com.saitech.pos.model.VariantResolution resolution = itemDAO.findVariantByBarcode(input);
-                if (resolution != null) {
-                    return resolution;
-                }
-
-                // 2. Try parent item barcode
-                Item item = itemDAO.findByBarcode(input);
-                if (item != null)
-                    return item;
-
-                // 3. Search by name
-                List<Item> items = itemDAO.searchItems(input);
-                if (items.isEmpty())
-                    return null;
-                if (items.size() == 1)
-                    return items.get(0);
-
-                multipleItems = items;
-                return null;
+            protected BarcodeProcessingService.BarcodeResult call() throws Exception {
+                return barcodeProcessingService.processBarcode(input);
             }
 
             @Override
             protected void succeeded() {
                 setUIBusy(false);
-                Object result = getValue();
-                if (result instanceof com.saitech.pos.model.VariantResolution res) {
+                BarcodeProcessingService.BarcodeResult result = getValue();
+                if (result.variantResolution != null) {
                     // Direct Resolution: Add to bill skipping variant selector
-                    addItemToBill(res.getItem(), null, res.getVariant());
-                } else if (result instanceof Item item) {
-                    addSelectedItemToBill(item);
-                } else if (multipleItems != null) {
-                    showItemSelectionDialog(multipleItems);
+                    addItemToBill(result.variantResolution.getItem(), null, result.variantResolution.getVariant());
+                } else if (result.item != null) {
+                    addSelectedItemToBill(result.item);
+                } else if (result.multipleItems != null) {
+                    showItemSelectionDialog(result.multipleItems);
                 } else {
                     showAlert("No items found", Alert.AlertType.WARNING);
                     rearmBarcodeScanner(true);
@@ -1293,6 +1278,7 @@ public class POSController implements Initializable {
             saleItem.setUnitRatio(item.getStockMultiplier());
             saleItem.setDiscountPercent(BigDecimal.ZERO);
             saleItem.setTaxPercent(item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO);
+            saleItem.setCessPercent(item.getCessPercent() != null ? item.getCessPercent() : BigDecimal.ZERO);
             saleItem.setGstSupplyCategory(item.getTaxType() != null
                     ? item.getTaxType()
                     : GstComplianceUtil.SUPPLY_CATEGORY_TAXABLE);
@@ -1358,7 +1344,8 @@ public class POSController implements Initializable {
                     BigDecimal taxRate = item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO;
                     boolean isInterstate = detectInterstate();
                     TaxCalculationService.TaxBreakdown bd = taxCalculationService.calculate(
-                            batch.getMrp(), taxRate, isInterstate, true);
+                            batch.getMrp(), taxRate, isInterstate, true,
+                            item.getCessPercent() != null ? item.getCessPercent() : BigDecimal.ZERO);
                     String vendorLabel = batch.getVendorName() != null && !batch.getVendorName().isBlank()
                             ? batch.getVendorName()
                             : "Legacy/Unassigned";
@@ -1445,12 +1432,21 @@ public class POSController implements Initializable {
             if (itemAdjustedNet.compareTo(BigDecimal.ZERO) < 0)
                 itemAdjustedNet = BigDecimal.ZERO;
 
+            String supplyCategory = GstComplianceUtil.resolveSupplyCategory(item.getGstSupplyCategory());
+            boolean taxableSupply = GstComplianceUtil.SUPPLY_CATEGORY_TAXABLE.equals(supplyCategory);
+            BigDecimal lineTaxPct = taxableSupply
+                    ? (item.getTaxPercent() != null ? item.getTaxPercent() : BigDecimal.ZERO)
+                    : BigDecimal.ZERO;
+            BigDecimal cessPct = taxableSupply
+                    ? (item.getCessPercent() != null ? item.getCessPercent() : BigDecimal.ZERO)
+                    : BigDecimal.ZERO;
+
             TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
                     itemAdjustedNet,
-                    item.getTaxPercent(),
+                    lineTaxPct,
                     isInterstate,
-                    true // Inclusive (Adjusted Net is inclusive of tax)
-            );
+                    true,
+                    cessPct);
 
             item.setDiscountAmount(itemLevelDisc.add(allocatedGlobalDiscount));
             item.setTaxableValue(breakdown.getTaxableValue());
@@ -1459,8 +1455,12 @@ public class POSController implements Initializable {
             item.setSgstAmount(breakdown.getSgst());
             item.setIgstAmount(breakdown.getIgst());
             item.setTaxAmount(breakdown.getTotalTax());
+            item.setCessAmount(breakdown.getCessAmount());
             item.setNetAmount(breakdown.getNetAmount());
             item.setInterstate(isInterstate);
+            if (!taxableSupply) {
+                item.setTaxPercent(BigDecimal.ZERO);
+            }
 
             totalTaxable = totalTaxable.add(breakdown.getTaxableValue());
             totalCgst = totalCgst.add(breakdown.getCgst());
@@ -2214,6 +2214,7 @@ public class POSController implements Initializable {
         BigDecimal totalCgst_ = BigDecimal.ZERO;
         BigDecimal totalSgst_ = BigDecimal.ZERO;
         BigDecimal totalIgst_ = BigDecimal.ZERO;
+        BigDecimal totalCess_ = BigDecimal.ZERO;
 
         for (SaleItem item : billItemSnapshot) {
             BigDecimal totalPacks = new BigDecimal(item.getQuantity())
@@ -2227,6 +2228,7 @@ public class POSController implements Initializable {
             totalCgst_ = totalCgst_.add(item.getCgstAmount());
             totalSgst_ = totalSgst_.add(item.getSgstAmount());
             totalIgst_ = totalIgst_.add(item.getIgstAmount());
+            totalCess_ = totalCess_.add(item.getCessAmount() != null ? item.getCessAmount() : BigDecimal.ZERO);
         }
 
         final BigDecimal totalAmount = totalAmount_;
@@ -2235,6 +2237,7 @@ public class POSController implements Initializable {
         final BigDecimal totalCgst = totalCgst_;
         final BigDecimal totalSgst = totalSgst_;
         final BigDecimal totalIgst = totalIgst_;
+        final BigDecimal totalCess = totalCess_;
         final BigDecimal totalTaxAmount = totalCgst.add(totalSgst).add(totalIgst);
 
         final BigDecimal appliedCredit = appliedCreditSnapshot;
@@ -2290,7 +2293,7 @@ public class POSController implements Initializable {
 
                 invoice.setTotalAmount(totalAmount);
                 invoice.setDiscountAmount(totalDiscount);
-                invoice.setTaxableAmount(netAmountBeforeCredit.subtract(totalTaxAmount));
+                invoice.setTaxableAmount(netAmountBeforeCredit.subtract(totalTaxAmount).subtract(totalCess));
                 invoice.setCgstAmount(totalCgst);
                 invoice.setSgstAmount(totalSgst);
                 invoice.setIgstAmount(totalIgst);
@@ -2313,7 +2316,7 @@ public class POSController implements Initializable {
                 invoice.setCreatedBy(
                         SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0);
 
-                int invoiceId = saleDAO.saveSale(invoice);
+                int invoiceId = new com.saitech.pos.service.SaleService().processSale(invoice, false);
                 if (invoiceId > 0) {
                     // Analytics refresh is now handled hourly by DashboardController
                 }
@@ -2980,6 +2983,8 @@ public class POSController implements Initializable {
         clone.setIgstAmount(item.getIgstAmount());
         clone.setInterstate(item.isInterstate());
         clone.setTaxAmount(item.getTaxAmount());
+        clone.setCessPercent(item.getCessPercent());
+        clone.setCessAmount(item.getCessAmount());
         clone.setNetAmount(item.getNetAmount());
         clone.setPurchaseRate(item.getPurchaseRate());
         clone.setAvailableQuantity(item.getAvailableQuantity());

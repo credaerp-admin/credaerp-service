@@ -16,6 +16,12 @@ public class User {
     private boolean active;
     private String createdAt;
     private int tenantId = 1;
+    private int sessionVersion = 1;
+
+    /** FIX S-2: Set to true when password has not been changed in 90+ days.
+     *  Not persisted in DB — computed at login time in UserDAO.authenticate().
+     *  Controllers should redirect to password reset screen when this is true. */
+    private transient boolean passwordExpired = false;
 
     // You can add convenience methods if needed
     public boolean isAdmin() {

@@ -21,6 +21,7 @@ public class DayClosureController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(DayClosureController.class);
 
     @FXML private Label statusLabel;
+    @FXML private ProgressIndicator progressIndicator;
     @FXML private DatePicker closureDatePicker;
     
     @FXML private Label systemCashLabel;
@@ -38,9 +39,23 @@ public class DayClosureController implements Initializable {
     @FXML private Button btnRefresh;
     @FXML private Button btnSaveClosure;
 
+    // Financial Summary Fields (Phase 2)
+    @FXML private Label salesCountLabel;
+    @FXML private Label salesValueLabel;
+    @FXML private Label returnsCountLabel;
+    @FXML private Label returnsValueLabel;
+    @FXML private Label netTaxLabel;
+    @FXML private Label cgstLabel;
+    @FXML private Label sgstLabel;
+    @FXML private Label igstLabel;
+    @FXML private Label grossProfitLabel;
+    @FXML private Label outstandingRecLabel;
+    @FXML private Label outstandingPayLabel;
+
     private DayClosureDAO dao = new DayClosureDAO();
     private com.saitech.pos.dao.AuditDAO auditDAO = new com.saitech.pos.dao.AuditDAO();
     private com.saitech.pos.dao.AnalyticsDAO analyticsDAO = new com.saitech.pos.dao.AnalyticsDAO();
+    private com.saitech.pos.service.BackupService backupService = new com.saitech.pos.service.BackupService();
     private DayClosure currentClosure;
 
     @Override
@@ -139,7 +154,22 @@ public class DayClosureController implements Initializable {
         systemCardLabel.setText(String.format("Rs. %,.2f", currentClosure.getSystemCard()));
         
         calculateTotalExpected();
-        systemTotalLabel.setText(String.format("Rs. %,.2f", currentClosure.getSystemTotalExpected()));
+        
+        // Populate Financial Summary (Phase 2)
+        salesCountLabel.setText(currentClosure.getSalesCount() + " Invoices");
+        salesValueLabel.setText(String.format("Rs. %,.2f", currentClosure.getSalesValue()));
+        returnsCountLabel.setText(currentClosure.getReturnsCount() + " Returns");
+        returnsValueLabel.setText(String.format("Rs. %,.2f", currentClosure.getReturnsValue()));
+        
+        BigDecimal netTax = currentClosure.getTotalCgst().add(currentClosure.getTotalSgst()).add(currentClosure.getTotalIgst());
+        netTaxLabel.setText(String.format("Rs. %,.2f", netTax));
+        cgstLabel.setText(String.format("C: %,.1f", currentClosure.getTotalCgst()));
+        sgstLabel.setText(String.format("S: %,.1f", currentClosure.getTotalSgst()));
+        igstLabel.setText(String.format("I: %,.1f", currentClosure.getTotalIgst()));
+        
+        grossProfitLabel.setText(String.format("Rs. %,.2f", currentClosure.getGrossProfit()));
+        outstandingRecLabel.setText(String.format("Rs. %,.2f", currentClosure.getOutstandingReceivables()));
+        outstandingPayLabel.setText(String.format("Rs. %,.2f", currentClosure.getOutstandingPayables()));
         
         if (currentClosure.getId() > 0 && "CLOSED".equals(currentClosure.getStatus())) {
             // Already Closed!
@@ -265,13 +295,13 @@ public class DayClosureController implements Initializable {
             currentClosure.setStatus("OPEN");
             currentClosure.setOpenedAt(LocalDateTime.now());
         } else {
-            // Closing
+            // --- CLOSING VALIDATION (runs on JavaFX thread) ---
             String input = actualCashField.getText();
             if (input == null || input.trim().isEmpty()) {
                 AlertUtil.showWarning("Validation Error", "Please enter the actual physical cash counted in the till.");
                 return;
             }
-            
+
             BigDecimal actualCash;
             try {
                 actualCash = new BigDecimal(input.trim());
@@ -283,21 +313,21 @@ public class DayClosureController implements Initializable {
                 AlertUtil.showWarning("Validation Error", "Please enter a valid number for actual cash.");
                 return;
             }
-            
-            // Check if there is a discrepancy and force a note
+
+            // Require a note if there is a discrepancy
             BigDecimal diff = actualCash.subtract(currentClosure.getOpeningBalance()).subtract(currentClosure.getSystemCash());
             if (diff.compareTo(BigDecimal.ZERO) != 0 && (notesArea.getText() == null || notesArea.getText().trim().isEmpty())) {
                 AlertUtil.showWarning("Discrepancy Detected", "There is a cash short/excess. Please enter a reason in the notes field before submitting.");
                 return;
             }
-            
+
             if (!AlertUtil.showConfirm("Submit Shift Closure", "Are you sure you want to close this shift?", "This action will finalize the current shift totals.")) {
                 return;
             }
-            
+
             currentClosure.setActualCashCounted(actualCash);
             currentClosure.setCashShortExcess(diff);
-            
+
             String notes = notesArea.getText() == null ? "" : notesArea.getText().trim();
             if (currentClosure.getClosureDate().isBefore(LocalDate.now())) {
                 String auditNote = "[LATE CLOSURE recorded on " + LocalDateTime.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME) + "]";
@@ -306,42 +336,84 @@ public class DayClosureController implements Initializable {
             currentClosure.setNotes(notes);
             currentClosure.setStatus("CLOSED");
         }
+
         
         btnSaveClosure.setDisable(true);
+
+        // Snapshot closure state for background task (immutable copy of current values)
+        final DayClosure closureToSave = currentClosure;
+        final boolean isClosingShift = "CLOSED".equals(closureToSave.getStatus());
+
         javafx.concurrent.Task<Boolean> saveTask = new javafx.concurrent.Task<>() {
             @Override
-            protected Boolean call() {
-                return dao.saveClosure(currentClosure, SessionManager.getCurrentUser().getId());
+            protected Boolean call() throws Exception {
+                // PRE-FLIGHT CHECKS — run on background thread since they touch the DB
+                if (isClosingShift) {
+                    DayClosureDAO.PendingItemCounts pending = dao.getPendingItemCounts();
+                    if (pending.hasIssues()) {
+                        StringBuilder msg = new StringBuilder("The following items are still open:\n");
+                        if (pending.heldSales() > 0)
+                            msg.append("  \u2022 ").append(pending.heldSales()).append(" held sale(s) not yet finalised\n");
+                        if (pending.pendingAdvanceOrders() > 0)
+                            msg.append("  \u2022 ").append(pending.pendingAdvanceOrders()).append(" advance order(s) pending\n");
+                        msg.append("\nDo you still want to close the shift?");
+
+                        // Ask user on the FX thread and wait for their answer
+                        final boolean[] proceed = {false};
+                        final Object lock = new Object();
+                        javafx.application.Platform.runLater(() -> {
+                            proceed[0] = AlertUtil.showConfirm(
+                                "Unresolved Items", "Close Shift Anyway?", msg.toString());
+                            synchronized (lock) { lock.notifyAll(); }
+                        });
+                        synchronized (lock) { lock.wait(10_000); } // max 10s wait
+                        if (!proceed[0]) return false; // operator declined
+                    }
+                }
+                return dao.saveClosure(closureToSave, SessionManager.getCurrentUser().getId());
             }
         };
+        progressIndicator.visibleProperty().bind(saveTask.runningProperty());
         saveTask.setOnSucceeded(e -> {
             boolean success = saveTask.getValue();
             if (success) {
-                if ("CLOSED".equals(currentClosure.getStatus())) {
+                if (isClosingShift) {
                     AlertUtil.showInfo("Shift Management", "Shift closed successfully. All totals are recorded securely.");
-                    // Audit shift closure
                     String auditDesc = String.format("Shift Closed | Expected: %.2f | Actual: %.2f | Diff: %.2f | Notes: %s",
-                        currentClosure.getSystemTotalExpected(),
-                        currentClosure.getActualCashCounted(),
-                        currentClosure.getCashShortExcess(),
-                        currentClosure.getNotes());
-                    auditDAO.log("day_closure", currentClosure.getId(), "SHIFT_CLOSE", auditDesc);
-                    
-                    // Trigger background analytics refresh now that the day's sales are finalized
+                        closureToSave.getSystemTotalExpected(),
+                        closureToSave.getActualCashCounted(),
+                        closureToSave.getCashShortExcess(),
+                        closureToSave.getNotes());
+                    auditDAO.log("day_closure", closureToSave.getId(), "SHIFT_CLOSE", auditDesc);
+
+                    // Trigger background analytics refresh & backup — logged on failure
                     AppExecutor.execute(() -> {
                         logger.info("JOB ANALYTICS_CACHE action=refresh status=started trigger=day_closure");
-                        analyticsDAO.refreshAnalyticsCache();
+                        boolean refreshed = analyticsDAO.refreshAnalyticsCache();
+                        if (refreshed) {
+                            logger.info("JOB ANALYTICS_CACHE action=refresh status=completed");
+                        } else {
+                            logger.warn("JOB ANALYTICS_CACHE action=refresh status=failed — dashboard data may be stale until next refresh");
+                        }
+
+                        // Phase 4: Automated Backup
+                        logger.info("JOB BACKUP action=run status=started trigger=day_closure");
+                        backupService.runAutoBackup();
                     });
                 } else {
                     AlertUtil.showInfo("Shift Management", "Shift started successfully. You can now track sales for this period.");
-                    // Audit shift open
-                    auditDAO.log("day_closure", currentClosure.getId(), "SHIFT_OPEN", 
-                        "Shift started with opening balance: " + currentClosure.getOpeningBalance());
+                    auditDAO.log("day_closure", closureToSave.getId(), "SHIFT_OPEN",
+                        "Shift started with opening balance: " + closureToSave.getOpeningBalance());
                 }
                 loadCurrentClosure();
             } else {
-                AlertUtil.showError("Database Error", "Unable to update Shift state in the database.");
-                btnSaveClosure.setDisable(false);
+                // success=false can mean operator declined pre-flight OR DB error
+                if (isClosingShift) {
+                    btnSaveClosure.setDisable(false); // re-enable so they can retry
+                } else {
+                    AlertUtil.showError("Database Error", "Unable to update Shift state in the database.");
+                    btnSaveClosure.setDisable(false);
+                }
             }
         });
         saveTask.setOnFailed(e -> {

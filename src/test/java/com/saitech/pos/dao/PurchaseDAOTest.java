@@ -49,6 +49,7 @@ class PurchaseDAOTest {
         mockedTenantContext.when(TenantContext::getCurrentTenantId).thenReturn(1);
         
         // Common mock behavior for DB interactions
+        when(mockConnection.getAutoCommit()).thenReturn(true);
         when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
         when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
         when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
@@ -60,6 +61,46 @@ class PurchaseDAOTest {
         purchaseDAO = new PurchaseDAO();
         // Default to successful batch execution to avoid NPE in ensureBatchUpdateSucceeded
         when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1});
+
+        // Mock internal DAOs to isolate database queries
+        GstFilingPeriodDAO filingPeriodDAO = mock(GstFilingPeriodDAO.class);
+        DayClosureDAO dayClosureDAO = mock(DayClosureDAO.class);
+        YearEndDAO yearEndDAO = mock(YearEndDAO.class);
+        VendorDAO vendorDAO = mock(VendorDAO.class);
+        CompanySettingsDAO companySettingsDAO = mock(CompanySettingsDAO.class);
+        VendorLedgerDAO vendorLedgerDAO = mock(VendorLedgerDAO.class);
+        ShortageDAO shortageDAO = mock(ShortageDAO.class);
+        AdvanceOrderDAO advanceOrderDAO = mock(AdvanceOrderDAO.class);
+        AuditDAO auditDAO = mock(AuditDAO.class);
+
+        when(filingPeriodDAO.isPeriodLocked(any())).thenReturn(false);
+        when(dayClosureDAO.isDateClosed(any())).thenReturn(false);
+        when(yearEndDAO.isYearClosed(any())).thenReturn(false);
+        when(vendorDAO.getVendorById(anyInt())).thenReturn(new com.saitech.pos.model.Vendor());
+        when(vendorDAO.syncOutstandingBalance(any(), anyInt())).thenReturn(true);
+        when(companySettingsDAO.getSettings()).thenReturn(new com.saitech.pos.model.CompanySettings());
+        when(vendorLedgerDAO.postEntry(any(), any())).thenReturn(true);
+        when(shortageDAO.fulfillShortagesFromPurchase(any(), anyInt(), anyInt(), any())).thenReturn(Collections.emptyList());
+
+        setField(purchaseDAO, "filingPeriodDAO", filingPeriodDAO);
+        setField(purchaseDAO, "dayClosureDAO", dayClosureDAO);
+        setField(purchaseDAO, "yearEndDAO", yearEndDAO);
+        setField(purchaseDAO, "vendorDAO", vendorDAO);
+        setField(purchaseDAO, "companySettingsDAO", companySettingsDAO);
+        setField(purchaseDAO, "vendorLedgerDAO", vendorLedgerDAO);
+        setField(purchaseDAO, "shortageDAO", shortageDAO);
+        setField(purchaseDAO, "advanceOrderDAO", advanceOrderDAO);
+        setField(purchaseDAO, "auditDAO", auditDAO);
+    }
+
+    private void setField(Object target, String fieldName, Object value) {
+        try {
+            java.lang.reflect.Field field = target.getClass().getDeclaredField(fieldName);
+            field.setAccessible(true);
+            field.set(target, value);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
     }
 
     @AfterEach
@@ -81,6 +122,7 @@ class PurchaseDAOTest {
         PurchaseItem item = new PurchaseItem();
         item.setItemId(1);
         item.setBatchNo("B123");
+        item.setHsnCode("12345678");
         item.setExpiryDate(LocalDate.now().plusYears(2));
         item.setQuantity(100);
         item.setFreeQuantity(10); // 10 free items

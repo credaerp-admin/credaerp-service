@@ -146,6 +146,10 @@
                         <Label text="GST / Tax Category *" styleClass="details-label"/>
                         <ComboBox fx:id="taxComboBox" promptText="Select GST %" maxWidth="Infinity" styleClass="premium-combo"/>
                     </VBox>
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
+                        <Label text="Cess %" styleClass="details-label"/>
+                        <TextField fx:id="cessPercentField" promptText="0.00" styleClass="premium-text-field"/>
+                    </VBox>
                 </GridPane>
             </VBox>
 

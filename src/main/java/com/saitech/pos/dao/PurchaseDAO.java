@@ -10,6 +10,7 @@ import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import com.saitech.pos.service.GstComplianceService;
+import com.saitech.pos.service.GeneralLedgerService;
 import com.saitech.pos.model.CompanySettings;
 
 import java.math.BigDecimal;
@@ -39,8 +40,11 @@ public class PurchaseDAO {
     private ShortageDAO shortageDAO = new ShortageDAO();
     private AdvanceOrderDAO advanceOrderDAO = new AdvanceOrderDAO();
     private GstFilingPeriodDAO filingPeriodDAO = new GstFilingPeriodDAO();
+    private DayClosureDAO dayClosureDAO = new DayClosureDAO();
+    private YearEndDAO yearEndDAO = new YearEndDAO();
     private GstComplianceService gstComplianceService = new GstComplianceService();
     private CompanySettingsDAO companySettingsDAO = new CompanySettingsDAO();
+    private VendorLedgerDAO vendorLedgerDAO = new VendorLedgerDAO();
 
     public int savePurchase(PurchaseInvoice invoice) {
         try (Connection conn = DatabaseUtil.getConnection()) {
@@ -99,6 +103,13 @@ public class PurchaseDAO {
         if (filingPeriodDAO.isPeriodLocked(invoice.getInvoiceDate())) {
             throw new IllegalStateException("GST Period is locked. No new purchases allowed for this date.");
         }
+        if (dayClosureDAO.isDateClosed(invoice.getInvoiceDate())) {
+            throw new IllegalStateException("The selected date is already closed for day closure. No new purchases allowed.");
+        }
+        if (yearEndDAO.isYearClosed(invoice.getInvoiceDate())) {
+            throw new IllegalStateException("The financial year for this date is already closed. No new purchases allowed.");
+        }
+
 
         BigDecimal calculatedLinesNet = invoice.getItems().stream()
                 .map(i -> i.getNetAmount() != null ? i.getNetAmount() : BigDecimal.ZERO)
@@ -175,8 +186,8 @@ public class PurchaseDAO {
 
             // Insert Purchase Items mapping
             String sqlItem = "INSERT INTO purchase_item (purchase_id, item_id, batch_id, variant_id, item_name, batch_no, hsn_code, expiry_date, quantity, " +
-                    "loose_quantity, free_quantity, unit_ratio, rate, purchase_rate, mrp, tax_percent, cgst_amount, sgst_amount, igst_amount, is_interstate, itc_eligibility, blocked_reason, tax_amount, net_amount, discount_percent, discount_amount, scheme_discount_percent, tenant_id) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "loose_quantity, free_quantity, unit_ratio, rate, purchase_rate, mrp, tax_percent, cgst_amount, sgst_amount, igst_amount, is_interstate, itc_eligibility, blocked_reason, tax_amount, net_amount, discount_percent, discount_amount, scheme_discount_percent, cess_amount, tenant_id, landed_cost) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             // Update item master stock total
             String sqlUpdateMasterStock = "UPDATE item SET current_stock = current_stock + ?, purchase_rate = ?, mrp = ? WHERE id = ? AND tenant_id = ?";
@@ -246,7 +257,9 @@ public class PurchaseDAO {
                     psItem.setBigDecimal(25, zero(item.getDiscountPercent()));
                     psItem.setBigDecimal(26, zero(item.getDiscountAmount()));
                     psItem.setBigDecimal(27, zero(item.getSchemeDiscountPercent()));
-                    psItem.setInt(28, tenantId);
+                    psItem.setBigDecimal(28, zero(item.getCessAmount()));
+                    psItem.setInt(29, tenantId);
+                    psItem.setBigDecimal(30, zero(item.getLandedCost()));
                     psItem.executeUpdate();
 
                     if (item.getVariantId() != null && item.getVariantId() > 0) {
@@ -267,6 +280,36 @@ public class PurchaseDAO {
                 }
             }
 
+            com.saitech.pos.model.VendorLedgerEntry ledgerEntry = com.saitech.pos.model.VendorLedgerEntry.builder()
+                    .vendorId(invoice.getVendorId())
+                    .transactionDate(invoice.getInvoiceDate())
+                    .transactionType("PURCHASE")
+                    .referenceId(invoiceId)
+                    .referenceNo(invoice.getInvoiceNo())
+                    .debitAmount(BigDecimal.ZERO)
+                    .creditAmount(invoice.getNetAmount()) // Purchase increases payable
+                    .notes("Purchase Invoice recording")
+                    .build();
+            
+            if (!vendorLedgerDAO.postEntry(conn, ledgerEntry)) {
+                throw new SQLException("Failed to post purchase to vendor ledger");
+            }
+
+            // 2. Handle immediate payment if applicable (Cash purchase)
+            if (invoice.getPaidAmount() != null && invoice.getPaidAmount().compareTo(BigDecimal.ZERO) > 0) {
+                 com.saitech.pos.model.VendorLedgerEntry paymentEntry = com.saitech.pos.model.VendorLedgerEntry.builder()
+                        .vendorId(invoice.getVendorId())
+                        .transactionDate(invoice.getInvoiceDate())
+                        .transactionType("PAYMENT")
+                        .referenceId(invoiceId)
+                        .referenceNo(invoice.getInvoiceNo())
+                        .debitAmount(invoice.getPaidAmount())
+                        .creditAmount(BigDecimal.ZERO)
+                        .notes("Auto-payment for purchase invoice")
+                        .build();
+                vendorLedgerDAO.postEntry(conn, paymentEntry);
+            }
+
             List<ShortageDAO.FulfillmentAllocation> allocations = List.of();
             if (invoice.getVendorId() > 0) {
                 if (!vendorDAO.syncOutstandingBalance(conn, invoice.getVendorId())) {
@@ -278,6 +321,8 @@ public class PurchaseDAO {
 
             auditDAO.log(conn, "purchase_invoice", invoiceId, "INSERT",
                     "Purchase invoice " + invoice.getInvoiceNo() + " entered for Rs. " + invoice.getNetAmount());
+
+            GeneralLedgerService.tryPostPurchaseVoucher(conn, invoice, invoiceId);
             return invoiceId;
         } catch (SQLException e) {
             logger.error("Error saving purchase invoice", e);

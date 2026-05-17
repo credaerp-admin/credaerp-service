@@ -18,12 +18,17 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import com.saitech.pos.dao.InventoryLedgerDAO;
+import com.saitech.pos.service.GeneralLedgerService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class PurchaseReturnDAO {
     private static final Logger logger = LoggerFactory.getLogger(PurchaseReturnDAO.class);
     private GstFilingPeriodDAO filingPeriodDAO = new GstFilingPeriodDAO();
+    private DayClosureDAO dayClosureDAO = new DayClosureDAO();
+    private YearEndDAO yearEndDAO = new YearEndDAO();
+    private VendorDAO vendorDAO = new VendorDAO();
+    private VendorLedgerDAO vendorLedgerDAO = new VendorLedgerDAO();
 
     public int saveReturn(PurchaseReturn pReturn) {
         if (pReturn == null || pReturn.getItems() == null || pReturn.getItems().isEmpty()) {
@@ -32,6 +37,12 @@ public class PurchaseReturnDAO {
         }
         if (pReturn.getReturnDate() != null && filingPeriodDAO.isPeriodLocked(pReturn.getReturnDate().toLocalDate())) {
             throw new IllegalStateException("GST Period is locked. No returns allowed for this date.");
+        }
+        if (pReturn.getReturnDate() != null && dayClosureDAO.isDateClosed(pReturn.getReturnDate().toLocalDate())) {
+            throw new IllegalStateException("The selected date is already closed for day closure. No returns allowed.");
+        }
+        if (pReturn.getReturnDate() != null && yearEndDAO.isYearClosed(pReturn.getReturnDate().toLocalDate())) {
+            throw new IllegalStateException("The financial year for this date is already closed. No returns allowed.");
         }
 
         int returnId = 0;
@@ -100,7 +111,7 @@ public class PurchaseReturnDAO {
 
                 // 2. Prepare statements for items and stock update
                 String sqlItem = "INSERT INTO purchase_return_item (return_id, purchase_item_id, item_id, batch_id, batch_no, " +
-                        "quantity, loose_quantity, free_quantity, unit_ratio, rate, discount_amount, taxable_value, tax_amount, cgst_amount, sgst_amount, igst_amount, net_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                        "quantity, loose_quantity, free_quantity, unit_ratio, rate, discount_amount, taxable_value, tax_amount, cgst_amount, sgst_amount, igst_amount, net_amount, cess_amount, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
                 String sqlUpdateBatchById = "UPDATE item_batch SET quantity = quantity - ? WHERE id = ? AND tenant_id = ? AND quantity >= ?";
                 String sqlUpdateBatchByKey = "UPDATE item_batch SET quantity = quantity - ? WHERE id = (" +
                         "SELECT id FROM item_batch WHERE item_id = ? AND batch_no = ? AND tenant_id = ? ORDER BY id LIMIT 1" +
@@ -138,7 +149,8 @@ public class PurchaseReturnDAO {
                         psItem.setBigDecimal(15, item.getSgstAmount() != null ? item.getSgstAmount() : BigDecimal.ZERO);
                         psItem.setBigDecimal(16, item.getIgstAmount() != null ? item.getIgstAmount() : BigDecimal.ZERO);
                         psItem.setBigDecimal(17, item.getNetAmount());
-                        psItem.setInt(18, tenantId);
+                        psItem.setBigDecimal(18, item.getCessAmount() != null ? item.getCessAmount() : BigDecimal.ZERO);
+                        psItem.setInt(19, tenantId);
                         psItem.executeUpdate();
 
                         int totalPiecesToDeduct = item.getTotalPieces();
@@ -177,7 +189,26 @@ public class PurchaseReturnDAO {
 
                 if (financialImpactApplied) {
                     applyPurchaseAdjustmentToInvoice(conn, pReturn.getPurchaseId(), pReturn.getNetAmount());
+                    
+                    // Post to Vendor Ledger (SSOT for financial position)
+                    com.saitech.pos.model.VendorLedgerEntry ledgerEntry = com.saitech.pos.model.VendorLedgerEntry.builder()
+                            .vendorId(pReturn.getVendorId())
+                            .transactionDate(pReturn.getReturnDate() != null ? pReturn.getReturnDate().toLocalDate() : null)
+                            .transactionType("PURCHASE_RETURN")
+                            .referenceId(returnId)
+                            .referenceNo(pReturn.getReturnNo())
+                            .debitAmount(pReturn.getNetAmount()) // Return decreases payable (Debit)
+                            .creditAmount(BigDecimal.ZERO)
+                            .notes("Purchase Return recording [" + pReturn.getDocumentType() + "]")
+                            .build();
+                    
+                    if (!vendorLedgerDAO.postEntry(conn, ledgerEntry)) {
+                        throw new SQLException("Failed to post return to vendor ledger");
+                    }
+                    
                     syncVendorOutstandingBalance(conn, pReturn.getVendorId());
+
+                    GeneralLedgerService.tryPostPurchaseReturnVoucher(conn, pReturn, returnId);
                 }
 
                 conn.commit();
@@ -366,6 +397,12 @@ public class PurchaseReturnDAO {
             if (applyFinancialImpactNow) {
                 applyPurchaseAdjustmentToInvoice(conn, purchaseId, netAmount);
                 syncVendorOutstandingBalance(conn, vendorId);
+                
+                // R-2 Fix: Post deferred Debit Note to General Ledger
+                PurchaseReturn pr = getReturnById(conn, returnId);
+                if (pr != null) {
+                    com.saitech.pos.service.GeneralLedgerService.tryPostPurchaseReturnVoucher(conn, pr, returnId);
+                }
             }
 
             try (PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
@@ -389,13 +426,21 @@ public class PurchaseReturnDAO {
     }
 
     public java.util.List<PurchaseReturnItem> getReturnItems(int returnId) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return getReturnItems(conn, returnId);
+        } catch (SQLException e) {
+            logger.error("Error retrieving return items for return {}", returnId, e);
+            return new java.util.ArrayList<>();
+        }
+    }
+
+    public java.util.List<PurchaseReturnItem> getReturnItems(Connection conn, int returnId) throws SQLException {
         java.util.List<PurchaseReturnItem> items = new java.util.ArrayList<>();
         String sql = "SELECT ri.*, i.name as item_name FROM purchase_return_item ri " +
                 "JOIN item i ON ri.item_id = i.id " +
                 "WHERE ri.return_id = ? AND ri.tenant_id = ? AND i.tenant_id = ?";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, returnId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
             ps.setInt(3, TenantContext.getCurrentTenantId());
@@ -419,11 +464,10 @@ public class PurchaseReturnDAO {
                     item.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
                     item.setIgstAmount(JdbcUtil.safeGetBigDecimal(rs, "igst_amount"));
                     item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    item.setCessAmount(JdbcUtil.safeGetBigDecimal(rs, "cess_amount"));
                     items.add(item);
                 }
             }
-        } catch (SQLException e) {
-            logger.error("Error retrieving items for purchase return ID: {}", returnId, e);
         }
         return items;
     }
@@ -645,5 +689,25 @@ public class PurchaseReturnDAO {
             case "settled" -> "Closed";
             default -> currentStatus;
         };
+    }
+
+    public PurchaseReturn getReturnById(Connection conn, int returnId) throws SQLException {
+        String sql = "SELECT r.*, v.name as vendor_name, p.invoice_no as purchase_invoice_no " +
+                     "FROM purchase_return r " +
+                     "LEFT JOIN vendor v ON r.vendor_id = v.id AND v.tenant_id = r.tenant_id " +
+                     "LEFT JOIN purchase_invoice p ON r.purchase_id = p.id AND p.tenant_id = r.tenant_id " +
+                     "WHERE r.id = ? AND r.tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, returnId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    PurchaseReturn pr = mapResultSetToPurchaseReturn(rs);
+                    pr.setItems(getReturnItems(conn, returnId));
+                    return pr;
+                }
+            }
+        }
+        return null;
     }
 }

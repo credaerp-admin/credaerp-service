@@ -88,6 +88,8 @@ public class ItemFormController {
     @FXML
     private ComboBox<Tax> taxComboBox;
     @FXML
+    private TextField cessPercentField;
+    @FXML
     private CheckBox rxRequiredCheckBox;
     @FXML
     private ComboBox<Schedule> scheduleComboBox;
@@ -801,6 +803,9 @@ public class ItemFormController {
             genericNameField.setText(item.getGenericName());
             mrpField.setText(item.getMrp() != null ? item.getMrp().toString() : "");
             sellingRateField.setText(item.getSellingRate() != null ? item.getSellingRate().toString() : "");
+            if (cessPercentField != null) {
+                cessPercentField.setText(item.getCessPercent() != null && item.getCessPercent().compareTo(BigDecimal.ZERO) > 0 ? item.getCessPercent().stripTrailingZeros().toPlainString() : "");
+            }
             reorderLevelField.setText(String.valueOf(item.getReorderLevel()));
             rxRequiredCheckBox.setSelected(item.isPrescriptionRequired());
             ratioField.setText(item.getRatio() != null ? item.getRatio().toString() : "");
@@ -1155,6 +1160,11 @@ public class ItemFormController {
             currentItem.setGenericName(genericNameField.getText());
             currentItem.setMrp(new BigDecimal(mrpField.getText()));
             currentItem.setSellingRate(new BigDecimal(sellingRateField.getText()));
+            try {
+                currentItem.setCessPercent(cessPercentField != null && !cessPercentField.getText().trim().isEmpty() ? new BigDecimal(cessPercentField.getText().trim()) : BigDecimal.ZERO);
+            } catch (Exception e) {
+                currentItem.setCessPercent(BigDecimal.ZERO);
+            }
             currentItem.setPurchaseRate(BigDecimal.ZERO);
             currentItem.setReorderLevel(Integer.parseInt(reorderLevelField.getText()));
             currentItem.setPrescriptionRequired(rxRequiredCheckBox.isSelected());
@@ -1331,7 +1341,8 @@ public class ItemFormController {
                 sellingRateField.getText(),
                 reorderLevelField.getText(),
                 ratioField.getText(),
-                markupField.getText()
+                markupField.getText(),
+                cessPercentField != null ? cessPercentField.getText() : ""
         ));
 
         if (errmsg.length() == 0)
@@ -1492,7 +1503,7 @@ public class ItemFormController {
         }
     }
 
-    static String validatePricingRules(String mrpText, String sellingRateText, String reorderLevelText, String ratioText, String markupText) {
+    static String validatePricingRules(String mrpText, String sellingRateText, String reorderLevelText, String ratioText, String markupText, String cessText) {
         StringBuilder errors = new StringBuilder();
         BigDecimal mrp = null;
         BigDecimal sellingRate = null;
@@ -1552,6 +1563,16 @@ public class ItemFormController {
                 }
             } catch (Exception e) {
                 errors.append("Markup Percentage must be a valid number.\n");
+            }
+        }
+
+        if (cessText != null && !cessText.trim().isEmpty()) {
+            try {
+                if (new BigDecimal(cessText.trim()).compareTo(BigDecimal.ZERO) < 0) {
+                    errors.append("Cess Percentage cannot be negative.\n");
+                }
+            } catch (Exception e) {
+                errors.append("Cess Percentage must be a valid number.\n");
             }
         }
 

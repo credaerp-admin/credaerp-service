@@ -1,10 +1,7 @@
 package com.saitech.pos;
 
-import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.UserDAO;
 import com.saitech.pos.model.BusinessProfile;
-import com.saitech.pos.model.CompanySettings;
-import com.saitech.pos.model.LicenseInfo;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.BackupManager;
 import com.saitech.pos.util.BackupSettings;
@@ -20,7 +17,6 @@ import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
-import javafx.scene.control.Alert;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import org.slf4j.Logger;
@@ -39,7 +35,7 @@ public class App extends Application {
 
     private static final Logger logger = LoggerFactory.getLogger(App.class);
     private static final AtomicBoolean shutdownHookRegistered = new AtomicBoolean(false);
-    private static final Duration STARTUP_CATCH_UP_DELAY = Duration.ofMinutes(1);
+    private static final Duration STARTUP_CATCH_UP_DELAY = Duration.ofMinutes(5);
     private static final Duration NEAR_SCHEDULE_THRESHOLD = Duration.ofMinutes(15);
     private static volatile App runningInstance;
     private ScheduledExecutorService backupScheduler;

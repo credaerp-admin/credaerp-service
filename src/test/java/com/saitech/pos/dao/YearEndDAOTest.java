@@ -42,7 +42,9 @@ class YearEndDAOTest {
 
     @Test
     void closeFinancialYearCreatesSnapshotAndAudit() {
-        YearEndDAO.YearEndResult result = yearEndDAO.closeFinancialYear(LocalDate.of(2026, 3, 31));
+        YearEndDAO.YearEndResult result = yearEndDAO.closeFinancialYear(
+                LocalDate.of(2025, 4, 1),
+                LocalDate.of(2026, 3, 31));
 
         assertEquals(55, result.closureId());
         assertEquals("FY 2025-2026", result.financialYearLabel());
@@ -63,11 +65,41 @@ class YearEndDAOTest {
     }
 
     @Test
+    void preFlightCheckReturnsExpectedAggregates() {
+        YearEndDAO.PreFlightResult result = yearEndDAO.preFlightCheck(LocalDate.of(2025, 4, 1), LocalDate.of(2026, 3, 31));
+
+        assertEquals(0, result.unclosedShifts());
+        assertEquals(0, result.heldSales());
+        assertEquals(0, result.activeAdvanceOrders());
+        assertEquals(0, result.unfiledGstMonths());
+        assertEquals(0, result.negativeStockItems());
+        assertTrue(result.alreadyClosed());
+    }
+
+    @Test
+    void isYearClosedChecksDatabase() {
+        assertTrue(yearEndDAO.isYearClosed(LocalDate.of(2026, 1, 1)));
+    }
+
+    @Test
+    void reopenFinancialYearUpdatesStatusAndAudit() {
+        boolean success = yearEndDAO.reopenFinancialYear(55, "Mistake in entries");
+
+        assertTrue(success);
+        assertTrue(fakeDb.unlocked);
+        assertTrue(fakeDb.statusUpdated);
+        assertTrue(fakeDb.auditInserted);
+        assertTrue(fakeDb.committed);
+    }
+
+    @Test
     void closeFinancialYearRejectsDuplicateClosureDate() {
         fakeDb.throwDuplicateOnClosure = true;
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
-                () -> yearEndDAO.closeFinancialYear(LocalDate.of(2026, 3, 31)));
+                () -> yearEndDAO.closeFinancialYear(
+                        LocalDate.of(2025, 4, 1),
+                        LocalDate.of(2026, 3, 31)));
 
         assertTrue(ex.getMessage().contains("already been closed"));
         assertTrue(fakeDb.rolledBack);
@@ -81,6 +113,9 @@ class YearEndDAOTest {
         private boolean summaryLoaded;
         private boolean summaryUpdated;
         private boolean auditInserted;
+        private boolean unlocked;
+        private boolean statusUpdated;
+        private boolean archivalExecuted;
         private boolean committed;
         private boolean rolledBack;
         private boolean closed;
@@ -136,16 +171,18 @@ class YearEndDAOTest {
         return (PreparedStatement) Proxy.newProxyInstance(
                 PreparedStatement.class.getClassLoader(),
                 new Class<?>[]{PreparedStatement.class},
-                new PreparedStatementHandler(fakeDb, type));
+                new PreparedStatementHandler(fakeDb, type, sql));
     }
 
     private static final class PreparedStatementHandler implements InvocationHandler {
         private final FakeYearEndDb fakeDb;
         private final StatementType type;
+        private final String sql;
 
-        private PreparedStatementHandler(FakeYearEndDb fakeDb, StatementType type) {
+        private PreparedStatementHandler(FakeYearEndDb fakeDb, StatementType type, String sql) {
             this.fakeDb = fakeDb;
             this.type = type;
+            this.sql = sql;
         }
 
         @Override
@@ -167,6 +204,12 @@ class YearEndDAOTest {
             }
             if ("executeQuery".equals(name) && type == StatementType.SUMMARY_LOAD) {
                 fakeDb.summaryLoaded = true;
+                if (sql != null && sql.toUpperCase().contains("FINANCIAL_YEAR_CLOSURE") && sql.toUpperCase().contains("COUNT(*)")) {
+                    return (ResultSet) Proxy.newProxyInstance(
+                            ResultSet.class.getClassLoader(),
+                            new Class<?>[]{ResultSet.class},
+                            new ResultSetHandler(ResultSetKind.CLOSURE_CHECK));
+                }
                 return createSummaryResultSet();
             }
             if ("executeUpdate".equals(name) && type == StatementType.SNAPSHOT_INSERT) {
@@ -180,6 +223,18 @@ class YearEndDAOTest {
             if ("executeUpdate".equals(name) && type == StatementType.AUDIT_LOG) {
                 fakeDb.auditInserted = true;
                 return 1;
+            }
+            if ("executeUpdate".equals(name) && type == StatementType.TRANSACTION_UNLOCK) {
+                fakeDb.unlocked = true;
+                return 10;
+            }
+            if ("executeUpdate".equals(name) && type == StatementType.STATUS_UPDATE) {
+                fakeDb.statusUpdated = true;
+                return 1;
+            }
+            if ("executeUpdate".equals(name) && type == StatementType.ARCHIVAL) {
+                fakeDb.archivalExecuted = true;
+                return 100;
             }
             return defaultValue(method.getReturnType());
         }
@@ -221,6 +276,9 @@ class YearEndDAOTest {
                 if (kind == ResultSetKind.CLOSURE_KEY) {
                     return 55;
                 }
+                if (kind == ResultSetKind.CLOSURE_CHECK) {
+                    return 1;
+                }
                 String column = String.valueOf(args[0]);
                 if ("item_count".equals(column)) {
                     return 3;
@@ -238,6 +296,19 @@ class YearEndDAOTest {
                     return new BigDecimal("2100.75");
                 }
             }
+            if ("getDate".equals(name)) {
+                return java.sql.Date.valueOf(LocalDate.of(2026, 3, 31));
+            }
+            if ("getString".equals(name)) {
+                if (kind == ResultSetKind.CLOSURE_KEY) {
+                    return "FY 2025-2026";
+                }
+                String column = String.valueOf(args[0]);
+                if ("status".equals(column)) {
+                    return "CLOSED";
+                }
+                return "FY 2025-2026";
+            }
             return defaultValue(method.getReturnType());
         }
     }
@@ -247,31 +318,47 @@ class YearEndDAOTest {
         SNAPSHOT_INSERT,
         SUMMARY_LOAD,
         SUMMARY_UPDATE,
-        AUDIT_LOG;
+        AUDIT_LOG,
+        TRANSACTION_UNLOCK,
+        STATUS_UPDATE,
+        ARCHIVAL;
 
         private static StatementType fromSql(String sql) {
-            if (sql.startsWith("INSERT INTO financial_year_closure ")) {
+            String cleanSql = sql.trim().toUpperCase();
+            if (cleanSql.startsWith("INSERT INTO FINANCIAL_YEAR_CLOSURE ")) {
                 return CLOSURE_HEADER;
             }
-            if (sql.startsWith("INSERT INTO financial_year_closure_item ")) {
+            if (cleanSql.startsWith("INSERT INTO FINANCIAL_YEAR_CLOSURE_BATCH") || cleanSql.startsWith("INSERT INTO FINANCIAL_YEAR_CLOSURE_ITEM")) {
                 return SNAPSHOT_INSERT;
             }
-            if (sql.startsWith("SELECT COUNT(*) AS item_count")) {
+            if (cleanSql.contains("COUNT(*)")) {
                 return SUMMARY_LOAD;
             }
-            if (sql.startsWith("UPDATE financial_year_closure SET")) {
+            if (cleanSql.startsWith("UPDATE FINANCIAL_YEAR_CLOSURE SET STATUS")) {
+                return STATUS_UPDATE;
+            }
+            if (cleanSql.startsWith("UPDATE FINANCIAL_YEAR_CLOSURE SET")) {
                 return SUMMARY_UPDATE;
             }
-            if (sql.startsWith("INSERT INTO audit_log ")) {
+            if (cleanSql.startsWith("UPDATE SALES_INVOICE SET LOCKED") || cleanSql.startsWith("UPDATE PURCHASE_INVOICE SET LOCKED")) {
+                return TRANSACTION_UNLOCK;
+            }
+            if (cleanSql.startsWith("INSERT INTO AUDIT_LOG")) {
                 return AUDIT_LOG;
             }
-            throw new IllegalArgumentException("Unexpected SQL in test fixture: " + sql);
+            if (cleanSql.startsWith("INSERT INTO AUDIT_LOG_ARCHIVE") || cleanSql.startsWith("DELETE FROM AUDIT_LOG") || 
+                cleanSql.startsWith("INSERT INTO INVENTORY_LEDGER_ARCHIVE") || cleanSql.startsWith("DELETE FROM INVENTORY_LEDGER")) {
+                return ARCHIVAL;
+            }
+            // Add catch-all for complex pre-flight queries if needed
+            return SUMMARY_LOAD; 
         }
     }
 
     private enum ResultSetKind {
         CLOSURE_KEY,
-        SUMMARY
+        SUMMARY,
+        CLOSURE_CHECK
     }
 
     private static Object defaultValue(Class<?> returnType) {

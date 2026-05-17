@@ -51,6 +51,10 @@ class AuditDAOTest {
         when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
         when(mockPreparedStatement.executeUpdate()).thenReturn(1);
 
+        java.sql.ResultSet mockResultSet = mock(java.sql.ResultSet.class);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(false);
+
         auditDAO.log("sales_invoice", 1, "INSERT", "Test audit logging");
         
         // Wait for async execution

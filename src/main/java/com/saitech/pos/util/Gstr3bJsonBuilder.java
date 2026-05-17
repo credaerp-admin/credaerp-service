@@ -3,6 +3,9 @@ package com.saitech.pos.util;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.saitech.pos.dao.TaxReportDAO;
+import com.saitech.pos.util.GstGstr1TurnoverUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -11,6 +14,7 @@ import java.util.*;
 
 public class Gstr3bJsonBuilder {
 
+    private static final Logger logger = LoggerFactory.getLogger(Gstr3bJsonBuilder.class);
     private final TaxReportDAO taxReportDAO;
 
     public Gstr3bJsonBuilder(TaxReportDAO taxReportDAO) {
@@ -97,12 +101,7 @@ public class Gstr3bJsonBuilder {
             BigDecimal camt = scale(getBigDecimal(row.get("cgst")));
             BigDecimal samt = scale(getBigDecimal(row.get("sgst")));
 
-            // Enforce CGST == SGST for intra-state supplies to prevent portal rejection
-            if (iamt.compareTo(BigDecimal.ZERO) == 0 && camt.compareTo(samt) != 0) {
-                BigDecimal maxTax = camt.max(samt);
-                camt = maxTax;
-                samt = maxTax;
-            }
+            GstGstr1TurnoverUtil.warnIfIntraStateCgstSgstMismatch(logger, iamt, camt, samt, "GSTR3B JSON supply row");
 
             values.put("txval", txval);
             values.put("iamt", iamt);

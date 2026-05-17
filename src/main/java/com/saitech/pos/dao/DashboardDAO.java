@@ -182,20 +182,27 @@ public class DashboardDAO {
      * prevented index usage on the status column).</p>
      */
     private void fetchRealTimeStats(Connection conn, int tenantId, DashboardStats stats) throws SQLException {
+        // Calculate date boundaries in Java to avoid dynamic database function evaluation & cast issues
+        java.time.LocalDate today = java.time.LocalDate.now();
+        java.time.LocalDateTime startOfToday = today.atStartOfDay();
+        java.time.LocalDateTime startOfMonth = today.withDayOfMonth(1).atStartOfDay();
+
         // Query 1: Sales (today + month)  — hits idx_sales_invoice_tenant_date_status
         String salesSql =
             "SELECT " +
-            "  COALESCE(SUM(CASE WHEN invoice_date >= CURRENT_DATE THEN net_amount END), 0) AS today_sale, " +
+            "  COALESCE(SUM(CASE WHEN invoice_date >= ? THEN net_amount END), 0) AS today_sale, " +
             "  COALESCE(SUM(net_amount), 0) AS month_sale " +
             "FROM sales_invoice " +
             "WHERE tenant_id = ? " +
-            "  AND invoice_date >= DATE_TRUNC('month', CURRENT_DATE) " +
+            "  AND invoice_date >= ? " +
             "  AND status IS DISTINCT FROM 'Cancelled'";
 
         BigDecimal todaySale = BigDecimal.ZERO;
         BigDecimal monthSale = BigDecimal.ZERO;
         try (PreparedStatement ps = conn.prepareStatement(salesSql)) {
-            ps.setInt(1, tenantId);
+            ps.setTimestamp(1, java.sql.Timestamp.valueOf(startOfToday));
+            ps.setInt(2, tenantId);
+            ps.setTimestamp(3, java.sql.Timestamp.valueOf(startOfMonth));
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     todaySale  = JdbcUtil.safeGetBigDecimal(rs, "today_sale");
@@ -205,18 +212,21 @@ public class DashboardDAO {
         }
 
         // Query 2: Purchases (today + month) — hits idx_purchase_invoice_tenant_date
+        // purchase_invoice.invoice_date is of type DATE in PostgreSQL
         String purchaseSql =
             "SELECT " +
-            "  COALESCE(SUM(CASE WHEN invoice_date >= CURRENT_DATE THEN net_amount END), 0) AS today_purchase, " +
+            "  COALESCE(SUM(CASE WHEN invoice_date >= ? THEN net_amount END), 0) AS today_purchase, " +
             "  COALESCE(SUM(net_amount), 0) AS month_purchase " +
             "FROM purchase_invoice " +
             "WHERE tenant_id = ? " +
-            "  AND invoice_date >= DATE_TRUNC('month', CURRENT_DATE)";
+            "  AND invoice_date >= ?";
 
         BigDecimal todayPurchase = BigDecimal.ZERO;
         BigDecimal monthPurchase = BigDecimal.ZERO;
         try (PreparedStatement ps = conn.prepareStatement(purchaseSql)) {
-            ps.setInt(1, tenantId);
+            ps.setDate(1, java.sql.Date.valueOf(today));
+            ps.setInt(2, tenantId);
+            ps.setDate(3, java.sql.Date.valueOf(today.withDayOfMonth(1)));
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     todayPurchase  = JdbcUtil.safeGetBigDecimal(rs, "today_purchase");
@@ -228,16 +238,18 @@ public class DashboardDAO {
         // Query 3: Sales returns (today + month) — hits idx_sales_return_tenant_date
         String sReturnSql =
             "SELECT " +
-            "  COALESCE(SUM(CASE WHEN return_date >= CURRENT_DATE THEN net_amount END), 0) AS today_ret_sale, " +
+            "  COALESCE(SUM(CASE WHEN return_date >= ? THEN net_amount END), 0) AS today_ret_sale, " +
             "  COALESCE(SUM(net_amount), 0) AS month_ret_sale " +
             "FROM sales_return " +
             "WHERE tenant_id = ? " +
-            "  AND return_date >= DATE_TRUNC('month', CURRENT_DATE)";
+            "  AND return_date >= ?";
 
         BigDecimal todayRetSale = BigDecimal.ZERO;
         BigDecimal monthRetSale = BigDecimal.ZERO;
         try (PreparedStatement ps = conn.prepareStatement(sReturnSql)) {
-            ps.setInt(1, tenantId);
+            ps.setTimestamp(1, java.sql.Timestamp.valueOf(startOfToday));
+            ps.setInt(2, tenantId);
+            ps.setTimestamp(3, java.sql.Timestamp.valueOf(startOfMonth));
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     todayRetSale  = JdbcUtil.safeGetBigDecimal(rs, "today_ret_sale");
@@ -249,17 +261,19 @@ public class DashboardDAO {
         // Query 4: Purchase returns (today + month) — hits idx_purchase_return_tenant_date
         String pReturnSql =
             "SELECT " +
-            "  COALESCE(SUM(CASE WHEN return_date >= CURRENT_DATE THEN net_amount END), 0) AS today_ret_pur, " +
+            "  COALESCE(SUM(CASE WHEN return_date >= ? THEN net_amount END), 0) AS today_ret_pur, " +
             "  COALESCE(SUM(net_amount), 0) AS month_ret_pur " +
             "FROM purchase_return " +
             "WHERE tenant_id = ? " +
-            "  AND return_date >= DATE_TRUNC('month', CURRENT_DATE) " +
+            "  AND return_date >= ? " +
             "  AND COALESCE(financial_impact_applied, false) = true";
 
         BigDecimal todayRetPur = BigDecimal.ZERO;
         BigDecimal monthRetPur = BigDecimal.ZERO;
         try (PreparedStatement ps = conn.prepareStatement(pReturnSql)) {
-            ps.setInt(1, tenantId);
+            ps.setTimestamp(1, java.sql.Timestamp.valueOf(startOfToday));
+            ps.setInt(2, tenantId);
+            ps.setTimestamp(3, java.sql.Timestamp.valueOf(startOfMonth));
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     todayRetPur  = JdbcUtil.safeGetBigDecimal(rs, "today_ret_pur");

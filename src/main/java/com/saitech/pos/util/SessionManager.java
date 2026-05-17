@@ -13,6 +13,7 @@ public class SessionManager {
     private static User liveUser;
     private static LocalDateTime loginTime;
     private static LocalDateTime lastActivityTime;
+    private static LocalDateTime lastSessionCheckTime;
     private static boolean trainingMode;
 
     public static void setCurrentUser(User user) {
@@ -21,6 +22,7 @@ public class SessionManager {
         trainingMode = false;
         loginTime = LocalDateTime.now();
         lastActivityTime = LocalDateTime.now();
+        lastSessionCheckTime = LocalDateTime.now();
     }
 
     public static User getCurrentUser() {
@@ -74,6 +76,18 @@ public class SessionManager {
             logout();
             return false;
         }
+
+        // Security R-5: Session invalidation check (every 1 minute to avoid DB spam)
+        if (lastSessionCheckTime == null || java.time.Duration.between(lastSessionCheckTime, LocalDateTime.now()).toMinutes() >= 1) {
+            com.saitech.pos.dao.UserDAO userDAO = new com.saitech.pos.dao.UserDAO();
+            User dbUser = userDAO.getUserById(currentUser.getId());
+            if (dbUser == null || !dbUser.isActive() || dbUser.getSessionVersion() != currentUser.getSessionVersion()) {
+                logout();
+                return false;
+            }
+            lastSessionCheckTime = LocalDateTime.now();
+        }
+        
         return true;
     }
 
@@ -160,6 +174,7 @@ public class SessionManager {
         liveUser = null;
         loginTime = null;
         lastActivityTime = null;
+        lastSessionCheckTime = null;
         trainingMode = false;
         TenantContext.clear();
     }
@@ -172,12 +187,13 @@ public class SessionManager {
         User copy = new User();
         copy.setId(user.getId());
         copy.setUsername(user.getUsername());
-        copy.setPassword(user.getPassword());
+        copy.setPassword(null); // Security S1: Do not retain password hash in session memory
         copy.setFullName(user.getFullName());
         copy.setRole(user.getRole());
         copy.setActive(user.isActive());
         copy.setCreatedAt(user.getCreatedAt());
         copy.setTenantId(user.getTenantId());
+        copy.setSessionVersion(user.getSessionVersion());
         return copy;
     }
 

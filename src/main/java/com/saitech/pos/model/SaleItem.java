@@ -43,7 +43,10 @@ public class SaleItem {
     private BigDecimal igstAmount = BigDecimal.ZERO;       // IGST amount (inter-state)
     private boolean interstate = false;                     // True if POS state != company state
     private BigDecimal taxAmount = BigDecimal.ZERO;        // Total tax (CGST + SGST + IGST)
-    private BigDecimal netAmount = BigDecimal.ZERO;        // Final amount = Item Price + Tax
+    /** Cess % from item master (ad valorem on taxable); 0 when none. */
+    private BigDecimal cessPercent = BigDecimal.ZERO;
+    private BigDecimal cessAmount = BigDecimal.ZERO;
+    private BigDecimal netAmount = BigDecimal.ZERO;        // Final amount = Item Price + Tax + Cess
     private BigDecimal purchaseRate = BigDecimal.ZERO;      // Your cost price
 
     // Transient fields for invoice-level discount distribution

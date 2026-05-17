@@ -63,7 +63,7 @@ class VendorPaymentDAOTest {
         when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
         when(mockPreparedStatement.executeUpdate()).thenReturn(1);
         when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
-        when(mockResultSet.next()).thenReturn(true, true, true, true);
+        when(mockResultSet.next()).thenReturn(true, true, true, true, true, true, false);
         when(mockResultSet.getBigDecimal("outstanding_balance")).thenReturn(new BigDecimal("1500.00"));
         when(mockResultSet.getInt("vendor_id")).thenReturn(1);
         when(mockResultSet.getBigDecimal("balance_amount")).thenReturn(new BigDecimal("1000.00"));

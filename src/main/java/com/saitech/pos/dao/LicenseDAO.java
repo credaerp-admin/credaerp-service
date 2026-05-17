@@ -1,6 +1,7 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.model.LicenseInfo;
+import com.saitech.pos.util.EncryptionUtil;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
@@ -88,7 +89,8 @@ public class LicenseDAO {
                 }
 
                 try (PreparedStatement ps = conn.prepareStatement(insertSql, Statement.RETURN_GENERATED_KEYS)) {
-                    ps.setString(1, license.getLicenseKey());
+                    String encryptedKey = EncryptionUtil.encrypt(license.getLicenseKey());
+                    ps.setString(1, encryptedKey);
                     ps.setString(2, license.getPharmacyName());
                     ps.setDate(3, license.getActivationDate() != null ?
                             Date.valueOf(license.getActivationDate()) : Date.valueOf(java.time.LocalDate.now()));
@@ -168,7 +170,11 @@ public class LicenseDAO {
     private LicenseInfo mapResultSet(ResultSet rs) throws SQLException {
         LicenseInfo info = new LicenseInfo();
         info.setId(JdbcUtil.safeGetInt(rs, "id"));
-        info.setLicenseKey(JdbcUtil.safeGetString(rs, "license_key"));
+        
+        String storedKey = JdbcUtil.safeGetString(rs, "license_key");
+        String decryptedKey = EncryptionUtil.decrypt(storedKey);
+        // Fallback: if decryption fails (null), it might be a legacy plaintext key
+        info.setLicenseKey(decryptedKey != null ? decryptedKey : storedKey);
         info.setPharmacyName(JdbcUtil.safeGetString(rs, "pharmacy_name"));
         info.setActivationDate(JdbcUtil.safeGetLocalDate(rs, "activation_date"));
         info.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "expiry_date"));

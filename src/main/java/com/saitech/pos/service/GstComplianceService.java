@@ -388,10 +388,14 @@ public class GstComplianceService {
 
     private BigDecimal getB2clThreshold(LocalDate invoiceDate) {
         LocalDate thresholdChangeDate = LocalDate.of(2024, 8, 1);
-        if (invoiceDate != null && invoiceDate.isAfter(thresholdChangeDate) || invoiceDate.isEqual(thresholdChangeDate)) {
-            return new BigDecimal("100000");
+        // FIX T-1: Both isAfter() and isEqual() must be guarded by the null check.
+        // Prior code: (invoiceDate != null && invoiceDate.isAfter(...)) || invoiceDate.isEqual(...)
+        // caused NPE when invoiceDate was null because isEqual() ran outside the guard.
+        if (invoiceDate != null && !invoiceDate.isBefore(thresholdChangeDate)) {
+            // invoiceDate >= thresholdChangeDate (i.e., on or after Aug 1 2024)
+            return new BigDecimal("100000"); // ₹1L threshold (Notification Aug 2024)
         }
-        return new BigDecimal("250000");
+        return new BigDecimal("250000"); // ₹2.5L threshold (pre-Aug 2024)
     }
 
     // ======================================================
