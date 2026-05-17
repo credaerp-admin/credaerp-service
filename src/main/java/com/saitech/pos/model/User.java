@@ -16,6 +16,7 @@ public class User {
     private boolean active;
     private String createdAt;
     private int tenantId = 1;
+    private int sessionVersion = 1;
 
     /** FIX S-2: Set to true when password has not been changed in 90+ days.
      *  Not persisted in DB — computed at login time in UserDAO.authenticate().

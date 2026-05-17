@@ -397,6 +397,12 @@ public class PurchaseReturnDAO {
             if (applyFinancialImpactNow) {
                 applyPurchaseAdjustmentToInvoice(conn, purchaseId, netAmount);
                 syncVendorOutstandingBalance(conn, vendorId);
+                
+                // R-2 Fix: Post deferred Debit Note to General Ledger
+                PurchaseReturn pr = getReturnById(conn, returnId);
+                if (pr != null) {
+                    com.saitech.pos.service.GeneralLedgerService.tryPostPurchaseReturnVoucher(conn, pr, returnId);
+                }
             }
 
             try (PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
@@ -420,13 +426,21 @@ public class PurchaseReturnDAO {
     }
 
     public java.util.List<PurchaseReturnItem> getReturnItems(int returnId) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return getReturnItems(conn, returnId);
+        } catch (SQLException e) {
+            logger.error("Error retrieving return items for return {}", returnId, e);
+            return new java.util.ArrayList<>();
+        }
+    }
+
+    public java.util.List<PurchaseReturnItem> getReturnItems(Connection conn, int returnId) throws SQLException {
         java.util.List<PurchaseReturnItem> items = new java.util.ArrayList<>();
         String sql = "SELECT ri.*, i.name as item_name FROM purchase_return_item ri " +
                 "JOIN item i ON ri.item_id = i.id " +
                 "WHERE ri.return_id = ? AND ri.tenant_id = ? AND i.tenant_id = ?";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, returnId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
             ps.setInt(3, TenantContext.getCurrentTenantId());
@@ -450,11 +464,10 @@ public class PurchaseReturnDAO {
                     item.setSgstAmount(JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
                     item.setIgstAmount(JdbcUtil.safeGetBigDecimal(rs, "igst_amount"));
                     item.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
+                    item.setCessAmount(JdbcUtil.safeGetBigDecimal(rs, "cess_amount"));
                     items.add(item);
                 }
             }
-        } catch (SQLException e) {
-            logger.error("Error retrieving items for purchase return ID: {}", returnId, e);
         }
         return items;
     }
@@ -676,5 +689,25 @@ public class PurchaseReturnDAO {
             case "settled" -> "Closed";
             default -> currentStatus;
         };
+    }
+
+    public PurchaseReturn getReturnById(Connection conn, int returnId) throws SQLException {
+        String sql = "SELECT r.*, v.name as vendor_name, p.invoice_no as purchase_invoice_no " +
+                     "FROM purchase_return r " +
+                     "LEFT JOIN vendor v ON r.vendor_id = v.id AND v.tenant_id = r.tenant_id " +
+                     "LEFT JOIN purchase_invoice p ON r.purchase_id = p.id AND p.tenant_id = r.tenant_id " +
+                     "WHERE r.id = ? AND r.tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, returnId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    PurchaseReturn pr = mapResultSetToPurchaseReturn(rs);
+                    pr.setItems(getReturnItems(conn, returnId));
+                    return pr;
+                }
+            }
+        }
+        return null;
     }
 }

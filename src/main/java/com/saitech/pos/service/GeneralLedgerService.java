@@ -323,7 +323,7 @@ public final class GeneralLedgerService {
                 tcr = tcr.add(z(l.credit()));
             }
             BigDecimal diff = tdr.subtract(tcr);
-            if (diff.abs().compareTo(BigDecimal.ZERO) > 0 && diff.abs().compareTo(new BigDecimal("0.05")) <= 0) {
+            if (diff.abs().compareTo(BigDecimal.ZERO) > 0 && diff.abs().compareTo(new BigDecimal("0.50")) <= 0) {
                 int rnd = aid(acc, "ROUND_OFF");
                 if (rnd > 0) {
                     if (diff.compareTo(BigDecimal.ZERO) > 0) {
@@ -439,7 +439,7 @@ public final class GeneralLedgerService {
                 tcr = tcr.add(z(l.credit()));
             }
             BigDecimal diff = tdr.subtract(tcr);
-            if (diff.abs().compareTo(BigDecimal.ZERO) > 0 && diff.abs().compareTo(new BigDecimal("0.05")) <= 0) {
+            if (diff.abs().compareTo(BigDecimal.ZERO) > 0 && diff.abs().compareTo(new BigDecimal("0.50")) <= 0) {
                 int rnd = aid(acc, "ROUND_OFF");
                 if (rnd > 0) {
                     if (diff.compareTo(BigDecimal.ZERO) > 0) {
@@ -565,8 +565,20 @@ public final class GeneralLedgerService {
             LocalDate d = pr.getReturnDate() != null ? pr.getReturnDate().toLocalDate() : LocalDate.now();
             BigDecimal net = z(pr.getNetAmount());
             BigDecimal tax = z(pr.getTaxAmount());
-            BigDecimal base = net.subtract(tax);
+            
+            BigDecimal cessRev = BigDecimal.ZERO;
+            if (pr.getItems() != null) {
+                for (var it : pr.getItems()) {
+                    if (it.getCessAmount() != null) {
+                        cessRev = cessRev.add(z(it.getCessAmount()));
+                    }
+                }
+            }
+            
+            // Tally-grade R-1 Fix: base = totalAmount (pre-tax item net total) - tax - CESS
+            BigDecimal base = z(pr.getTotalAmount()).subtract(tax).subtract(cessRev);
             if (base.compareTo(BigDecimal.ZERO) < 0) base = BigDecimal.ZERO;
+            
             List<GlVoucherDAO.GlLine> lines = new ArrayList<>();
             int ap = aid(acc, "AP_TRADE");
             if (ap > 0) {
@@ -588,14 +600,6 @@ public final class GeneralLedgerService {
                 int a = aid(acc, "GST_IN_IGST");
                 if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, BigDecimal.ZERO, z(pr.getIgstAmount()), "ITC reversal"));
             }
-            BigDecimal cessRev = BigDecimal.ZERO;
-            if (pr.getItems() != null) {
-                for (var it : pr.getItems()) {
-                    if (it.getCessAmount() != null) {
-                        cessRev = cessRev.add(z(it.getCessAmount()));
-                    }
-                }
-            }
             if (cessRev.compareTo(BigDecimal.ZERO) > 0) {
                 int a = aid(acc, "GST_IN_CESS");
                 if (a > 0) {
@@ -603,6 +607,20 @@ public final class GeneralLedgerService {
                 }
             }
 
+            // Explicit Round-Off posting from pr.getRoundOff()
+            BigDecimal roundOff = z(pr.getRoundOff());
+            if (roundOff.compareTo(BigDecimal.ZERO) != 0) {
+                int rnd = aid(acc, "ROUND_OFF");
+                if (rnd > 0) {
+                    if (roundOff.compareTo(BigDecimal.ZERO) > 0) {
+                        lines.add(new GlVoucherDAO.GlLine(rnd, BigDecimal.ZERO, roundOff, "Round-off"));
+                    } else {
+                        lines.add(new GlVoucherDAO.GlLine(rnd, roundOff.abs(), BigDecimal.ZERO, "Round-off"));
+                    }
+                }
+            }
+
+            // Fallback balance check and automatic minor drift resolver (0.50 tolerance)
             BigDecimal tdr = BigDecimal.ZERO;
             BigDecimal tcr = BigDecimal.ZERO;
             for (GlVoucherDAO.GlLine l : lines) {
@@ -610,15 +628,28 @@ public final class GeneralLedgerService {
                 tcr = tcr.add(z(l.credit()));
             }
             BigDecimal diff = tdr.subtract(tcr);
-            if (diff.abs().compareTo(BigDecimal.ZERO) > 0 && diff.abs().compareTo(new BigDecimal("0.05")) <= 0) {
+            if (diff.abs().compareTo(BigDecimal.ZERO) > 0 && diff.abs().compareTo(new BigDecimal("0.50")) <= 0) {
                 int rnd = aid(acc, "ROUND_OFF");
                 if (rnd > 0) {
                     if (diff.compareTo(BigDecimal.ZERO) > 0) {
-                        lines.add(new GlVoucherDAO.GlLine(rnd, BigDecimal.ZERO, diff, "Round-off"));
+                        lines.add(new GlVoucherDAO.GlLine(rnd, BigDecimal.ZERO, diff, "Round-off adjustment"));
                     } else {
-                        lines.add(new GlVoucherDAO.GlLine(rnd, diff.abs(), BigDecimal.ZERO, "Round-off"));
+                        lines.add(new GlVoucherDAO.GlLine(rnd, diff.abs(), BigDecimal.ZERO, "Round-off adjustment"));
                     }
                 }
+            }
+
+            // Verify perfect balance
+            tdr = BigDecimal.ZERO;
+            tcr = BigDecimal.ZERO;
+            for (GlVoucherDAO.GlLine l : lines) {
+                tdr = tdr.add(z(l.debit()));
+                tcr = tcr.add(z(l.credit()));
+            }
+            if (tdr.subtract(tcr).abs().compareTo(new BigDecimal("0.0001")) > 0) {
+                logger.warn("GL purchase return voucher still unbalanced {} vs {} for {} — skipping", tdr, tcr, pr.getReturnNo());
+                conn.rollback(sp);
+                return;
             }
 
             GlVoucherDAO vdao = new GlVoucherDAO();
@@ -707,6 +738,13 @@ public final class GeneralLedgerService {
      */
     public static void tryPostSaleCancellationVoucher(Connection conn, SaleInvoice inv, int invoiceId, String invoiceNo) {
         int tenantId = TenantContext.getCurrentTenantId();
+        
+        // FIX R-9: Cancellation Orphan Guard
+        if (hasUnresolvedGlFailure(conn, tenantId, "SALE", invoiceId)) {
+            logger.warn("GL cancellation skipped for invoice {} because the original sale failed to post to the ledger.", invoiceNo);
+            return;
+        }
+
         Savepoint sp = null;
         try {
             sp = conn.setSavepoint("gl_sale_cancel");
@@ -792,8 +830,8 @@ public final class GeneralLedgerService {
                 tdr = tdr.add(z(l.debit()));
                 tcr = tcr.add(z(l.credit()));
             }
-            BigDecimal diff = tdr.subtract(tcr);
-            if (diff.abs().compareTo(BigDecimal.ZERO) > 0 && diff.abs().compareTo(new BigDecimal("0.05")) <= 0) {
+             BigDecimal diff = tdr.subtract(tcr);
+            if (diff.abs().compareTo(BigDecimal.ZERO) > 0 && diff.abs().compareTo(new BigDecimal("0.50")) <= 0) {
                 int rnd = aid(acc, "ROUND_OFF");
                 if (rnd > 0) {
                     if (diff.compareTo(BigDecimal.ZERO) > 0)
@@ -877,6 +915,25 @@ public final class GeneralLedgerService {
             ps.executeUpdate();
         } catch (SQLException ex) {
             logger.error("Failed to resolve GL failure record for {}/{}: {}", sourceModule, sourceId, ex.getMessage());
+        }
+    }
+
+    /**
+     * Checks if there is an unresolved GL posting failure for a given transaction.
+     */
+    public static boolean hasUnresolvedGlFailure(Connection conn, int tenantId, String sourceModule, int sourceId) {
+        String sql = "SELECT 1 FROM gl_posting_failure "
+                + "WHERE tenant_id = ? AND source_module = ? AND source_id = ? AND resolved = FALSE";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            ps.setString(2, sourceModule);
+            ps.setInt(3, sourceId);
+            try (var rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException ex) {
+            logger.error("Failed to check GL failure status for {}/{}: {}", sourceModule, sourceId, ex.getMessage());
+            return false;
         }
     }
 }

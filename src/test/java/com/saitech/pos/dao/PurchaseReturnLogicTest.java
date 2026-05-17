@@ -36,8 +36,37 @@ class PurchaseReturnLogicTest {
         mockedTenantContext = mockStatic(TenantContext.class);
 
         mockConnection = mock(Connection.class);
+        
+        // Preflight Prepared Statement & ResultSet (unlocked / open)
+        PreparedStatement preFlightPs = mock(PreparedStatement.class);
+        ResultSet preFlightRs = mock(ResultSet.class);
+        when(preFlightRs.next()).thenReturn(false);
+        when(preFlightPs.executeQuery()).thenReturn(preFlightRs);
+
+        // Quantity Check Prepared Statement & ResultSet
+        PreparedStatement qtyPs = mock(PreparedStatement.class);
+        ResultSet qtyRs = mock(ResultSet.class);
+        when(qtyRs.next()).thenReturn(true, false);
+        when(qtyRs.getInt("invoiced_qty")).thenReturn(10);
+        when(qtyRs.getInt("adjusted_qty")).thenReturn(0);
+        when(qtyPs.executeQuery()).thenReturn(qtyRs);
+
+        // Counter Prepared Statement & ResultSet
+        PreparedStatement counterPs = mock(PreparedStatement.class);
+        ResultSet counterRs = mock(ResultSet.class);
+        when(counterRs.next()).thenReturn(true, false);
+        when(counterRs.getInt("last_number")).thenReturn(1);
+        when(counterPs.executeQuery()).thenReturn(counterRs);
+
+        // Default Prepared Statement (Generated Keys & other writes)
         mockPreparedStatement = mock(PreparedStatement.class);
         mockResultSet = mock(ResultSet.class);
+        when(mockResultSet.next()).thenReturn(true, false);
+        when(mockResultSet.getInt(1)).thenReturn(999); // returnId
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
+        when(mockPreparedStatement.executeUpdate()).thenReturn(1);
+        when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1});
 
         mockedDatabaseUtil.when(DatabaseUtil::getConnection).thenReturn(mockConnection);
         
@@ -46,10 +75,34 @@ class PurchaseReturnLogicTest {
         mockedSessionManager.when(SessionManager::getCurrentUser).thenReturn(mockUser);
         mockedTenantContext.when(TenantContext::getCurrentTenantId).thenReturn(1);
         
-        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
-        when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
-        when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
+        // Direct prepared statements appropriately based on SQL queries
+        when(mockConnection.prepareStatement(anyString())).thenAnswer(invocation -> {
+            String sql = invocation.getArgument(0);
+            if (sql.contains("gst_filing_period") || sql.contains("day_closure") || sql.contains("financial_year_closure")) {
+                return preFlightPs;
+            }
+            if (sql.contains("invoiced_qty")) {
+                return qtyPs;
+            }
+            if (sql.contains("invoice_counter")) {
+                return counterPs;
+            }
+            return mockPreparedStatement;
+        });
+
+        when(mockConnection.prepareStatement(anyString(), anyInt())).thenAnswer(invocation -> {
+            String sql = invocation.getArgument(0);
+            if (sql.contains("gst_filing_period") || sql.contains("day_closure") || sql.contains("financial_year_closure")) {
+                return preFlightPs;
+            }
+            if (sql.contains("invoiced_qty")) {
+                return qtyPs;
+            }
+            if (sql.contains("invoice_counter")) {
+                return counterPs;
+            }
+            return mockPreparedStatement;
+        });
 
         purchaseReturnDAO = new PurchaseReturnDAO();
     }
@@ -79,17 +132,6 @@ class PurchaseReturnLogicTest {
         item.setQuantity(5);
         item.setNetAmount(new BigDecimal("500.00"));
         pr.setItems(Collections.singletonList(item));
-
-        // Mock sequences: 
-        // 1. validateAdjustableQuantities (select quantity)
-        // 2. generateSequentialInvoiceNo (select counter)
-        // 3. saveReturn (getGeneratedKeys)
-        when(mockResultSet.next()).thenReturn(true, false, true); 
-        when(mockResultSet.getInt("invoiced_qty")).thenReturn(10);
-        when(mockResultSet.getInt("adjusted_qty")).thenReturn(0);
-        when(mockResultSet.getInt(1)).thenReturn(999); // returnId
-        when(mockPreparedStatement.executeUpdate()).thenReturn(1);
-        when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1});
 
         // Execute
         int result = purchaseReturnDAO.saveReturn(pr);

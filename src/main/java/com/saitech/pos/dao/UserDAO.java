@@ -32,7 +32,7 @@ public class UserDAO {
         logger.info("AUTH LOGIN_ATTEMPT user={}", username);
 
         String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id, "
-                + "u.failed_attempts, u.locked_until, u.password_changed_at "
+                + "u.failed_attempts, u.locked_until, u.password_changed_at, u.session_version "
                 + "FROM app_user u " +
                 "LEFT JOIN role r ON u.role_id = r.id " +
                 "WHERE u.username = ? AND u.tenant_id = ?";
@@ -146,7 +146,7 @@ public class UserDAO {
 
     public List<User> getAllUsers() {
         List<User> users = new ArrayList<>();
-        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id "
+        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id, u.session_version "
                 +
                 "FROM app_user u " +
                 "LEFT JOIN role r ON u.role_id = r.id " +
@@ -183,7 +183,7 @@ public class UserDAO {
     }
 
     public User getUserById(int id) {
-        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id "
+        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id, u.session_version "
                 +
                 "FROM app_user u " +
                 "LEFT JOIN role r ON u.role_id = r.id " +
@@ -205,7 +205,7 @@ public class UserDAO {
     }
 
     public User getUserByUsername(String username) {
-        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id "
+        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id, u.session_version "
                 +
                 "FROM app_user u " +
                 "LEFT JOIN role r ON u.role_id = r.id " +
@@ -300,7 +300,7 @@ public class UserDAO {
             }
         }
         String sql = "UPDATE app_user SET username = ?, full_name = ?, role_id = (SELECT id FROM role WHERE name = ?), is_active = ?"
-                + (updatePassword ? ", password_hash = ?, password_changed_at = CURRENT_TIMESTAMP" : "")
+                + (updatePassword ? ", password_hash = ?, password_changed_at = CURRENT_TIMESTAMP, session_version = session_version + 1" : "")
                 + " WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -341,7 +341,7 @@ public class UserDAO {
             return false;
         }
 
-        String sql = "UPDATE app_user SET password_hash = ?, password_changed_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?";
+        String sql = "UPDATE app_user SET password_hash = ?, password_changed_at = CURRENT_TIMESTAMP, session_version = session_version + 1 WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -487,6 +487,7 @@ public class UserDAO {
         user.setActive(rs.getBoolean("is_active"));
         user.setCreatedAt(rs.getString("created_at"));
         user.setTenantId(rs.getInt("tenant_id"));
+        user.setSessionVersion(rs.getInt("session_version"));
         return user;
     }
 
