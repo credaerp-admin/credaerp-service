@@ -80,10 +80,11 @@ class TenantScopedUniquenessTest {
 
     private int ensureRole(Connection conn, String roleName) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(
-                "INSERT INTO role (name, description) VALUES (?, ?) " +
-                        "ON CONFLICT (name) DO UPDATE SET description = EXCLUDED.description RETURNING id")) {
+                "INSERT INTO role (name, description, tenant_id) VALUES (?, ?, ?) " +
+                        "ON CONFLICT (name, tenant_id) DO UPDATE SET description = EXCLUDED.description RETURNING id")) {
             ps.setString(1, roleName);
             ps.setString(2, "Role for schema uniqueness verification");
+            ps.setInt(3, 1);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 return rs.getInt(1);

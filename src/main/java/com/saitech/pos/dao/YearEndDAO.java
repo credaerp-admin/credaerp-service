@@ -150,7 +150,7 @@ public class YearEndDAO {
                     logger.warn("Rollback failed during year-end closure", rollbackError);
                 }
                 if ("23505".equals(e.getSQLState())) {
-                    throw new IllegalStateException("Year-end already closed for this period.", e);
+                    throw new IllegalStateException("Year-end has already been closed for this period.", e);
                 }
                 logger.error("Error closing financial year for {}", fyEnd, e);
                 throw new IllegalStateException("Could not complete year-end closure.", e);
@@ -490,41 +490,62 @@ public class YearEndDAO {
     }
 
     private void archiveHistoricalData(Connection conn, LocalDate fyEnd, int tenantId) throws SQLException {
-        Timestamp cutoff = Timestamp.valueOf(fyEnd.atTime(23, 59, 59));
+        // FIX O-3: Archive ONLY records from the closed financial year (fyStart to fyEnd).
+        // Previous code archived ALL records up to fyEnd — including prior years already archived
+        // and current-year operational records needed for ongoing use.
+        LocalDate fyStart = fyEnd.getMonthValue() >= 4
+                ? LocalDate.of(fyEnd.getYear() - 1, 4, 1)
+                : LocalDate.of(fyEnd.getYear() - 2, 4, 1);
+        String fyLabel = String.format("FY %d-%d",
+                fyEnd.getMonthValue() >= 4 ? fyEnd.getYear() - 1 : fyEnd.getYear() - 2,
+                fyEnd.getMonthValue() >= 4 ? fyEnd.getYear() : fyEnd.getYear() - 1);
 
-        // Archive Audit Log
-        String sqlAuditArchive = "INSERT INTO audit_log_archive (id, table_name, record_id, action, old_values, new_values, description, user_id, username, ip_address, tenant_id, created_at) " +
-                "SELECT id, table_name, record_id, action, old_values, new_values, description, user_id, username, ip_address, tenant_id, created_at " +
-                "FROM audit_log WHERE created_at <= ? AND tenant_id = ?";
+        Timestamp fyStartTs = Timestamp.valueOf(fyStart.atStartOfDay());
+        Timestamp fyEndTs   = Timestamp.valueOf(fyEnd.atTime(23, 59, 59));
+
+        // Archive Audit Log — FY boundary only
+        String sqlAuditArchive = "INSERT INTO audit_log_archive "
+                + "(id, table_name, record_id, action, old_values, new_values, description, user_id, username, ip_address, tenant_id, created_at, archived_fy_label) "
+                + "SELECT id, table_name, record_id, action, old_values, new_values, description, user_id, username, ip_address, tenant_id, created_at, ? "
+                + "FROM audit_log WHERE created_at >= ? AND created_at <= ? AND tenant_id = ? "
+                + "ON CONFLICT (id) DO NOTHING"; // idempotent — safe to re-run
         try (PreparedStatement ps = conn.prepareStatement(sqlAuditArchive)) {
-            ps.setTimestamp(1, cutoff);
-            ps.setInt(2, tenantId);
+            ps.setString(1, fyLabel);
+            ps.setTimestamp(2, fyStartTs);
+            ps.setTimestamp(3, fyEndTs);
+            ps.setInt(4, tenantId);
             int archivedCount = ps.executeUpdate();
-            logger.info("Archived {} audit log entries.", archivedCount);
+            logger.info("Archived {} audit log entries for {} (tenant {}).", archivedCount, fyLabel, tenantId);
         }
 
-        String sqlAuditDelete = "DELETE FROM audit_log WHERE created_at <= ? AND tenant_id = ?";
+        String sqlAuditDelete = "DELETE FROM audit_log WHERE created_at >= ? AND created_at <= ? AND tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sqlAuditDelete)) {
-            ps.setTimestamp(1, cutoff);
-            ps.setInt(2, tenantId);
+            ps.setTimestamp(1, fyStartTs);
+            ps.setTimestamp(2, fyEndTs);
+            ps.setInt(3, tenantId);
             ps.executeUpdate();
         }
 
-        // Archive Inventory Ledger
-        String sqlLedgerArchive = "INSERT INTO inventory_ledger_archive (id, item_id, batch_id, variant_id, batch_no, transaction_type, reference_no, quantity_change, user_id, tenant_id, created_at) " +
-                "SELECT id, item_id, batch_id, variant_id, batch_no, transaction_type, reference_no, quantity_change, user_id, tenant_id, created_at " +
-                "FROM inventory_ledger WHERE created_at <= ? AND tenant_id = ?";
+        // Archive Inventory Ledger — FY boundary only
+        String sqlLedgerArchive = "INSERT INTO inventory_ledger_archive "
+                + "(id, item_id, batch_id, variant_id, batch_no, transaction_type, reference_no, quantity_change, user_id, tenant_id, created_at, archived_fy_label) "
+                + "SELECT id, item_id, batch_id, variant_id, batch_no, transaction_type, reference_no, quantity_change, user_id, tenant_id, created_at, ? "
+                + "FROM inventory_ledger WHERE created_at >= ? AND created_at <= ? AND tenant_id = ? "
+                + "ON CONFLICT (id) DO NOTHING";
         try (PreparedStatement ps = conn.prepareStatement(sqlLedgerArchive)) {
-            ps.setTimestamp(1, cutoff);
-            ps.setInt(2, tenantId);
+            ps.setString(1, fyLabel);
+            ps.setTimestamp(2, fyStartTs);
+            ps.setTimestamp(3, fyEndTs);
+            ps.setInt(4, tenantId);
             int archivedCount = ps.executeUpdate();
-            logger.info("Archived {} inventory ledger entries.", archivedCount);
+            logger.info("Archived {} inventory ledger entries for {} (tenant {}).", archivedCount, fyLabel, tenantId);
         }
 
-        String sqlLedgerDelete = "DELETE FROM inventory_ledger WHERE created_at <= ? AND tenant_id = ?";
+        String sqlLedgerDelete = "DELETE FROM inventory_ledger WHERE created_at >= ? AND created_at <= ? AND tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sqlLedgerDelete)) {
-            ps.setTimestamp(1, cutoff);
-            ps.setInt(2, tenantId);
+            ps.setTimestamp(1, fyStartTs);
+            ps.setTimestamp(2, fyEndTs);
+            ps.setInt(3, tenantId);
             ps.executeUpdate();
         }
     }

@@ -1,0 +1,103 @@
+WARNING: package sun.misc not in java.base
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] --------------------------< com.saitech:pos >---------------------------
+[INFO] Building pos 1.0-SNAPSHOT
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- dependency:3.8.1:properties (default) @ pos ---
+[INFO] 
+[INFO] --- jacoco:0.8.12:prepare-agent (default) @ pos ---
+[INFO] argLine set to -javaagent:/Users/saikatmac/.m2/repository/org/jacoco/org.jacoco.agent/0.8.12/org.jacoco.agent-0.8.12-runtime.jar=destfile=/Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/target/jacoco.exec
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ pos ---
+[INFO] Copying 109 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.13.0:compile (default-compile) @ pos ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 304 source files with javac [debug release 25] to target/classes
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by lombok.permit.Permit
+WARNING: Please consider reporting this to the maintainers of class lombok.permit.Permit
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+[INFO] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/App.java: Some input files use or override a deprecated API.
+[INFO] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/App.java: Recompile with -Xlint:deprecation for details.
+[INFO] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/controller/CADashboardController.java: Some input files use unchecked or unsafe operations.
+[INFO] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/controller/CADashboardController.java: Recompile with -Xlint:unchecked for details.
+[INFO] -------------------------------------------------------------
+[WARNING] COMPILATION WARNING : 
+[INFO] -------------------------------------------------------------
+[WARNING] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/model/ItemVariant.java:[26,21] @Builder will ignore the initializing expression entirely. If you want the initializing expression to serve as default, add @Builder.Default. If it is not supposed to be settable during building, make the field final.
+[WARNING] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/model/ItemVariant.java:[27,21] @Builder will ignore the initializing expression entirely. If you want the initializing expression to serve as default, add @Builder.Default. If it is not supposed to be settable during building, make the field final.
+[INFO] 2 warnings 
+[INFO] -------------------------------------------------------------
+[INFO] -------------------------------------------------------------
+[ERROR] COMPILATION ERROR : 
+[INFO] -------------------------------------------------------------
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/service/POSCartService.java:[96,43] cannot find symbol
+  symbol:   method getGstSupplyCategory()
+  location: variable item of type com.saitech.pos.model.Item
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/service/POSCartService.java:[96,81] cannot find symbol
+  symbol:   method getGstSupplyCategory()
+  location: variable item of type com.saitech.pos.model.Item
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/service/POSCartService.java:[120,36] cannot find symbol
+  symbol:   method getTaxPercent()
+  location: variable item of type com.saitech.pos.model.Item
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/service/POSCartService.java:[120,67] cannot find symbol
+  symbol:   method getTaxPercent()
+  location: variable item of type com.saitech.pos.model.Item
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/service/POSCartService.java:[128,16] cannot find symbol
+  symbol:   variable Objects
+  location: class com.saitech.pos.service.POSCartService
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/controller/ReportsController.java:[1214,65] cannot find symbol
+  symbol:   method mapExtendedRecordsToData(java.util.List<java.util.Map<java.lang.String,java.lang.Object>>,com.saitech.pos.model.ReportColumn[])
+  location: class com.saitech.pos.controller.ReportsController
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/controller/ReportsController.java:[1705,40] constructor ReportMetadata in record com.saitech.pos.service.ReportGenerationService.ReportMetadata cannot be applied to given types;
+  required: java.lang.Integer,java.lang.String,java.util.Map<java.lang.String,java.lang.Object>
+  found:    java.lang.Integer,java.lang.String
+  reason: actual and formal argument lists differ in length
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/controller/ReportsController.java:[3328,68] cannot find symbol
+  symbol:   method mapExtendedRecordsToData(java.util.List<java.util.Map<java.lang.String,java.lang.Object>>,com.saitech.pos.model.ReportColumn[])
+  location: class com.saitech.pos.controller.ReportsController
+[INFO] 8 errors 
+[INFO] -------------------------------------------------------------
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  01:04 min
+[INFO] Finished at: 2026-05-16T23:55:59+05:30
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project pos: Compilation failure: Compilation failure: 
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/service/POSCartService.java:[96,43] cannot find symbol
+[ERROR]   symbol:   method getGstSupplyCategory()
+[ERROR]   location: variable item of type com.saitech.pos.model.Item
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/service/POSCartService.java:[96,81] cannot find symbol
+[ERROR]   symbol:   method getGstSupplyCategory()
+[ERROR]   location: variable item of type com.saitech.pos.model.Item
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/service/POSCartService.java:[120,36] cannot find symbol
+[ERROR]   symbol:   method getTaxPercent()
+[ERROR]   location: variable item of type com.saitech.pos.model.Item
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/service/POSCartService.java:[120,67] cannot find symbol
+[ERROR]   symbol:   method getTaxPercent()
+[ERROR]   location: variable item of type com.saitech.pos.model.Item
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/service/POSCartService.java:[128,16] cannot find symbol
+[ERROR]   symbol:   variable Objects
+[ERROR]   location: class com.saitech.pos.service.POSCartService
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/controller/ReportsController.java:[1214,65] cannot find symbol
+[ERROR]   symbol:   method mapExtendedRecordsToData(java.util.List<java.util.Map<java.lang.String,java.lang.Object>>,com.saitech.pos.model.ReportColumn[])
+[ERROR]   location: class com.saitech.pos.controller.ReportsController
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/controller/ReportsController.java:[1705,40] constructor ReportMetadata in record com.saitech.pos.service.ReportGenerationService.ReportMetadata cannot be applied to given types;
+[ERROR]   required: java.lang.Integer,java.lang.String,java.util.Map<java.lang.String,java.lang.Object>
+[ERROR]   found:    java.lang.Integer,java.lang.String
+[ERROR]   reason: actual and formal argument lists differ in length
+[ERROR] /Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/src/main/java/com/saitech/pos/controller/ReportsController.java:[3328,68] cannot find symbol
+[ERROR]   symbol:   method mapExtendedRecordsToData(java.util.List<java.util.Map<java.lang.String,java.lang.Object>>,com.saitech.pos.model.ReportColumn[])
+[ERROR]   location: class com.saitech.pos.controller.ReportsController
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException

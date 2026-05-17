@@ -9,6 +9,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.spec.KeySpec;
@@ -30,11 +31,11 @@ public class UserDAO {
     public User authenticate(String username, String password) {
         logger.info("AUTH LOGIN_ATTEMPT user={}", username);
 
-        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id "
-                +
-                "FROM app_user u " +
+        String sql = "SELECT u.id, u.username, u.password_hash, u.full_name, r.name as role, u.is_active, u.created_at, u.tenant_id, "
+                + "u.failed_attempts, u.locked_until, u.password_changed_at "
+                + "FROM app_user u " +
                 "LEFT JOIN role r ON u.role_id = r.id " +
-                "WHERE u.username = ? AND u.is_active = true AND u.tenant_id = ?";
+                "WHERE u.username = ? AND u.tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -43,6 +44,18 @@ public class UserDAO {
 
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
+                    if (!rs.getBoolean("is_active")) {
+                        logger.warn("AUTH LOGIN_FAILED user={} reason=inactive", username);
+                        return null;
+                    }
+
+                    Timestamp lockedUntil = rs.getTimestamp("locked_until");
+                    if (lockedUntil != null && lockedUntil.after(new Timestamp(System.currentTimeMillis()))) {
+                        logger.warn("AUTH LOGIN_BLOCKED user={} reason=account_locked_until_{}", username, lockedUntil);
+                        return null;
+                    }
+
+                    int userId = rs.getInt("id");
                     String storedHash = rs.getString("password_hash");
                     boolean isAuthenticated = false;
                     boolean needsUpgrade = false;
@@ -68,9 +81,23 @@ public class UserDAO {
                             logger.info("AUTH HASH_UPGRADE user={}", username);
                             upgradeUserPassword(conn, user.getId(), password);
                         }
+                        resetFailedAttempts(conn, userId);
+
+                        // FIX S-2: Check password expiry (90-day rotation policy)
+                        java.sql.Timestamp pwChangedAt = rs.getTimestamp("password_changed_at");
+                        if (pwChangedAt != null) {
+                            long daysSinceChange = java.time.Duration.between(
+                                pwChangedAt.toLocalDateTime(), java.time.LocalDateTime.now()).toDays();
+                            if (daysSinceChange > 90) {
+                                user.setPasswordExpired(true);
+                                logger.warn("AUTH PASSWORD_EXPIRED user={} days_since_change={}", username, daysSinceChange);
+                            }
+                        }
+
                         return user;
                     } else {
                         logger.warn("AUTH LOGIN_FAILED user={} reason=bad_credentials", username);
+                        incrementFailedAttempts(conn, rs.getInt("id"));
                     }
                 } else {
                     logger.warn("AUTH LOGIN_FAILED user={} reason=not_found", username);
@@ -90,6 +117,28 @@ public class UserDAO {
             ps.executeUpdate();
         } catch (SQLException e) {
             logger.error("Failed to upgrade legacy password for user ID: {}", userId, e);
+        }
+    }
+
+    private void incrementFailedAttempts(Connection conn, int userId) {
+        String sql = "UPDATE app_user SET failed_attempts = failed_attempts + 1, " +
+                     "locked_until = CASE WHEN failed_attempts + 1 >= 5 THEN CURRENT_TIMESTAMP + INTERVAL '15 minutes' ELSE NULL END " +
+                     "WHERE id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, userId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Failed to increment failed attempts for user ID: {}", userId, e);
+        }
+    }
+
+    private void resetFailedAttempts(Connection conn, int userId) {
+        String sql = "UPDATE app_user SET failed_attempts = 0, locked_until = NULL WHERE id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, userId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Failed to reset failed attempts for user ID: {}", userId, e);
         }
     }
 
@@ -251,7 +300,7 @@ public class UserDAO {
             }
         }
         String sql = "UPDATE app_user SET username = ?, full_name = ?, role_id = (SELECT id FROM role WHERE name = ?), is_active = ?"
-                + (updatePassword ? ", password_hash = ?" : "")
+                + (updatePassword ? ", password_hash = ?, password_changed_at = CURRENT_TIMESTAMP" : "")
                 + " WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -292,7 +341,7 @@ public class UserDAO {
             return false;
         }
 
-        String sql = "UPDATE app_user SET password_hash = ? WHERE id = ? AND tenant_id = ?";
+        String sql = "UPDATE app_user SET password_hash = ?, password_changed_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {

@@ -91,7 +91,13 @@ class SalesReturnLogicTest {
 
         ResultSet mockSaleContext = mock(ResultSet.class);
         ResultSet mockSettings = mock(ResultSet.class);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockSaleContext, mockSettings);
+        
+        PreparedStatement mockSaleInvoiceLookupStmt = mock(PreparedStatement.class);
+        when(mockConnection.prepareStatement(argThat(sql -> sql != null && sql.contains("SELECT") && sql.contains("sales_invoice")))).thenReturn(mockSaleInvoiceLookupStmt);
+        when(mockConnection.prepareStatement(argThat(sql -> sql != null && sql.contains("SELECT") && sql.contains("sales_invoice")), anyInt())).thenReturn(mockSaleInvoiceLookupStmt);
+        when(mockSaleInvoiceLookupStmt.executeQuery()).thenReturn(mockSaleContext);
+        
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockSettings);
         when(mockSaleContext.next()).thenReturn(true);
         when(mockSaleContext.getInt("customer_id")).thenReturn(50);
         when(mockSaleContext.getString("payment_mode")).thenReturn("Credit");
@@ -132,7 +138,11 @@ class SalesReturnLogicTest {
         sr.setItems(Collections.singletonList(item));
 
         ResultSet mockSaleContext = mock(ResultSet.class);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockSaleContext);
+        PreparedStatement mockSaleInvoiceLookupStmt = mock(PreparedStatement.class);
+        when(mockConnection.prepareStatement(argThat(sql -> sql != null && sql.contains("SELECT") && sql.contains("sales_invoice")))).thenReturn(mockSaleInvoiceLookupStmt);
+        when(mockConnection.prepareStatement(argThat(sql -> sql != null && sql.contains("SELECT") && sql.contains("sales_invoice")), anyInt())).thenReturn(mockSaleInvoiceLookupStmt);
+        when(mockSaleInvoiceLookupStmt.executeQuery()).thenReturn(mockSaleContext);
+        
         when(mockSaleContext.next()).thenReturn(true);
         when(mockSaleContext.getInt("customer_id")).thenReturn(0);
         when(mockSaleContext.getString("payment_mode")).thenReturn("Cash");

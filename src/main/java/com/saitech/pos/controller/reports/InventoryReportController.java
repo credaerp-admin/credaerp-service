@@ -1,7 +1,7 @@
 package com.saitech.pos.controller.reports;
 
 import javafx.collections.ObservableList;
-import com.saitech.pos.controller.ReportsController;
+import com.saitech.pos.model.ReportDefinition;
 
 /**
  * Controller responsible for managing the Inventory reporting workspace.
@@ -9,7 +9,7 @@ import com.saitech.pos.controller.ReportsController;
  */
 public class InventoryReportController {
 
-    public void handleInventoryReports(ReportsController.ReportDefinition reportDefinition) {
+    public void handleInventoryReports(ReportDefinition reportDefinition) {
         // TODO: Move Stock Valuation, Movement Analysis, and Expiry tracking logic here.
     }
 }

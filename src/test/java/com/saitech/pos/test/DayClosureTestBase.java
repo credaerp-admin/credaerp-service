@@ -14,6 +14,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 
+import com.saitech.pos.util.DatabaseInitializer;
+
 /**
  * Base test class providing shared test infrastructure for Day Closure suite.
  * Manages database setup, teardown, and assertion helpers.
@@ -25,7 +27,14 @@ public class DayClosureTestBase {
 
     @BeforeEach
     protected void setupTest() {
+        DatabaseInitializer.initialize();
         TenantContext.setCurrentTenantId(TENANT_ID);
+        try {
+            cleanupDayClosures();
+            cleanupDayClosureAuditLogs();
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to clean up test day closures", e);
+        }
     }
 
     @AfterEach
@@ -66,13 +75,13 @@ public class DayClosureTestBase {
     protected int createDayClosure(LocalDate date, String status, BigDecimal openingBalance,
                                    BigDecimal systemCash, BigDecimal actualCash) throws SQLException {
         String sql = "INSERT INTO day_closure " +
-                     "(closure_date, status, opened_at, opened_by_id, opening_balance, system_cash, actual_cash_counted, tenant_id) " +
+                     "(closure_date, status, opened_at, closed_by, opening_balance, system_cash, actual_cash_counted, tenant_id) " +
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, date.toString());
+            ps.setDate(1, java.sql.Date.valueOf(date));
             ps.setString(2, status);
-            ps.setString(3, date.atStartOfDay().toString());
+            ps.setTimestamp(3, java.sql.Timestamp.valueOf(date.atStartOfDay()));
             ps.setInt(4, TEST_USER_ID);
             ps.setBigDecimal(5, openingBalance);
             ps.setBigDecimal(6, systemCash);

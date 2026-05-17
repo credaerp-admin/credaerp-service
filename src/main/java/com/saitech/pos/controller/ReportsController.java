@@ -152,12 +152,9 @@ public class ReportsController implements Initializable {
     // --- DAOs ---
     private final SaleDAO saleDAO = new SaleDAO();
     private final PurchaseDAO purchaseDAO = new PurchaseDAO();
-    private final ItemDAO itemDAO = new ItemDAO();
-    private final AnalyticsDAO analyticsDAO = new AnalyticsDAO();
     private final TaxReportDAO taxReportDAO = new TaxReportDAO();
     private final ExtendedReportDAO extendedReportDAO = new ExtendedReportDAO();
     private final CompanySettingsDAO companySettingsDAO = new CompanySettingsDAO();
-    private final H1RegisterDAO h1RegisterDAO = new H1RegisterDAO();
     private final GstPortalImportDAO gstPortalImportDAO = new GstPortalImportDAO();
     private final GstComplianceDAO gstComplianceDAO = new GstComplianceDAO();
     private final GstReconciliationDAO gstReconciliationDAO = new GstReconciliationDAO();
@@ -167,10 +164,11 @@ public class ReportsController implements Initializable {
     private final CustomerPaymentDAO customerPaymentDAO = new CustomerPaymentDAO();
     private final Gstr2bImportService gstr2bImportService = new Gstr2bImportService();
     private final ImsImportService imsImportService = new ImsImportService();
+    private final com.saitech.pos.service.ReportGenerationService reportGenerationService = new com.saitech.pos.service.ReportGenerationService();
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
 
     // Used only for action workflows (GSTR-2B reconciliation) so the UI can persist decisions.
-    private final IdentityHashMap<ObservableList<String>, ReportRowMetadata> reportRowMeta = new IdentityHashMap<>();
+    private final IdentityHashMap<ObservableList<String>, com.saitech.pos.service.ReportGenerationService.ReportMetadata> reportRowMeta = new IdentityHashMap<>();
 
     // --- State Variables ---
     private LocalDate activeStartDate;
@@ -190,43 +188,7 @@ public class ReportsController implements Initializable {
     private Map<String, BigDecimal> reportTotals = new HashMap<>();
 
     // --- Inner Models ---
-    public record ReportDefinition(
-            String id,
-            String title,
-            String description,
-            String category,
-            String workspace,
-            String hint,
-            boolean isExtended,
-            boolean snapshot,
-            ExtendedReportMeta extendedMeta
-    ) {
-        @Override
-        public String toString() {
-            return title;
-        }
-    }
 
-    public record ExtendedReportMeta(
-            String key,
-            String title,
-            String description,
-            String hint,
-            String workspace,
-            String complianceMode,
-            String complianceNote,
-            boolean snapshot,
-            ReportColumn[] columns
-    ) {}
-
-    public record ReportColumn(String title, String key, double width, ColumnType type) {}
-
-
-    private record ReportRowMetadata(Integer id, String type, Map<String, Object> extra) {
-        public ReportRowMetadata(Integer id, String type) {
-            this(id, type, null);
-        }
-    }
 
     private record ReportRange(LocalDate startDate, LocalDate endDate, LocalDateTime startDateTime, LocalDateTime endDateTime) {}
 
@@ -327,7 +289,7 @@ public class ReportsController implements Initializable {
     }
 
     private void handleDrillDown(ObservableList<String> row) {
-        ReportRowMetadata meta = reportRowMeta.get(row);
+        com.saitech.pos.service.ReportGenerationService.ReportMetadata meta = reportRowMeta.get(row);
         if (meta == null) {
             return;
         }
@@ -1220,25 +1182,25 @@ public class ReportsController implements Initializable {
 
     private void generateStandardReport(String id, LocalDate startDate, LocalDate endDate, LocalDateTime startDT, LocalDateTime endDT) {
         switch (id) {
-            case "EXPIRY_MONITORING" -> generateExpiryReport();
-            case "DOCTOR_INSIGHTS" -> generateDoctorReport(startDate, endDate);
-            case "ITEM_PERFORMANCE" -> generateItemWiseReport(startDT, endDT);
-            case "STOCK_VALUATION" -> generateStockValueReport();
-            case "GSTR2" -> generateGstr2Report(startDT, endDT);
-            case "GSTR2_SUMMARY" -> generateGstr2SummaryReport(startDate, endDate);
-            case "GSTR2_SUPPLIER_SUMMARY" -> generateGstr2SupplierSummaryReport(startDate, endDate);
-            case "IMS_REVIEW" -> generateImsReviewReport(startDate, endDate);
-            case "GSTR3B" -> generateGstr3bTieOutReport(startDate, endDate);
-            case "GSTR3B_DRAFT" -> generateGstr3bDraftReport(startDate, endDate);
-            case "GSTR3B_FILED_VS_BOOKS" -> generateGstr3bFiledVsBooksReport(startDate, endDate);
-            case "GSTR1_FILED_VS_BOOKS" -> generateGstr1FiledVsBooksReport(startDate, endDate);
-            case "GST_PERIOD_OVERVIEW" -> generateGstPeriodOverviewReport(startDate, endDate);
-            case "GST_READINESS" -> generateGstReadinessReport(startDate, endDate);
-            case "GST_IMPORT_HISTORY" -> generateGstImportHistoryReport(startDate, endDate);
-            case "GST_SNAPSHOTS" -> generateGstSnapshotsReport(startDate, endDate);
-            case "TAX_SUMMARY" -> generateTaxSummaryReport(startDate, endDate);
-            case "CREDIT_NOTES" -> generateCreditNoteReport();
-            case "REORDER_ALERTS" -> generateReorderReport();
+            case "EXPIRY_MONITORING" -> updateReportDataFromResult(reportGenerationService.generateExpiryReport());
+            case "DOCTOR_INSIGHTS" -> updateReportDataFromResult(reportGenerationService.generateDoctorReport(startDate, endDate));
+            case "ITEM_PERFORMANCE" -> updateReportDataFromResult(reportGenerationService.generateItemWiseReport(startDT, endDT));
+            case "STOCK_VALUATION" -> updateReportDataFromResult(reportGenerationService.generateStockValueReport());
+            case "GSTR2" -> updateReportDataFromResult(reportGenerationService.generateGstr2Report(startDate, endDate));
+            case "GSTR2_SUMMARY" -> updateReportDataFromResult(reportGenerationService.generateGstr2SummaryReport(startDate, endDate));
+            case "GSTR2_SUPPLIER_SUMMARY" -> updateReportDataFromResult(reportGenerationService.generateGstr2SupplierSummaryReport(startDate, endDate));
+            case "IMS_REVIEW" -> updateReportDataFromResult(reportGenerationService.generateImsReviewReport(startDate, endDate));
+            case "GSTR3B" -> updateReportDataFromResult(reportGenerationService.generateGstr3bTieOutReport(startDate, endDate));
+            case "GSTR3B_DRAFT" -> updateReportDataFromResult(reportGenerationService.generateGstr3bDraftReport(startDate, endDate));
+            case "GSTR3B_FILED_VS_BOOKS" -> updateReportDataFromResult(reportGenerationService.generateGstr3bFiledVsBooksReport(startDate, endDate));
+            case "GSTR1_FILED_VS_BOOKS" -> updateReportDataFromResult(reportGenerationService.generateGstr1FiledVsBooksReport(startDate, endDate));
+            case "GST_PERIOD_OVERVIEW" -> updateReportDataFromResult(reportGenerationService.generateGstPeriodOverviewReport(startDate, endDate));
+            case "GST_READINESS" -> updateReportDataFromResult(reportGenerationService.generateGstReadinessReport(startDate, endDate));
+            case "GST_IMPORT_HISTORY" -> updateReportDataFromResult(reportGenerationService.generateGstImportHistoryReport(startDate, endDate));
+            case "GST_SNAPSHOTS" -> updateReportDataFromResult(reportGenerationService.generateGstSnapshotsReport(startDate, endDate));
+            case "TAX_SUMMARY" -> updateReportDataFromResult(reportGenerationService.generateTaxSummaryReport(startDate, endDate));
+            case "CREDIT_NOTES" -> updateReportDataFromResult(reportGenerationService.generateCreditNoteReport());
+            case "REORDER_ALERTS" -> updateReportDataFromResult(reportGenerationService.generateReorderReport());
         }
     }
 
@@ -1260,43 +1222,28 @@ public class ReportsController implements Initializable {
             });
         }
 
-        // 2. Fetch fresh data in the background thread (since this is called from within the Task)
-        List<Map<String, Object>> records = switch (meta.key()) {
-            case "salesSummary" -> extendedReportDAO.getSalesSummary(sDate, eDate);
-            case "purchaseSummary" -> extendedReportDAO.getPurchaseSummary(sDate, eDate);
-            case "itemWisePurchase" -> extendedReportDAO.getItemWisePurchaseSummary(sDate, eDate);
-            case "salesReturnSummary" -> extendedReportDAO.getSalesReturnSummary(sDate, eDate);
-            case "purchaseReturnSummary" -> extendedReportDAO.getPurchaseReturnSummary(sDate, eDate);
-            case "itemWiseSalesReturn" -> extendedReportDAO.getItemWiseSalesReturn(sDate, eDate);
-            case "itemWisePurchaseReturn" -> extendedReportDAO.getItemWisePurchaseReturn(sDate, eDate);
-            case "freeQty" -> extendedReportDAO.getFreeQuantitySummary(sDate, eDate);
-            case "groupwiseStockValue" -> extendedReportDAO.getGroupwiseStockValue();
-            case "vendorwiseStock" -> extendedReportDAO.getVendorwiseStock();
-            case "variantStockReport" -> extendedReportDAO.getVariantStockReport();
-            case "vendorWiseExpiryIssue" -> extendedReportDAO.getVendorWiseExpiryIssue(sDate, eDate);
-            case "purchaseOrderAdjustment" -> extendedReportDAO.getPurchaseOrderAdjustments(sDate, eDate);
-            case "advanceOrderFulfillment" -> extendedReportDAO.getAdvanceOrderFulfillmentReport(sDate, eDate);
-            case "stockRegister" -> extendedReportDAO.getStockRegister(sDate, eDate);
-            case "customerLedger" -> extendedReportDAO.getCustomerLedger(sDate, eDate);
-            case "vendorLedger" -> extendedReportDAO.getVendorLedger(sDate, eDate);
-            case "taxIntegrity" -> extendedReportDAO.getTaxIntegrityReport(sDate, eDate);
-            case "trialBalance" -> extendedReportDAO.getTrialBalanceReport(sDate, eDate);
-            case "glVoucherRegister" -> extendedReportDAO.getGlVoucherRegisterReport(sDate, eDate);
-            case "hRegister" -> extendedReportDAO.getScheduleHRegister(sDate, eDate);
-            case "inventoryAging" -> extendedReportDAO.getInventoryAgingReport();
-            case "movementAnalysisExtended" -> extendedReportDAO.getInventoryMovementAnalysis();
-            case "brandSales" -> extendedReportDAO.getBrandWiseSales(sDate, eDate);
-            case "categorySales" -> extendedReportDAO.getCategoryWiseSales(sDate, eDate);
-            default -> Collections.emptyList();
-        };
+        // 2. Fetch fresh data using the service
+        com.saitech.pos.service.ReportGenerationService.ReportResult result = reportGenerationService.generateExtendedReport(meta, sDate, eDate);
+        List<List<String>> recordsData = result.data;
+        Map<List<String>, com.saitech.pos.service.ReportGenerationService.ReportMetadata> recordsMeta = result.metadata;
 
-        com.saitech.pos.util.CacheManager.put(cacheKey, records, 300000); // 5 mins TTL
+        // Convert to ObservableList for JavaFX
+        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
+        for (List<String> rowData : recordsData) {
+            ObservableList<String> observableRow = FXCollections.observableArrayList(rowData);
+            data.add(observableRow);
+            
+            // Transfer metadata for drill-down
+            com.saitech.pos.service.ReportGenerationService.ReportMetadata metaRow = recordsMeta.get(rowData);
+            if (metaRow != null) {
+                reportRowMeta.put(observableRow, metaRow);
+            }
+        }
 
-        ObservableList<ObservableList<String>> data = mapExtendedRecordsToData(records, meta.columns());
+
         Platform.runLater(() -> {
             masterData.setAll(data);
             filteredData.setAll(data);
-            // Manually trigger summary update to ensure it uses the fresh data and titles
             updateFloatingTotals();
             setUIBusy(false);
             setReportSummaryText(String.format("%s | Records: %d", meta.title(), data.size()));
@@ -1305,38 +1252,16 @@ public class ReportsController implements Initializable {
 
     private void initializePaginatedReport(ReportDefinition report, LocalDate sDate, LocalDate eDate, LocalDateTime sDT, LocalDateTime eDT) {
         String id = report.id();
+        totalRecordsCount = reportGenerationService.getPaginatedReportCount(id, sDate, eDate, sDT, eDT);
+        
         if (id.equals("DAY_BOOK") || id.equals("SALES_REGISTER")) {
-            totalRecordsCount = saleDAO.getInvoiceCount("", sDT, eDT);
             reportTotals = saleDAO.getInvoiceTotals("", sDT, eDT);
-            // Capture into effectively-final local so the lambda can close over it
-            final int count = totalRecordsCount;
-            Platform.runLater(() -> setReportSummaryText(String.format(
-                    "%s | Invoices: %d",
-                    report.title(), count)));
         } else if (id.equals("PURCHASE_REGISTER")) {
-            totalRecordsCount = purchaseDAO.getInvoiceCount("", sDT, eDT);
             reportTotals = purchaseDAO.getPurchaseInvoiceTotals("", sDT, eDT);
-            final int count = totalRecordsCount;
-            Platform.runLater(() -> setReportSummaryText(String.format(
-                    "%s | Invoices: %d",
-                    report.title(), count)));
-        } else if (id.equals("MOVEMENT_ANALYSIS")) {
-            totalRecordsCount = analyticsDAO.getMovementAnalysisCount();
-        } else if (id.equals("SCHEDULE_H1")) {
-            totalRecordsCount = h1RegisterDAO.getH1RecordsCount(sDT, eDT);
-        } else if (id.equals("NARCOTICS_REGISTER")) {
-            totalRecordsCount = h1RegisterDAO.getNarcoticsRecordsCount(sDT, eDT);
-        } else if (id.equals("RETURNS_REGISTER")) {
-            totalRecordsCount = analyticsDAO.getReturnsRegisterCount(sDate, eDate);
-        } else if (id.equals("GSTR1")) {
-            totalRecordsCount = taxReportDAO.getGSTR1ReportCount(sDate, eDate);
-        } else if (id.equals("HSN_SUMMARY")) {
-            totalRecordsCount = taxReportDAO.getHSNSummaryCount(sDate, eDate);
-        } else if (id.equals("HSN_INWARD")) {
-            totalRecordsCount = taxReportDAO.getHsnInwardSummaryCount(sDate, eDate);
-        } else if (id.equals("PROFIT_LOSS")) {
-            totalRecordsCount = analyticsDAO.getProfitLossCount(sDT, eDT);
         }
+        
+        final int count = totalRecordsCount;
+        Platform.runLater(() -> setReportSummaryText(String.format("%s | Records: %d", report.title(), count)));
     }
 
     private boolean isPaginatedReport(ReportDefinition report) {
@@ -1523,31 +1448,7 @@ public class ReportsController implements Initializable {
         addColumn("Net Amount", 9, 0.104, ColumnType.AMOUNT);
     }
 
-    private ObservableList<ObservableList<String>> mapSlabSalesToReportData(List<Map<String, Object>> data) {
-        ObservableList<ObservableList<String>> list = FXCollections.observableArrayList();
-        reportRowMeta.clear();
-        if (data == null) return list;
 
-        for (Map<String, Object> map : data) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(Objects.toString(map.get("invoice_no"), ""));
-            row.add(Objects.toString(map.get("invoice_date"), ""));
-            row.add(Objects.toString(map.get("customer_name"), ""));
-            row.add(formatBigDecimal(map.get("rate")) + "%");
-            row.add(formatBigDecimal(map.get("taxable_value")));
-            row.add(formatBigDecimal(map.get("cgst")));
-            row.add(formatBigDecimal(map.get("sgst")));
-            row.add(formatBigDecimal(map.get("igst")));
-            row.add(formatBigDecimal(map.get("total_tax")));
-            row.add(formatBigDecimal(map.get("total_value")));
-            
-            list.add(row);
-            if (map.containsKey("id")) {
-                reportRowMeta.put(row, new ReportRowMetadata((Integer) map.get("id"), "SALE"));
-            }
-        }
-        return list;
-    }
     private void setupGstr3bTieOutColumns() {
         addColumn("Metric", 0, 0.191);
         addColumn("Books", 1, 0.122, ColumnType.AMOUNT);
@@ -1642,602 +1543,25 @@ public class ReportsController implements Initializable {
 
     // --- Standard Generation Logic ---
 
-    private void generateDoctorReport(LocalDate s, LocalDate e) {
-        List<Map<String, Object>> docs = analyticsDAO.getDoctorPerformance(s, e);
+    private void updateReportDataFromResult(com.saitech.pos.service.ReportGenerationService.ReportResult result) {
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        for (Map<String, Object> d : docs) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(d.get("doctor") != null ? d.get("doctor").toString() : "Unknown");
-            row.add(d.get("visits").toString());
-            row.add(formatAmount(d.get("revenue")));
-            row.add(formatAmount(d.get("apv")));
-            data.add(row);
+        for (List<String> rowData : result.data) {
+            ObservableList<String> observableRow = FXCollections.observableArrayList(rowData);
+            data.add(observableRow);
+            
+            com.saitech.pos.service.ReportGenerationService.ReportMetadata metaRow = result.metadata.get(rowData);
+            if (metaRow != null) {
+                reportRowMeta.put(observableRow, metaRow);
+            }
         }
         updateReportData(data);
-        Platform.runLater(() -> setReportSummaryText("Doctor Insights | Records: " + data.size()));
-    }
-
-    private void generateItemWiseReport(LocalDateTime sDT, LocalDateTime eDT) {
-        List<Map<String, Object>> items = saleDAO.getItemWiseSalesSummary(sDT, eDT);
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        for (Map<String, Object> i : items) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add((String) i.get("item_name"));
-            row.add(formatQuantity(i.get("total_qty")));
-            row.add(formatQuantity(i.get("net_content")));
-            row.add(formatAmount(i.get("avg_rate")));
-            row.add(formatAmount(i.get("total_net")));
-            row.add(formatAmount(i.get("total_tax")));
-            data.add(row);
-        }
-        updateReportData(data);
-        Platform.runLater(() -> setReportSummaryText("Item Performance | Records: " + data.size()));
-    }
-
-    private void generateStockValueReport() {
-        List<Map<String, Object>> valuations = extendedReportDAO.getItemWiseStockValuationReport();
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        BigDecimal totalCost = BigDecimal.ZERO;
-        for (Map<String, Object> r : valuations) {
-            BigDecimal costVal = r.get("cost_value") instanceof BigDecimal bd ? bd : BigDecimal.ZERO;
-            String name = r.get("item_name") != null ? r.get("item_name").toString() : "";
-            BigDecimal stockQty = r.get("stock_qty") instanceof BigDecimal sq ? sq : BigDecimal.ZERO;
-            BigDecimal avgRate = r.get("avg_purchase_rate") instanceof BigDecimal ar ? ar : BigDecimal.ZERO;
-            BigDecimal mrpVal = r.get("mrp_value") instanceof BigDecimal mv ? mv : BigDecimal.ZERO;
-
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(name);
-            row.add(stockQty.stripTrailingZeros().toPlainString());
-            row.add(formatAmount(avgRate));
-            row.add(formatAmount(costVal));
-            row.add(formatAmount(mrpVal));
-            data.add(row);
-            totalCost = totalCost.add(costVal);
-        }
-        final BigDecimal costTotal = totalCost;
-        updateReportData(data);
-        Platform.runLater(() -> setReportSummaryText(String.format(
-                "Stock Valuation (batch-based) | Cost: Rs. %,.2f | Items: %d", costTotal, data.size())));
     }
 
     private void updateReportData(ObservableList<ObservableList<String>> data) {
-        // DESIGN: Only set the data — renderCurrentPage() is called exclusively from
-        // Task.succeeded() via Platform.runLater, which is guaranteed to run AFTER this
-        // Platform.runLater. This avoids double-render and stale pagination label overwrites.
         Platform.runLater(() -> {
             masterData.setAll(data);
             filteredData.setAll(data);
         });
-    }
-
-    private void generateExpiryReport() {
-        List<ItemBatch> batches = itemDAO.getExpiringSoonBatches(90);
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        for (ItemBatch b : batches) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(b.getItemName()); 
-            row.add(b.getNetContent());
-            row.add(b.getBatchNo()); 
-            row.add(String.valueOf(b.getQuantity()));
-            row.add(b.getExpiryDate().format(DateTimeFormatter.ofPattern("MM/yy")));
-            row.add(formatAmount(b.getMrp().multiply(new BigDecimal(b.getQuantity()))));
-            row.add(b.getExpiryDate().isBefore(LocalDate.now()) ? "EXPIRED" : "WARNING");
-            data.add(row);
-        }
-        updateReportData(data);
-    }
-
-    private void generateGstr2Report(LocalDateTime s, LocalDateTime e) {
-        List<Map<String, Object>> recs = extendedReportDAO.getPurchaseReconciliationReport(s.toLocalDate(), e.toLocalDate());
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(buildGstr2RowsWithMeta(recs));
-        updateReportData(data);
-        long reviewCount = recs.stream()
-                .filter(row -> !"READY".equalsIgnoreCase(Objects.toString(row.get("status"), "")))
-                .count();
-        Platform.runLater(() -> setReportSummaryText("GSTR-2B Reconciliation | Invoices: " + data.size() + " | Review: " + reviewCount));
-    }
-
-    private void generateGstr2SummaryReport(LocalDate startDate, LocalDate endDate) {
-        if (startDate == null || endDate == null) {
-            Platform.runLater(() -> showAlert("Date Range Required", "Select a valid date range before opening GSTR-2B Summary."));
-            return;
-        }
-        if (!YearMonth.from(startDate).equals(YearMonth.from(endDate))) {
-            Platform.runLater(() -> showAlert("Single Month Required", "GSTR-2B summaries are monthly. Select a date range within one calendar month."));
-            return;
-        }
-
-        List<Map<String, Object>> recs = extendedReportDAO.getPurchaseReconciliationReport(startDate, endDate);
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapGstr2SummaryToReportData(recs));
-        updateReportData(data);
-        long reviewCount = recs.stream().filter(row -> !"READY".equalsIgnoreCase(Objects.toString(row.get("status"), ""))).count();
-        Platform.runLater(() -> setReportSummaryText("GSTR-2B Summary | Rows: " + data.size() + " | Review invoices: " + reviewCount));
-    }
-
-    private void generateGstr2SupplierSummaryReport(LocalDate startDate, LocalDate endDate) {
-        if (startDate == null || endDate == null) {
-            Platform.runLater(() -> showAlert("Date Range Required", "Select a valid date range before opening GSTR-2B Supplier Summary."));
-            return;
-        }
-        if (!YearMonth.from(startDate).equals(YearMonth.from(endDate))) {
-            Platform.runLater(() -> showAlert("Single Month Required", "Supplier-wise GSTR-2B summary is monthly. Select a date range within one calendar month."));
-            return;
-        }
-
-        List<Map<String, Object>> recs = extendedReportDAO.getPurchaseReconciliationReport(startDate, endDate);
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapGstr2SupplierSummaryToReportData(recs));
-        updateReportData(data);
-        Platform.runLater(() -> setReportSummaryText("GSTR-2B Supplier Summary | Suppliers: " + data.size()));
-    }
-
-    private void generateImsReviewReport(LocalDate startDate, LocalDate endDate) {
-        if (startDate == null || endDate == null) {
-            Platform.runLater(() -> showAlert("Date Range Required", "Select a valid date range before opening IMS Review."));
-            return;
-        }
-        if (!YearMonth.from(startDate).equals(YearMonth.from(endDate))) {
-            Platform.runLater(() -> showAlert("Single Month Required", "IMS review is monthly. Select a date range within one calendar month."));
-            return;
-        }
-
-        List<Map<String, Object>> docs = gstPortalImportDAO.getImportedImsDocs(startDate, endDate);
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(buildImsRowsWithMeta(docs));
-        updateReportData(data);
-        long pending = docs.stream().filter(row -> "PENDING".equalsIgnoreCase(resolveImsEffectiveAction(row))).count();
-        Platform.runLater(() -> setReportSummaryText("IMS Review | Docs: " + data.size() + " | Pending: " + pending));
-    }
-
-    private void generateGstr3bTieOutReport(LocalDate startDate, LocalDate endDate) {
-        if (startDate == null || endDate == null) {
-            Platform.runLater(() -> showAlert("Date Range Required", "Select a valid date range before opening GSTR-3B Tie-out."));
-            return;
-        }
-        if (!YearMonth.from(startDate).equals(YearMonth.from(endDate))) {
-            Platform.runLater(() -> showAlert("Single Month Required", "GSTR-3B tie-out is monthly. Select a date range within one calendar month."));
-            return;
-        }
-
-        List<Map<String, Object>> rows = extendedReportDAO.getGstr3bTieOutReport(startDate, endDate);
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapGstr3bTieOutToReportData(rows));
-        updateReportData(data);
-        Platform.runLater(() -> setReportSummaryText("GSTR-3B Tie-out | Rows: " + data.size()));
-    }
-
-    private void generateGstr3bDraftReport(LocalDate startDate, LocalDate endDate) {
-        if (startDate == null || endDate == null) {
-            Platform.runLater(() -> showAlert("Date Range Required", "Select a valid date range before opening GSTR-3B Draft."));
-            return;
-        }
-        String fp = YearMonth.from(startDate).format(DateTimeFormatter.ofPattern("yyyyMM"));
-        List<Map<String, Object>> rows = taxReportDAO.getGstr3bReport(startDate, endDate, fp);
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapGstr3bDraftToReportData(rows));
-        updateReportData(data);
-        Platform.runLater(() -> setReportSummaryText("GSTR-3B Draft (Books) | Rows: " + data.size()));
-    }
-
-    private void generateGstr3bFiledVsBooksReport(LocalDate startDate, LocalDate endDate) {
-        if (startDate == null || endDate == null) {
-            Platform.runLater(() -> showAlert("Date Range Required", "Select a valid date range before opening GSTR-3B Filed vs Books."));
-            return;
-        }
-        if (!YearMonth.from(startDate).equals(YearMonth.from(endDate))) {
-            Platform.runLater(() -> showAlert("Single Month Required", "GSTR-3B filed vs books is monthly. Select a date range within one calendar month."));
-            return;
-        }
-
-        String taxPeriod = YearMonth.from(startDate).toString();
-        Gstr3bFiledVsBooksData data = buildGstr3bFiledVsBooksData(startDate, endDate);
-        if (data == null) {
-            Platform.runLater(() -> {
-                masterData.clear();
-                filteredData.clear();
-                setReportSummaryText("No filed GSTR-3B summary imported for " + taxPeriod + ". Use GST workspace: Import Filed 3B.");
-            });
-            return;
-        }
-        List<ObservableList<String>> out = data.rows();
-        updateReportData(FXCollections.observableArrayList(out));
-        Platform.runLater(() -> setReportSummaryText("GSTR-3B Filed vs Books | Rows: " + out.size() + " | Filed snapshot: " + formatDT(data.filedAt())));
-    }
-
-    private record Gstr3bFiledVsBooksData(List<ObservableList<String>> rows, Object filedAt, String arn) {}
-
-    private Gstr3bFiledVsBooksData buildGstr3bFiledVsBooksData(LocalDate startDate, LocalDate endDate) {
-        if (startDate == null || endDate == null || !YearMonth.from(startDate).equals(YearMonth.from(endDate))) {
-            return null;
-        }
-        String taxPeriod = YearMonth.from(startDate).toString();
-        Map<String, Object> filed = gstFiledReturnDAO.getLatestFiledReturn(taxPeriod, "GSTR3B");
-        if (filed == null) {
-            return null;
-        }
-
-        String payloadText = Objects.toString(filed.get("payload_text"), "{}");
-        Map<String, Map<String, BigDecimal>> filedTables = new HashMap<>();
-        try {
-            ObjectNode root = (ObjectNode) JSON_MAPPER.readTree(payloadText);
-            ObjectNode tables = root.hasNonNull("tables") && root.get("tables").isObject()
-                    ? (ObjectNode) root.get("tables")
-                    : JSON_MAPPER.createObjectNode();
-            Iterator<String> keys = tables.fieldNames();
-            while (keys.hasNext()) {
-                String key = keys.next();
-                if (key == null || key.isBlank()) continue;
-                ObjectNode vals = tables.get(key).isObject() ? (ObjectNode) tables.get(key) : null;
-                if (vals == null) continue;
-                Map<String, BigDecimal> m = new HashMap<>();
-                m.put("taxable_value", asBigDecimal(vals.hasNonNull("taxable_value") ? vals.get("taxable_value").asText() : null));
-                m.put("total_tax", asBigDecimal(vals.hasNonNull("total_tax") ? vals.get("total_tax").asText() : null));
-                filedTables.put(key.trim(), m);
-            }
-        } catch (Exception e) {
-            return null;
-        }
-
-        List<Map<String, Object>> books = extendedReportDAO.getGstr3bDraftBooksReport(startDate, endDate);
-        Set<String> seen = new HashSet<>();
-        List<ObservableList<String>> out = new ArrayList<>();
-        String arn = Objects.toString(filed.get("arn"), "").trim();
-        String note = arn.isBlank() ? "Filed summary imported" : ("ARN: " + arn);
-
-        for (Map<String, Object> row : books) {
-            String table = Objects.toString(row.get("table_code"), "").trim();
-            if (table.isBlank() || "REF".equalsIgnoreCase(table)) {
-                continue;
-            }
-            seen.add(table);
-            BigDecimal booksTaxable = asBigDecimal(row.get("taxable_value"));
-            BigDecimal booksTax = asBigDecimal(row.get("total_tax"));
-            Map<String, BigDecimal> filedVals = filedTables.getOrDefault(table, Map.of());
-            BigDecimal filedTaxable = filedVals.getOrDefault("taxable_value", BigDecimal.ZERO);
-            BigDecimal filedTax = filedVals.getOrDefault("total_tax", BigDecimal.ZERO);
-            out.add(FXCollections.observableArrayList(
-                    table,
-                    Objects.toString(row.get("metric"), "-"),
-                    formatAmount(booksTaxable),
-                    formatAmount(booksTax),
-                    formatAmount(filedTaxable),
-                    formatAmount(filedTax),
-                    formatAmount(booksTaxable.subtract(filedTaxable)),
-                    formatAmount(booksTax.subtract(filedTax)),
-                    note
-            ));
-        }
-
-        // Filed-only rows
-        List<String> filedOnlyKeys = new ArrayList<>(filedTables.keySet());
-        filedOnlyKeys.sort(Comparator.naturalOrder());
-        for (String table : filedOnlyKeys) {
-            if (seen.contains(table)) {
-                continue;
-            }
-            Map<String, BigDecimal> filedVals = filedTables.getOrDefault(table, Map.of());
-            BigDecimal filedTaxable = filedVals.getOrDefault("taxable_value", BigDecimal.ZERO);
-            BigDecimal filedTax = filedVals.getOrDefault("total_tax", BigDecimal.ZERO);
-            out.add(FXCollections.observableArrayList(
-                    table,
-                    "Filed-only (not present in books draft)",
-                    formatAmount(BigDecimal.ZERO),
-                    formatAmount(BigDecimal.ZERO),
-                    formatAmount(filedTaxable),
-                    formatAmount(filedTax),
-                    formatAmount(BigDecimal.ZERO.subtract(filedTaxable)),
-                    formatAmount(BigDecimal.ZERO.subtract(filedTax)),
-                    note
-            ));
-        }
-
-        return new Gstr3bFiledVsBooksData(out, filed.get("filed_at"), arn);
-    }
-
-    private void generateGstr1FiledVsBooksReport(LocalDate startDate, LocalDate endDate) {
-        if (startDate == null || endDate == null) {
-            Platform.runLater(() -> showAlert("Date Range Required", "Select a valid date range before opening GSTR-1 Filed vs Books."));
-            return;
-        }
-        if (!YearMonth.from(startDate).equals(YearMonth.from(endDate))) {
-            Platform.runLater(() -> showAlert("Single Month Required", "GSTR-1 filed vs books is monthly. Select a date range within one calendar month."));
-            return;
-        }
-
-        String taxPeriod = YearMonth.from(startDate).toString();
-        Gstr1FiledVsBooksData data = buildGstr1FiledVsBooksData(startDate, endDate);
-        if (data == null) {
-            Platform.runLater(() -> {
-                masterData.clear();
-                filteredData.clear();
-                setReportSummaryText("No filed GSTR-1 summary imported for " + taxPeriod + ". Use GST workspace: Import Filed 1.");
-            });
-            return;
-        }
-
-        List<ObservableList<String>> out = data.rows();
-        updateReportData(FXCollections.observableArrayList(out));
-        Platform.runLater(() -> setReportSummaryText("GSTR-1 Filed vs Books | Rows: " + out.size() + " | Filed snapshot: " + formatDT(data.filedAt())));
-    }
-
-    private record Gstr1FiledVsBooksData(List<ObservableList<String>> rows, Object filedAt, String arn) {}
-
-    private Gstr1FiledVsBooksData buildGstr1FiledVsBooksData(LocalDate startDate, LocalDate endDate) {
-        if (startDate == null || endDate == null || !YearMonth.from(startDate).equals(YearMonth.from(endDate))) {
-            return null;
-        }
-        String taxPeriod = YearMonth.from(startDate).toString();
-        Map<String, Object> filed = gstFiledReturnDAO.getLatestFiledReturn(taxPeriod, "GSTR1");
-        if (filed == null) {
-            return null;
-        }
-
-        String payloadText = Objects.toString(filed.get("payload_text"), "{}");
-        Map<String, BigDecimal> filedTaxable = new HashMap<>();
-        Map<String, BigDecimal> filedTax = new HashMap<>();
-        Map<String, Integer> filedDocs = new HashMap<>();
-        try {
-            JsonNode root = JSON_MAPPER.readTree(payloadText);
-            JsonNode sections = root != null && root.hasNonNull("sections") ? root.get("sections") : null;
-            if (sections != null && sections.isObject()) {
-                Iterator<String> it = sections.fieldNames();
-                while (it.hasNext()) {
-                    String sec = it.next();
-                    if (sec == null || sec.isBlank()) continue;
-                    JsonNode v = sections.get(sec);
-                    if (v == null || !v.isObject()) continue;
-                    String key = sec.trim().toUpperCase(Locale.ROOT);
-                    filedDocs.put(key, v.hasNonNull("docs") ? v.get("docs").asInt() : 0);
-                    filedTaxable.put(key, asBigDecimal(v.hasNonNull("taxable_value") ? v.get("taxable_value").asText() : null));
-                    filedTax.put(key, asBigDecimal(v.hasNonNull("total_tax") ? v.get("total_tax").asText() : null));
-                }
-            } else if (root != null && root.hasNonNull("rows") && root.get("rows").isArray()) {
-                for (JsonNode r : root.get("rows")) {
-                    if (r == null || !r.isObject()) continue;
-                    String sec = r.hasNonNull("section") ? r.get("section").asText() : "";
-                    if (sec == null || sec.isBlank()) continue;
-                    String key = sec.trim().toUpperCase(Locale.ROOT);
-                    filedDocs.put(key, r.hasNonNull("docs") ? r.get("docs").asInt() : 0);
-                    filedTaxable.put(key, asBigDecimal(r.hasNonNull("taxable_value") ? r.get("taxable_value").asText() : null));
-                    filedTax.put(key, asBigDecimal(r.hasNonNull("total_tax") ? r.get("total_tax").asText() : null));
-                }
-            } else {
-                return null;
-            }
-        } catch (Exception e) {
-            return null;
-        }
-
-        class BooksTotals {
-            int docs;
-            BigDecimal taxable = BigDecimal.ZERO;
-            BigDecimal tax = BigDecimal.ZERO;
-        }
-        Map<String, BooksTotals> books = new HashMap<>();
-        for (Map<String, Object> row : taxReportDAO.getGSTR1Report(startDate, endDate)) {
-            String secRaw = Objects.toString(row.get("section"), "").trim();
-            if (secRaw.isBlank()) continue;
-            String sec = secRaw.toUpperCase(Locale.ROOT);
-            BooksTotals t = books.computeIfAbsent(sec, k -> new BooksTotals());
-            t.docs += asInt(row.get("document_count"));
-            t.taxable = t.taxable.add(asBigDecimal(row.get("taxable_value")));
-            t.tax = t.tax.add(asBigDecimal(row.get("total_tax")));
-        }
-
-        Set<String> sections = new HashSet<>();
-        sections.addAll(books.keySet());
-        sections.addAll(filedTaxable.keySet());
-        List<String> ordered = new ArrayList<>(sections);
-        ordered.sort(Comparator.naturalOrder());
-
-        String arn = Objects.toString(filed.get("arn"), "").trim();
-        String note = arn.isBlank() ? "Filed summary imported" : ("ARN: " + arn);
-        List<ObservableList<String>> out = new ArrayList<>();
-        for (String sec : ordered) {
-            BooksTotals bt = books.get(sec);
-            int bDocs = bt != null ? bt.docs : 0;
-            BigDecimal bTaxable = bt != null ? bt.taxable : BigDecimal.ZERO;
-            BigDecimal bTax = bt != null ? bt.tax : BigDecimal.ZERO;
-            int fDocs = filedDocs.getOrDefault(sec, 0);
-            BigDecimal fTaxable = filedTaxable.getOrDefault(sec, BigDecimal.ZERO);
-            BigDecimal fTax = filedTax.getOrDefault(sec, BigDecimal.ZERO);
-            out.add(FXCollections.observableArrayList(
-                    sec,
-                    String.valueOf(bDocs),
-                    formatAmount(bTaxable),
-                    formatAmount(bTax),
-                    String.valueOf(fDocs),
-                    formatAmount(fTaxable),
-                    formatAmount(fTax),
-                    formatAmount(bTaxable.subtract(fTaxable)),
-                    formatAmount(bTax.subtract(fTax)),
-                    note
-            ));
-        }
-        return new Gstr1FiledVsBooksData(out, filed.get("filed_at"), arn);
-    }
-
-    private void generateGstPeriodOverviewReport(LocalDate startDate, LocalDate endDate) {
-        if (startDate == null || endDate == null) {
-            Platform.runLater(() -> showAlert("Date Range Required", "Select a valid date range before opening GST Period Overview."));
-            return;
-        }
-        if (!YearMonth.from(startDate).equals(YearMonth.from(endDate))) {
-            Platform.runLater(() -> showAlert("Single Month Required", "GST period overview is monthly. Select a date range within one calendar month."));
-            return;
-        }
-
-        String taxPeriod = YearMonth.from(startDate).toString();
-        Map<String, Object> period = gstFilingPeriodDAO.getPeriod(taxPeriod);
-        if (period == null) {
-            // Create the period row so the overview is stable even before any portal import.
-            gstFilingPeriodDAO.upsertPeriod(taxPeriod);
-            period = gstFilingPeriodDAO.getPeriod(taxPeriod);
-        }
-
-        int outwardRows = taxReportDAO.getGSTR1ReportCount(startDate, endDate);
-        int inwardInvoices = purchaseDAO.getInvoiceCount("", startDate.atStartOfDay(), endDate.atTime(23, 59, 59));
-        int portal2bDocs = gstPortalImportDAO.countImportedPurchaseDocs(startDate, endDate);
-        int imsDocs = gstPortalImportDAO.countImportedImsDocs(startDate, endDate);
-        int taxIntegrityIssues = extendedReportDAO.getTaxIntegrityReport(startDate, endDate).size();
-        long reconReview = extendedReportDAO.getPurchaseReconciliationReport(startDate, endDate).stream()
-                .filter(row -> !"READY".equalsIgnoreCase(Objects.toString(row.get("status"), "")))
-                .count();
-
-        int missingHsnRows = 0;
-        try {
-            List<Map<String, Object>> hsnRows = taxReportDAO.getHSNSummary(startDate, endDate);
-            missingHsnRows = (int) hsnRows.stream()
-                    .filter(r -> "UNSPECIFIED".equalsIgnoreCase(Objects.toString(r.get("hsn"), "")))
-                    .count();
-        } catch (Exception ignored) {
-            missingHsnRows = 0;
-        }
-
-        Map<String, Object> latestFiled3b = gstFiledReturnDAO.getLatestFiledReturn(taxPeriod, "GSTR3B");
-        String filed3bInfo = latestFiled3b != null
-                ? ("Imported " + formatDT(latestFiled3b.get("created_at")) + (Objects.toString(latestFiled3b.get("arn"), "").isBlank() ? "" : (" | ARN " + latestFiled3b.get("arn"))))
-                : "Not imported";
-        Map<String, Object> latestFiled1 = gstFiledReturnDAO.getLatestFiledReturn(taxPeriod, "GSTR1");
-        String filed1Info = latestFiled1 != null
-                ? ("Imported " + formatDT(latestFiled1.get("created_at")) + (Objects.toString(latestFiled1.get("arn"), "").isBlank() ? "" : (" | ARN " + latestFiled1.get("arn"))))
-                : "Not imported";
-
-        List<ObservableList<String>> out = new ArrayList<>();
-        out.add(FXCollections.observableArrayList("Tax Period", taxPeriod, "Monthly GST return period"));
-        out.add(FXCollections.observableArrayList("Financial Year", Objects.toString(period != null ? period.get("financial_year") : "", "-"), "Derived FY for GST compliance"));
-
-        out.add(FXCollections.observableArrayList("GSTR-1 Status", Objects.toString(period != null ? period.get("gstr1_status") : "OPEN", "OPEN"), "OPEN / EXPORTED (books prepared)"));
-        out.add(FXCollections.observableArrayList("GSTR-3B Status", Objects.toString(period != null ? period.get("gstr3b_status") : "OPEN", "OPEN"), "OPEN / WORKING / FILED"));
-
-        out.add(FXCollections.observableArrayList("Portal GSTR-2B Imported", formatDT(period != null ? period.get("portal_2b_imported_at") : null), "Import from GST Portal before reconciliation"));
-        out.add(FXCollections.observableArrayList("Portal IMS Imported", formatDT(period != null ? period.get("ims_imported_at") : null), "Import IMS before taking actions"));
-        out.add(FXCollections.observableArrayList("Snapshot Locked", (period != null && Boolean.TRUE.equals(period.get("snapshot_locked"))) ? "YES" : "NO", "Lock once accountant signs off"));
-        out.add(FXCollections.observableArrayList("Filed 1 Summary", filed1Info, "Optional: import filed GSTR-1 summary to compare vs books"));
-        out.add(FXCollections.observableArrayList("Filed 3B Summary", filed3bInfo, "Optional: import filed summary to compare vs books"));
-
-        out.add(FXCollections.observableArrayList("Outward Lines (Books)", String.valueOf(outwardRows), "Rows contributing to GSTR-1 prep"));
-        out.add(FXCollections.observableArrayList("Inward Invoices (Books)", String.valueOf(inwardInvoices), "Purchase invoices in books for the period"));
-        out.add(FXCollections.observableArrayList("Portal 2B Docs", String.valueOf(portal2bDocs), "Imported docs from portal"));
-        out.add(FXCollections.observableArrayList("Portal IMS Docs", String.valueOf(imsDocs), "Imported IMS docs from portal"));
-        out.add(FXCollections.observableArrayList("Recon Review Invoices", String.valueOf(reconReview), "Not READY in GSTR-2B reconciliation"));
-        out.add(FXCollections.observableArrayList("Tax Integrity Issues", String.valueOf(taxIntegrityIssues), "Books issues that can block filing"));
-        out.add(FXCollections.observableArrayList("Missing HSN Rows", String.valueOf(missingHsnRows), "HSN not maintained in item master"));
-
-        List<Map<String, Object>> snapshots = gstComplianceDAO.getFilingSnapshots(startDate, endDate).stream()
-                .filter(r -> taxPeriod.equalsIgnoreCase(Objects.toString(r.get("tax_period"), "")))
-                .collect(Collectors.toList());
-        out.add(FXCollections.observableArrayList("Filing Snapshots", String.valueOf(snapshots.size()), "Export and month-close snapshots for audit"));
-
-        updateReportData(FXCollections.observableArrayList(out));
-        Platform.runLater(() -> setReportSummaryText("GST Period Overview | " + taxPeriod + " | Rows: " + out.size()));
-    }
-
-    private void generateGstReadinessReport(LocalDate startDate, LocalDate endDate) {
-        if (startDate == null || endDate == null) {
-            Platform.runLater(() -> showAlert("Date Range Required", "Select a valid date range before opening GST Filing Readiness."));
-            return;
-        }
-        if (!YearMonth.from(startDate).equals(YearMonth.from(endDate))) {
-            Platform.runLater(() -> showAlert("Single Month Required", "GST readiness is monthly. Select a date range within one calendar month."));
-            return;
-        }
-
-        String taxPeriod = YearMonth.from(startDate).toString();
-        CompanySettings cs = companySettingsDAO.getSettings();
-        List<ObservableList<String>> rows = new ArrayList<>();
-
-        String gstin = cs != null ? Objects.toString(cs.getGstin(), "") : "";
-        if (gstin.isBlank()) gstin = cs != null ? Objects.toString(cs.getGstNo(), "") : "";
-        String stateCode = cs != null ? Objects.toString(cs.getStateCode(), "") : "";
-
-        if (cs == null || !cs.isGstRegistered()) {
-            rows.add(FXCollections.observableArrayList("HIGH", "Company GST registration", "GST Registered: No", "Mark the company as GST registered in Settings and maintain GSTIN/State Code."));
-        } else {
-            rows.add(FXCollections.observableArrayList("OK", "Company GST registration", "GST Registered: Yes", "No action."));
-        }
-
-        if (!GstComplianceUtil.isValidOptionalGstin(gstin) || gstin.isBlank()) {
-            rows.add(FXCollections.observableArrayList("HIGH", "Company GSTIN", gstin.isBlank() ? "Missing" : ("Invalid: " + gstin), "Update GSTIN in Settings. GSTIN must be 15 characters (state+PAN+suffix)."));
-        } else {
-            rows.add(FXCollections.observableArrayList("OK", "Company GSTIN", gstin, "No action."));
-        }
-
-        if (!GstComplianceUtil.isValidOptionalStateCode(stateCode) || stateCode.isBlank()) {
-            rows.add(FXCollections.observableArrayList("HIGH", "Company State Code", stateCode.isBlank() ? "Missing" : ("Invalid: " + stateCode), "Update State Code (2 digits) in Settings for correct POS and intra/inter supply classification."));
-        } else {
-            rows.add(FXCollections.observableArrayList("OK", "Company State Code", stateCode, "No action."));
-        }
-
-        int portal2bDocs = gstPortalImportDAO.countImportedPurchaseDocs(startDate, endDate);
-        int imsDocs = gstPortalImportDAO.countImportedImsDocs(startDate, endDate);
-        rows.add(FXCollections.observableArrayList(portal2bDocs > 0 ? "OK" : "WARN", "Portal 2B import", String.valueOf(portal2bDocs) + " docs", portal2bDocs > 0 ? "No action." : "Import GSTR-2B JSON for this tax period for portal reconciliation."));
-        rows.add(FXCollections.observableArrayList(imsDocs > 0 ? "OK" : "WARN", "Portal IMS import", String.valueOf(imsDocs) + " docs", imsDocs > 0 ? "No action." : "Import IMS JSON if you use IMS recipient action workflow."));
-
-        List<Map<String, Object>> recon = extendedReportDAO.getPurchaseReconciliationReport(startDate, endDate);
-        long reviewCount = recon.stream().filter(r -> !"READY".equalsIgnoreCase(Objects.toString(r.get("status"), ""))).count();
-        rows.add(FXCollections.observableArrayList(reviewCount == 0 ? "OK" : "HIGH", "Inward reconciliation blockers", "Review rows: " + reviewCount, reviewCount == 0 ? "No action." : "Open GSTR-2B Recon and clear missing GSTIN/invoice no, mismatches, and IMS pending actions before filing."));
-
-        List<Map<String, Object>> hsn = taxReportDAO.getHSNSummary(startDate, endDate);
-        long missingHsn = hsn.stream().filter(r -> "UNSPECIFIED".equalsIgnoreCase(Objects.toString(r.get("hsn"), ""))).count();
-        rows.add(FXCollections.observableArrayList(missingHsn == 0 ? "OK" : "WARN", "HSN hygiene", "Missing HSN rows: " + missingHsn, missingHsn == 0 ? "No action." : "Open HSN Summary and fix items with missing HSN before statutory exports."));
-
-        updateReportData(FXCollections.observableArrayList(rows));
-        Platform.runLater(() -> setReportSummaryText("GST Filing Readiness | Period: " + taxPeriod + " | Checks: " + rows.size()));
-    }
-
-    private void generateGstImportHistoryReport(LocalDate startDate, LocalDate endDate) {
-        if (startDate == null || endDate == null || startDate.isAfter(endDate)) {
-            Platform.runLater(() -> showAlert("Date Range Required", "Select a valid date range before opening GST Import History."));
-            return;
-        }
-        List<Map<String, Object>> batches = gstComplianceDAO.getImportBatchHistory(startDate, endDate);
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapGstImportHistoryToReportData(batches));
-        updateReportData(data);
-        Platform.runLater(() -> setReportSummaryText("GST Import History | Batches: " + data.size()));
-    }
-
-    private void generateGstSnapshotsReport(LocalDate startDate, LocalDate endDate) {
-        if (startDate == null || endDate == null || startDate.isAfter(endDate)) {
-            Platform.runLater(() -> showAlert("Date Range Required", "Select a valid date range before opening GST Filing Snapshots."));
-            return;
-        }
-        List<Map<String, Object>> snaps = gstComplianceDAO.getFilingSnapshots(startDate, endDate);
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapGstSnapshotsToReportData(snaps));
-        updateReportData(data);
-        Platform.runLater(() -> setReportSummaryText("GST Filing Snapshots | Snapshots: " + data.size()));
-    }
-
-    private void generateTaxSummaryReport(LocalDate s, LocalDate e) {
-        List<Map<String, Object>> recs = taxReportDAO.getGSTSummaryReport(s, e);
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList(mapTaxSummaryToReportData(recs));
-        updateReportData(data);
-        Platform.runLater(() -> setReportSummaryText("Tax Summary | Rates: " + data.size()));
-    }
-
-    private void generateCreditNoteReport() {
-        List<Map<String, Object>> recs = analyticsDAO.getOutstandingCreditNotes();
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        for (Map<String, Object> r : recs) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add(r.get("return_no").toString());
-            row.add(formatD(r.get("date")));
-            row.add(r.get("customer").toString());
-            row.add(formatAmount(r.get("total_amount")));
-            row.add(formatAmount(r.get("amount")));
-            row.add(r.get("status").toString());
-            data.add(row);
-        }
-        updateReportData(data);
-        Platform.runLater(() -> setReportSummaryText("Credit Note History | Total Records: " + data.size()));
-    }
-
-    private void generateReorderReport() {
-        List<Map<String, Object>> items = analyticsDAO.getReorderList();
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        for (Map<String, Object> i : items) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            row.add((String) i.get("name")); row.add(i.get("stock").toString()); row.add(i.get("reorder_level").toString());
-            data.add(row);
-        }
-        updateReportData(data);
-        Platform.runLater(() -> setReportSummaryText("Reorder Alerts | Items: " + data.size()));
     }
 
     // --- Pagination Logic ---
@@ -2316,19 +1640,8 @@ public class ReportsController implements Initializable {
             @Override
             protected List<ObservableList<String>> call() {
                 String id = activeReport.id();
-                if (id.equals("DAY_BOOK")) return mapInvoicesToReportData(saleDAO.getInvoicesPage("", sDT, eDT, offset, ROWS_PER_PAGE));
-                if (id.equals("SALES_REGISTER")) return mapSalesInvoicesToReportData(saleDAO.getInvoicesPage("", sDT, eDT, offset, ROWS_PER_PAGE));
-                if (id.equals("SALES_REGISTER_SLAB")) return mapSlabSalesToReportData(taxReportDAO.getSlabWiseSalesRegister(sD, eD));
-                if (id.equals("PURCHASE_REGISTER")) return mapPurchaseInvoicesToReportData(purchaseDAO.getPurchaseInvoicesPage("", sDT, eDT, offset, ROWS_PER_PAGE));
-                if (id.equals("MOVEMENT_ANALYSIS")) return mapMovementToReportData(analyticsDAO.getMovementAnalysisPage(sD, eD, offset, ROWS_PER_PAGE));
-                if (id.equals("RETURNS_REGISTER")) return mapGenericMapToReportData(analyticsDAO.getReturnsRegisterPage(sD, eD, offset, ROWS_PER_PAGE), new String[]{"no", "ref_invoice", "date", "type", "net", "reason"});
-                if (id.equals("SCHEDULE_H1")) return mapGenericMapToReportData(h1RegisterDAO.getH1RecordsPage(sDT, eDT, offset, ROWS_PER_PAGE), new String[]{"invoice_date", "item_name", "batch_no", "net_content", "customer_name", "doctor_name", "quantity"});
-                if (id.equals("NARCOTICS_REGISTER")) return mapGenericMapToReportData(h1RegisterDAO.getNarcoticsRecordsPage(sDT, eDT, offset, ROWS_PER_PAGE), new String[]{"dispensed_at", "item_name", "net_content", "quantity", "customer_name", "doctor_name", "doctor_registration_no"});
-                if (id.equals("GSTR1")) return mapGstr1ToReportData(taxReportDAO.getGSTR1ReportPage(sD, eD, offset, ROWS_PER_PAGE));
-                if (id.equals("HSN_SUMMARY")) return mapHsnToReportData(taxReportDAO.getHSNSummaryPage(sD, eD, offset, ROWS_PER_PAGE));
-                if (id.equals("HSN_INWARD")) return mapHsnInwardToReportData(taxReportDAO.getHsnInwardSummaryPage(sD, eD, offset, ROWS_PER_PAGE));
-                if (id.equals("PROFIT_LOSS")) return mapPlToReportData(analyticsDAO.getProfitLossPage(sDT, eDT, offset, ROWS_PER_PAGE));
-                return Collections.emptyList();
+                com.saitech.pos.service.ReportGenerationService.ReportResult result = reportGenerationService.generatePaginatedReportPage(id, sD, eD, sDT, eDT, offset, ROWS_PER_PAGE);
+                return result.data.stream().map(FXCollections::observableArrayList).collect(Collectors.toList());
             }
 
             @Override
@@ -2348,21 +1661,21 @@ public class ReportsController implements Initializable {
     private List<ObservableList<String>> mapInvoicesToReportData(List<SaleInvoice> invs) {
         return invs.stream().map(i -> {
             ObservableList<String> row = FXCollections.observableArrayList(i.getInvoiceNo(), formatDT(i.getInvoiceDate()), i.getCustomerName(), i.getPaymentSummary(), formatAmount(i.getTaxAmount()), formatAmount(i.getNetAmount()));
-            reportRowMeta.put(row, new ReportRowMetadata(i.getId(), "SALE", Map.of("invoiceNo", i.getInvoiceNo() != null ? i.getInvoiceNo() : "")));
+            reportRowMeta.put(row, new com.saitech.pos.service.ReportGenerationService.ReportMetadata(i.getId(), "SALE", Map.of("invoiceNo", i.getInvoiceNo() != null ? i.getInvoiceNo() : "")));
             return row;
         }).collect(Collectors.toList());
     }
     private List<ObservableList<String>> mapSalesInvoicesToReportData(List<SaleInvoice> invs) {
         return invs.stream().map(i -> {
             ObservableList<String> row = FXCollections.observableArrayList(i.getInvoiceNo(), formatD(i.getInvoiceDate()), i.getCustomerName(), i.getCustomerPhone(), i.getDoctorName(), formatAmount(i.getTotalAmount()), formatAmount(i.getDiscountAmount()), formatAmount(i.getNetAmount()));
-            reportRowMeta.put(row, new ReportRowMetadata(i.getId(), "SALE", Map.of("invoiceNo", i.getInvoiceNo() != null ? i.getInvoiceNo() : "")));
+            reportRowMeta.put(row, new com.saitech.pos.service.ReportGenerationService.ReportMetadata(i.getId(), "SALE", Map.of("invoiceNo", i.getInvoiceNo() != null ? i.getInvoiceNo() : "")));
             return row;
         }).collect(Collectors.toList());
     }
     private List<ObservableList<String>> mapPurchaseInvoicesToReportData(List<PurchaseInvoice> invs) {
         return invs.stream().map(i -> {
             ObservableList<String> row = FXCollections.observableArrayList(i.getInvoiceNo(), i.getVendorName(), formatD(i.getInvoiceDate()), formatAmount(i.getTotalAmount()), formatAmount(i.getTaxAmount()), formatAmount(i.getNetAmount()));
-            reportRowMeta.put(row, new ReportRowMetadata(i.getId(), "PURCHASE", Map.of("invoiceNo", i.getInvoiceNo() != null ? i.getInvoiceNo() : "")));
+            reportRowMeta.put(row, new com.saitech.pos.service.ReportGenerationService.ReportMetadata(i.getId(), "PURCHASE", Map.of("invoiceNo", i.getInvoiceNo() != null ? i.getInvoiceNo() : "")));
             return row;
         }).collect(Collectors.toList());
     }
@@ -2389,7 +1702,7 @@ public class ReportsController implements Initializable {
             );
             Integer saleId = (Integer) m.get("sales_invoice_id");
             if (saleId != null) {
-                reportRowMeta.put(row, new ReportRowMetadata(saleId, "SALE"));
+                reportRowMeta.put(row, new com.saitech.pos.service.ReportGenerationService.ReportMetadata(saleId, "SALE", Collections.emptyMap()));
             }
             return row;
         }).collect(Collectors.toList());
@@ -2659,449 +1972,6 @@ public class ReportsController implements Initializable {
         } catch (Exception ignored) {
             return "0.00";
         }
-    }
-    private List<ObservableList<String>> mapHsnToReportData(List<Map<String, Object>> list) {
-        return list.stream().map(m -> FXCollections.observableArrayList(
-                (String) m.get("classification"),
-                (String) m.get("hsn"),
-                (String) m.get("hsn_description"),
-                (String) m.get("item_name"),
-                Objects.toString(m.get("uqc"), "OTH"),
-                formatQuantity(m.get("unit_qty")),
-                formatQuantity(m.get("total_pieces")),
-                formatAmount(m.get("taxable_value")),
-                formatAmount(m.get("igst")),
-                formatAmount(m.get("cgst")),
-                formatAmount(m.get("sgst")),
-                formatAmount(m.get("total_tax")),
-                formatAmount(m.get("total"))
-        )).collect(Collectors.toList());
-    }
-    private List<ObservableList<String>> mapHsnInwardToReportData(List<Map<String, Object>> list) {
-        return list.stream().map(m -> FXCollections.observableArrayList(
-                (String) m.get("hsn"),
-                (String) m.get("hsn_description"),
-                (String) m.get("item_name"),
-                Objects.toString(m.get("uqc"), "OTH"),
-                formatQuantity(m.get("unit_qty")),
-                formatQuantity(m.get("total_pieces")),
-                formatAmount(m.get("taxable_value")),
-                formatAmount(m.get("igst")),
-                formatAmount(m.get("cgst")),
-                formatAmount(m.get("sgst")),
-                formatAmount(m.get("total_tax")),
-                formatAmount(m.get("total"))
-        )).collect(Collectors.toList());
-    }
-    private List<ObservableList<String>> mapPurchaseInwardToReportData(List<PurchaseInvoice> invs) {
-        return invs.stream().map(i -> FXCollections.observableArrayList(
-                i.getInvoiceNo(),
-                i.getVendorName(),
-                formatAmount(i.getTotalAmount().subtract(i.getTaxAmount())),
-                formatAmount(i.getTaxAmount()),
-                formatAmount(i.getNetAmount())
-        )).collect(Collectors.toList());
-    }
-    private List<ObservableList<String>> mapGstr2ToReportData(List<Map<String, Object>> list) {
-        return list.stream().map(m -> {
-            ObservableList<String> row = FXCollections.observableArrayList(
-                (String) m.get("status"),
-                (String) m.get("bucket"),
-                (String) m.get("books_invoice_no"),
-                (String) m.get("supplier_invoice_no"),
-                formatD((LocalDate) m.get("invoice_date")),
-                (String) m.get("vendor_name"),
-                (String) m.get("vendor_gstin"),
-                (String) m.get("pos_state_code"),
-                formatAmount((BigDecimal) m.get("taxable_value")),
-                formatAmount((BigDecimal) m.get("tax_amount")),
-                formatAmount((BigDecimal) m.get("total_amount")),
-                formatSmartDiff((BigDecimal) m.get("tax_diff"), (BigDecimal) m.get("tax_diff_percent")),
-                (String) m.get("action_needed")
-            );
-            Integer purchaseId = (Integer) m.get("purchase_id");
-            if (purchaseId != null) {
-                reportRowMeta.put(row, new ReportRowMetadata(purchaseId, "PURCHASE"));
-            } else {
-                reportRowMeta.put(row, new ReportRowMetadata(null, "PORTAL_DOC", m)); 
-            }
-            return row;
-        }).collect(Collectors.toList());
-    }
-
-    private List<ObservableList<String>> mapGstr2SummaryToReportData(List<Map<String, Object>> list) {
-        class Summary {
-            int docs;
-            BigDecimal taxable = BigDecimal.ZERO;
-            BigDecimal tax = BigDecimal.ZERO;
-            BigDecimal total = BigDecimal.ZERO;
-        }
-        Map<String, Summary> grouped = new HashMap<>();
-        for (Map<String, Object> row : list) {
-            String status = Objects.toString(row.get("status"), "-").trim();
-            String bucket = Objects.toString(row.get("bucket"), "-").trim();
-            String key = status + "||" + bucket;
-            Summary s = grouped.computeIfAbsent(key, k -> new Summary());
-            s.docs++;
-            s.taxable = s.taxable.add(asBigDecimal(row.get("taxable_value")));
-            s.tax = s.tax.add(asBigDecimal(row.get("tax_amount")));
-            s.total = s.total.add(asBigDecimal(row.get("total_amount")));
-        }
-
-        List<Map.Entry<String, Summary>> entries = new ArrayList<>(grouped.entrySet());
-        entries.sort((a, b) -> {
-            String[] ak = a.getKey().split("\\|\\|", 2);
-            String[] bk = b.getKey().split("\\|\\|", 2);
-            int sCmp = Integer.compare(statusRank(ak[0]), statusRank(bk[0]));
-            if (sCmp != 0) return sCmp;
-            int bCmp = ak[1].compareToIgnoreCase(bk[1]);
-            if (bCmp != 0) return bCmp;
-            return Integer.compare(b.getValue().docs, a.getValue().docs);
-        });
-
-        List<ObservableList<String>> rows = new ArrayList<>();
-        for (Map.Entry<String, Summary> entry : entries) {
-            String[] parts = entry.getKey().split("\\|\\|", 2);
-            String status = parts[0];
-            String bucket = parts[1];
-            Summary s = entry.getValue();
-            rows.add(FXCollections.observableArrayList(
-                    status,
-                    bucket,
-                    String.valueOf(s.docs),
-                    formatAmount(s.taxable),
-                    formatAmount(s.tax),
-                    formatAmount(s.total),
-                    gstr2BucketNote(bucket)
-            ));
-        }
-        return rows;
-    }
-
-    private List<ObservableList<String>> mapGstr2SupplierSummaryToReportData(List<Map<String, Object>> list) {
-        class SupplierSummary {
-            String supplierName;
-            String gstin;
-            int docs;
-            int review;
-            int ready;
-            BigDecimal taxable = BigDecimal.ZERO;
-            BigDecimal tax = BigDecimal.ZERO;
-            BigDecimal total = BigDecimal.ZERO;
-            Map<String, Integer> issueCounts = new HashMap<>();
-        }
-
-        Map<String, SupplierSummary> grouped = new HashMap<>();
-        for (Map<String, Object> row : list) {
-            String supplierNameRaw = Objects.toString(row.get("vendor_name"), "-").trim();
-            String supplierName = supplierNameRaw.isBlank() ? "-" : supplierNameRaw;
-            String gstinRaw = Objects.toString(row.get("vendor_gstin"), "").trim();
-            String gstin = gstinRaw.isBlank() ? "NO_GSTIN" : gstinRaw;
-            String key = gstin + "||" + supplierName;
-
-            SupplierSummary s = grouped.get(key);
-            if (s == null) {
-                SupplierSummary ss = new SupplierSummary();
-                ss.supplierName = supplierName;
-                ss.gstin = gstin;
-                grouped.put(key, ss);
-                s = ss;
-            }
-            s.docs++;
-            String status = Objects.toString(row.get("status"), "").trim();
-            if ("READY".equalsIgnoreCase(status)) {
-                s.ready++;
-            } else {
-                s.review++;
-                String bucket = Objects.toString(row.get("bucket"), "-").trim();
-                if (!bucket.isBlank()) {
-                    s.issueCounts.merge(bucket, 1, Integer::sum);
-                }
-            }
-            s.taxable = s.taxable.add(asBigDecimal(row.get("taxable_value")));
-            s.tax = s.tax.add(asBigDecimal(row.get("tax_amount")));
-            s.total = s.total.add(asBigDecimal(row.get("total_amount")));
-        }
-
-        List<SupplierSummary> entries = new ArrayList<>(grouped.values());
-        entries.sort((a, b) -> {
-            int rCmp = Integer.compare(b.review, a.review);
-            if (rCmp != 0) return rCmp;
-            int tCmp = b.tax.compareTo(a.tax);
-            if (tCmp != 0) return tCmp;
-            return a.supplierName.compareToIgnoreCase(b.supplierName);
-        });
-
-        List<ObservableList<String>> rows = new ArrayList<>();
-        for (SupplierSummary s : entries) {
-            rows.add(FXCollections.observableArrayList(
-                    s.supplierName,
-                    s.gstin,
-                    String.valueOf(s.docs),
-                    String.valueOf(s.review),
-                    String.valueOf(s.ready),
-                    formatAmount(s.taxable),
-                    formatAmount(s.tax),
-                    formatAmount(s.total),
-                    topIssueLabel(s.issueCounts)
-            ));
-        }
-        return rows;
-    }
-
-    private List<ObservableList<String>> mapGstr3bDraftToReportData(List<Map<String, Object>> list) {
-        return list.stream().map(m -> {
-            ObservableList<String> row = FXCollections.observableArrayList(
-                Objects.toString(m.get("table_code"), "-"),
-                Objects.toString(m.get("metric"), "-"),
-                formatVal(m.get("taxable_value"), ColumnType.AMOUNT),
-                formatVal(m.get("igst"), ColumnType.AMOUNT),
-                formatVal(m.get("cgst"), ColumnType.AMOUNT),
-                formatVal(m.get("sgst"), ColumnType.AMOUNT),
-                formatVal(m.get("total_tax"), ColumnType.AMOUNT),
-                Objects.toString(m.get("note"), "-")
-            );
-            String code = Objects.toString(m.get("table_code"), "");
-            reportRowMeta.put(row, new ReportRowMetadata(null, "GSTR3B_TABLE", Map.of("table_code", code)));
-            return row;
-        }).collect(Collectors.toList());
-    }
-
-    private int statusRank(String status) {
-        String normalized = status == null ? "" : status.trim().toUpperCase(Locale.ROOT);
-        return switch (normalized) {
-            case "REVIEW" -> 1;
-            case "RCM" -> 2;
-            case "READY" -> 3;
-            default -> 4;
-        };
-    }
-
-    private String gstr2BucketNote(String bucket) {
-        if (bucket == null || bucket.isBlank()) return "-";
-        String b = bucket.trim();
-        return switch (b) {
-            case "Missing on Portal" -> "Books invoice not found in imported GSTR-2B.";
-            case "Missing in Books" -> "Portal invoice not found in purchase register.";
-            case "Portal Taxable Mismatch" -> "Portal taxable differs from books beyond tolerance.";
-            case "Portal Tax Mismatch" -> "Portal tax differs from books beyond tolerance.";
-            case "Portal Total Mismatch" -> "Portal total differs from books beyond tolerance.";
-            case "Pending in IMS" -> "Pending recipient action in IMS blocks ITC readiness.";
-            case "Rejected in IMS" -> "Rejected in IMS; do not claim ITC until corrected.";
-            case "Not Eligible in IMS" -> "Marked not eligible in IMS; verify ITC eligibility.";
-            case "IMS Action Review" -> "IMS is imported but action missing; portal review needed.";
-            case "Missing Supplier GSTIN" -> "Vendor GSTIN missing in books; update vendor master.";
-            case "Missing Supplier Invoice" -> "Supplier invoice no missing; update for portal match.";
-            case "Possible Duplicate Booking" -> "Duplicate booking risk: verify GSTIN + invoice no.";
-            case "Header Net Mismatch", "Header Tax Mismatch", "Line Tax Mismatch" -> "Books-side tax integrity issue; correct before filing.";
-            case "Filing Period Review" -> "Books invoice filing period differs from invoice month.";
-            case "Place of Supply Review" -> "POS state code missing in books; update for compliance.";
-            case "Reverse Charge Review" -> "Reverse charge purchase; handle separately in 3B.";
-            default -> "-";
-        };
-    }
-
-    private String topIssueLabel(Map<String, Integer> issueCounts) {
-        if (issueCounts == null || issueCounts.isEmpty()) return "-";
-        String best = null;
-        int bestCount = 0;
-        for (Map.Entry<String, Integer> e : issueCounts.entrySet()) {
-            if (e.getValue() != null && e.getValue() > bestCount) {
-                best = e.getKey();
-                bestCount = e.getValue();
-            }
-        }
-        return best == null ? "-" : (best + " (" + bestCount + ")");
-    }
-
-    private BigDecimal asBigDecimal(Object v) {
-        if (v instanceof BigDecimal bd) return bd;
-        if (v instanceof Number n) return new BigDecimal(n.toString());
-        if (v instanceof String s && !s.isBlank()) {
-            try {
-                return new BigDecimal(s.trim());
-            } catch (Exception ignored) {
-                return BigDecimal.ZERO;
-            }
-        }
-        return BigDecimal.ZERO;
-    }
-    private int asInt(Object v) {
-        if (v instanceof Integer i) return i;
-        if (v instanceof Long l) return l > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) (long) l;
-        if (v instanceof Number n) return n.intValue();
-        if (v instanceof String s && !s.isBlank()) {
-            try {
-                return Integer.parseInt(s.trim());
-            } catch (Exception ignored) {
-                return 0;
-            }
-        }
-        return 0;
-    }
-    private List<ObservableList<String>> buildGstr2RowsWithMeta(List<Map<String, Object>> list) {
-        reportRowMeta.clear();
-        List<ObservableList<String>> rows = new ArrayList<>();
-        for (Map<String, Object> m : list) {
-            ObservableList<String> row = FXCollections.observableArrayList(
-                    Objects.toString(m.get("status"), "-"),
-                    Objects.toString(m.get("bucket"), "-"),
-                    Objects.toString(m.get("books_invoice_no"), "-"),
-                    Objects.toString(m.get("supplier_invoice_no"), "-"),
-                    formatD(m.get("invoice_date")),
-                    Objects.toString(m.get("vendor_name"), "-"),
-                    Objects.toString(m.get("vendor_gstin"), "-"),
-                    formatPosStateCode(m.get("pos_state_code"), m.get("filing_period")),
-                    formatAmount(m.get("taxable_value")),
-                    formatAmount(m.get("tax_amount")),
-                    formatAmount(m.get("total_amount")),
-                    Objects.toString(m.get("action_needed"), "-")
-            );
-            rows.add(row);
-            reportRowMeta.put(row, new ReportRowMetadata(null, "RECON_ROW", m));
-        }
-        return rows;
-    }
-    private List<ObservableList<String>> buildImsRowsWithMeta(List<Map<String, Object>> list) {
-        reportRowMeta.clear();
-        List<ObservableList<String>> rows = new ArrayList<>();
-        for (Map<String, Object> m : list) {
-            ObservableList<String> row = FXCollections.observableArrayList(
-                    formatImsEffectiveAction(m),
-                    Objects.toString(m.get("itc_availability"), "-"),
-                    Objects.toString(m.get("supplier_name"), "-"),
-                    Objects.toString(m.get("supplier_gstin"), "-"),
-                    Objects.toString(m.get("document_number"), "-"),
-                    formatD(m.get("document_date")),
-                    formatPosStateCode(m.get("pos_state_code"), m.get("tax_period")),
-                    formatAmount(m.get("taxable_value")),
-                    formatAmount(m.get("total_tax")),
-                    formatAmount(m.get("total_value")),
-                    Objects.toString(m.get("portal_section"), "-"),
-                    Objects.toString(m.get("tax_period"), "-"),
-                    formatImsOverrideNote(m)
-            );
-            rows.add(row);
-            reportRowMeta.put(row, new ReportRowMetadata(null, "RECON_ROW", m));
-        }
-        return rows;
-    }
-    private List<ObservableList<String>> mapPortalPurchaseDocsToReportData(List<Map<String, Object>> list) {
-        return list.stream().map(m -> FXCollections.observableArrayList(
-                Objects.toString(m.get("portal_section"), "-"),
-                Objects.toString(m.get("supplier_gstin"), "-"),
-                Objects.toString(m.get("supplier_name"), "-"),
-                Objects.toString(m.get("document_type"), "-"),
-                Objects.toString(m.get("document_number"), "-"),
-                formatD(m.get("document_date")),
-                formatPosStateCode(m.get("pos_state_code"), m.get("tax_period")),
-                Boolean.TRUE.equals(m.get("reverse_charge")) ? "Yes" : "No",
-                formatAmount(m.get("taxable_value")),
-                formatAmount(m.get("total_tax")),
-                formatAmount(m.get("total_value")),
-                Objects.toString(m.get("itc_availability"), "-"),
-                Objects.toString(m.get("tax_period"), "-")
-        )).collect(Collectors.toList());
-    }
-    private List<ObservableList<String>> mapImsDocsToReportData(List<Map<String, Object>> list) {
-        return list.stream().map(m -> FXCollections.observableArrayList(
-                formatImsEffectiveAction(m),
-                Objects.toString(m.get("itc_availability"), "-"),
-                Objects.toString(m.get("supplier_name"), "-"),
-                Objects.toString(m.get("supplier_gstin"), "-"),
-                Objects.toString(m.get("document_number"), "-"),
-                formatD(m.get("document_date")),
-                formatPosStateCode(m.get("pos_state_code"), m.get("tax_period")),
-                formatAmount(m.get("taxable_value")),
-                formatAmount(m.get("total_tax")),
-                formatAmount(m.get("total_value")),
-                Objects.toString(m.get("portal_section"), "-"),
-                Objects.toString(m.get("tax_period"), "-"),
-                formatImsOverrideNote(m)
-        )).collect(Collectors.toList());
-    }
-    private List<ObservableList<String>> mapGstr3bTieOutToReportData(List<Map<String, Object>> list) {
-        return list.stream().map(m -> FXCollections.observableArrayList(
-                Objects.toString(m.get("metric"), "-"),
-                formatAmount(m.get("books_value")),
-                formatAmount(m.get("portal_value")),
-                formatAmount(m.get("delta")),
-                Objects.toString(m.get("note"), "-")
-        )).collect(Collectors.toList());
-    }
-    private List<ObservableList<String>> mapGstImportHistoryToReportData(List<Map<String, Object>> list) {
-        return list.stream().map(m -> FXCollections.observableArrayList(
-                Objects.toString(m.get("tax_period"), "-"),
-                Objects.toString(m.get("import_type"), "-"),
-                Objects.toString(m.get("status"), "-"),
-                Objects.toString(m.get("source_filename"), "-"),
-                Objects.toString(m.get("imported_by"), "-"),
-                formatDT(m.get("started_at")),
-                formatDT(m.get("completed_at")),
-                Objects.toString(m.get("imported_rows"), "0"),
-                Objects.toString(m.get("error_rows"), "0"),
-                Objects.toString(m.get("error_message"), "-")
-        )).collect(Collectors.toList());
-    }
-    private List<ObservableList<String>> mapGstSnapshotsToReportData(List<Map<String, Object>> list) {
-        return list.stream().map(m -> FXCollections.observableArrayList(
-                Objects.toString(m.get("tax_period"), "-"),
-                Objects.toString(m.get("snapshot_type"), "-"),
-                formatDT(m.get("created_at")),
-                Objects.toString(m.get("generated_by"), "-"),
-                buildSnapshotSummary(Objects.toString(m.get("payload_text"), ""))
-        )).collect(Collectors.toList());
-    }
-    private List<ObservableList<String>> mapTaxSummaryToReportData(List<Map<String, Object>> list) {
-        return list.stream().map(r -> FXCollections.observableArrayList(
-                r.get("rate").toString() + "%",
-                formatAmount(r.get("taxable_value")),
-                formatAmount(r.get("igst")),
-                formatAmount(r.get("cgst")),
-                formatAmount(r.get("sgst")),
-                formatAmount(r.get("total_tax")),
-                formatAmount(r.get("total_value"))
-        )).collect(Collectors.toList());
-    }
-    private List<ObservableList<String>> mapPlToReportData(List<Map<String, Object>> list) {
-        return list.stream().map(m -> FXCollections.observableArrayList((String) m.get("ref"), (String) m.get("type"), formatDT(m.get("date")), formatAmount(m.get("revenue")), formatAmount(m.get("cost")), formatAmount(m.get("profit")))).collect(Collectors.toList());
-    }
-
-    private ObservableList<ObservableList<String>> mapExtendedRecordsToData(List<Map<String, Object>> recs, ReportColumn[] cols) {
-        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
-        for (Map<String, Object> r : recs) {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            for (ReportColumn c : cols) {
-                Object val = r.get(c.key());
-                row.add(formatVal(val, c.type()));
-            }
-            data.add(row);
-            
-            // Auto-detect IDs for drill-down support
-            if (r.containsKey("purchase_id") && r.get("purchase_id") != null) {
-                reportRowMeta.put(row, new ReportRowMetadata((Integer) r.get("purchase_id"), "PURCHASE"));
-            } else if (r.containsKey("sales_invoice_id") && r.get("sales_invoice_id") != null) {
-                reportRowMeta.put(row, new ReportRowMetadata((Integer) r.get("sales_invoice_id"), "SALE"));
-            } else if (r.containsKey("id") && r.get("id") != null) {
-                String type = Objects.toString(r.get("type"), "SALE");
-                reportRowMeta.put(row, new ReportRowMetadata((Integer) r.get("id"), type));
-            }
-        }
-        return data;
-    }
-
-    private List<ObservableList<String>> mapGenericMapToReportData(List<Map<String, Object>> recs, String[] keys) {
-        return recs.stream().map(r -> {
-            ObservableList<String> row = FXCollections.observableArrayList();
-            for (String k : keys) {
-                Object v = r.get(k);
-                if (v instanceof LocalDateTime) row.add(formatDT((LocalDateTime) v));
-                else if (v instanceof LocalDate) row.add(formatD((LocalDate) v));
-                else if (v instanceof BigDecimal) row.add(formatAmount(v));
-                else row.add(v != null ? v.toString() : "-");
-            }
-            return row;
-        }).collect(Collectors.toList());
     }
 
     // --- Export & Print ---
@@ -3984,7 +2854,7 @@ public class ReportsController implements Initializable {
         exports.add(buildCsvExport(
                 "gstr1_section_summary_portal.csv",
                 List.of("Section", "Supply", "Rate%", "Docs", "Taxable", "Tax", "Total"),
-                mapGstr1SectionSummaryToReportData(gstr1Rows)
+                mapToObs(reportGenerationService.getGstr1SectionSummary(range.startDate(), range.endDate()))
         ));
 
         exports.addAll(buildGstr1AmendmentExports(taxPeriod));
@@ -4418,48 +3288,40 @@ public class ReportsController implements Initializable {
     private List<GstCompliancePackExporter.CsvExport> buildGstAccountantPack(ReportRange range) {
         List<GstCompliancePackExporter.CsvExport> exports = new ArrayList<>();
         List<Map<String, Object>> gstr1Rows = taxReportDAO.getGSTR1Report(range.startDate(), range.endDate());
-        exports.add(buildCsvExport("gstr1_outward.csv", List.of("Section", "Ref", "Date", "GSTIN/POS", "Recipient", "Supply", "Docs", "Taxable", "Rate%", "Tax", "Total"), mapGstr1ToReportData(gstr1Rows)));
-        exports.add(buildCsvExport("gstr1_section_summary.csv", List.of("Section", "Supply", "Rate%", "Docs", "Taxable", "Tax", "Total"), mapGstr1SectionSummaryToReportData(gstr1Rows)));
-        exports.add(buildCsvExport("gstr1_b2b.csv", List.of("GSTIN", "Recipient", "Invoice No", "Date", "POS", "Supply", "Rate%", "Taxable", "Tax", "Invoice Value"), mapGstr1SectionRowsForExport(gstr1Rows, "B2B")));
-        exports.add(buildCsvExport("gstr1_b2cl.csv", List.of("Invoice No", "Date", "POS", "Supply", "Rate%", "Taxable", "Tax", "Invoice Value"), mapGstr1SectionRowsForExport(gstr1Rows, "B2CL")));
-        exports.add(buildCsvExport("gstr1_b2cs.csv", List.of("POS", "Supply", "Rate%", "Docs", "Taxable", "Tax", "Total"), mapGstr1SectionRowsForExport(gstr1Rows, "B2CS")));
-        exports.add(buildCsvExport("gstr1_cdnr.csv", List.of("GSTIN", "Recipient", "Credit Note No", "Date", "POS", "Supply", "Rate%", "Taxable", "Tax", "Note Value"), mapGstr1SectionRowsForExport(gstr1Rows, "CDNR")));
-        exports.add(buildCsvExport("gstr1_cdnur.csv", List.of("Recipient", "Credit Note No", "Date", "POS", "Supply", "Rate%", "Taxable", "Tax", "Note Value"), mapGstr1SectionRowsForExport(gstr1Rows, "CDNUR")));
-        exports.add(buildCsvExport("gstr1_nil_exempt_non_gst.csv", List.of("Section", "POS", "Supply", "Docs", "Value"), mapGstr1NonTaxableSummaryForExport(gstr1Rows)));
-        exports.add(buildCsvExport("gstr1_doc_summary.csv", List.of("Document", "From", "To", "Total", "Cancelled", "Net Issued"), mapGstr1DocSummaryForExport(gstr1Rows)));
+        exports.add(buildCsvExport("gstr1_outward.csv", List.of("Section", "Ref", "Date", "GSTIN/POS", "Recipient", "Supply", "Docs", "Taxable", "Rate%", "Tax", "Total"), mapToObs(reportGenerationService.generatePaginatedReportPage("GSTR1", range.startDate(), range.endDate(), null, null, 0, 100000).data)));
+        exports.add(buildCsvExport("gstr1_section_summary.csv", List.of("Section", "Supply", "Rate%", "Docs", "Taxable", "Tax", "Total"), mapToObs(reportGenerationService.getGstr1SectionSummary(range.startDate(), range.endDate()))));
+        exports.add(buildCsvExport("gstr1_b2b.csv", List.of("GSTIN", "Recipient", "Invoice No", "Date", "POS", "Supply", "Rate%", "Taxable", "Tax", "Invoice Value"), mapToObs(reportGenerationService.getGstr1SectionRowsForExport(gstr1Rows, "B2B"))));
+        exports.add(buildCsvExport("gstr1_b2cl.csv", List.of("Invoice No", "Date", "POS", "Supply", "Rate%", "Taxable", "Tax", "Invoice Value"), mapToObs(reportGenerationService.getGstr1SectionRowsForExport(gstr1Rows, "B2CL"))));
+        exports.add(buildCsvExport("gstr1_b2cs.csv", List.of("POS", "Supply", "Rate%", "Docs", "Taxable", "Tax", "Total"), mapToObs(reportGenerationService.getGstr1SectionRowsForExport(gstr1Rows, "B2CS"))));
+        exports.add(buildCsvExport("gstr1_cdnr.csv", List.of("GSTIN", "Recipient", "Credit Note No", "Date", "POS", "Supply", "Rate%", "Taxable", "Tax", "Note Value"), mapToObs(reportGenerationService.getGstr1SectionRowsForExport(gstr1Rows, "CDNR"))));
+        exports.add(buildCsvExport("gstr1_cdnur.csv", List.of("Recipient", "Credit Note No", "Date", "POS", "Supply", "Rate%", "Taxable", "Tax", "Note Value"), mapToObs(reportGenerationService.getGstr1SectionRowsForExport(gstr1Rows, "CDNUR"))));
+        exports.add(buildCsvExport("gstr1_nil_exempt_non_gst.csv", List.of("Section", "POS", "Supply", "Docs", "Value"), mapToObs(reportGenerationService.getGstr1NonTaxableSummary(range.startDate(), range.endDate()))));
+        exports.add(buildCsvExport("gstr1_doc_summary.csv", List.of("Document", "From", "To", "Total", "Cancelled", "Net Issued"), mapToObs(reportGenerationService.getGstr1DocSummary(range.startDate(), range.endDate()))));
 
-        exports.add(buildCsvExport("purchase_register_inward.csv", List.of("Inv No", "Vendor", "Taxable", "Tax", "Total"), mapPurchaseInwardToReportData(purchaseDAO.getInvoicesByDateRange(range.startDateTime(), range.endDateTime()))));
-        List<Map<String, Object>> gstr2bRecs = extendedReportDAO.getPurchaseReconciliationReport(range.startDate(), range.endDate());
-        exports.add(buildCsvExport("gstr2b_reconciliation.csv", List.of("Status", "Bucket", "Books Ref", "Supplier Inv", "Date", "Vendor", "GSTIN", "POS", "Taxable", "Tax", "Total", "Tax Diff", "Action"), mapGstr2ToReportData(gstr2bRecs)));
-        exports.add(buildCsvExport("gstr2b_reconciliation_summary.csv", List.of("Status", "Bucket", "Docs", "Taxable", "Tax", "Total", "Note"), mapGstr2SummaryToReportData(gstr2bRecs)));
-        exports.add(buildCsvExport("gstr2b_supplier_summary.csv", List.of("Supplier", "GSTIN", "Docs", "Review", "Ready", "Taxable", "Tax", "Total", "Top Issue"), mapGstr2SupplierSummaryToReportData(gstr2bRecs)));
+        exports.add(buildCsvExport("purchase_register_inward.csv", List.of("Inv No", "Vendor", "Taxable", "Tax", "Total"), mapToObs(reportGenerationService.generatePaginatedReportPage("PURCHASE_REGISTER", range.startDate(), range.endDate(), range.startDateTime(), range.endDateTime(), 0, 100000).data)));
+        exports.add(buildCsvExport("gstr2b_reconciliation.csv", List.of("Status", "Bucket", "Books Ref", "Supplier Inv", "Date", "Vendor", "GSTIN", "POS", "Taxable", "Tax", "Total", "Tax Diff", "Action"), mapToObs(reportGenerationService.generateGstr2Report(range.startDate(), range.endDate()).data)));
+        exports.add(buildCsvExport("gstr2b_reconciliation_summary.csv", List.of("Status", "Bucket", "Docs", "Taxable", "Tax", "Total", "Note"), mapToObs(reportGenerationService.generateGstr2SummaryReport(range.startDate(), range.endDate()).data)));
+        exports.add(buildCsvExport("gstr2b_supplier_summary.csv", List.of("Supplier", "GSTIN", "Docs", "Review", "Ready", "Taxable", "Tax", "Total", "Top Issue"), mapToObs(reportGenerationService.generateGstr2SupplierSummaryReport(range.startDate(), range.endDate()).data)));
 
-        exports.add(buildCsvExport("gstr2b_portal_import.csv", List.of("Section", "Supplier GSTIN", "Supplier", "Doc Type", "Doc No", "Date", "POS", "RCM", "Taxable", "Tax", "Total", "ITC", "Tax Period"), mapPortalPurchaseDocsToReportData(gstPortalImportDAO.getImportedPurchaseDocs(range.startDate(), range.endDate()))));
-        exports.add(buildCsvExport("ims_portal_import.csv", List.of("Action", "ITC", "Supplier", "GSTIN", "Doc No", "Date", "POS", "Taxable", "Tax", "Total", "Section", "Tax Period", "Note"), mapImsDocsToReportData(gstPortalImportDAO.getImportedImsDocs(range.startDate(), range.endDate()))));
-        exports.add(buildCsvExport("gstr3b_draft_books.csv", List.of("Table", "Metric", "Taxable", "IGST", "CGST", "SGST", "Tax", "Note"), mapGstr3bDraftToReportData(extendedReportDAO.getGstr3bDraftBooksReport(range.startDate(), range.endDate()))));
-        exports.add(buildCsvExport("gstr3b_tieout.csv", List.of("Metric", "Books", "Portal", "Delta", "Note"), mapGstr3bTieOutToReportData(extendedReportDAO.getGstr3bTieOutReport(range.startDate(), range.endDate()))));
+        exports.add(buildCsvExport("gstr2b_portal_import.csv", List.of("Section", "Supplier GSTIN", "Supplier", "Doc Type", "Doc No", "Date", "POS", "RCM", "Taxable", "Tax", "Total", "ITC", "Tax Period"), mapToObs(reportGenerationService.generatePaginatedReportPage("GSTR2B_PORTAL", range.startDate(), range.endDate(), null, null, 0, 100000).data)));
+        exports.add(buildCsvExport("ims_portal_import.csv", List.of("Action", "ITC", "Supplier", "GSTIN", "Doc No", "Date", "POS", "Taxable", "Tax", "Total", "Section", "Tax Period", "Note"), mapToObs(reportGenerationService.generateImsReviewReport(range.startDate(), range.endDate()).data)));
+        exports.add(buildCsvExport("gstr3b_draft_books.csv", List.of("Table", "Metric", "Taxable", "IGST", "CGST", "SGST", "Tax", "Note"), mapToObs(reportGenerationService.generateGstr3bDraftReport(range.startDate(), range.endDate()).data)));
+        exports.add(buildCsvExport("gstr3b_tieout.csv", List.of("Metric", "Books", "Portal", "Delta", "Note"), mapToObs(reportGenerationService.generateGstr3bTieOutReport(range.startDate(), range.endDate()).data)));
+
         if (YearMonth.from(range.startDate()).equals(YearMonth.from(range.endDate()))) {
-            Gstr1FiledVsBooksData filed1 = buildGstr1FiledVsBooksData(range.startDate(), range.endDate());
-            if (filed1 != null && filed1.rows() != null && !filed1.rows().isEmpty()) {
-                exports.add(buildCsvExport(
-                        "gstr1_filed_vs_books.csv",
-                        List.of("Section", "Books Docs", "Books Taxable", "Books Tax", "Filed Docs", "Filed Taxable", "Filed Tax", "Delta Taxable", "Delta Tax", "Note"),
-                        filed1.rows()
-                ));
+            com.saitech.pos.service.ReportGenerationService.ReportResult filed1 = reportGenerationService.generateGstr1FiledVsBooksReport(range.startDate(), range.endDate());
+            if (filed1 != null && !filed1.data.isEmpty()) {
+                exports.add(buildCsvExport("gstr1_filed_vs_books.csv", List.of("Section", "Books Docs", "Books Taxable", "Books Tax", "Filed Docs", "Filed Taxable", "Filed Tax", "Delta Taxable", "Delta Tax", "Note"), mapToObs(filed1.data)));
             }
-            Gstr3bFiledVsBooksData filedVsBooks = buildGstr3bFiledVsBooksData(range.startDate(), range.endDate());
-            if (filedVsBooks != null && filedVsBooks.rows() != null && !filedVsBooks.rows().isEmpty()) {
-                exports.add(buildCsvExport(
-                        "gstr3b_filed_vs_books.csv",
-                        List.of("Table", "Metric", "Books Taxable", "Books Tax", "Filed Taxable", "Filed Tax", "Delta Taxable", "Delta Tax", "Note"),
-                        filedVsBooks.rows()
-                ));
+            com.saitech.pos.service.ReportGenerationService.ReportResult filed3b = reportGenerationService.generateGstr3bFiledVsBooksReport(range.startDate(), range.endDate());
+            if (filed3b != null && !filed3b.data.isEmpty()) {
+                exports.add(buildCsvExport("gstr3b_filed_vs_books.csv", List.of("Table", "Metric", "Books Taxable", "Books Tax", "Filed Taxable", "Filed Tax", "Delta Taxable", "Delta Tax", "Note"), mapToObs(filed3b.data)));
             }
         }
 
-        exports.add(buildCsvExport("hsn_summary.csv", List.of("Classification", "HSN", "Description", "UQC", "Net Content", "Qty", "Taxable", "Tax", "Total"), mapHsnToReportData(taxReportDAO.getHSNSummary(range.startDate(), range.endDate()))));
-        exports.add(buildCsvExport("hsn_inward.csv", List.of("HSN", "Description", "UQC", "Qty", "Taxable", "Tax", "Total"), mapHsnInwardToReportData(taxReportDAO.getHsnInwardSummary(range.startDate(), range.endDate()))));
-        exports.add(buildCsvExport("tax_summary.csv", List.of("Slab%", "Taxable", "Tax Amt", "Total"), mapTaxSummaryToReportData(taxReportDAO.getGSTSummaryReport(range.startDate(), range.endDate()))));
+        exports.add(buildCsvExport("hsn_summary.csv", List.of("Classification", "HSN", "Description", "UQC", "Net Content", "Qty", "Taxable", "Tax", "Total"), mapToObs(reportGenerationService.generatePaginatedReportPage("HSN_SUMMARY", range.startDate(), range.endDate(), null, null, 0, 100000).data)));
+        exports.add(buildCsvExport("hsn_inward.csv", List.of("HSN", "Description", "UQC", "Qty", "Taxable", "Tax", "Total"), mapToObs(reportGenerationService.generatePaginatedReportPage("HSN_INWARD", range.startDate(), range.endDate(), null, null, 0, 100000).data)));
+        exports.add(buildCsvExport("tax_summary.csv", List.of("Slab%", "Taxable", "Tax Amt", "Total"), mapToObs(reportGenerationService.generateTaxSummaryReport(range.startDate(), range.endDate()).data)));
 
         ReportDefinition taxIntegrityReport = findReportById("taxIntegrity");
         if (taxIntegrityReport != null && taxIntegrityReport.extendedMeta() != null) {
@@ -5274,18 +4136,8 @@ public class ReportsController implements Initializable {
         LocalDateTime eDT = reportRange.endDateTime();
         String id = report.id();
 
-        if (id.equals("DAY_BOOK")) return mapInvoicesToReportData(saleDAO.getInvoicesPage("", sDT, eDT, offset, ROWS_PER_PAGE));
-        if (id.equals("SALES_REGISTER")) return mapSalesInvoicesToReportData(saleDAO.getInvoicesPage("", sDT, eDT, offset, ROWS_PER_PAGE));
-        if (id.equals("PURCHASE_REGISTER")) return mapPurchaseInvoicesToReportData(purchaseDAO.getPurchaseInvoicesPage("", sDT, eDT, offset, ROWS_PER_PAGE));
-        if (id.equals("MOVEMENT_ANALYSIS")) return mapMovementToReportData(analyticsDAO.getMovementAnalysisPage(sDate, eDate, offset, ROWS_PER_PAGE));
-        if (id.equals("RETURNS_REGISTER")) return mapGenericMapToReportData(analyticsDAO.getReturnsRegisterPage(sDate, eDate, offset, ROWS_PER_PAGE), new String[]{"no", "ref_invoice", "date", "type", "net", "reason"});
-        if (id.equals("SCHEDULE_H1")) return mapGenericMapToReportData(h1RegisterDAO.getH1RecordsPage(sDT, eDT, offset, ROWS_PER_PAGE), new String[]{"invoice_date", "item_name", "batch_no", "net_content", "customer_name", "doctor_name", "quantity"});
-        if (id.equals("NARCOTICS_REGISTER")) return mapGenericMapToReportData(h1RegisterDAO.getNarcoticsRecordsPage(sDT, eDT, offset, ROWS_PER_PAGE), new String[]{"dispensed_at", "item_name", "net_content", "quantity", "customer_name", "doctor_name", "doctor_registration_no"});
-        if (id.equals("GSTR1")) return mapGstr1ToReportData(taxReportDAO.getGSTR1ReportPage(sDate, eDate, offset, ROWS_PER_PAGE));
-        if (id.equals("HSN_SUMMARY")) return mapHsnToReportData(taxReportDAO.getHSNSummaryPage(sDate, eDate, offset, ROWS_PER_PAGE));
-        if (id.equals("HSN_INWARD")) return mapHsnInwardToReportData(taxReportDAO.getHsnInwardSummaryPage(sDate, eDate, offset, ROWS_PER_PAGE));
-        if (id.equals("PROFIT_LOSS")) return mapPlToReportData(analyticsDAO.getProfitLossPage(sDT, eDT, offset, ROWS_PER_PAGE));
-        return Collections.emptyList();
+        com.saitech.pos.service.ReportGenerationService.ReportResult result = reportGenerationService.generatePaginatedReportPage(id, sDate, eDate, sDT, eDT, offset, ROWS_PER_PAGE);
+        return mapToObs(result.data);
     }
 
     private ReportDefinition findReportById(String reportId) {
@@ -5336,7 +4188,7 @@ public class ReportsController implements Initializable {
         if (activeReport == null || !"GSTR2".equalsIgnoreCase(activeReport.id())) {
             return;
         }
-        ReportRowMetadata rowMeta = reportRowMeta.get(row);
+        com.saitech.pos.service.ReportGenerationService.ReportMetadata rowMeta = reportRowMeta.get(row);
         if (rowMeta == null) {
             showAlert("Unavailable", "This row cannot be overridden. Regenerate the report and try again.");
             return;
@@ -5430,7 +4282,7 @@ public class ReportsController implements Initializable {
         if (activeReport == null || !"GSTR2".equalsIgnoreCase(activeReport.id())) {
             return;
         }
-        ReportRowMetadata rowMeta = reportRowMeta.get(row);
+        com.saitech.pos.service.ReportGenerationService.ReportMetadata rowMeta = reportRowMeta.get(row);
         if (rowMeta == null) {
             showAlert("Unavailable", "This row cannot be cleared. Regenerate the report and try again.");
             return;
@@ -5528,7 +4380,7 @@ public class ReportsController implements Initializable {
         if (activeReport == null || !"IMS_REVIEW".equalsIgnoreCase(activeReport.id())) {
             return;
         }
-        ReportRowMetadata rowMeta = reportRowMeta.get(row);
+        com.saitech.pos.service.ReportGenerationService.ReportMetadata rowMeta = reportRowMeta.get(row);
         if (rowMeta == null) {
             showAlert("Unavailable", "This row cannot be overridden. Regenerate the report and try again.");
             return;
@@ -5600,7 +4452,7 @@ public class ReportsController implements Initializable {
         if (activeReport == null || !"IMS_REVIEW".equalsIgnoreCase(activeReport.id())) {
             return;
         }
-        ReportRowMetadata rowMeta = reportRowMeta.get(row);
+        com.saitech.pos.service.ReportGenerationService.ReportMetadata rowMeta = reportRowMeta.get(row);
         if (rowMeta == null) {
             showAlert("Unavailable", "This row cannot be cleared. Regenerate the report and try again.");
             return;
@@ -5670,5 +4522,41 @@ public class ReportsController implements Initializable {
                 break;
             }
         }
+    }
+
+    private ObservableList<ObservableList<String>> mapToObs(List<List<String>> data) {
+        ObservableList<ObservableList<String>> obs = FXCollections.observableArrayList();
+        if (data != null) {
+            for (List<String> row : data) {
+                obs.add(FXCollections.observableArrayList(row));
+            }
+        }
+        return obs;
+    }
+
+    private BigDecimal asBigDecimal(Object val) {
+        if (val == null) return BigDecimal.ZERO;
+        if (val instanceof BigDecimal bd) return bd;
+        if (val instanceof Number n) return BigDecimal.valueOf(n.doubleValue());
+        try {
+            return new BigDecimal(val.toString());
+        } catch (Exception e) {
+            return BigDecimal.ZERO;
+        }
+    }
+
+    private ObservableList<ObservableList<String>> mapExtendedRecordsToData(List<Map<String, Object>> records, com.saitech.pos.model.ReportColumn[] columns) {
+        ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
+        if (records != null && columns != null) {
+            for (Map<String, Object> record : records) {
+                ObservableList<String> row = FXCollections.observableArrayList();
+                for (com.saitech.pos.model.ReportColumn col : columns) {
+                    Object val = record.get(col.key());
+                    row.add(val != null ? val.toString() : "");
+                }
+                data.add(row);
+            }
+        }
+        return data;
     }
 }

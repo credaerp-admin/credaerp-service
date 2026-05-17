@@ -8,6 +8,47 @@
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 -- ======================================================
+-- 1.5 INTEGRITY TRIGGERS
+-- ======================================================
+
+-- Trigger to ensure invoice total consistency (Tally-grade integrity)
+CREATE OR REPLACE FUNCTION fn_validate_invoice_total()
+RETURNS TRIGGER AS $$
+DECLARE
+    sum_items DECIMAL(18,2);
+    invoice_id INT;
+    t_id INT;
+    invoice_net DECIMAL(18,2);
+    r_off DECIMAL(18,2);
+BEGIN
+    IF (TG_OP = 'DELETE') THEN
+        invoice_id := OLD.sales_id;
+        t_id := OLD.tenant_id;
+    ELSE
+        invoice_id := NEW.sales_id;
+        t_id := NEW.tenant_id;
+    END IF;
+
+    SELECT net_amount, COALESCE(round_off, 0) INTO invoice_net, r_off FROM sales_invoice WHERE id = invoice_id AND tenant_id = t_id;
+    -- If invoice is cancelled, we might skip this check or ensure it still balances.
+    -- But usually, cancelled invoices have their items restored, not deleted.
+    
+    SELECT COALESCE(SUM(net_amount), 0) INTO sum_items FROM sales_item WHERE sales_id = invoice_id AND tenant_id = t_id;
+
+    IF invoice_net IS NOT NULL AND ABS((sum_items + r_off) - invoice_net) > 0.1 THEN
+        RAISE EXCEPTION 'Financial Integrity Violation: Invoice % total mismatch. Items sum (%) + Rounding (%) vs Invoice net (%)', invoice_id, sum_items, r_off, invoice_net;
+    END IF;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_validate_invoice_total_items ON sales_item;
+CREATE CONSTRAINT TRIGGER trg_validate_invoice_total_items
+AFTER INSERT OR UPDATE OR DELETE ON sales_item
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION fn_validate_invoice_total();
+
+-- ======================================================
 -- 2. MASTER / LOOKUP TABLES (Dependencies for other tables)
 -- ======================================================
 
@@ -205,6 +246,8 @@ CREATE TABLE IF NOT EXISTS app_user (
     phone VARCHAR(20),
     is_active BOOLEAN DEFAULT true,
     tenant_id INTEGER DEFAULT 1,
+    failed_attempts INTEGER DEFAULT 0,
+    locked_until TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -2061,4 +2104,44 @@ BEGIN
     ALTER TABLE sales_return ADD COLUMN IF NOT EXISTS return_reason VARCHAR(50);
     ALTER TABLE sales_return ADD COLUMN IF NOT EXISTS return_type VARCHAR(30) DEFAULT 'FULL';
 
+    -- P2-2: Audit log hash chain for tamper detection
+    ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS previous_hash VARCHAR(64);
+    ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS current_hash VARCHAR(64);
+
+    -- P3-3: Inventory Valuation Toggle
+    ALTER TABLE company_settings ADD COLUMN IF NOT EXISTS valuation_method VARCHAR(20) DEFAULT 'WEIGHTED_AVERAGE';
+
 END $$;
+
+-- P3-1: GSTR-1 Materialized Cache for Performance
+CREATE UNLOGGED TABLE IF NOT EXISTS gstr1_materialized_cache (
+    id SERIAL PRIMARY KEY,
+    tenant_id INTEGER NOT NULL,
+    period_start DATE NOT NULL,
+    period_end DATE NOT NULL,
+    section VARCHAR(50),
+    invoice_no VARCHAR(100),
+    invoice_date DATE,
+    gstin VARCHAR(20),
+    recipient_name VARCHAR(255),
+    pos_state_code VARCHAR(10),
+    supply_nature VARCHAR(20),
+    rate NUMERIC(10,2),
+    taxable_value NUMERIC(15,2),
+    total_cgst NUMERIC(15,2),
+    total_sgst NUMERIC(15,2),
+    total_igst NUMERIC(15,2),
+    total_tax NUMERIC(15,2),
+    total_value NUMERIC(15,2),
+    total_invoice_value NUMERIC(15,2),
+    reverse_charge BOOLEAN,
+    invoice_type VARCHAR(50),
+    document_type VARCHAR(50),
+    original_invoice_no VARCHAR(100),
+    original_invoice_date DATE,
+    document_count INT,
+    cess_amount NUMERIC(15,2),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_gstr1_cache_lookup ON gstr1_materialized_cache(tenant_id, period_start, period_end);
+

@@ -102,6 +102,11 @@ public class TaxCalculationService {
         BigDecimal sgst = BigDecimal.ZERO;
         BigDecimal igst = BigDecimal.ZERO;
 
+        com.saitech.pos.model.CompanySettings settings = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+        if (settings != null && settings.isCompositionScheme()) {
+            return new TaxBreakdown(netAmount, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, netAmount, BigDecimal.ZERO);
+        }
+
         if (taxPercent.compareTo(BigDecimal.ZERO) > 0) {
             if (isInterstate) {
                 igst = totalTax;

@@ -26,6 +26,30 @@ import java.util.Objects;
 
 public class ExtendedReportDAO {
     private static final Logger logger = LoggerFactory.getLogger(ExtendedReportDAO.class);
+    private final CompanySettingsDAO companySettingsDAO = new CompanySettingsDAO();
+
+    @FunctionalInterface
+    private interface ParameterBinder {
+        void bind(PreparedStatement ps) throws SQLException;
+    }
+
+    private void benchmarkQuery(String reportName, String sql, ParameterBinder binder) {
+        if (!"true".equals(System.getProperty("performance.benchmark"))) {
+            return;
+        }
+        String explainSql = "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql;
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(explainSql)) {
+            binder.bind(ps);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    logger.info("=== PERFORMANCE BENCHMARK: {} ===\n{}", reportName, rs.getString(1));
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Failed to execute benchmark for " + reportName, e);
+        }
+    }
 
     public List<Map<String, Object>> getGstr3bTieOutReport(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -820,7 +844,39 @@ public class ExtendedReportDAO {
      */
     public List<Map<String, Object>> getItemWiseStockValuationReport() {
         List<Map<String, Object>> rows = new ArrayList<>();
-        String sql =
+        String valuationMethod = companySettingsDAO.getSettings().getValuationMethod();
+        boolean isWeightedAvg = "WEIGHTED_AVERAGE".equalsIgnoreCase(valuationMethod);
+
+        String sql;
+        if (isWeightedAvg) {
+            // Weighted Average: Use average cost of all current batches applied to total stock
+            sql = "WITH item_totals AS (" +
+                  "  SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, " +
+                  "         SUM(ib.quantity)::bigint AS stock_qty, " +
+                  "         SUM(COALESCE(ib.quantity, 0)) AS total_qty_raw, " +
+                  "         SUM(COALESCE(ib.quantity, 0) * (COALESCE(ib.purchase_rate, 0) / NULLIF(COALESCE(i.ratio, 1), 0))) AS total_cost_raw, " +
+                  "         SUM(COALESCE(ib.quantity, 0) * (COALESCE(ib.mrp, 0) / NULLIF(COALESCE(i.ratio, 1), 0))) AS total_mrp_raw " +
+                  "  FROM item i " +
+                  "  JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
+                  "  WHERE i.tenant_id = ? AND COALESCE(ib.quantity, 0) > 0 " +
+                  "  GROUP BY i.id, i.name, i.ratio " +
+                  "), master_only AS (" +
+                  "  SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, i.current_stock::bigint AS stock_qty, " +
+                  "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(i.purchase_rate, 0) AS cost_value, " +
+                  "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(i.mrp, 0) AS mrp_value " +
+                  "  FROM item i " +
+                  "  WHERE i.tenant_id = ? AND COALESCE(i.current_stock, 0) > 0 " +
+                  "    AND NOT EXISTS (" +
+                  "      SELECT 1 FROM item_batch ib2 WHERE ib2.item_id = i.id AND ib2.tenant_id = i.tenant_id AND COALESCE(ib2.quantity, 0) > 0" +
+                  "    )" +
+                  ") " +
+                  "SELECT item_id, item_name, ratio, stock_qty, total_cost_raw AS cost_value, total_mrp_raw AS mrp_value FROM item_totals " +
+                  "UNION ALL " +
+                  "SELECT * FROM master_only " +
+                  "ORDER BY item_name";
+        } else {
+            // FIFO / Batch-wise (Standard)
+            sql =
                 "WITH batch_lines AS (" +
                 "  SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, " +
                 "         SUM(ib.quantity)::bigint AS stock_qty, " +
@@ -844,6 +900,12 @@ public class ExtendedReportDAO {
                 "UNION ALL " +
                 "SELECT * FROM master_only WHERE stock_qty > 0 " +
                 "ORDER BY item_name";
+        }
+
+        benchmarkQuery("Stock Valuation (" + valuationMethod + ")", sql, ps -> {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+        });
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -2431,23 +2493,5 @@ public class ExtendedReportDAO {
             logger.error("Error generating audit trail report", e);
         }
         return rows;
-    }
-
-    public List<Map<String, Object>> getTrialBalanceReport(LocalDate start, LocalDate end) {
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            return new GlVoucherDAO().trialBalance(conn, TenantContext.getCurrentTenantId(), start, end);
-        } catch (SQLException e) {
-            logger.error("Error generating trial balance", e);
-            return new ArrayList<>();
-        }
-    }
-
-    public List<Map<String, Object>> getGlVoucherRegisterReport(LocalDate start, LocalDate end) {
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            return new GlVoucherDAO().voucherRegister(conn, TenantContext.getCurrentTenantId(), start, end);
-        } catch (SQLException e) {
-            logger.error("Error generating GL voucher register", e);
-            return new ArrayList<>();
-        }
     }
 }

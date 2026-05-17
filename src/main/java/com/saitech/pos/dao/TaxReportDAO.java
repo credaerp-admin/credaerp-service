@@ -18,14 +18,37 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import com.saitech.pos.exception.GstReportingException;
 
 public class TaxReportDAO {
     private static final Logger logger = LoggerFactory.getLogger(TaxReportDAO.class);
+
+    @FunctionalInterface
+    private interface ParameterBinder {
+        void bind(PreparedStatement ps) throws SQLException;
+    }
+
+    private void benchmarkQuery(String reportName, String sql, ParameterBinder binder) {
+        if (!"true".equals(System.getProperty("performance.benchmark"))) {
+            return;
+        }
+        String explainSql = "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql;
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(explainSql)) {
+            binder.bind(ps);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    logger.info("=== PERFORMANCE BENCHMARK: {} ===\n{}", reportName, rs.getString(1));
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Failed to execute benchmark for " + reportName, e);
+        }
+    }
 
     /** Logs intra-state CGST/SGST asymmetry without altering book values (Tally-grade fidelity). */
     private static void logIntraStateCgstSgstMismatchIfAny(BigDecimal igst, BigDecimal cgst, BigDecimal sgst, String context) {
@@ -72,6 +95,17 @@ public class TaxReportDAO {
                      "FROM net_base " +
                      "GROUP BY gst_rate " +
                      "ORDER BY gst_rate";
+
+        benchmarkQuery("GST Summary", sql, ps -> {
+            ps.setTimestamp(1, Timestamp.valueOf(start.atStartOfDay()));
+            ps.setTimestamp(2, Timestamp.valueOf(end.atTime(23, 59, 59)));
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            ps.setTimestamp(5, Timestamp.valueOf(start.atStartOfDay()));
+            ps.setTimestamp(6, Timestamp.valueOf(end.atTime(23, 59, 59)));
+            ps.setInt(7, TenantContext.getCurrentTenantId());
+            ps.setInt(8, TenantContext.getCurrentTenantId());
+        });
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -141,6 +175,18 @@ public class TaxReportDAO {
             "  COALESCE(SUM(sgst_amount), 0) AS total_sgst," +
             "  COALESCE(SUM(igst_amount), 0) AS total_igst" +
             " FROM outward_base";
+
+        benchmarkQuery("GST Overall Summary", sql, ps -> {
+            Timestamp startTs = Timestamp.valueOf(start.atStartOfDay());
+            Timestamp endTs = Timestamp.valueOf(end.atTime(23, 59, 59));
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setTimestamp(1, startTs);
+            ps.setTimestamp(2, endTs);
+            ps.setInt(3, tenantId);
+            ps.setTimestamp(4, startTs);
+            ps.setTimestamp(5, endTs);
+            ps.setInt(6, tenantId);
+        });
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -359,16 +405,19 @@ public class TaxReportDAO {
     }
 
     public int getGSTR1ReportCount(LocalDate start, LocalDate end) {
-        String sql = "SELECT COUNT(*) FROM (" + buildGstr1PreparedRowsQuery() + ") AS gstr1_rows";
+        prepareGstr1CacheIfNeeded(start, end);
+        String sql = "SELECT COUNT(*) FROM gstr1_materialized_cache WHERE tenant_id = ? AND period_start = ? AND period_end = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            bindGstr1QueryParameters(ps, start, end);
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setDate(2, java.sql.Date.valueOf(start));
+            ps.setDate(3, java.sql.Date.valueOf(end));
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) return rs.getInt(1);
             }
         } catch (SQLException e) {
-            logger.error("Error counting GSTR-1 records", e);
+            logger.error("Error counting GSTR-1 records from cache", e);
         }
         return 0;
     }
@@ -382,8 +431,9 @@ public class TaxReportDAO {
     }
 
     public List<Map<String, Object>> getGSTR1ReportPage(LocalDate start, LocalDate end, int offset, int limit) {
+        prepareGstr1CacheIfNeeded(start, end);
         List<Map<String, Object>> reports = new ArrayList<>();
-        String sql = "SELECT * FROM (" + buildGstr1PreparedRowsQuery() + ") AS final_data" +
+        String sql = "SELECT * FROM gstr1_materialized_cache WHERE tenant_id = ? AND period_start = ? AND period_end = ?" +
                 " ORDER BY CASE section " +
                 "   WHEN 'B2B' THEN 1 WHEN 'EXP' THEN 2 WHEN 'B2CL' THEN 3 WHEN 'B2CS' THEN 4 " +
                 "   WHEN 'CDNR' THEN 5 WHEN 'CDNUR' THEN 6 " +
@@ -394,9 +444,11 @@ public class TaxReportDAO {
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            int idx = bindGstr1QueryParameters(ps, start, end);
-            ps.setInt(idx++, limit);
-            ps.setInt(idx, offset);
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setDate(2, java.sql.Date.valueOf(start));
+            ps.setDate(3, java.sql.Date.valueOf(end));
+            ps.setInt(4, limit);
+            ps.setInt(5, offset);
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -404,7 +456,7 @@ public class TaxReportDAO {
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error generating GSTR-1 report page", e);
+            logger.error("Error generating GSTR-1 report page from cache", e);
         }
         return reports;
     }
@@ -436,6 +488,12 @@ public class TaxReportDAO {
     public List<Map<String, Object>> getHSNSummaryPage(LocalDate start, LocalDate end, int offset, int limit) {
         List<Map<String, Object>> reports = new ArrayList<>();
         String sql = buildHsnSummaryQuery() + " ORDER BY classification ASC, hsn_code ASC LIMIT ? OFFSET ?";
+
+        benchmarkQuery("HSN Summary", sql, ps -> {
+            int idx = bindHsnSummaryParameters(ps, start, end);
+            ps.setInt(idx++, limit);
+            ps.setInt(idx, offset);
+        });
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -547,11 +605,76 @@ public class TaxReportDAO {
         return 5;
     }
 
+    private void prepareGstr1CacheIfNeeded(LocalDate start, LocalDate end) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        
+        String checkSql = "SELECT COUNT(*) FROM gstr1_materialized_cache " +
+                          "WHERE tenant_id = ? AND period_start = ? AND period_end = ? " +
+                          "AND created_at > CURRENT_TIMESTAMP - INTERVAL '5 minutes'";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(checkSql)) {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, java.sql.Date.valueOf(start));
+            ps.setDate(3, java.sql.Date.valueOf(end));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getInt(1) > 0) {
+                    return; // Cache is fresh
+                }
+            }
+        } catch (SQLException e) {
+            logger.warn("Error checking GSTR-1 cache, will regenerate", e);
+        }
+
+        String deleteSql = "DELETE FROM gstr1_materialized_cache WHERE tenant_id = ? AND period_start = ? AND period_end = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(deleteSql)) {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, java.sql.Date.valueOf(start));
+            ps.setDate(3, java.sql.Date.valueOf(end));
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Error clearing GSTR-1 cache", e);
+        }
+
+        String insertSql = "INSERT INTO gstr1_materialized_cache (tenant_id, period_start, period_end, " +
+                "section, invoice_no, invoice_date, gstin, recipient_name, pos_state_code, supply_nature, rate, " +
+                "taxable_value, total_cgst, total_sgst, total_igst, total_tax, total_value, total_invoice_value, " +
+                "reverse_charge, invoice_type, document_type, original_invoice_no, original_invoice_date, " +
+                "document_count, cess_amount) " +
+                "SELECT ?, ?, ?, section, invoice_no, invoice_date, gstin, recipient_name, pos_state_code, supply_nature, rate, " +
+                "taxable_value, total_cgst, total_sgst, total_igst, total_tax, total_value, total_invoice_value, " +
+                "reverse_charge, invoice_type, document_type, original_invoice_no, original_invoice_date, " +
+                "document_count, cess_amount FROM (" + buildGstr1PreparedRowsQuery() + ") AS final_data";
+
+        benchmarkQuery("GSTR-1 Materialization", insertSql, ps -> {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, java.sql.Date.valueOf(start));
+            ps.setDate(3, java.sql.Date.valueOf(end));
+            bindGstr1QueryParameters(ps, start, end, 4);
+        });
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(insertSql)) {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, java.sql.Date.valueOf(start));
+            ps.setDate(3, java.sql.Date.valueOf(end));
+            bindGstr1QueryParameters(ps, start, end, 4);
+            int rows = ps.executeUpdate();
+            logger.info("Materialized {} rows into GSTR-1 cache for period {} to {}", rows, start, end);
+        } catch (SQLException e) {
+            logger.error("Error populating GSTR-1 cache", e);
+        }
+    }
+
     private int bindGstr1QueryParameters(PreparedStatement ps, LocalDate start, LocalDate end) throws SQLException {
+        return bindGstr1QueryParameters(ps, start, end, 1);
+    }
+
+    private int bindGstr1QueryParameters(PreparedStatement ps, LocalDate start, LocalDate end, int startIdx) throws SQLException {
         CompanySettings settings = companySettingsDAO.getSettings();
         String companyStateCode = settings != null && settings.getStateCode() != null ? settings.getStateCode().trim() : "";
 
-        int idx = 1;
+        int idx = startIdx;
         Timestamp startTs = Timestamp.valueOf(start.atStartOfDay());
         Timestamp endTs = Timestamp.valueOf(end.atTime(23, 59, 59));
         int tenantId = TenantContext.getCurrentTenantId();

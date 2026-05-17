@@ -10,6 +10,7 @@ import javafx.collections.ObservableList;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Objects;
 import java.util.Optional;
 
 public class POSCartService {
@@ -117,7 +118,7 @@ public class POSCartService {
             saleItem.setQuantity(1);
         }
 
-        saleItem.setTaxPercent(item.getTaxPercent() != null ? item.getTaxPercent() : BigDecimal.ZERO);
+        saleItem.setTaxPercent(item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO);
         saleItem.setCessPercent(item.getCessPercent() != null ? item.getCessPercent() : BigDecimal.ZERO);
         return saleItem;
     }

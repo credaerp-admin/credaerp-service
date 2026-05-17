@@ -58,6 +58,45 @@ public class DayClosureDAO {
         return null;
     }
 
+    public DayClosure getClosureById(int id) {
+        String sql = "SELECT * FROM day_closure WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    DayClosure closure = new DayClosure();
+                    populateClosureFromResultSet(rs, closure);
+                    return closure;
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error finding closure by id: {}", id, e);
+        }
+        return null;
+    }
+
+    public java.util.List<DayClosure> getRecentClosures(int limit) {
+        java.util.List<DayClosure> closures = new java.util.ArrayList<>();
+        String sql = "SELECT * FROM day_closure WHERE tenant_id = ? ORDER BY closure_date DESC, id DESC LIMIT ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setInt(2, limit);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    DayClosure closure = new DayClosure();
+                    populateClosureFromResultSet(rs, closure);
+                    closures.add(closure);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error finding recent closures", e);
+        }
+        return closures;
+    }
+
     /**
      * Returns true if a CLOSED shift record exists for the given date.
      * Used by Sales/Purchase DAOs to enforce the edit-lock on closed periods.
@@ -154,11 +193,6 @@ public class DayClosureDAO {
         Timestamp startTime = Timestamp.valueOf(openedAt);
         Timestamp endTime = Timestamp.valueOf(LocalDateTime.now());
 
-        // 2. Fetch expected totals
-        BigDecimal systemCash = BigDecimal.ZERO;
-        BigDecimal systemUpi = BigDecimal.ZERO;
-        BigDecimal systemCard = BigDecimal.ZERO;
-
         String paymentSql = "SELECT payment_mode, COALESCE(SUM(amount), 0) as total FROM (" +
                 "SELECT sip.payment_mode, sip.amount " +
                 "FROM sales_invoice_payment sip " +
@@ -204,36 +238,6 @@ public class DayClosureDAO {
                 "AND tenant_id = ? " +
                 ") payment_ledger GROUP BY payment_mode";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(paymentSql)) {
-            int tenantId = TenantContext.getCurrentTenantId();
-            
-            // Set parameters for all UNION branches
-            for (int i = 0; i < 8; i++) {
-                ps.setTimestamp(i * 3 + 1, startTime);
-                ps.setTimestamp(i * 3 + 2, endTime);
-                ps.setInt(i * 3 + 3, tenantId);
-            }
-
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    String mode = JdbcUtil.safeGetString(rs, "payment_mode");
-                    BigDecimal total = JdbcUtil.safeGetBigDecimal(rs, "total");
-                    if ("Cash".equalsIgnoreCase(mode)) systemCash = systemCash.add(total);
-                    else if ("UPI".equalsIgnoreCase(mode)) systemUpi = systemUpi.add(total);
-                    else if ("Card".equalsIgnoreCase(mode)) systemCard = systemCard.add(total);
-                }
-            }
-        } catch (SQLException e) {
-            logger.error("Error fetching payments for shift", e);
-        }
-
-        closure.setSystemCash(systemCash);
-        closure.setSystemUpi(systemUpi);
-        closure.setSystemCard(systemCard);
-        closure.setSystemTotalExpected(closure.getOpeningBalance().add(systemCash).add(systemUpi).add(systemCard));
-
-        // 3. Fetch detailed financial metrics (Phase 2)
         String financialSql = "SELECT " +
             "(SELECT COUNT(*) FROM sales_invoice WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')) as s_count, " +
             "(SELECT SUM(net_amount) FROM sales_invoice WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')) as s_value, " +
@@ -248,44 +252,6 @@ public class DayClosureDAO {
             "(SELECT COALESCE(SUM(current_balance), 0) FROM customer WHERE tenant_id = ?) as out_rec, " +
             "(SELECT COALESCE(SUM(outstanding_balance), 0) FROM vendor WHERE tenant_id = ?) as out_pay";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(financialSql)) {
-            int tenantId = TenantContext.getCurrentTenantId();
-            for (int i = 0; i < 10; i++) {
-                ps.setTimestamp(i * 3 + 1, startTime);
-                ps.setTimestamp(i * 3 + 2, endTime);
-                ps.setInt(i * 3 + 3, tenantId);
-            }
-            ps.setInt(31, tenantId);
-            ps.setInt(32, tenantId);
-
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    closure.setSalesCount(rs.getInt("s_count"));
-                    closure.setSalesValue(JdbcUtil.safeGetBigDecimal(rs, "s_value"));
-                    closure.setReturnsCount(rs.getInt("r_count"));
-                    closure.setReturnsValue(JdbcUtil.safeGetBigDecimal(rs, "r_value"));
-                    
-                    BigDecimal sCgst = JdbcUtil.safeGetBigDecimal(rs, "s_cgst");
-                    BigDecimal sSgst = JdbcUtil.safeGetBigDecimal(rs, "s_sgst");
-                    BigDecimal sIgst = JdbcUtil.safeGetBigDecimal(rs, "s_igst");
-                    BigDecimal rCgst = JdbcUtil.safeGetBigDecimal(rs, "r_cgst");
-                    BigDecimal rSgst = JdbcUtil.safeGetBigDecimal(rs, "r_sgst");
-                    BigDecimal rIgst = JdbcUtil.safeGetBigDecimal(rs, "r_igst");
-                    
-                    closure.setTotalCgst(sCgst.subtract(rCgst));
-                    closure.setTotalSgst(sSgst.subtract(rSgst));
-                    closure.setTotalIgst(sIgst.subtract(rIgst));
-                    
-                    closure.setOutstandingReceivables(JdbcUtil.safeGetBigDecimal(rs, "out_rec"));
-                    closure.setOutstandingPayables(JdbcUtil.safeGetBigDecimal(rs, "out_pay"));
-                }
-            }
-        } catch (SQLException e) {
-            logger.error("Error fetching financial metrics for shift", e);
-        }
-
-        // 4. Calculate Gross Profit for the period
         String profitSql = "SELECT SUM(profit) as total_profit FROM (" +
             "SELECT (si.taxable_value - (si.quantity * si.purchase_rate)) as profit " +
             "FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id " +
@@ -297,23 +263,85 @@ public class DayClosureDAO {
             "WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ?" +
             ") p";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(profitSql)) {
-            int tenantId = TenantContext.getCurrentTenantId();
-            ps.setTimestamp(1, startTime);
-            ps.setTimestamp(2, endTime);
-            ps.setInt(3, tenantId);
-            ps.setTimestamp(4, startTime);
-            ps.setTimestamp(5, endTime);
-            ps.setInt(6, tenantId);
+        // FIX O-1: Use a single DB connection for all financial queries in this method.
+        // Previously opened 3 separate connections, risking partial reads across snapshots.
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            // 2. Fetch payment totals
+            BigDecimal systemCash = BigDecimal.ZERO;
+            BigDecimal systemUpi = BigDecimal.ZERO;
+            BigDecimal systemCard = BigDecimal.ZERO;
 
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    closure.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs, "total_profit"));
+            try (PreparedStatement ps = conn.prepareStatement(paymentSql)) {
+                int tenantId = TenantContext.getCurrentTenantId();
+                for (int i = 0; i < 8; i++) {
+                    ps.setTimestamp(i * 3 + 1, startTime);
+                    ps.setTimestamp(i * 3 + 2, endTime);
+                    ps.setInt(i * 3 + 3, tenantId);
+                }
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String mode = JdbcUtil.safeGetString(rs, "payment_mode");
+                        BigDecimal total = JdbcUtil.safeGetBigDecimal(rs, "total");
+                        if ("Cash".equalsIgnoreCase(mode)) systemCash = systemCash.add(total);
+                        else if ("UPI".equalsIgnoreCase(mode)) systemUpi = systemUpi.add(total);
+                        else if ("Card".equalsIgnoreCase(mode)) systemCard = systemCard.add(total);
+                    }
+                }
+            }
+
+            closure.setSystemCash(systemCash);
+            closure.setSystemUpi(systemUpi);
+            closure.setSystemCard(systemCard);
+            closure.setSystemTotalExpected(closure.getOpeningBalance().add(systemCash).add(systemUpi).add(systemCard));
+
+            // 3. Fetch detailed financial metrics — reuse same connection
+            try (PreparedStatement ps = conn.prepareStatement(financialSql)) {
+                int tenantId = TenantContext.getCurrentTenantId();
+                for (int i = 0; i < 10; i++) {
+                    ps.setTimestamp(i * 3 + 1, startTime);
+                    ps.setTimestamp(i * 3 + 2, endTime);
+                    ps.setInt(i * 3 + 3, tenantId);
+                }
+                ps.setInt(31, tenantId);
+                ps.setInt(32, tenantId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        closure.setSalesCount(rs.getInt("s_count"));
+                        closure.setSalesValue(JdbcUtil.safeGetBigDecimal(rs, "s_value"));
+                        closure.setReturnsCount(rs.getInt("r_count"));
+                        closure.setReturnsValue(JdbcUtil.safeGetBigDecimal(rs, "r_value"));
+                        BigDecimal sCgst = JdbcUtil.safeGetBigDecimal(rs, "s_cgst");
+                        BigDecimal sSgst = JdbcUtil.safeGetBigDecimal(rs, "s_sgst");
+                        BigDecimal sIgst = JdbcUtil.safeGetBigDecimal(rs, "s_igst");
+                        BigDecimal rCgst = JdbcUtil.safeGetBigDecimal(rs, "r_cgst");
+                        BigDecimal rSgst = JdbcUtil.safeGetBigDecimal(rs, "r_sgst");
+                        BigDecimal rIgst = JdbcUtil.safeGetBigDecimal(rs, "r_igst");
+                        closure.setTotalCgst(sCgst.subtract(rCgst));
+                        closure.setTotalSgst(sSgst.subtract(rSgst));
+                        closure.setTotalIgst(sIgst.subtract(rIgst));
+                        closure.setOutstandingReceivables(JdbcUtil.safeGetBigDecimal(rs, "out_rec"));
+                        closure.setOutstandingPayables(JdbcUtil.safeGetBigDecimal(rs, "out_pay"));
+                    }
+                }
+            }
+
+            // 4. Calculate Gross Profit — reuse same connection
+            try (PreparedStatement ps = conn.prepareStatement(profitSql)) {
+                int tenantId = TenantContext.getCurrentTenantId();
+                ps.setTimestamp(1, startTime);
+                ps.setTimestamp(2, endTime);
+                ps.setInt(3, tenantId);
+                ps.setTimestamp(4, startTime);
+                ps.setTimestamp(5, endTime);
+                ps.setInt(6, tenantId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        closure.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs, "total_profit"));
+                    }
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error calculating gross profit for shift", e);
+            logger.error("Error fetching financial summary for shift", e);
         }
 
         return closure;
@@ -321,6 +349,7 @@ public class DayClosureDAO {
 
     private void populateClosureFromResultSet(ResultSet rs, DayClosure closure) throws SQLException {
         closure.setId(rs.getInt("id"));
+        closure.setClosureDate(JdbcUtil.safeGetLocalDate(rs, "closure_date"));
         closure.setStatus(rs.getString("status"));
         closure.setOpenedAt(JdbcUtil.safeGetLocalDateTime(rs, "opened_at"));
         closure.setClosedBy(rs.getInt("closed_by"));
@@ -442,7 +471,7 @@ public class DayClosureDAO {
                     ps.setString(10, closure.getNotes());
                     ps.setInt(11, TenantContext.getCurrentTenantId());
                     ps.setString(12, closure.getStatus());
-                    ps.setTimestamp(13, Timestamp.valueOf(closure.getOpenedAt()));
+                    ps.setTimestamp(13, closure.getOpenedAt() != null ? Timestamp.valueOf(closure.getOpenedAt()) : Timestamp.valueOf(LocalDateTime.now()));
                     ps.setInt(14, closure.getSalesCount());
                     ps.setBigDecimal(15, closure.getSalesValue());
                     ps.setInt(16, closure.getReturnsCount());
@@ -526,21 +555,55 @@ public class DayClosureDAO {
     }
 
     private void snapshotTaxDigest(Connection conn, DayClosure closure) throws SQLException {
-        String sql = "INSERT INTO day_closure_tax_digest (closure_id, total_taxable, total_cgst, total_sgst, total_igst, invoice_count, tenant_id) " +
-                     "VALUES (?, ?, ?, ?, ?, ?, ?)";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+        // P1-4 Fix: query actual net taxable_value from line items instead of
+        // approximating as (net_sales - net_returns - net_taxes), which drifts
+        // when round_off or discount adjustments are present.
+        String taxableSql = "SELECT " +
+            "  COALESCE(SUM(s_tax), 0) - COALESCE(SUM(r_tax), 0) AS net_taxable " +
+            "FROM (" +
+            "  SELECT SUM(si.taxable_value) AS s_tax, 0 AS r_tax " +
+            "  FROM sales_item si " +
+            "  JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
+            "  WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
+            "    AND sinv.tenant_id = ? AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
+            "  UNION ALL " +
+            "  SELECT 0 AS s_tax, SUM(sri.taxable_value) AS r_tax " +
+            "  FROM sales_return_item sri " +
+            "  JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
+            "  WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ? " +
+            ") t";
+
+        BigDecimal netTaxable = BigDecimal.ZERO;
+        LocalDateTime openedAt = closure.getOpenedAt() != null ? closure.getOpenedAt() : closure.getClosureDate().atStartOfDay();
+        java.sql.Timestamp startTs = java.sql.Timestamp.valueOf(openedAt);
+        java.sql.Timestamp endTs   = java.sql.Timestamp.valueOf(java.time.LocalDateTime.now());
+        int tenantId = TenantContext.getCurrentTenantId();
+
+        try (PreparedStatement ps = conn.prepareStatement(taxableSql)) {
+            ps.setTimestamp(1, startTs);
+            ps.setTimestamp(2, endTs);
+            ps.setInt(3, tenantId);
+            ps.setTimestamp(4, startTs);
+            ps.setTimestamp(5, endTs);
+            ps.setInt(6, tenantId);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) netTaxable = JdbcUtil.safeGetBigDecimal(rs, "net_taxable");
+            }
+        }
+
+        String insertSql = "INSERT INTO day_closure_tax_digest " +
+                           "(closure_id, total_taxable, total_cgst, total_sgst, total_igst, invoice_count, tenant_id) " +
+                           "VALUES (?, ?, ?, ?, ?, ?, ?)";
+        try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
             ps.setInt(1, closure.getId());
-            // Approximate taxable value: Sales Value - (Returns Value + Taxes)
-            BigDecimal netValue = closure.getSalesValue().subtract(closure.getReturnsValue());
-            BigDecimal netTax = closure.getTotalCgst().add(closure.getTotalSgst()).add(closure.getTotalIgst());
-            ps.setBigDecimal(2, netValue.subtract(netTax)); 
+            ps.setBigDecimal(2, netTaxable);
             ps.setBigDecimal(3, closure.getTotalCgst());
             ps.setBigDecimal(4, closure.getTotalSgst());
             ps.setBigDecimal(5, closure.getTotalIgst());
-            ps.setInt(6, closure.getSalesCount());
-            ps.setInt(7, TenantContext.getCurrentTenantId());
+            ps.setInt(6, closure.getSalesCount() - closure.getReturnsCount());
+            ps.setInt(7, tenantId);
             ps.executeUpdate();
-            logger.info("Tax digest archived for closure_id={}", closure.getId());
+            logger.info("Tax digest archived for closure_id={} with net_taxable={}", closure.getId(), netTaxable);
         }
     }
 }

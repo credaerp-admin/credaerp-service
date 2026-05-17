@@ -1099,7 +1099,7 @@ public abstract class BaseE2ETest extends ApplicationTest {
 
     private void seedReferenceData(Connection conn) throws SQLException {
         try (PreparedStatement roleStmt = conn.prepareStatement(
-                "INSERT INTO role (name, description) VALUES (?, ?) ON CONFLICT (name) DO NOTHING")) {
+                "INSERT INTO role (name, description, tenant_id) VALUES (?, ?, ?) ON CONFLICT (name, tenant_id) DO NOTHING")) {
             insertRole(roleStmt, "ADMIN", "Administrator with full access");
             insertRole(roleStmt, "MANAGER", "Manager with elevated privileges");
             insertRole(roleStmt, "PHARMACIST", "Licensed pharmacist with dispensing and inventory access");
@@ -1186,6 +1186,7 @@ public abstract class BaseE2ETest extends ApplicationTest {
     private void insertRole(PreparedStatement ps, String name, String description) throws SQLException {
         ps.setString(1, name);
         ps.setString(2, description);
+        ps.setInt(3, E2E_TENANT_ID);
         ps.executeUpdate();
     }
 

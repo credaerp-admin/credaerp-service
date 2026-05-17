@@ -49,7 +49,7 @@ public class SaleDAO {
     private YearEndDAO yearEndDAO = new YearEndDAO();
     private CustomerLedgerDAO customerLedgerDAO = new CustomerLedgerDAO();
 
-    public int saveSale(SaleInvoice invoice) {
+    public int saveSaleTransaction(Connection conn, SaleInvoice invoice) throws SQLException {
         if (invoice == null || invoice.getItems() == null || invoice.getItems().isEmpty()) {
             logger.warn("Validation failed: Sale invoice must have items.");
             return 0;
@@ -104,14 +104,10 @@ public class SaleDAO {
         applyComplianceDefaults(invoice);
 
         int invoiceId = 0;
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            boolean originalAutoCommit = conn.getAutoCommit();
-            try {
-                conn.setAutoCommit(false);
-                validateCustomerCreditLimit(conn, invoice);
+        validateCustomerCreditLimit(conn, invoice);
 
-                // Generate invoice number
-                String invoiceNo = generateInvoiceNo();
+        // Generate invoice number
+        String invoiceNo = generateInvoiceNo();
 
                 // Phase 2: E-Invoice Readiness
                 // H2 Audit Fix: Use cached settings to avoid DB hit on every transaction
@@ -132,8 +128,9 @@ public class SaleDAO {
                         "transaction_id, terminal_id, payment_response, round_off, tenant_id, " +
                         "original_invoice_no, original_invoice_date, is_amendment, " +
                         "irn, ack_no, ack_date, signed_qr_code, transporter_id, transporter_name, vehicle_no, distance, " +
-                        "irn_status, irn_error_msg, irn_retry_count, last_retry_at, exchange_linked_invoice_id) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                        "irn_status, irn_error_msg, irn_retry_count, last_retry_at, exchange_linked_invoice_id, " +
+                        "recipient_email, recipient_mobile, supply_date_time, eway_bill_no, transporter_gstin) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
                 try (PreparedStatement psInvoice = conn.prepareStatement(sqlInvoice, Statement.RETURN_GENERATED_KEYS)) {
                     int paramIndex = 1;
@@ -191,6 +188,11 @@ public class SaleDAO {
                     psInvoice.setInt(paramIndex++, invoice.getIrnRetryCount());
                     psInvoice.setTimestamp(paramIndex++, invoice.getLastRetryAt() != null ? Timestamp.valueOf(invoice.getLastRetryAt()) : null);
                     psInvoice.setObject(paramIndex++, invoice.getExchangeLinkedInvoiceId() != null && invoice.getExchangeLinkedInvoiceId() > 0 ? invoice.getExchangeLinkedInvoiceId() : null);
+                    psInvoice.setString(paramIndex++, invoice.getRecipientEmail());
+                    psInvoice.setString(paramIndex++, invoice.getRecipientMobile());
+                    psInvoice.setTimestamp(paramIndex++, invoice.getSupplyDateTime() != null ? Timestamp.valueOf(invoice.getSupplyDateTime()) : null);
+                    psInvoice.setString(paramIndex++, invoice.getEwayBillNo());
+                    psInvoice.setString(paramIndex++, invoice.getTransporterGstin());
 
                     psInvoice.executeUpdate();
 
@@ -330,64 +332,45 @@ public class SaleDAO {
 
                 GeneralLedgerService.tryPostSaleVoucher(conn, invoice, invoiceId, invoiceNo);
 
-                conn.commit();
-                
-                // pg_notify for event-driven dashboard refresh
-                try (Statement notifyStmt = conn.createStatement()) {
-                    notifyStmt.execute("NOTIFY dashboard_refresh");
-                } catch (Exception e) {
-                    logger.warn("pg_notify failed: {}", e.getMessage());
-                }
-
-                invoice.setId(invoiceId);
-                invoice.setInvoiceNo(invoiceNo);
-
-                // Publish Event to UI
-                EventBus.publish(new SaleCompletedEvent(invoiceId, invoice.getNetAmount(), invoice));
-
-                // H1 Fix: Invalidate dashboard cache so next load reflects this sale immediately.
-                com.saitech.pos.util.DashboardCache.invalidate(TenantContext.getCurrentTenantId());
-                com.saitech.pos.util.QueryResultCache.getInstance().invalidateTenant(TenantContext.getCurrentTenantId());
-
                 // Audit trail for regulatory compliance
                 auditDAO.log("sales_invoice", invoiceId, "INSERT",
                         "Sale invoice " + invoiceNo + " created for Rs. " + invoice.getNetAmount() +
                                 " | Customer: " + (invoice.getCustomerName() != null ? invoice.getCustomerName() : "Walk-in"));
 
                 return invoiceId;
-            } catch (Throwable t) {
-                logger.error("Critical error saving sale invoice", t);
-                try {
-                    conn.rollback();
-                } catch (SQLException e) {
-                    logger.error("Error during rollback in saveSale");
-                }
+    }
+    
+    public int saveSale(SaleInvoice invoice) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                int id = saveSaleTransaction(conn, invoice);
+                conn.commit();
+                return id;
+            } catch (Exception e) {
+                conn.rollback();
+                logger.error("Error saving sale", e);
                 return 0;
-            } finally {
-                try {
-                    conn.setAutoCommit(originalAutoCommit);
-                } catch (SQLException _) {
-                    logger.warn("Could not restore auto-commit after saveSale");
-                }
             }
         } catch (SQLException e) {
-            logger.error("Failed to obtain database connection for sale", e);
+            logger.error("Database connection error while saving sale", e);
             return 0;
         }
     }
 
     private void updateItemStock(Connection conn, List<SaleItem> items) throws SQLException {
-        String sql = "UPDATE item SET current_stock = current_stock - ? WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
+        // FIX I-1: Rely on batch-level atomicity. Clamp master stock to 0 to tolerate sync drift,
+        // preventing false-positive sale failures when batch has stock but master doesn't.
+        String sql = "UPDATE item SET current_stock = GREATEST(0, current_stock - ?) WHERE id = ? AND tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             for (SaleItem item : items) {
                 int totalDeduction = item.getTotalPieces();
                 ps.setInt(1, totalDeduction);
                 ps.setInt(2, item.getItemId());
                 ps.setInt(3, TenantContext.getCurrentTenantId());
-                ps.setInt(4, totalDeduction);
                 ps.addBatch();
             }
-            ensureBatchAdjustmentSucceeded(ps.executeBatch(), "sale item stock deduction");
+            ps.executeBatch(); // No strict check here; adjustBatchQuantity handles strict atomicity
         }
     }
 
@@ -915,6 +898,11 @@ public class SaleDAO {
         invoice.setIrnRetryCount(rs.getInt("irn_retry_count"));
         invoice.setLastRetryAt(JdbcUtil.safeGetLocalDateTime(rs, "last_retry_at"));
         invoice.setLocked(rs.getBoolean("locked"));
+        invoice.setRecipientEmail(JdbcUtil.safeGetString(rs, "recipient_email"));
+        invoice.setRecipientMobile(JdbcUtil.safeGetString(rs, "recipient_mobile"));
+        invoice.setSupplyDateTime(JdbcUtil.safeGetLocalDateTime(rs, "supply_date_time"));
+        invoice.setEwayBillNo(JdbcUtil.safeGetString(rs, "eway_bill_no"));
+        invoice.setTransporterGstin(JdbcUtil.safeGetString(rs, "transporter_gstin"));
         return invoice;
     }
 
@@ -1049,6 +1037,9 @@ public class SaleDAO {
                 }
 
                 voidControlledDispensingRecords(conn, invoiceId, finalReason);
+
+                // GL-2 Fix: Post reversal voucher to balance the original sale GL entry
+                GeneralLedgerService.tryPostSaleCancellationVoucher(conn, invoice, invoiceId, invoice.getInvoiceNo());
 
                 conn.commit();
                 

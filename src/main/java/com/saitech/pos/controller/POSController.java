@@ -72,7 +72,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.concurrent.atomic.AtomicLong;
-import com.saitech.pos.service.TaxCalculationService;
+import com.saitech.pos.service.*;
 import com.saitech.pos.service.payment.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -2316,7 +2316,7 @@ public class POSController implements Initializable {
                 invoice.setCreatedBy(
                         SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0);
 
-                int invoiceId = saleDAO.saveSale(invoice);
+                int invoiceId = new com.saitech.pos.service.SaleService().processSale(invoice, false);
                 if (invoiceId > 0) {
                     // Analytics refresh is now handled hourly by DashboardController
                 }

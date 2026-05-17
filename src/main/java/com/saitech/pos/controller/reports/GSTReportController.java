@@ -1,7 +1,7 @@
 package com.saitech.pos.controller.reports;
 
 import javafx.collections.ObservableList;
-import com.saitech.pos.controller.ReportsController;
+import com.saitech.pos.model.ReportDefinition;
 
 /**
  * Controller responsible for managing the GST reporting workspace.
@@ -9,7 +9,7 @@ import com.saitech.pos.controller.ReportsController;
  */
 public class GSTReportController {
     
-    public void handleGstReports(ReportsController.ReportDefinition reportDefinition) {
+    public void handleGstReports(ReportDefinition reportDefinition) {
         // TODO: Move GSTR-1, GSTR-2, GSTR-3B generation logic here from ReportsController.
     }
 }

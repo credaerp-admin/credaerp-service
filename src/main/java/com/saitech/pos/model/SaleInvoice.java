@@ -91,8 +91,14 @@ public class SaleInvoice {
     private String signedQrCode;
     private String transporterId;
     private String transporterName;
+    private String transporterGstin;
     private String vehicleNo;
+    private String ewayBillNo;
     private BigDecimal distance;
+
+    private String recipientEmail;
+    private String recipientMobile;
+    private LocalDateTime supplyDateTime;
 
     // E-Invoice Lifecycle
     private String irnStatus; // PENDING, SUCCESS, FAILED

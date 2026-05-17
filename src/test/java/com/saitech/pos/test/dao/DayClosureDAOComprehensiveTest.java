@@ -222,8 +222,8 @@ public class DayClosureDAOComprehensiveTest extends DayClosureTestBase {
             DayClosureDAO.PendingItemCounts counts = dayClosureDAO.getPendingItemCounts();
 
             assertNotNull(counts, "Pending items count should not be null");
-            assertFalse(counts.hasIssues() || counts.heldSales() == 0,
-                "Should correctly report held sales count");
+            assertFalse(counts.hasIssues(), "Should not have issues on empty database");
+            assertEquals(0, counts.heldSales(), "Should correctly report 0 held sales count");
         }
 
         @Test

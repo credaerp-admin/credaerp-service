@@ -81,6 +81,10 @@ public class CompanySettings {
     private boolean gstModeEnabled = true;
     private boolean rcmEnabled = false;
     private boolean autoBlockCompositionItc = true;
+    private boolean compositionScheme = false;
+    
+    // Inventory Valuation
+    private String valuationMethod = "WEIGHTED_AVERAGE";
 
     /**
      * Get formatted full address for invoice printing
@@ -207,6 +211,8 @@ public class CompanySettings {
         copy.setGstModeEnabled(gstModeEnabled);
         copy.setRcmEnabled(rcmEnabled);
         copy.setAutoBlockCompositionItc(autoBlockCompositionItc);
+        copy.setCompositionScheme(compositionScheme);
+        copy.setValuationMethod(valuationMethod);
         return copy;
     }
 }
