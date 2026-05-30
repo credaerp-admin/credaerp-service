@@ -20,8 +20,6 @@ import com.saitech.pos.dao.MedicineMasterDAO;
 import com.saitech.pos.dao.HsnMasterDAO;
 import com.saitech.pos.dao.BusinessProfileDAO;
 import com.saitech.pos.model.BusinessProfile;
-import com.saitech.pos.util.MedicineCatalogSyncService;
-import com.saitech.pos.util.FeatureFlags;
 
 public class DatabaseInitializer {
     private static final Logger logger = LoggerFactory.getLogger(DatabaseInitializer.class);
@@ -68,7 +66,19 @@ public class DatabaseInitializer {
                     .validateOnMigrate(Constants.FLYWAY_VALIDATE_ON_MIGRATE)
                     .load();
                 
-                flyway.migrate();
+                try {
+                    flyway.migrate();
+                } catch (org.flywaydb.core.api.FlywayException e) {
+                    logger.warn("Flyway migration exception encountered: {}. Running flyway.repair() to align schema history...", e.getMessage());
+                    try {
+                        flyway.repair();
+                        logger.info("Flyway repair completed. Retrying migration...");
+                        flyway.migrate();
+                    } catch (Exception ex) {
+                        logger.error("Flyway migration retry failed after repair", ex);
+                        throw ex;
+                    }
+                }
                 logger.info("Flyway migrations applied successfully.");
 
                 // PHASE 2: Urgent Background Initialization (Dashboard readiness)

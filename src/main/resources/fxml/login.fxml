@@ -3,54 +3,241 @@
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
-<?import javafx.scene.text.Font?>
 
-<StackPane style="-fx-background-color: #f1f5f9;" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.LoginController">
-    <!-- Gradient background with overlay -->
-    <VBox style="-fx-background-color: linear-gradient(to bottom right, #1066c2, #00A699);" />
-    
-    <VBox alignment="CENTER" spacing="0">
-        <HBox alignment="CENTER" maxWidth="900" style="-fx-background-color: white; -fx-background-radius: 24; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.15), 50, 0, 0, 20);">
-            
-            <!-- Left Panel (Identity) -->
-            <VBox alignment="CENTER" spacing="30" prefWidth="400" style="-fx-background-color: #1e293b; -fx-background-radius: 24 0 0 24; -fx-padding: 60;">
-                <Label fx:id="verticalIconLabel" text="🏪" style="-fx-font-size: 80px;" />
-                <VBox alignment="CENTER" spacing="10">
-                    <Label fx:id="appNameLabel" text="Tillio" style="-fx-font-size: 40px; -fx-font-weight: 800; -fx-text-fill: white;" />
-                    <Label fx:id="taglineLabel" text="Modern Retail ERP by Tillio" style="-fx-text-fill: #94A3B8; -fx-font-size: 16px; -fx-font-weight: 600;" />
+<!-- ============================================================
+     Tillio ERP — Enterprise Login Portal
+     Multi-state: Login / ForgotPassword / LockedOut
+     Split-pane: Left=Brand Identity, Right=Auth Form
+     ============================================================ -->
+<StackPane styleClass="login-root"
+           xmlns="http://javafx.com/javafx/17"
+           xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="com.saitech.pos.controller.LoginController">
+
+    <!-- === LAYER 1: Deep navy gradient background === -->
+    <Region styleClass="login-bg-gradient"/>
+
+    <!-- === LAYER 2: Main centered content === -->
+    <VBox alignment="CENTER" spacing="0" fillWidth="true">
+
+        <!-- === MAIN CARD (split panel) === -->
+        <HBox fx:id="mainCard" styleClass="login-card" alignment="CENTER" VBox.vgrow="NEVER">
+
+            <!-- ═══════════════════════════════════════════
+                 LEFT PANEL — Brand Identity & Security
+                 ═══════════════════════════════════════════ -->
+            <VBox styleClass="login-left-panel" alignment="CENTER" spacing="28" prefWidth="370">
+
+                <!-- Logo + App Name -->
+                <VBox alignment="CENTER" spacing="14">
+                    <Label fx:id="verticalIconLabel" text="🏪" styleClass="login-brand-icon"/>
+                    <VBox alignment="CENTER" spacing="6">
+                        <Label fx:id="appNameLabel" text="Tillio" styleClass="login-brand-name"/>
+                        <Label fx:id="taglineLabel" text="Modern Retail ERP" styleClass="login-brand-tagline"/>
+                    </VBox>
                 </VBox>
-                <Separator style="-fx-opacity: 0.1;" maxWidth="100" />
+
+                <!-- Visual Divider -->
+                <Region styleClass="login-divider" prefHeight="1" maxWidth="70"/>
+
+                <!-- Feature Checklist -->
                 <VBox spacing="12">
-                    <Label text="✓ Inventory Management" style="-fx-text-fill: #94a3b8; -fx-font-size: 13px;" />
-                    <Label text="✓ GST Statutory Reports" style="-fx-text-fill: #94a3b8; -fx-font-size: 13px;" />
-                    <Label fx:id="customerFeatureLabel" text="✓ Customer Billing Compliance" style="-fx-text-fill: #94a3b8; -fx-font-size: 13px;" />
+                    <Label text="✓   Inventory Management" styleClass="login-feature-item"/>
+                    <Label text="✓   GST Statutory Reports" styleClass="login-feature-item"/>
+                    <Label fx:id="customerFeatureLabel" text="✓   Customer Billing Compliance" styleClass="login-feature-item"/>
+                    <Label text="✓   Multi-Branch Management" styleClass="login-feature-item"/>
+                    <Label text="✓   Audit Trail &amp; Compliance" styleClass="login-feature-item"/>
                 </VBox>
+
+                <!-- Security Badge -->
+                <VBox alignment="CENTER" spacing="6">
+                    <Label text="🔒   Bank-Grade Security" styleClass="login-security-badge"/>
+                    <Label text="256-bit AES · TLS 1.3" styleClass="login-security-sub"/>
+                </VBox>
+
+                <!-- System Health Indicators -->
+                <HBox alignment="CENTER" spacing="10">
+                    <Label fx:id="dbHealthLabel" text="● Database" styleClass="login-health-indicator login-health-checking"/>
+                    <Label text="·" styleClass="login-health-sep"/>
+                    <Label fx:id="sysHealthLabel" text="● System" styleClass="login-health-indicator login-health-ok"/>
+                </HBox>
+
             </VBox>
 
-            <!-- Right Panel (Form) -->
-            <VBox alignment="CENTER_LEFT" spacing="25" prefWidth="450" style="-fx-padding: 60;">
-                <VBox spacing="5">
-                    <Label text="Welcome back!" style="-fx-font-size: 24px; -fx-font-weight: 800; -fx-text-fill: #1E293B;" />
-                    <Label text="Enter your credentials to access your dashboard" style="-fx-text-fill: #64748B; -fx-font-size: 14px;" />
+            <!-- ═══════════════════════════════════════════
+                 RIGHT PANEL — Authentication Form States
+                 ═══════════════════════════════════════════ -->
+            <VBox styleClass="login-right-panel" alignment="TOP_CENTER" prefWidth="450">
+
+                <!-- Multi-state stack (only one visible at a time) -->
+                <StackPane VBox.vgrow="ALWAYS">
+
+                    <!-- ──────────────────────────────────────
+                         STATE 1: LOGIN FORM (default visible)
+                         ────────────────────────────────────── -->
+                    <VBox fx:id="loginCard" styleClass="login-state-card" alignment="TOP_LEFT" spacing="22" visible="true">
+
+                        <!-- Heading -->
+                        <VBox spacing="5">
+                            <Label text="Welcome back" styleClass="login-form-title"/>
+                            <Label text="Sign in to your workspace" styleClass="login-form-subtitle"/>
+                        </VBox>
+
+                        <!-- Caps Lock Warning -->
+                        <Label fx:id="capsLockWarning"
+                               text="⚠   Caps Lock is ON"
+                               styleClass="login-caps-warning"
+                               visible="false" managed="false" maxWidth="Infinity"/>
+
+                        <!-- Username -->
+                        <VBox spacing="7">
+                            <Label text="USERNAME" styleClass="login-field-label"/>
+                            <TextField fx:id="usernameField"
+                                       promptText="Enter your username"
+                                       styleClass="login-text-field"
+                                       prefHeight="48"/>
+                        </VBox>
+
+                        <!-- Password (with toggle) -->
+                        <VBox spacing="7">
+                            <HBox alignment="CENTER_LEFT">
+                                <Label text="PASSWORD" styleClass="login-field-label" HBox.hgrow="ALWAYS"/>
+                                <Button fx:id="forgotPasswordLink"
+                                        text="Forgot password?"
+                                        styleClass="login-link-button"
+                                        onAction="#handleForgotPassword"/>
+                            </HBox>
+                            <!-- StackPane trick: PasswordField hidden, TextField shown, or vice-versa -->
+                            <StackPane>
+                                <PasswordField fx:id="passwordField"
+                                               promptText="Enter password"
+                                               styleClass="login-text-field"
+                                               prefHeight="48"
+                                               onAction="#handleLogin"/>
+                                <TextField fx:id="passwordVisible"
+                                           promptText="Enter password"
+                                           styleClass="login-text-field"
+                                           prefHeight="48"
+                                           visible="false"
+                                           managed="false"/>
+                                <Button fx:id="togglePasswordBtn"
+                                        text="👁"
+                                        styleClass="login-password-toggle"
+                                        onAction="#handleTogglePassword"
+                                        StackPane.alignment="CENTER_RIGHT"
+                                        focusTraversable="false"/>
+                            </StackPane>
+                        </VBox>
+
+                        <!-- Message Area -->
+                        <Label fx:id="messageLabel" text=""
+                               styleClass="login-message"
+                               maxWidth="Infinity"
+                               wrapText="true"
+                               visible="false"
+                               managed="false"/>
+
+                        <!-- Attempt Dots -->
+                        <HBox fx:id="attemptIndicator" alignment="CENTER_LEFT" spacing="6"
+                              visible="false" managed="false">
+                            <Label fx:id="attemptDot1" text="●" styleClass="login-attempt-dot login-attempt-used"/>
+                            <Label fx:id="attemptDot2" text="●" styleClass="login-attempt-dot login-attempt-used"/>
+                            <Label fx:id="attemptDot3" text="●" styleClass="login-attempt-dot"/>
+                            <Label fx:id="attemptDotLabel" text="attempt remaining" styleClass="login-attempt-label"/>
+                        </HBox>
+
+                        <!-- Sign In Button -->
+                        <Button fx:id="loginButton"
+                                text="SIGN IN  →"
+                                onAction="#handleLogin"
+                                styleClass="login-primary-button"
+                                prefHeight="52"
+                                maxWidth="Infinity"
+                                defaultButton="true"/>
+
+                    </VBox>
+
+                    <!-- ────────────────────────────────────────────
+                         STATE 2: FORGOT PASSWORD INSTRUCTIONS
+                         ──────────────────────────────────────────── -->
+                    <VBox fx:id="forgotCard" styleClass="login-state-card" alignment="TOP_LEFT" spacing="22"
+                          visible="false" managed="false">
+
+                        <!-- Heading -->
+                        <VBox spacing="5">
+                            <Label text="Reset Password" styleClass="login-form-title"/>
+                            <Label text="Contact your system administrator to reset your credentials"
+                                   styleClass="login-form-subtitle" wrapText="true"/>
+                        </VBox>
+
+                        <!-- Step-by-step instructions -->
+                        <VBox styleClass="login-info-box" spacing="10">
+                            <Label text="📞   Administrator Reset Process" styleClass="login-info-title"/>
+                            <Label text="1.  Contact your system administrator" styleClass="login-info-step" wrapText="true"/>
+                            <Label text="2.  Provide your username and employee ID" styleClass="login-info-step" wrapText="true"/>
+                            <Label text="3.  Admin will reset your password securely" styleClass="login-info-step" wrapText="true"/>
+                            <Label text="4.  Use the new credentials to sign in" styleClass="login-info-step" wrapText="true"/>
+                        </VBox>
+
+                        <!-- Support Tool Info -->
+                        <VBox styleClass="login-contact-box" spacing="8">
+                            <Label text="🔧   Support Tool" styleClass="login-info-title"/>
+                            <Label text="Run 'reset-admin' from your Tillio support toolkit to reset administrator credentials."
+                                   styleClass="login-info-step" wrapText="true"/>
+                        </VBox>
+
+                        <!-- Back Button -->
+                        <Button text="← Back to Sign In"
+                                onAction="#handleBackToLogin"
+                                styleClass="login-secondary-button"
+                                prefHeight="48"
+                                maxWidth="Infinity"/>
+
+                    </VBox>
+
+                    <!-- ────────────────────────────────────────────
+                         STATE 3: ACCOUNT LOCKED OUT
+                         ──────────────────────────────────────────── -->
+                    <VBox fx:id="lockedCard" styleClass="login-state-card" alignment="TOP_LEFT" spacing="22"
+                          visible="false" managed="false">
+
+                        <!-- Heading -->
+                        <VBox spacing="5">
+                            <Label text="🔒  Account Locked" styleClass="login-form-title login-danger-title"/>
+                            <Label text="Too many consecutive failed login attempts detected."
+                                   styleClass="login-form-subtitle" wrapText="true"/>
+                        </VBox>
+
+                        <!-- Lockout Details -->
+                        <VBox styleClass="login-danger-box" spacing="10">
+                            <Label text="A temporary security lockout is active for this account."
+                                   styleClass="login-info-step" wrapText="true"/>
+                            <Label fx:id="lockoutCountdown"
+                                   text="Please wait before trying again."
+                                   styleClass="login-lockout-timer"
+                                   wrapText="true"/>
+                        </VBox>
+
+                        <!-- Try Again Button -->
+                        <Button text="← Try Again"
+                                onAction="#handleBackToLogin"
+                                styleClass="login-secondary-button"
+                                prefHeight="48"
+                                maxWidth="Infinity"/>
+
+                    </VBox>
+
+                </StackPane>
+
+                <!-- Footer: Security &amp; Version -->
+                <VBox styleClass="login-right-footer" alignment="CENTER" spacing="4" VBox.vgrow="NEVER">
+                    <Label text="Secured with TLS 1.3  |  SOC 2 Type II Compliant" styleClass="login-footer-security"/>
+                    <Label fx:id="versionLabel" text="Tillio POS v2.1.0  ·  © 2026 SAI TECH" styleClass="login-footer-version"/>
                 </VBox>
 
-                <VBox spacing="8">
-                    <Label text="USERNAME" style="-fx-font-size: 11px; -fx-font-weight: 800; -fx-text-fill: #64748B; -fx-letter-spacing: 1px;" />
-                    <TextField fx:id="usernameField" promptText="Enter username" styleClass="text-field" prefHeight="48" style="-fx-font-size: 15px;" />
-                </VBox>
-
-                <VBox spacing="8">
-                    <Label text="PASSWORD" style="-fx-font-size: 11px; -fx-font-weight: 800; -fx-text-fill: #64748B; -fx-letter-spacing: 1px;" />
-                    <PasswordField fx:id="passwordField" promptText="••••••••" onAction="#handleLogin" styleClass="text-field" prefHeight="48" style="-fx-font-size: 15px;" />
-                </VBox>
-
-
-                <Button fx:id="loginButton" text="SIGN IN" onAction="#handleLogin" styleClass="action-button" prefHeight="50" maxWidth="Infinity" style="-fx-font-size: 15px; -fx-letter-spacing: 1px;" />
-
-                <Label fx:id="messageLabel" text="" style="-fx-text-fill: -color-danger; -fx-font-weight: 600;" maxWidth="Infinity" alignment="CENTER" />
             </VBox>
         </HBox>
-        
-        <Label text="© 2026 SAI TECH • Version 2.1.0-PRO" style="-fx-text-fill: white; -fx-padding: 20; -fx-opacity: 0.7; -fx-font-size: 11px; -fx-font-weight: 600;" />
+
     </VBox>
+
 </StackPane>
