@@ -1571,8 +1571,14 @@
     -fx-background-color: -t-surface;
     -fx-padding: 15 24 24 24;
     -fx-background-radius: 14;
+    -fx-min-width: 480px;
+    -fx-pref-width: 520px;
+    -fx-max-width: 650px;
 }
 
+.dialog-pane .label {
+    -fx-wrap-text: true;
+}
 
 .dialog-pane>.button-bar>.container {
     -fx-padding: 15 0 0 0;
@@ -1585,6 +1591,7 @@
 .dialog-pane .content {
     -fx-font-size: 14px;
     -fx-text-fill: -t-text-secondary;
+    -fx-wrap-text: true;
 }
 
 .alert .button {

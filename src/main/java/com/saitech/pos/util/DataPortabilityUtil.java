@@ -39,8 +39,9 @@ public final class DataPortabilityUtil {
         String filePath = args.length > 1 ? args[1] : DEFAULT_EXPORT_FILE;
 
         try {
+            TenantContext.bindConfiguredTenant();
             DatabaseInitializer.initialize();
-            TenantContext.runWithTenant(1, () -> {
+            TenantContext.runWithTenant(Constants.APP_TENANT_ID, () -> {
                 try {
                     if ("export".equals(action)) {
                         exportData(filePath);

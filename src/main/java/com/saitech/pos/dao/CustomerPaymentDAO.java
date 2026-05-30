@@ -99,13 +99,10 @@ public class CustomerPaymentDAO {
                         .build();
                 customerLedgerDAO.postEntry(conn, ledgerEntry);
 
-                if (!syncCustomerCreditBalance(conn, payment.getCustomerId())) {
-                    conn.rollback();
-                    return false;
-                }
+                // Customer balance is synced automatically inside customerLedgerDAO.postEntry() (SSOT Fix)
 
                 GeneralLedgerService.tryPostCustomerPaymentVoucher(conn, payment.getId(), payment.getPaymentDate(),
-                        payment.getAmount(), payment.getReceiptNo());
+                        payment.getAmount(), payment.getReceiptNo(), payment.getPaymentMode());
 
                 conn.commit();
                 auditDAO.log(conn, "customer_payment", payment.getId(), "INSERT", buildAuditDescription(payment));
@@ -306,9 +303,7 @@ public class CustomerPaymentDAO {
         return true;
     }
 
-    private boolean syncCustomerCreditBalance(Connection conn, int customerId) throws SQLException {
-        return new CustomerDAO().syncOutstandingBalance(conn, customerId);
-    }
+
 
     public List<CustomerPayment> getPaymentsByInvoice(int invoiceId) {
         List<CustomerPayment> payments = new ArrayList<>();

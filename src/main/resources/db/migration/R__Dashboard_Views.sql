@@ -194,6 +194,40 @@ monthly_profit AS (
         WHERE sr.return_date >= DATE_TRUNC('month', CURRENT_DATE)
     ) p
     GROUP BY tenant_id
+),
+sales_period_totals AS (
+    SELECT
+        tenant_id,
+        COALESCE(SUM(CASE WHEN txn_date >= CURRENT_DATE THEN amount ELSE 0 END), 0) AS today_sale,
+        COALESCE(SUM(CASE WHEN txn_date >= DATE_TRUNC('month', CURRENT_DATE)::date THEN amount ELSE 0 END), 0) AS month_sale
+    FROM (
+        SELECT tenant_id, invoice_date::date AS txn_date, net_amount AS amount
+        FROM sales_invoice
+        WHERE invoice_date >= DATE_TRUNC('month', CURRENT_DATE)
+          AND status IS DISTINCT FROM 'Cancelled'
+        UNION ALL
+        SELECT tenant_id, return_date::date AS txn_date, -net_amount AS amount
+        FROM sales_return
+        WHERE return_date >= DATE_TRUNC('month', CURRENT_DATE)
+    ) spt
+    GROUP BY tenant_id
+),
+purchase_period_totals AS (
+    SELECT
+        tenant_id,
+        COALESCE(SUM(CASE WHEN txn_date >= CURRENT_DATE THEN amount ELSE 0 END), 0) AS today_purchase,
+        COALESCE(SUM(CASE WHEN txn_date >= DATE_TRUNC('month', CURRENT_DATE)::date THEN amount ELSE 0 END), 0) AS month_purchase
+    FROM (
+        SELECT tenant_id, invoice_date::date AS txn_date, net_amount AS amount
+        FROM purchase_invoice
+        WHERE invoice_date >= DATE_TRUNC('month', CURRENT_DATE)::date
+        UNION ALL
+        SELECT tenant_id, return_date::date AS txn_date, -net_amount AS amount
+        FROM purchase_return
+        WHERE return_date >= DATE_TRUNC('month', CURRENT_DATE)
+          AND COALESCE(financial_impact_applied, false) = true
+    ) ppt
+    GROUP BY tenant_id
 )
 SELECT
     t.tenant_id,
@@ -213,6 +247,10 @@ SELECT
     COALESCE(er.expired_items, 0) as expired_items,
     COALESCE(er.expiring_soon_items, 0) as expiring_soon_items,
     COALESCE(mp.gross_profit, 0) as gross_profit,
+    GREATEST(COALESCE(spt.today_sale, 0), 0) AS today_sale,
+    GREATEST(COALESCE(spt.month_sale, 0), 0) AS month_sale,
+    GREATEST(COALESCE(ppt.today_purchase, 0), 0) AS today_purchase,
+    GREATEST(COALESCE(ppt.month_purchase, 0), 0) AS month_purchase,
     CURRENT_TIMESTAMP as last_refreshed
 FROM (SELECT DISTINCT tenant_id FROM app_user) t
 LEFT JOIN item_agg i ON t.tenant_id = i.tenant_id
@@ -225,7 +263,9 @@ LEFT JOIN doctor_stats ds ON t.tenant_id = ds.tenant_id
 LEFT JOIN monthly_trends mt ON t.tenant_id = mt.tenant_id
 LEFT JOIN payment_modes pm ON t.tenant_id = pm.tenant_id
 LEFT JOIN expiry_risk er ON t.tenant_id = er.tenant_id
-LEFT JOIN monthly_profit mp ON t.tenant_id = mp.tenant_id;
+LEFT JOIN monthly_profit mp ON t.tenant_id = mp.tenant_id
+LEFT JOIN sales_period_totals spt ON t.tenant_id = spt.tenant_id
+LEFT JOIN purchase_period_totals ppt ON t.tenant_id = ppt.tenant_id;
 
 -- Unique index required for REFRESH MATERIALIZED VIEW CONCURRENTLY
 CREATE UNIQUE INDEX idx_mvw_dashboard_stats_tenant_id ON mvw_dashboard_stats (tenant_id);

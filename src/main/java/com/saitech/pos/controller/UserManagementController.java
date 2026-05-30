@@ -3,7 +3,11 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.UserDAO;
 import com.saitech.pos.model.User;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.AuthorizationService;
 import com.saitech.pos.util.CredentialPolicy;
+import com.saitech.pos.util.AlertUtil;
+import com.saitech.pos.util.Permission;
+import com.saitech.pos.util.SessionManager;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -62,8 +66,12 @@ public class UserManagementController implements Initializable {
     private ObservableList<User> userList = FXCollections.observableArrayList();
     private User selectedUser;
 
+    @FXML private javafx.scene.layout.VBox rootPane;
+
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!AuthorizationService.requirePermission(Permission.USER_MANAGEMENT, rootPane)) return;
+
         setupTable();
         setupRoleCombo();
         loadUsers();

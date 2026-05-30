@@ -22,11 +22,27 @@ public class CustomerLedgerDAOTest {
     private CustomerDAO customerDAO;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws SQLException {
         TenantContext.setCurrentTenantId(1);
         ledgerDAO = new CustomerLedgerDAO();
         paymentDAO = new CustomerPaymentDAO();
         customerDAO = new CustomerDAO();
+
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                String sql = "INSERT INTO customer (id, name, phone, current_balance, credit_balance, tenant_id) " +
+                             "VALUES (2, 'Audit Test Customer', '1234567890', 0.00, 0.00, 1) " +
+                             "ON CONFLICT (id) DO UPDATE SET current_balance = 0.00, credit_balance = 0.00, name = 'Audit Test Customer'";
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.executeUpdate();
+                }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            }
+        }
     }
 
     @AfterEach

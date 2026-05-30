@@ -29,7 +29,7 @@ public class SessionManagerTest {
         SessionManager.logout();
         assertFalse(SessionManager.isLoggedIn());
         assertNull(SessionManager.getCurrentUser());
-        assertEquals(1, TenantContext.getCurrentTenantId());
+        assertThrows(IllegalStateException.class, TenantContext::getCurrentTenantId);
     }
 
     @Test

@@ -16,7 +16,6 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import com.saitech.pos.dao.InventoryLedgerDAO;
 import com.saitech.pos.service.GeneralLedgerService;
 import org.slf4j.Logger;
@@ -35,21 +34,23 @@ public class PurchaseReturnDAO {
             logger.warn("Validation failed: Purchase return must contain at least one item.");
             return 0;
         }
-        if (pReturn.getReturnDate() != null && filingPeriodDAO.isPeriodLocked(pReturn.getReturnDate().toLocalDate())) {
-            throw new IllegalStateException("GST Period is locked. No returns allowed for this date.");
-        }
-        if (pReturn.getReturnDate() != null && dayClosureDAO.isDateClosed(pReturn.getReturnDate().toLocalDate())) {
-            throw new IllegalStateException("The selected date is already closed for day closure. No returns allowed.");
-        }
-        if (pReturn.getReturnDate() != null && yearEndDAO.isYearClosed(pReturn.getReturnDate().toLocalDate())) {
-            throw new IllegalStateException("The financial year for this date is already closed. No returns allowed.");
-        }
 
         int returnId = 0;
 
         try (Connection conn = DatabaseUtil.getConnection()) {
             boolean previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
+
+            if (pReturn.getReturnDate() != null && filingPeriodDAO.isPeriodLocked(conn, pReturn.getReturnDate().toLocalDate())) {
+                throw new IllegalStateException("GST Period is locked. No returns allowed for this date.");
+            }
+            if (pReturn.getReturnDate() != null && dayClosureDAO.isDateClosed(conn, pReturn.getReturnDate().toLocalDate())) {
+                throw new IllegalStateException("The selected date is already closed for day closure. No returns allowed.");
+            }
+            if (pReturn.getReturnDate() != null && yearEndDAO.isYearClosed(conn, pReturn.getReturnDate().toLocalDate())) {
+                throw new IllegalStateException("The financial year for this date is already closed. No returns allowed.");
+            }
+
             try {
                 String documentType = resolveDocumentType(pReturn);
                 String issueType = resolveIssueType(pReturn);
@@ -72,7 +73,7 @@ public class PurchaseReturnDAO {
                     String counterType = "Purchase Return".equalsIgnoreCase(documentType) ? "PURCHASE_RETURN" : "DEBIT_NOTE";
                     String prefix = "Purchase Return".equalsIgnoreCase(documentType) ? "RET-" : "DN-";
                     prefix = withTrainingPrefix(prefix);
-                    rtnNo = generateSequentialInvoiceNo(counterType, prefix);
+                    rtnNo = generateSequentialInvoiceNo(conn, counterType, prefix);
                 }
                 pReturn.setReturnNo(rtnNo);
 
@@ -181,7 +182,7 @@ public class PurchaseReturnDAO {
                             ensureUpdateSucceeded(psUpdateMaster.executeUpdate(), "purchase return item stock deduction");
                             InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(),
                                     batchId > 0 ? batchId : null, item.getBatchNo(),
-                                    "PURCHASE_RETURN", pReturn.getReturnNo(), -totalPiecesToDeduct);
+                                    "PURCHASE_RETURN", pReturn.getReturnNo(), -totalPiecesToDeduct, null);
                             psLedger.executeUpdate();
                         }
                     }
@@ -472,7 +473,7 @@ public class PurchaseReturnDAO {
         return items;
     }
 
-    private String generateSequentialInvoiceNo(String counterType, String prefix) {
+    private String generateSequentialInvoiceNo(Connection conn, String counterType, String prefix) throws SQLException {
         String financialYear = getCurrentFinancialYear();
         int tenantId = TenantContext.getCurrentTenantId();
 
@@ -482,8 +483,7 @@ public class PurchaseReturnDAO {
                 "DO UPDATE SET last_number = invoice_counter.last_number + 1 " +
                 "RETURNING last_number";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(upsertSql)) {
+        try (PreparedStatement ps = conn.prepareStatement(upsertSql)) {
 
             ps.setString(1, counterType);
             ps.setString(2, financialYear);
@@ -496,11 +496,8 @@ public class PurchaseReturnDAO {
                     return prefix + financialYear + "/" + String.format("%04d", nextNumber);
                 }
             }
-        } catch (SQLException e) {
-            logger.error("Error generating sequential return number, falling back to timestamp", e);
         }
-
-        return prefix + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        throw new SQLException("Purchase return counter did not return a number for " + counterType + "/" + financialYear);
     }
 
     private String getCurrentFinancialYear() {

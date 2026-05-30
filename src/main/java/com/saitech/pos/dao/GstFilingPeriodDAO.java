@@ -139,10 +139,19 @@ public class GstFilingPeriodDAO {
     }
 
     public boolean isPeriodLocked(java.time.LocalDate date) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return isPeriodLocked(conn, date);
+        } catch (SQLException e) {
+            String period = date.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM"));
+            logger.error("Error checking lock status for {}", period, e);
+        }
+        return false;
+    }
+
+    public boolean isPeriodLocked(Connection conn, java.time.LocalDate date) throws SQLException {
         String period = date.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM"));
         String sql = "SELECT snapshot_locked, status FROM gst_filing_period WHERE tenant_id = ? AND tax_period = ?";
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
             ps.setString(2, period);
             try (ResultSet rs = ps.executeQuery()) {
@@ -152,8 +161,6 @@ public class GstFilingPeriodDAO {
                     return snapLocked || "FILED".equalsIgnoreCase(status);
                 }
             }
-        } catch (SQLException e) {
-            logger.error("Error checking lock status for {}", period, e);
         }
         return false;
     }

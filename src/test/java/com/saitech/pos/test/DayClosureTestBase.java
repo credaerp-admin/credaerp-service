@@ -121,13 +121,14 @@ public class DayClosureTestBase {
         }
     }
 
+    /**
+     * No-op: audit_log is strictly append-only (V46 migration, trg_append_only_audit_log trigger
+     * backed by fn_prevent_all_mutation). Any DELETE raises TAMPER_DETECTION_VIOLATION.
+     * Tests must tolerate accumulating audit rows; use countAuditLogs() for assertions
+     * rather than relying on a clean-slate audit table.
+     */
     protected void cleanupDayClosureAuditLogs() throws SQLException {
-        String sql = "DELETE FROM audit_log WHERE tenant_id = ? AND table_name = 'day_closure'";
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TENANT_ID);
-            ps.executeUpdate();
-        }
+        // Intentionally left empty — audit_log rows cannot be deleted by design.
     }
 
     /**

@@ -73,9 +73,24 @@ public final class UiUtil {
             return;
         }
 
+        // Programmatically set premium dimensions and enable wrap text on all labels
+        dialogPane.setMinWidth(480);
+        dialogPane.setPrefWidth(520);
+        enableLabelWrapping(dialogPane);
+
         String stylesheet = resolveStylesheet(resourceClass);
         if (stylesheet != null && !dialogPane.getStylesheets().contains(stylesheet)) {
             dialogPane.getStylesheets().add(stylesheet);
+        }
+    }
+
+    private static void enableLabelWrapping(Node node) {
+        if (node instanceof javafx.scene.control.Label label) {
+            label.setWrapText(true);
+        } else if (node instanceof Parent parent) {
+            for (Node child : parent.getChildrenUnmodifiable()) {
+                enableLabelWrapping(child);
+            }
         }
     }
 

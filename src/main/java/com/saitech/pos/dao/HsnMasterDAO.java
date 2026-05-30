@@ -14,7 +14,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -67,42 +66,15 @@ public class HsnMasterDAO {
 
     private void ensureSchema(boolean populateIfEmpty) throws SQLException {
         try (Connection conn = DatabaseUtil.getConnection()) {
-            String schema = "CREATE TABLE IF NOT EXISTS hsn_master (" +
-                    "id SERIAL PRIMARY KEY, " +
-                    "hsn_code VARCHAR(50) UNIQUE NOT NULL, " +
-                    "description TEXT, " +
-                    "cgst NUMERIC(5,2), " +
-                    "sgst NUMERIC(5,2), " +
-                    "igst NUMERIC(5,2)" +
-                    ");";
-
-            try (Statement st = conn.createStatement()) {
-                st.execute(schema);
-                
-                // Migration: Increase column length if it's an existing table
-                try {
-                    st.execute("ALTER TABLE hsn_master ALTER COLUMN hsn_code TYPE VARCHAR(50);");
-                } catch (SQLException e) {
-                    // Ignore if it fails (e.g. if column doesn't exist yet, which shouldn't happen after CREATE)
+            String countSql = "SELECT COUNT(*) FROM hsn_master";
+            try (PreparedStatement ps = conn.prepareStatement(countSql);
+                 ResultSet rs = ps.executeQuery()) {
+                if (populateIfEmpty && rs.next() && rs.getInt(1) == 0) {
+                    logger.info("HSN Master table is empty. Populating data from local JSON resources...");
+                    populateDataFromResources();
                 }
-
-                // Enable Trigram for fast search on description
-                try {
-                    st.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm;");
-                    st.execute("CREATE INDEX IF NOT EXISTS idx_hsn_master_hsn_trgm ON hsn_master USING gin (hsn_code gin_trgm_ops);");
-                    st.execute("CREATE INDEX IF NOT EXISTS idx_hsn_master_desc_trgm ON hsn_master USING gin (description gin_trgm_ops);");
-                } catch (SQLException e) {
-                    logger.warn("PostgreSQL pg_trgm extension creation failed for HSN Master.");
-                }
-
-                if (populateIfEmpty) {
-                    try (ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM hsn_master")) {
-                        if (rs.next() && rs.getInt(1) == 0) {
-                            logger.info("HSN Master table is empty. Populating data from local JSON resources...");
-                            populateDataFromResources();
-                        }
-                    }
-                }
+            } catch (SQLException e) {
+                throw new SQLException("HSN master schema is missing. Run Flyway migrations before startup.", e);
             }
         }
     }

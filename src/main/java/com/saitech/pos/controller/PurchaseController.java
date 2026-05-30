@@ -207,6 +207,7 @@ public class PurchaseController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(com.saitech.pos.util.Permission.PURCHASE, procurementTabPane)) return;
         setupTable();
         setupExpiryField();
         setupVendorComboBox();

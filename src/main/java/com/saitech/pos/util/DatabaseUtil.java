@@ -3,6 +3,7 @@ package com.saitech.pos.util;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -24,7 +25,6 @@ public class DatabaseUtil {
     private static final int MAX_RETRY_ATTEMPTS = 3;
     private static final long RETRY_BASE_DELAY_MS = 500;
     private static final ReentrantLock poolLock = new ReentrantLock();
-    private static final AtomicBoolean indexesInitialized = new AtomicBoolean(false);
     private static final AtomicBoolean schemaMigrationTableEnsured = new AtomicBoolean(false);
     private static final java.util.Set<String> appliedMigrations = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -74,9 +74,7 @@ public class DatabaseUtil {
                             Constants.DB_URL, Constants.DB_DRIVER);
                     dataSource = createDataSource(config);
 
-                    // NOTE: Do NOT call initializeIndexes() here.
-                    // The pool is created before schema init runs, so tables may not exist yet.
-                    // DatabaseInitializer calls initializeIndexes() after schema execution.
+                    // Schema and index creation is governed exclusively by Flyway.
                 }
             } finally {
                 poolLock.unlock();
@@ -91,6 +89,7 @@ public class DatabaseUtil {
             try {
                 Connection rawConnection = getOrCreateDataSource().getConnection();
                 Connection wrapped = MonitoringJdbc.wrapConnection(rawConnection);
+                applyTenantSessionSettings(wrapped);
                 logger.debug("Database connection acquired: {}", wrapped);
                 return wrapped;
             } catch (SQLException e) {
@@ -112,6 +111,33 @@ public class DatabaseUtil {
         throw lastException;
     }
 
+    private static void applyTenantSessionSettings(Connection conn) throws SQLException {
+        if (!isPostgresUrl(Constants.DB_URL)) {
+            return;
+        }
+        Integer tenantId = TenantContext.getOptionalTenantId();
+        Integer userId = null;
+        if (SessionManager.getCurrentUser() != null && SessionManager.getCurrentUser().getId() > 0) {
+            userId = SessionManager.getCurrentUser().getId();
+        } else if (SessionManager.getLiveUser() != null && SessionManager.getLiveUser().getId() > 0) {
+            userId = SessionManager.getLiveUser().getId();
+        }
+
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT set_config('app.tenant_id', ?, false), " +
+                "       set_config('app.user_id', ?, false), " +
+                "       set_config('statement_timeout', ?, false), " +
+                "       set_config('lock_timeout', ?, false), " +
+                "       set_config('idle_in_transaction_session_timeout', ?, false)")) {
+            ps.setString(1, tenantId != null && tenantId > 0 ? Integer.toString(tenantId) : "");
+            ps.setString(2, userId == null ? "" : Integer.toString(userId));
+            ps.setString(3, Constants.DB_STATEMENT_TIMEOUT_MS + "ms");
+            ps.setString(4, Constants.DB_LOCK_TIMEOUT_MS + "ms");
+            ps.setString(5, Constants.DB_IDLE_TRANSACTION_TIMEOUT_MS + "ms");
+            ps.execute();
+        }
+    }
+
     /**
      * Get a standalone connection NOT from the pool.
      * Useful for long-running tasks like LISTEN/NOTIFY.
@@ -119,7 +145,9 @@ public class DatabaseUtil {
     public static Connection getStandaloneConnection() throws SQLException {
         try {
             Class.forName(Constants.DB_DRIVER);
-            return java.sql.DriverManager.getConnection(Constants.DB_URL, Constants.DB_USER, Constants.DB_PASSWORD);
+            Connection conn = java.sql.DriverManager.getConnection(Constants.DB_URL, Constants.DB_USER, Constants.DB_PASSWORD);
+            applyTenantSessionSettings(conn);
+            return conn;
         } catch (ClassNotFoundException e) {
             throw new SQLException("Database driver not found", e);
         }
@@ -175,6 +203,11 @@ public class DatabaseUtil {
         
         try (Connection conn = getConnection();
              Statement stmt = conn.createStatement()) {
+            if (isPostgresUrl(Constants.DB_URL)) {
+                try (PreparedStatement ps = conn.prepareStatement("SELECT set_config('app.rls_maintenance', 'true', true)")) {
+                    ps.execute();
+                }
+            }
             stmt.execute(sql);
             logger.info("Dashboard materialized view refreshed (concurrently={}).", concurrently);
         } catch (SQLException e) {
@@ -190,86 +223,7 @@ public class DatabaseUtil {
     }
 
     public static void initializeIndexes() {
-        if (!indexesInitialized.compareAndSet(false, true)) {
-            return;
-        }
-
-        // OPTIMIZATION: Check if indexes are already created via schema_version
-        if (isMigrationApplied("performance_indexes_v5")) {
-            logger.info("Performance indexes (v5) already exist. Skipping index initialization.");
-            return;
-        }
-
-        logger.info("Ensuring critical database performance indexes (v5) exist...");
-        String[] indexStatements = {
-            // Extension for fast fuzzy search
-            "CREATE EXTENSION IF NOT EXISTS pg_trgm",
-            
-            // Dashboard & Report Speed
-            "CREATE INDEX IF NOT EXISTS idx_mvw_dashboard_tenant ON mvw_dashboard_stats (tenant_id)",
-            "CREATE INDEX IF NOT EXISTS idx_category_tenant_name ON category (tenant_id, name)",
-            
-            // Inventory & Medicine Master (GIN for fast search)
-            "CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_trgm ON medicine_master USING gin (brand_name gin_trgm_ops)",
-            "CREATE INDEX IF NOT EXISTS idx_medicine_master_generic_trgm ON medicine_master USING gin (generic_name gin_trgm_ops)",
-            
-            // Join Optimizations
-            "CREATE INDEX IF NOT EXISTS idx_sales_item_sales_id ON sales_item (sales_id)",
-            "CREATE INDEX IF NOT EXISTS idx_sales_item_item_id ON sales_item (item_id)",
-            "CREATE INDEX IF NOT EXISTS idx_purchase_item_purchase_id ON purchase_item (purchase_id)",
-            "CREATE INDEX IF NOT EXISTS idx_purchase_item_item_id ON purchase_item (item_id)",
-            
-            // Existing Performance Indexes (Consolidated)
-            "CREATE INDEX IF NOT EXISTS idx_held_sale_held_at ON held_sale (held_at)",
-            "CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_date_status ON sales_invoice (tenant_id, invoice_date DESC, status)",
-            "CREATE INDEX IF NOT EXISTS idx_sales_return_tenant_date ON sales_return (tenant_id, return_date DESC)",
-            "CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_date ON purchase_invoice (tenant_id, invoice_date DESC)",
-            "CREATE INDEX IF NOT EXISTS idx_purchase_return_tenant_date ON purchase_return (tenant_id, return_date DESC)",
-            "CREATE INDEX IF NOT EXISTS idx_item_tenant_active ON item (tenant_id, is_active, current_stock, reorder_level)",
-            "CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_btree ON medicine_master (brand_name)",
-            "CREATE INDEX IF NOT EXISTS idx_medicine_master_generic_btree ON medicine_master (generic_name)",
-            "CREATE INDEX IF NOT EXISTS idx_customer_tenant_name ON customer (tenant_id, name)",
-            "CREATE INDEX IF NOT EXISTS idx_sales_return_sales_id ON sales_return (sales_id)",
-            "CREATE INDEX IF NOT EXISTS idx_sales_invoice_customer_id ON sales_invoice (customer_id)",
-            "CREATE INDEX IF NOT EXISTS idx_sales_return_date_id ON sales_return (return_date DESC, id DESC)",
-            "CREATE INDEX IF NOT EXISTS idx_sales_item_sales_id_tenant ON sales_item (sales_id, tenant_id)",
-            "CREATE INDEX IF NOT EXISTS idx_purchase_item_purchase_id_tenant ON purchase_item (purchase_id, tenant_id)",
-            "CREATE INDEX IF NOT EXISTS idx_item_batch_item_qty_expiry ON item_batch (item_id, tenant_id, quantity, expiry_date)",
-            "CREATE INDEX IF NOT EXISTS idx_gst_upload_log_period_tenant ON gst_upload_log (tenant_id, period)",
-            "CREATE INDEX IF NOT EXISTS idx_item_name_lower ON item (tenant_id, lower(name))",
-            "CREATE INDEX IF NOT EXISTS idx_medicine_master_lower_brand ON medicine_master (lower(brand_name))",
-
-            // v5: Partial/composite indexes for optimized real-time dashboard queries
-            // Covers fetchRealTimeStats() salesSql — sargable with 'status IS DISTINCT FROM Cancelled'
-            "CREATE INDEX IF NOT EXISTS idx_sales_invoice_tenant_month_active " +
-                "ON sales_invoice (tenant_id, invoice_date, net_amount) " +
-                "WHERE status IS DISTINCT FROM 'Cancelled'",
-            // Covers fetchRealTimeStats() purchaseSql
-            "CREATE INDEX IF NOT EXISTS idx_purchase_invoice_tenant_month " +
-                "ON purchase_invoice (tenant_id, invoice_date, net_amount)",
-            // Covers analytics calculateLiveAnalytics() — heavy join on sales_item
-            "CREATE INDEX IF NOT EXISTS idx_sales_item_tenant_item_id " +
-                "ON sales_item (tenant_id, item_id, sales_id)"
-        };
-
-        try (Connection conn = getStandaloneConnection();
-             Statement stmt = conn.createStatement()) {
-            int created = 0;
-            for (String sql : indexStatements) {
-                try {
-                    stmt.execute(sql);
-                    created++;
-                } catch (SQLException e) {
-                    // Table or extension may not exist yet or user lacks permissions
-                    logger.debug("Index/Extension skipped: {}", e.getMessage());
-                }
-            }
-            logger.info("Database performance indexes (v5): {}/{} created.", created, indexStatements.length);
-            markMigrationApplied("performance_indexes_v5");
-        } catch (SQLException e) {
-            logger.error("Error initializing database indexes", e);
-            indexesInitialized.set(false);
-        }
+        logger.info("Runtime index initialization skipped; Flyway owns all schema/index DDL.");
     }
 
     public static String getLastBackupTime() {
@@ -350,26 +304,11 @@ public class DatabaseUtil {
     }
 
     public static void ensureMigrationTable() {
-        if (schemaMigrationTableEnsured.get()) return;
-        try (Connection conn = getConnection()) {
-            ensureMigrationTable(conn);
-        } catch (SQLException e) {
-            logger.error("Error getting connection for migration table check", e);
-        }
+        schemaMigrationTableEnsured.set(true);
     }
 
     public static void ensureMigrationTable(Connection conn) {
-        if (schemaMigrationTableEnsured.get()) return;
-        
-        String sql = "CREATE TABLE IF NOT EXISTS schema_version (" +
-                     "version_id VARCHAR(100) PRIMARY KEY, " +
-                     "applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)";
-        try (Statement stmt = conn.createStatement()) {
-            stmt.execute(sql);
-            schemaMigrationTableEnsured.set(true);
-        } catch (SQLException e) {
-            logger.error("Error creating schema_version table", e);
-        }
+        schemaMigrationTableEnsured.set(true);
     }
 
     public static boolean isMigrationApplied(String versionId) {
@@ -384,10 +323,9 @@ public class DatabaseUtil {
     public static boolean isMigrationApplied(Connection conn, String versionId) {
         if (appliedMigrations.contains(versionId)) return true;
         
-        ensureMigrationTable(conn);
-        String sql = "SELECT 1 FROM schema_version WHERE version_id = ?";
+        String sql = "SELECT 1 FROM flyway_schema_history WHERE script LIKE ?";
         try (java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, versionId);
+            ps.setString(1, "%" + versionId + "%");
             try (ResultSet rs = ps.executeQuery()) {
                 boolean applied = rs.next();
                 if (applied) appliedMigrations.add(versionId);
@@ -408,14 +346,6 @@ public class DatabaseUtil {
     }
 
     public static void markMigrationApplied(Connection conn, String versionId) {
-        ensureMigrationTable(conn);
-        String sql = "INSERT INTO schema_version (version_id) VALUES (?) ON CONFLICT (version_id) DO NOTHING";
-        try (java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, versionId);
-            ps.executeUpdate();
-            appliedMigrations.add(versionId);
-        } catch (SQLException e) {
-            logger.error("Error marking migration as applied: {}", versionId, e);
-        }
+        logger.info("Ignoring legacy migration marker {}; Flyway schema history is authoritative.", versionId);
     }
 }

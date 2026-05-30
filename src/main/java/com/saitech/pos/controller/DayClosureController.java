@@ -4,6 +4,8 @@ import com.saitech.pos.dao.DayClosureDAO;
 import com.saitech.pos.model.DayClosure;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.AuthorizationService;
+import com.saitech.pos.util.Permission;
 import com.saitech.pos.util.SessionManager;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
@@ -58,8 +60,11 @@ public class DayClosureController implements Initializable {
     private com.saitech.pos.service.BackupService backupService = new com.saitech.pos.service.BackupService();
     private DayClosure currentClosure;
 
+    @FXML private javafx.scene.layout.VBox rootPane;
+
     @Override
     public void initialize(URL location, ResourceBundle resources) {
+        if (!AuthorizationService.requirePermission(Permission.DAY_CLOSURE, rootPane)) return;
         closureDatePicker.setValue(LocalDate.now());
         
         // Auto-calculate difference on actual cash input
@@ -325,6 +330,14 @@ public class DayClosureController implements Initializable {
                 return;
             }
 
+            if (currentClosure.getUnresolvedGlFailures() > 0) {
+                if (!AlertUtil.showConfirm("Unposted Accounting Entries", 
+                        "There are " + currentClosure.getUnresolvedGlFailures() + " unresolved GL posting failures.", 
+                        "This will cause the Trial Balance to drift. Close shift anyway?")) {
+                    return;
+                }
+            }
+
             currentClosure.setActualCashCounted(actualCash);
             currentClosure.setCashShortExcess(diff);
 
@@ -399,6 +412,10 @@ public class DayClosureController implements Initializable {
                         // Phase 4: Automated Backup
                         logger.info("JOB BACKUP action=run status=started trigger=day_closure");
                         backupService.runAutoBackup();
+
+                        // Phase 5: Reconcile Physical Stock
+                        logger.info("JOB RECONCILE_STOCK action=run status=started trigger=day_closure");
+                        auditDAO.reconcilePhysicalStock();
                     });
                 } else {
                     AlertUtil.showInfo("Shift Management", "Shift started successfully. You can now track sales for this period.");

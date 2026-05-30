@@ -8,6 +8,7 @@ import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SalePayment;
 import com.saitech.pos.model.SaleReturn;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.SalePaymentUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
@@ -26,7 +27,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Double-entry postings (Tally-style) — failures are isolated with a savepoint so core POS/Purchase commits succeed.
+ * Double-entry postings. In strict accounting mode, GL failures abort the parent transaction.
  */
 public final class GeneralLedgerService {
     private static final Logger logger = LoggerFactory.getLogger(GeneralLedgerService.class);
@@ -90,7 +91,7 @@ public final class GeneralLedgerService {
             for (Map<String, Object> r : tb) {
                 String type = Objects.toString(r.get("account_type"), "");
                 BigDecimal net = (BigDecimal) r.get("net_balance");
-                
+
                 if ("Revenue".equalsIgnoreCase(type) || "Income".equalsIgnoreCase(type)) {
                     // Income accounts normally have credit balances (net = Dr - Cr, so Cr - Dr is positive)
                     BigDecimal val = net.negate();
@@ -133,7 +134,7 @@ public final class GeneralLedgerService {
             List<List<String>> assetRows = new ArrayList<>();
             List<List<String>> liabilityRows = new ArrayList<>();
             List<List<String>> equityRows = new ArrayList<>();
-            
+
             BigDecimal totalAssets = BigDecimal.ZERO;
             BigDecimal totalLiabilities = BigDecimal.ZERO;
             BigDecimal totalEquity = BigDecimal.ZERO;
@@ -144,7 +145,7 @@ public final class GeneralLedgerService {
             for (Map<String, Object> r : tb) {
                 String type = Objects.toString(r.get("account_type"), "");
                 BigDecimal net = (BigDecimal) r.get("net_balance"); // Debit is positive, Credit is negative
-                
+
                 if ("Asset".equalsIgnoreCase(type)) {
                     totalAssets = totalAssets.add(net);
                     assetRows.add(List.of(Objects.toString(r.get("name"), ""), formatAmount(net)));
@@ -182,7 +183,7 @@ public final class GeneralLedgerService {
             data.addAll(equityRows);
             data.add(List.of("Total Equity", formatAmount(totalEquity)));
             data.add(List.of("", ""));
-            
+
             BigDecimal totalLiabilitiesAndEquity = totalLiabilities.add(totalEquity);
             data.add(List.of("TOTAL LIABILITIES & EQUITY", formatAmount(totalLiabilitiesAndEquity)));
 
@@ -244,6 +245,22 @@ public final class GeneralLedgerService {
         return v == null ? BigDecimal.ZERO : v;
     }
 
+    private static void strictSkip(String message) throws SQLException {
+        if (Constants.STRICT_ACCOUNTING_MODE) {
+            throw new SQLException(message);
+        }
+    }
+
+    private static void handleGlPostingFailure(Connection conn, String sourceModule, int sourceId,
+                                               String referenceNo, BigDecimal netAmount,
+                                               SQLException e) {
+        if (Constants.STRICT_ACCOUNTING_MODE) {
+            throw new RuntimeException("Strict accounting mode blocked " + sourceModule
+                    + " posting for " + referenceNo + ": " + e.getMessage(), e);
+        }
+        recordGlFailure(conn, sourceModule, sourceId, referenceNo, netAmount, e.getMessage());
+    }
+
     public static void tryPostSaleVoucher(Connection conn, SaleInvoice inv, int invoiceId, String invoiceNo) {
         int tenantId = TenantContext.getCurrentTenantId();
         Savepoint sp = null;
@@ -253,6 +270,7 @@ public final class GeneralLedgerService {
             glAccountDAO.ensureTenantAccounts(conn, tenantId);
             Map<String, Integer> acc = glAccountDAO.loadCodeToId(conn, tenantId);
             if (acc.isEmpty() || aid(acc, "SALES_DOM") <= 0) {
+                strictSkip("Missing mandatory GL account SALES_DOM for sale posting");
                 conn.releaseSavepoint(sp);
                 return;
             }
@@ -340,9 +358,7 @@ public final class GeneralLedgerService {
                 tcr = tcr.add(z(l.credit()));
             }
             if (tdr.subtract(tcr).abs().compareTo(new BigDecimal("0.0001")) > 0) {
-                logger.warn("GL sale voucher still unbalanced {} vs {} for {} — skipping", tdr, tcr, invoiceNo);
-                conn.rollback(sp);
-                return;
+                throw new IllegalStateException("GL sale voucher unbalanced: Dr " + tdr + " vs Cr " + tcr);
             }
 
             new GlVoucherDAO().insertVoucherIfAbsent(conn, tenantId, inv.getInvoiceDate().toLocalDate(), "SALE",
@@ -353,10 +369,10 @@ public final class GeneralLedgerService {
                 if (sp != null) conn.rollback(sp);
             } catch (SQLException ex) {
                 logger.error("GL savepoint rollback failed", ex);
+                throw new RuntimeException("GL savepoint rollback failed; original error: " + e.getMessage(), ex);
             }
-            // FIX G-1: Persist failure for operational alerting and manual reconciliation
-            recordGlFailure("SALE", invoiceId, invoiceNo, inv.getNetAmount(), e.getMessage());
-            logger.warn("GL sale posting skipped for {}: {}", invoiceNo, e.getMessage());
+            handleGlPostingFailure(conn, "SALE", invoiceId, invoiceNo, inv.getNetAmount(), e);
+            logger.warn("GL sale posting queued for retry for {}: {}", invoiceNo, e.getMessage());
         }
     }
 
@@ -369,6 +385,7 @@ public final class GeneralLedgerService {
             glAccountDAO.ensureTenantAccounts(conn, tenantId);
             Map<String, Integer> acc = glAccountDAO.loadCodeToId(conn, tenantId);
             if (acc.isEmpty()) {
+                strictSkip("No GL accounts available for sale return posting");
                 conn.releaseSavepoint(sp);
                 return;
             }
@@ -456,9 +473,7 @@ public final class GeneralLedgerService {
                 tcr = tcr.add(z(l.credit()));
             }
             if (tdr.subtract(tcr).abs().compareTo(new BigDecimal("0.0001")) > 0) {
-                logger.warn("GL sale return unbalanced {} vs {} — skipping", tdr, tcr);
-                conn.rollback(sp);
-                return;
+                throw new IllegalStateException("GL sale return unbalanced: Dr " + tdr + " vs Cr " + tcr);
             }
 
             GlVoucherDAO vdao = new GlVoucherDAO();
@@ -470,10 +485,11 @@ public final class GeneralLedgerService {
                 if (sp != null) conn.rollback(sp);
             } catch (SQLException ex) {
                 logger.error("GL rollback", ex);
+                throw new RuntimeException("GL savepoint rollback failed; original error: " + e.getMessage(), ex);
             }
-            // FIX G-1: Persist failure for operational alerting
-            recordGlFailure("SALE_RETURN", returnId, returnNo, sr.getNetAmount(), e.getMessage());
-            logger.warn("GL sale return skipped: {}", e.getMessage());
+            // Persist failure transactionally within the same connection
+            handleGlPostingFailure(conn, "SALE_RETURN", returnId, returnNo, sr.getNetAmount(), e);
+            logger.warn("GL sale return queued for retry: {}", e.getMessage());
         }
     }
 
@@ -486,6 +502,7 @@ public final class GeneralLedgerService {
             glAccountDAO.ensureTenantAccounts(conn, tenantId);
             Map<String, Integer> acc = glAccountDAO.loadCodeToId(conn, tenantId);
             if (acc.isEmpty()) {
+                strictSkip("No GL accounts available for purchase posting");
                 conn.releaseSavepoint(sp);
                 return;
             }
@@ -502,18 +519,21 @@ public final class GeneralLedgerService {
             if (pur > 0 && base.compareTo(BigDecimal.ZERO) > 0) {
                 lines.add(new GlVoucherDAO.GlLine(pur, base, BigDecimal.ZERO, "Purchase " + inv.getInvoiceNo()));
             }
-            if (z(inv.getCgstAmount()).compareTo(BigDecimal.ZERO) > 0) {
-                int a = aid(acc, "GST_IN_CGST");
-                if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, z(inv.getCgstAmount()), BigDecimal.ZERO, "ITC CGST"));
-            }
-            if (z(inv.getSgstAmount()).compareTo(BigDecimal.ZERO) > 0) {
-                int a = aid(acc, "GST_IN_SGST");
-                if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, z(inv.getSgstAmount()), BigDecimal.ZERO, "ITC SGST"));
-            }
-            if (z(inv.getIgstAmount()).compareTo(BigDecimal.ZERO) > 0) {
-                int a = aid(acc, "GST_IN_IGST");
-                if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, z(inv.getIgstAmount()), BigDecimal.ZERO, "ITC IGST"));
-            }
+            // ─────────────────────────────────────────────────────────────────
+            // GST TAX LINES: branch on Reverse Charge Mechanism (RCM) flag.
+            //
+            // NON-RCM (standard): supplier charges GST → buyer claims ITC immediately.
+            //   Dr GST_IN_CGST/SGST/IGST (ITC asset)   Cr AP_TRADE (full net incl. tax)
+            //
+            // RCM (§9(3)/§9(4) CGST Act): buyer pays tax directly to government.
+            //   Supplier does NOT charge tax → AP_TRADE = base amount only (no tax).
+            //   Dr RCM_ITC_CGST/SGST/IGST  (suspended ITC asset — claimable on payment)
+            //   Cr RCM_OUT_CGST/SGST/IGST  (output tax liability to government)
+            //   AP_TRADE credit = base only (tax excluded from vendor payable).
+            // ─────────────────────────────────────────────────────────────────
+            boolean isRcm = inv.isRcmApplicable();
+
+            // Collect CESS from line items (applies to both RCM and non-RCM)
             BigDecimal cessIn = BigDecimal.ZERO;
             if (inv.getItems() != null) {
                 for (var it : inv.getItems()) {
@@ -522,20 +542,103 @@ public final class GeneralLedgerService {
                     }
                 }
             }
-            if (cessIn.compareTo(BigDecimal.ZERO) > 0) {
-                int a = aid(acc, "GST_IN_CESS");
-                if (a > 0) {
-                    lines.add(new GlVoucherDAO.GlLine(a, cessIn, BigDecimal.ZERO, "ITC CESS"));
+
+            if (!isRcm) {
+                // ── Standard (non-RCM) ITC path ──────────────────────────────
+                if (z(inv.getCgstAmount()).compareTo(BigDecimal.ZERO) > 0) {
+                    int a = aid(acc, "GST_IN_CGST");
+                    if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, z(inv.getCgstAmount()), BigDecimal.ZERO, "ITC CGST"));
                 }
+                if (z(inv.getSgstAmount()).compareTo(BigDecimal.ZERO) > 0) {
+                    int a = aid(acc, "GST_IN_SGST");
+                    if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, z(inv.getSgstAmount()), BigDecimal.ZERO, "ITC SGST"));
+                }
+                if (z(inv.getIgstAmount()).compareTo(BigDecimal.ZERO) > 0) {
+                    int a = aid(acc, "GST_IN_IGST");
+                    if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, z(inv.getIgstAmount()), BigDecimal.ZERO, "ITC IGST"));
+                }
+                if (cessIn.compareTo(BigDecimal.ZERO) > 0) {
+                    int a = aid(acc, "GST_IN_CESS");
+                    if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, cessIn, BigDecimal.ZERO, "ITC CESS"));
+                }
+            } else {
+                // ── RCM path: twin-entry — liability + suspended ITC asset ───
+                // The tax is borne by the buyer and will be paid via cash/bank to govt.
+                // ITC on RCM is claimable only in the month of actual payment (Rule 86).
+                BigDecimal rcmCgst = z(inv.getCgstAmount());
+                BigDecimal rcmSgst = z(inv.getSgstAmount());
+                BigDecimal rcmIgst = z(inv.getIgstAmount());
+                BigDecimal rcmCess = cessIn;
+
+                if (rcmCgst.compareTo(BigDecimal.ZERO) > 0) {
+                    int outAcc = aid(acc, "RCM_OUT_CGST");
+                    int itcAcc = aid(acc, "RCM_ITC_CGST");
+                    if (outAcc > 0) lines.add(new GlVoucherDAO.GlLine(outAcc, BigDecimal.ZERO, rcmCgst, "RCM Tax Liability CGST"));
+                    if (itcAcc > 0) lines.add(new GlVoucherDAO.GlLine(itcAcc, rcmCgst, BigDecimal.ZERO, "RCM ITC (suspended) CGST"));
+                }
+                if (rcmSgst.compareTo(BigDecimal.ZERO) > 0) {
+                    int outAcc = aid(acc, "RCM_OUT_SGST");
+                    int itcAcc = aid(acc, "RCM_ITC_SGST");
+                    if (outAcc > 0) lines.add(new GlVoucherDAO.GlLine(outAcc, BigDecimal.ZERO, rcmSgst, "RCM Tax Liability SGST"));
+                    if (itcAcc > 0) lines.add(new GlVoucherDAO.GlLine(itcAcc, rcmSgst, BigDecimal.ZERO, "RCM ITC (suspended) SGST"));
+                }
+                if (rcmIgst.compareTo(BigDecimal.ZERO) > 0) {
+                    int outAcc = aid(acc, "RCM_OUT_IGST");
+                    int itcAcc = aid(acc, "RCM_ITC_IGST");
+                    if (outAcc > 0) lines.add(new GlVoucherDAO.GlLine(outAcc, BigDecimal.ZERO, rcmIgst, "RCM Tax Liability IGST"));
+                    if (itcAcc > 0) lines.add(new GlVoucherDAO.GlLine(itcAcc, rcmIgst, BigDecimal.ZERO, "RCM ITC (suspended) IGST"));
+                }
+                if (rcmCess.compareTo(BigDecimal.ZERO) > 0) {
+                    int outAcc = aid(acc, "RCM_OUT_CESS");
+                    int itcAcc = aid(acc, "RCM_ITC_CESS");
+                    if (outAcc > 0) lines.add(new GlVoucherDAO.GlLine(outAcc, BigDecimal.ZERO, rcmCess, "RCM Tax Liability Cess"));
+                    if (itcAcc > 0) lines.add(new GlVoucherDAO.GlLine(itcAcc, rcmCess, BigDecimal.ZERO, "RCM ITC (suspended) Cess"));
+                }
+                logger.info("GL RCM posting: invoice={} CGST={} SGST={} IGST={} Cess={}",
+                        inv.getInvoiceNo(), rcmCgst, rcmSgst, rcmIgst, rcmCess);
             }
+
             if (other.compareTo(BigDecimal.ZERO) > 0) {
                 int a = aid(acc, "OTHER_PURCHASE_CHARGES");
                 if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, other, BigDecimal.ZERO, "Other charges"));
             }
+
+            // For RCM: vendor payable = base only (tax excluded — buyer pays govt directly)
+            // For non-RCM: vendor payable = full net (tax is part of invoice value)
+            BigDecimal apCredit = isRcm ? base : net;
             int ap = aid(acc, "AP_TRADE");
             if (ap > 0) {
-                lines.add(new GlVoucherDAO.GlLine(ap, BigDecimal.ZERO, net, "Vendor payable"));
+                lines.add(new GlVoucherDAO.GlLine(ap, BigDecimal.ZERO, apCredit, isRcm ? "Vendor payable (RCM base only)" : "Vendor payable"));
             }
+            // Round-off tolerance balance check (±0.50 auto-absorb, >0.0001 hard fail)
+            BigDecimal tdr = BigDecimal.ZERO;
+            BigDecimal tcr = BigDecimal.ZERO;
+            for (GlVoucherDAO.GlLine l : lines) {
+                tdr = tdr.add(z(l.debit()));
+                tcr = tcr.add(z(l.credit()));
+            }
+            BigDecimal diff = tdr.subtract(tcr);
+            if (diff.abs().compareTo(BigDecimal.ZERO) > 0 && diff.abs().compareTo(new BigDecimal("0.50")) <= 0) {
+                int rnd = aid(acc, "ROUND_OFF");
+                if (rnd > 0) {
+                    if (diff.compareTo(BigDecimal.ZERO) > 0) {
+                        lines.add(new GlVoucherDAO.GlLine(rnd, BigDecimal.ZERO, diff, "Round-off"));
+                    } else {
+                        lines.add(new GlVoucherDAO.GlLine(rnd, diff.abs(), BigDecimal.ZERO, "Round-off"));
+                    }
+                }
+            }
+            // Verify perfect balance after round-off adjustment
+            tdr = BigDecimal.ZERO;
+            tcr = BigDecimal.ZERO;
+            for (GlVoucherDAO.GlLine l : lines) {
+                tdr = tdr.add(z(l.debit()));
+                tcr = tcr.add(z(l.credit()));
+            }
+            if (tdr.subtract(tcr).abs().compareTo(new BigDecimal("0.0001")) > 0) {
+                throw new IllegalStateException("GL purchase voucher unbalanced: Dr " + tdr + " vs Cr " + tcr);
+            }
+
             GlVoucherDAO vdao = new GlVoucherDAO();
             vdao.insertVoucherIfAbsent(conn, tenantId, d, "PURCHASE", "Purchase " + inv.getInvoiceNo(),
                     "PURCHASE", invoiceId, inv.getInvoiceNo(), currentUserId(), lines);
@@ -545,8 +648,10 @@ public final class GeneralLedgerService {
                 if (sp != null) conn.rollback(sp);
             } catch (SQLException ex) {
                 logger.error("GL rollback", ex);
+                throw new RuntimeException("GL savepoint rollback failed; original error: " + e.getMessage(), ex);
             }
-            logger.warn("GL purchase skipped: {}", e.getMessage());
+            handleGlPostingFailure(conn, "PURCHASE", invoiceId, inv.getInvoiceNo(), z(inv.getNetAmount()), e);
+            logger.warn("GL purchase queued for retry: {}", e.getMessage());
         }
     }
 
@@ -559,13 +664,14 @@ public final class GeneralLedgerService {
             glAccountDAO.ensureTenantAccounts(conn, tenantId);
             Map<String, Integer> acc = glAccountDAO.loadCodeToId(conn, tenantId);
             if (acc.isEmpty()) {
+                strictSkip("No GL accounts available for purchase return posting");
                 conn.releaseSavepoint(sp);
                 return;
             }
             LocalDate d = pr.getReturnDate() != null ? pr.getReturnDate().toLocalDate() : LocalDate.now();
             BigDecimal net = z(pr.getNetAmount());
             BigDecimal tax = z(pr.getTaxAmount());
-            
+
             BigDecimal cessRev = BigDecimal.ZERO;
             if (pr.getItems() != null) {
                 for (var it : pr.getItems()) {
@@ -574,11 +680,11 @@ public final class GeneralLedgerService {
                     }
                 }
             }
-            
+
             // Tally-grade R-1 Fix: base = totalAmount (pre-tax item net total) - tax - CESS
             BigDecimal base = z(pr.getTotalAmount()).subtract(tax).subtract(cessRev);
             if (base.compareTo(BigDecimal.ZERO) < 0) base = BigDecimal.ZERO;
-            
+
             List<GlVoucherDAO.GlLine> lines = new ArrayList<>();
             int ap = aid(acc, "AP_TRADE");
             if (ap > 0) {
@@ -647,9 +753,7 @@ public final class GeneralLedgerService {
                 tcr = tcr.add(z(l.credit()));
             }
             if (tdr.subtract(tcr).abs().compareTo(new BigDecimal("0.0001")) > 0) {
-                logger.warn("GL purchase return voucher still unbalanced {} vs {} for {} — skipping", tdr, tcr, pr.getReturnNo());
-                conn.rollback(sp);
-                return;
+                throw new IllegalStateException("GL purchase return voucher unbalanced: Dr " + tdr + " vs Cr " + tcr);
             }
 
             GlVoucherDAO vdao = new GlVoucherDAO();
@@ -661,13 +765,15 @@ public final class GeneralLedgerService {
                 if (sp != null) conn.rollback(sp);
             } catch (SQLException ex) {
                 logger.error("GL rollback", ex);
+                throw new RuntimeException("GL savepoint rollback failed; original error: " + e.getMessage(), ex);
             }
-            logger.warn("GL purchase return skipped: {}", e.getMessage());
+            handleGlPostingFailure(conn, "PURCHASE_RETURN", returnId, pr.getReturnNo(), z(pr.getNetAmount()), e);
+            logger.warn("GL purchase return queued for retry: {}", e.getMessage());
         }
     }
 
     public static void tryPostCustomerPaymentVoucher(Connection conn, int paymentId, LocalDate paymentDate,
-                                                     BigDecimal amount, String receiptNo) {
+                                                     BigDecimal amount, String receiptNo, String paymentMode) {
         int tenantId = TenantContext.getCurrentTenantId();
         Savepoint sp = null;
         try {
@@ -675,14 +781,19 @@ public final class GeneralLedgerService {
             GlAccountDAO glAccountDAO = new GlAccountDAO();
             glAccountDAO.ensureTenantAccounts(conn, tenantId);
             Map<String, Integer> acc = glAccountDAO.loadCodeToId(conn, tenantId);
-            int cash = aid(acc, "CASH");
+
+            // Determine debit account based on payment mode
+            boolean isDigital = "UPI".equalsIgnoreCase(paymentMode) || "Card".equalsIgnoreCase(paymentMode) || "Bank".equalsIgnoreCase(paymentMode);
+            int debitAccountId = isDigital ? aid(acc, "BANK") : aid(acc, "CASH");
+
             int ar = aid(acc, "AR_TRADE");
-            if (cash <= 0 || ar <= 0 || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            if (debitAccountId <= 0 || ar <= 0 || amount.compareTo(BigDecimal.ZERO) <= 0) {
+                strictSkip("Missing GL account for customer receipt posting");
                 conn.releaseSavepoint(sp);
                 return;
             }
             List<GlVoucherDAO.GlLine> lines = List.of(
-                    new GlVoucherDAO.GlLine(cash, amount, BigDecimal.ZERO, "Receipt " + receiptNo),
+                    new GlVoucherDAO.GlLine(debitAccountId, amount, BigDecimal.ZERO, "Receipt " + receiptNo + (isDigital ? " via " + paymentMode : "")),
                     new GlVoucherDAO.GlLine(ar, BigDecimal.ZERO, amount, "Customer receipt")
             );
             new GlVoucherDAO().insertVoucherIfAbsent(conn, tenantId, paymentDate, "RECEIPT",
@@ -693,8 +804,10 @@ public final class GeneralLedgerService {
                 if (sp != null) conn.rollback(sp);
             } catch (SQLException ex) {
                 logger.error("GL rollback", ex);
+                throw new RuntimeException("GL savepoint rollback failed; original error: " + e.getMessage(), ex);
             }
-            logger.warn("GL customer payment skipped: {}", e.getMessage());
+            handleGlPostingFailure(conn, "CUSTOMER_PAYMENT", paymentId, receiptNo, amount, e);
+            logger.warn("GL customer payment queued for retry: {}", e.getMessage());
         }
     }
 
@@ -710,6 +823,7 @@ public final class GeneralLedgerService {
             int bank = "Cash".equalsIgnoreCase(mode) ? aid(acc, "CASH") : aid(acc, "BANK");
             int ap = aid(acc, "AP_TRADE");
             if (bank <= 0 || ap <= 0 || amount.compareTo(BigDecimal.ZERO) <= 0) {
+                strictSkip("Missing GL account for vendor payment posting");
                 conn.releaseSavepoint(sp);
                 return;
             }
@@ -725,8 +839,10 @@ public final class GeneralLedgerService {
                 if (sp != null) conn.rollback(sp);
             } catch (SQLException ex) {
                 logger.error("GL rollback", ex);
+                throw new RuntimeException("GL savepoint rollback failed; original error: " + e.getMessage(), ex);
             }
-            logger.warn("GL vendor payment skipped: {}", e.getMessage());
+            handleGlPostingFailure(conn, "VENDOR_PAYMENT", paymentId, "VPAY-" + paymentId, amount, e);
+            logger.warn("GL vendor payment queued for retry: {}", e.getMessage());
         }
     }
 
@@ -738,10 +854,13 @@ public final class GeneralLedgerService {
      */
     public static void tryPostSaleCancellationVoucher(Connection conn, SaleInvoice inv, int invoiceId, String invoiceNo) {
         int tenantId = TenantContext.getCurrentTenantId();
-        
+
         // FIX R-9: Cancellation Orphan Guard
         if (hasUnresolvedGlFailure(conn, tenantId, "SALE", invoiceId)) {
             logger.warn("GL cancellation skipped for invoice {} because the original sale failed to post to the ledger.", invoiceNo);
+            if (Constants.STRICT_ACCOUNTING_MODE) {
+                throw new RuntimeException("Strict accounting mode blocked cancellation because original sale GL posting is unresolved: " + invoiceNo);
+            }
             return;
         }
 
@@ -752,6 +871,7 @@ public final class GeneralLedgerService {
             glAccountDAO.ensureTenantAccounts(conn, tenantId);
             Map<String, Integer> acc = glAccountDAO.loadCodeToId(conn, tenantId);
             if (acc.isEmpty() || aid(acc, "SALES_DOM") <= 0) {
+                strictSkip("Missing mandatory GL account SALES_DOM for cancellation posting");
                 conn.releaseSavepoint(sp);
                 return;
             }
@@ -820,6 +940,7 @@ public final class GeneralLedgerService {
             }
 
             if (lines.isEmpty()) {
+                strictSkip("No GL cancellation lines could be generated");
                 conn.releaseSavepoint(sp);
                 return;
             }
@@ -843,9 +964,7 @@ public final class GeneralLedgerService {
             tdr = BigDecimal.ZERO; tcr = BigDecimal.ZERO;
             for (GlVoucherDAO.GlLine l : lines) { tdr = tdr.add(z(l.debit())); tcr = tcr.add(z(l.credit())); }
             if (tdr.subtract(tcr).abs().compareTo(new BigDecimal("0.0001")) > 0) {
-                logger.warn("GL cancel voucher unbalanced {} vs {} for {} — skipping", tdr, tcr, invoiceNo);
-                conn.rollback(sp);
-                return;
+                throw new IllegalStateException("GL cancel voucher unbalanced: Dr " + tdr + " vs Cr " + tcr);
             }
 
             LocalDate vdate = inv.getInvoiceDate() != null ? inv.getInvoiceDate().toLocalDate() : LocalDate.now();
@@ -854,9 +973,14 @@ public final class GeneralLedgerService {
             conn.releaseSavepoint(sp);
             logger.info("GL cancellation reversal posted for invoice {}", invoiceNo);
         } catch (SQLException e) {
-            try { if (sp != null) conn.rollback(sp); } catch (SQLException ex) { logger.error("GL cancel rollback failed", ex); }
-            recordGlFailure("SALE_CANCEL", invoiceId, invoiceNo, null, e.getMessage());
-            logger.warn("GL sale cancellation posting skipped for {}: {}", invoiceNo, e.getMessage());
+            try {
+                if (sp != null) conn.rollback(sp);
+            } catch (SQLException ex) {
+                logger.error("GL cancel rollback failed", ex);
+                throw new RuntimeException("GL savepoint rollback failed; original error: " + e.getMessage(), ex);
+            }
+            handleGlPostingFailure(conn, "SALE_CANCEL", invoiceId, invoiceNo, null, e);
+            logger.warn("GL sale cancellation posting queued for retry for {}: {}", invoiceNo, e.getMessage());
         }
     }
 
@@ -869,10 +993,12 @@ public final class GeneralLedgerService {
     /**
      * Records a GL posting failure to the gl_posting_failure table.
      * Uses ON CONFLICT DO UPDATE to increment retry count on repeated failures.
-     * This is a best-effort write — it opens its own connection so the
-     * original savepoint rollback is not affected.
+     * Uses the parent connection so the failure record is part of the same transaction —
+     * guaranteeing the failure is recorded if and only if the parent commits.
+     * Throws RuntimeException (unchecked) on insert failure so callers abort the transaction
+     * without needing to declare checked exceptions.
      */
-    private static void recordGlFailure(String sourceModule, int sourceId,
+    private static void recordGlFailure(Connection conn, String sourceModule, int sourceId,
                                         String referenceNo, BigDecimal netAmount,
                                         String errorMessage) {
         int tenantId = TenantContext.getCurrentTenantId();
@@ -883,8 +1009,7 @@ public final class GeneralLedgerService {
                 + "DO UPDATE SET error_message = EXCLUDED.error_message, "
                 + "retry_count = gl_posting_failure.retry_count + 1, "
                 + "created_at = CURRENT_TIMESTAMP";
-        try (Connection c = DatabaseUtil.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, tenantId);
             ps.setString(2, sourceModule);
             ps.setInt(3, sourceId);
@@ -896,8 +1021,10 @@ public final class GeneralLedgerService {
             ps.executeUpdate();
             logger.warn("GL_FAILURE RECORDED module={} id={} ref={}", sourceModule, sourceId, referenceNo);
         } catch (SQLException ex) {
-            // Failure to record failure — log only, never throw from here
-            logger.error("Failed to record GL posting failure for {}/{}: {}", sourceModule, sourceId, ex.getMessage());
+            // Cannot queue the GL failure — escalate as unchecked so the parent transaction aborts
+            logger.error("CRITICAL: GL failure could not be recorded for {}/{} — aborting transaction",
+                    sourceModule, sourceId, ex);
+            throw new RuntimeException("GL failure recording failed for " + sourceModule + "/" + sourceId, ex);
         }
     }
 
@@ -934,6 +1061,53 @@ public final class GeneralLedgerService {
         } catch (SQLException ex) {
             logger.error("Failed to check GL failure status for {}/{}: {}", sourceModule, sourceId, ex.getMessage());
             return false;
+        }
+    }
+
+    public static void tryPostManualJournalVoucher(Connection conn, LocalDate voucherDate, String narration,
+                                                   List<GlVoucherDAO.GlLine> lines, int createdBy) throws SQLException {
+        int tenantId = TenantContext.getCurrentTenantId();
+        Savepoint sp = null;
+        String referenceNo = "JV-" + System.currentTimeMillis();
+        int sourceId = Math.toIntExact(Math.floorMod(System.nanoTime(), Integer.MAX_VALUE));
+        try {
+            sp = conn.setSavepoint("gl_manual_jv");
+
+            // Validate debits and credits
+            BigDecimal dr = BigDecimal.ZERO;
+            BigDecimal cr = BigDecimal.ZERO;
+            for (GlVoucherDAO.GlLine l : lines) {
+                dr = dr.add(l.debit() == null ? BigDecimal.ZERO : l.debit());
+                cr = cr.add(l.credit() == null ? BigDecimal.ZERO : l.credit());
+            }
+            if (dr.compareTo(BigDecimal.ZERO) == 0 && cr.compareTo(BigDecimal.ZERO) == 0) {
+                strictSkip("Manual journal voucher has no debit or credit impact");
+                conn.releaseSavepoint(sp);
+                return;
+            }
+            if (dr.subtract(cr).abs().compareTo(new BigDecimal("0.001")) > 0) {
+                throw new IllegalStateException("Manual JV is unbalanced: Debit=" + dr + " Credit=" + cr);
+            }
+
+            // Ensure accounts exist and load code-to-id mapping for validation
+            GlAccountDAO glAccountDAO = new GlAccountDAO();
+            glAccountDAO.ensureTenantAccounts(conn, tenantId);
+
+            new GlVoucherDAO().insertVoucherIfAbsent(conn, tenantId, voucherDate, "JOURNAL",
+                    narration, "MANUAL_JV", sourceId, referenceNo, createdBy, lines);
+
+            conn.releaseSavepoint(sp);
+        } catch (SQLException e) {
+            if (sp != null) {
+                try {
+                    conn.rollback(sp);
+                } catch (SQLException ex) {
+                    throw e;
+                }
+            }
+            logger.error("Failed to post manual journal voucher: {}", narration, e);
+            handleGlPostingFailure(conn, "MANUAL_JV", sourceId, referenceNo, BigDecimal.ZERO, e);
+            throw e; // Rethrow because it's a manual action and the UI needs to know it failed
         }
     }
 }

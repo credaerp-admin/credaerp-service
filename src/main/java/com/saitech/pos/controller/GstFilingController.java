@@ -19,6 +19,8 @@ import com.saitech.pos.util.Gstr1JsonBuilder;
 import com.saitech.pos.util.Gstr3bJsonBuilder;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.AlertUtil;
+import com.saitech.pos.util.AuthorizationService;
+import com.saitech.pos.util.Permission;
 import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.util.ReportTableConfigurator;
 import com.saitech.pos.util.ReportColumnConfig;
@@ -194,8 +196,11 @@ public class GstFilingController implements Initializable {
      */
     public static int targetTabIndex = 0;
 
+    @FXML private javafx.scene.layout.VBox rootPane;
+
     @Override
     public void initialize(URL location, ResourceBundle resources) {
+        if (!AuthorizationService.requirePermission(Permission.GST_FILING, rootPane)) return;
         setupPeriodSelector();
         setupValidationTable();
         setupUploadLogTable();

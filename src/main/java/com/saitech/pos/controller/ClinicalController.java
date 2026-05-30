@@ -50,8 +50,11 @@ public class ClinicalController implements Initializable {
     private AnalyticsDAO analyticsDAO = new AnalyticsDAO();
     private final ObservableList<Map<String, Object>> doctorData = FXCollections.observableArrayList();
 
+    @FXML private javafx.scene.layout.VBox rootPane;
+
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(com.saitech.pos.util.Permission.CLINICAL_DATA, rootPane)) return;
         // Default to last 30 days
         startDatePicker.setValue(LocalDate.now().minusDays(30));
         endDatePicker.setValue(LocalDate.now());

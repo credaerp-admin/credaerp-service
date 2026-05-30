@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -109,4 +110,15 @@ public class SaleInvoice {
     private Integer exchangeLinkedInvoiceId;
     
     private boolean locked = false;
+
+    // ── Schedule H / H1 / X Statutory Dispensing Fields ──────────────────────
+    // Captured at point of sale for mandatory register population.
+    // Rule 65-A (H1) and Rule 65 (X) of Drugs & Cosmetics Rules, 1945.
+    private String rxNumber;                 // Prescription number
+    private LocalDate prescriptionDate;      // Date on the prescription
+    private String patientName;              // Legal name of patient
+    private int    patientAge;               // Patient age (years)
+    private String patientGender;            // M / F / Other
+    private String doctorRegistrationNo;     // MCI / State Medical Council Reg No
+    private String doctorAddress;            // Doctor's clinic/hospital address (required for X)
 }

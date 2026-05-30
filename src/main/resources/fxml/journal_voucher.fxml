@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.text.Font?>
+
+<VBox spacing="10" stylesheets="@../styles/main.css" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.JournalVoucherController">
+    <padding>
+        <Insets bottom="20" left="20" right="20" top="20"/>
+    </padding>
+
+    <Label text="Manual Journal Voucher" styleClass="h1"/>
+
+    <HBox spacing="15" alignment="CENTER_LEFT">
+        <VBox spacing="5">
+            <Label text="Voucher Date"/>
+            <DatePicker fx:id="voucherDate" prefWidth="150"/>
+        </VBox>
+        <VBox spacing="5" HBox.hgrow="ALWAYS">
+            <Label text="Narration / Description"/>
+            <TextField fx:id="narrationField" promptText="Enter description for this voucher"/>
+        </VBox>
+    </HBox>
+
+    <TableView fx:id="linesTable" VBox.vgrow="ALWAYS" editable="true">
+        <columns>
+            <TableColumn fx:id="accountCol" text="GL Account" prefWidth="300"/>
+            <TableColumn fx:id="debitCol" text="Debit (Dr)" prefWidth="150"/>
+            <TableColumn fx:id="creditCol" text="Credit (Cr)" prefWidth="150"/>
+            <TableColumn fx:id="notesCol" text="Notes" prefWidth="250"/>
+            <TableColumn fx:id="actionCol" text="Action" prefWidth="100"/>
+        </columns>
+    </TableView>
+
+    <HBox spacing="10" alignment="CENTER_RIGHT">
+        <Button text="Add Line" onAction="#handleAddLine" styleClass="btn-secondary"/>
+    </HBox>
+
+    <HBox spacing="15" alignment="CENTER_RIGHT">
+        <Label text="Total Debit:"/>
+        <Label fx:id="totalDebitLabel" text="0.00" style="-fx-font-weight: bold; -fx-text-fill: #166534;"/>
+        <Label text="Total Credit:"/>
+        <Label fx:id="totalCreditLabel" text="0.00" style="-fx-font-weight: bold; -fx-text-fill: #991b1b;"/>
+    </HBox>
+    
+    <Label fx:id="balanceWarningLabel" text="Voucher is unbalanced. Total Debit must equal Total Credit." textFill="RED" visible="false" managed="false"/>
+
+    <Separator/>
+
+    <HBox spacing="10" alignment="CENTER_RIGHT">
+        <Button text="Cancel" onAction="#handleCancel" styleClass="btn-danger"/>
+        <Button text="Post Voucher" onAction="#handleSave" styleClass="btn-primary" fx:id="saveButton"/>
+    </HBox>
+</VBox>

@@ -107,6 +107,10 @@
                 <Button fx:id="caDashboardNavBtn" text="CA Dashboard" onAction="#showCaDashboard" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="👨‍💼" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
+
+                <Button fx:id="journalVoucherNavBtn" text="Journal Voucher" onAction="#showJournalVoucher" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                    <graphic><Label text="📓" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                </Button>
     
                 <Label text="INSIGHTS &amp; AI" styleClass="nav-category-header" />
 

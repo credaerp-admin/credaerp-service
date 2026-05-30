@@ -117,7 +117,16 @@ public class BackupManager {
                 long fileSize = backup.length();
                 logBackupHistory(backupFile, fileSize, "SUCCESS",
                         buildBackupNotes(trigger, "Backup completed", processOutput));
-                cleanupOldBackups(30); // Keep last 30 days
+                
+                // Immediately verify the newly created backup
+                try {
+                    logger.info("Triggering immediate post-backup verification...");
+                    BackupVerificationService.runDailyVerification();
+                } catch (Exception ve) {
+                    logger.error("Immediate post-backup verification failed", ve);
+                }
+
+                BackupVerificationService.enforceRetentionPolicy(30); // Keep last 30 days (DB-driven retention)
                 return backupFile;
             } else {
                 logBackupHistory(backupFile, 0, "FAILED",
@@ -204,8 +213,8 @@ public class BackupManager {
      * Log backup operation to the backup_history table.
      */
     private static void logBackupHistory(String backupPath, long fileSize, String status, String notes) {
-        String sql = "INSERT INTO backup_history (backup_type, backup_path, file_size, status, created_by, notes, created_at) " +
-                "VALUES ('FULL', ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO backup_history (backup_type, backup_path, file_size, status, created_by, notes, created_at, tenant_id) " +
+                "VALUES ('FULL', ?, ?, ?, ?, ?, ?, ?)";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, backupPath);
@@ -215,6 +224,7 @@ public class BackupManager {
                     SessionManager.getCurrentUser().getId() : null);
             ps.setString(5, notes);
             ps.setObject(6, LocalDateTime.now());
+            ps.setInt(7, TenantContext.getCurrentTenantId());
             ps.executeUpdate();
         } catch (SQLException e) {
             logger.error("Error logging backup history", e);

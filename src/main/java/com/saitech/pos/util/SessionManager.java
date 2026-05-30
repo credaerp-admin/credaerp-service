@@ -38,10 +38,10 @@ public class SessionManager {
     }
 
     public static int getBaseTenantId() {
-        if (liveUser == null || liveUser.getTenantId() <= 0) {
-            return 1;
+        if (liveUser != null && liveUser.getTenantId() > 0) {
+            return liveUser.getTenantId();
         }
-        return liveUser.getTenantId();
+        return TenantContext.getRequiredTenantId();
     }
 
     public static int getActiveTenantId() {
@@ -167,6 +167,15 @@ public class SessionManager {
             default:
                 return false;
         }
+    }
+
+    /**
+     * Granular permission check using the {@link Permission} enum.
+     * Prefer this over {@link #hasAccess(String)} for all new code.
+     */
+    public static boolean hasPermission(Permission permission) {
+        if (currentUser == null || permission == null) return false;
+        return permission.isAllowedFor(normalizeRole());
     }
 
     public static void logout() {

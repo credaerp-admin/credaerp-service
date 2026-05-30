@@ -95,8 +95,11 @@ public class SalesReturnController implements Initializable {
     private final AtomicLong invoiceSearchRequestVersion = new AtomicLong();
     private final BooleanProperty uiBusy = new SimpleBooleanProperty(false);
 
+    @FXML private javafx.scene.layout.VBox rootPane;
+
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(com.saitech.pos.util.Permission.SALE_RETURN, rootPane)) return;
         setupTables();
         setupPagination();
     }

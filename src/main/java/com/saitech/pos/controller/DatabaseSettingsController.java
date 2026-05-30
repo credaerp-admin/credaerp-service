@@ -56,8 +56,11 @@ public class DatabaseSettingsController implements Initializable {
     @FXML
     private Button closeBtn;
 
+    @FXML private javafx.scene.layout.VBox rootPane;
+
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(com.saitech.pos.util.Permission.DATABASE_SETTINGS, rootPane)) return;
         setupBackupSchedule();
         loadSettings();
         updateDatabaseInfo();

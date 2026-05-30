@@ -24,7 +24,6 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -100,13 +99,13 @@ public class PurchaseDAO {
             logger.warn("Validation failed: Purchase invoice date is required.");
             return 0;
         }
-        if (filingPeriodDAO.isPeriodLocked(invoice.getInvoiceDate())) {
+        if (filingPeriodDAO.isPeriodLocked(conn, invoice.getInvoiceDate())) {
             throw new IllegalStateException("GST Period is locked. No new purchases allowed for this date.");
         }
-        if (dayClosureDAO.isDateClosed(invoice.getInvoiceDate())) {
+        if (dayClosureDAO.isDateClosed(conn, invoice.getInvoiceDate())) {
             throw new IllegalStateException("The selected date is already closed for day closure. No new purchases allowed.");
         }
-        if (yearEndDAO.isYearClosed(invoice.getInvoiceDate())) {
+        if (yearEndDAO.isYearClosed(conn, invoice.getInvoiceDate())) {
             throw new IllegalStateException("The financial year for this date is already closed. No new purchases allowed.");
         }
 
@@ -135,11 +134,22 @@ public class PurchaseDAO {
 
             String invNo = invoice.getInvoiceNo();
             if (invNo == null || invNo.trim().isEmpty()) {
-                invNo = generateSequentialInvoiceNo("PURCHASE", withTrainingPrefix("PUR-"));
+                invNo = generateSequentialInvoiceNo(conn, "PURCHASE", withTrainingPrefix("PUR-"));
             }
             invoice.setInvoiceNo(invNo);
 
-            try (PreparedStatement psInvoice = conn.prepareStatement(sqlInvoice, Statement.RETURN_GENERATED_KEYS)) {
+            // H2 Fix: Enforce Composition Scheme ITC blocking
+            com.saitech.pos.model.CompanySettings settings = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+            if (settings != null && settings.isCompositionScheme()) {
+                invoice.setItcEligible(false);
+                invoice.setItcBlockedReason("Composition Scheme");
+                for (PurchaseItem item : invoice.getItems()) {
+                    item.setItcEligibility("INELIGIBLE");
+                    item.setBlockedReason("Composition Scheme");
+                }
+            }
+
+            try (PreparedStatement psInvoice = conn.prepareStatement(sqlInvoice, PreparedStatement.RETURN_GENERATED_KEYS)) {
                 psInvoice.setString(1, invNo);
                 psInvoice.setString(2, invoice.getVendorInvoiceNo());
                 psInvoice.setObject(3, invoice.getVendorId() > 0 ? invoice.getVendorId() : null);
@@ -189,8 +199,10 @@ public class PurchaseDAO {
                     "loose_quantity, free_quantity, unit_ratio, rate, purchase_rate, mrp, tax_percent, cgst_amount, sgst_amount, igst_amount, is_interstate, itc_eligibility, blocked_reason, tax_amount, net_amount, discount_percent, discount_amount, scheme_discount_percent, cess_amount, tenant_id, landed_cost) " +
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-            // Update item master stock total
-            String sqlUpdateMasterStock = "UPDATE item SET current_stock = current_stock + ?, purchase_rate = ?, mrp = ? WHERE id = ? AND tenant_id = ?";
+            // Update item master stock total (M6 Fix: Weighted Average Costing)
+            String sqlUpdateMasterStock = "UPDATE item SET " +
+                    "purchase_rate = CASE WHEN current_stock + ? > 0 THEN ((current_stock * purchase_rate) + (? * ?)) / (current_stock + ?) ELSE ? END, " +
+                    "current_stock = current_stock + ?, mrp = ? WHERE id = ? AND tenant_id = ?";
             try (PreparedStatement psItem = conn.prepareStatement(sqlItem);
                  PreparedStatement psUpdateMaster = conn.prepareStatement(sqlUpdateMasterStock);
                  PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
@@ -267,15 +279,19 @@ public class PurchaseDAO {
                     }
 
                     psUpdateMaster.setInt(1, totalStockPieces);
-                    psUpdateMaster.setBigDecimal(2, batchRate);
-                    psUpdateMaster.setBigDecimal(3, zero(item.getMrp()));
-                    psUpdateMaster.setInt(4, item.getItemId());
-                    psUpdateMaster.setInt(5, tenantId);
+                    psUpdateMaster.setInt(2, totalStockPieces);
+                    psUpdateMaster.setBigDecimal(3, batchRate);
+                    psUpdateMaster.setInt(4, totalStockPieces);
+                    psUpdateMaster.setBigDecimal(5, batchRate);
+                    psUpdateMaster.setInt(6, totalStockPieces);
+                    psUpdateMaster.setBigDecimal(7, zero(item.getMrp()));
+                    psUpdateMaster.setInt(8, item.getItemId());
+                    psUpdateMaster.setInt(9, tenantId);
                     ensureUpdateSucceeded(psUpdateMaster.executeUpdate(), "purchase item stock update");
 
                     InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), batchId,
                             item.getVariantId() != null && item.getVariantId() > 0 ? item.getVariantId() : null,
-                            item.getBatchNo(), "PURCHASE", invoice.getInvoiceNo(), totalStockPieces);
+                            item.getBatchNo(), "PURCHASE", invoice.getInvoiceNo(), totalStockPieces, item.getPurchaseRate());
                     psLedger.executeUpdate();
                 }
             }
@@ -820,7 +836,7 @@ public class PurchaseDAO {
         }
     }
 
-    private String generateSequentialInvoiceNo(String counterType, String prefix) {
+    private String generateSequentialInvoiceNo(Connection conn, String counterType, String prefix) throws SQLException {
         String financialYear = getCurrentFinancialYear();
         int tenantId = TenantContext.getCurrentTenantId();
 
@@ -830,8 +846,7 @@ public class PurchaseDAO {
                 "DO UPDATE SET last_number = invoice_counter.last_number + 1 " +
                 "RETURNING last_number";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(upsertSql)) {
+        try (PreparedStatement ps = conn.prepareStatement(upsertSql)) {
 
             ps.setString(1, counterType);
             ps.setString(2, financialYear);
@@ -844,11 +859,8 @@ public class PurchaseDAO {
                     return prefix + financialYear + "/" + String.format("%04d", nextNumber);
                 }
             }
-        } catch (SQLException e) {
-            logger.error("Error generating sequential invoice number, falling back to timestamp", e);
         }
-
-        return prefix + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        throw new SQLException("Purchase counter did not return a number for " + counterType + "/" + financialYear);
     }
 
     private String withTrainingPrefix(String prefix) {

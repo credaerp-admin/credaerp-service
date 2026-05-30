@@ -64,6 +64,7 @@ public class Gstr3bJsonBuilder {
 
         // 4(A) ITC Available
         List<Map<String, Object>> itcAvl = new ArrayList<>();
+        itcAvl.add(getValuesByTableCode(reportRows, "4(A)(3)", "ISRC"));
         itcAvl.add(getValuesByTableCode(reportRows, "4(A)(5)", "OTH"));
         itcDetails.put("itc_avl", itcAvl);
 
@@ -100,6 +101,7 @@ public class Gstr3bJsonBuilder {
             BigDecimal iamt = scale(getBigDecimal(row.get("igst")));
             BigDecimal camt = scale(getBigDecimal(row.get("cgst")));
             BigDecimal samt = scale(getBigDecimal(row.get("sgst")));
+            BigDecimal csamt = scale(getBigDecimal(row.getOrDefault("cess_amount", row.get("cess"))));
 
             GstGstr1TurnoverUtil.warnIfIntraStateCgstSgstMismatch(logger, iamt, camt, samt, "GSTR3B JSON supply row");
 
@@ -107,7 +109,7 @@ public class Gstr3bJsonBuilder {
             values.put("iamt", iamt);
             values.put("camt", camt);
             values.put("samt", samt);
-            values.put("csamt", BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+            values.put("csamt", csamt);
         } else {
             values.put("txval", scale(BigDecimal.ZERO));
             values.put("iamt", scale(BigDecimal.ZERO));

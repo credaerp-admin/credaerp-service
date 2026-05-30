@@ -895,7 +895,7 @@ public class ItemDAO {
                         psAudit.addBatch();
 
                         InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, batch.getItemId(), batch.getId(),
-                                batch.getBatchNo(), "EXPIRY_WRITEOFF", "SYSTEM", -batch.getQuantity());
+                                batch.getBatchNo(), "EXPIRY_WRITEOFF", "SYSTEM", -batch.getQuantity(), batch.getPurchaseRate());
                         psLedger.addBatch();
                     }
 
@@ -1069,10 +1069,10 @@ public class ItemDAO {
 
                     if (item.getVariantId() != null && item.getVariantId() > 0) {
                          InventoryLedgerDAO.bindLedgerVariant(psLedger, 1, item.getItemId(), item.getVariantId(),
-                                "ADJUSTMENT", reference, item.getDifference());
+                                "ADJUSTMENT", reference, item.getDifference(), null);
                     } else {
                         InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), item.getBatchId(),
-                                item.getBatchNo(), "ADJUSTMENT", reference, item.getDifference());
+                                item.getBatchNo(), "ADJUSTMENT", reference, item.getDifference(), null);
                     }
                     psLedger.addBatch();
                 }
@@ -1563,6 +1563,21 @@ public class ItemDAO {
             ps.executeUpdate();
         } catch (SQLException e) {
             logger.error("Error updating variant reorder level: {}", variantId, e);
+        }
+    }
+
+    public void recalculateWeightedAverageCost(int itemId) {
+        String sql = "UPDATE item i SET weighted_average_cost = (" +
+                     "  SELECT COALESCE(SUM(ib.quantity * ib.purchase_rate) / NULLIF(SUM(ib.quantity), 0), i.purchase_rate) " +
+                     "  FROM item_batch ib WHERE ib.item_id = i.id AND ib.quantity > 0 AND ib.tenant_id = i.tenant_id" +
+                     ") WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, itemId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Error recalculating WAC for item ID: {}", itemId, e);
         }
     }
 }

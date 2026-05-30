@@ -134,58 +134,23 @@ public class MedicineMasterDAO {
     }
 
     private void ensureSchema(Connection conn) throws SQLException {
-        String schema = "CREATE TABLE IF NOT EXISTS medicine_master (" +
-            "id SERIAL PRIMARY KEY, " +
-            "brand_name VARCHAR(255) UNIQUE NOT NULL, " +
-            "generic_name VARCHAR(500), " +
-            "hsn_code VARCHAR(50), " +
-            "category_name VARCHAR(100), " +
-            "manufacturer_name VARCHAR(255), " +
-            "drug_schedule VARCHAR(50), " +
-            "pack_size_label VARCHAR(100), " +
-            "unit_name VARCHAR(50), " +
-            "unit_symbol VARCHAR(10), " +
-            "mrp NUMERIC(10,2), " +
-            "ratio NUMERIC(10,2), " +
-            "net_content VARCHAR(100)" +
-            ");";
-
-        try (Statement st = conn.createStatement()) {
-            st.execute(schema);
-            st.execute("ALTER TABLE medicine_master ADD COLUMN IF NOT EXISTS pack_size_label VARCHAR(100)");
-            st.execute("ALTER TABLE medicine_master ADD COLUMN IF NOT EXISTS unit_name VARCHAR(50)");
-            st.execute("ALTER TABLE medicine_master ADD COLUMN IF NOT EXISTS unit_symbol VARCHAR(10)");
-            st.execute("ALTER TABLE medicine_master ADD COLUMN IF NOT EXISTS mrp NUMERIC(10,2)");
-            st.execute("ALTER TABLE medicine_master ADD COLUMN IF NOT EXISTS ratio NUMERIC(10,2)");
-            st.execute("ALTER TABLE medicine_master ADD COLUMN IF NOT EXISTS net_content VARCHAR(100)");
+        String validationSql = "SELECT id, brand_name, generic_name, hsn_code, category_name, manufacturer_name, " +
+                "drug_schedule, pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content " +
+                "FROM medicine_master WHERE 1 = 0";
+        try (PreparedStatement ps = conn.prepareStatement(validationSql);
+             ResultSet rs = ps.executeQuery()) {
+            // Schema structure validation successful
+        } catch (SQLException e) {
+            throw new SQLException("Medicine master schema is missing. Run Flyway migrations before startup.", e);
         }
     }
 
     private void ensureIndexes(Connection conn) {
-        try (Statement st = conn.createStatement()) {
-            // Standard B-Tree indexes for prefix matching and sorting
-            st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_btree ON medicine_master (brand_name);");
-            st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_generic_btree ON medicine_master (generic_name);");
-            st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_cat_btree ON medicine_master (category_name);");
-            st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_mfr_btree ON medicine_master (manufacturer_name);");
-            
-            // Trigram indexes for fuzzy searching
-            st.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm;");
-            st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_brand_trgm ON medicine_master USING gin (brand_name gin_trgm_ops);");
-            st.execute("CREATE INDEX IF NOT EXISTS idx_medicine_master_generic_trgm ON medicine_master USING gin (generic_name gin_trgm_ops);");
-        } catch (SQLException e) {
-            logger.warn("Medicine master index creation failed.", e);
-        }
+        logger.debug("Medicine master indexes are Flyway-managed; runtime index DDL skipped.");
     }
 
     private void dropTrigramIndexes(Connection conn) {
-        try (Statement st = conn.createStatement()) {
-            logger.info("DB INDEX_MAINTENANCE action=drop_trigram_indexes context=bulk_import");
-            st.execute("DROP INDEX IF EXISTS idx_medicine_master_brand_trgm;");
-            st.execute("DROP INDEX IF EXISTS idx_medicine_master_generic_trgm;");
-        } catch (SQLException e) {
-            logger.warn("Could not drop Trigram indexes: {}", e.getMessage());
-        }
+        logger.debug("Runtime index removal is disabled; imports keep Flyway-managed indexes online.");
     }
 
     private boolean isEmpty(Connection conn) throws SQLException {

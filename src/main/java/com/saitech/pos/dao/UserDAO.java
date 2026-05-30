@@ -250,7 +250,7 @@ public class UserDAO {
         }
 
         String sql = "INSERT INTO app_user (username, password_hash, full_name, role_id, is_active, tenant_id) " +
-                "VALUES (?, ?, ?, (SELECT id FROM role WHERE name = ?), ?, ?)";
+                "VALUES (?, ?, ?, (SELECT id FROM role WHERE name = ? LIMIT 1), ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -299,7 +299,7 @@ public class UserDAO {
                 return false;
             }
         }
-        String sql = "UPDATE app_user SET username = ?, full_name = ?, role_id = (SELECT id FROM role WHERE name = ?), is_active = ?"
+        String sql = "UPDATE app_user SET username = ?, full_name = ?, role_id = (SELECT id FROM role WHERE name = ? LIMIT 1), is_active = ?"
                 + (updatePassword ? ", password_hash = ?, password_changed_at = CURRENT_TIMESTAMP, session_version = session_version + 1" : "")
                 + " WHERE id = ? AND tenant_id = ?";
 
@@ -493,7 +493,8 @@ public class UserDAO {
 
     // Initialize default roles if they don't exist
     public void initializeRoles() {
-        String insertSql = "INSERT INTO role (name, description) VALUES (?, ?) ON CONFLICT (name) DO NOTHING";
+        String insertSql = "INSERT INTO role (name, description, tenant_id) VALUES (?, ?, ?) " +
+                "ON CONFLICT (name, tenant_id) DO NOTHING";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement insertStmt = conn.prepareStatement(insertSql)) {
@@ -510,6 +511,7 @@ public class UserDAO {
     private void insertRole(PreparedStatement insertStmt, String roleName, String description) throws SQLException {
         insertStmt.setString(1, roleName);
         insertStmt.setString(2, description);
+        insertStmt.setInt(3, TenantContext.getCurrentTenantId());
         insertStmt.executeUpdate();
     }
 }

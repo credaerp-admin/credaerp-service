@@ -16,12 +16,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import com.saitech.pos.util.BackgroundTaskManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Audit Trail DAO — logs all critical operations for regulatory compliance.
@@ -40,11 +36,7 @@ public class AuditDAO {
     }
 
     private void submitTask(Runnable task) {
-        if (testExecutor != null) {
-            testExecutor.execute(task);
-        } else {
-            BackgroundTaskManager.submit(task);
-        }
+        task.run();
     }
 
     private boolean hasPersistableUser(com.saitech.pos.model.User user) {
@@ -58,57 +50,16 @@ public class AuditDAO {
         return "SYSTEM";
     }
 
-    private String calculateHash(String previousHash, String tableName, int recordId, String action, String description, Integer userId, int tenantId) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            String input = (previousHash == null ? "" : previousHash) + "|" +
-                           tableName + "|" + recordId + "|" + action + "|" + 
-                           (description == null ? "" : description) + "|" +
-                           (userId == null ? "" : userId) + "|" + tenantId;
-            byte[] encodedhash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hexString = new StringBuilder(2 * encodedhash.length);
-            for (byte b : encodedhash) {
-                String hex = Integer.toHexString(0xff & b);
-                if (hex.length() == 1) {
-                    hexString.append('0');
-                }
-                hexString.append(hex);
-            }
-            return hexString.toString();
-        } catch (NoSuchAlgorithmException e) {
-            logger.error("SHA-256 not found", e);
-            return null;
-        }
-    }
-
-    private String getLatestHash(Connection conn, int tenantId) throws SQLException {
-        // FIX AU-1: Use SELECT FOR UPDATE to prevent concurrent audit writers from reading
-        // the same previous_hash and creating a broken/duplicate chain link.
-        // The lock is held until the inserting transaction commits.
-        String sql = "SELECT current_hash FROM audit_log WHERE tenant_id = ? ORDER BY id DESC LIMIT 1 FOR UPDATE SKIP LOCKED";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, tenantId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getString("current_hash");
-                }
-            }
-        }
-        return null;
-    }
-
     public void log(String tableName, int recordId, String action, String description) {
         final int tenantId = TenantContext.getCurrentTenantId();
         final com.saitech.pos.model.User user = SessionManager.getCurrentUser();
         
         submitTask(() -> {
             try (Connection conn = DatabaseUtil.getConnection()) {
-                String prevHash = getLatestHash(conn, tenantId);
                 Integer resolvedUserId = hasPersistableUser(user) ? user.getId() : null;
-                String currentHash = calculateHash(prevHash, tableName, recordId, action, description, resolvedUserId, tenantId);
 
-                String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id, previous_hash, current_hash) " +
-                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id) " +
+                             "VALUES (?, ?, ?, ?, ?, ?, ?)";
 
                 try (PreparedStatement ps = conn.prepareStatement(sql)) {
                     ps.setString(1, tableName);
@@ -125,12 +76,11 @@ public class AuditDAO {
                     }
 
                     ps.setInt(7, tenantId);
-                    ps.setString(8, prevHash);
-                    ps.setString(9, currentHash);
                     ps.executeUpdate();
                 }
             } catch (SQLException e) {
-                logger.error("Async audit log error for table {}: {}", tableName, e.getMessage());
+                logger.error("Audit log error for table {}: {}", tableName, e.getMessage());
+                throw new RuntimeException("Mandatory audit log write failed for " + tableName + "/" + recordId, e);
             }
         });
     }
@@ -140,12 +90,10 @@ public class AuditDAO {
         com.saitech.pos.model.User user = SessionManager.getCurrentUser();
         Integer resolvedUserId = hasPersistableUser(user) ? user.getId() : null;
 
-        String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id, previous_hash, current_hash) " +
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id) " +
+                     "VALUES (?, ?, ?, ?, ?, ?, ?)";
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            String prevHash = getLatestHash(conn, tenantId);
-            String currentHash = calculateHash(prevHash, tableName, recordId, action, description, resolvedUserId, tenantId);
             ps.setString(1, tableName);
             ps.setInt(2, recordId);
             ps.setString(3, action);
@@ -160,11 +108,10 @@ public class AuditDAO {
             }
 
             ps.setInt(7, tenantId);
-            ps.setString(8, prevHash);
-            ps.setString(9, currentHash);
             ps.executeUpdate();
         } catch (SQLException e) {
             logger.error("Audit log error for table {}: {}", tableName, e.getMessage());
+            throw new RuntimeException("Mandatory audit log write failed for " + tableName + "/" + recordId, e);
         }
     }
 
@@ -174,6 +121,7 @@ public class AuditDAO {
             logWithValues(conn, tableName, recordId, action, oldValues, newValues, description);
         } catch (SQLException e) {
             logger.error("Audit log connection error: {}", e.getMessage());
+            throw new RuntimeException("Mandatory audit log write failed for " + tableName + "/" + recordId, e);
         }
     }
 
@@ -184,11 +132,9 @@ public class AuditDAO {
         Integer resolvedUserId = hasPersistableUser(user) ? user.getId() : null;
 
         String sql = "INSERT INTO audit_log (table_name, record_id, action, old_values, new_values, " +
-                     "description, user_id, username, tenant_id, previous_hash, current_hash) VALUES (?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?)";
+                     "description, user_id, username, tenant_id) VALUES (?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?)";
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            String prevHash = getLatestHash(conn, tenantId);
-            String currentHash = calculateHash(prevHash, tableName, recordId, action, description, resolvedUserId, tenantId);
             ps.setString(1, tableName);
             ps.setInt(2, recordId);
             ps.setString(3, action);
@@ -205,16 +151,15 @@ public class AuditDAO {
             }
 
             ps.setInt(9, tenantId);
-            ps.setString(10, prevHash);
-            ps.setString(11, currentHash);
             ps.executeUpdate();
         } catch (SQLException e) {
             logger.error("Audit log error: {}", e.getMessage());
+            throw new RuntimeException("Mandatory audit log write failed for " + tableName + "/" + recordId, e);
         }
     }
 
     /**
-     * Log login attempts — offloaded to background worker to prevent UI freezes.
+     * Log login attempts synchronously so security audit evidence cannot be lost.
      */
     public void logLogin(String username, boolean success) {
         int tenantId = TenantContext.getCurrentTenantId();
@@ -232,10 +177,8 @@ public class AuditDAO {
                 }
                 String action = success ? "LOGIN" : "LOGIN_FAILED";
                 String description = success ? "User logged in successfully" : "Failed login attempt";
-                String prevHash = getLatestHash(conn, tenantId);
-                String currentHash = calculateHash(prevHash, "app_user", resolvedUserId, action, description, resolvedUserId > 0 ? resolvedUserId : null, tenantId);
                 // FIX AU-3: Include record_id (= user ID) and user_id so logins can be user-scoped in audit queries
-                String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id, previous_hash, current_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                String sql = "INSERT INTO audit_log (table_name, record_id, action, description, user_id, username, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?)";
                 try (PreparedStatement ps = conn.prepareStatement(sql)) {
                     ps.setString(1, "app_user");
                     ps.setInt(2, resolvedUserId);
@@ -248,80 +191,92 @@ public class AuditDAO {
                     }
                     ps.setString(6, username);
                     ps.setInt(7, tenantId);
-                    ps.setString(8, prevHash);
-                    ps.setString(9, currentHash);
                     ps.executeUpdate();
                 }
             } catch (SQLException e) {
-                logger.error("Async login audit error: {}", e.getMessage());
+                logger.error("Login audit error: {}", e.getMessage());
+                throw new RuntimeException("Mandatory login audit write failed for " + username, e);
             }
         });
     }
 
     /**
-     * Get audit logs with filters
+     * Get audit logs with filters — queries UNION ALL across current-year table
+     * and year-end archive to satisfy Companies Act 2013 §128 (8-year retention).
+     *
+     * <p>Architecture: YearEndDAO archives rows to {@code audit_log_archive} at
+     * financial year close. Without this UNION ALL, reports spanning multiple
+     * financial years would silently omit archived records — a regulatory gap.
      */
-    public List<Map<String, Object>> getAuditLogs(LocalDate from, LocalDate to, 
+    public List<Map<String, Object>> getAuditLogs(LocalDate from, LocalDate to,
                                                     String tableFilter, String actionFilter, String userFilter) {
-        StringBuilder sql = new StringBuilder(
+        int tenantId = TenantContext.getCurrentTenantId();
+        Timestamp tsFrom  = Timestamp.valueOf(from.atStartOfDay());
+        Timestamp tsTo    = Timestamp.valueOf(to.plusDays(1).atStartOfDay());
+
+        // Build optional filter clauses (same suffix applied to both UNION branches)
+        StringBuilder filterClause = new StringBuilder();
+        List<Object> filterParams  = new ArrayList<>();
+        if (tableFilter  != null && !tableFilter.isEmpty())  { filterClause.append(" AND table_name = ?");  filterParams.add(tableFilter); }
+        if (actionFilter != null && !actionFilter.isEmpty()) { filterClause.append(" AND action = ?");      filterParams.add(actionFilter); }
+        if (userFilter   != null && !userFilter.isEmpty())   { filterClause.append(" AND username = ?");    filterParams.add(userFilter); }
+
+        // UNION ALL: active table (current year) + archive table (prior years)
+        // Both branches must carry identical column lists so binding is symmetric.
+        String branchSql =
             "SELECT id, table_name, record_id, action, description, username, created_at " +
-            "FROM audit_log WHERE created_at >= ? AND created_at < ? AND tenant_id = ? ");
+            "FROM %s " +
+            "WHERE tenant_id = ? AND created_at >= ? AND created_at < ?" + filterClause;
 
+        String sql = "(" + String.format(branchSql, "audit_log") + ")" +
+                     " UNION ALL " +
+                     "(" + String.format(branchSql, "audit_log_archive") + ")" +
+                     " ORDER BY created_at DESC LIMIT 500";
+
+        // Params: [tenantId, tsFrom, tsTo, filters...] × 2 (once per branch)
         List<Object> params = new ArrayList<>();
-        params.add(Timestamp.valueOf(from.atStartOfDay()));
-        params.add(Timestamp.valueOf(to.plusDays(1).atStartOfDay()));
-        params.add(TenantContext.getCurrentTenantId());
-
-        if (tableFilter != null && !tableFilter.isEmpty()) {
-            sql.append("AND table_name = ? ");
-            params.add(tableFilter);
-        }
-        if (actionFilter != null && !actionFilter.isEmpty()) {
-            sql.append("AND action = ? ");
-            params.add(actionFilter);
-        }
-        if (userFilter != null && !userFilter.isEmpty()) {
-            sql.append("AND username = ? ");
-            params.add(userFilter);
-        }
-
-        sql.append("ORDER BY created_at DESC LIMIT 500");
+        params.add(tenantId); params.add(tsFrom); params.add(tsTo); params.addAll(filterParams);
+        params.add(tenantId); params.add(tsFrom); params.add(tsTo); params.addAll(filterParams);
 
         List<Map<String, Object>> results = new ArrayList<>();
-
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+             PreparedStatement ps = conn.prepareStatement(sql)) {
             for (int i = 0; i < params.size(); i++) {
                 ps.setObject(i + 1, params.get(i));
             }
-
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("id", JdbcUtil.safeGetLong(rs, "id"));
-                    row.put("table", JdbcUtil.safeGetString(rs, "table_name"));
-                    row.put("recordId", JdbcUtil.safeGetInt(rs, "record_id"));
-                    row.put("action", JdbcUtil.safeGetString(rs, "action"));
+                    row.put("id",          JdbcUtil.safeGetLong(rs, "id"));
+                    row.put("table",       JdbcUtil.safeGetString(rs, "table_name"));
+                    row.put("recordId",    JdbcUtil.safeGetInt(rs, "record_id"));
+                    row.put("action",      JdbcUtil.safeGetString(rs, "action"));
                     row.put("description", JdbcUtil.safeGetString(rs, "description"));
-                    row.put("user", JdbcUtil.safeGetString(rs, "username"));
-                    row.put("timestamp", JdbcUtil.safeGetLocalDateTime(rs, "created_at"));
+                    row.put("user",        JdbcUtil.safeGetString(rs, "username"));
+                    row.put("timestamp",   JdbcUtil.safeGetLocalDateTime(rs, "created_at"));
                     results.add(row);
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error retrieving audit logs", e);
+            logger.error("Error retrieving audit logs (UNION ALL active+archive)", e);
         }
         return results;
     }
 
     public List<String> getAuditUsers() {
-        String sql = "SELECT DISTINCT username FROM audit_log " +
-                "WHERE tenant_id = ? AND username IS NOT NULL AND TRIM(username) <> '' " +
-                "ORDER BY username";
+        // UNION across both tables so archived users are also visible in filter dropdowns
+        String sql =
+            "SELECT DISTINCT username FROM (" +
+            "  SELECT username FROM audit_log         WHERE tenant_id = ? AND username IS NOT NULL AND TRIM(username) <> '' " +
+            "  UNION " +
+            "  SELECT username FROM audit_log_archive WHERE tenant_id = ? AND username IS NOT NULL AND TRIM(username) <> '' " +
+            ") u ORDER BY username";
         List<String> users = new ArrayList<>();
+        int tenantId = TenantContext.getCurrentTenantId();
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setInt(1, tenantId); // audit_log branch
+            ps.setInt(2, tenantId); // audit_log_archive branch
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     users.add(JdbcUtil.safeGetString(rs, "username"));
@@ -351,36 +306,35 @@ public class AuditDAO {
     }
 
     /**
-     * Safely migrates audit_log rows older than 3 years to the archive table.
-     * Keeps the primary audit_log table lean and high-performing.
+     * Copies audit_log rows older than 3 years into audit_log_archive for FY-scoped reporting.
+     *
+     * <p><b>IMPORTANT — append-only constraint (V46):</b> The {@code trg_append_only_audit_log}
+     * trigger (backed by {@code fn_prevent_all_mutation}) blocks all UPDATE and DELETE operations
+     * on {@code audit_log}. Rows are therefore never pruned from the live table; the archive is a
+     * redundant copy used only for cross-year query performance and FY labelling. The source rows
+     * remain intact as a perpetual compliance ledger required by the Drugs &amp; Cosmetics Act.</p>
      */
     public void archiveOldData() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        // archive_fy_label is left NULL here — this path archives by age, not by FY boundary.
         String insertSql = "INSERT INTO audit_log_archive " +
+                "(id, table_name, record_id, action, old_values, new_values, description, " +
+                "user_id, username, ip_address, tenant_id, created_at, previous_hash, current_hash, hash_version) " +
                 "SELECT id, table_name, record_id, action, old_values, new_values, description, " +
-                "user_id, username, ip_address, tenant_id, created_at " +
-                "FROM audit_log WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '3 years'";
-        String deleteSql = "DELETE FROM audit_log WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '3 years'";
+                "user_id, username, ip_address, tenant_id, created_at, previous_hash, current_hash, hash_version " +
+                "FROM audit_log WHERE tenant_id = ? AND created_at < CURRENT_TIMESTAMP - INTERVAL '3 years' " +
+                "ON CONFLICT (id) DO NOTHING";
 
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            boolean prev = conn.getAutoCommit();
-            conn.setAutoCommit(false);
-            try (PreparedStatement insertPs = conn.prepareStatement(insertSql);
-                 PreparedStatement deletePs = conn.prepareStatement(deleteSql)) {
-                
-                int archived = insertPs.executeUpdate();
-                if (archived > 0) {
-                    deletePs.executeUpdate();
-                    logger.info("Successfully archived {} audit log rows older than 3 years.", archived);
-                }
-                conn.commit();
-            } catch (SQLException e) {
-                conn.rollback();
-                logger.error("Error during audit log archiving via transaction", e);
-            } finally {
-                conn.setAutoCommit(prev);
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement insertPs = conn.prepareStatement(insertSql)) {
+            insertPs.setInt(1, tenantId);
+            int archived = insertPs.executeUpdate();
+            if (archived > 0) {
+                logger.info("Archived {} audit log rows (>3 years) into audit_log_archive. " +
+                            "Source rows are retained — audit_log is append-only by V46 trigger.", archived);
             }
         } catch (SQLException e) {
-            logger.error("Connection error during audit log archiving", e);
+            logger.error("Error during audit log archiving", e);
         }
     }
 

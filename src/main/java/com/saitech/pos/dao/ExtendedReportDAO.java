@@ -1967,13 +1967,16 @@ public class ExtendedReportDAO {
         return rows;
     }
 
-
     private Map<String, BigDecimal> loadOpeningStockBalances(LocalDateTime reportStart) {
         Map<String, BigDecimal> openingBalances = new HashMap<>();
         String sql = "SELECT i.name AS item_name, COALESCE(l.batch_no, '-') AS batch_no, " +
                 "iv.variant_name, " +
                 "SUM(COALESCE(l.quantity_change, 0)) AS opening_qty " +
-                "FROM inventory_ledger l " +
+                "FROM (" +
+                "  SELECT item_id, variant_id, batch_no, quantity_change, created_at, tenant_id FROM inventory_ledger " +
+                "  UNION ALL " +
+                "  SELECT item_id, variant_id, batch_no, quantity_change, created_at, tenant_id FROM inventory_ledger_archive" +
+                ") l " +
                 "JOIN item i ON l.item_id = i.id AND i.tenant_id = l.tenant_id " +
                 "LEFT JOIN item_variant iv ON l.variant_id = iv.id AND iv.tenant_id = l.tenant_id " +
                 "WHERE l.created_at < ? AND l.tenant_id = ? " +
@@ -2004,7 +2007,11 @@ public class ExtendedReportDAO {
                 "iv.variant_name, " +
                 "COALESCE(l.transaction_type, 'UNKNOWN') AS entry_type, COALESCE(l.reference_no, '-') AS reference_no, " +
                 "COALESCE(l.quantity_change, 0) AS quantity_change " +
-                "FROM inventory_ledger l " +
+                "FROM (" +
+                "  SELECT id, item_id, variant_id, batch_no, quantity_change, created_at, tenant_id, transaction_type, reference_no FROM inventory_ledger " +
+                "  UNION ALL " +
+                "  SELECT id, item_id, variant_id, batch_no, quantity_change, created_at, tenant_id, transaction_type, reference_no FROM inventory_ledger_archive" +
+                ") l " +
                 "JOIN item i ON l.item_id = i.id AND i.tenant_id = l.tenant_id " +
                 "LEFT JOIN item_variant iv ON l.variant_id = iv.id AND iv.tenant_id = l.tenant_id " +
                 "WHERE l.created_at BETWEEN ? AND ? " +
@@ -2469,13 +2476,33 @@ public class ExtendedReportDAO {
 
     public List<Map<String, Object>> getAuditTrailReport(LocalDate start, LocalDate end) {
         List<Map<String, Object>> rows = new ArrayList<>();
-        String sql = "SELECT created_at as timestamp, username as user, action, table_name as entity, record_id as entity_id, old_values as old_value, new_values as new_value " +
-                "FROM audit_log WHERE tenant_id = ? AND created_at >= ? AND created_at <= ? ORDER BY created_at DESC";
+        // ── Archival-Safe Query ───────────────────────────────────────────────────────
+        // YearEndDAO moves rows from audit_log → audit_log_archive during year-end close.
+        // UNION ALL across both tables ensures historical audit records are never omitted,
+        // satisfying Companies Act 2013 §128 ("true and fair" complete books) and the
+        // SHA-256 hash-chain audit completeness requirement.
+        String branchSql = "SELECT created_at AS timestamp, username AS user, action, " +
+                "table_name AS entity, record_id AS entity_id, " +
+                "old_values AS old_value, new_values AS new_value " +
+                "FROM %s " +
+                "WHERE tenant_id = ? AND created_at >= ? AND created_at <= ?";
+        String sql = "(" + String.format(branchSql, "audit_log") + ") " +
+                     "UNION ALL " +
+                     "(" + String.format(branchSql, "audit_log_archive") + ") " +
+                     "ORDER BY timestamp DESC";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
-            ps.setTimestamp(2, java.sql.Timestamp.valueOf(start.atStartOfDay()));
-            ps.setTimestamp(3, java.sql.Timestamp.valueOf(end.atTime(23, 59, 59)));
+            int tenantId = TenantContext.getCurrentTenantId();
+            java.sql.Timestamp tsStart = java.sql.Timestamp.valueOf(start.atStartOfDay());
+            java.sql.Timestamp tsEnd   = java.sql.Timestamp.valueOf(end.atTime(23, 59, 59));
+            // Bind for audit_log branch
+            ps.setInt(1, tenantId);
+            ps.setTimestamp(2, tsStart);
+            ps.setTimestamp(3, tsEnd);
+            // Bind for audit_log_archive branch
+            ps.setInt(4, tenantId);
+            ps.setTimestamp(5, tsStart);
+            ps.setTimestamp(6, tsEnd);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> row = new HashMap<>();

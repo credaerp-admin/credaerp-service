@@ -20,6 +20,7 @@ import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.event.SaleCompletedEvent;
 import com.saitech.pos.util.EventBus;
 import com.saitech.pos.service.GeneralLedgerService;
+import com.saitech.pos.service.ScheduledDrugRegisterService;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -31,7 +32,6 @@ import java.time.LocalDate;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -58,13 +58,13 @@ public class SaleDAO {
             logger.warn("Validation failed: Sale invoice date is required.");
             return 0;
         }
-        if (filingPeriodDAO.isPeriodLocked(invoice.getInvoiceDate().toLocalDate())) {
+        if (filingPeriodDAO.isPeriodLocked(conn, invoice.getInvoiceDate().toLocalDate())) {
             throw new IllegalStateException("GST Period is locked. No new sales allowed for this date.");
         }
-        if (dayClosureDAO.isDateClosed(invoice.getInvoiceDate().toLocalDate())) {
+        if (dayClosureDAO.isDateClosed(conn, invoice.getInvoiceDate().toLocalDate())) {
             throw new IllegalStateException("The selected date is already closed for day closure. No new sales allowed.");
         }
-        if (yearEndDAO.isYearClosed(invoice.getInvoiceDate().toLocalDate())) {
+        if (yearEndDAO.isYearClosed(conn, invoice.getInvoiceDate().toLocalDate())) {
             throw new IllegalStateException("The financial year for this date is already closed. No new sales allowed.");
         }
         for (SaleItem item : invoice.getItems()) {
@@ -107,7 +107,7 @@ public class SaleDAO {
         validateCustomerCreditLimit(conn, invoice);
 
         // Generate invoice number
-        String invoiceNo = generateInvoiceNo();
+        String invoiceNo = generateInvoiceNo(conn);
 
                 // Phase 2: E-Invoice Readiness
                 // H2 Audit Fix: Use cached settings to avoid DB hit on every transaction
@@ -265,7 +265,7 @@ public class SaleDAO {
                         InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(),
                                 batchId > 0 ? batchId : null,
                                 item.getVariantId() != null && item.getVariantId() > 0 ? item.getVariantId() : null,
-                                item.getBatchNo(), "SALE", invoiceNo, -totalDeduction);
+                                item.getBatchNo(), "SALE", invoiceNo, -totalDeduction, item.getPurchaseRate());
                         psLedger.executeUpdate();
                     }
                 }
@@ -275,8 +275,8 @@ public class SaleDAO {
                 // Update item master stock
                 updateItemStock(conn, invoice.getItems());
 
-                // Controlled-drug compliance registers must be written within the same transaction.
-                recordControlledDispensing(conn, invoiceId, invoice, invoiceNo);
+                // Note: Controlled-drug compliance registers are handled by ScheduledDrugRegisterService.postSaleEntries at the service layer.
+                // recordControlledDispensing(conn, invoiceId, invoice, invoiceNo);
 
                 // Update customer loyalty points if applicable
                 if (invoice.getCustomerId() > 0) {
@@ -316,8 +316,7 @@ public class SaleDAO {
                         customerLedgerDAO.postEntry(conn, paymentEntry);
                     }
                     
-                    // 3. Sync customer outstanding from ledger
-                    new CustomerDAO().syncOutstandingBalance(conn, invoice.getCustomerId());
+                    // Balance sync is handled automatically inside customerLedgerDAO.postEntry() (SSOT Fix)
                 }
 
                 // Deduct from Credit Note if applied
@@ -332,8 +331,8 @@ public class SaleDAO {
 
                 GeneralLedgerService.tryPostSaleVoucher(conn, invoice, invoiceId, invoiceNo);
 
-                // Audit trail for regulatory compliance
-                auditDAO.log("sales_invoice", invoiceId, "INSERT",
+                // Mandatory audit trail for regulatory compliance; this must commit or roll back with the sale.
+                auditDAO.log(conn, "sales_invoice", invoiceId, "INSERT",
                         "Sale invoice " + invoiceNo + " created for Rs. " + invoice.getNetAmount() +
                                 " | Customer: " + (invoice.getCustomerName() != null ? invoice.getCustomerName() : "Walk-in"));
 
@@ -359,18 +358,19 @@ public class SaleDAO {
     }
 
     private void updateItemStock(Connection conn, List<SaleItem> items) throws SQLException {
-        // FIX I-1: Rely on batch-level atomicity. Clamp master stock to 0 to tolerate sync drift,
-        // preventing false-positive sale failures when batch has stock but master doesn't.
-        String sql = "UPDATE item SET current_stock = GREATEST(0, current_stock - ?) WHERE id = ? AND tenant_id = ?";
+        String sql = "UPDATE item SET current_stock = current_stock - ? " +
+                "WHERE id = ? AND tenant_id = ? AND current_stock >= ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             for (SaleItem item : items) {
                 int totalDeduction = item.getTotalPieces();
                 ps.setInt(1, totalDeduction);
                 ps.setInt(2, item.getItemId());
                 ps.setInt(3, TenantContext.getCurrentTenantId());
-                ps.addBatch();
+                ps.setInt(4, totalDeduction);
+                if (ps.executeUpdate() != 1) {
+                    throw new SQLException("Insufficient master stock for item " + item.getItemId());
+                }
             }
-            ps.executeBatch(); // No strict check here; adjustBatchQuantity handles strict atomicity
         }
     }
 
@@ -556,8 +556,24 @@ public class SaleDAO {
         }
     }
 
+    /**
+     * SSOT Fix: Posts a SALE_CANCEL customer ledger reversal entry for the
+     * outstanding balance that is being written off by the cancellation.
+     * customerLedgerDAO.postEntry() automatically syncs customer.credit_balance.
+     *
+     * @param amount the negated invoiceBalance passed by the caller (negate again → positive credit)
+     */
     private void updateCustomerCreditBalance(Connection conn, int customerId, BigDecimal amount) throws SQLException {
-        new CustomerDAO().syncOutstandingBalance(conn, customerId);
+        BigDecimal creditAmount = amount.negate(); // caller passes invoiceBalance.negate(); reverse to get positive credit
+        com.saitech.pos.model.CustomerLedgerEntry cancelEntry = com.saitech.pos.model.CustomerLedgerEntry.builder()
+                .customerId(customerId)
+                .transactionDate(LocalDate.now())
+                .transactionType("SALE_CANCEL")
+                .debitAmount(BigDecimal.ZERO)
+                .creditAmount(creditAmount)
+                .notes("Sale cancellation – outstanding balance reversal")
+                .build();
+        customerLedgerDAO.postEntry(conn, cancelEntry);
     }
 
     private void validateCustomerCreditLimit(Connection conn, SaleInvoice invoice) throws SQLException {
@@ -593,8 +609,8 @@ public class SaleDAO {
         }
     }
 
-    private String generateInvoiceNo() {
-        return generateSequentialInvoiceNo("SALE", withTrainingPrefix(Constants.INVOICE_PREFIX));
+    private String generateInvoiceNo(Connection conn) throws SQLException {
+        return generateSequentialInvoiceNo(conn, "SALE", withTrainingPrefix(Constants.INVOICE_PREFIX));
     }
 
     /**
@@ -602,7 +618,7 @@ public class SaleDAO {
      * Format: {prefix}{FY}/NNNN (e.g., SALE-2526/0001)
      * Uses database-level locking for concurrency safety.
      */
-    private String generateSequentialInvoiceNo(String counterType, String prefix) {
+    private String generateSequentialInvoiceNo(Connection conn, String counterType, String prefix) throws SQLException {
         String financialYear = getCurrentFinancialYear();
         int tenantId = TenantContext.getCurrentTenantId();
 
@@ -613,8 +629,7 @@ public class SaleDAO {
                 "DO UPDATE SET last_number = invoice_counter.last_number + 1 " +
                 "RETURNING last_number";
 
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(upsertSql)) {
+        try (PreparedStatement ps = conn.prepareStatement(upsertSql)) {
 
             ps.setString(1, counterType);
             ps.setString(2, financialYear);
@@ -627,13 +642,8 @@ public class SaleDAO {
                     return prefix + financialYear + "/" + String.format("%04d", nextNumber);
                 }
             }
-        } catch (SQLException e) {
-            logger.error("Error generating sequential invoice number, falling back to timestamp", e);
         }
-
-        // Crisis Fallback: If DB is locked or sequence fails, use timestamp to prevent POS blockade.
-        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
-        return prefix + LocalDateTime.now().format(formatter);
+        throw new SQLException("Invoice counter did not return a number for " + counterType + "/" + financialYear);
     }
 
     private String withTrainingPrefix(String prefix) {
@@ -948,15 +958,15 @@ public class SaleDAO {
                     }
                 }
 
-                SaleInvoice invoice = getInvoiceById(invoiceId);
+                SaleInvoice invoice = getInvoiceById(conn, invoiceId);
                 if (invoice == null || "Cancelled".equals(invoice.getStatus()))
                     return false;
 
-                if (invoice.getInvoiceDate() != null && filingPeriodDAO.isPeriodLocked(invoice.getInvoiceDate().toLocalDate())) {
+                if (invoice.getInvoiceDate() != null && filingPeriodDAO.isPeriodLocked(conn, invoice.getInvoiceDate().toLocalDate())) {
                     throw new IllegalStateException("Cannot modify data in filed GST period");
                 }
 
-                if (invoice.getInvoiceDate() != null && dayClosureDAO.isDateClosed(invoice.getInvoiceDate().toLocalDate())) {
+                if (invoice.getInvoiceDate() != null && dayClosureDAO.isDateClosed(conn, invoice.getInvoiceDate().toLocalDate())) {
                     throw new IllegalStateException("Cannot modify data for a closed day closure period.");
                 }
 
@@ -1005,7 +1015,7 @@ public class SaleDAO {
                         try (PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
                             InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(),
                                     item.getBatchId() > 0 ? item.getBatchId() : null, item.getBatchNo(),
-                                    "SALE_CANCEL", invoice.getInvoiceNo(), totalPiecesToRestore);
+                                    "SALE_CANCEL", invoice.getInvoiceNo(), totalPiecesToRestore, item.getPurchaseRate());
                             psLedger.executeUpdate();
                         }
                     }
@@ -1036,7 +1046,11 @@ public class SaleDAO {
                     }
                 }
 
-                voidControlledDispensingRecords(conn, invoiceId, finalReason);
+                // ── Statutory register: void H1/narcotics entries for cancelled invoice ──
+                // Delegates to ScheduledDrugRegisterService which soft-voids Active entries
+                // AND appends an immutable VOID counter-entry for audit trail.
+                int cancelUserId = SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1;
+                ScheduledDrugRegisterService.postCancellationVoid(conn, invoiceId, finalReason, cancelUserId);
 
                 // GL-2 Fix: Post reversal voucher to balance the original sale GL entry
                 GeneralLedgerService.tryPostSaleCancellationVoucher(conn, invoice, invoiceId, invoice.getInvoiceNo());
@@ -1298,15 +1312,6 @@ public class SaleDAO {
             logger.warn("Validation failed: sale return must include an original sale and at least one item.");
             return false;
         }
-        if (sr.getReturnDate() != null && filingPeriodDAO.isPeriodLocked(sr.getReturnDate().toLocalDate())) {
-            throw new IllegalStateException("GST Period is locked. No sales returns allowed for this date.");
-        }
-        if (sr.getReturnDate() != null && dayClosureDAO.isDateClosed(sr.getReturnDate().toLocalDate())) {
-            throw new IllegalStateException("The selected date is already closed for day closure. No sales returns allowed.");
-        }
-        if (sr.getReturnDate() != null && yearEndDAO.isYearClosed(sr.getReturnDate().toLocalDate())) {
-            throw new IllegalStateException("The financial year for this date is already closed. No sales returns allowed.");
-        }
         for (SaleReturnItem item : sr.getItems()) {
             if (item == null || item.getItemId() <= 0 || item.getQuantity() <= 0
                     || item.getBatchNo() == null || item.getBatchNo().trim().isEmpty()) {
@@ -1324,6 +1329,16 @@ public class SaleDAO {
 
         try (Connection conn = DatabaseUtil.getConnection()) {
             conn.setAutoCommit(false);
+
+            if (sr.getReturnDate() != null && filingPeriodDAO.isPeriodLocked(conn, sr.getReturnDate().toLocalDate())) {
+                throw new IllegalStateException("GST Period is locked. No sales returns allowed for this date.");
+            }
+            if (sr.getReturnDate() != null && dayClosureDAO.isDateClosed(conn, sr.getReturnDate().toLocalDate())) {
+                throw new IllegalStateException("The selected date is already closed for day closure. No sales returns allowed.");
+            }
+            if (sr.getReturnDate() != null && yearEndDAO.isYearClosed(conn, sr.getReturnDate().toLocalDate())) {
+                throw new IllegalStateException("The financial year for this date is already closed. No sales returns allowed.");
+            }
 
             SaleFinancialContext saleContext = getSaleFinancialContext(conn, sr.getSalesId());
             if (saleContext == null) {
@@ -1347,7 +1362,7 @@ public class SaleDAO {
             // Generate professional sequential return number if it's the default format
             String returnNo = sr.getReturnNo();
             if (returnNo == null || returnNo.trim().isEmpty() || returnNo.startsWith("RTN-1")) {
-                returnNo = generateSequentialInvoiceNo("SALE_RETURN", withTrainingPrefix("S-RET-"));
+                returnNo = generateSequentialInvoiceNo(conn, "SALE_RETURN", withTrainingPrefix("S-RET-"));
             }
             sr.setReturnNo(returnNo);
 
@@ -1432,7 +1447,7 @@ public class SaleDAO {
                         
                         InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(),
                                 batchId > 0 ? batchId : null, item.getBatchNo(),
-                                "SALE_RETURN", returnNo, totalPiecesToRestore);
+                                "SALE_RETURN", returnNo, totalPiecesToRestore, null);
                         psLedger.executeUpdate();
                     }
                 }
@@ -1455,8 +1470,7 @@ public class SaleDAO {
                     if (adjustedAgainstReceivable.compareTo(BigDecimal.ZERO) > 0) {
                         reduceSalesInvoiceBalance(conn, sr.getSalesId(), adjustedAgainstReceivable);
                     }
-                    
-                    new CustomerDAO().syncOutstandingBalance(conn, saleContext.customerId);
+                    // Balance sync handled automatically by customerLedgerDAO.postEntry() above (SSOT Fix)
                 }
 
                 // Reverse loyalty points for the returned amount
@@ -1473,6 +1487,12 @@ public class SaleDAO {
                 }
 
                 GeneralLedgerService.tryPostSaleReturnVoucher(conn, sr, returnId, returnNo);
+
+                // ── Statutory register: post reversal counter-entries for returned items ──
+                // Inserts negative-quantity counter rows in H1/narcotics registers.
+                // Original entries are preserved (DB rule blocks DELETE).
+                sr.setId(returnId);
+                ScheduledDrugRegisterService.postReturnReversal(conn, sr, returnId);
 
                 conn.commit();
                 
@@ -1715,7 +1735,8 @@ public class SaleDAO {
         if (itemId <= 0 || batchNo == null || batchNo.isBlank()) {
             return 0;
         }
-        String sql = "SELECT id FROM item_batch WHERE item_id = ? AND batch_no = ? AND tenant_id = ? ORDER BY id LIMIT 1";
+        String sql = "SELECT id FROM item_batch WHERE item_id = ? AND batch_no = ? AND tenant_id = ? " +
+                "ORDER BY expiry_date ASC NULLS LAST, created_at ASC NULLS LAST, id ASC LIMIT 1";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, itemId);
             ps.setString(2, batchNo);
@@ -1764,27 +1785,39 @@ public class SaleDAO {
                     : "UPDATE item_batch SET quantity = quantity + ? WHERE id = ? AND tenant_id = ?";
         } else {
             sql = deducting
-                    ? "UPDATE item_batch SET quantity = quantity - ? WHERE id = (" +
-                        "SELECT id FROM item_batch WHERE item_id = ? AND batch_no = ? AND tenant_id = ? ORDER BY id LIMIT 1" +
-                        ") AND quantity >= ?"
-                    : "UPDATE item_batch SET quantity = quantity + ? WHERE id = (" +
-                        "SELECT id FROM item_batch WHERE item_id = ? AND batch_no = ? AND tenant_id = ? ORDER BY id LIMIT 1" +
-                        ")";
+                    ? "WITH candidate AS (" +
+                        "SELECT id FROM item_batch " +
+                        "WHERE item_id = ? AND tenant_id = ? AND (? IS NULL OR batch_no = ?) " +
+                        "  AND quantity >= ? AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE) " +
+                        "ORDER BY expiry_date ASC NULLS LAST, created_at ASC NULLS LAST, id ASC " +
+                        "FOR UPDATE LIMIT 1" +
+                        ") UPDATE item_batch b SET quantity = b.quantity - ? FROM candidate c WHERE b.id = c.id"
+                    : "WITH candidate AS (" +
+                        "SELECT id FROM item_batch " +
+                        "WHERE item_id = ? AND tenant_id = ? AND (? IS NULL OR batch_no = ?) " +
+                        "ORDER BY expiry_date ASC NULLS LAST, created_at ASC NULLS LAST, id ASC " +
+                        "FOR UPDATE LIMIT 1" +
+                        ") UPDATE item_batch b SET quantity = b.quantity + ? FROM candidate c WHERE b.id = c.id";
         }
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, absoluteQty);
             if (batchId > 0) {
+                ps.setInt(1, absoluteQty);
                 ps.setInt(2, batchId);
                 ps.setInt(3, tenantId);
                 if (deducting) {
                     ps.setInt(4, absoluteQty);
                 }
             } else {
-                ps.setInt(2, itemId);
-                ps.setString(3, batchNo);
-                ps.setInt(4, tenantId);
+                String normalizedBatch = batchNo != null && !batchNo.isBlank() ? batchNo : null;
+                ps.setInt(1, itemId);
+                ps.setInt(2, tenantId);
+                ps.setString(3, normalizedBatch);
+                ps.setString(4, normalizedBatch);
                 if (deducting) {
+                    ps.setInt(5, absoluteQty);
+                    ps.setInt(6, absoluteQty);
+                } else {
                     ps.setInt(5, absoluteQty);
                 }
             }
@@ -1949,7 +1982,7 @@ public class SaleDAO {
 
     private SaleReturn createCarryForwardCreditNote(Connection conn, int salesInvoiceId, String salesInvoiceNo,
                                                     String originalCreditNoteNo, BigDecimal remainingAmount) throws SQLException {
-        String returnNo = generateSequentialInvoiceNo("SALE_CREDIT_NOTE", withTrainingPrefix("S-CN-"));
+        String returnNo = generateSequentialInvoiceNo(conn, "SALE_CREDIT_NOTE", withTrainingPrefix("S-CN-"));
         String reason = "Carry-forward balance reissued from credit note " + originalCreditNoteNo +
                 " after redemption on invoice " + salesInvoiceNo;
         String sql = "INSERT INTO sales_return (return_no, sales_id, return_date, total_amount, tax_amount, " +

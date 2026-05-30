@@ -443,7 +443,8 @@ public final class CoreFlowPerformanceHarness {
 
     private void cleanupTenantData(Connection conn) throws SQLException {
         String[] deletes = {
-                "DELETE FROM audit_log WHERE tenant_id = ?",
+                // NOTE: audit_log is excluded — it is strictly append-only (V46 trg_append_only_audit_log
+                // trigger / fn_prevent_all_mutation). Any DELETE raises TAMPER_DETECTION_VIOLATION.
                 "DELETE FROM inventory_ledger WHERE tenant_id = ?",
                 "DELETE FROM vendor_payment WHERE tenant_id = ?",
                 "DELETE FROM customer_payment WHERE tenant_id = ?",

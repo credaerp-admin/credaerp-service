@@ -64,19 +64,6 @@ public class CompanySettingsDAO {
                 return directHit;
             }
 
-            // 2. FALLBACK: If TenantContext is 0 (bootstrap), try to find ANY saved settings
-            if (tenantId == 0) {
-                // Prefer a real tenant if present (avoid accidentally reading tenant 0)
-                String fallbackSql = "SELECT * FROM company_settings WHERE tenant_id <> 0 ORDER BY id LIMIT 1";
-                try (PreparedStatement fps = conn.prepareStatement(fallbackSql);
-                     ResultSet frs = fps.executeQuery()) {
-                    if (frs.next()) {
-                        logger.info("Bootstrap: Found company settings from fallback (ignoring tenant_id=0)");
-                        return mapResultSet(frs);
-                    }
-                }
-            }
-
             if (SessionManager.isTrainingMode()) {
                 int liveTenantId = SessionManager.getBaseTenantId();
                 if (liveTenantId != tenantId) {

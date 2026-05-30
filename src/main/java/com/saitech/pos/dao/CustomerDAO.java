@@ -255,40 +255,6 @@ public class CustomerDAO {
         return false;
     }
 
-    public boolean updateCreditBalance(int customerId, java.math.BigDecimal amount) {
-        String sql = "UPDATE customer SET credit_balance = credit_balance + ?, current_balance = current_balance + ? " +
-                "WHERE id = ? AND tenant_id = ?";
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setBigDecimal(1, amount);
-            ps.setBigDecimal(2, amount);
-            ps.setInt(3, customerId);
-            ps.setInt(4, TenantContext.getCurrentTenantId());
-            int affected = ps.executeUpdate();
-            if (affected > 0) {
-                logger.info("Updated credit balance for customer {} by {}", customerId, amount);
-                return true;
-            }
-        } catch (SQLException e) {
-            logger.error("Database error updating credit balance for customer: {}", customerId, e);
-        }
-        return false;
-    }
-
-    public boolean syncOutstandingBalance(Connection conn, int customerId) throws SQLException {
-        CustomerLedgerDAO ledgerDAO = new CustomerLedgerDAO();
-        BigDecimal balance = ledgerDAO.getCustomerRunningBalance(conn, customerId);
-        
-        String update = "UPDATE customer SET credit_balance = ?, current_balance = ? WHERE id = ? AND tenant_id = ?";
-        try (PreparedStatement ps = conn.prepareStatement(update)) {
-            ps.setBigDecimal(1, balance);
-            ps.setBigDecimal(2, balance);
-            ps.setInt(3, customerId);
-            ps.setInt(4, TenantContext.getCurrentTenantId());
-            return ps.executeUpdate() > 0;
-        }
-    }
-
     private Customer mapResultSetToCustomer(ResultSet rs) throws SQLException {
         Customer customer = new Customer();
         customer.setId(JdbcUtil.safeGetInt(rs, "id"));

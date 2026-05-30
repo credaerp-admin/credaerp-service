@@ -25,20 +25,6 @@ public class LicenseDAO {
             if (directHit != null) {
                 return directHit;
             }
-            
-            // FALLBACK: On bootstrap, TenantContext might be 0. 
-            // If no license found for tenant_id=0, check if ANY license exists.
-            if (tenantId == 0) {
-                // Prefer a real tenant if present (avoid tenant 0 if seeded accidentally)
-                String fallbackSql = "SELECT * FROM license_info WHERE tenant_id <> 0 ORDER BY id DESC LIMIT 1";
-                try (PreparedStatement fps = conn.prepareStatement(fallbackSql);
-                     ResultSet frs = fps.executeQuery()) {
-                    if (frs.next()) {
-                        logger.info("Bootstrap: Found license from fallback (ignoring tenant_id=0)");
-                        return mapResultSet(frs);
-                    }
-                }
-            }
 
             if (SessionManager.isTrainingMode()) {
                 int liveTenantId = SessionManager.getBaseTenantId();

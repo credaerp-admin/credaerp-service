@@ -83,15 +83,19 @@ public class YearEndDAO {
     }
 
     public boolean isYearClosed(LocalDate date) {
-        int tenantId = tenantIdSupplier.getAsInt();
         try (Connection conn = connectionProvider.getConnection()) {
-            return queryInt(conn,
-                "SELECT COUNT(*) FROM financial_year_closure WHERE tenant_id=? AND fy_start_date<=? AND fy_end_date>=? AND status='CLOSED'",
-                tenantId, java.sql.Date.valueOf(date), java.sql.Date.valueOf(date)) > 0;
+            return isYearClosed(conn, date);
         } catch (SQLException e) {
             logger.warn("isYearClosed check failed for {}", date, e);
             return false;
         }
+    }
+
+    public boolean isYearClosed(Connection conn, LocalDate date) throws SQLException {
+        int tenantId = tenantIdSupplier.getAsInt();
+        return queryInt(conn,
+            "SELECT COUNT(*) FROM financial_year_closure WHERE tenant_id=? AND fy_start_date<=? AND fy_end_date>=? AND status='CLOSED'",
+            tenantId, java.sql.Date.valueOf(date), java.sql.Date.valueOf(date)) > 0;
     }
 
     private int queryInt(Connection conn, String sql, Object... params) throws SQLException {
@@ -505,8 +509,8 @@ public class YearEndDAO {
 
         // Archive Audit Log — FY boundary only
         String sqlAuditArchive = "INSERT INTO audit_log_archive "
-                + "(id, table_name, record_id, action, old_values, new_values, description, user_id, username, ip_address, tenant_id, created_at, archived_fy_label) "
-                + "SELECT id, table_name, record_id, action, old_values, new_values, description, user_id, username, ip_address, tenant_id, created_at, ? "
+                + "(id, table_name, record_id, action, old_values, new_values, description, user_id, username, ip_address, tenant_id, created_at, previous_hash, current_hash, hash_version, archived_fy_label) "
+                + "SELECT id, table_name, record_id, action, old_values, new_values, description, user_id, username, ip_address, tenant_id, created_at, previous_hash, current_hash, hash_version, ? "
                 + "FROM audit_log WHERE created_at >= ? AND created_at <= ? AND tenant_id = ? "
                 + "ON CONFLICT (id) DO NOTHING"; // idempotent — safe to re-run
         try (PreparedStatement ps = conn.prepareStatement(sqlAuditArchive)) {
@@ -518,13 +522,10 @@ public class YearEndDAO {
             logger.info("Archived {} audit log entries for {} (tenant {}).", archivedCount, fyLabel, tenantId);
         }
 
-        String sqlAuditDelete = "DELETE FROM audit_log WHERE created_at >= ? AND created_at <= ? AND tenant_id = ?";
-        try (PreparedStatement ps = conn.prepareStatement(sqlAuditDelete)) {
-            ps.setTimestamp(1, fyStartTs);
-            ps.setTimestamp(2, fyEndTs);
-            ps.setInt(3, tenantId);
-            ps.executeUpdate();
-        }
+        // NOTE: audit_log rows are NOT deleted after archiving.
+        // The trg_append_only_audit_log trigger (V46 / fn_prevent_all_mutation) blocks all DELETEs.
+        // audit_log is a perpetual compliance ledger; audit_log_archive provides FY-scoped read
+        // performance. The INSERT above uses ON CONFLICT DO NOTHING, making this re-entrant.
 
         // Archive Inventory Ledger — FY boundary only
         String sqlLedgerArchive = "INSERT INTO inventory_ledger_archive "

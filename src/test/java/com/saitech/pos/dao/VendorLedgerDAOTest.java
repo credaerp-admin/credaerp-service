@@ -22,11 +22,28 @@ public class VendorLedgerDAOTest {
     private VendorDAO vendorDAO;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws SQLException {
         TenantContext.setCurrentTenantId(1);
         ledgerDAO = new VendorLedgerDAO();
         paymentDAO = new VendorPaymentDAO();
         vendorDAO = new VendorDAO();
+
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                // Ensure vendor 2 exists with outstanding_balance = 0.00
+                String sql = "INSERT INTO vendor (id, name, phone, outstanding_balance, tenant_id) " +
+                             "VALUES (2, 'Audit Test Vendor', '1234567890', 0.00, 1) " +
+                             "ON CONFLICT (id) DO UPDATE SET outstanding_balance = 0.00, name = 'Audit Test Vendor'";
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.executeUpdate();
+                }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            }
+        }
     }
 
     @AfterEach
@@ -41,8 +58,8 @@ public class VendorLedgerDAOTest {
                 try (PreparedStatement ps = conn.prepareStatement("DELETE FROM vendor_ledger WHERE notes LIKE '%Audit Test Advance%'")) {
                     ps.executeUpdate();
                 }
-                // Restore test vendor outstanding balance to ₹0.00
-                try (PreparedStatement ps = conn.prepareStatement("UPDATE vendor SET outstanding_balance = 0.00 WHERE id = 2")) {
+                // Delete the test vendor
+                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM vendor WHERE id = 2")) {
                     ps.executeUpdate();
                 }
                 conn.commit();

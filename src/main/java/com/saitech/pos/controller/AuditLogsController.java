@@ -64,8 +64,11 @@ public class AuditLogsController implements Initializable {
     private final AuditDAO auditDAO = new AuditDAO();
     private final AtomicLong loadRequestVersion = new AtomicLong();
 
+    @FXML private javafx.scene.layout.VBox rootPane;
+
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(com.saitech.pos.util.Permission.AUDIT_LOGS, rootPane)) return;
         fromDatePicker.setValue(LocalDate.now().minusDays(7));
         toDatePicker.setValue(LocalDate.now());
         setupComboBoxes();

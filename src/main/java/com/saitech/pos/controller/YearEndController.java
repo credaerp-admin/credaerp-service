@@ -4,6 +4,8 @@ import com.saitech.pos.dao.YearEndDAO;
 import com.saitech.pos.dao.YearEndDAO.PreFlightResult;
 import com.saitech.pos.dao.YearEndDAO.YearEndResult;
 import com.saitech.pos.util.AlertUtil;
+import com.saitech.pos.util.AuthorizationService;
+import com.saitech.pos.util.Permission;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -12,9 +14,9 @@ import javafx.scene.control.*;
 import javafx.scene.layout.VBox;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -23,6 +25,7 @@ public class YearEndController {
     private static final Logger logger = LoggerFactory.getLogger(YearEndController.class);
     private final YearEndDAO yearEndDAO = new YearEndDAO();
 
+    @FXML private ComboBox<String> financialYearComboBox;
     @FXML private DatePicker fyStartDatePicker;
     @FXML private DatePicker fyEndDatePicker;
     @FXML private ProgressIndicator progressIndicator;
@@ -48,17 +51,56 @@ public class YearEndController {
     
     @FXML private Button btnReopenYear;
 
+    @FXML private javafx.scene.layout.VBox rootPane;
+
     @FXML
     public void initialize() {
+        if (!AuthorizationService.requirePermission(Permission.YEAR_END, rootPane)) return;
         setupTable();
         loadHistory();
 
-        // Default to current Indian FY if possible
+        // Dynamically populate ComboBox center around current system date
         LocalDate today = LocalDate.now();
-        int startYear = today.getMonthValue() >= 4 ? today.getYear() - 1 : today.getYear() - 2;
-        fyStartDatePicker.setValue(LocalDate.of(startYear, 4, 1));
-        fyEndDatePicker.setValue(LocalDate.of(startYear + 1, 3, 31));
-        
+        int currentFyStartYear = today.getMonthValue() >= 4 ? today.getYear() : today.getYear() - 1;
+
+        List<String> options = new ArrayList<>();
+        String defaultOption = null;
+        int targetStartYear = today.getMonthValue() >= 4 ? today.getYear() - 1 : today.getYear() - 2;
+
+        for (int y = currentFyStartYear - 3; y <= currentFyStartYear + 1; y++) {
+            String option = String.format("FY %d-%d (Apr 1, %d - Mar 31, %d)", y, y + 1, y, y + 1);
+            options.add(option);
+            if (y == targetStartYear) {
+                defaultOption = option;
+            }
+        }
+
+        financialYearComboBox.setItems(FXCollections.observableArrayList(options));
+
+        // Listener to parse selection and set DatePickers
+        financialYearComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null) {
+                try {
+                    String clean = newVal.replace("FY ", "");
+                    int dashIdx = clean.indexOf("-");
+                    if (dashIdx > 0) {
+                        String startYearStr = clean.substring(0, dashIdx).trim();
+                        int startYear = Integer.parseInt(startYearStr);
+                        fyStartDatePicker.setValue(LocalDate.of(startYear, 4, 1));
+                        fyEndDatePicker.setValue(LocalDate.of(startYear + 1, 3, 31));
+                    }
+                } catch (Exception e) {
+                    logger.error("Error parsing selected financial year: {}", newVal, e);
+                }
+            }
+        });
+
+        if (defaultOption != null) {
+            financialYearComboBox.setValue(defaultOption);
+            fyStartDatePicker.setValue(LocalDate.of(targetStartYear, 4, 1));
+            fyEndDatePicker.setValue(LocalDate.of(targetStartYear + 1, 3, 31));
+        }
+
         preflightCard.setVisible(false);
         preflightCard.setManaged(false);
     }

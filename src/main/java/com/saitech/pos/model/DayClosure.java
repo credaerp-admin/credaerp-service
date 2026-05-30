@@ -37,6 +37,7 @@ public class DayClosure {
     private BigDecimal outstandingReceivables = BigDecimal.ZERO;
     private BigDecimal outstandingPayables = BigDecimal.ZERO;
     private BigDecimal grossProfit = BigDecimal.ZERO;
+    private int unresolvedGlFailures = 0;
 
     // Getters and Setters
     public int getId() { return id; }
@@ -90,6 +91,8 @@ public class DayClosure {
     public void setOutstandingPayables(BigDecimal outstandingPayables) { this.outstandingPayables = outstandingPayables; }
     public BigDecimal getGrossProfit() { return grossProfit; }
     public void setGrossProfit(BigDecimal grossProfit) { this.grossProfit = grossProfit; }
+    public int getUnresolvedGlFailures() { return unresolvedGlFailures; }
+    public void setUnresolvedGlFailures(int unresolvedGlFailures) { this.unresolvedGlFailures = unresolvedGlFailures; }
 
     public Integer getTerminalId() { return terminalId; }
     public void setTerminalId(Integer terminalId) { this.terminalId = terminalId; }

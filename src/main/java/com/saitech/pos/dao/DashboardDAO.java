@@ -78,9 +78,6 @@ public class DashboardDAO {
             // Step 1: Read historical/static stats from materialized view (fast, <100ms)
             fetchMvwStats(conn, tenantId, stats);
 
-            // Step 2: Read today/month real-time aggregates (optimized, indexed queries)
-            fetchRealTimeStats(conn, tenantId, stats);
-
         } catch (SQLException e) {
             logger.error("Dashboard aggregation failed for tenant {}", tenantId, e);
             // Return whatever partial data was collected
@@ -108,7 +105,8 @@ public class DashboardDAO {
         String mvwSql =
             "SELECT total_items, low_stock_items, total_customers, total_vendors, " +
             "       held_sales_count, held_sales_value, advance_orders_active, advance_orders_ready, " +
-            "       monthly_sales_json, payment_modes_json, expired_items, expiring_soon_items, gross_profit " +
+            "       monthly_sales_json, payment_modes_json, expired_items, expiring_soon_items, gross_profit, " +
+            "       today_sale, month_sale, today_purchase, month_purchase " +
             "FROM mvw_dashboard_stats WHERE tenant_id = ?";
  
         try (PreparedStatement ps = conn.prepareStatement(mvwSql)) {
@@ -126,6 +124,10 @@ public class DashboardDAO {
                     stats.setExpiredItems(rs.getInt("expired_items"));
                     stats.setExpiringSoonItems(rs.getInt("expiring_soon_items"));
                     stats.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs, "gross_profit"));
+                    stats.setTodaySale(JdbcUtil.safeGetBigDecimal(rs, "today_sale"));
+                    stats.setMonthSale(JdbcUtil.safeGetBigDecimal(rs, "month_sale"));
+                    stats.setTodayPurchase(JdbcUtil.safeGetBigDecimal(rs, "today_purchase"));
+                    stats.setMonthPurchase(JdbcUtil.safeGetBigDecimal(rs, "month_purchase"));
  
                     String monthlyJson = rs.getString("monthly_sales_json");
                     if (monthlyJson != null) stats.setMonthlySales(parseJsonToMap(monthlyJson));
@@ -154,6 +156,10 @@ public class DashboardDAO {
                                 stats.setExpiredItems(rs2.getInt("expired_items"));
                                 stats.setExpiringSoonItems(rs2.getInt("expiring_soon_items"));
                                 stats.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs2, "gross_profit"));
+                                stats.setTodaySale(JdbcUtil.safeGetBigDecimal(rs2, "today_sale"));
+                                stats.setMonthSale(JdbcUtil.safeGetBigDecimal(rs2, "month_sale"));
+                                stats.setTodayPurchase(JdbcUtil.safeGetBigDecimal(rs2, "today_purchase"));
+                                stats.setMonthPurchase(JdbcUtil.safeGetBigDecimal(rs2, "month_purchase"));
                                 
                                 String monthlyJson = rs2.getString("monthly_sales_json");
                                 if (monthlyJson != null) stats.setMonthlySales(parseJsonToMap(monthlyJson));
@@ -166,127 +172,6 @@ public class DashboardDAO {
                 }
             }
         }
-    }
-
-    /**
-     * Fetches today's and this month's net sales and purchases using four simple,
-     * individually indexed queries.
-     *
-     * <p>Previous design used a nested CTE with UNION ALL which forced full table
-     * scans and materialization of intermediate results (10–42s under load).
-     * This design issues 4 simple queries that each hit a covering index
-     * directly (&lt;200ms total).</p>
-     *
-     * <p>Key fix: {@code status IS DISTINCT FROM 'Cancelled'} is sargable
-     * (unlike the previous {@code COALESCE(status, '') != 'Cancelled'} which
-     * prevented index usage on the status column).</p>
-     */
-    private void fetchRealTimeStats(Connection conn, int tenantId, DashboardStats stats) throws SQLException {
-        // Calculate date boundaries in Java to avoid dynamic database function evaluation & cast issues
-        java.time.LocalDate today = java.time.LocalDate.now();
-        java.time.LocalDateTime startOfToday = today.atStartOfDay();
-        java.time.LocalDateTime startOfMonth = today.withDayOfMonth(1).atStartOfDay();
-
-        // Query 1: Sales (today + month)  — hits idx_sales_invoice_tenant_date_status
-        String salesSql =
-            "SELECT " +
-            "  COALESCE(SUM(CASE WHEN invoice_date >= ? THEN net_amount END), 0) AS today_sale, " +
-            "  COALESCE(SUM(net_amount), 0) AS month_sale " +
-            "FROM sales_invoice " +
-            "WHERE tenant_id = ? " +
-            "  AND invoice_date >= ? " +
-            "  AND status IS DISTINCT FROM 'Cancelled'";
-
-        BigDecimal todaySale = BigDecimal.ZERO;
-        BigDecimal monthSale = BigDecimal.ZERO;
-        try (PreparedStatement ps = conn.prepareStatement(salesSql)) {
-            ps.setTimestamp(1, java.sql.Timestamp.valueOf(startOfToday));
-            ps.setInt(2, tenantId);
-            ps.setTimestamp(3, java.sql.Timestamp.valueOf(startOfMonth));
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    todaySale  = JdbcUtil.safeGetBigDecimal(rs, "today_sale");
-                    monthSale  = JdbcUtil.safeGetBigDecimal(rs, "month_sale");
-                }
-            }
-        }
-
-        // Query 2: Purchases (today + month) — hits idx_purchase_invoice_tenant_date
-        // purchase_invoice.invoice_date is of type DATE in PostgreSQL
-        String purchaseSql =
-            "SELECT " +
-            "  COALESCE(SUM(CASE WHEN invoice_date >= ? THEN net_amount END), 0) AS today_purchase, " +
-            "  COALESCE(SUM(net_amount), 0) AS month_purchase " +
-            "FROM purchase_invoice " +
-            "WHERE tenant_id = ? " +
-            "  AND invoice_date >= ?";
-
-        BigDecimal todayPurchase = BigDecimal.ZERO;
-        BigDecimal monthPurchase = BigDecimal.ZERO;
-        try (PreparedStatement ps = conn.prepareStatement(purchaseSql)) {
-            ps.setDate(1, java.sql.Date.valueOf(today));
-            ps.setInt(2, tenantId);
-            ps.setDate(3, java.sql.Date.valueOf(today.withDayOfMonth(1)));
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    todayPurchase  = JdbcUtil.safeGetBigDecimal(rs, "today_purchase");
-                    monthPurchase  = JdbcUtil.safeGetBigDecimal(rs, "month_purchase");
-                }
-            }
-        }
-
-        // Query 3: Sales returns (today + month) — hits idx_sales_return_tenant_date
-        String sReturnSql =
-            "SELECT " +
-            "  COALESCE(SUM(CASE WHEN return_date >= ? THEN net_amount END), 0) AS today_ret_sale, " +
-            "  COALESCE(SUM(net_amount), 0) AS month_ret_sale " +
-            "FROM sales_return " +
-            "WHERE tenant_id = ? " +
-            "  AND return_date >= ?";
-
-        BigDecimal todayRetSale = BigDecimal.ZERO;
-        BigDecimal monthRetSale = BigDecimal.ZERO;
-        try (PreparedStatement ps = conn.prepareStatement(sReturnSql)) {
-            ps.setTimestamp(1, java.sql.Timestamp.valueOf(startOfToday));
-            ps.setInt(2, tenantId);
-            ps.setTimestamp(3, java.sql.Timestamp.valueOf(startOfMonth));
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    todayRetSale  = JdbcUtil.safeGetBigDecimal(rs, "today_ret_sale");
-                    monthRetSale  = JdbcUtil.safeGetBigDecimal(rs, "month_ret_sale");
-                }
-            }
-        }
-
-        // Query 4: Purchase returns (today + month) — hits idx_purchase_return_tenant_date
-        String pReturnSql =
-            "SELECT " +
-            "  COALESCE(SUM(CASE WHEN return_date >= ? THEN net_amount END), 0) AS today_ret_pur, " +
-            "  COALESCE(SUM(net_amount), 0) AS month_ret_pur " +
-            "FROM purchase_return " +
-            "WHERE tenant_id = ? " +
-            "  AND return_date >= ? " +
-            "  AND COALESCE(financial_impact_applied, false) = true";
-
-        BigDecimal todayRetPur = BigDecimal.ZERO;
-        BigDecimal monthRetPur = BigDecimal.ZERO;
-        try (PreparedStatement ps = conn.prepareStatement(pReturnSql)) {
-            ps.setTimestamp(1, java.sql.Timestamp.valueOf(startOfToday));
-            ps.setInt(2, tenantId);
-            ps.setTimestamp(3, java.sql.Timestamp.valueOf(startOfMonth));
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    todayRetPur  = JdbcUtil.safeGetBigDecimal(rs, "today_ret_pur");
-                    monthRetPur  = JdbcUtil.safeGetBigDecimal(rs, "month_ret_pur");
-                }
-            }
-        }
-
-        // Compute net values (sales minus returns, clamped to zero)
-        stats.setTodaySale(todaySale.subtract(todayRetSale).max(BigDecimal.ZERO));
-        stats.setMonthSale(monthSale.subtract(monthRetSale).max(BigDecimal.ZERO));
-        stats.setTodayPurchase(todayPurchase.subtract(todayRetPur).max(BigDecimal.ZERO));
-        stats.setMonthPurchase(monthPurchase.subtract(monthRetPur).max(BigDecimal.ZERO));
     }
 
     public Map<String, BigDecimal> getTopSellingItems(int limit) {

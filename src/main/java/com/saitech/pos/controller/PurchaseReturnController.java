@@ -70,8 +70,11 @@ public class PurchaseReturnController {
     private PurchaseInvoice currentInvoice;
     private ObservableList<PurchaseItemWrapper> tableItems = FXCollections.observableArrayList();
 
+    @FXML private javafx.scene.layout.VBox rootPane;
+
     @FXML
     public void initialize() {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(com.saitech.pos.util.Permission.PURCHASE_RETURN, rootPane)) return;
         setupTable();
     }
 
