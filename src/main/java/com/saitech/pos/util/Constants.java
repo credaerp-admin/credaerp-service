@@ -162,13 +162,13 @@ public class Constants {
     public static final String PURCHASE_PREFIX = getProperty("app.purchase.prefix", "PUR-");
     public static final String RETURN_PREFIX = getProperty("app.return.prefix", "RET-");
 
-    // Remote medicine catalog sync
+    // Remote medicine catalog sync (monthly: every 30 days = 720 hours)
     public static final boolean MEDICINE_UPDATE_AUTO_ENABLED =
             getBooleanProperty("app.medicine.update.auto.enabled", true);
     public static final String MEDICINE_UPDATE_URL =
             getProperty("app.medicine.update.url", "https://raw.githubusercontent.com/SAdhikari2/medicines-catalog/main/medicines_latest.csv");
     public static final int MEDICINE_UPDATE_CHECK_INTERVAL_HOURS =
-            getIntProperty("app.medicine.update.check.interval.hours", 168);
+            getIntProperty("app.medicine.update.check.interval.hours", 720); // 30 days
     public static final int MEDICINE_UPDATE_CONNECT_TIMEOUT_MS =
             getIntProperty("app.medicine.update.connect.timeout.ms", 8000);
     public static final int MEDICINE_UPDATE_READ_TIMEOUT_MS =
