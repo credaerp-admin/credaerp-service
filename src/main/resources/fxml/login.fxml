@@ -45,14 +45,7 @@
                     <Label text="✓   Inventory Management" styleClass="login-feature-item"/>
                     <Label text="✓   GST Statutory Reports" styleClass="login-feature-item"/>
                     <Label fx:id="customerFeatureLabel" text="✓   Customer Billing Compliance" styleClass="login-feature-item"/>
-                    <Label text="✓   Multi-Branch Management" styleClass="login-feature-item"/>
                     <Label text="✓   Audit Trail &amp; Compliance" styleClass="login-feature-item"/>
-                </VBox>
-
-                <!-- Security Badge -->
-                <VBox alignment="CENTER" spacing="6">
-                    <Label text="🔒   Bank-Grade Security" styleClass="login-security-badge"/>
-                    <Label text="256-bit AES · TLS 1.3" styleClass="login-security-sub"/>
                 </VBox>
 
                 <!-- System Health Indicators -->
@@ -100,13 +93,7 @@
 
                         <!-- Password (with toggle) -->
                         <VBox spacing="7">
-                            <HBox alignment="CENTER_LEFT">
-                                <Label text="PASSWORD" styleClass="login-field-label" HBox.hgrow="ALWAYS"/>
-                                <Button fx:id="forgotPasswordLink"
-                                        text="Forgot password?"
-                                        styleClass="login-link-button"
-                                        onAction="#handleForgotPassword"/>
-                            </HBox>
+                            <Label text="PASSWORD" styleClass="login-field-label"/>
                             <!-- StackPane trick: PasswordField hidden, TextField shown, or vice-versa -->
                             <StackPane>
                                 <PasswordField fx:id="passwordField"
@@ -127,6 +114,12 @@
                                         StackPane.alignment="CENTER_RIGHT"
                                         focusTraversable="false"/>
                             </StackPane>
+                            <HBox alignment="CENTER_LEFT">
+                                <Button fx:id="forgotPasswordLink"
+                                        text="Forgot password?"
+                                        styleClass="login-link-button"
+                                        onAction="#handleForgotPassword"/>
+                            </HBox>
                         </VBox>
 
                         <!-- Message Area -->
@@ -166,23 +159,21 @@
                         <!-- Heading -->
                         <VBox spacing="5">
                             <Label text="Reset Password" styleClass="login-form-title"/>
-                            <Label text="Contact your system administrator to reset your credentials"
+                            <Label text="Contact our support desk to reset your credentials"
                                    styleClass="login-form-subtitle" wrapText="true"/>
                         </VBox>
 
-                        <!-- Step-by-step instructions -->
-                        <VBox styleClass="login-info-box" spacing="10">
-                            <Label text="📞   Administrator Reset Process" styleClass="login-info-title"/>
-                            <Label text="1.  Contact your system administrator" styleClass="login-info-step" wrapText="true"/>
-                            <Label text="2.  Provide your username and employee ID" styleClass="login-info-step" wrapText="true"/>
-                            <Label text="3.  Admin will reset your password securely" styleClass="login-info-step" wrapText="true"/>
-                            <Label text="4.  Use the new credentials to sign in" styleClass="login-info-step" wrapText="true"/>
+                        <!-- Support Contact Details -->
+                        <VBox styleClass="login-info-box" spacing="12">
+                            <Label text="📞   Support Help Desk" styleClass="login-info-title"/>
+                            <Label text="Support Contact:  +91 89678 59971" styleClass="login-info-step" wrapText="true" style="-fx-font-weight: bold;"/>
+                            <Label text="Support Email:  saikat.adhikari@zohomail.com" styleClass="login-info-step" wrapText="true" style="-fx-font-weight: bold;"/>
                         </VBox>
 
-                        <!-- Support Tool Info -->
+                        <!-- Additional Assistance Notice -->
                         <VBox styleClass="login-contact-box" spacing="8">
-                            <Label text="🔧   Support Tool" styleClass="login-info-title"/>
-                            <Label text="Run 'reset-admin' from your Tillio support toolkit to reset administrator credentials."
+                            <Label text="🔧   Immediate Assistance" styleClass="login-info-title"/>
+                            <Label text="For immediate assistance, please keep AnyDesk or RustDesk open with your ID ready."
                                    styleClass="login-info-step" wrapText="true"/>
                         </VBox>
 

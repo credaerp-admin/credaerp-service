@@ -140,9 +140,19 @@ public class LoginController implements Initializable {
         passwordField.setOnKeyPressed(e -> {
             if (e.getCode() == KeyCode.ESCAPE) handleBackToLogin();
         });
+        passwordVisible.setOnKeyPressed(e -> {
+            if (e.getCode() == KeyCode.ESCAPE) handleBackToLogin();
+        });
         usernameField.setOnKeyPressed(e -> {
             if (e.getCode() == KeyCode.ESCAPE) handleBackToLogin();
-            if (e.getCode() == KeyCode.ENTER) passwordField.requestFocus();
+            if (e.getCode() == KeyCode.ENTER || e.getCode() == KeyCode.TAB) {
+                if (passwordShowing) {
+                    passwordVisible.requestFocus();
+                } else {
+                    passwordField.requestFocus();
+                }
+                e.consume();
+            }
         });
     }
 
