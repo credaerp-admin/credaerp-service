@@ -80,8 +80,8 @@ class StockAdjustmentDAOTest {
         verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(10));
         
         // Verify logging
-        verify(mockPreparedStatement, atLeastOnce()).setString(eq(6), eq("Stock take"));
-        verify(mockPreparedStatement, atLeastOnce()).setString(eq(7), eq("REF-001"));
+        verify(mockPreparedStatement, atLeastOnce()).setString(eq(7), eq("Stock take"));
+        verify(mockPreparedStatement, atLeastOnce()).setString(eq(8), eq("REF-001"));
     }
 
     @Test

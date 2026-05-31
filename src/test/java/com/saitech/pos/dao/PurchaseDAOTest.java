@@ -4,6 +4,7 @@ import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.model.User;
+import com.saitech.pos.service.GeneralLedgerService;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.SessionManager;
@@ -31,6 +32,7 @@ class PurchaseDAOTest {
     private MockedStatic<DatabaseUtil> mockedDatabaseUtil;
     private MockedStatic<SessionManager> mockedSessionManager;
     private MockedStatic<TenantContext> mockedTenantContext;
+    private MockedStatic<GeneralLedgerService> mockedGlService;
     
     private Connection mockConnection;
     private PreparedStatement mockPreparedStatement;
@@ -41,6 +43,10 @@ class PurchaseDAOTest {
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedSessionManager = mockStatic(SessionManager.class);
         mockedTenantContext = mockStatic(TenantContext.class);
+        mockedGlService = mockStatic(GeneralLedgerService.class);
+        // Stub GL posting as a no-op — the mock connection has no real GL accounts
+        mockedGlService.when(() -> GeneralLedgerService.tryPostPurchaseVoucher(
+                any(), any(), anyInt())).then(inv -> null);
 
         mockConnection = mock(Connection.class);
         mockPreparedStatement = mock(PreparedStatement.class);
@@ -155,6 +161,7 @@ class PurchaseDAOTest {
         mockedDatabaseUtil.close();
         mockedSessionManager.close();
         mockedTenantContext.close();
+        mockedGlService.close();
     }
 
     @Test

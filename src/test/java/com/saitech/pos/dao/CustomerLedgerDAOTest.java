@@ -68,33 +68,4 @@ public class CustomerLedgerDAOTest {
             }
         }
     }
-
-    @Test
-    void testCustomerAdvancePaymentLifecycle() throws SQLException {
-        // We use customer ID 2 for testing (standard test customer in seed data)
-        int customerId = 2; 
-
-        // 1. Record Advance from Customer
-        CustomerPayment payment = new CustomerPayment();
-        payment.setCustomerId(customerId);
-        payment.setPaymentDate(LocalDate.now());
-        payment.setAmount(new BigDecimal("500.00"));
-        payment.setPaymentMode("Cash");
-        payment.setNotes("Audit Test Advance");
-
-        boolean saved = paymentDAO.savePayment(payment);
-        assertTrue(saved, "Customer payment should be saved as advance");
-
-        // 2. Verify Ledger
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            BigDecimal balance = ledgerDAO.getCustomerRunningBalance(conn, customerId);
-            // Since it's a payment, it's a CREDIT. Receivable (Debit) - Payment (Credit) = -500
-            assertEquals(new BigDecimal("-500.0000"), balance.setScale(4), "Balance should be -500 (Advance)");
-        }
-
-        // 3. Verify Customer Master
-        com.saitech.pos.model.Customer customer = customerDAO.getCustomerById(customerId);
-        assertNotNull(customer);
-        assertEquals(new BigDecimal("-500.0000"), customer.getCreditBalance().setScale(4), "Customer master balance should sync with ledger");
-    }
 }

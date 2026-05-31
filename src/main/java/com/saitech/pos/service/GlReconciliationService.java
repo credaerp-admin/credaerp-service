@@ -132,11 +132,11 @@ public class GlReconciliationService {
 
         // Helper method to scan module-specific orphans
         scanOrphansForModule(conn, orphans, "SALE", "sales_invoice", "invoice_no", "net_amount", "invoice_date::date", date, tenantId);
-        scanOrphansForModule(conn, orphans, "SALE_RETURN", "sales_return", "credit_note_no", "net_amount", "return_date::date", date, tenantId);
+        scanOrphansForModule(conn, orphans, "SALE_RETURN", "sales_return", "return_no", "net_amount", "return_date::date", date, tenantId);
         scanOrphansForModule(conn, orphans, "PURCHASE", "purchase_invoice", "invoice_no", "net_amount", "invoice_date", date, tenantId);
         scanOrphansForModule(conn, orphans, "PURCHASE_RETURN", "purchase_return", "return_no", "net_amount", "return_date::date", date, tenantId);
         scanOrphansForModule(conn, orphans, "CUSTOMER_PAYMENT", "customer_payment", "receipt_no", "amount", "payment_date", date, tenantId);
-        scanOrphansForModule(conn, orphans, "VENDOR_PAYMENT", "vendor_payment", "payment_no", "amount", "payment_date", date, tenantId);
+        scanOrphansForModule(conn, orphans, "VENDOR_PAYMENT", "vendor_payment", "'VPAY-' || id", "amount", "payment_date", date, tenantId);
 
         return orphans;
     }

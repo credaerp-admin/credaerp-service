@@ -39,6 +39,7 @@ public abstract class BaseControllerTest extends ApplicationTest {
         FxToolkit.setupStage(stage -> {
             stage.setWidth(1920);
             stage.setHeight(1080);
+            TenantContext.setCurrentTenantId(1);
         });
         // Ensure database is initialized with current schema
         DatabaseInitializer.initialize();
@@ -50,7 +51,25 @@ public abstract class BaseControllerTest extends ApplicationTest {
     protected Map<String, Object> namespace;
 
     protected <T> T loadFXML(String fxmlPath, Object controller) throws IOException {
+        System.setProperty("pos.test.mode", "true");
+        if (com.saitech.pos.util.SessionManager.getCurrentUser() == null) {
+            com.saitech.pos.model.User admin = new com.saitech.pos.model.User();
+            admin.setId(1);
+            admin.setUsername("admin");
+            admin.setRole("ADMIN");
+            admin.setTenantId(1);
+            com.saitech.pos.util.SessionManager.setCurrentUser(admin);
+        }
+
         URL resource = getClass().getResource(fxmlPath);
+        if (resource == null) {
+            // Fallback: try the context class loader (needed if test class loader differs)
+            resource = Thread.currentThread().getContextClassLoader().getResource(
+                fxmlPath.startsWith("/") ? fxmlPath.substring(1) : fxmlPath);
+        }
+        if (resource == null) {
+            throw new IOException("FXML resource not found on classpath: " + fxmlPath);
+        }
         FXMLLoader loader = new FXMLLoader(resource);
         if (controller != null) {
             if (fxmlDeclaresController(resource)) {

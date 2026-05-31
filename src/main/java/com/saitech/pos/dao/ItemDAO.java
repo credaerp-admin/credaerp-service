@@ -1054,7 +1054,11 @@ public class ItemDAO {
                         psLog.setNull(2, java.sql.Types.INTEGER);
                     } else {
                         psLog.setNull(1, java.sql.Types.INTEGER);
-                        psLog.setInt(2, item.getVariantId());
+                        if (item.getVariantId() != null) {
+                            psLog.setInt(2, item.getVariantId());
+                        } else {
+                            psLog.setNull(2, java.sql.Types.INTEGER);
+                        }
                     }
                     psLog.setInt(3, item.getItemId());
                     psLog.setInt(4, item.getSystemStock());

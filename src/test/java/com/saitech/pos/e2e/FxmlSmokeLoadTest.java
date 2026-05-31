@@ -34,7 +34,6 @@ public class FxmlSmokeLoadTest {
         System.setProperty("glass.platform", "Monocle");
         System.setProperty("monocle.platform", "Headless");
         JavaFxTestBootstrap.initToolkit();
-        AppExecutor.setTestExecutor(Runnable::run);
         TenantContext.setCurrentTenantId(BaseE2ETest.E2E_TENANT_ID);
         DatabaseInitializer.initialize();
     }

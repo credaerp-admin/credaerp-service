@@ -164,7 +164,7 @@ public class ReportsController implements Initializable {
     private final CustomerPaymentDAO customerPaymentDAO = new CustomerPaymentDAO();
     private final Gstr2bImportService gstr2bImportService = new Gstr2bImportService();
     private final ImsImportService imsImportService = new ImsImportService();
-    private final com.saitech.pos.service.ReportGenerationService reportGenerationService = new com.saitech.pos.service.ReportGenerationService();
+    private com.saitech.pos.service.ReportGenerationService reportGenerationService = new com.saitech.pos.service.ReportGenerationService();
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
 
     // Used only for action workflows (GSTR-2B reconciliation) so the UI can persist decisions.

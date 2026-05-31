@@ -68,10 +68,13 @@ public class CustomerLedgerDAO {
      * call CustomerDAO.syncOutstandingBalance() separately.
      */
     private void syncCustomerBalance(Connection conn, int customerId, BigDecimal newBalance) throws SQLException {
+        // credit_balance  = full double-entry running balance (can be negative = advance paid)
+        // current_balance = outstanding receivable (what the customer still owes us; never < 0)
+        BigDecimal receivable = newBalance.max(BigDecimal.ZERO);
         String updateSql = "UPDATE customer SET credit_balance = ?, current_balance = ? WHERE id = ? AND tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(updateSql)) {
             ps.setBigDecimal(1, newBalance);
-            ps.setBigDecimal(2, newBalance);
+            ps.setBigDecimal(2, receivable);
             ps.setInt(3, customerId);
             ps.setInt(4, TenantContext.getCurrentTenantId());
             ps.executeUpdate();

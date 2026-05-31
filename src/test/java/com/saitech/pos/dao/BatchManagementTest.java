@@ -41,6 +41,7 @@ class BatchManagementTest {
         
         when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
         when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockConnection.getAutoCommit()).thenReturn(true);
 
         itemDAO = new ItemDAO();
     }

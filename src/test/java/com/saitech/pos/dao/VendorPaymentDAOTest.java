@@ -3,6 +3,7 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.VendorPayment;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.service.GeneralLedgerService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,7 @@ class VendorPaymentDAOTest {
     private VendorPaymentDAO vendorPaymentDAO;
     private MockedStatic<DatabaseUtil> mockedDatabaseUtil;
     private MockedStatic<TenantContext> mockedTenantContext;
+    private MockedStatic<GeneralLedgerService> mockedGlService;
     
     private Connection mockConnection;
     private PreparedStatement mockPreparedStatement;
@@ -32,6 +34,7 @@ class VendorPaymentDAOTest {
     void setUp() throws SQLException {
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedTenantContext = mockStatic(TenantContext.class);
+        mockedGlService = mockStatic(GeneralLedgerService.class);
 
         mockConnection = mock(Connection.class);
         mockPreparedStatement = mock(PreparedStatement.class);
@@ -47,6 +50,7 @@ class VendorPaymentDAOTest {
     void tearDown() {
         mockedDatabaseUtil.close();
         mockedTenantContext.close();
+        mockedGlService.close();
     }
 
     @Test

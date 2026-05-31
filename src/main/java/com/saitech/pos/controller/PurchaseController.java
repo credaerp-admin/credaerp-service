@@ -1259,6 +1259,9 @@ public class PurchaseController implements Initializable {
                 expiryDate = parseExpiryMonthYear(expiryField.getText());
             }
             LocalDate invoiceDate = invoiceDatePicker.getValue();
+            if (invoiceDate == null) {
+                invoiceDate = LocalDate.now();
+            }
 
             if (expiryDate != null && expiryDate.isBefore(invoiceDate)) {
                 showAlert("Validation Error", "Expiry date cannot be earlier than the invoice date.");

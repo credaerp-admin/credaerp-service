@@ -116,7 +116,10 @@ class ItemDAOTest {
         verify(mockPreparedStatement).setInt(1, 1);
         verify(mockPreparedStatement).setString(2, "%para%");
         verify(mockPreparedStatement).setString(3, "%para%");
-        verify(mockPreparedStatement).setInt(4, 250);
+        verify(mockPreparedStatement).setInt(4, 1);
+        verify(mockPreparedStatement).setString(5, "%para%");
+        verify(mockPreparedStatement).setString(6, "%para%");
+        verify(mockPreparedStatement).setInt(7, 250);
     }
 
     @Test

@@ -75,15 +75,39 @@ Tillio includes automated tax engines and ledger controls that act as a pre-audi
 
 ---
 
-## 5. Day Closure & Emergency Procedures
+## 5. Manual Journal Vouchers & GST Adjustments
 
-### 5.1 Performing Day Closure
+For standard operations like cash sales, patient billing, or supplier stock invoices, Tillio automatically handles the book-keeping and calculates GST in the background. However, specific non-sale accounting events and tax adjustments must be logged manually.
+
+### 5.1 When to Use a Manual Journal Voucher
+Your accountant will need to post a manual voucher in the following scenarios:
+* **Medicine Expiry & Loss (ITC Reversal):** Under GST rules (Section 17(5)(h)), you cannot claim tax credit for medicines that are expired, lost, or damaged. When writing off expired stock, you must post a journal to reverse the Input Tax Credit (ITC) originally claimed.
+* **Reverse Charge Mechanism (RCM):** For expenses like unregistered transport (GTA) or security, where you must pay GST directly to the government.
+* **Month-End Set-Off:** To offset your collected sales tax (Output GST) against paid purchase tax (Input GST) to compute your final monthly payment.
+* **Error Correction:** Transferring an entry posted to the wrong ledger account (e.g., correcting rent booked under utilities).
+
+### 5.2 Step-by-Step Guide to Posting a Manual Voucher
+1. Navigate to **Accounting** -> **Manual Journal Voucher**.
+2. **Voucher Date:** Choose the date of the adjustment (usually the date the loss occurred or the last day of the monthly tax period).
+3. **Narration:** Enter a detailed, descriptive reason for the entry (e.g., *"Reversal of ITC on expired batch H459"* or *"Monthly GST set-off for May 2026"*).
+4. **Add Rows:** Click **"+ Add Entry Line"** to add a row.
+5. **Set Account Code:** Double-click the **GL Account Code** cell and enter the exact ledger code (e.g., `CASH`, `BANK`, `RENT_EXPENSE`, `INPUT_CGST_REVERSAL`).
+6. **Enter Values:** Double-click **Debit (Dr)** or **Credit (Cr)** and enter the amount. Note: In double-entry bookkeeping, a row can only have a value in either debit or credit, not both.
+7. **Ensure Balance:** Verify the bottom summary totals. The system requires **Total Debit** to exactly equal **Total Credit**.
+   * If they do not match, the system will display a warning: `⚠ Unbalanced Voucher: Total Debit must equal Total Credit.` and the save button will be disabled.
+8. **Post:** Once balanced and the warning clears, click **"Post Manual Journal"** to commit the entry to your permanent general ledger.
+
+---
+
+## 6. Day Closure & Emergency Procedures
+
+### 6.1 Performing Day Closure
 At the end of every business day:
 1. Go to **Accounting** -> **Day End Closure**.
 2. Count the physical cash in your drawer and enter it under "Actual Cash".
 3. Review the summary of payment splits (Cash vs UPI vs Card).
 4. Click **Submit Day Closure**. This blocks backdated entry mutations, locks the sales registers, and runs an automated physical stock alignment audit.
 
-### 5.2 Backup and Recovery Procedures
+### 6.2 Backup and Recovery Procedures
 - **Auto-Backups:** The system automatically executes a database backup to your local folder on day closure.
 - **Power or Internet Failure:** Because Tillio runs a standalone offline PostgreSQL engine locally on your workstation, **billing and transactions operate perfectly without internet.** If a power failure occurs, transactions roll back safely, and your database will restore to its exact pre-crash state once powered back on.

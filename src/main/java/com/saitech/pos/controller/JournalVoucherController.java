@@ -65,7 +65,7 @@ public class JournalVoucherController implements Initializable {
         }
     }
 
-    @FXML private javafx.scene.layout.VBox rootPane;
+    @FXML private javafx.scene.layout.BorderPane rootPane;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {

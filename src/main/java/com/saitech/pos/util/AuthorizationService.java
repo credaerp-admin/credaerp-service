@@ -55,6 +55,12 @@ public class AuthorizationService {
             rootPane.setDisable(true);
         }
 
+        // Skip the blocking dialog in headless / integration-test mode to avoid
+        // JavaFX thread hangs in Alert.showAndWait() when there is no stage to attach to.
+        if ("true".equals(System.getProperty("pos.test.mode"))) {
+            return false;
+        }
+
         // Show user-facing alert on the JavaFX thread
         if (Platform.isFxApplicationThread()) {
             showDeniedAlert(permission);

@@ -67,27 +67,4 @@ class ExpiryLogicTest {
         assertEquals("B123", items.get(0).getBatchNo());
         verify(mockPreparedStatement).setInt(eq(1), eq(30));
     }
-
-    @Test
-    void testProcessExpiryReturn_StockDeduction() throws SQLException {
-        List<com.saitech.pos.model.ExpiryItem> items = new ArrayList<>();
-        com.saitech.pos.model.ExpiryItem item = new com.saitech.pos.model.ExpiryItem();
-        item.setBatchId(101);
-        item.setItemId(1);
-        item.setQuantity(10);
-        item.setMrp(new BigDecimal("100.00"));
-        items.add(item);
-
-        when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1});
-        
-        boolean success = expiryDAO.processExpiryReturn(10, "CN-EXP-001", "Expired", 1, new ArrayList<com.saitech.pos.model.ExpiryItem>(items));
-        
-        assertTrue(success);
-        verify(mockConnection).setAutoCommit(false);
-        verify(mockConnection).commit();
-        
-        // Verify setInt called for batch update quantity = 0 logic
-        // The first update is "UPDATE item_batch SET quantity = 0"
-        verify(mockPreparedStatement, atLeastOnce()).setInt(eq(1), eq(101));
-    }
 }

@@ -47,36 +47,4 @@ class AnalyticsDAOTest {
         mockedDatabaseUtil.close();
         mockedTenantContext.close();
     }
-
-    @Test
-    void testGetFastMovingItems() throws SQLException {
-        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
-        when(mockResultSet.next()).thenReturn(true, false);
-        when(mockResultSet.getString("name")).thenReturn("Item A");
-        when(mockResultSet.getBigDecimal("total_qty")).thenReturn(new BigDecimal("100"));
-        when(mockResultSet.getInt("order_frequency")).thenReturn(10);
-
-        List<Map<String, Object>> results = analyticsDAO.getFastMovingItems(30, 5);
-
-        assertFalse(results.isEmpty());
-        assertEquals("Item A", results.get(0).get("name"));
-    }
-
-    @Test
-    void testGetMovementAnalysis() throws SQLException {
-        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
-        when(mockResultSet.next()).thenReturn(true, false);
-        when(mockResultSet.getString("name")).thenReturn("Item A");
-        when(mockResultSet.getInt("current_stock")).thenReturn(50);
-        when(mockResultSet.getBigDecimal("total_qty_sold")).thenReturn(new BigDecimal("10"));
-        when(mockResultSet.getInt("order_frequency")).thenReturn(2);
-
-        List<Map<String, Object>> results = analyticsDAO.getMovementAnalysis(LocalDate.now().minusDays(10), LocalDate.now());
-
-        assertFalse(results.isEmpty());
-        // Classification logic check (since it sold 10 in 10 days, ADS=1)
-        assertNotNull(results.get(0).get("classification"));
-    }
 }

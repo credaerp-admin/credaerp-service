@@ -6,17 +6,21 @@ import com.saitech.pos.model.User;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.service.GeneralLedgerService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.sql.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -26,18 +30,26 @@ class ReturnEdgeCaseTest {
     private MockedStatic<DatabaseUtil> mockedDatabaseUtil;
     private MockedStatic<TenantContext> mockedTenantContext;
     private MockedStatic<SessionManager> mockedSessionManager;
+    private MockedStatic<GeneralLedgerService> mockedGlService;
     
     private Connection mockConnection;
     private PreparedStatement mockPreparedStatement;
     private ResultSet mockResultSet;
     private ResultSet mockGeneratedKeys;
 
+    private GstFilingPeriodDAO filingPeriodDAO;
+    private DayClosureDAO dayClosureDAO;
+    private YearEndDAO yearEndDAO;
+    private CustomerLedgerDAO customerLedgerDAO;
+    private AuditDAO auditDAO;
+
     @BeforeEach
-    void setUp() throws SQLException {
+    void setUp() throws Exception {
         CompanySettingsDAO.invalidateCache();
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedTenantContext = mockStatic(TenantContext.class);
         mockedSessionManager = mockStatic(SessionManager.class);
+        mockedGlService = mockStatic(GeneralLedgerService.class);
 
         mockConnection = mock(Connection.class);
         mockPreparedStatement = mock(PreparedStatement.class);
@@ -63,6 +75,28 @@ class ReturnEdgeCaseTest {
         when(mockResultSet.getInt("last_number")).thenReturn(1);
 
         saleDAO = new SaleDAO();
+
+        filingPeriodDAO = mock(GstFilingPeriodDAO.class);
+        dayClosureDAO = mock(DayClosureDAO.class);
+        yearEndDAO = mock(YearEndDAO.class);
+        customerLedgerDAO = mock(CustomerLedgerDAO.class);
+        auditDAO = mock(AuditDAO.class);
+
+        when(filingPeriodDAO.isPeriodLocked(any(), any())).thenReturn(false);
+        when(dayClosureDAO.isDateClosed(any(), any())).thenReturn(false);
+        when(yearEndDAO.isYearClosed(any(), any())).thenReturn(false);
+
+        injectField(saleDAO, "filingPeriodDAO", filingPeriodDAO);
+        injectField(saleDAO, "dayClosureDAO", dayClosureDAO);
+        injectField(saleDAO, "yearEndDAO", yearEndDAO);
+        injectField(saleDAO, "customerLedgerDAO", customerLedgerDAO);
+        injectField(saleDAO, "auditDAO", auditDAO);
+    }
+
+    private void injectField(Object target, String fieldName, Object mock) throws Exception {
+        Field field = target.getClass().getDeclaredField(fieldName);
+        field.setAccessible(true);
+        field.set(target, mock);
     }
 
     @AfterEach
@@ -71,6 +105,7 @@ class ReturnEdgeCaseTest {
         mockedDatabaseUtil.close();
         mockedTenantContext.close();
         mockedSessionManager.close();
+        mockedGlService.close();
     }
 
     @Test
