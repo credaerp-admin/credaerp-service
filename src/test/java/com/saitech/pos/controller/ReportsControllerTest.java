@@ -1,10 +1,7 @@
 package com.saitech.pos.controller;
 
-import com.saitech.pos.dao.AnalyticsDAO;
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.ExtendedReportDAO;
-import com.saitech.pos.dao.H1RegisterDAO;
-import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.PurchaseDAO;
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.dao.TaxReportDAO;
@@ -43,12 +40,9 @@ public class ReportsControllerTest extends BaseControllerTest {
 
     @Mock private SaleDAO saleDAO;
     @Mock private PurchaseDAO purchaseDAO;
-    @Mock private ItemDAO itemDAO;
-    @Mock private AnalyticsDAO analyticsDAO;
     @Mock private TaxReportDAO taxReportDAO;
     @Mock private ExtendedReportDAO extendedReportDAO;
     @Mock private CompanySettingsDAO companySettingsDAO;
-    @Mock private H1RegisterDAO h1RegisterDAO;
 
     @InjectMocks
     private ReportsController reportsController;
@@ -62,21 +56,26 @@ public class ReportsControllerTest extends BaseControllerTest {
     private Label activeReportValueLabel;
     private Label reportSummaryLabel;
 
+    @org.junit.jupiter.api.AfterEach
+    public void teardownReports() {
+        AppExecutor.setTestExecutor(null);
+    }
+
     @BeforeEach
     public void setup() throws Exception {
         AppExecutor.setTestExecutor(Runnable::run);
 
         reportsController = new ReportsController();
-        injectMock("saleDAO", saleDAO);
-        injectMock("purchaseDAO", purchaseDAO);
-        injectMock("itemDAO", itemDAO);
-        injectMock("analyticsDAO", analyticsDAO);
-        injectMock("taxReportDAO", taxReportDAO);
-        injectMock("extendedReportDAO", extendedReportDAO);
-        injectMock("companySettingsDAO", companySettingsDAO);
-        injectMock("h1RegisterDAO", h1RegisterDAO);
-
         loadFXML("/fxml/reports.fxml", reportsController);
+
+        // ReportsController delegates ALL data access to an internal ReportGenerationService
+        // which creates its own DAO instances. We must inject mocks into the service directly,
+        // not just into the controller's own (unused) DAO fields.
+        injectIntoService("saleDAO", saleDAO);
+        injectIntoService("purchaseDAO", purchaseDAO);
+        injectIntoService("taxReportDAO", taxReportDAO);
+        injectIntoService("extendedReportDAO", extendedReportDAO);
+        injectIntoService("companySettingsDAO", companySettingsDAO);
 
         categorySelector = find("categorySelector");
         reportSelector = find("reportSelector");
@@ -86,6 +85,18 @@ public class ReportsControllerTest extends BaseControllerTest {
         reportsTable = find("reportsTable");
         activeReportValueLabel = find("activeReportValueLabel");
         reportSummaryLabel = find("reportSummaryLabel");
+    }
+
+    /** Injects a mock into the field of the same name on the service embedded in the controller. */
+    private void injectIntoService(String fieldName, Object mock) throws Exception {
+        // Get the reportGenerationService field from the controller
+        Field serviceField = ReportsController.class.getDeclaredField("reportGenerationService");
+        serviceField.setAccessible(true);
+        Object service = serviceField.get(reportsController);
+        // Inject mock into the service's DAO field
+        Field daoField = service.getClass().getDeclaredField(fieldName);
+        daoField.setAccessible(true);
+        daoField.set(service, mock);
     }
 
     private void injectMock(String fieldName, Object mock) throws Exception {
@@ -116,11 +127,25 @@ public class ReportsControllerTest extends BaseControllerTest {
 
     private void generateAndAwaitRows(int expectedRows) {
         interact(reportsController::generateReport);
+        // The report pipeline chains multiple nested Platform.runLater rounds:
+        //   1) updateReportData → masterData/filteredData.setAll()
+        //   2) Task.succeeded() (JavaFX Task state machine uses Platform.runLater internally)
+        //   3) succeeded() → Platform.runLater(renderCurrentPage)
+        //   4) For paginated reports: renderCurrentPage → loadReportPageFromServer → 2nd task
+        //      → 2nd task's succeeded() → currentData.setAll()
+        // Pump the FX event queue repeatedly to flush all nested runLater layers.
+        for (int i = 0; i < 8; i++) {
+            WaitForAsyncUtils.waitForFxEvents();
+        }
         try {
-            WaitForAsyncUtils.waitFor(5, TimeUnit.SECONDS, () ->
+            WaitForAsyncUtils.waitFor(10, TimeUnit.SECONDS, () ->
                     reportsTable.getItems() != null && reportsTable.getItems().size() >= expectedRows);
         } catch (TimeoutException e) {
-            fail("Timed out waiting for report rows", e);
+            // One final pump in case there's a late runLater still in flight
+            WaitForAsyncUtils.waitForFxEvents();
+            fail("Timed out waiting for report rows (got "
+                    + (reportsTable.getItems() == null ? "null" : reportsTable.getItems().size())
+                    + ", expected >= " + expectedRows + ")", e);
         }
         WaitForAsyncUtils.waitForFxEvents();
     }
@@ -154,7 +179,6 @@ public class ReportsControllerTest extends BaseControllerTest {
         totals.put("total_net", new BigDecimal("500.00"));
 
         when(saleDAO.getInvoiceCount(any(), any(), any())).thenReturn(1);
-        when(saleDAO.getInvoiceTotals(any(), any(), any())).thenReturn(totals);
         when(saleDAO.getInvoicesPage(any(), any(), any(), anyInt(), anyInt())).thenReturn(List.of(invoice));
 
         setDateRange(LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 1));
@@ -163,7 +187,7 @@ public class ReportsControllerTest extends BaseControllerTest {
 
         assertEquals("INV-001", reportsTable.getItems().get(0).get(0));
         assertEquals("Day Book", activeReportValueLabel.getText());
-        assertTrue(reportSummaryLabel.getText().contains("Invoices: 1"));
+        assertTrue(reportSummaryLabel.getText().contains("Records: 1"));
     }
 
     @Test
@@ -185,7 +209,6 @@ public class ReportsControllerTest extends BaseControllerTest {
         totals.put("total_net", new BigDecimal("550.00"));
 
         when(saleDAO.getInvoiceCount(any(), any(), any())).thenReturn(11);
-        when(saleDAO.getInvoiceTotals(any(), any(), any())).thenReturn(totals);
         when(saleDAO.getInvoicesPage(any(), any(), any(), anyInt(), anyInt())).thenReturn(firstPage);
 
         setDateRange(LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 1));
@@ -193,7 +216,7 @@ public class ReportsControllerTest extends BaseControllerTest {
         generateAndAwaitRows(10);
 
         assertEquals(10, reportsTable.getItems().size());
-        assertTrue(reportSummaryLabel.getText().contains("Invoices: 11"));
+        assertTrue(reportSummaryLabel.getText().contains("Records: 11"));
     }
 
     @Test
@@ -217,7 +240,7 @@ public class ReportsControllerTest extends BaseControllerTest {
         assertEquals("Acme Pharma", reportsTable.getItems().get(0).get(0));
         assertEquals("Paracetamol", reportsTable.getItems().get(0).get(1));
         assertEquals("Vendorwise Stock", activeReportValueLabel.getText());
-        assertTrue(reportSummaryLabel.getText().contains("Rows: 1"));
+        assertTrue(reportSummaryLabel.getText().contains("Records: 1"));
     }
 
     @Test

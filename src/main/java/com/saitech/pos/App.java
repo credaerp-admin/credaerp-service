@@ -68,6 +68,8 @@ public class App extends Application {
         logger.info(">>> App.start() called on thread: {}. pos.test.mode={}", 
             Thread.currentThread().getName(), System.getProperty("pos.test.mode"));
         logger.info("Application started.");
+        com.saitech.pos.util.TenantContext.bindConfiguredTenant();
+        logger.info("Bound configured tenant {}", com.saitech.pos.util.Constants.APP_TENANT_ID);
 
         // ===== PHASE 1: BUNDLED POSTGRESQL STARTUP =====
         // Must run before Constants loads DB_URL (system property is set inside PostgresManager.start()).
@@ -168,6 +170,7 @@ public class App extends Application {
 
         if (!testMode) {
             PdfExportRuntime.warmUpAsync();
+            com.saitech.pos.service.GlRetryService.start();
         }
     }
 

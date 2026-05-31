@@ -71,31 +71,37 @@ class TaxReportDAOTest {
     @Test
     void testGetGSTR1Report() throws SQLException {
         PreparedStatement mockSettingsStmt = mock(PreparedStatement.class);
-        ResultSet mockSettingsRs = mock(ResultSet.class);
-        when(mockSettingsRs.next()).thenReturn(true, false);
-        when(mockSettingsRs.getString("state_code")).thenReturn("19");
-        when(mockSettingsStmt.executeQuery()).thenReturn(mockSettingsRs);
+        when(mockSettingsStmt.executeQuery()).thenAnswer(inv -> {
+            ResultSet rs = mock(ResultSet.class);
+            when(rs.next()).thenReturn(true, false);
+            when(rs.getString("state_code")).thenReturn("19");
+            return rs;
+        });
 
         PreparedStatement mockCountStmt = mock(PreparedStatement.class);
-        ResultSet mockCountRs = mock(ResultSet.class);
-        when(mockCountRs.next()).thenReturn(true, false);
-        when(mockCountRs.getInt(1)).thenReturn(1);
-        when(mockCountStmt.executeQuery()).thenReturn(mockCountRs);
+        when(mockCountStmt.executeQuery()).thenAnswer(inv -> {
+            ResultSet rs = mock(ResultSet.class);
+            when(rs.next()).thenReturn(true, false);
+            when(rs.getInt(1)).thenReturn(1);
+            return rs;
+        });
 
         PreparedStatement mockDataStmt = mock(PreparedStatement.class);
-        ResultSet mockDataRs = mock(ResultSet.class);
-        when(mockDataRs.next()).thenReturn(true, false);
-        when(mockDataRs.getString("invoice_no")).thenReturn("SALE-001");
-        when(mockDataRs.getTimestamp("invoice_date")).thenReturn(Timestamp.valueOf("2026-03-01 10:00:00"));
-        when(mockDataRs.getString("gstin")).thenReturn("19ABCDE1234F1Z5");
-        when(mockDataRs.getBigDecimal("rate")).thenReturn(new BigDecimal("18.00"));
-        when(mockDataRs.getBigDecimal("taxable_value")).thenReturn(new BigDecimal("2000.00"));
-        when(mockDataRs.getBigDecimal("total_tax")).thenReturn(new BigDecimal("360.00"));
-        when(mockDataStmt.executeQuery()).thenReturn(mockDataRs);
+        when(mockDataStmt.executeQuery()).thenAnswer(inv -> {
+            ResultSet rs = mock(ResultSet.class);
+            when(rs.next()).thenReturn(true, false);
+            when(rs.getString("invoice_no")).thenReturn("SALE-001");
+            when(rs.getTimestamp("invoice_date")).thenReturn(Timestamp.valueOf("2026-03-01 10:00:00"));
+            when(rs.getString("gstin")).thenReturn("19ABCDE1234F1Z5");
+            when(rs.getBigDecimal("rate")).thenReturn(new BigDecimal("18.00"));
+            when(rs.getBigDecimal("taxable_value")).thenReturn(new BigDecimal("2000.00"));
+            when(rs.getBigDecimal("total_tax")).thenReturn(new BigDecimal("360.00"));
+            return rs;
+        });
 
         when(mockConnection.prepareStatement(org.mockito.ArgumentMatchers.startsWith("SELECT * FROM company_settings"))).thenReturn(mockSettingsStmt);
         when(mockConnection.prepareStatement(org.mockito.ArgumentMatchers.startsWith("SELECT COUNT"))).thenReturn(mockCountStmt);
-        when(mockConnection.prepareStatement(org.mockito.ArgumentMatchers.startsWith("SELECT * FROM ("))).thenReturn(mockDataStmt);
+        when(mockConnection.prepareStatement(org.mockito.ArgumentMatchers.startsWith("SELECT * FROM gstr1_materialized_cache"))).thenReturn(mockDataStmt);
 
         List<Map<String, Object>> results = taxReportDAO.getGSTR1Report(LocalDate.now().minusDays(30), LocalDate.now());
 

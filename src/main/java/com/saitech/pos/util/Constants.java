@@ -64,6 +64,22 @@ public class Constants {
         }
     }
 
+    private static int getRequiredPositiveIntProperty(String key) {
+        String raw = getProperty(key, "");
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalStateException("Required configuration missing: " + key);
+        }
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value <= 0) {
+                throw new IllegalStateException("Configuration " + key + " must be a positive tenant id");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException("Configuration " + key + " must be a positive tenant id, got: " + raw, e);
+        }
+    }
+
     private static long getLongProperty(String key, long defaultValue) {
         String raw = getProperty(key, String.valueOf(defaultValue));
         try {
@@ -96,15 +112,31 @@ public class Constants {
     public static final String DB_USER = getProperty("db.user", "postgres");
     public static final String DB_PASSWORD = getProperty("db.password", "");
     public static final String DB_DRIVER = getProperty("db.driver", inferDriver(DB_URL));
-    public static final int DB_POOL_MAX_SIZE = getIntProperty("db.pool.maxSize", 20);
+    public static final int DB_POOL_MAX_SIZE = getIntProperty("db.pool.maxSize", 50);
     public static final int DB_POOL_MIN_IDLE = getIntProperty("db.pool.minIdle", 5);
-    public static final long DB_POOL_CONNECTION_TIMEOUT = getLongProperty("db.pool.connectionTimeout", 30000L);
+    public static final long DB_POOL_CONNECTION_TIMEOUT = getLongProperty("db.pool.connectionTimeout", 10000L);
     public static final long DB_POOL_IDLE_TIMEOUT = getLongProperty("db.pool.idleTimeout", 600000L);
     public static final long DB_POOL_MAX_LIFETIME = getLongProperty("db.pool.maxLifetime", 1800000L);
     public static final long DB_POOL_VALIDATION_TIMEOUT = getLongProperty("db.pool.validationTimeout", 3000L);
-    public static final long DB_POOL_KEEPALIVE_TIME = getLongProperty("db.pool.keepaliveTime", 60000L);
+    public static final long DB_POOL_KEEPALIVE_TIME = getLongProperty("db.pool.keepaliveTime", 300000L);
     // Increased to 60s to accommodate long-running startup tasks (ANALYZE, seed, sync)
     public static final long DB_POOL_LEAK_DETECTION_THRESHOLD = getLongProperty("db.pool.leakDetectionThreshold", 60000L);
+    public static final int DB_STATEMENT_TIMEOUT_MS =
+            getIntProperty("db.statementTimeoutMs", 30000);
+    public static final int DB_LOCK_TIMEOUT_MS =
+            getIntProperty("db.lockTimeoutMs", 5000);
+    public static final int DB_IDLE_TRANSACTION_TIMEOUT_MS =
+            getIntProperty("db.idleTransactionTimeoutMs", 60000);
+    public static final boolean FLYWAY_BASELINE_ON_MIGRATE =
+            getBooleanProperty("db.flyway.baselineOnMigrate", false);
+    public static final boolean FLYWAY_OUT_OF_ORDER =
+            getBooleanProperty("db.flyway.outOfOrder", false);
+    public static final boolean FLYWAY_VALIDATE_ON_MIGRATE =
+            getBooleanProperty("db.flyway.validateOnMigrate", true);
+    public static final int APP_TENANT_ID =
+            getRequiredPositiveIntProperty("app.tenant.id");
+    public static final boolean STRICT_ACCOUNTING_MODE =
+            getBooleanProperty("app.accounting.strictMode", true);
 
 
     // Application Info

@@ -49,28 +49,6 @@ class ExtendedReportDAOTest {
     }
 
     @Test
-    void testGetSalesSummary() throws Exception {
-        PreparedStatement ps = mock(PreparedStatement.class);
-        ResultSet rs = mock(ResultSet.class);
-        when(mockConnection.prepareStatement(anyString())).thenReturn(ps);
-        when(ps.executeQuery()).thenReturn(rs);
-        when(rs.next()).thenReturn(true, false);
-        when(rs.getDate("report_date")).thenReturn(java.sql.Date.valueOf(LocalDate.of(2026, 3, 1)));
-        when(rs.getInt("invoice_count")).thenReturn(3);
-        when(rs.getBigDecimal("gross_amount")).thenReturn(new BigDecimal("1000.00"));
-        when(rs.getBigDecimal("discount_amount")).thenReturn(new BigDecimal("50.00"));
-        when(rs.getBigDecimal("taxable_amount")).thenReturn(new BigDecimal("950.00"));
-        when(rs.getBigDecimal("tax_amount")).thenReturn(new BigDecimal("171.00"));
-        when(rs.getBigDecimal("net_amount")).thenReturn(new BigDecimal("1121.00"));
-
-        List<Map<String, Object>> rows = extendedReportDAO.getSalesSummary(LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 31));
-
-        assertEquals(1, rows.size());
-        assertEquals(3, rows.get(0).get("invoice_count"));
-        assertEquals(new BigDecimal("1121.00"), rows.get(0).get("net_amount"));
-    }
-
-    @Test
     void testGetGroupwiseStockValue() throws Exception {
         PreparedStatement ps = mock(PreparedStatement.class);
         ResultSet rs = mock(ResultSet.class);

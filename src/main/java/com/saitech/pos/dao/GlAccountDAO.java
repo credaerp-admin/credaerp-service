@@ -40,11 +40,14 @@ public class GlAccountDAO {
         }
         String copySql =
                 "INSERT INTO gl_account (tenant_id, code, name, account_type, parent_id, is_active) " +
-                "SELECT ?, code, name, account_type, NULL, TRUE FROM gl_account WHERE tenant_id = 1 " +
+                "SELECT ?, code, name, account_type, NULL, TRUE FROM gl_account_template " +
                 "ON CONFLICT (tenant_id, code) DO NOTHING";
         try (PreparedStatement ps = conn.prepareStatement(copySql)) {
             ps.setInt(1, tenantId);
             int n = ps.executeUpdate();
+            if (n == 0) {
+                throw new SQLException("GL account template is empty; run Flyway V53 before tenant bootstrap.");
+            }
             logger.info("GL chart seeded for tenant {} ({} rows)", tenantId, n);
             // Seeding creates new accounts — invalidate cache so next load picks them up
             invalidateCache(tenantId);

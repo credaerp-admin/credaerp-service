@@ -105,8 +105,8 @@ public class TrainingModeService {
 
     private void copyUnits(Connection conn, int sourceTenantId, int trainingTenantId) throws SQLException {
         String sql = """
-                INSERT INTO unit (id, unit_code, name, symbol, short_name, description, is_loose_unit, is_packing_unit, is_active, tenant_id, created_at)
-                SELECT u.id + ?, u.unit_code, u.name, u.symbol, u.short_name, u.description, u.is_loose_unit, u.is_packing_unit, u.is_active, ?, u.created_at
+                INSERT INTO unit (id, unit_code, name, symbol, uqc_code, description, is_loose_unit, is_packing_unit, is_active, tenant_id, created_at)
+                SELECT u.id + ?, u.unit_code, u.name, u.symbol, u.uqc_code, u.description, u.is_loose_unit, u.is_packing_unit, u.is_active, ?, u.created_at
                 FROM unit u
                 WHERE u.tenant_id = ?
                 ON CONFLICT (id) DO NOTHING

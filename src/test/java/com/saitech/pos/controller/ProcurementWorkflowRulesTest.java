@@ -43,7 +43,7 @@ class ProcurementWorkflowRulesTest {
         assertFalse(VendorFormController.isOptionalEmailValid("bad-email"));
 
         assertTrue(GstComplianceUtil.isValidOptionalGstin(null));
-        assertTrue(GstComplianceUtil.isValidOptionalGstin("27ABCDE1234F1Z5"));
+        assertTrue(GstComplianceUtil.isValidOptionalGstin("27ABCDE1234F1Z0"));
         assertFalse(GstComplianceUtil.isValidOptionalGstin("GST-INVALID"));
     }
 

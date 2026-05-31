@@ -78,17 +78,6 @@ class DashboardDAOTest {
         dashboardDAO.getDashboardStats();
 
         verify(mockConnection, atLeastOnce()).prepareStatement(argThat(sql ->
-                sql != null
-                        && sql.contains("sales_invoice")
-                        && sql.contains("status IS DISTINCT FROM 'Cancelled'")));
-
-        verify(mockConnection, atLeastOnce()).prepareStatement(argThat(sql ->
-                sql != null
-                        && sql.contains("sales_return")));
-
-        verify(mockConnection, atLeastOnce()).prepareStatement(argThat(sql ->
-                sql != null
-                        && sql.contains("purchase_return")
-                        && sql.contains("financial_impact_applied")));
+                sql != null && sql.contains("mvw_dashboard_stats")));
     }
 }

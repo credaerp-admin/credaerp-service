@@ -14,7 +14,7 @@ from xml.etree import ElementTree as ET
 
 OUTPUT_CSV = sys.argv[1] if len(sys.argv) > 1 else "medicines_update.csv"
 
-HEADERS = {"User-Agent": "ArogyaPOS-MedicineSyncBot/1.0"}
+HEADERS = {"User-Agent": "Tillio-MedicineSyncBot/1.0"}
 NS = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9", "image": "http://www.google.com/schemas/sitemap-image/1.1"}
 
 def fetch_xml(url):

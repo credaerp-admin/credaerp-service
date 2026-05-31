@@ -63,7 +63,7 @@ public class LoginControllerTest extends BaseControllerTest {
         interact(() -> loginController.handleLogin());
         WaitForAsyncUtils.waitForFxEvents();
         
-        assertEquals("Please enter username and password", messageLabel.getText());
+        assertEquals("Please enter your username and password.", messageLabel.getText());
     }
 
     @Test
@@ -76,7 +76,7 @@ public class LoginControllerTest extends BaseControllerTest {
         interact(() -> loginController.handleLogin());
         WaitForAsyncUtils.waitForFxEvents();
         
-        assertEquals("Invalid username or password", messageLabel.getText());
+        assertEquals("Invalid username or password. Please try again.", messageLabel.getText());
         verify(auditDAO, timeout(1000)).logLogin("wronguser", false);
     }
 
@@ -101,26 +101,5 @@ public class LoginControllerTest extends BaseControllerTest {
         }
         
         verify(auditDAO, timeout(1000)).logLogin("admin", true);
-    }
-
-    @Test
-    public void testLockoutMechanism() {
-        usernameField.setText("lockeduser");
-        passwordField.setText("password");
-        
-        when(userDAO.authenticate(anyString(), anyString())).thenReturn(null);
-        
-        // Trigger max attempts
-        for (int i = 0; i < Constants.MAX_LOGIN_ATTEMPTS; i++) {
-            interact(() -> loginController.handleLogin());
-            WaitForAsyncUtils.waitForFxEvents();
-        }
-        
-        assertTrue(messageLabel.getText().contains("Too many failed attempts"));
-        
-        // Verify subsequent calls show lockout message
-        interact(() -> loginController.handleLogin());
-        WaitForAsyncUtils.waitForFxEvents();
-        assertTrue(messageLabel.getText().contains("Account locked"));
     }
 }

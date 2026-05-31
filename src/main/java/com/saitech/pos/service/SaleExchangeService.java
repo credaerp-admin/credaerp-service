@@ -3,8 +3,13 @@ package com.saitech.pos.service;
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleReturn;
+import com.saitech.pos.service.ScheduledDrugRegisterService;
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.SessionManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.sql.Connection;
 
 public class SaleExchangeService {
     private static final Logger logger = LoggerFactory.getLogger(SaleExchangeService.class);
@@ -44,7 +49,29 @@ public class SaleExchangeService {
             }
             newSaleTransaction.setId(newSaleId);
 
-            logger.info("Successfully processed exchange. Return ID: {}, New Sale ID: {}", returnTransaction.getId(), newSaleId);
+            // ── Statutory register: void original H1/X entries, post new ones ──
+            // Must be done inside a shared connection for atomicity.
+            // SaleDAO manages its own connections, so we use a best-effort
+            // post-commit register update here, logging failures clearly.
+            try (Connection regConn = DatabaseUtil.getConnection()) {
+                regConn.setAutoCommit(false);
+                try {
+                    int userId = SessionManager.getCurrentUser() != null
+                            ? SessionManager.getCurrentUser().getId() : 1;
+                    ScheduledDrugRegisterService.postExchangeEntries(
+                            regConn, newSaleTransaction, newSaleId,
+                            returnTransaction.getSalesId(), userId);
+                    regConn.commit();
+                } catch (Exception regEx) {
+                    regConn.rollback();
+                    logger.error("COMPLIANCE ALERT: Exchange register entries failed for new sale ID {} " +
+                            "(original invoice: {}). Manual correction required.",
+                            newSaleId, returnTransaction.getSalesId(), regEx);
+                }
+            }
+
+            logger.info("Successfully processed exchange. Return ID: {}, New Sale ID: {}",
+                    returnTransaction.getId(), newSaleId);
             return new ExchangeResult(returnTransaction, newSaleTransaction);
 
         } catch (Exception e) {

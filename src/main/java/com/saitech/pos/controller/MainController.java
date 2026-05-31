@@ -80,6 +80,7 @@ public class MainController implements Initializable {
     @FXML private Button supportNavBtn;
     @FXML private Button eInvoiceNavBtn;
     @FXML private Button caDashboardNavBtn;
+    @FXML private Button journalVoucherNavBtn;
     @FXML private Button customersNavBtn;
     @FXML private Button vendorsNavBtn;
 
@@ -264,48 +265,37 @@ public class MainController implements Initializable {
         String role = user.getRole();
         logger.info("AUTH ROLE_ACCESS_APPLIED user={} role={}", user.getUsername(), role);
 
-        // Find nav buttons and disable based on role
-        navMenu.getChildren().forEach(node -> {
-            if (node instanceof Button) {
-                Button btn = (Button) node;
-                String text = btn.getText();
-                if (text == null) return;
-                
-                text = text.trim();
-                if (text.contains("Settings")) {
-                    boolean canSettings = SessionManager.isAdmin();
-                    btn.setDisable(!canSettings);
-                    btn.setOpacity(canSettings ? 1.0 : 0.6);
-                } else if (text.contains("Purchase") || text.contains("Procurement")) {
-                    boolean canManage = SessionManager.isManager();
-                    btn.setDisable(!canManage);
-                    btn.setOpacity(canManage ? 1.0 : 0.6);
-                } else if (text.contains("Reports")) {
-                    boolean canManage = SessionManager.isManager();
-                    btn.setDisable(!canManage);
-                    btn.setOpacity(canManage ? 1.0 : 0.6);
-                } else if (text.contains("Inventory")) {
-                    boolean canInventory = SessionManager.hasAccess("INVENTORY");
-                    btn.setDisable(!canInventory);
-                    btn.setOpacity(canInventory ? 1.0 : 0.6);
-                } else if (text.contains("Day Closure") || text.contains("EOD")) {
-                    boolean canManage = SessionManager.isManager();
-                    btn.setDisable(!canManage);
-                    btn.setOpacity(canManage ? 1.0 : 0.6);
-                } else if (text.contains("Vendors")) {
-                    boolean canManage = SessionManager.isManager();
-                    btn.setDisable(!canManage);
-                    btn.setOpacity(canManage ? 1.0 : 0.6);
-                } else {
-                    // POS, Dashboard, Customers, GST, E-Invoice — fully accessible
-                    btn.setDisable(false);
-                    btn.setOpacity(1.0);
-                }
-            }
-        });
+        applyPermission(posNavBtn, com.saitech.pos.util.Permission.SALES);
+        applyPermission(inventoryNavBtn, com.saitech.pos.util.Permission.INVENTORY_VIEW);
+        applyPermission(purchaseNavBtn, com.saitech.pos.util.Permission.PURCHASE);
+        applyPermission(gstFilingNavBtn, com.saitech.pos.util.Permission.GST_FILING);
+        applyPermission(reportsNavBtn, com.saitech.pos.util.Permission.REPORTS_VIEW);
+        applyPermission(clinicalNavBtn, com.saitech.pos.util.Permission.CLINICAL_DATA);
+        applyPermission(eodNavBtn, com.saitech.pos.util.Permission.DAY_CLOSURE);
+        applyPermission(yearEndNavBtn, com.saitech.pos.util.Permission.YEAR_END);
+        applyPermission(supportNavBtn, com.saitech.pos.util.Permission.SUPPORT_DIAGNOSTICS);
+        applyPermission(eInvoiceNavBtn, com.saitech.pos.util.Permission.E_INVOICE);
+        applyPermission(caDashboardNavBtn, com.saitech.pos.util.Permission.CA_DASHBOARD);
+        applyPermission(journalVoucherNavBtn, com.saitech.pos.util.Permission.JOURNAL_VOUCHER);
+        applyPermission(customersNavBtn, com.saitech.pos.util.Permission.MASTER_DATA_EDIT);
+        applyPermission(vendorsNavBtn, com.saitech.pos.util.Permission.MASTER_DATA_EDIT);
+        applyPermission(intelligenceNavBtn, com.saitech.pos.util.Permission.INVENTORY_VIEW);
+        applyPermission(advanceOrderNavBtn, com.saitech.pos.util.Permission.SALES);
 
         applyLicenseBasedAccess();
         applyFeatureBasedAccess();
+    }
+
+    private void applyPermission(Button btn, com.saitech.pos.util.Permission permission) {
+        if (btn == null) return;
+        boolean allowed = com.saitech.pos.util.AuthorizationService.can(permission);
+        if (!allowed) {
+            btn.setDisable(true);
+            btn.setOpacity(0.6);
+        } else {
+            btn.setDisable(false);
+            btn.setOpacity(1.0);
+        }
     }
 
     private void applyFeatureBasedAccess() {
@@ -444,6 +434,12 @@ public class MainController implements Initializable {
     }
 
     @FXML
+    private void showJournalVoucher() {
+        SessionManager.touchSession();
+        loadView("journal_voucher.fxml");
+    }
+
+    @FXML
     private void showEInvoice() {
         SessionManager.touchSession();
         loadView("einvoice_dashboard.fxml");
@@ -539,6 +535,7 @@ public class MainController implements Initializable {
                 SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0,
                 "LOGOUT", "User logged out");
         SessionManager.logout();
+        TenantContext.bindConfiguredTenant();
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/login.fxml"));
             loader.setClassLoader(getClass().getClassLoader());

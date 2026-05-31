@@ -20,8 +20,6 @@ import com.saitech.pos.dao.MedicineMasterDAO;
 import com.saitech.pos.dao.HsnMasterDAO;
 import com.saitech.pos.dao.BusinessProfileDAO;
 import com.saitech.pos.model.BusinessProfile;
-import com.saitech.pos.util.MedicineCatalogSyncService;
-import com.saitech.pos.util.FeatureFlags;
 
 public class DatabaseInitializer {
     private static final Logger logger = LoggerFactory.getLogger(DatabaseInitializer.class);
@@ -43,6 +41,9 @@ public class DatabaseInitializer {
 
 
     public static void initialize() {
+        if (TenantContext.getOptionalTenantId() == null) {
+            TenantContext.bindConfiguredTenant();
+        }
         if (initialized.get() && DatabaseUtil.isConnectionHealthy()) {
             return;
         }
@@ -56,17 +57,28 @@ public class DatabaseInitializer {
             try {
                 // PHASE 1: Flyway Migration (Blocking)
                 // Ensures schema is correct before app logic starts.
-                // baselineOnMigrate(true) allows us to take over existing databases.
                 org.flywaydb.core.Flyway flyway = org.flywaydb.core.Flyway.configure()
-                    .dataSource(DatabaseUtil.getDataSource())
-                    .baselineOnMigrate(true)
+                    .dataSource(Constants.DB_URL, Constants.DB_USER, Constants.DB_PASSWORD)
+                    .baselineOnMigrate(Constants.FLYWAY_BASELINE_ON_MIGRATE)
                     .baselineVersion("1")
                     .locations("classpath:db/migration")
-                    .outOfOrder(true) // Support picking up the newly renamed V2-V11
-                    .validateOnMigrate(false)
+                    .outOfOrder(Constants.FLYWAY_OUT_OF_ORDER)
+                    .validateOnMigrate(Constants.FLYWAY_VALIDATE_ON_MIGRATE)
                     .load();
                 
-                flyway.migrate();
+                try {
+                    flyway.migrate();
+                } catch (org.flywaydb.core.api.FlywayException e) {
+                    logger.warn("Flyway migration exception encountered: {}. Running flyway.repair() to align schema history...", e.getMessage());
+                    try {
+                        flyway.repair();
+                        logger.info("Flyway repair completed. Retrying migration...");
+                        flyway.migrate();
+                    } catch (Exception ex) {
+                        logger.error("Flyway migration retry failed after repair", ex);
+                        throw ex;
+                    }
+                }
                 logger.info("Flyway migrations applied successfully.");
 
                 // PHASE 2: Urgent Background Initialization (Dashboard readiness)
@@ -87,6 +99,14 @@ public class DatabaseInitializer {
                     
                     // 2. Start MV refresh listener (pg_notify)
                     startDatabaseMaintenanceTasks();
+
+                    // 3. Assess database recovery/shutdown health at startup
+                    try {
+                        logger.info("Checking database shutdown and disaster recovery health...");
+                        DisasterRecoveryService.assessLastShutdownHealth();
+                    } catch (Exception e) {
+                        logger.error("Error assessing database recovery/shutdown health", e);
+                    }
                     
                     logger.info("Background task: Urgent DB initialization completed.");
                 });
@@ -95,10 +115,7 @@ public class DatabaseInitializer {
                 AppExecutor.execute(() -> {
                     logger.info("Background task: Starting heavy DB initialization (Medicine Catalog)...");
                     
-                    // 1. Initialize performance indexes (idempotent)
-                    DatabaseUtil.initializeIndexes();
-
-                    // 2. Medicine catalog and HSN init
+                    // Medicine catalog and HSN init. Schema/index DDL is Flyway-only.
                     if (FeatureFlags.isMedicineCatalogEnabled()) {
                         new MedicineMasterDAO().ensureInfrastructure();
                         new HsnMasterDAO().ensureInfrastructure(true); // HSN is small and vital, keep seeding
@@ -169,10 +186,10 @@ public class DatabaseInitializer {
             }
         });
 
-        // 2. Legacy Fallback Refresh (Every 30 mins) - in case LISTEN fails or is blocked
+        // 2. Legacy Fallback Refresh (Every 5 mins) - in case LISTEN fails or is blocked
         AppExecutor.scheduleAtFixedRate(() -> {
             DatabaseUtil.refreshDashboardMaterializedView(true);
-        }, 30, 30, java.util.concurrent.TimeUnit.MINUTES);
+        }, 5, 5, java.util.concurrent.TimeUnit.MINUTES);
 
         // 3. Weekly Maintenance (C3 Fix: Targeted ANALYZE)
         AppExecutor.scheduleAtFixedRate(() -> {
@@ -185,6 +202,17 @@ public class DatabaseInitializer {
                 logger.warn("Weekly maintenance failed (non-critical): {}", e.getMessage());
             }
         }, 60, 60L * 24 * 7, java.util.concurrent.TimeUnit.MINUTES);
+
+        // 4. Daily Backup Verification & Retention Policy Enforcement (Every 24 hours)
+        AppExecutor.scheduleAtFixedRate(() -> {
+            logger.info("Running daily automated backup verification and retention enforcement...");
+            try {
+                BackupVerificationService.runDailyVerification();
+                BackupVerificationService.enforceRetentionPolicy(30); // Default to 30 days
+            } catch (Exception e) {
+                logger.error("Daily backup maintenance task failed", e);
+            }
+        }, 120, 24L * 60, java.util.concurrent.TimeUnit.MINUTES);
     }
 
 

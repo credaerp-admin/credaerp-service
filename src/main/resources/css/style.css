@@ -1571,8 +1571,14 @@
     -fx-background-color: -t-surface;
     -fx-padding: 15 24 24 24;
     -fx-background-radius: 14;
+    -fx-min-width: 480px;
+    -fx-pref-width: 520px;
+    -fx-max-width: 650px;
 }
 
+.dialog-pane .label {
+    -fx-wrap-text: true;
+}
 
 .dialog-pane>.button-bar>.container {
     -fx-padding: 15 0 0 0;
@@ -1585,6 +1591,7 @@
 .dialog-pane .content {
     -fx-font-size: 14px;
     -fx-text-fill: -t-text-secondary;
+    -fx-wrap-text: true;
 }
 
 .alert .button {
@@ -2403,4 +2410,432 @@
 
 .premium-scroll-pane .scroll-bar:vertical .thumb:hover {
     -fx-background-color: #94a3b8;
+}
+
+/* ============================================================
+   ENTERPRISE LOGIN PORTAL — Tillio ERP Authentication System
+   Split-pane, multi-state, enterprise-grade design
+   ============================================================ */
+
+/* ===== LOGIN ROOT ===== */
+.login-root {
+    -fx-background-color: #0f172a;
+}
+
+.login-bg-gradient {
+    -fx-background-color: linear-gradient(to bottom right, #0b1d3a 0%, #0f172a 40%, #0d2035 70%, #081226 100%);
+}
+
+.login-bg-pattern {
+    -fx-background-color: transparent;
+    -fx-opacity: 0.04;
+}
+
+/* ===== MAIN CARD — Split Panel Container ===== */
+.login-card {
+    -fx-background-color: white;
+    -fx-background-radius: 20;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.55), 80, 0, 0, 24);
+    -fx-min-width: 820;
+    -fx-max-width: 860;
+    -fx-min-height: 560;
+}
+
+/* ===== LEFT PANEL — Brand Identity ===== */
+.login-left-panel {
+    -fx-background-color: linear-gradient(to bottom, #0f1f3a, #0d2748 55%, #0a1e38);
+    -fx-background-radius: 20 0 0 20;
+    -fx-padding: 50 40 40 40;
+    -fx-min-height: 560;
+}
+
+.login-brand-icon {
+    -fx-font-size: 64px;
+}
+
+.login-brand-name {
+    -fx-font-size: 36px;
+    -fx-font-weight: 800;
+    -fx-text-fill: white;
+    -fx-letter-spacing: -0.5px;
+}
+
+.login-brand-tagline {
+    -fx-font-size: 13px;
+    -fx-font-weight: 600;
+    -fx-text-fill: rgba(148, 163, 184, 0.9);
+    -fx-letter-spacing: 0.3px;
+}
+
+.login-divider {
+    -fx-background-color: rgba(148, 163, 184, 0.15);
+    -fx-pref-height: 1;
+    -fx-max-width: 80;
+}
+
+.login-feature-item {
+    -fx-text-fill: rgba(148, 163, 184, 0.85);
+    -fx-font-size: 12.5px;
+    -fx-font-weight: 500;
+}
+
+.login-security-badge {
+    -fx-background-color: rgba(16, 185, 129, 0.12);
+    -fx-border-color: rgba(16, 185, 129, 0.25);
+    -fx-border-width: 1;
+    -fx-border-radius: 999;
+    -fx-background-radius: 999;
+    -fx-padding: 6 14;
+    -fx-text-fill: #6ee7b7;
+    -fx-font-size: 11px;
+    -fx-font-weight: 700;
+}
+
+.login-security-sub {
+    -fx-text-fill: rgba(100, 116, 139, 0.7);
+    -fx-font-size: 10px;
+    -fx-font-weight: 600;
+    -fx-alignment: CENTER;
+}
+
+/* ===== Health Indicators ===== */
+.login-health-indicator {
+    -fx-font-size: 11px;
+    -fx-font-weight: 700;
+}
+
+.login-health-ok {
+    -fx-text-fill: #34d399;
+}
+
+.login-health-checking {
+    -fx-text-fill: #94a3b8;
+}
+
+.login-health-error {
+    -fx-text-fill: #f87171;
+}
+
+.login-health-sep {
+    -fx-text-fill: rgba(100, 116, 139, 0.4);
+    -fx-font-size: 14px;
+}
+
+/* ===== ENVIRONMENT BADGE ===== */
+.login-env-badge {
+    -fx-background-color: #92400e;
+    -fx-text-fill: #fef3c7;
+    -fx-font-size: 10px;
+    -fx-font-weight: 800;
+    -fx-padding: 4 14;
+    -fx-background-radius: 0 0 8 8;
+    -fx-letter-spacing: 1px;
+}
+
+.login-env-badge-prod {
+    -fx-background-color: #166534;
+    -fx-text-fill: #dcfce7;
+}
+
+.login-env-badge-staging {
+    -fx-background-color: #92400e;
+    -fx-text-fill: #fef3c7;
+}
+
+.login-env-badge-demo {
+    -fx-background-color: #1e40af;
+    -fx-text-fill: #dbeafe;
+}
+
+/* ===== RIGHT PANEL — Form Area ===== */
+.login-right-panel {
+    -fx-background-color: white;
+    -fx-background-radius: 0 20 20 0;
+    -fx-padding: 0;
+    -fx-min-height: 560;
+}
+
+/* ===== STATE CARD — Common ===== */
+.login-state-card {
+    -fx-padding: 50 44 30 44;
+    -fx-alignment: TOP_LEFT;
+    -fx-fill-height: true;
+}
+
+/* ===== FORM TYPOGRAPHY ===== */
+.login-form-title {
+    -fx-font-size: 26px;
+    -fx-font-weight: 800;
+    -fx-text-fill: #0f172a;
+    -fx-letter-spacing: -0.3px;
+}
+
+.login-form-subtitle {
+    -fx-font-size: 13px;
+    -fx-text-fill: #64748b;
+    -fx-font-weight: 400;
+}
+
+.login-danger-title {
+    -fx-text-fill: #dc2626;
+}
+
+/* ===== FIELD LABELS ===== */
+.login-field-label {
+    -fx-font-size: 10.5px;
+    -fx-font-weight: 800;
+    -fx-text-fill: #475569;
+    -fx-letter-spacing: 0.8px;
+}
+
+/* ===== LOGIN FORM FIELDS ===== */
+.login-text-field {
+    -fx-background-color: #f8fafc;
+    -fx-background-radius: 10;
+    -fx-border-color: #e2e8f0;
+    -fx-border-radius: 10;
+    -fx-border-width: 1.5;
+    -fx-padding: 12 16;
+    -fx-text-fill: #0f172a;
+    -fx-font-size: 14px;
+    -fx-prompt-text-fill: #94a3b8;
+}
+
+.login-text-field:focused {
+    -fx-background-color: white;
+    -fx-border-color: #1066c2;
+    -fx-border-width: 2;
+    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.12), 10, 0, 0, 0);
+}
+
+.login-text-field:hover:not(:focused) {
+    -fx-border-color: #94a3b8;
+    -fx-background-color: white;
+}
+
+/* ===== PASSWORD TOGGLE BUTTON ===== */
+.login-password-toggle {
+    -fx-background-color: transparent;
+    -fx-text-fill: #94a3b8;
+    -fx-font-size: 16px;
+    -fx-padding: 0 12 0 0;
+    -fx-cursor: hand;
+    -fx-border-color: transparent;
+    -fx-effect: none;
+}
+
+.login-password-toggle:hover {
+    -fx-text-fill: #475569;
+    -fx-background-color: transparent;
+    -fx-effect: none;
+}
+
+/* ===== CAPS LOCK WARNING ===== */
+.login-caps-warning {
+    -fx-background-color: #fffbeb;
+    -fx-border-color: #f59e0b;
+    -fx-border-width: 1;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 8 12;
+    -fx-text-fill: #92400e;
+    -fx-font-size: 12px;
+    -fx-font-weight: 700;
+}
+
+/* ===== MESSAGE LABEL ===== */
+.login-message {
+    -fx-font-size: 12.5px;
+    -fx-font-weight: 600;
+    -fx-text-fill: transparent;
+    -fx-padding: 0;
+}
+
+.login-message-error {
+    -fx-text-fill: #dc2626;
+    -fx-font-weight: 700;
+    -fx-background-color: #fef2f2;
+    -fx-background-radius: 8;
+    -fx-border-color: #fecaca;
+    -fx-border-width: 1;
+    -fx-border-radius: 8;
+    -fx-padding: 10 14;
+}
+
+.login-message-info {
+    -fx-text-fill: #1d4ed8;
+    -fx-font-weight: 700;
+    -fx-background-color: #eff6ff;
+    -fx-background-radius: 8;
+    -fx-border-color: #bfdbfe;
+    -fx-border-width: 1;
+    -fx-border-radius: 8;
+    -fx-padding: 10 14;
+}
+
+.login-message-success {
+    -fx-text-fill: #065f46;
+    -fx-font-weight: 700;
+    -fx-background-color: #ecfdf5;
+    -fx-background-radius: 8;
+    -fx-border-color: #a7f3d0;
+    -fx-border-width: 1;
+    -fx-border-radius: 8;
+    -fx-padding: 10 14;
+}
+
+/* ===== ATTEMPT DOTS ===== */
+.login-attempt-dot {
+    -fx-font-size: 10px;
+    -fx-text-fill: #cbd5e1;
+}
+
+.login-attempt-used {
+    -fx-text-fill: #f87171;
+}
+
+.login-attempt-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: #94a3b8;
+    -fx-font-weight: 600;
+}
+
+/* ===== PRIMARY LOGIN BUTTON ===== */
+.login-primary-button {
+    -fx-background-color: linear-gradient(to right, #1066c2, #0f5baf);
+    -fx-text-fill: white;
+    -fx-font-weight: 800;
+    -fx-font-size: 13px;
+    -fx-padding: 0 28;
+    -fx-background-radius: 10;
+    -fx-cursor: hand;
+    -fx-letter-spacing: 0.8px;
+    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.35), 14, 0, 0, 4);
+}
+
+.login-primary-button:hover {
+    -fx-background-color: linear-gradient(to right, #0b4f99, #0d4f99);
+    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.50), 18, 0, 0, 6);
+}
+
+.login-primary-button:pressed {
+    -fx-background-color: #083d73;
+    -fx-effect: dropshadow(gaussian, rgba(16, 102, 194, 0.20), 6, 0, 0, 2);
+}
+
+.login-primary-button:disabled {
+    -fx-opacity: 0.65;
+    -fx-effect: none;
+}
+
+/* Loading state pseudo - handled by controller setting text */
+
+/* ===== SECONDARY / LINK BUTTONS ===== */
+.login-secondary-button {
+    -fx-background-color: #f8fafc;
+    -fx-text-fill: #475569;
+    -fx-font-weight: 700;
+    -fx-font-size: 13px;
+    -fx-padding: 0 28;
+    -fx-background-radius: 10;
+    -fx-border-color: #e2e8f0;
+    -fx-border-width: 1.5;
+    -fx-border-radius: 10;
+    -fx-cursor: hand;
+    -fx-effect: none;
+}
+
+.login-secondary-button:hover {
+    -fx-background-color: #f1f5f9;
+    -fx-border-color: #94a3b8;
+    -fx-text-fill: #1e293b;
+}
+
+.login-secondary-button:pressed {
+    -fx-background-color: #e2e8f0;
+}
+
+.login-link-button {
+    -fx-background-color: transparent;
+    -fx-text-fill: #1066c2;
+    -fx-font-size: 11.5px;
+    -fx-font-weight: 700;
+    -fx-padding: 0;
+    -fx-border-color: transparent;
+    -fx-cursor: hand;
+    -fx-effect: none;
+}
+
+.login-link-button:hover {
+    -fx-text-fill: #0b4f99;
+    -fx-underline: true;
+    -fx-background-color: transparent;
+    -fx-effect: none;
+}
+
+/* ===== INFO / CONTACT BOXES (Forgot Password) ===== */
+.login-info-box {
+    -fx-background-color: #f0f9ff;
+    -fx-background-radius: 12;
+    -fx-border-color: #bae6fd;
+    -fx-border-width: 1;
+    -fx-border-radius: 12;
+    -fx-padding: 16 18;
+}
+
+.login-contact-box {
+    -fx-background-color: #f8fafc;
+    -fx-background-radius: 12;
+    -fx-border-color: #e2e8f0;
+    -fx-border-width: 1;
+    -fx-border-radius: 12;
+    -fx-padding: 16 18;
+}
+
+.login-danger-box {
+    -fx-background-color: #fef2f2;
+    -fx-background-radius: 12;
+    -fx-border-color: #fecaca;
+    -fx-border-width: 1;
+    -fx-border-radius: 12;
+    -fx-padding: 16 18;
+}
+
+.login-info-title {
+    -fx-font-size: 12px;
+    -fx-font-weight: 800;
+    -fx-text-fill: #0f172a;
+}
+
+.login-info-step {
+    -fx-font-size: 12px;
+    -fx-text-fill: #475569;
+    -fx-font-weight: 500;
+}
+
+/* ===== LOCKOUT TIMER ===== */
+.login-lockout-timer {
+    -fx-font-size: 13px;
+    -fx-font-weight: 800;
+    -fx-text-fill: #dc2626;
+}
+
+/* ===== RIGHT PANEL FOOTER ===== */
+.login-right-footer {
+    -fx-padding: 16 44 22 44;
+    -fx-border-color: #f1f5f9 transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+}
+
+.login-footer-security {
+    -fx-font-size: 10px;
+    -fx-font-weight: 700;
+    -fx-text-fill: #94a3b8;
+    -fx-letter-spacing: 0.3px;
+}
+
+.login-footer-version {
+    -fx-font-size: 10px;
+    -fx-text-fill: #cbd5e1;
+    -fx-font-weight: 500;
 }

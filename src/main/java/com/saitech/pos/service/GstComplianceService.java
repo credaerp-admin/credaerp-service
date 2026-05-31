@@ -179,10 +179,10 @@ public class GstComplianceService {
         }
 
         String vendorType = resolveVendorType(vendor);
+        boolean categoryApplies = purchaseCategory != null && RCM_CATEGORIES.contains(purchaseCategory);
 
         // Registered vendors → RCM only for specific categories
         if ("REGULAR".equals(vendorType)) {
-            boolean categoryApplies = RCM_CATEGORIES.contains(purchaseCategory);
             if (categoryApplies) {
                 logger.info("[GST DEBUG] RCM applied: Regular vendor, category '{}' is RCM-notified", purchaseCategory);
             }
@@ -192,7 +192,6 @@ public class GstComplianceService {
         // Unregistered vendors → RCM generally NOT applicable post-2020
         // Exception: specific categories still require RCM
         if ("UNREGISTERED".equals(vendorType)) {
-            boolean categoryApplies = RCM_CATEGORIES.contains(purchaseCategory);
             if (categoryApplies) {
                 logger.info("[GST DEBUG] RCM applied: Unregistered vendor, category '{}' is RCM-notified", purchaseCategory);
             } else {
@@ -203,7 +202,6 @@ public class GstComplianceService {
 
         // Composition → RCM may apply for notified categories
         if ("COMPOSITION".equals(vendorType)) {
-            boolean categoryApplies = RCM_CATEGORIES.contains(purchaseCategory);
             if (categoryApplies) {
                 logger.info("[GST DEBUG] RCM applied: Composition vendor, category '{}' is RCM-notified", purchaseCategory);
             }
@@ -370,7 +368,12 @@ public class GstComplianceService {
                           String companyStateCode, LocalDate invoiceDate) {
         if (invoiceValue == null) return false;
 
-        // Check if interstate
+        // Check if interstate. Guard against null state codes (e.g. unregistered customer or
+        // incomplete company profile). Null → treated as same state (intra-state) → B2CS.
+        if (placeOfSupplyStateCode == null || companyStateCode == null) {
+            logger.debug("[GST DEBUG] B2C classification: one or both state codes null → defaulting to B2CS (intra-state)");
+            return false;
+        }
         boolean isInterstate = !placeOfSupplyStateCode.equals(companyStateCode);
         if (!isInterstate) {
             return false; // Intra-state B2C always goes to B2CS

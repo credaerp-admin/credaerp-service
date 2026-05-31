@@ -4,11 +4,12 @@ import com.saitech.pos.model.BusinessProfile;
 
 /**
  * Scoped tenant context for multi-tenant data isolation.
- * Uses Java 25 ScopedValue for superior performance and memory efficiency 
- * in background tasks, with a stable fallback for the main UI session.
+ * Uses Java 25 ScopedValue for superior performance and memory efficiency
+ * in background tasks. Enterprise/SaaS mode is fail-closed: code must bind a
+ * tenant through ScopedValue, SessionManager, or an explicit session tenant.
  */
 public class TenantContext {
-    private static volatile int fallbackTenantId = 1;
+    private static volatile Integer sessionTenantId;
 
     /**
      * The scoped value for the current tenant ID (used primarily by background threads).
@@ -17,9 +18,23 @@ public class TenantContext {
 
     /**
      * Get the current tenant ID.
-     * Priorities: ScopedValue (High) > SessionManager (Default)
+     * Priorities: ScopedValue > authenticated session > explicit test/bootstrap binding.
+     * Missing tenant is a production isolation failure, so it throws instead of
+     * silently falling back to tenant 1.
      */
     public static int getCurrentTenantId() {
+        Integer tenantId = getOptionalTenantId();
+        if (tenantId != null && tenantId > 0) {
+            return tenantId;
+        }
+        throw new IllegalStateException("Tenant context is mandatory; no fallback tenant is allowed");
+    }
+
+    public static int getRequiredTenantId() {
+        return getCurrentTenantId();
+    }
+
+    public static Integer getOptionalTenantId() {
         if (TENANT_ID.isBound()) {
             return TENANT_ID.get();
         }
@@ -29,7 +44,7 @@ public class TenantContext {
         if (SessionManager.getLiveUser() != null && SessionManager.getLiveUser().getTenantId() > 0) {
             return SessionManager.getLiveUser().getTenantId();
         }
-        return fallbackTenantId;
+        return sessionTenantId;
     }
 
     /**
@@ -77,6 +92,9 @@ public class TenantContext {
      * Helper to run a task with a specific tenant context bound as a ScopedValue.
      */
     public static void runWithTenant(int tenantId, Runnable task) {
+        if (tenantId <= 0) {
+            throw new IllegalArgumentException("tenantId must be positive");
+        }
         ScopedValue.where(TENANT_ID, tenantId).run(task);
     }
 
@@ -85,7 +103,10 @@ public class TenantContext {
      * Use {@link #runWithTenant(int, Runnable)} for request-scoped execution.
      */
     public static void setCurrentTenantId(int tenantId) {
-        fallbackTenantId = tenantId;
+        if (tenantId <= 0) {
+            throw new IllegalArgumentException("tenantId must be positive");
+        }
+        sessionTenantId = tenantId;
 
         com.saitech.pos.model.User existingUser = SessionManager.getCurrentUser();
         if (existingUser == null) {
@@ -104,11 +125,15 @@ public class TenantContext {
         SessionManager.setCurrentUser(user);
     }
 
+    public static void bindConfiguredTenant() {
+        setCurrentTenantId(Constants.APP_TENANT_ID);
+    }
+
     /**
      * Clear the session context (call on logout).
      */
     public static void clear() {
         sessionBusinessProfile = null;
-        fallbackTenantId = 1;
+        sessionTenantId = null;
     }
 }

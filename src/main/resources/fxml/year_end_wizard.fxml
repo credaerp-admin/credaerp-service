@@ -22,14 +22,18 @@
             <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
             <Label text="1. Select Financial Period" style="-fx-font-size: 18px; -fx-font-weight: 700; -fx-text-fill: -t-text-primary;"/>
             <Separator/>
-            <HBox spacing="30" alignment="CENTER_LEFT">
+            <HBox spacing="20" alignment="CENTER_LEFT">
+                <VBox spacing="8">
+                    <Label text="Select Financial Year:" style="-fx-font-weight: 600;"/>
+                    <ComboBox fx:id="financialYearComboBox" prefWidth="250" styleClass="input-field"/>
+                </VBox>
                 <VBox spacing="8">
                     <Label text="FY Start Date:" style="-fx-font-weight: 600;"/>
-                    <DatePicker fx:id="fyStartDatePicker" prefWidth="200" styleClass="input-field"/>
+                    <DatePicker fx:id="fyStartDatePicker" prefWidth="160" styleClass="input-field" editable="false"/>
                 </VBox>
                 <VBox spacing="8">
                     <Label text="FY End Date (Closing Date):" style="-fx-font-weight: 600;"/>
-                    <DatePicker fx:id="fyEndDatePicker" prefWidth="200" styleClass="input-field"/>
+                    <DatePicker fx:id="fyEndDatePicker" prefWidth="160" styleClass="input-field" editable="false"/>
                 </VBox>
                 <VBox spacing="8" alignment="BOTTOM_LEFT">
                     <Button fx:id="btnRunPreflight" text="🔍 Run Pre-flight Audit" onAction="#handleRunPreflight" styleClass="btn, btn-primary" style="-fx-font-weight: 700;"/>

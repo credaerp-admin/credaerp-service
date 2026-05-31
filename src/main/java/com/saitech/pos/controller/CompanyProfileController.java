@@ -3,6 +3,8 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.AlertUtil;
+import com.saitech.pos.util.SessionManager;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.control.Alert;
@@ -102,6 +104,12 @@ public class CompanyProfileController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!SessionManager.isAdmin()) {
+            AlertUtil.showError("Access Denied", "Administrator privileges are required to view or edit company settings.");
+            setFormBusy(true); // Disable all controls
+            return;
+        }
+
         if (pedProviderCombo != null) {
             pedProviderCombo.getItems().addAll("Manual", "PhonePe", "MSwipe", "PineLabs");
         }

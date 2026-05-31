@@ -77,7 +77,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
 
             BigDecimal calculated = taxableValue.multiply(new BigDecimal("0.09"));
 
-            assertEquals(expectedCGST, calculated, "CGST should be 9% of taxable value");
+            assertEquals(0, expectedCGST.compareTo(calculated), "CGST should be 9% of taxable value");
         }
 
         @Test
@@ -88,7 +88,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
 
             BigDecimal calculated = taxableValue.multiply(new BigDecimal("0.09"));
 
-            assertEquals(expectedSGST, calculated, "SGST should be 9% of taxable value");
+            assertEquals(0, expectedSGST.compareTo(calculated), "SGST should be 9% of taxable value");
         }
 
         @Test
@@ -99,7 +99,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
 
             BigDecimal calculated = taxableValue.multiply(new BigDecimal("0.18"));
 
-            assertEquals(expectedIGST, calculated, "IGST should be 18% of taxable value");
+            assertEquals(0, expectedIGST.compareTo(calculated), "IGST should be 18% of taxable value");
         }
 
         @Test
@@ -113,8 +113,8 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal totalTax = cgst.add(sgst).add(igst);
             BigDecimal expectedTotal = new BigDecimal("180.00");
 
-            assertEquals(expectedTotal, totalTax, "Intrastate total tax should be CGST+SGST");
-            assertEquals(BigDecimal.ZERO, igst, "Intrastate should have zero IGST");
+            assertEquals(0, expectedTotal.compareTo(totalTax), "Intrastate total tax should be CGST+SGST");
+            assertEquals(0, BigDecimal.ZERO.compareTo(igst), "Intrastate should have zero IGST");
         }
 
         @Test
@@ -128,9 +128,9 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal totalTax = cgst.add(sgst).add(igst);
             BigDecimal expectedTotal = new BigDecimal("180.00");
 
-            assertEquals(expectedTotal, totalTax, "Interstate total tax should be IGST only");
-            assertEquals(BigDecimal.ZERO, cgst, "Interstate should have zero CGST");
-            assertEquals(BigDecimal.ZERO, sgst, "Interstate should have zero SGST");
+            assertEquals(0, expectedTotal.compareTo(totalTax), "Interstate total tax should be IGST only");
+            assertEquals(0, BigDecimal.ZERO.compareTo(cgst), "Interstate should have zero CGST");
+            assertEquals(0, BigDecimal.ZERO.compareTo(sgst), "Interstate should have zero SGST");
         }
 
         @Test
@@ -138,17 +138,17 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
         void testSalesReturnReducesTax() throws SQLException {
             TenantContext.setCurrentTenantId(TENANT_ID);
 
-            // Simulate: Sale of 1000 taxable - Return of 400 taxable
+            // Simulate: Sale of 1000 taxable - Return of 460 taxable
             BigDecimal saleTaxable = new BigDecimal("1000.00");
-            BigDecimal returnTaxable = new BigDecimal("400.00");
+            BigDecimal returnTaxable = new BigDecimal("460.00");
             BigDecimal netTaxable = saleTaxable.subtract(returnTaxable);
 
             BigDecimal expectedNetCGST = netTaxable.multiply(new BigDecimal("0.09"));
             BigDecimal expectedNetSGST = netTaxable.multiply(new BigDecimal("0.09"));
 
-            assertEquals(new BigDecimal("540.00"), netTaxable, "Net taxable after return");
-            assertEquals(new BigDecimal("48.60"), expectedNetCGST, "CGST should reduce");
-            assertEquals(new BigDecimal("48.60"), expectedNetSGST, "SGST should reduce");
+            assertEquals(0, new BigDecimal("540.00").compareTo(netTaxable), "Net taxable after return");
+            assertEquals(0, new BigDecimal("48.60").compareTo(expectedNetCGST), "CGST should reduce");
+            assertEquals(0, new BigDecimal("48.60").compareTo(expectedNetSGST), "SGST should reduce");
         }
 
         @Test
@@ -160,7 +160,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
 
             // 90.0297 rounds to 90.03
             BigDecimal expected = new BigDecimal("90.03");
-            assertEquals(expected, calculatedCGST, "GST rounding should follow Indian accounting rules");
+            assertEquals(0, expected.compareTo(calculatedCGST), "GST rounding should follow Indian accounting rules");
         }
     }
 
@@ -178,7 +178,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal saleAmount = new BigDecimal("1000.00");
             BigDecimal expectedInvoiceTotal = saleAmount.multiply(new BigDecimal("1.18"));
 
-            assertEquals(new BigDecimal("1180.00"), expectedInvoiceTotal,
+            assertEquals(0, new BigDecimal("1180.00").compareTo(expectedInvoiceTotal),
                 "Sale with 18% GST should total to invoice amount");
         }
 
@@ -197,9 +197,9 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal netTax = netAmount.multiply(new BigDecimal("0.18"));
             BigDecimal netInvoiceTotal = netAmount.add(netTax);
 
-            assertEquals(new BigDecimal("500.00"), netAmount, "Net amount should reduce by return");
-            assertEquals(new BigDecimal("90.00"), netTax, "Tax should reduce proportionally");
-            assertEquals(new BigDecimal("590.00"), netInvoiceTotal, "Net invoice should reflect return");
+            assertEquals(0, new BigDecimal("500.00").compareTo(netAmount), "Net amount should reduce by return");
+            assertEquals(0, new BigDecimal("90.00").compareTo(netTax), "Tax should reduce proportionally");
+            assertEquals(0, new BigDecimal("590.00").compareTo(netInvoiceTotal), "Net invoice should reflect return");
         }
 
         @Test
@@ -221,7 +221,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal invoiceAmount = new BigDecimal("1000.00");
             BigDecimal balancePayable = invoiceAmount.subtract(advanceAmount);
 
-            assertEquals(new BigDecimal("500.00"), balancePayable,
+            assertEquals(0, new BigDecimal("500.00").compareTo(balancePayable),
                 "Outstanding after advance should be invoice minus advance");
         }
     }
@@ -241,7 +241,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             int saleCount = 10;
             BigDecimal expectedTotal = perSaleAmount.multiply(new BigDecimal(saleCount));
 
-            assertEquals(new BigDecimal("1000.00"), expectedTotal, "Cash total should match sum of sales");
+            assertEquals(0, new BigDecimal("1000.00").compareTo(expectedTotal), "Cash total should match sum of sales");
         }
 
         @Test
@@ -253,7 +253,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal upiSale2 = new BigDecimal("750.00");
             BigDecimal expectedUPITotal = upiSale1.add(upiSale2);
 
-            assertEquals(new BigDecimal("1250.00"), expectedUPITotal, "UPI total should be sum");
+            assertEquals(0, new BigDecimal("1250.00").compareTo(expectedUPITotal), "UPI total should be sum");
         }
 
         @Test
@@ -265,7 +265,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal cardSale2 = new BigDecimal("1500.00");
             BigDecimal expectedCardTotal = cardSale1.add(cardSale2);
 
-            assertEquals(new BigDecimal("2500.00"), expectedCardTotal, "Card total should be sum");
+            assertEquals(0, new BigDecimal("2500.00").compareTo(expectedCardTotal), "Card total should be sum");
         }
 
         @Test
@@ -278,7 +278,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal card = new BigDecimal("750.00");
             BigDecimal expectedTotal = cash.add(upi).add(card);
 
-            assertEquals(new BigDecimal("2250.00"), expectedTotal,
+            assertEquals(0, new BigDecimal("2250.00").compareTo(expectedTotal),
                 "Total of all payment modes should match system total");
         }
     }
@@ -295,7 +295,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal creditSaleAmount = new BigDecimal("1000.00");
             BigDecimal newReceivables = currentReceivables.add(creditSaleAmount);
 
-            assertEquals(new BigDecimal("6000.00"), newReceivables,
+            assertEquals(0, new BigDecimal("6000.00").compareTo(newReceivables),
                 "Outstanding receivables should increase with credit sale");
         }
 
@@ -306,7 +306,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal paymentReceived = new BigDecimal("2000.00");
             BigDecimal newReceivables = currentReceivables.subtract(paymentReceived);
 
-            assertEquals(new BigDecimal("3000.00"), newReceivables,
+            assertEquals(0, new BigDecimal("3000.00").compareTo(newReceivables),
                 "Outstanding receivables should decrease with payment");
         }
 
@@ -336,7 +336,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal purchaseAmount = new BigDecimal("500.00");
             BigDecimal newPayables = currentPayables.add(purchaseAmount);
 
-            assertEquals(new BigDecimal("3500.00"), newPayables,
+            assertEquals(0, new BigDecimal("3500.00").compareTo(newPayables),
                 "Vendor payables should increase with purchase");
         }
     }
@@ -355,7 +355,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
 
             BigDecimal calculatedProfit = revenue.subtract(cogs);
 
-            assertEquals(expectedProfit, calculatedProfit,
+            assertEquals(0, expectedProfit.compareTo(calculatedProfit),
                 "Gross profit should be revenue minus COGS");
         }
 
@@ -368,8 +368,8 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal cogs = new BigDecimal("5500.00");
             BigDecimal profit = netRevenue.subtract(cogs);
 
-            assertEquals(new BigDecimal("9000.00"), netRevenue, "Revenue should net out returns");
-            assertEquals(new BigDecimal("3500.00"), profit, "Profit should be based on net revenue");
+            assertEquals(0, new BigDecimal("9000.00").compareTo(netRevenue), "Revenue should net out returns");
+            assertEquals(0, new BigDecimal("3500.00").compareTo(profit), "Profit should be based on net revenue");
         }
 
         @Test
@@ -404,7 +404,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal equity = new BigDecimal("27000.00");
             BigDecimal liabilitiesEquity = payables.add(equity);
 
-            assertEquals(assets, liabilitiesEquity,
+            assertEquals(0, assets.compareTo(liabilitiesEquity),
                 "Assets should equal liabilities plus equity");
         }
 
@@ -456,7 +456,7 @@ public class DayClosureFinancialReconciliationTest extends DayClosureTestBase {
             BigDecimal value = new BigDecimal("99.995");
             BigDecimal rounded = value.setScale(2, java.math.RoundingMode.HALF_UP);
 
-            assertEquals(new BigDecimal("100.00"), rounded,
+            assertEquals(0, new BigDecimal("100.00").compareTo(rounded),
                 "HALF_UP should round 99.995 to 100.00");
         }
 

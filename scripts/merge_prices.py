@@ -8,10 +8,10 @@ import json
 import requests
 import os
 
-MASTER_CSV = "/Users/saikatmac/ArogyaPOS/updates/medicines_update_applied_20260420_142343.csv"
+MASTER_CSV = "/Users/saikatmac/Tillio/updates/medicines_update_applied_20260420_142343.csv"
 PRICE_SOURCE_URL = "https://raw.githubusercontent.com/junioralive/Indian-Medicine-Dataset/main/DATA/updated_indian_medicine_data.csv"
-HARVEST_FILE = "/Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/scripts/mrp_harvest.json"
-OUTPUT_CSV = "/Users/saikatmac/ArogyaPOS/updates/medicines_update.csv"
+HARVEST_FILE = "/Users/saikatmac/Documents/Tillio/Tillio/scripts/mrp_harvest.json"
+OUTPUT_CSV = "/Users/saikatmac/Tillio/updates/medicines_update.csv"
 
 def normalize_brand(name):
     if not name: return ""
@@ -105,7 +105,7 @@ def main():
     print(f"Total Master Records: {total_count}")
     print(f"Prices Linked (Combined): {found_count} (Hit Rate: {found_count/total_count:.1%})")
     print(f"Saved to: {OUTPUT_CSV}")
-    print("Delete /Users/saikatmac/ArogyaPOS/updates/medicine_sync_state.properties to trigger DB import.")
+    print("Delete /Users/saikatmac/Tillio/updates/medicine_sync_state.properties to trigger DB import.")
 
 if __name__ == "__main__":
     main()

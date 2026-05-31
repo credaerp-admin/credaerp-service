@@ -59,7 +59,8 @@ public class SaleGlIntegrationTest extends DayClosureTestBase {
     private void setupTestData() throws SQLException {
         // Setup Customer
         try (Connection conn = DatabaseUtil.getConnection()) {
-            String custSql = "INSERT INTO customer (name, phone, tenant_id) VALUES ('Test Customer', '9999999999', ?) RETURNING id";
+            String custSql = "INSERT INTO customer (name, phone, tenant_id) VALUES ('Test Customer', '9999999999', ?) "
+                           + "ON CONFLICT (tenant_id, phone) WHERE phone IS NOT NULL AND phone <> '' DO UPDATE SET name = EXCLUDED.name RETURNING id";
             try (PreparedStatement ps = conn.prepareStatement(custSql)) {
                 ps.setInt(1, TENANT_ID);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -92,14 +93,22 @@ public class SaleGlIntegrationTest extends DayClosureTestBase {
     private void cleanupTestData() throws SQLException {
         try (Connection conn = DatabaseUtil.getConnection()) {
             if (testInvoiceId > 0) {
-                // Delete sale -> cascades to payments/items
+                // Remove inventory_ledger entries referencing this invoice's batch
+                if (testBatchId > 0) {
+                    conn.prepareStatement("DELETE FROM inventory_ledger WHERE batch_id = " + testBatchId).executeUpdate();
+                }
+                // Remove GL voucher lines then vouchers for this invoice
+                conn.prepareStatement(
+                    "DELETE FROM gl_voucher_line WHERE voucher_id IN " +
+                    "(SELECT id FROM gl_voucher WHERE source_module = 'SALE' AND source_id = " + testInvoiceId + ")"
+                ).executeUpdate();
+                conn.prepareStatement("DELETE FROM gl_voucher WHERE source_module = 'SALE' AND source_id = " + testInvoiceId).executeUpdate();
+                // Delete sale -> cascades to sales_item, sales_payment
                 conn.prepareStatement("DELETE FROM sales_invoice WHERE id = " + testInvoiceId).executeUpdate();
-                // GL vouchers
-                conn.prepareStatement("DELETE FROM gl_voucher WHERE reference_no LIKE 'INV-%'").executeUpdate();
             }
             if (testBatchId > 0) conn.prepareStatement("DELETE FROM item_batch WHERE id = " + testBatchId).executeUpdate();
             if (testItemId > 0) conn.prepareStatement("DELETE FROM item WHERE id = " + testItemId).executeUpdate();
-            if (testCustomerId > 0) conn.prepareStatement("DELETE FROM customer WHERE id = " + testCustomerId).executeUpdate();
+            // Leave customer in place since phone is unique and we use ON CONFLICT in setup
         }
     }
 
@@ -137,6 +146,7 @@ public class SaleGlIntegrationTest extends DayClosureTestBase {
         item.setCgstAmount(new BigDecimal("18.00"));
         item.setSgstAmount(new BigDecimal("18.00"));
         item.setIgstAmount(BigDecimal.ZERO);
+        item.setTaxAmount(new BigDecimal("36.00"));
         item.setNetAmount(new BigDecimal("236.00"));
         
         List<SaleItem> items = new ArrayList<>();
@@ -159,12 +169,24 @@ public class SaleGlIntegrationTest extends DayClosureTestBase {
         assertTrue(testInvoiceId > 0, "Invoice ID should be populated");
 
         try (Connection conn = DatabaseUtil.getConnection()) {
+            // Retrieve generated invoice_no
+            String actualInvoiceNo = null;
+            try (PreparedStatement ps = conn.prepareStatement("SELECT invoice_no FROM sales_invoice WHERE id = ?")) {
+                ps.setInt(1, testInvoiceId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        actualInvoiceNo = rs.getString("invoice_no");
+                    }
+                }
+            }
+            assertNotNull(actualInvoiceNo, "Generated invoice_no should be retrieved");
+
             // 3. Verify GL Voucher Posting
             String glSql = "SELECT v.id, SUM(l.debit) as tdr, SUM(l.credit) as tcr " +
                            "FROM gl_voucher v JOIN gl_voucher_line l ON v.id = l.voucher_id " +
                            "WHERE v.reference_no = ? AND v.tenant_id = ? GROUP BY v.id";
             try (PreparedStatement ps = conn.prepareStatement(glSql)) {
-                ps.setString(1, "INV-TEST-001");
+                ps.setString(1, actualInvoiceNo);
                 ps.setInt(2, TENANT_ID);
                 try (ResultSet rs = ps.executeQuery()) {
                     assertTrue(rs.next(), "GL voucher should be created");
@@ -187,7 +209,7 @@ public class SaleGlIntegrationTest extends DayClosureTestBase {
             // 5. Verify Inventory Ledger & Stock Deduction
             String ledgerSql = "SELECT quantity_change FROM inventory_ledger WHERE transaction_type = 'SALE' AND reference_no = ?";
             try (PreparedStatement ps = conn.prepareStatement(ledgerSql)) {
-                ps.setString(1, "INV-TEST-001");
+                ps.setString(1, actualInvoiceNo);
                 try (ResultSet rs = ps.executeQuery()) {
                     assertTrue(rs.next(), "Inventory ledger entry should exist");
                     assertEquals(-2, rs.getInt("quantity_change"), "Quantity change should be -2");

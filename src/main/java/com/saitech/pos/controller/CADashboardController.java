@@ -78,8 +78,11 @@ public class CADashboardController implements Initializable {
     private TaxReportDAO taxReportDAO;
     private GstDiagnosticService diagnosticService;
 
+    @FXML private javafx.scene.layout.VBox rootPane;
+
     @Override
     public void initialize(URL url, ResourceBundle resourceBundle) {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(com.saitech.pos.util.Permission.CA_DASHBOARD, rootPane)) return;
         dashboardService = new CADashboardService();
         taxReportDAO = new TaxReportDAO();
         diagnosticService = new GstDiagnosticService(taxReportDAO);

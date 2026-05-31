@@ -25,6 +25,8 @@ public class IRNQueueService {
     private final EInvoiceValidationService validationService = new EInvoiceValidationService();
     private final com.saitech.pos.dao.EInvoiceAuditDAO auditDAO = new com.saitech.pos.dao.EInvoiceAuditDAO();
 
+    private record PendingInvoice(int tenantId, SaleInvoice invoice) {}
+
     public void startQueueProcessor() {
         AppExecutor.execute(() -> {
             while (true) {
@@ -43,12 +45,12 @@ public class IRNQueueService {
     }
 
     public void processPendingInvoices() {
-        List<SaleInvoice> pending = getPendingInvoices();
+        List<PendingInvoice> pending = getPendingInvoices();
         if (pending.isEmpty()) return;
 
         logger.info("Processing {} pending E-Invoices...", pending.size());
-        for (SaleInvoice invoice : pending) {
-            processInvoice(invoice);
+        for (PendingInvoice pendingInvoice : pending) {
+            TenantContext.runWithTenant(pendingInvoice.tenantId(), () -> processInvoice(pendingInvoice.invoice()));
         }
     }
 
@@ -112,8 +114,8 @@ public class IRNQueueService {
         return msg;
     }
 
-    private List<SaleInvoice> getPendingInvoices() {
-        List<SaleInvoice> list = new ArrayList<>();
+    private List<PendingInvoice> getPendingInvoices() {
+        List<PendingInvoice> list = new ArrayList<>();
         String sql = "SELECT id, tenant_id FROM sales_invoice " +
                      "WHERE irn_status IN ('PENDING', 'FAILED') AND irn_retry_count < 5 " +
                      "ORDER BY created_at ASC LIMIT 10";
@@ -129,7 +131,7 @@ public class IRNQueueService {
                     try {
                         // H4 Audit Fix: Reuse the existing connection 'conn' instead of opening a new one
                         SaleInvoice inv = saleDAO.getInvoiceById(conn, id);
-                        if (inv != null) list.add(inv);
+                        if (inv != null) list.add(new PendingInvoice(tenantId, inv));
                     } catch (SQLException e) {
                         logger.error("Failed to fetch invoice {} for tenant {}", id, tenantId, e);
                     }
@@ -144,7 +146,7 @@ public class IRNQueueService {
     private void updateInvoiceSuccess(int id, com.saitech.pos.dto.einvoice.EInvoiceResponse res) {
         String sql = "UPDATE sales_invoice SET irn = ?, ack_no = ?, ack_date = ?, signed_qr_code = ?, " +
                      "irn_status = 'SUCCESS', irn_error_msg = NULL, last_retry_at = CURRENT_TIMESTAMP " +
-                     "WHERE id = ?";
+                     "WHERE id = ? AND tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, res.getIrn());
@@ -153,7 +155,12 @@ public class IRNQueueService {
             ps.setTimestamp(3, Timestamp.valueOf(res.getAckDt().replace("T", " ")));
             ps.setString(4, res.getSignedQRCode());
             ps.setInt(5, id);
-            ps.executeUpdate();
+            ps.setInt(6, TenantContext.getCurrentTenantId());
+            int updated = ps.executeUpdate();
+            if (updated != 1) {
+                logger.warn("IRN success update affected {} rows for invoice {} tenant {}",
+                        updated, id, TenantContext.getCurrentTenantId());
+            }
         } catch (SQLException e) {
             logger.error("Error updating invoice success status", e);
         }
@@ -162,12 +169,17 @@ public class IRNQueueService {
     private void updateInvoiceFailure(int id, String error) {
         String sql = "UPDATE sales_invoice SET irn_status = 'FAILED', irn_error_msg = ?, " +
                      "irn_retry_count = irn_retry_count + 1, last_retry_at = CURRENT_TIMESTAMP " +
-                     "WHERE id = ?";
+                     "WHERE id = ? AND tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, error);
             ps.setInt(2, id);
-            ps.executeUpdate();
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            int updated = ps.executeUpdate();
+            if (updated != 1) {
+                logger.warn("IRN failure update affected {} rows for invoice {} tenant {}",
+                        updated, id, TenantContext.getCurrentTenantId());
+            }
         } catch (SQLException e) {
             logger.error("Error updating invoice failure status", e);
         }

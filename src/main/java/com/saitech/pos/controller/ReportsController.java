@@ -164,7 +164,7 @@ public class ReportsController implements Initializable {
     private final CustomerPaymentDAO customerPaymentDAO = new CustomerPaymentDAO();
     private final Gstr2bImportService gstr2bImportService = new Gstr2bImportService();
     private final ImsImportService imsImportService = new ImsImportService();
-    private final com.saitech.pos.service.ReportGenerationService reportGenerationService = new com.saitech.pos.service.ReportGenerationService();
+    private com.saitech.pos.service.ReportGenerationService reportGenerationService = new com.saitech.pos.service.ReportGenerationService();
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
 
     // Used only for action workflows (GSTR-2B reconciliation) so the UI can persist decisions.
@@ -198,8 +198,11 @@ public class ReportsController implements Initializable {
 
     // --- Initialization ---
 
+    @FXML private javafx.scene.layout.VBox rootPane;
+
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!AuthorizationService.requirePermission(Permission.REPORTS_VIEW, rootPane)) return;
         startDatePicker.valueProperty().addListener((obs, oldVal, newVal) -> {
             updateSelectedPeriodLabel();
             refreshGstWorkspaceSummary();
@@ -2786,6 +2789,15 @@ public class ReportsController implements Initializable {
         AppExecutor.runTask(new javafx.concurrent.Task<Void>() {
             @Override
             protected Void call() throws Exception {
+                if (!searchActive) {
+                    Optional<com.saitech.pos.service.StreamingReportExportService.LargeReportWorkflow> workflow =
+                            streamingWorkflowFor(report);
+                    if (workflow.isPresent()) {
+                        new com.saitech.pos.service.StreamingReportExportService()
+                                .exportCsv(workflow.get(), reportRange.startDate(), reportRange.endDate(), file.toPath());
+                        return null;
+                    }
+                }
                 try (PrintWriter pw = new PrintWriter(file)) {
                     pw.println(reportsTable.getColumns().stream().map(c -> "\"" + c.getText() + "\"").collect(Collectors.joining(",")));
                     List<ObservableList<String>> rows = isPaginatedReport(report) && !searchActive
@@ -2799,6 +2811,27 @@ public class ReportsController implements Initializable {
             }
             @Override protected void succeeded() { showAlert("Success", "Report exported."); }
         });
+    }
+
+    private Optional<com.saitech.pos.service.StreamingReportExportService.LargeReportWorkflow> streamingWorkflowFor(ReportDefinition report) {
+        if (report == null) {
+            return Optional.empty();
+        }
+        String key = report.extendedMeta() != null ? report.extendedMeta().key() : report.id();
+        return switch (key) {
+            case "GSTR1" -> Optional.of(com.saitech.pos.service.StreamingReportExportService.LargeReportWorkflow.GST_REPORTS);
+            case "HSN_SUMMARY" -> Optional.of(com.saitech.pos.service.StreamingReportExportService.LargeReportWorkflow.HSN_SUMMARY);
+            case "HSN_INWARD" -> Optional.of(com.saitech.pos.service.StreamingReportExportService.LargeReportWorkflow.HSN_INWARD_SUMMARY);
+            case "SALES_REGISTER" -> Optional.of(com.saitech.pos.service.StreamingReportExportService.LargeReportWorkflow.INVOICE_HISTORY_EXPORT);
+            case "STOCK_VALUATION" -> Optional.of(com.saitech.pos.service.StreamingReportExportService.LargeReportWorkflow.INVENTORY_VALUATION);
+            case "PROFIT_LOSS" -> Optional.of(com.saitech.pos.service.StreamingReportExportService.LargeReportWorkflow.PROFIT_LOSS);
+            case "NARCOTICS_REGISTER", "SCHEDULE_H1", "hRegister" ->
+                    Optional.of(com.saitech.pos.service.StreamingReportExportService.LargeReportWorkflow.PHARMACY_INSPECTION_EXPORT);
+            case "stockRegister" -> Optional.of(com.saitech.pos.service.StreamingReportExportService.LargeReportWorkflow.STOCK_LEDGER);
+            case "trialBalance" -> Optional.of(com.saitech.pos.service.StreamingReportExportService.LargeReportWorkflow.TRIAL_BALANCE);
+            case "glVoucherRegister" -> Optional.of(com.saitech.pos.service.StreamingReportExportService.LargeReportWorkflow.GL_VOUCHER_REGISTER);
+            default -> Optional.empty();
+        };
     }
 
     private List<GstCompliancePackExporter.CsvExport> buildGstPortalUploadPack(ReportRange range) {

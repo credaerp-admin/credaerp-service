@@ -15,7 +15,7 @@ public class User {
     private String role;
     private boolean active;
     private String createdAt;
-    private int tenantId = 1;
+    private int tenantId;
     private int sessionVersion = 1;
 
     /** FIX S-2: Set to true when password has not been changed in 90+ days.

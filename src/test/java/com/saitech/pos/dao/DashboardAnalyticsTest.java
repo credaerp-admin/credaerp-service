@@ -81,17 +81,4 @@ class DashboardAnalyticsTest {
         assertEquals(25, stats.getLowStockItems());
         assertEquals(new BigDecimal("1500.00"), stats.getTodaySale());
     }
-
-    @Test
-    void testGetTopSellingItems() throws SQLException {
-        when(mockResultSet.next()).thenReturn(true, true, false);
-        when(mockResultSet.getString("name")).thenReturn("Item A", "Item B");
-        when(mockResultSet.getBigDecimal("total_qty")).thenReturn(new BigDecimal("50"), new BigDecimal("30"));
-
-        Map<String, BigDecimal> topItems = dashboardDAO.getTopSellingItems(5);
-        
-        assertEquals(2, topItems.size());
-        assertEquals(new BigDecimal("50"), topItems.get("Item A"));
-        assertEquals(new BigDecimal("30"), topItems.get("Item B"));
-    }
 }

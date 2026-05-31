@@ -1,9 +1,12 @@
 package com.saitech.pos.dao;
 
+import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseItem;
 import com.saitech.pos.model.User;
+import com.saitech.pos.service.GeneralLedgerService;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import org.junit.jupiter.api.AfterEach;
@@ -11,10 +14,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.sql.*;
 import java.time.LocalDate;
 import java.util.Collections;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -26,6 +32,7 @@ class PurchaseDAOTest {
     private MockedStatic<DatabaseUtil> mockedDatabaseUtil;
     private MockedStatic<SessionManager> mockedSessionManager;
     private MockedStatic<TenantContext> mockedTenantContext;
+    private MockedStatic<GeneralLedgerService> mockedGlService;
     
     private Connection mockConnection;
     private PreparedStatement mockPreparedStatement;
@@ -36,6 +43,10 @@ class PurchaseDAOTest {
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedSessionManager = mockStatic(SessionManager.class);
         mockedTenantContext = mockStatic(TenantContext.class);
+        mockedGlService = mockStatic(GeneralLedgerService.class);
+        // Stub GL posting as a no-op — the mock connection has no real GL accounts
+        mockedGlService.when(() -> GeneralLedgerService.tryPostPurchaseVoucher(
+                any(), any(), anyInt())).then(inv -> null);
 
         mockConnection = mock(Connection.class);
         mockPreparedStatement = mock(PreparedStatement.class);
@@ -46,17 +57,31 @@ class PurchaseDAOTest {
         User mockUser = new User();
         mockUser.setId(1);
         mockedSessionManager.when(SessionManager::getCurrentUser).thenReturn(mockUser);
+        mockedSessionManager.when(SessionManager::isTrainingMode).thenReturn(false);
+        mockedSessionManager.when(SessionManager::getBaseTenantId).thenReturn(1);
         mockedTenantContext.when(TenantContext::getCurrentTenantId).thenReturn(1);
         
-        // Common mock behavior for DB interactions
+        // ── Pre-seed CompanySettingsDAO static cache (tenant 1) ──────────────
+        // This prevents getCachedSettings() from making its own DB call inside
+        // savePurchase(), which would consume ResultSet tokens from the shared mock.
+        seedCompanySettingsCache(1);
+
+        // ── Common mock behavior for DB interactions ──────────────────────────
+        // ResultSet call sequence (in order of execution in savePurchase path):
+        //  1. psInvoice.getGeneratedKeys() -> rs.next() = true  -> getInt(1) = 1 (invoiceId)
+        //  2. psInvoice.getGeneratedKeys() -> rs.next() = false (end of keys)
+        //  3. upsertItemBatch SELECT -> rs.next() = false (no existing batch, go to INSERT)
+        //  4. upsertItemBatch INSERT RETURNING -> rs.next() = true -> getInt(1) = 501 (batchId)
+        //  5. upsertItemBatch INSERT RETURNING -> rs.next() = false (end)
         when(mockConnection.getAutoCommit()).thenReturn(true);
         when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
         when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
         when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
         when(mockPreparedStatement.executeUpdate()).thenReturn(1);
         when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockResultSet);
-        when(mockResultSet.next()).thenReturn(true, false, true);
+        when(mockResultSet.next()).thenReturn(true, false, true, false);
         when(mockResultSet.getInt(1)).thenReturn(1, 501);
+        when(mockResultSet.getInt("id")).thenReturn(501);
 
         purchaseDAO = new PurchaseDAO();
         // Default to successful batch execution to avoid NPE in ensureBatchUpdateSucceeded
@@ -95,11 +120,39 @@ class PurchaseDAOTest {
 
     private void setField(Object target, String fieldName, Object value) {
         try {
-            java.lang.reflect.Field field = target.getClass().getDeclaredField(fieldName);
+            Field field = target.getClass().getDeclaredField(fieldName);
             field.setAccessible(true);
             field.set(target, value);
         } catch (Exception e) {
             throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Pre-seed the CompanySettingsDAO static tenant cache so that getCachedSettings()
+     * never hits the database during unit tests (avoiding ResultSet token exhaustion).
+     */
+    @SuppressWarnings("unchecked")
+    private void seedCompanySettingsCache(int tenantId) {
+        try {
+            CompanySettings settings = new CompanySettings();
+            settings.setValuationMethod("WEIGHTED_AVERAGE");
+            settings.setCompositionScheme(false);
+            settings.setGstRegistered(true);
+            settings.setFinancialYearStart(4);
+
+            Field cacheField = CompanySettingsDAO.class.getDeclaredField("tenantCache");
+            cacheField.setAccessible(true);
+            Map<Integer, CompanySettings> cache = (Map<Integer, CompanySettings>) cacheField.get(null);
+            cache.put(tenantId, settings);
+
+            Field expiryField = CompanySettingsDAO.class.getDeclaredField("cacheExpiryMap");
+            expiryField.setAccessible(true);
+            Map<Integer, Long> expiryMap = (Map<Integer, Long>) expiryField.get(null);
+            // Set expiry 1 hour in the future so the cache is always valid during the test
+            expiryMap.put(tenantId, System.currentTimeMillis() + 3_600_000L);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to seed CompanySettingsDAO cache for test isolation", e);
         }
     }
 
@@ -108,6 +161,7 @@ class PurchaseDAOTest {
         mockedDatabaseUtil.close();
         mockedSessionManager.close();
         mockedTenantContext.close();
+        mockedGlService.close();
     }
 
     @Test

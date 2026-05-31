@@ -17,27 +17,27 @@ public class InventoryLedgerDAO {
     private static final Logger logger = LoggerFactory.getLogger(InventoryLedgerDAO.class);
 
     public static final String SQL_INSERT = 
-        "INSERT INTO inventory_ledger (item_id, batch_id, variant_id, batch_no, transaction_type, reference_no, quantity_change, user_id, tenant_id) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        "INSERT INTO inventory_ledger (item_id, batch_id, variant_id, batch_no, transaction_type, reference_no, quantity_change, user_id, tenant_id, unit_cost, total_value) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     /**
      * Binds ledger parameters to a prepared statement created with SQL_INSERT.
      * To be used inside existing DAOs transaction loops via addBatch().
      */
     public static void bindLedgerBatch(PreparedStatement ps, int paramStartIndex, int itemId, String batchNo, 
-                                       String transactionType, String referenceNo, int quantityChange) throws SQLException {
-        bindLedgerBatch(ps, paramStartIndex, itemId, null, null, batchNo, transactionType, referenceNo, quantityChange);
+                                       String transactionType, String referenceNo, int quantityChange, java.math.BigDecimal unitCost) throws SQLException {
+        bindLedgerBatch(ps, paramStartIndex, itemId, null, null, batchNo, transactionType, referenceNo, quantityChange, unitCost);
     }
 
     public static void bindLedgerBatch(PreparedStatement ps, int paramStartIndex, int itemId, Integer batchId,
                                        String batchNo, String transactionType, String referenceNo, 
-                                       int quantityChange) throws SQLException {
-        bindLedgerBatch(ps, paramStartIndex, itemId, batchId, null, batchNo, transactionType, referenceNo, quantityChange);
+                                       int quantityChange, java.math.BigDecimal unitCost) throws SQLException {
+        bindLedgerBatch(ps, paramStartIndex, itemId, batchId, null, batchNo, transactionType, referenceNo, quantityChange, unitCost);
     }
 
     public static void bindLedgerBatch(PreparedStatement ps, int paramStartIndex, int itemId, Integer batchId, Integer variantId,
                                        String batchNo, String transactionType, String referenceNo,
-                                       int quantityChange) throws SQLException {
+                                       int quantityChange, java.math.BigDecimal unitCost) throws SQLException {
         ps.setInt(paramStartIndex++, itemId);
         if (batchId != null && batchId > 0) {
             ps.setInt(paramStartIndex++, batchId);
@@ -58,15 +58,19 @@ public class InventoryLedgerDAO {
         } else {
             ps.setNull(paramStartIndex++, Types.INTEGER);
         }
-        ps.setInt(paramStartIndex, TenantContext.getCurrentTenantId());
+        ps.setInt(paramStartIndex++, TenantContext.getCurrentTenantId());
+        
+        java.math.BigDecimal cost = unitCost != null ? unitCost : java.math.BigDecimal.ZERO;
+        ps.setBigDecimal(paramStartIndex++, cost);
+        ps.setBigDecimal(paramStartIndex++, cost.multiply(new java.math.BigDecimal(quantityChange)));
     }
 
     /**
      * Binds ledger parameters for a variant-only transaction (no specific batch).
      */
     public static void bindLedgerVariant(PreparedStatement ps, int paramStartIndex, int itemId, Integer variantId,
-                                         String transactionType, String referenceNo, int quantityChange) throws SQLException {
-        bindLedgerBatch(ps, paramStartIndex, itemId, null, variantId, null, transactionType, referenceNo, quantityChange);
+                                         String transactionType, String referenceNo, int quantityChange, java.math.BigDecimal unitCost) throws SQLException {
+        bindLedgerBatch(ps, paramStartIndex, itemId, null, variantId, null, transactionType, referenceNo, quantityChange, unitCost);
     }
 
     /**

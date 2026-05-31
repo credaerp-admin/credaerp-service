@@ -42,7 +42,7 @@ public class PurchaseControllerTest extends BaseControllerTest {
     public void setup() throws Exception {
         controller = new PurchaseController();
 
-        when(vendorDAO.getVendorsPage(null, 0, 30)).thenReturn(Collections.emptyList());
+        lenient().when(vendorDAO.getVendorsPage(null, 0, 30)).thenReturn(Collections.emptyList());
         lenient().when(dayClosureDAO.hasActiveShift()).thenReturn(true);
 
         java.lang.reflect.Field itemDaoField = PurchaseController.class.getDeclaredField("itemDAO");
@@ -72,7 +72,7 @@ public class PurchaseControllerTest extends BaseControllerTest {
         TextField rateField = getField(controller, "rateField");
         TextField cgstField = getField(controller, "cgstPercentField");
         TextField sgstField = getField(controller, "sgstPercentField");
-        TextField discField = getField(controller, "vendorMrpDiscountField");
+        TextField discField = getField(controller, "cashDiscountField");
         TextField batchField = getField(controller, "batchField");
         ComboBox<String> taxModeComboBox = getField(controller, "taxModeComboBox");
         
@@ -89,7 +89,7 @@ public class PurchaseControllerTest extends BaseControllerTest {
         qtyField.setText("100");
         freeQtyField.setText("10"); // 10 free
         rateField.setText("10.00"); // 1000 total
-        discField.setText("10"); // 10% disc = 100
+        discField.setText("100.00"); // 100 cash discount
         cgstField.setText("9"); // 9% CGST
         sgstField.setText("9"); // 9% SGST = 18% total tax on 900 = 162
         batchField.setText("B1");

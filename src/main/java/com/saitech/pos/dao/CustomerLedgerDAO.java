@@ -51,10 +51,34 @@ public class CustomerLedgerDAO {
                         entry.setId(rs.getInt(1));
                     }
                 }
+                // SSOT Fix: Atomically sync the denormalized customer balance cache
+                // so that customer.credit_balance is always consistent with the ledger.
+                // Callers must NOT call CustomerDAO.syncOutstandingBalance() separately.
+                syncCustomerBalance(conn, entry.getCustomerId(), newBalance);
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * SSOT Fix: Synchronizes the denormalized credit_balance and current_balance
+     * columns on the customer row to match the latest running_balance from the ledger.
+     * Called automatically after every ledger entry insertion — callers must NOT
+     * call CustomerDAO.syncOutstandingBalance() separately.
+     */
+    private void syncCustomerBalance(Connection conn, int customerId, BigDecimal newBalance) throws SQLException {
+        // credit_balance  = full double-entry running balance (can be negative = advance paid)
+        // current_balance = outstanding receivable (what the customer still owes us; never < 0)
+        BigDecimal receivable = newBalance.max(BigDecimal.ZERO);
+        String updateSql = "UPDATE customer SET credit_balance = ?, current_balance = ? WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(updateSql)) {
+            ps.setBigDecimal(1, newBalance);
+            ps.setBigDecimal(2, receivable);
+            ps.setInt(3, customerId);
+            ps.setInt(4, TenantContext.getCurrentTenantId());
+            ps.executeUpdate();
+        }
     }
 
     public BigDecimal getCustomerRunningBalance(Connection conn, int customerId) throws SQLException {

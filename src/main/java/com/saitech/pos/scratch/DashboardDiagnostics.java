@@ -2,6 +2,7 @@ package com.saitech.pos.scratch;
 
 import com.saitech.pos.dao.DashboardDAO;
 import com.saitech.pos.model.DashboardStats;
+import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.TenantContext;
 import com.saitech.pos.util.DatabaseUtil;
 import org.slf4j.Logger;
@@ -12,13 +13,13 @@ public class DashboardDiagnostics {
 
     public static void main(String[] args) {
         DashboardDAO dao = new DashboardDAO();
-        logger.info("Running Dashboard Diagnostics for Tenant 1...");
+        logger.info("Running Dashboard Diagnostics for configured tenant {}...", Constants.APP_TENANT_ID);
         
         // Use ScopedValue for the diagnostic run
-        TenantContext.runWithTenant(1, () -> {
+        TenantContext.runWithTenant(Constants.APP_TENANT_ID, () -> {
             try {
                 DashboardStats stats = dao.getDashboardStats();
-                System.out.println("--- Dashboard Stats for Tenant 1 ---");
+                System.out.println("--- Dashboard Stats for Tenant " + Constants.APP_TENANT_ID + " ---");
                 System.out.println("Total Items: " + stats.getTotalItems());
                 System.out.println("Today Sale: " + stats.getTodaySale());
                 System.out.println("Month Sale: " + stats.getMonthSale());

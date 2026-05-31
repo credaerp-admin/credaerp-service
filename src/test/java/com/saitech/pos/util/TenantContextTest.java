@@ -1,16 +1,34 @@
 package com.saitech.pos.util;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import static org.junit.jupiter.api.Assertions.*;
 
-public class TenantContextTest {
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class TenantContextTest {
+
+    @AfterEach
+    void tearDown() {
+        SessionManager.logout();
+    }
+
     @Test
-    public void testTenantContext() {
-        TenantContext.setCurrentTenantId(1);
-        assertEquals(1, TenantContext.getCurrentTenantId());
-        
+    void missingTenantFailsClosed() {
         TenantContext.clear();
-        // After clear, it should return default value 1 (ThreadLocal initialValue)
-        assertEquals(1, TenantContext.getCurrentTenantId());
+        assertThrows(IllegalStateException.class, TenantContext::getCurrentTenantId);
+    }
+
+    @Test
+    void explicitTenantBindingIsReturned() {
+        TenantContext.setCurrentTenantId(42);
+        assertEquals(42, TenantContext.getCurrentTenantId());
+    }
+
+    @Test
+    void scopedTenantOverridesSessionTenant() {
+        TenantContext.setCurrentTenantId(7);
+        TenantContext.runWithTenant(99, () -> assertEquals(99, TenantContext.getCurrentTenantId()));
+        assertEquals(7, TenantContext.getCurrentTenantId());
     }
 }

@@ -2,6 +2,7 @@ package com.saitech.pos.service;
 
 import com.saitech.pos.dao.*;
 import com.saitech.pos.model.*;
+import com.saitech.pos.service.ScheduledDrugRegisterService;
 import com.saitech.pos.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,6 +12,7 @@ import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
 
 /**
  * Service class responsible for orchestrating Sale transactions.
@@ -33,6 +35,17 @@ public class SaleService {
             return 0;
         }
 
+        // ── Pre-sale Schedule H/H1/X statutory validation ───────────────────
+        // Validates mandatory prescription fields BEFORE opening a transaction.
+        // Any blocking error is returned to the caller for display in the UI.
+        List<String> registerErrors = ScheduledDrugRegisterService.validatePreSale(invoice);
+        if (!registerErrors.isEmpty()) {
+            logger.warn("Sale blocked — Schedule register validation failed: {}", registerErrors);
+            throw new IllegalArgumentException(
+                    "Prescription details incomplete for controlled drug(s):\n" +
+                    String.join("\n", registerErrors));
+        }
+
         // Delegate transaction orchestration
         try (Connection conn = DatabaseUtil.getConnection()) {
             boolean originalAutoCommit = conn.getAutoCommit();
@@ -45,6 +58,11 @@ public class SaleService {
                     conn.rollback();
                     return 0;
                 }
+
+                // ── Statutory register population (same atomic transaction) ──
+                // If register insertion fails, the sale rolls back — ensuring
+                // the operational record and the dispensing log are always in sync.
+                ScheduledDrugRegisterService.postSaleEntries(conn, invoice, invoiceId);
 
                 conn.commit();
 

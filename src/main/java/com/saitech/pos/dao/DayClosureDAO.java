@@ -3,6 +3,7 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.DayClosure;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
+import com.saitech.pos.util.DrCheckpointService;
 import com.saitech.pos.util.TenantContext;
 
 import java.math.BigDecimal;
@@ -15,6 +16,7 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -99,21 +101,31 @@ public class DayClosureDAO {
 
     /**
      * Returns true if a CLOSED shift record exists for the given date.
-     * Used by Sales/Purchase DAOs to enforce the edit-lock on closed periods.
+     * Standalone overload — opens its own connection. Safe for non-transactional callers.
      */
     public boolean isDateClosed(LocalDate date) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return isDateClosed(conn, date);
+        } catch (SQLException e) {
+            logger.error("Error checking if date is closed", e);
+        }
+        return false;
+    }
+
+    /**
+     * Connection-propagating overload.
+     * Uses the caller's existing transaction connection to avoid opening a second connection.
+     * Must be used by any method that already has an active transaction.
+     */
+    public boolean isDateClosed(Connection conn, LocalDate date) throws SQLException {
         String sql = "SELECT 1 FROM day_closure WHERE closure_date = ? AND status = 'CLOSED' AND tenant_id = ? LIMIT 1";
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setDate(1, Date.valueOf(date));
             ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next();
             }
-        } catch (SQLException e) {
-            logger.error("Error checking if date is closed", e);
         }
-        return false;
     }
 
     /**
@@ -155,44 +167,6 @@ public class DayClosureDAO {
         closure.setClosureDate(effectiveDate);
         closure.setOpenedAt(effectiveDate.atStartOfDay());
         
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(activeSql)) {
-            ps.setDate(1, Date.valueOf(effectiveDate));
-            ps.setInt(2, TenantContext.getCurrentTenantId());
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    populateClosureFromResultSet(rs, closure);
-                } else {
-                    // No active shift, check if there was a closed one today
-                    String lastClosedSql = "SELECT * FROM day_closure WHERE closure_date = ? AND tenant_id = ? ORDER BY closed_at DESC LIMIT 1";
-                    try (PreparedStatement ps2 = conn.prepareStatement(lastClosedSql)) {
-                        ps2.setDate(1, Date.valueOf(effectiveDate));
-                        ps2.setInt(2, TenantContext.getCurrentTenantId());
-                        try (ResultSet rs2 = ps2.executeQuery()) {
-                            if (rs2.next()) {
-                                populateClosureFromResultSet(rs2, closure);
-                                if ("CLOSED".equals(closure.getStatus())) {
-                                    // If the last one was closed, we return IT so the UI can show "Closed" 
-                                    // and offer "Start New Shift".
-                                    return closure; 
-                                }
-                            }
-                        }
-                    }
-                    // No records for the effective date? Carry forward from the latest prior CLOSED shift.
-                    closure.setOpeningBalance(getLatestClosureActualCashOnOrBefore(effectiveDate));
-                }
-            }
-        } catch (SQLException e) {
-            logger.error("Error checking day closure status", e);
-        }
-
-        // If we reach here, we are working on an OPEN shift or a NEW shift
-        // Use opened_at for reconciliation, or today 00:00:00 if new
-        LocalDateTime openedAt = closure.getOpenedAt() != null ? closure.getOpenedAt() : effectiveDate.atStartOfDay();
-        Timestamp startTime = Timestamp.valueOf(openedAt);
-        Timestamp endTime = Timestamp.valueOf(LocalDateTime.now());
-
         String paymentSql = "SELECT payment_mode, COALESCE(SUM(amount), 0) as total FROM (" +
                 "SELECT sip.payment_mode, sip.amount " +
                 "FROM sales_invoice_payment sip " +
@@ -263,10 +237,39 @@ public class DayClosureDAO {
             "WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ?" +
             ") p";
 
-        // FIX O-1: Use a single DB connection for all financial queries in this method.
-        // Previously opened 3 separate connections, risking partial reads across snapshots.
+        String glFailuresSql = "SELECT COUNT(*) FROM gl_posting_failure WHERE tenant_id = ? AND resolved = FALSE";
+
         try (Connection conn = DatabaseUtil.getConnection()) {
-            // 2. Fetch payment totals
+            try (PreparedStatement ps = conn.prepareStatement(activeSql)) {
+                ps.setDate(1, Date.valueOf(effectiveDate));
+                ps.setInt(2, TenantContext.getCurrentTenantId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        populateClosureFromResultSet(rs, closure);
+                    } else {
+                        // No active shift, check if there was a closed one today
+                        String lastClosedSql = "SELECT * FROM day_closure WHERE closure_date = ? AND tenant_id = ? ORDER BY closed_at DESC LIMIT 1";
+                        try (PreparedStatement ps2 = conn.prepareStatement(lastClosedSql)) {
+                            ps2.setDate(1, Date.valueOf(effectiveDate));
+                            ps2.setInt(2, TenantContext.getCurrentTenantId());
+                            try (ResultSet rs2 = ps2.executeQuery()) {
+                                if (rs2.next()) {
+                                    populateClosureFromResultSet(rs2, closure);
+                                    if ("CLOSED".equals(closure.getStatus())) {
+                                        return closure; 
+                                    }
+                                }
+                            }
+                        }
+                        closure.setOpeningBalance(getLatestClosureActualCashOnOrBefore(conn, effectiveDate));
+                    }
+                }
+            }
+
+            LocalDateTime openedAt = closure.getOpenedAt() != null ? closure.getOpenedAt() : effectiveDate.atStartOfDay();
+            Timestamp startTime = Timestamp.valueOf(openedAt);
+            Timestamp endTime = Timestamp.valueOf(LocalDateTime.now());
+
             BigDecimal systemCash = BigDecimal.ZERO;
             BigDecimal systemUpi = BigDecimal.ZERO;
             BigDecimal systemCard = BigDecimal.ZERO;
@@ -294,7 +297,6 @@ public class DayClosureDAO {
             closure.setSystemCard(systemCard);
             closure.setSystemTotalExpected(closure.getOpeningBalance().add(systemCash).add(systemUpi).add(systemCard));
 
-            // 3. Fetch detailed financial metrics — reuse same connection
             try (PreparedStatement ps = conn.prepareStatement(financialSql)) {
                 int tenantId = TenantContext.getCurrentTenantId();
                 for (int i = 0; i < 10; i++) {
@@ -325,7 +327,6 @@ public class DayClosureDAO {
                 }
             }
 
-            // 4. Calculate Gross Profit — reuse same connection
             try (PreparedStatement ps = conn.prepareStatement(profitSql)) {
                 int tenantId = TenantContext.getCurrentTenantId();
                 ps.setTimestamp(1, startTime);
@@ -340,8 +341,17 @@ public class DayClosureDAO {
                     }
                 }
             }
+
+            try (PreparedStatement ps = conn.prepareStatement(glFailuresSql)) {
+                ps.setInt(1, TenantContext.getCurrentTenantId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        closure.setUnresolvedGlFailures(rs.getInt(1));
+                    }
+                }
+            }
         } catch (SQLException e) {
-            logger.error("Error fetching financial summary for shift", e);
+            logger.error("Error generating day closure summary", e);
         }
 
         return closure;
@@ -383,11 +393,19 @@ public class DayClosureDAO {
     }
 
     public BigDecimal getLatestClosureActualCashOnOrBefore(LocalDate date) {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return getLatestClosureActualCashOnOrBefore(conn, date);
+        } catch (SQLException e) {
+            logger.error("Error fetching latest closure cash", e);
+        }
+        return BigDecimal.ZERO;
+    }
+
+    public BigDecimal getLatestClosureActualCashOnOrBefore(Connection conn, LocalDate date) {
         LocalDate targetDate = date != null ? date : LocalDate.now();
         String sql = "SELECT actual_cash_counted FROM day_closure WHERE tenant_id = ? " +
                      "AND status = 'CLOSED' AND closure_date <= ? ORDER BY closure_date DESC, id DESC LIMIT 1";
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
             ps.setDate(2, Date.valueOf(targetDate));
             try (ResultSet rs = ps.executeQuery()) {
@@ -495,8 +513,82 @@ public class DayClosureDAO {
 
                     // Phase 3: Capture Inventory Snapshot and Tax Digest (only on final closure)
                     if ("CLOSED".equals(closure.getStatus())) {
+                        // ─────────────────────────────────────────────────────
+                        // STRICT PRE-CLOSURE RECONCILIATION AUDITS (ANTI-DRIFT)
+                        // ─────────────────────────────────────────────────────
+                        int tenantId = TenantContext.getCurrentTenantId();
+                        LocalDate cDate = closure.getClosureDate();
+                        
+                        // 1. Check for unresolved GL failures
+                        String failuresCheckSql = "SELECT COUNT(*) FROM gl_posting_failure WHERE tenant_id = ? AND resolved = FALSE";
+                        try (PreparedStatement checkPs = conn.prepareStatement(failuresCheckSql)) {
+                            checkPs.setInt(1, tenantId);
+                            try (ResultSet checkRs = checkPs.executeQuery()) {
+                                if (checkRs.next() && checkRs.getInt(1) > 0) {
+                                    throw new IllegalStateException("Day Closure Blocked: " + checkRs.getInt(1) + 
+                                            " unresolved GL posting failures exist. Resolve failures before closing the day.");
+                                }
+                            }
+                        }
+
+                        // 2. Check for trial balance double-entry integrity
+                        com.saitech.pos.service.GlReconciliationService reconService = new com.saitech.pos.service.GlReconciliationService();
+                        if (!reconService.verifyTrialBalance(conn)) {
+                            throw new IllegalStateException("Day Closure Blocked: Trial Balance is out of balance (Debits != Credits).");
+                        }
+
+                        // 3. Scan for operational vs GL mismatches for today
+                        List<com.saitech.pos.service.GlReconciliationService.MismatchRecord> mismatches = 
+                                reconService.scanOperationalMismatches(conn, cDate);
+                        if (!mismatches.isEmpty()) {
+                            throw new IllegalStateException("Day Closure Blocked: " + mismatches.size() + 
+                                    " operational vs GL value mismatches detected for date " + cDate + 
+                                    ". Example reference: " + mismatches.get(0).referenceNo());
+                        }
+
+                        // 4. Scan for orphaned operational transactions for today
+                        List<com.saitech.pos.service.GlReconciliationService.OrphanRecord> orphans = 
+                                reconService.scanOrphanedTransactions(conn, cDate);
+                        if (!orphans.isEmpty()) {
+                            throw new IllegalStateException("Day Closure Blocked: " + orphans.size() + 
+                                    " orphaned operational transactions (completely missing GL posting logs) detected for date " + cDate + 
+                                    ". Example reference: " + orphans.get(0).referenceNo());
+                        }
+
                         snapshotStock(conn, closure.getId());
                         snapshotTaxDigest(conn, closure);
+
+                        // Capture DR Checkpoint
+                        int invItems = 0;
+                        BigDecimal invValue = BigDecimal.ZERO;
+                        String invSql = "SELECT COUNT(*) AS cnt, COALESCE(SUM(current_stock * mrp), 0) AS val " +
+                                        "FROM item WHERE is_active = true AND tenant_id = ?";
+                        try (PreparedStatement invPs = conn.prepareStatement(invSql)) {
+                            invPs.setInt(1, TenantContext.getCurrentTenantId());
+                            try (ResultSet invRs = invPs.executeQuery()) {
+                                if (invRs.next()) {
+                                    invItems = invRs.getInt("cnt");
+                                    invValue = JdbcUtil.safeGetBigDecimal(invRs, "val");
+                                }
+                            }
+                        }
+
+                        BigDecimal totalTax = BigDecimal.ZERO;
+                        if (closure.getTotalCgst() != null) totalTax = totalTax.add(closure.getTotalCgst());
+                        if (closure.getTotalSgst() != null) totalTax = totalTax.add(closure.getTotalSgst());
+                        if (closure.getTotalIgst() != null) totalTax = totalTax.add(closure.getTotalIgst());
+
+                        DrCheckpointService.ClosureFinancials fin = new DrCheckpointService.ClosureFinancials(
+                                closure.getSalesCount(),
+                                closure.getSalesValue(),
+                                closure.getReturnsCount(),
+                                closure.getReturnsValue(),
+                                totalTax,
+                                closure.getGrossProfit(),
+                                invValue,
+                                invItems
+                        );
+                        DrCheckpointService.writeDayClosureCheckpoint(conn, closure.getId(), closure.getClosureDate(), fin);
                     }
 
                     // Audit write inside the SAME transaction
@@ -530,11 +622,11 @@ public class DayClosureDAO {
     }
 
     private void snapshotStock(Connection conn, int closureId) throws SQLException {
-        String sql = "INSERT INTO day_closure_stock_snapshot (closure_id, item_id, batch_id, quantity, reserved_quantity, sellable_quantity, valuation, tenant_id) " +
+        String sql = "INSERT INTO day_closure_stock_snapshot (closure_id, item_id, batch_id, quantity, reserved_quantity, sellable_quantity, valuation, tenant_id, purchase_rate, total_cost_value) " +
                      "SELECT ?, ib.item_id, ib.id, ib.quantity, " +
                      "COALESCE(res.reserved_qty, 0), " +
                      "(ib.quantity - COALESCE(res.reserved_qty, 0)) as sellable_quantity, " +
-                     "(ib.quantity * ib.purchase_rate), ib.tenant_id " +
+                     "(ib.quantity * ib.purchase_rate), ib.tenant_id, ib.purchase_rate, (ib.quantity * ib.purchase_rate) " +
                      "FROM item_batch ib " +
                      "LEFT JOIN (" +
                      "    SELECT aoi.item_id, SUM(GREATEST(COALESCE(aoi.reserved_quantity, 0), COALESCE(aoi.procured_quantity, 0))) as reserved_qty " +

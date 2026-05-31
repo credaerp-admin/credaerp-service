@@ -1,6 +1,7 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.util.JdbcUtil;
+import com.saitech.pos.util.StreamingJdbcTemplate;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -81,22 +82,29 @@ public class GlVoucherDAO {
     public java.util.List<java.util.Map<String, Object>> trialBalance(Connection conn, int tenantId,
                                                                        LocalDate start, LocalDate end) throws SQLException {
         String sql =
+                "WITH filtered_vouchers AS ( " +
+                "    SELECT id, tenant_id FROM gl_voucher " +
+                "    WHERE tenant_id = ? AND status = 'POSTED' AND voucher_date >= ? AND voucher_date <= ? " +
+                "), account_totals AS ( " +
+                "    SELECT l.tenant_id, l.account_id, SUM(l.debit) AS total_debit, SUM(l.credit) AS total_credit " +
+                "    FROM filtered_vouchers v " +
+                "    JOIN gl_voucher_line l ON l.tenant_id = v.tenant_id AND l.voucher_id = v.id " +
+                "    GROUP BY l.tenant_id, l.account_id " +
+                ") " +
                 "SELECT a.code, a.name, a.account_type, " +
-                "       COALESCE(SUM(l.debit), 0) AS total_debit, " +
-                "       COALESCE(SUM(l.credit), 0) AS total_credit " +
+                "       COALESCE(t.total_debit, 0) AS total_debit, " +
+                "       COALESCE(t.total_credit, 0) AS total_credit " +
                 "FROM gl_account a " +
-                "LEFT JOIN gl_voucher_line l ON l.account_id = a.id AND l.tenant_id = a.tenant_id " +
-                "LEFT JOIN gl_voucher v ON v.id = l.voucher_id AND v.tenant_id = l.tenant_id AND v.status = 'POSTED' " +
-                "  AND v.voucher_date >= ? AND v.voucher_date <= ? " +
+                "LEFT JOIN account_totals t ON t.tenant_id = a.tenant_id AND t.account_id = a.id " +
                 "WHERE a.tenant_id = ? AND a.is_active = TRUE " +
-                "GROUP BY a.id, a.code, a.name, a.account_type " +
-                "HAVING COALESCE(SUM(l.debit), 0) <> 0 OR COALESCE(SUM(l.credit), 0) <> 0 " +
+                "  AND (COALESCE(t.total_debit, 0) <> 0 OR COALESCE(t.total_credit, 0) <> 0) " +
                 "ORDER BY a.account_type, a.code";
         java.util.List<java.util.Map<String, Object>> rows = new java.util.ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setDate(1, Date.valueOf(start));
-            ps.setDate(2, Date.valueOf(end));
-            ps.setInt(3, tenantId);
+            ps.setInt(1, tenantId);
+            ps.setDate(2, Date.valueOf(start));
+            ps.setDate(3, Date.valueOf(end));
+            ps.setInt(4, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
@@ -113,6 +121,35 @@ public class GlVoucherDAO {
             }
         }
         return rows;
+    }
+
+    public long streamTrialBalance(int tenantId, LocalDate start, LocalDate end, int fetchSize,
+                                   StreamingJdbcTemplate.RowHandler rowHandler) throws Exception {
+        String sql =
+                "WITH filtered_vouchers AS ( " +
+                "    SELECT id, tenant_id FROM gl_voucher " +
+                "    WHERE tenant_id = ? AND status = 'POSTED' AND voucher_date >= ? AND voucher_date <= ? " +
+                "), account_totals AS ( " +
+                "    SELECT l.tenant_id, l.account_id, SUM(l.debit) AS total_debit, SUM(l.credit) AS total_credit " +
+                "    FROM filtered_vouchers v " +
+                "    JOIN gl_voucher_line l ON l.tenant_id = v.tenant_id AND l.voucher_id = v.id " +
+                "    GROUP BY l.tenant_id, l.account_id " +
+                ") " +
+                "SELECT a.code, a.name, a.account_type, " +
+                "       COALESCE(t.total_debit, 0) AS total_debit, " +
+                "       COALESCE(t.total_credit, 0) AS total_credit, " +
+                "       COALESCE(t.total_debit, 0) - COALESCE(t.total_credit, 0) AS net_balance " +
+                "FROM gl_account a " +
+                "LEFT JOIN account_totals t ON t.tenant_id = a.tenant_id AND t.account_id = a.id " +
+                "WHERE a.tenant_id = ? AND a.is_active = TRUE " +
+                "  AND (COALESCE(t.total_debit, 0) <> 0 OR COALESCE(t.total_credit, 0) <> 0) " +
+                "ORDER BY a.account_type, a.code";
+        return StreamingJdbcTemplate.streamQuery(sql, ps -> {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, Date.valueOf(start));
+            ps.setDate(3, Date.valueOf(end));
+            ps.setInt(4, tenantId);
+        }, rowHandler, new StreamingJdbcTemplate.StreamOptions(fetchSize, 0));
     }
 
     public java.util.List<java.util.Map<String, Object>> voucherRegister(Connection conn, int tenantId,
@@ -150,6 +187,23 @@ public class GlVoucherDAO {
             }
         }
         return rows;
+    }
+
+    public long streamVoucherRegister(int tenantId, LocalDate start, LocalDate end, int fetchSize,
+                                      StreamingJdbcTemplate.RowHandler rowHandler) throws Exception {
+        String sql =
+                "SELECT v.id, v.voucher_date, v.voucher_type, v.source_module, v.source_id, v.reference_no, v.narration, " +
+                "       a.code AS account_code, a.name AS account_name, l.debit, l.credit, l.line_no " +
+                "FROM gl_voucher v " +
+                "JOIN gl_voucher_line l ON l.voucher_id = v.id AND l.tenant_id = v.tenant_id " +
+                "JOIN gl_account a ON a.id = l.account_id AND a.tenant_id = l.tenant_id " +
+                "WHERE v.tenant_id = ? AND v.status = 'POSTED' AND v.voucher_date >= ? AND v.voucher_date <= ? " +
+                "ORDER BY v.voucher_date, v.id, l.line_no";
+        return StreamingJdbcTemplate.streamQuery(sql, ps -> {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, Date.valueOf(start));
+            ps.setDate(3, Date.valueOf(end));
+        }, rowHandler, new StreamingJdbcTemplate.StreamOptions(fetchSize, 0));
     }
 
     public static BigDecimal zero(BigDecimal v) {

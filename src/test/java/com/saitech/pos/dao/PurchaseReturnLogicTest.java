@@ -4,6 +4,7 @@ import com.saitech.pos.model.*;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.service.GeneralLedgerService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ class PurchaseReturnLogicTest {
     private MockedStatic<DatabaseUtil> mockedDatabaseUtil;
     private MockedStatic<SessionManager> mockedSessionManager;
     private MockedStatic<TenantContext> mockedTenantContext;
+    private MockedStatic<GeneralLedgerService> mockedGlService;
     
     private Connection mockConnection;
     private PreparedStatement mockPreparedStatement;
@@ -34,6 +36,7 @@ class PurchaseReturnLogicTest {
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedSessionManager = mockStatic(SessionManager.class);
         mockedTenantContext = mockStatic(TenantContext.class);
+        mockedGlService = mockStatic(GeneralLedgerService.class);
 
         mockConnection = mock(Connection.class);
         
@@ -112,6 +115,7 @@ class PurchaseReturnLogicTest {
         mockedDatabaseUtil.close();
         mockedSessionManager.close();
         mockedTenantContext.close();
+        mockedGlService.close();
     }
 
     @Test

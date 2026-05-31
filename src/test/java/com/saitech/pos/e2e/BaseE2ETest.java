@@ -1041,17 +1041,17 @@ public abstract class BaseE2ETest extends ApplicationTest {
     }
 
     private void cleanupTenantData(Connection conn) throws SQLException {
+        // NOTE: audit_log, h1_dispensing_register, and narcotics_register are excluded here.
+        // All three are protected by the fn_prevent_all_mutation trigger (V46 migration) and are
+        // strictly append-only. Any DELETE raises TAMPER_DETECTION_VIOLATION and aborts the TX.
         List<String> deleteStatements = List.of(
                 "DELETE FROM held_sale_payment WHERE tenant_id = ?",
                 "DELETE FROM held_sale_item WHERE tenant_id = ?",
                 "DELETE FROM held_sale WHERE tenant_id = ?",
                 "DELETE FROM customer_payment WHERE tenant_id = ?",
                 "DELETE FROM sales_invoice_payment WHERE tenant_id = ?",
-                "DELETE FROM h1_dispensing_register WHERE tenant_id = ?",
-                "DELETE FROM narcotics_register WHERE tenant_id = ?",
                 "DELETE FROM day_closure WHERE closed_by IN (SELECT id FROM app_user WHERE tenant_id = ?)",
                 "DELETE FROM day_closure WHERE tenant_id = ?",
-                "DELETE FROM audit_log WHERE tenant_id = ?",
                 "DELETE FROM inventory_ledger WHERE tenant_id = ?",
                 "DELETE FROM vendor_payment WHERE tenant_id = ?",
                 "DELETE FROM stock_adjustment_log WHERE tenant_id = ?",

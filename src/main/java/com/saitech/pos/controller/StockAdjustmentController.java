@@ -74,8 +74,11 @@ public class StockAdjustmentController {
     private final PauseTransition searchDebounce = new PauseTransition(Duration.millis(250));
     private final AtomicLong loadRequestVersion = new AtomicLong();
 
+    @FXML private javafx.scene.layout.VBox rootPane;
+
     @FXML
     public void initialize() {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(com.saitech.pos.util.Permission.STOCK_ADJUSTMENT, rootPane)) return;
         setupTable();
         setupSearch();
         loadBatches();

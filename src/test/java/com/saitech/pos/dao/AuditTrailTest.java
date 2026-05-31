@@ -11,10 +11,11 @@ import org.mockito.MockedStatic;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class AuditTrailTest {
@@ -26,6 +27,7 @@ class AuditTrailTest {
     
     private Connection mockConnection;
     private PreparedStatement mockPreparedStatement;
+    private ResultSet mockResultSet;
 
     @BeforeEach
     void setUp() throws SQLException {
@@ -36,11 +38,23 @@ class AuditTrailTest {
 
         mockConnection = mock(Connection.class);
         mockPreparedStatement = mock(PreparedStatement.class);
+        mockResultSet = mock(ResultSet.class);
 
         mockedDatabaseUtil.when(DatabaseUtil::getConnection).thenReturn(mockConnection);
         mockedTenantContext.when(TenantContext::getCurrentTenantId).thenReturn(1);
         
-        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
+        PreparedStatement mockPreparedStatementUser = mock(PreparedStatement.class);
+        ResultSet mockResultSetUser = mock(ResultSet.class);
+        when(mockConnection.prepareStatement(contains("app_user"))).thenReturn(mockPreparedStatementUser);
+        when(mockConnection.prepareStatement(contains("audit_log"))).thenReturn(mockPreparedStatement);
+        // Fallback for any other prepared statements
+        lenient().when(mockConnection.prepareStatement(argThat(s -> s != null && !s.contains("app_user") && !s.contains("audit_log"))))
+                .thenReturn(mockPreparedStatement);
+
+        when(mockPreparedStatementUser.executeQuery()).thenReturn(mockResultSetUser);
+        when(mockResultSetUser.next()).thenReturn(false);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(false);
 
         auditDAO = new AuditDAO();
     }
@@ -91,8 +105,9 @@ class AuditTrailTest {
         auditDAO.logLogin("admin", true);
         
         verify(mockPreparedStatement, timeout(2000)).setString(eq(1), eq("app_user"));
-        verify(mockPreparedStatement).setString(eq(2), eq("LOGIN"));
-        verify(mockPreparedStatement).setString(eq(4), eq("admin"));
+        verify(mockPreparedStatement).setInt(eq(2), eq(0));
+        verify(mockPreparedStatement).setString(eq(3), eq("LOGIN"));
+        verify(mockPreparedStatement).setString(eq(6), eq("admin"));
         verify(mockPreparedStatement).executeUpdate();
     }
 }
