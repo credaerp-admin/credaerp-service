@@ -1158,15 +1158,19 @@ public class ItemFormController {
             }
             currentItem.setBarcode(barcodeField.getText());
             currentItem.setGenericName(genericNameField.getText());
-            currentItem.setMrp(new BigDecimal(mrpField.getText()));
-            currentItem.setSellingRate(new BigDecimal(sellingRateField.getText()));
+            String mrpText = safeTrim(mrpField.getText());
+            currentItem.setMrp(mrpText.isEmpty() ? BigDecimal.ZERO : new BigDecimal(mrpText));
+            String sellingRateText = safeTrim(sellingRateField.getText());
+            currentItem.setSellingRate(sellingRateText.isEmpty() ? BigDecimal.ZERO : new BigDecimal(sellingRateText));
             try {
-                currentItem.setCessPercent(cessPercentField != null && !cessPercentField.getText().trim().isEmpty() ? new BigDecimal(cessPercentField.getText().trim()) : BigDecimal.ZERO);
+                String cessText = cessPercentField != null ? safeTrim(cessPercentField.getText()) : "";
+                currentItem.setCessPercent(cessText.isEmpty() ? BigDecimal.ZERO : new BigDecimal(cessText));
             } catch (Exception e) {
                 currentItem.setCessPercent(BigDecimal.ZERO);
             }
             currentItem.setPurchaseRate(BigDecimal.ZERO);
-            currentItem.setReorderLevel(Integer.parseInt(reorderLevelField.getText()));
+            String reorderText = safeTrim(reorderLevelField.getText());
+            currentItem.setReorderLevel(reorderText.isEmpty() ? 0 : Integer.parseInt(reorderText));
             currentItem.setPrescriptionRequired(rxRequiredCheckBox.isSelected());
             currentItem.setLooseSale(looseSaleCheckBox.isSelected());
             currentItem.setNetContent(safeTrim(netContentField.getText()));

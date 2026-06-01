@@ -376,8 +376,6 @@ public class SupportDiagnosticsController implements Initializable {
         exportLogsBtn.setText("Exporting...");
         diagnosticOutput.appendText("\nStarting support bundle export...\n");
 
-        final String diagnosticsSnapshot = diagnosticOutput.getText();
-
         javafx.concurrent.Task<File> exportTask = new javafx.concurrent.Task<>() {
             @Override
             protected File call() throws Exception {
@@ -388,8 +386,11 @@ public class SupportDiagnosticsController implements Initializable {
                 }
 
                 File zipFile = new File(exportDir, Constants.APP_NAME + "_Support_" + timestamp + ".zip");
-                
+
                 List<File> logFiles = collectAllLogFiles();
+
+                // Build a complete diagnostics snapshot from live system state
+                String diagnosticsSnapshot = buildDiagnosticsSnapshot(logFiles);
 
                 try (FileOutputStream fos = new FileOutputStream(zipFile);
                      ZipOutputStream zos = new ZipOutputStream(fos)) {
@@ -424,6 +425,128 @@ public class SupportDiagnosticsController implements Initializable {
 
         AppExecutor.runTask(exportTask);
     }
+
+    /** Builds a comprehensive diagnostics text from live system state (runs in background thread). */
+    private String buildDiagnosticsSnapshot(List<File> logFiles) {
+        StringBuilder sb = new StringBuilder();
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+        sb.append("============================================================\n");
+        sb.append("  TILLIO POS — SUPPORT DIAGNOSTICS BUNDLE\n");
+        sb.append("============================================================\n");
+        sb.append("Export Date   : ").append(LocalDateTime.now().format(fmt)).append("\n");
+        sb.append("App Version   : ").append(Constants.APP_NAME).append(" ").append(Constants.APP_VERSION).append("\n");
+        sb.append("OS            : ").append(System.getProperty("os.name"))
+                .append(" (").append(System.getProperty("os.arch")).append(")\n");
+        sb.append("Java Version  : ").append(System.getProperty("java.version")).append("\n");
+        sb.append("User Home     : ").append(System.getProperty("user.home")).append("\n");
+        sb.append("App Home      : ").append(Constants.getAppHome()).append("\n");
+        sb.append("Working Dir   : ").append(System.getProperty("user.dir")).append("\n");
+
+        // Memory
+        Runtime rt = Runtime.getRuntime();
+        long usedMb  = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
+        long totalMb = rt.totalMemory() / (1024 * 1024);
+        long maxMb   = rt.maxMemory() / (1024 * 1024);
+        sb.append("\n--- Memory ---\n");
+        sb.append(String.format("  Used: %d MB / Total: %d MB / Max: %d MB%n", usedMb, totalMb, maxMb));
+
+        // Database
+        sb.append("\n--- Database ---\n");
+        try (java.sql.Connection conn = DatabaseUtil.getConnection()) {
+            long start = System.currentTimeMillis();
+            boolean valid = conn.isValid(3);
+            long ping = System.currentTimeMillis() - start;
+            sb.append("  Status        : ").append(valid ? "Connected" : "FAILED").append("\n");
+            sb.append("  Ping          : ").append(ping).append(" ms\n");
+            sb.append("  DB Size       : ").append(formatBytes(DatabaseUtil.getDatabaseSize())).append("\n");
+            sb.append("  Active Conns  : ").append(DatabaseUtil.getActiveConnections()).append("\n");
+        } catch (Exception ex) {
+            sb.append("  Status        : ERROR — ").append(ex.getMessage()).append("\n");
+        }
+
+        // Backup
+        sb.append("\n--- Backup ---\n");
+        LocalDateTime lastBackup = BackupManager.getLastSuccessfulBackupTime();
+        boolean autoBackup = BackupSettings.isAutoBackupEnabled();
+        LocalDateTime nextBackup = BackupSettings.computeNextRunTime();
+        sb.append("  Auto Backup   : ").append(autoBackup ? "Enabled" : "DISABLED").append("\n");
+        sb.append("  Last Backup   : ").append(lastBackup != null ? lastBackup.format(fmt) : "Never").append("\n");
+        sb.append("  Next Backup   : ").append(nextBackup != null ? nextBackup.format(fmt) : "N/A").append("\n");
+        if (lastBackup != null) {
+            Duration age = Duration.between(lastBackup, LocalDateTime.now());
+            sb.append("  Backup Age    : ").append(formatDuration(age)).append("\n");
+            if (age.compareTo(BACKUP_WARNING_THRESHOLD) > 0) {
+                sb.append("  WARNING       : Last backup is older than 24 hours!\n");
+            }
+        }
+
+        // Application Health
+        try {
+            sb.append("\n--- Application Health ---\n");
+            ApplicationHealthMonitor.ApplicationHealth health = healthMonitor.getOverallHealth();
+            sb.append("  Overall       : ").append(health.status).append("\n");
+            sb.append("  Transactions  : ").append(health.totalTransactions)
+                    .append(" total, ").append(health.transactionFailures).append(" failures\n");
+            sb.append("  Components:\n");
+            for (ApplicationHealthMonitor.HealthStatus c : health.components) {
+                String icon = c.isHealthy() ? "OK" : c.isWarning() ? "WARN" : "FAIL";
+                sb.append(String.format("    [%-4s] %-20s %-10s (%d%%) %s%n",
+                        icon, c.component, c.status, c.utilizationPercent, c.details));
+            }
+
+            ApplicationHealthMonitor.QueryPerformanceStats qs = healthMonitor.getQueryPerformanceStats();
+            sb.append("\n--- Query Performance ---\n");
+            sb.append("  Total Queries : ").append(qs.totalQueries).append("\n");
+            sb.append(String.format("  Slow Queries  : %d (%.2f%%)%n", qs.slowQueries, qs.slowQueryPercent));
+            sb.append("  Avg Exec Time : ").append(qs.avgExecutionTimeMs).append(" ms\n");
+
+            CacheStats cs = QueryResultCache.getInstance().getStats();
+            sb.append("\n--- Cache ---\n");
+            sb.append("  Entries       : ").append(cs.entryCount()).append("\n");
+            sb.append(String.format("  Hit Rate      : %.1f%%%n", cs.hitRatePercent()));
+            sb.append("  Total Accesses: ").append(cs.totalAccesses()).append("\n");
+        } catch (Exception ex) {
+            sb.append("  Health check error: ").append(ex.getMessage()).append("\n");
+        }
+
+        // Log file index
+        sb.append("\n--- Log Files Found (").append(logFiles.size()).append(") ---\n");
+        if (logFiles.isEmpty()) {
+            sb.append("  No log files found in standard locations.\n");
+        } else {
+            for (File f : logFiles) {
+                sb.append("  ").append(f.getAbsolutePath())
+                        .append(" (").append(formatBytes(f.length())).append(")\n");
+            }
+        }
+
+        // Tail of each log file (last 500 lines)
+        for (File logFile : logFiles) {
+            sb.append("\n============================================================\n");
+            sb.append("  LOG: ").append(logFile.getName()).append("\n");
+            sb.append("============================================================\n");
+            try {
+                List<String> lines = Files.readAllLines(logFile.toPath(), StandardCharsets.UTF_8);
+                int start = Math.max(0, lines.size() - 500);
+                if (start > 0) {
+                    sb.append("  [Showing last 500 of ").append(lines.size()).append(" lines]\n\n");
+                }
+                for (int i = start; i < lines.size(); i++) {
+                    sb.append(lines.get(i)).append("\n");
+                }
+            } catch (Exception ex) {
+                sb.append("  Could not read log file: ").append(ex.getMessage()).append("\n");
+            }
+        }
+
+        sb.append("\n============================================================\n");
+        sb.append("  END OF DIAGNOSTICS BUNDLE\n");
+        sb.append("============================================================\n");
+
+        return sb.toString();
+    }
+
 
     private List<File> collectAllLogFiles() {
         List<File> allLogs = new ArrayList<>();
