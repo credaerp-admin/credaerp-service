@@ -1,6 +1,7 @@
 package com.saitech.pos.util;
 
 import com.saitech.pos.model.User;
+import lombok.Getter;
 
 import java.time.LocalDateTime;
 
@@ -9,11 +10,14 @@ import java.time.LocalDateTime;
  * and login event tracking.
  */
 public class SessionManager {
+    @Getter
     private static User currentUser;
+    @Getter
     private static User liveUser;
     private static LocalDateTime loginTime;
     private static LocalDateTime lastActivityTime;
     private static LocalDateTime lastSessionCheckTime;
+    @Getter
     private static boolean trainingMode;
 
     public static void setCurrentUser(User user) {
@@ -23,18 +27,6 @@ public class SessionManager {
         loginTime = LocalDateTime.now();
         lastActivityTime = LocalDateTime.now();
         lastSessionCheckTime = LocalDateTime.now();
-    }
-
-    public static User getCurrentUser() {
-        return currentUser;
-    }
-
-    public static User getLiveUser() {
-        return liveUser;
-    }
-
-    public static boolean isTrainingMode() {
-        return trainingMode;
     }
 
     public static int getBaseTenantId() {

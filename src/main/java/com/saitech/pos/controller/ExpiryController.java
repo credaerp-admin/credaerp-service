@@ -8,7 +8,12 @@ import javafx.concurrent.Task;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
-import javafx.scene.control.*;
+import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Label;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.stage.Stage;
 import org.slf4j.Logger;
@@ -35,8 +40,8 @@ public class ExpiryController {
     @FXML
     private Label totalExpiredLabel;
 
-    private ItemDAO itemDAO = new ItemDAO();
-    private ObservableList<ItemBatch> expiredBatches = FXCollections.observableArrayList();
+    private final ItemDAO itemDAO = new ItemDAO();
+    private final ObservableList<ItemBatch> expiredBatches = FXCollections.observableArrayList();
     private long loadRequestVersion = 0;
 
     @FXML

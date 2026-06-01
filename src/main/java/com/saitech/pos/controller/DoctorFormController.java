@@ -27,7 +27,7 @@ public class DoctorFormController {
     @FXML
     private TextField clinicNameField;
 
-    private DoctorDAO doctorDAO = new DoctorDAO();
+    private final DoctorDAO doctorDAO = new DoctorDAO();
     private Doctor doctor;
     private boolean saveClicked = false;
 

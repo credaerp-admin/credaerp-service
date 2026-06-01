@@ -24,7 +24,7 @@ public class CategoryFormController {
     @FXML
     private TextArea descriptionArea;
 
-    private CategoryDAO categoryDAO = new CategoryDAO();
+    private final CategoryDAO categoryDAO = new CategoryDAO();
     private Category category;
     private boolean saveClicked = false;
 

@@ -17,7 +17,19 @@ import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
-import javafx.scene.control.*;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.DatePicker;
+import javafx.scene.control.Label;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.SelectionMode;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.stage.Stage;
 import java.math.BigDecimal;
@@ -31,12 +43,13 @@ import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+
+import lombok.Setter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import java.util.stream.Collectors;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
-import javafx.scene.layout.StackPane;
+
 import java.util.concurrent.atomic.AtomicLong;
 
 public class InvoiceHistoryController implements Initializable {
@@ -86,10 +99,10 @@ public class InvoiceHistoryController implements Initializable {
     private PauseTransition searchDebounce;
     private final AtomicLong invoiceLoadRequestVersion = new AtomicLong();
 
-    private SaleDAO saleDAO = new SaleDAO();
-    private CustomerDAO customerDAO = new CustomerDAO();
-    private CustomerPaymentDAO customerPaymentDAO = new CustomerPaymentDAO();
-    private ObservableList<SaleInvoice> invoiceList = FXCollections.observableArrayList();
+    private final SaleDAO saleDAO = new SaleDAO();
+    private final CustomerDAO customerDAO = new CustomerDAO();
+    private final CustomerPaymentDAO customerPaymentDAO = new CustomerPaymentDAO();
+    private final ObservableList<SaleInvoice> invoiceList = FXCollections.observableArrayList();
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -554,11 +567,8 @@ public class InvoiceHistoryController implements Initializable {
         }
     }
 
+    @Setter
     private POSMainController parentController;
-
-    public void setParentController(POSMainController parentController) {
-        this.parentController = parentController;
-    }
 
     @FXML
     private void handleReturn() {

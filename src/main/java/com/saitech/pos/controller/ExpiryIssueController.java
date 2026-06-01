@@ -1,11 +1,10 @@
 package com.saitech.pos.controller;
-// Re-saved to ensure symbols are correctly indexed.
 
 import com.saitech.pos.dao.ExpiryDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.VendorDAO;
+import com.saitech.pos.model.ExpiryItem;
 import com.saitech.pos.model.ItemBatch;
-import com.saitech.pos.model.ExpiryItem; // Ensure this is explicitly imported
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.SessionManager;
@@ -14,7 +13,18 @@ import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
-import javafx.scene.control.*;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.stage.Stage;
 import javafx.util.StringConverter;
@@ -30,6 +40,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
+
 public class ExpiryIssueController {
     private static final int VENDOR_LOOKUP_LIMIT = 30;
     private static final int MIN_VENDOR_SEARCH_LENGTH = 2;
@@ -37,9 +48,9 @@ public class ExpiryIssueController {
     @FXML
     private ComboBox<String> daysCombo;
     @FXML
-    private TableView<com.saitech.pos.model.ExpiryItem> expiryTable;
+    private TableView<ExpiryItem> expiryTable;
     @FXML
-    private TableColumn<com.saitech.pos.model.ExpiryItem, String> itemNameCol;
+    private TableColumn<ExpiryItem, String> itemNameCol;
     @FXML
     private TableColumn<com.saitech.pos.model.ExpiryItem, String> batchNoCol;
     @FXML
@@ -68,11 +79,11 @@ public class ExpiryIssueController {
 
     private static final Logger logger = LoggerFactory.getLogger(ExpiryIssueController.class);
 
-    private ItemDAO itemDAO = new ItemDAO();
-    private VendorDAO vendorDAO = new VendorDAO();
-    private ExpiryDAO expiryDAO = new ExpiryDAO();
-    private ObservableList<com.saitech.pos.model.ExpiryItem> expiryList = FXCollections.observableArrayList();
-    private List<com.saitech.pos.model.ExpiryItem> selectedItems = new ArrayList<>();
+    private final ItemDAO itemDAO = new ItemDAO();
+    private final VendorDAO vendorDAO = new VendorDAO();
+    private final ExpiryDAO expiryDAO = new ExpiryDAO();
+    private final ObservableList<ExpiryItem> expiryList = FXCollections.observableArrayList();
+    private final List<ExpiryItem> selectedItems = new ArrayList<>();
     private final AtomicLong vendorSearchRequestVersion = new AtomicLong();
     private final PauseTransition vendorSearchDebounce = new PauseTransition(Duration.millis(250));
     private boolean vendorEditorInternalUpdate;
@@ -282,7 +293,7 @@ public class ExpiryIssueController {
         quantityCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
 
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
-        mrpCol.setCellFactory(column -> new TableCell<com.saitech.pos.model.ExpiryItem, BigDecimal>() {
+        mrpCol.setCellFactory(column -> new TableCell<ExpiryItem, BigDecimal>() {
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
