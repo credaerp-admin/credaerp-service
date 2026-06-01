@@ -8,15 +8,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CredentialPolicyTest {
 
     @Test
-    void acceptsStrongPassword() {
-        var result = CredentialPolicy.validatePassword("StrongPass123", "admin", "System Administrator");
-        assertTrue(result.isValid());
+    void acceptsSimplePassword() {
+        var result1 = CredentialPolicy.validatePassword("weak", "admin", "System Administrator");
+        assertTrue(result1.isValid());
+        var result2 = CredentialPolicy.validatePassword("1", "admin", "System Administrator");
+        assertTrue(result2.isValid());
     }
 
     @Test
-    void rejectsWeakPassword() {
-        var result = CredentialPolicy.validatePassword("weak", "admin", "System Administrator");
-        assertFalse(result.isValid());
+    void rejectsEmptyPassword() {
+        var result1 = CredentialPolicy.validatePassword("", "admin", "System Administrator");
+        assertFalse(result1.isValid());
+        var result2 = CredentialPolicy.validatePassword(null, "admin", "System Administrator");
+        assertFalse(result2.isValid());
     }
 
     @Test

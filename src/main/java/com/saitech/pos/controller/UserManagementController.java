@@ -208,7 +208,7 @@ public class UserManagementController implements Initializable {
         newPasswordField.setPromptText("New password");
         PasswordField confirmPasswordField = new PasswordField();
         confirmPasswordField.setPromptText("Confirm new password");
-        Label policyLabel = new Label("Password must be 10+ chars with uppercase, lowercase, and number.");
+        Label policyLabel = new Label("Enter a password for this user.");
         policyLabel.setWrapText(true);
         policyLabel.setStyle("-fx-text-fill: #64748b;");
 

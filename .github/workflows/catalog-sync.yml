@@ -1,9 +1,9 @@
-name: Weekly Medicine Catalog Sync
+name: Monthly Medicine Catalog Sync
 
 on:
   schedule:
-    # Every Sunday at 00:00 UTC
-    - cron: '0 0 * * 0'
+    # 1st of every month at 00:00 UTC (every 30 days)
+    - cron: '0 0 1 * *'
   workflow_dispatch: # Allows manual triggering for testing
 
 jobs:
@@ -53,6 +53,6 @@ jobs:
           if git diff --staged --quiet; then
             echo "No changes in catalog."
           else
-            git commit -m "Weekly automated catalog update: $(date -u)"
+            git commit -m "Monthly automated catalog update: $(date -u)"
             git push origin main
           fi

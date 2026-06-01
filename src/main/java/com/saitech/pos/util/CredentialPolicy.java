@@ -37,43 +37,6 @@ public final class CredentialPolicy {
         if (password == null || password.isEmpty()) {
             return ValidationResult.invalid("Password is required.");
         }
-        if (password.length() < MIN_PASSWORD_LENGTH || password.length() > MAX_PASSWORD_LENGTH) {
-            return ValidationResult.invalid("Password must be between 10 and 128 characters.");
-        }
-
-        boolean hasUpper = false;
-        boolean hasLower = false;
-        boolean hasDigit = false;
-
-        for (int i = 0; i < password.length(); i++) {
-            char ch = password.charAt(i);
-            if (Character.isWhitespace(ch)) {
-                return ValidationResult.invalid("Password cannot contain spaces or line breaks.");
-            }
-            if (Character.isUpperCase(ch)) {
-                hasUpper = true;
-            } else if (Character.isLowerCase(ch)) {
-                hasLower = true;
-            } else if (Character.isDigit(ch)) {
-                hasDigit = true;
-            }
-        }
-
-        if (!hasUpper || !hasLower || !hasDigit) {
-            return ValidationResult.invalid("Password must include at least one uppercase letter, one lowercase letter, and one number.");
-        }
-
-        String normalizedPassword = password.toLowerCase(Locale.ROOT);
-        String normalizedUsername = normalizeForComparison(username);
-        String normalizedFullName = normalizeForComparison(fullName);
-        if (!normalizedUsername.isEmpty() && normalizedPassword.contains(normalizedUsername)) {
-            return ValidationResult.invalid("Password cannot contain the username.");
-        }
-        if (!normalizedFullName.isEmpty() && normalizedFullName.length() >= 4
-                && normalizedPassword.contains(normalizedFullName)) {
-            return ValidationResult.invalid("Password cannot contain the full name.");
-        }
-
         return ValidationResult.valid();
     }
 

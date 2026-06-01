@@ -94,6 +94,16 @@ public class MedicineCatalogSyncService {
             }
         }
 
+        // Clean up any stale temp file left from a previous interrupted download
+        File tempFile = new File(updatesDir, TEMP_FILE_NAME);
+        if (tempFile.exists()) {
+            if (!tempFile.delete()) {
+                logger.warn("Could not delete stale temp file: {}", tempFile.getAbsolutePath());
+            } else {
+                logger.info("Cleaned up stale temp file before sync.");
+            }
+        }
+
         // Always record the attempt time, even if download fails
         state.setProperty(KEY_LAST_CHECK_MS, String.valueOf(System.currentTimeMillis()));
 
@@ -112,9 +122,19 @@ public class MedicineCatalogSyncService {
 
         } catch (Exception e) {
             saveState(stateFile, state);
+            String reason;
+            if (e.getMessage() != null && e.getMessage().contains("timed out")) {
+                reason = "Connection timed out. The catalog file is large — check your internet connection and try again.";
+            } else if (e.getMessage() != null && e.getMessage().contains("HTTP")) {
+                reason = "Server error: " + e.getMessage();
+            } else if (e.getMessage() != null && e.getMessage().contains("too small")) {
+                reason = "Download was incomplete. Please check your internet connection and try again.";
+            } else {
+                reason = "Network error. Please check your internet connection and try again.";
+            }
             logger.warn("Medicine catalog sync failed: {}", e.getMessage());
             if (forced) {
-                throw new RuntimeException("Medicine catalog sync failed: " + e.getMessage(), e);
+                throw new RuntimeException(reason, e);
             }
         }
     }

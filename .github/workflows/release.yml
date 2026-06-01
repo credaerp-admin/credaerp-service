@@ -40,7 +40,8 @@ jobs:
         with:
           name: TillioPOS-macOS-AppleSilicon
           path: packaging/output/mac/TillioPOS-macOS-AppleSilicon.dmg
-          retention-days: 7
+          retention-days: 3
+          overwrite: true
 
   build-windows:
     name: Build Windows EXE
@@ -66,7 +67,8 @@ jobs:
         with:
           name: TillioPOS-Windows
           path: packaging\output\win\TillioPOS*.exe
-          retention-days: 7
+          retention-days: 3
+          overwrite: true
 
   release:
     name: Publish GitHub Release
@@ -76,6 +78,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Delete old build artifacts
+        uses: geekyeggo/delete-artifact@v5
+        with:
+          name: |
+            TillioPOS-macOS-AppleSilicon
+            TillioPOS-Windows
+          failOnError: false
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         
