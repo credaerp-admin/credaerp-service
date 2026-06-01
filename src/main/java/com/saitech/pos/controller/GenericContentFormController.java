@@ -9,6 +9,7 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextArea;
 import javafx.stage.Stage;
+import lombok.Getter;
 
 public class GenericContentFormController {
 
@@ -17,8 +18,9 @@ public class GenericContentFormController {
     @FXML
     private TextArea descriptionArea;
 
-    private GenericContentDAO contentDAO = new GenericContentDAO();
+    private final GenericContentDAO contentDAO = new GenericContentDAO();
     private GenericContent content;
+    @Getter
     private boolean saveClicked = false;
 
     public void setGenericContent(GenericContent content) {
@@ -27,10 +29,6 @@ public class GenericContentFormController {
             nameField.setText(content.getName());
             descriptionArea.setText(content.getDescription());
         }
-    }
-
-    public boolean isSaveClicked() {
-        return saveClicked;
     }
 
     @FXML
