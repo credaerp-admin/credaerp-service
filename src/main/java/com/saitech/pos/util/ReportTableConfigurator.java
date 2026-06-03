@@ -1,6 +1,5 @@
 package com.saitech.pos.util;
 
-import javafx.beans.binding.DoubleBinding;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import com.saitech.pos.model.ColumnType;

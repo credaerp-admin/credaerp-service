@@ -23,54 +23,139 @@ public final class MedicineHsnAutoFillUtil {
     public static final String HSN_GENERAL = "30049099";
 
     private static final List<HsnRule> RULES = List.of(
+            // ============ PRIMARY HC CLASSIFICATIONS (30049071-30049099) ============
             HsnRule.of("antibiotic", HSN_ANTIBIOTIC,
-                    List.of("antibiotic", "anti biotic", "antimicrobial"),
+                    List.of("antibiotic", "anti biotic", "antimicrobial", "antibacterial", "antiinfective"),
                     List.of("cefixime", "ofloxacin", "azithromycin", "amoxicillin", "amoxycillin",
                             "cefpodoxime", "cefuroxime", "ceftriaxone", "levofloxacin", "ciprofloxacin",
                             "meropenem", "linezolid", "gentamicin", "amikacin", "doxycycline",
-                            "metronidazole", "tinidazole", "ornidazole")),
+                            "metronidazole", "tinidazole", "ornidazole", "roxithromycin", "clarithromycin",
+                            "minocycline", "tetracycline", "cloxacillin", "flucloxacillin", "piperacillin",
+                            "cephalexin", "ceftazidime", "sulfamethoxazole", "trimethoprim", "penicillin")),
+
             HsnRule.of("analgesic", HSN_ANALGESIC,
-                    List.of("analgesic", "pain killer", "anti inflammatory", "nsaid"),
+                    List.of("analgesic", "pain killer", "pain relief", "anti inflammatory", "nsaid", "painkiller"),
                     List.of("aceclofenac", "diclofenac", "paracetamol", "acetaminophen", "nimesulide",
-                            "mefenamic acid", "tramadol", "etoricoxib", "serratiopeptidase")),
+                            "mefenamic", "tramadol", "etoricoxib", "serratiopeptidase", "aspirin",
+                            "ibuprofen", "ketoprofen", "naproxen", "indomethacin", "meloxicam",
+                            "lornoxicam", "piroxicam", "tenoxicam", "diacerein", "celecoxib")),
+
             HsnRule.of("antidiabetic", HSN_ANTIDIABETIC,
-                    List.of("antidiabetic", "anti diabetic", "diabetes"),
-                    List.of("metformin", "glimepiride", "pioglitazone", "voglibose", "teneligliptin")),
+                    List.of("antidiabetic", "anti diabetic", "diabetes", "diabetic", "glucose", "sugar control"),
+                    List.of("metformin", "glimepiride", "pioglitazone", "voglibose", "teneligliptin",
+                            "sitagliptin", "januvia", "vildagliptin", "saxagliptin", "linagliptin",
+                            "gliclazide", "tolbutamide", "glibenclamide", "glyburide", "rosiglitazone",
+                            "acarbose", "miglitol", "repaglinide", "nateglinide", "glucagon",
+                            "insulin", "dapagliflozin", "empagliflozin", "canagliflozin", "alogliptin")),
+
             HsnRule.of("antihypertensive", HSN_ANTIHYPERTENSIVE,
-                    List.of("antihypertensive", "anti hypertensive", "blood pressure", "cardiac"),
+                    List.of("antihypertensive", "anti hypertensive", "blood pressure", "hypertension", "cardiac", "bp control"),
                     List.of("telmisartan", "losartan", "amlodipine", "atenolol", "metoprolol",
-                            "cilnidipine", "azilsartan", "olmesartan", "hydrochlorothiazide")),
+                            "cilnidipine", "azilsartan", "olmesartan", "hydrochlorothiazide", "nifedipine",
+                            "diltiazem", "verapamil", "lisinopril", "enalapril", "ramipril",
+                            "captopril", "perindopril", "spironolactone", "furosemide", "chlorthalidone",
+                            "indapamide", "atenolol", "propranolol", "labetalol", "carvedilol")),
+
             HsnRule.of("antiulcer", HSN_ANTIULCER,
-                    List.of("antiulcer", "anti ulcer", "ulcer", "gastro", "acid", "ppi"),
-                    List.of("omeprazole", "pantoprazole", "rabeprazole", "domperidone",
-                            "itopride", "sucralfate", "magaldrate")),
+                    List.of("antiulcer", "anti ulcer", "ulcer", "gastro", "acid", "ppi", "antacid", "gerd"),
+                    List.of("omeprazole", "pantoprazole", "rabeprazole", "lansoprazole", "esomeprazole",
+                            "dexlansoprazole", "domperidone", "itopride", "sucralfate", "magaldrate",
+                            "ranitidine", "famotidine", "cimetidine", "metoclopramide", "acidity")),
+
             HsnRule.of("respiratory", HSN_RESPIRATORY,
-                    List.of("respiratory", "cough", "cold", "asthma", "bronchodilator"),
-                    List.of("montelukast", "levosalbutamol", "salbutamol", "budesonide",
-                            "ambroxol", "guaifenesin")),
+                    List.of("respiratory", "cough", "cold", "asthma", "bronchodilator", "bronchial", "breathing"),
+                    List.of("montelukast", "levosalbutamol", "salbutamol", "budesonide", "ambroxol",
+                            "guaifenesin", "terbutaline", "formoterol", "tiotropium", "theophylline",
+                            "ipratropium", "beclometasone", "fluticasone", "zafirlukast", "zileuton")),
+
             HsnRule.of("antihistamine", HSN_ANTIHISTAMINE,
-                    List.of("antihistamine", "anti histamine", "allergy"),
+                    List.of("antihistamine", "anti histamine", "allergy", "allergic", "itching"),
                     List.of("levocetirizine", "cetirizine", "loratadine", "fexofenadine",
-                            "chlorpheniramine", "pheniramine", "promethazine", "hydroxyzine")),
+                            "chlorpheniramine", "pheniramine", "promethazine", "hydroxyzine",
+                            "rupatadine", "desloratadine", "bilastine", "astemizole", "terfenadine")),
+
             HsnRule.of("corticosteroid", HSN_CORTICOSTEROID,
-                    List.of("corticosteroid", "steroid", "glucocorticoid"),
-                    List.of("deflazacort", "methylprednisolone", "prednisolone",
-                            "hydrocortisone", "betamethasone", "beclometasone")),
+                    List.of("corticosteroid", "steroid", "glucocorticoid", "inflammation"),
+                    List.of("deflazacort", "methylprednisolone", "prednisolone", "hydrocortisone",
+                            "betamethasone", "beclometasone", "dexamethasone", "triamcinolone",
+                            "fluticasone", "mometasone", "clobetasol")),
+
             HsnRule.of("antiepileptic", HSN_ANTIEPILEPTIC,
-                    List.of("antiepileptic", "anti epileptic", "seizure", "neurology"),
-                    List.of("clonazepam", "valproate", "levetiracetam", "carbamazepine", "zolpidem")),
-            HsnRule.of("vitamin", HSN_VITAMIN,
-                    List.of("vitamin", "supplement", "nutrition", "calcium"),
-                    List.of("methylcobalamin", "vitamin b12", "folic acid", "calcium")),
+                    List.of("antiepileptic", "anti epileptic", "seizure", "neurology", "epilepsy"),
+                    List.of("clonazepam", "valproate", "levetiracetam", "carbamazepine", "zolpidem",
+                            "phenytoin", "phenobarbitone", "lamotrigine", "oxcarbazepine", "diazepam",
+                            "lorazepam", "ethosuximide", "gabapentin", "pregabalin")),
+
+            HsnRule.of("vitamin_mineral", HSN_VITAMIN,
+                    List.of("vitamin", "supplement", "nutrition", "calcium", "mineral", "electrolyte", "nutrient"),
+                    List.of("methylcobalamin", "vitamin b12", "folic acid", "calcium", "iron",
+                            "zinc", "magnesium", "potassium", "sodium", "vitamin d", "vitamin c",
+                            "ascorbic acid", "cyanocobalamin", "pyridoxine", "thiamine", "riboflavin",
+                            "vitamin b", "vitamin e", "vitamin a", "selenium", "chromium", "copper")),
+
             HsnRule.of("antifungal", HSN_ANTIFUNGAL,
-                    List.of("antifungal", "anti fungal", "fungal"),
-                    List.of("fluconazole", "itraconazole", "terbinafine", "ketoconazole")),
+                    List.of("antifungal", "anti fungal", "fungal", "antifungal"),
+                    List.of("fluconazole", "itraconazole", "terbinafine", "ketoconazole",
+                            "miconazole", "clotrimazole", "griseofulvin", "amphotericin", "voriconazole",
+                            "posaconazole", "caspofungin", "anidulafungin")),
+
             HsnRule.of("antiviral", HSN_ANTIVIRAL,
                     List.of("antiviral", "anti viral", "viral"),
-                    List.of("acyclovir", "zidovudine")),
+                    List.of("acyclovir", "zidovudine", "valacyclovir", "famciclovir", "oseltamivir",
+                            "zanamivir", "ribavirin", "ganciclovir", "foscarnet", "stavudine", "didanosine")),
+
             HsnRule.of("immunosuppressant", HSN_IMMUNOSUPPRESSANT,
                     List.of("immunosuppressant", "immuno suppressant", "transplant", "immune"),
-                    List.of("azathioprine", "methotrexate"))
+                    List.of("azathioprine", "methotrexate", "mycophenolate", "cyclosporine",
+                            "tacrolimus", "sirolimus", "everolimus", "basiliximab", "daclizumab")),
+
+            // ============ ADDITIONAL HSN CATEGORIES (30049074) ============
+            HsnRule.of("statin", "30049074",
+                    List.of("statin", "cholesterol", "lipid", "lipidlowering", "dyslipidemia"),
+                    List.of("atorvastatin", "simvastatin", "rosuvastatin", "pravastatin",
+                            "lovastatin", "fluvastatin", "pitavastatin", "cerivastatin")),
+
+            HsnRule.of("antiplatelets", "30049074",
+                    List.of("antiplatelet", "anticoagulant", "blood thinner", "anticlotting", "anticoagulation"),
+                    List.of("aspirin", "warfarin", "clopidogrel", "dabigatran", "apixaban",
+                            "rivaroxaban", "edoxaban", "heparin", "enoxaparin", "dalteparin",
+                            "tinzaparin", "fondaparinux", "ticagrelor", "prasugrel")),
+
+            HsnRule.of("thyroid", "30049074",
+                    List.of("thyroid", "thyroid hormone", "hypothyroid"),
+                    List.of("levothyroxine", "liothyronine", "thyroxine", "propylthiouracil", "methimazole",
+                            "potassium iodide", "sodium iodide")),
+
+            HsnRule.of("psychiatric", "30049099",
+                    List.of("psychiatric", "antidepressant", "depression", "anxiety", "antipsychotic", "schizophrenia", "mental"),
+                    List.of("fluoxetine", "sertraline", "paroxetine", "escitalopram", "citalopram",
+                            "venlafaxine", "duloxetine", "mirtazapine", "amitriptyline", "nortriptyline",
+                            "aripiprazole", "olanzapine", "risperidone", "quetiapine", "haloperidol",
+                            "chlorpromazine", "fluphenazine", "buspirone", "alprazolam", "lorazepam")),
+
+            HsnRule.of("antiinflamm", "30049085",
+                    List.of("anti inflammatory", "inflammation", "inflammatory"),
+                    List.of("sulphasalazine", "mesalamine", "infliximab", "adalimumab", "etanercept",
+                            "leflunomide", "sulfasalazine")),
+
+            HsnRule.of("antihepatitis", "30049091",
+                    List.of("hepatitis", "antiviral", "liver"),
+                    List.of("interferon", "ribavirin", "lamivudine", "adefovir", "entecavir", "tenofovir")),
+
+            HsnRule.of("antiretroviral", "30049091",
+                    List.of("hiv", "antiretroviral", "art"),
+                    List.of("efavirenz", "tenofovir", "emtricitabine", "abacavir", "zidovudine",
+                            "lopinavir", "ritonavir", "atazanavir", "darunavir")),
+
+            HsnRule.of("dermatological", "30049099",
+                    List.of("dermatological", "skin", "eczema", "psoriasis", "acne"),
+                    List.of("tretinoin", "adapalene", "benzoyl peroxide", "salicylic", "sulfur",
+                            "permethrin", "lindane", "acitretin", "isotretinoin")),
+
+            HsnRule.of("ophthalmic", "30049099",
+                    List.of("eye", "ophthalmic", "ocular", "glaucoma"),
+                    List.of("timolol", "dorzolamide", "latanoprost", "bimatoprost", "travoprost",
+                            "brimonidine", "apraclonidine"))
     );
 
     private MedicineHsnAutoFillUtil() {
@@ -113,6 +198,8 @@ public final class MedicineHsnAutoFillUtil {
         if (normalizedCategory.isBlank()) {
             return null;
         }
+
+        // First pass: exact substring matches
         for (HsnRule rule : RULES) {
             for (String keyword : rule.categoryKeywords) {
                 if (normalizedCategory.contains(keyword)) {
@@ -120,6 +207,16 @@ public final class MedicineHsnAutoFillUtil {
                 }
             }
         }
+
+        // Second pass: partial/prefix matches (for typing like "diab" → "diabetes")
+        for (HsnRule rule : RULES) {
+            for (String keyword : rule.categoryKeywords) {
+                if (keyword.startsWith(normalizedCategory)) {
+                    return rule;
+                }
+            }
+        }
+
         return null;
     }
 
@@ -130,20 +227,38 @@ public final class MedicineHsnAutoFillUtil {
 
         HsnRule bestRule = null;
         int bestScore = 0;
+        int bestPrefixScore = 0;  // Track prefix matches separately (higher priority)
+
         for (HsnRule rule : RULES) {
             int score = countKeywordMatches(searchableText, rule.ingredientKeywords);
-            if (score > bestScore) {
+
+            // Count how many keywords START with the search text (prefix matches)
+            int prefixScore = 0;
+            for (String keyword : rule.ingredientKeywords) {
+                if (keyword.startsWith(searchableText) && !searchableText.isBlank()) {
+                    prefixScore++;
+                }
+            }
+
+            // Prefix matches take priority over substring matches
+            if (prefixScore > bestPrefixScore) {
+                bestPrefixScore = prefixScore;
+                bestScore = score;
+                bestRule = rule;
+            } else if (prefixScore == bestPrefixScore && score > bestScore) {
                 bestScore = score;
                 bestRule = rule;
             }
         }
-        return bestScore > 0 ? bestRule : null;
+
+        return (bestScore > 0 || bestPrefixScore > 0) ? bestRule : null;
     }
 
     private static int countKeywordMatches(String searchableText, List<String> keywords) {
         int count = 0;
         for (String keyword : keywords) {
-            if (searchableText.contains(keyword)) {
+            // Support both: keyword in text, OR text in keyword (for partial typing like "janu" matching "januvia")
+            if (searchableText.contains(keyword) || keyword.startsWith(searchableText)) {
                 count++;
             }
         }
@@ -151,8 +266,15 @@ public final class MedicineHsnAutoFillUtil {
     }
 
     private static String firstMatchingKeyword(String searchableText, List<String> keywords) {
+        // First priority: exact substring match
         for (String keyword : keywords) {
             if (searchableText.contains(keyword)) {
+                return keyword;
+            }
+        }
+        // Second priority: keyword starts with the search text (for partial typing like "janu" → "januvia")
+        for (String keyword : keywords) {
+            if (keyword.startsWith(searchableText) && !searchableText.isBlank()) {
                 return keyword;
             }
         }

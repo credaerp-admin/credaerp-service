@@ -9,6 +9,7 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextArea;
 import javafx.stage.Stage;
+import lombok.Getter;
 
 public class GroupFormController {
 
@@ -17,8 +18,9 @@ public class GroupFormController {
     @FXML
     private TextArea descriptionArea;
 
-    private GroupDAO groupDAO = new GroupDAO();
+    private final GroupDAO groupDAO = new GroupDAO();
     private ItemGroup group;
+    @Getter
     private boolean saveClicked = false;
 
     public void setGroup(ItemGroup group) {
@@ -27,10 +29,6 @@ public class GroupFormController {
             nameField.setText(group.getName());
             descriptionArea.setText(group.getDescription());
         }
-    }
-
-    public boolean isSaveClicked() {
-        return saveClicked;
     }
 
     @FXML

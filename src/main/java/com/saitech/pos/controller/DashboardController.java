@@ -12,21 +12,29 @@ import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.ItemBatch;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.util.TableFormatUtil;
+import javafx.scene.chart.AreaChart;
+import javafx.scene.chart.BarChart;
+import javafx.scene.chart.PieChart;
+import javafx.scene.chart.XYChart;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextField;
 import org.controlsfx.control.textfield.TextFields;
 import org.controlsfx.control.textfield.AutoCompletionBinding;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
-import javafx.scene.control.*;
-import javafx.scene.chart.*;
 import javafx.scene.layout.HBox;
 import javafx.scene.control.cell.PropertyValueFactory;
-import javafx.animation.Animation;
-import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.scene.layout.VBox;
-import javafx.util.Duration;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.Map;
@@ -51,7 +59,7 @@ public class DashboardController implements Initializable {
     private static final int EXPIRY_PREVIEW_LIMIT = 12;
     private static final int ANALYTICS_REFRESH_COOLDOWN_MINUTES = 60;
     private static final java.time.Duration BACKUP_WARNING_THRESHOLD = java.time.Duration.ofHours(24);
-    private static final Executor BACKGROUND_EXECUTOR = task -> AppExecutor.executeDbTask(task);
+    private static final Executor BACKGROUND_EXECUTOR = AppExecutor::executeDbTask;
 
     @FXML
     private ScrollPane dashboardRoot;
@@ -61,11 +69,6 @@ public class DashboardController implements Initializable {
     private Label inventoryQtyLabel, todaySaleLabel, todayPurchaseLabel, expiryLabel;
     @FXML
     private Label monthSaleLabel, profitLabel, valueAtRiskLabel;
-    // NOTE: customersLabel and vendorsLabel removed - not defined in dashboard.fxml
-    // These metrics are shown in the top bar area or can be added later if needed
-    // @FXML
-    // private Label customersLabel, vendorsLabel;
-
     @FXML
     private AreaChart<String, Number> salesChart;
     @FXML

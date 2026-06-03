@@ -6,9 +6,9 @@ cd "$(dirname "$0")/.."
 
 # Configuration
 APP_NAME="TillioPOS"
-APP_VERSION="1.0.1"
+APP_VERSION="${APP_VERSION:-2.1.0}"
 MAIN_CLASS="com.saitech.pos.Launcher"
-FAT_JAR="pos-1.0-SNAPSHOT.jar"
+FAT_JAR="${FAT_JAR:-pos-2.1.0.jar}"
 # Modules identified by jdeps plus desktop/security extensions for JavaFX/Postgres/HTTPS
 MODULES="java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml"
 OUTPUT_DIR="packaging/output/mac"

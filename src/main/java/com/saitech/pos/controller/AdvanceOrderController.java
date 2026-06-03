@@ -6,7 +6,6 @@ import com.saitech.pos.dao.HeldSaleDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.model.AdvanceOrder;
 import com.saitech.pos.model.AdvanceOrderItem;
-import com.saitech.pos.model.Customer;
 import com.saitech.pos.model.HeldSale;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.model.ItemBatch;
@@ -18,7 +17,6 @@ import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.PosWorkflowContext;
 import com.saitech.pos.util.PrinterUtil;
-import com.saitech.pos.util.SessionManager;
 import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -58,10 +56,7 @@ import java.util.HashMap;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Set;
 import java.util.ResourceBundle;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Controller for the Advance Orders Management screen.

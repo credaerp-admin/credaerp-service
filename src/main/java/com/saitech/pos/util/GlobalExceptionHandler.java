@@ -9,7 +9,6 @@ import javafx.scene.layout.Priority;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import com.saitech.pos.util.AppLogger;
 
 public class GlobalExceptionHandler implements Thread.UncaughtExceptionHandler {
 

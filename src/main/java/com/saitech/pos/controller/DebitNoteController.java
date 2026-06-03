@@ -12,7 +12,15 @@ import com.saitech.pos.util.SessionManager;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
-import javafx.scene.control.*;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.control.cell.TextFieldTableCell;
 import javafx.stage.Stage;
@@ -60,10 +68,10 @@ public class DebitNoteController {
     @FXML private ProgressIndicator debitNoteProgress;
     @FXML private Button saveDebitNoteBtn;
 
-    private PurchaseDAO purchaseDAO = new PurchaseDAO();
-    private PurchaseReturnDAO returnDAO = new PurchaseReturnDAO();
+    private final PurchaseDAO purchaseDAO = new PurchaseDAO();
+    private final PurchaseReturnDAO returnDAO = new PurchaseReturnDAO();
     private PurchaseInvoice currentInvoice;
-    private ObservableList<DebitItemWrapper> tableItems = FXCollections.observableArrayList();
+    private final ObservableList<DebitItemWrapper> tableItems = FXCollections.observableArrayList();
 
     @FXML
     public void initialize() {

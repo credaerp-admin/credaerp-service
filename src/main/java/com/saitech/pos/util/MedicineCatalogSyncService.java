@@ -54,7 +54,14 @@ public class MedicineCatalogSyncService {
      * Download the remote catalog CSV if the check interval has elapsed (or
      * {@code forced} is {@code true}) and stage it for import.
      *
-     * @param forced skip the time-gate and force a fresh download attempt
+     * <p><b>Behavior:</b>
+     * <ul>
+     *   <li>Non-forced (auto-sync): Respects ETag cache and check interval
+     *   <li>Forced with empty database (first-time): Clears ETag cache, forces fresh download
+     *   <li>Forced with data (manual re-sync): Clears ETag cache, checks for updates
+     * </ul>
+     *
+     * @param forced skip the time-gate and force a fresh download attempt (user clicked "Sync now")
      * @throws RuntimeException only when {@code forced} and the download fails
      */
     public void stageRemoteUpdate(boolean forced) {
@@ -110,10 +117,22 @@ public class MedicineCatalogSyncService {
         try {
             logger.info("Checking for medicine catalog update at: {}", url);
             String knownEtag = state.getProperty(KEY_LAST_ETAG, "");
+
+            // When forced (user clicked "Sync now"), ignore cached ETag to force fresh download
+            if (forced && !knownEtag.isEmpty()) {
+                logger.info("Forced sync: Clearing cached ETag to ensure fresh download from server...");
+                knownEtag = "";
+            }
+
             String newEtag   = downloadIfChanged(url, stagedFile, knownEtag);
 
             if (newEtag == null) {
-                logger.info("Medicine catalog is already up to date (ETag match).");
+                if (forced) {
+                    logger.warn("UNEXPECTED: Forced sync but remote server returned 304 (Not Modified). " +
+                               "This may indicate the remote file hasn't changed. Verify your internet connection and remote URL.");
+                } else {
+                    logger.info("Medicine catalog is already up to date (ETag match).");
+                }
             } else {
                 state.setProperty(KEY_LAST_ETAG, newEtag);
                 logger.info("Medicine catalog update staged successfully: {}", stagedFile.getName());
@@ -141,7 +160,8 @@ public class MedicineCatalogSyncService {
 
     /**
      * Persist the SHA-256 of a successfully applied update file so duplicate
-     * re-imports can be detected on subsequent boots.
+     * re-imports can be detected on subsequent boots. Also mark the ETag as applied
+     * so it won't be re-downloaded unnecessarily.
      */
     public void markApplied(File appliedFile) {
         if (appliedFile == null || !appliedFile.exists()) return;
@@ -149,6 +169,10 @@ public class MedicineCatalogSyncService {
             File stateFile   = new File(resolveUpdatesDir(), SYNC_STATE_FILE_NAME);
             Properties state = loadState(stateFile);
             state.setProperty(KEY_LAST_APPLIED_SHA, sha256Hex(appliedFile));
+            // IMPORTANT: Preserve the current ETag so the file won't be re-downloaded
+            // If ETag is not set, get it from the staged file's download response
+            // For now, just ensure we save current state (ETag should already be set from download)
+            logger.info("Marking medicine update as applied. ETag state preserved: {}", state.getProperty(KEY_LAST_ETAG, "not set"));
             saveState(stateFile, state);
         } catch (Exception e) {
             logger.debug("Could not persist medicine sync applied marker", e);

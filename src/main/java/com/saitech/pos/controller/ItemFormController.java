@@ -1,6 +1,19 @@
 package com.saitech.pos.controller;
 
 import javafx.collections.ObservableList;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
+import javafx.scene.control.TextInputDialog;
+import javafx.scene.control.Tooltip;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,7 +58,6 @@ import org.controlsfx.control.textfield.TextFields;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;
-import javafx.scene.control.*;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.util.StringConverter;
@@ -136,19 +148,19 @@ public class ItemFormController {
     @FXML private TextField matrixSizesField;
 
 
-    private ItemDAO itemDAO = new ItemDAO();
-    private CategoryDAO categoryDAO = new CategoryDAO();
-    private ManufacturerDAO manufacturerDAO = new ManufacturerDAO();
-    private BrandDAO brandDAO = new BrandDAO();
-    private ScheduleDAO scheduleDAO = new ScheduleDAO();
-    private TaxDAO taxDAO = new TaxDAO();
-    private UnitDAO unitDAO = new UnitDAO();
-    private RackDAO rackDAO = new RackDAO();
-    private MedicineMasterDAO medicineMasterDAO = new MedicineMasterDAO();
+    private final ItemDAO itemDAO = new ItemDAO();
+    private final CategoryDAO categoryDAO = new CategoryDAO();
+    private final ManufacturerDAO manufacturerDAO = new ManufacturerDAO();
+    private final BrandDAO brandDAO = new BrandDAO();
+    private final ScheduleDAO scheduleDAO = new ScheduleDAO();
+    private final TaxDAO taxDAO = new TaxDAO();
+    private final UnitDAO unitDAO = new UnitDAO();
+    private final RackDAO rackDAO = new RackDAO();
+    private final MedicineMasterDAO medicineMasterDAO = new MedicineMasterDAO();
 
-    private ItemVariantDAO variantDAO = new ItemVariantDAO();
-    private ObservableList<ItemVariant> itemVariants = FXCollections.observableArrayList();
-    private HsnMasterDAO hsnMasterDAO = new HsnMasterDAO();
+    private final ItemVariantDAO variantDAO = new ItemVariantDAO();
+    private final ObservableList<ItemVariant> itemVariants = FXCollections.observableArrayList();
+    private final HsnMasterDAO hsnMasterDAO = new HsnMasterDAO();
 
     private Item currentItem;
     private long medicineAutoFillVersion = 0;
@@ -359,27 +371,34 @@ public class ItemFormController {
             });
         }
 
-        if (nameField != null) {
-            nameField.textProperty().addListener((obs, oldVal, newVal) -> refreshAutoSuggestedHsn(false));
-        }
-        if (genericNameField != null) {
-            genericNameField.textProperty().addListener((obs, oldVal, newVal) -> refreshAutoSuggestedHsn(false));
-        }
+        // NOTE: HSN code is NOW only auto-populated when medicine is SELECTED from dropdown,
+        // not while user is typing (for better UX). Listeners removed to prevent mid-typing HSN changes.
+        // See setupAutocomplete() where HSN refresh is triggered on setOnAutoCompleted() event.
+
+        // Allow category change to refresh HSN (valid use case since category affects HSN classification)
         if (categoryComboBox != null) {
-            categoryComboBox.valueProperty().addListener((obs, oldVal, newVal) -> refreshAutoSuggestedHsn(false));
+            categoryComboBox.valueProperty().addListener((obs, oldVal, newVal) -> {
+                if (oldVal != newVal && newVal != null) {
+                    // Only refresh if category actually changed to avoid redundant calls
+                    refreshAutoSuggestedHsn(true);
+                }
+            });
         }
     }
 
     private void setupAutocomplete() {
         // Converter to make generic fields display well in suggestion menus but 
         // return correct string when selected
-        StringConverter<MedicineMaster> nameConverter = new StringConverter<MedicineMaster>() {
+        StringConverter<MedicineMaster> nameConverter = new StringConverter<>() {
             @Override
             public String toString(MedicineMaster mm) {
                 return mm == null ? "" : mm.getBrandName();
             }
+
             @Override
-            public MedicineMaster fromString(String string) { return null; }
+            public MedicineMaster fromString(String string) {
+                return null;
+            }
         };
 
         StringConverter<MedicineMaster> genericConverter = new StringConverter<MedicineMaster>() {
@@ -406,6 +425,8 @@ public class ItemFormController {
             if (selected != null) {
                 genericNameField.setText(selected.getGenericName());
             }
+            // HSN code auto-population triggered only when medicine is SELECTED from dropdown
+            refreshAutoSuggestedHsn(true);
         });
 
         // Bind autocomplete to genericNameField for lookup of vast data
@@ -423,6 +444,8 @@ public class ItemFormController {
             if (selected != null) {
                 nameField.setText(selected.getBrandName());
             }
+            // HSN code auto-population triggered only when medicine is SELECTED from dropdown
+            refreshAutoSuggestedHsn(true);
         });
 
         // 🟢 Performance Optimization: Use autocomplete instead of pre-loading 250k brands
