@@ -926,24 +926,27 @@ public class ItemDAO {
         List<com.saitech.pos.controller.StockAdjustmentController.AdjustmentItem> items = new ArrayList<>();
         String trimmedQuery = query != null ? query.trim() : "";
         
-        // Use UNION to get both batches (medicine) and variants (retail)
+        // Use UNION to get both batches and variant-level stock for retail.
         StringBuilder sql = new StringBuilder();
-        sql.append("SELECT id as batch_id, NULL as variant_id, item_id, item_name, NULL as variant_name, batch_no, expiry_date, quantity, tenant_id FROM (");
-        sql.append("  SELECT ib.id, ib.item_id, i.name as item_name, ib.batch_no, ib.expiry_date, ib.quantity, ib.tenant_id ");
+        sql.append("SELECT batch_id, variant_id, item_id, item_name, variant_name, batch_no, expiry_date, quantity, tenant_id FROM (");
+        sql.append("  SELECT ib.id AS batch_id, CAST(NULL AS INTEGER) AS variant_id, ib.item_id, i.name AS item_name, ");
+        sql.append("         CAST(NULL AS VARCHAR) AS variant_name, ib.batch_no, ib.expiry_date, ib.quantity, ib.tenant_id ");
         sql.append("  FROM item_batch ib JOIN item i ON ib.item_id = i.id AND i.tenant_id = ib.tenant_id ");
         sql.append("  WHERE ib.quantity > 0 AND ib.tenant_id = ? ");
         if (!trimmedQuery.isEmpty()) {
             sql.append("  AND (i.name ILIKE ? OR ib.batch_no ILIKE ?) ");
         }
         sql.append("  UNION ALL ");
-        sql.append("  SELECT NULL as id, iv.item_id, i.name as item_name, NULL as batch_no, NULL as expiry_date, iv.current_stock as quantity, iv.tenant_id ");
+        sql.append("  SELECT CAST(NULL AS INTEGER) AS batch_id, iv.id AS variant_id, iv.item_id, i.name AS item_name, ");
+        sql.append("         iv.variant_name, CAST(NULL AS VARCHAR) AS batch_no, CAST(NULL AS DATE) AS expiry_date, ");
+        sql.append("         iv.current_stock AS quantity, iv.tenant_id ");
         sql.append("  FROM item_variant iv JOIN item i ON iv.item_id = i.id AND i.tenant_id = iv.tenant_id ");
         sql.append("  WHERE iv.current_stock > 0 AND iv.tenant_id = ? ");
         if (!trimmedQuery.isEmpty()) {
-            sql.append("  AND (i.name ILIKE ? OR iv.variant_name ILIKE ?) ");
+            sql.append("  AND (i.name ILIKE ? OR iv.variant_name ILIKE ? OR iv.sku ILIKE ?) ");
         }
         sql.append(") combined ");
-        sql.append("ORDER BY item_name, expiry_date NULLS LAST, batch_id NULLS LAST ");
+        sql.append("ORDER BY item_name, variant_name NULLS FIRST, expiry_date NULLS LAST, batch_id NULLS LAST ");
         if (limit > 0) {
             sql.append("LIMIT ?");
         }
@@ -961,6 +964,7 @@ public class ItemDAO {
             ps.setInt(parameterIndex++, tenantId);
             if (!trimmedQuery.isEmpty()) {
                 String likeQuery = "%" + trimmedQuery + "%";
+                ps.setString(parameterIndex++, likeQuery);
                 ps.setString(parameterIndex++, likeQuery);
                 ps.setString(parameterIndex++, likeQuery);
             }

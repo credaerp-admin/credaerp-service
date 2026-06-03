@@ -12,8 +12,37 @@ public class EncryptionUtil {
     private static final int TAG_LENGTH_BIT = 128;
     private static final int IV_LENGTH_BYTE = 12;
     
-    // Fixed key derivation pepper (In a real enterprise app, this would be in a keystore)
-    private static final String PEPPER = "ArogyaPOS_Enterprise_Hardened_Key_2026";
+    // Key derivation pepper loaded dynamically from Environment or Keystore file, with fallback
+    private static final String DEFAULT_PEPPER = "ArogyaPOS_Enterprise_Hardened_Key_2026";
+    private static final String PEPPER = loadPepper();
+
+    private static String loadPepper() {
+        // 1. Try environment variable
+        String envPepper = System.getenv("TILLIO_PEPPER");
+        if (envPepper != null && !envPepper.trim().isEmpty()) {
+            return envPepper.trim();
+        }
+
+        // 2. Try ~/Tillio/keystore file
+        String userHome = System.getProperty("user.home");
+        if (userHome != null) {
+            java.io.File keystoreFile = new java.io.File(userHome + "/Tillio/keystore");
+            if (keystoreFile.exists() && keystoreFile.isFile()) {
+                try {
+                    byte[] bytes = java.nio.file.Files.readAllBytes(keystoreFile.toPath());
+                    String filePepper = new String(bytes, StandardCharsets.UTF_8).trim();
+                    if (!filePepper.isEmpty()) {
+                        return filePepper;
+                    }
+                } catch (Exception e) {
+                    System.err.println("Warning: Failed to read pepper from keystore file: " + e.getMessage());
+                }
+            }
+        }
+
+        // 3. Fallback to default pepper
+        return DEFAULT_PEPPER;
+    }
 
     public static String encrypt(String plainText) {
         try {
