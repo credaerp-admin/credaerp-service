@@ -589,14 +589,17 @@ public class PurchaseDAO {
 
     private List<PurchaseItem> getItemsForPurchaseInvoice(Connection conn, int invoiceId) throws SQLException {
         List<PurchaseItem> items = new ArrayList<>();
-        String sql = "SELECT pi.*, COALESCE(i.name, pi.item_name) as display_name, i.generic_name, COALESCE(pi.unit_ratio, i.ratio, 1) as unit_ratio, " +
+        String sql = "SELECT pi.*, " +
+                "COALESCE(i.name, pi.item_name) || COALESCE(' [' || iv.variant_name || ']', '') as display_name, " +
+                "i.generic_name, COALESCE(pi.unit_ratio, i.ratio, 1) as unit_ratio, " +
                 "COALESCE(adj.adjusted_qty, 0) as adjusted_qty, " +
                 "COALESCE(adj.adjusted_free_qty, 0) as adjusted_free_qty, " +
                 "GREATEST(pi.quantity - COALESCE(adj.adjusted_qty, 0), 0) as eligible_qty, " +
                 "GREATEST(pi.free_quantity - COALESCE(adj.adjusted_free_qty, 0), 0) as eligible_free_qty, " +
-                "COALESCE(ib.quantity, 0) as physical_stock, ib.vendor_id, v.name as vendor_name " +
+                "COALESCE(iv.current_stock, ib.quantity, 0) as physical_stock, ib.vendor_id, v.name as vendor_name " +
                 "FROM purchase_item pi " +
                 "LEFT JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id " +
+                "LEFT JOIN item_variant iv ON pi.variant_id = iv.id AND iv.tenant_id = pi.tenant_id " +
                 "LEFT JOIN item_batch ib ON pi.batch_id = ib.id AND pi.tenant_id = ib.tenant_id " +
                 "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = ib.tenant_id " +
                 "LEFT JOIN (" +

@@ -14,6 +14,8 @@ public class PurchaseReturnItem {
     private int purchaseItemId;
     private int itemId;
     private int batchId;
+    private Integer variantId;
+    private String variantName;
     private String itemName;
     private String batchNo;
     private int quantity;
