@@ -153,10 +153,18 @@ public class MedicineMasterDAO {
         logger.debug("Runtime index removal is disabled; imports keep Flyway-managed indexes online.");
     }
 
-    private boolean isEmpty(Connection conn) throws SQLException {
-        try (Statement st = conn.createStatement();
+    /**
+     * Check if the medicine_master table is empty.
+     * Used to determine if first-time setup should force a download.
+     */
+    public boolean isEmpty() {
+        try (Connection conn = DatabaseUtil.getConnection();
+             Statement st = conn.createStatement();
              ResultSet rs = st.executeQuery("SELECT 1 FROM medicine_master LIMIT 1")) {
             return !rs.next();
+        } catch (SQLException e) {
+            logger.warn("Could not check if medicine_master is empty", e);
+            return false; // Conservative: assume non-empty to avoid forcing download
         }
     }
 

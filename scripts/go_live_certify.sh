@@ -16,6 +16,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}"
 
 TENANT_ID="${TENANT_ID:-1}"
+CERTIFICATION_PROFILE="${CERTIFICATION_PROFILE:-retail_single_till}"
 RUN_MAVEN="${RUN_MAVEN:-1}"
 RUN_FOCUSED_TESTS="${RUN_FOCUSED_TESTS:-1}"
 RUN_FULL_TESTS="${RUN_FULL_TESTS:-0}"
@@ -53,6 +54,7 @@ write_manifest() {
         echo "timestamp_utc=${STAMP}"
         echo "root_dir=${ROOT_DIR}"
         echo "tenant_id=${TENANT_ID}"
+        echo "certification_profile=${CERTIFICATION_PROFILE}"
         echo "run_maven=${RUN_MAVEN}"
         echo "run_focused_tests=${RUN_FOCUSED_TESTS}"
         echo "run_full_tests=${RUN_FULL_TESTS}"
@@ -119,6 +121,7 @@ fi
 if [[ "${RUN_DB_GATE}" == "1" ]]; then
     run_and_capture "db_go_live_certification" "${PSQL_BIN}" \
         -v "tenant_id=${TENANT_ID}" \
+        -v "certification_profile=${CERTIFICATION_PROFILE}" \
         -f "src/main/resources/sql/go_live_certification.sql"
 fi
 

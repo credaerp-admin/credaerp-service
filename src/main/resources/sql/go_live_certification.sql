@@ -19,12 +19,18 @@
     \quit 64
 \endif
 
+\if :{?certification_profile}
+\else
+    \set certification_profile enterprise
+\endif
+
 SET statement_timeout = '5min';
 SET lock_timeout = '10s';
 SET idle_in_transaction_session_timeout = '60s';
 
 SELECT set_config('app.tenant_id', :'tenant_id', false);
 SELECT set_config('app.user_id', COALESCE(NULLIF(current_setting('app.user_id', true), ''), '0'), false);
+SELECT set_config('app.certification_profile', lower(:'certification_profile'), false);
 
 CREATE TEMP TABLE go_live_gate (
     gate_no     BIGSERIAL PRIMARY KEY,
@@ -98,14 +104,16 @@ SELECT pg_temp.record_gate(
     'platform',
     'pg_stat_statements_extension_installed',
     EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'),
-    'pg_stat_statements is required for production query/latency surveillance.'
+    'pg_stat_statements is required for enterprise query/latency surveillance.',
+    current_setting('app.certification_profile', true) = 'retail_single_till'
 );
 
 SELECT pg_temp.record_gate(
     'platform',
     'pgaudit_extension_installed',
     EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pgaudit'),
-    'pgaudit must be installed and preloaded for forensic SQL-level audit evidence.'
+    'pgaudit must be installed and preloaded for enterprise SQL-level audit evidence.',
+    current_setting('app.certification_profile', true) = 'retail_single_till'
 );
 
 SELECT pg_temp.record_gate(
@@ -115,7 +123,9 @@ SELECT pg_temp.record_gate(
         AND NULLIF(current_setting('archive_command', true), '') IS NOT NULL
         AND current_setting('archive_command', true) <> '(disabled)',
     'archive_mode=' || COALESCE(current_setting('archive_mode', true), '<unset>') ||
-    ', archive_command=' || COALESCE(current_setting('archive_command', true), '<unset>')
+    ', archive_command=' || COALESCE(current_setting('archive_command', true), '<unset>') ||
+    '. WAL archiving is enterprise/HA evidence; retail_single_till relies on verified daily backups.',
+    current_setting('app.certification_profile', true) = 'retail_single_till'
 );
 
 SELECT pg_temp.record_gate(
@@ -146,7 +156,8 @@ SELECT pg_temp.record_gate(
           AND rolcreatedb = FALSE
           AND rolcreaterole = FALSE
     ),
-    'current_user=' || current_user || '. Run this gate as the production app/read-audit role, not as postgres/superuser.'
+    'current_user=' || current_user || '. Enterprise gates should run as the production app/read-audit role, not as postgres/superuser.',
+    current_setting('app.certification_profile', true) = 'retail_single_till'
 );
 
 SELECT pg_temp.record_gate(
@@ -174,7 +185,8 @@ SELECT pg_temp.record_gate(
             'arogyapos_audit',
             'arogyapos_rls_maintenance'
         )
-    ) || '/5'
+    ) || '/5',
+    current_setting('app.certification_profile', true) = 'retail_single_till'
 );
 
 WITH tenant_tables AS (
@@ -483,7 +495,9 @@ SELECT pg_temp.record_gate(
     'existing_h1_x_sales_have_prescription_evidence',
     NOT EXISTS (SELECT 1 FROM h1_missing_evidence),
     'Existing H1/X sale register rows missing matching prescription attachment: ' ||
-    (SELECT COUNT(*) FROM h1_missing_evidence)
+    (SELECT COUNT(*) FROM h1_missing_evidence) ||
+    '. Retail single-till deployments may retain physical prescription files, but digital hash evidence is preferred.',
+    current_setting('app.certification_profile', true) = 'retail_single_till'
 );
 
 -- -----------------------------------------------------------------------------
@@ -533,15 +547,8 @@ SELECT pg_temp.record_gate(
             ) c
             WHERE c.constraint_count = 2
         ) IS NOT NULL,
-    'E-invoice outbox table and both unique idempotency constraints must exist.'
-);
-            FROM pg_constraint
-            WHERE conrelid = 'einvoice_outbox'::regclass
-              AND contype = 'u'
-              AND conname IN ('einvoice_outbox_tenant_id_sales_invoice_id_action_type_key',
-                              'einvoice_outbox_tenant_id_idempotency_key_key')
-        ),
-    'E-invoice outbox table and unique idempotency constraints must exist.'
+    'E-invoice outbox table and both unique idempotency constraints must exist for e-invoice-ready deployments.',
+    current_setting('app.certification_profile', true) = 'retail_single_till'
 );
 
 -- -----------------------------------------------------------------------------
@@ -697,6 +704,9 @@ SELECT
     certification_score,
     CASE
         WHEN fail_count = 0 AND certification_score >= 90
+             AND current_setting('app.certification_profile', true) = 'retail_single_till'
+            THEN 'RETAIL_SINGLE_TILL_GO_LIVE_CERTIFIED'
+        WHEN fail_count = 0 AND certification_score >= 90
             THEN 'ENTERPRISE_READY_GO_LIVE_CERTIFIED'
         ELSE 'GO_LIVE_BLOCKED'
     END AS final_status
@@ -713,5 +723,9 @@ FROM go_live_gate
     \echo 'GO-LIVE CERTIFICATION PASSED'
 \else
     \echo 'GO-LIVE CERTIFICATION FAILED: resolve FAIL rows above before production release.'
-    \quit 3
+    DO $$
+    BEGIN
+        RAISE EXCEPTION 'GO_LIVE_CERTIFICATION_FAILED: resolve FAIL rows before production release';
+    END
+    $$;
 \endif

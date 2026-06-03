@@ -27,7 +27,7 @@ Tillio follows **Semantic Versioning (SemVer)**:
 | Minor | `0.Y.0` | New features, new Flyway migrations, new reports |
 | Patch | `0.0.Z` | Bug fixes, UI corrections, configuration updates |
 
-**Release Tag Format:** `v{MAJOR}.{MINOR}.{PATCH}` e.g., `v1.0.1`
+**Release Tag Format:** `v{MAJOR}.{MINOR}.{PATCH}` e.g., `v2.1.0`
 
 ---
 
@@ -36,7 +36,7 @@ Tillio follows **Semantic Versioning (SemVer)**:
 ```
 main ─────────────────────────────────────────────►  (Production)
   │
-  └── release/v1.0.0 ──────────────────────────────►  (RC Testing)
+  └── release/v2.1.0 ──────────────────────────────►  (RC Testing)
          │
          └── develop ────────────────────────────────► (Integration)
                 │
@@ -122,7 +122,7 @@ To generate the `.dmg` application installer on a macOS build machine:
 ```
 
 **What the script does:**
-- Compiles and packages the Maven fat JAR (`pos-1.0-SNAPSHOT.jar`).
+- Compiles and packages the Maven fat JAR (`pos-2.1.0.jar`).
 - Generates a customized JRE (`custom-jre`) via `jlink` containing only the required modules:
   `java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml`
 - Packages the fat JAR, custom JRE, application metadata, and icons into a native disk image (`packaging/output/mac/TillioPOS.dmg`) configured with GC flags (`-XX:+UseZGC -XX:+ZGenerational`) and 1 GB max heap (`-Xmx1G`).
@@ -132,15 +132,20 @@ To generate the `.dmg` application installer on a macOS build machine:
 ### 5.2 Windows Packaging
 To generate the `.exe` application installer on a Windows build machine:
 1. Verify `JAVA_HOME` is set to JDK 25 in the shell context.
-2. Run the packaging batch file:
+2. Verify WiX Toolset is installed and available on `PATH`.
+3. Run the packaging batch file:
 ```cmd
 packaging\build-win.bat
 ```
 
+The Windows `.exe` cannot be generated from macOS because `jpackage --type exe`
+depends on Windows-native installer tooling. Use a Windows workstation, a
+Windows VM, or the GitHub Actions `Release Tillio POS` workflow.
+
 **What the batch file does:**
 - Executes `mvn clean package -DskipTests` to package the fat JAR.
 - Performs `jlink` assembly of the lightweight custom JRE (matching macOS modules).
-- Executes `jpackage` to build the Windows installer (`packaging/output/win/TillioPOS-1.0.0.exe`) configured with native installer attributes:
+- Executes `jpackage` to build the Windows installer (`packaging/output/win/TillioPOS-2.1.0.exe`) configured with native installer attributes:
   - `--win-dir-chooser` (allows custom directory path choice)
   - `--win-shortcut` (desktop shortcut generation)
   - `--win-menu` (Start Menu items creation)
@@ -167,10 +172,10 @@ Store both the installers and their respective checksums on a controlled release
 
 ```bash
 # Create an annotated release tag
-git tag -a v1.0.0 -m "Release v1.0.0 — Native jpackage deployment, ZGC active, Flyway V55 hardener"
+git tag -a v2.1.0 -m "Release v2.1.0 - Retail single-till certified release"
 
 # Push tag to origin
-git push origin v1.0.0
+git push origin v2.1.0
 ```
 
 Create a release entry in the central repository with:
@@ -191,7 +196,7 @@ Because Tillio stores client databases in the persistent directory `~/Tillio/dat
 3. Run the installer for the previous stable release.
 4. **Database Rollback:** If the new release applied database migrations that must be rolled back, restore the pre-release `pg_dump` backup file using `pg_restore` bundled with the previous installation:
 ```bash
-"{install}/runtime/pgsql/bin/pg_restore" -h 127.0.0.1 -p 5432 -U postgres -d pos_db -c "D:\TillioBackups\pre_release_v1.0.0_backup.dump"
+"{install}/runtime/pgsql/bin/pg_restore" -h 127.0.0.1 -p 5432 -U postgres -d pos_db -c "D:\TillioBackups\pre_release_v2.1.0_backup.dump"
 ```
 
 ---

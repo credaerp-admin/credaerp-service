@@ -371,27 +371,34 @@ public class ItemFormController {
             });
         }
 
-        if (nameField != null) {
-            nameField.textProperty().addListener((obs, oldVal, newVal) -> refreshAutoSuggestedHsn(false));
-        }
-        if (genericNameField != null) {
-            genericNameField.textProperty().addListener((obs, oldVal, newVal) -> refreshAutoSuggestedHsn(false));
-        }
+        // NOTE: HSN code is NOW only auto-populated when medicine is SELECTED from dropdown,
+        // not while user is typing (for better UX). Listeners removed to prevent mid-typing HSN changes.
+        // See setupAutocomplete() where HSN refresh is triggered on setOnAutoCompleted() event.
+
+        // Allow category change to refresh HSN (valid use case since category affects HSN classification)
         if (categoryComboBox != null) {
-            categoryComboBox.valueProperty().addListener((obs, oldVal, newVal) -> refreshAutoSuggestedHsn(false));
+            categoryComboBox.valueProperty().addListener((obs, oldVal, newVal) -> {
+                if (oldVal != newVal && newVal != null) {
+                    // Only refresh if category actually changed to avoid redundant calls
+                    refreshAutoSuggestedHsn(true);
+                }
+            });
         }
     }
 
     private void setupAutocomplete() {
         // Converter to make generic fields display well in suggestion menus but 
         // return correct string when selected
-        StringConverter<MedicineMaster> nameConverter = new StringConverter<MedicineMaster>() {
+        StringConverter<MedicineMaster> nameConverter = new StringConverter<>() {
             @Override
             public String toString(MedicineMaster mm) {
                 return mm == null ? "" : mm.getBrandName();
             }
+
             @Override
-            public MedicineMaster fromString(String string) { return null; }
+            public MedicineMaster fromString(String string) {
+                return null;
+            }
         };
 
         StringConverter<MedicineMaster> genericConverter = new StringConverter<MedicineMaster>() {
@@ -418,6 +425,8 @@ public class ItemFormController {
             if (selected != null) {
                 genericNameField.setText(selected.getGenericName());
             }
+            // HSN code auto-population triggered only when medicine is SELECTED from dropdown
+            refreshAutoSuggestedHsn(true);
         });
 
         // Bind autocomplete to genericNameField for lookup of vast data
@@ -435,6 +444,8 @@ public class ItemFormController {
             if (selected != null) {
                 nameField.setText(selected.getBrandName());
             }
+            // HSN code auto-population triggered only when medicine is SELECTED from dropdown
+            refreshAutoSuggestedHsn(true);
         });
 
         // 🟢 Performance Optimization: Use autocomplete instead of pre-loading 250k brands

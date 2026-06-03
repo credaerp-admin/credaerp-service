@@ -140,6 +140,10 @@ Generates a standalone installer executable (`.exe`) with options for desktop sh
 packaging\build-win.bat
 ```
 
+This command must run on Windows. Developers working on macOS should build the
+macOS `.dmg` locally and use the GitHub Actions Windows runner, or a Windows VM,
+for the `.exe` installer.
+
 **Packaging Internals:**
 1. Calls `mvn clean package -DskipTests` to package the fat JAR.
 2. Invokes `jlink` to build a customized, lightweight runtime JRE containing only required modules.

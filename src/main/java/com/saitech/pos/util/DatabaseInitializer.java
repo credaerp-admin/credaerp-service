@@ -83,49 +83,68 @@ public class DatabaseInitializer {
 
                 // PHASE 2: Urgent Background Initialization (Dashboard readiness)
                 AppExecutor.execute(() -> {
-                    logger.info("Background task: Starting urgent DB initialization (MV Refresh)...");
-                    
-                    try {
-                        // Load business profile
-                        BusinessProfile profile = new BusinessProfileDAO().getProfile();
-                        FeatureFlags.init(profile);
-                        TenantContext.setBusinessProfile(profile);
-                    } catch (Exception e) {
-                        logger.error("Error in profile initialization", e);
-                    }
+                    // Bind tenant context for this background thread
+                    int tenantId = TenantContext.getOptionalTenantId() != null
+                                 ? TenantContext.getOptionalTenantId()
+                                 : Constants.APP_TENANT_ID;
+                    TenantContext.runWithTenant(tenantId, () -> {
+                        logger.info("Background task: Starting urgent DB initialization (MV Refresh)...");
 
-                    // 1. Initial Dashboard Refresh (Sync for this thread, ensures charts load)
-                    DatabaseUtil.refreshDashboardMaterializedView(false);
-                    
-                    // 2. Start MV refresh listener (pg_notify)
-                    startDatabaseMaintenanceTasks();
+                        try {
+                            // Load business profile
+                            BusinessProfile profile = new BusinessProfileDAO().getProfile();
+                            FeatureFlags.init(profile);
+                            TenantContext.setBusinessProfile(profile);
+                        } catch (Exception e) {
+                            logger.error("Error in profile initialization", e);
+                        }
 
-                    // 3. Assess database recovery/shutdown health at startup
-                    try {
-                        logger.info("Checking database shutdown and disaster recovery health...");
-                        DisasterRecoveryService.assessLastShutdownHealth();
-                    } catch (Exception e) {
-                        logger.error("Error assessing database recovery/shutdown health", e);
-                    }
-                    
-                    logger.info("Background task: Urgent DB initialization completed.");
+                        // 1. Initial Dashboard Refresh (Sync for this thread, ensures charts load)
+                        DatabaseUtil.refreshDashboardMaterializedView(false);
+
+                        // 2. Start MV refresh listener (pg_notify)
+                        startDatabaseMaintenanceTasks();
+
+                        // 3. Assess database recovery/shutdown health at startup
+                        try {
+                            logger.info("Checking database shutdown and disaster recovery health...");
+                            DisasterRecoveryService.assessLastShutdownHealth();
+                        } catch (Exception e) {
+                            logger.error("Error assessing database recovery/shutdown health", e);
+                        }
+
+                        logger.info("Background task: Urgent DB initialization completed.");
+                    });
                 });
 
                 // PHASE 3: Heavy Background Initialization (Catalog import)
                 AppExecutor.execute(() -> {
-                    logger.info("Background task: Starting heavy DB initialization (Medicine Catalog)...");
-                    
-                    // Medicine catalog and HSN init. Schema/index DDL is Flyway-only.
-                    if (FeatureFlags.isMedicineCatalogEnabled()) {
-                        new MedicineMasterDAO().ensureInfrastructure();
-                        new HsnMasterDAO().ensureInfrastructure(true); // HSN is small and vital, keep seeding
-                        // We no longer call checkForMedicineUpdates(false) on startup 
-                        // to maximize performance. User can sync manually.
-                    } else {
-                        new HsnMasterDAO().ensureInfrastructure(true);
-                    }
-                    
-                    logger.info("Background task: Heavy DB initialization completed.");
+                    // Bind tenant context for this background thread
+                    int tenantId = TenantContext.getOptionalTenantId() != null
+                                 ? TenantContext.getOptionalTenantId()
+                                 : Constants.APP_TENANT_ID;
+                    TenantContext.runWithTenant(tenantId, () -> {
+                        logger.info("Background task: Starting heavy DB initialization (Medicine Catalog)...");
+
+                        // Medicine catalog and HSN init. Schema/index DDL is Flyway-only.
+                        if (FeatureFlags.isMedicineCatalogEnabled()) {
+                            new MedicineMasterDAO().ensureInfrastructure();
+                            new HsnMasterDAO().ensureInfrastructure(true); // HSN is small and vital, keep seeding
+
+                            // NOTE: Medicine catalog sync is now manual-only.
+                            // User must click "Sync now" to download medicines.
+                            // On first sync with empty DB, system will auto-download.
+                            // Subsequently, standard ETag caching applies.
+                            MedicineMasterDAO medicineDAO = new MedicineMasterDAO();
+                            if (medicineDAO.isEmpty()) {
+                                logger.info("Medicine database is empty. User must click 'Sync now' to download the medicine catalog.");
+                            }
+                        } else {
+                            new HsnMasterDAO().ensureInfrastructure(true);
+                        }
+
+                        logger.info("Background task: Heavy DB initialization completed.");
+                    });
                 });
 
                 initialized.set(true);
@@ -144,74 +163,89 @@ public class DatabaseInitializer {
      * and weekly query planner maintenance (ANALYZE).
      */
     private static void startDatabaseMaintenanceTasks() {
+        // Capture tenant ID from current context (should be set by caller)
+        Integer tenantId = TenantContext.getOptionalTenantId();
+        if (tenantId == null || tenantId <= 0) {
+            tenantId = Constants.APP_TENANT_ID;
+        }
+        final int contextTenantId = tenantId;
+
         // 1. Event-Driven MV Refresh (pg_notify)
         // Listen for 'dashboard_refresh' channel. Triggered by DAOs on write.
         AppExecutor.execute(() -> {
-            logger.info("Starting pg_notify listener for dashboard refreshes...");
-            // Use standalone connection to avoid pool leak detection on this long-running task
-            try (Connection conn = DatabaseUtil.getStandaloneConnection()) {
-                try (Statement stmt = conn.createStatement()) {
-                    stmt.execute("LISTEN dashboard_refresh");
-                }
-                
-                // Get underlying PGConnection for notification polling
-                org.postgresql.PGConnection pgConn = conn.unwrap(org.postgresql.PGConnection.class);
-                
-                while (!Thread.currentThread().isInterrupted()) {
-                    // Poll for notifications every 5 seconds
-                    org.postgresql.PGNotification[] notifications = pgConn.getNotifications(5000);
-                    if (notifications != null) {
-                        for (org.postgresql.PGNotification notification : notifications) {
-                            if ("dashboard_refresh".equals(notification.getName())) {
-                                logger.debug("Received pg_notify: Refreshing MV concurrently...");
-                                try {
-                                    DatabaseUtil.refreshDashboardMaterializedView(true);
-                                } catch (Exception e) {
-                                    logger.warn("Failed to refresh MV on notification: {}", e.getMessage());
+            TenantContext.runWithTenant(contextTenantId, () -> {
+                logger.info("Starting pg_notify listener for dashboard refreshes...");
+                // Use standalone connection to avoid pool leak detection on this long-running task
+                try (Connection conn = DatabaseUtil.getStandaloneConnection()) {
+                    try (Statement stmt = conn.createStatement()) {
+                        stmt.execute("LISTEN dashboard_refresh");
+                    }
+
+                    // Get underlying PGConnection for notification polling
+                    org.postgresql.PGConnection pgConn = conn.unwrap(org.postgresql.PGConnection.class);
+
+                    while (!Thread.currentThread().isInterrupted()) {
+                        // Poll for notifications every 5 seconds
+                        org.postgresql.PGNotification[] notifications = pgConn.getNotifications(5000);
+                        if (notifications != null) {
+                            for (org.postgresql.PGNotification notification : notifications) {
+                                if ("dashboard_refresh".equals(notification.getName())) {
+                                    logger.debug("Received pg_notify: Refreshing MV concurrently...");
+                                    try {
+                                        DatabaseUtil.refreshDashboardMaterializedView(true);
+                                    } catch (Exception e) {
+                                        logger.warn("Failed to refresh MV on notification: {}", e.getMessage());
+                                    }
                                 }
                             }
                         }
                     }
+                } catch (SQLException e) {
+                    if (shuttingDown.get()) {
+                        logger.debug("pg_notify listener closed cleanly during shutdown.");
+                    } else {
+                        logger.error("pg_notify listener failed: {}. Dashboard auto-refresh may be degraded.", e.getMessage());
+                    }
+                } catch (Exception e) {
+                    if (!shuttingDown.get()) {
+                        logger.error("Unexpected error in pg_notify listener", e);
+                    }
                 }
-            } catch (SQLException e) {
-                if (shuttingDown.get()) {
-                    logger.debug("pg_notify listener closed cleanly during shutdown.");
-                } else {
-                    logger.error("pg_notify listener failed: {}. Dashboard auto-refresh may be degraded.", e.getMessage());
-                }
-            } catch (Exception e) {
-                if (!shuttingDown.get()) {
-                    logger.error("Unexpected error in pg_notify listener", e);
-                }
-            }
+            });
         });
 
         // 2. Legacy Fallback Refresh (Every 5 mins) - in case LISTEN fails or is blocked
         AppExecutor.scheduleAtFixedRate(() -> {
-            DatabaseUtil.refreshDashboardMaterializedView(true);
+            TenantContext.runWithTenant(contextTenantId, () -> {
+                DatabaseUtil.refreshDashboardMaterializedView(true);
+            });
         }, 5, 5, java.util.concurrent.TimeUnit.MINUTES);
 
         // 3. Weekly Maintenance (C3 Fix: Targeted ANALYZE)
         AppExecutor.scheduleAtFixedRate(() -> {
-            logger.info("Running weekly query planner maintenance (ANALYZE)...");
-            try (Connection conn = DatabaseUtil.getConnection();
-                 Statement stmt = conn.createStatement()) {
-                stmt.execute("ANALYZE medicine_master, item, category, sales_invoice, sales_item, purchase_invoice, purchase_item, item_batch");
-                logger.info("Weekly maintenance completed.");
-            } catch (Exception e) {
-                logger.warn("Weekly maintenance failed (non-critical): {}", e.getMessage());
-            }
+            TenantContext.runWithTenant(contextTenantId, () -> {
+                logger.info("Running weekly query planner maintenance (ANALYZE)...");
+                try (Connection conn = DatabaseUtil.getConnection();
+                     Statement stmt = conn.createStatement()) {
+                    stmt.execute("ANALYZE medicine_master, item, category, sales_invoice, sales_item, purchase_invoice, purchase_item, item_batch");
+                    logger.info("Weekly maintenance completed.");
+                } catch (Exception e) {
+                    logger.warn("Weekly maintenance failed (non-critical): {}", e.getMessage());
+                }
+            });
         }, 60, 60L * 24 * 7, java.util.concurrent.TimeUnit.MINUTES);
 
         // 4. Daily Backup Verification & Retention Policy Enforcement (Every 24 hours)
         AppExecutor.scheduleAtFixedRate(() -> {
-            logger.info("Running daily automated backup verification and retention enforcement...");
-            try {
-                BackupVerificationService.runDailyVerification();
-                BackupVerificationService.enforceRetentionPolicy(30); // Default to 30 days
-            } catch (Exception e) {
-                logger.error("Daily backup maintenance task failed", e);
-            }
+            TenantContext.runWithTenant(contextTenantId, () -> {
+                logger.info("Running daily automated backup verification and retention enforcement...");
+                try {
+                    BackupVerificationService.runDailyVerification();
+                    BackupVerificationService.enforceRetentionPolicy(30); // Default to 30 days
+                } catch (Exception e) {
+                    logger.error("Daily backup maintenance task failed", e);
+                }
+            });
         }, 120, 24L * 60, java.util.concurrent.TimeUnit.MINUTES);
     }
 
@@ -317,13 +351,30 @@ public class DatabaseInitializer {
         return result;
     }
 
+    /**
+     * Manual medicine sync triggered by user clicking "Sync now".
+     *
+     * Behavior:
+     * - If database is empty (first time): Force download, ignore ETag cache
+     * - If database has medicines: Use standard ETag caching for efficiency
+     * - Always requires explicit user action (click "Sync now")
+     */
     public static void checkForMedicineUpdates(boolean forced) {
         try {
+            MedicineMasterDAO medicineDAO = new MedicineMasterDAO();
+            boolean databaseIsEmpty = medicineDAO.isEmpty();
+
+            // First-time sync: Database is empty, so force download
+            if (databaseIsEmpty) {
+                logger.info("Medicine database is empty. User initiated first-time sync will force download...");
+                forced = true;
+            }
+
             medicineCatalogSyncService.stageRemoteUpdate(forced);
             File updateFile = findPendingMedicineUpdate();
             if (updateFile != null) {
                 logger.info("Detected pending medicine update file: {}", updateFile.getAbsolutePath());
-                new MedicineMasterDAO().importUpdateFile(updateFile);
+                medicineDAO.importUpdateFile(updateFile);
                 medicineCatalogSyncService.markApplied(updateFile);
 
                 File updatesDir = updateFile.getParentFile();
@@ -335,10 +386,14 @@ public class DatabaseInitializer {
                     logger.warn("Applied medicine update but failed to rename file for archiving.");
                 }
             } else if (forced) {
-                logger.info("Forced sync complete: No new medicine updates found at source.");
+                if (databaseIsEmpty) {
+                    logger.warn("First-time sync requested but no medicine data available from source. Check internet connection.");
+                } else {
+                    logger.info("Sync complete: Medicine catalog is already up to date (no changes detected).");
+                }
             }
         } catch (Exception e) {
-            logger.error("Error during medicine update check (forced={}): {}", forced, e.getMessage());
+            logger.error("Error during medicine sync (forced={}): {}", forced, e.getMessage());
             if (forced) {
                 throw new RuntimeException("Medicine sync failed: " + e.getMessage(), e);
             }

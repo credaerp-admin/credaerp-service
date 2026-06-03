@@ -55,6 +55,11 @@ To compile the application fat JAR and generate the native OS installer bundles:
 packaging\build-win.bat
 ```
 
+Windows installers must be built on Windows because `jpackage --type exe`
+requires Windows-native installer tooling. From macOS, use
+`./packaging/build-mac.sh` for local testing and use the GitHub Actions
+`Release Tillio POS` workflow to produce the Windows `.exe`.
+
 Both scripts compile the source code via Maven, construct the lightweight JRE via `jlink`, and use `jpackage` to package the executable alongside the portable PostgreSQL binaries.
 
 ---

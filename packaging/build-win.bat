@@ -1,12 +1,14 @@
 @echo off
 setlocal
 
+cd /d "%~dp0\.."
+
 echo === Building Tillio POS for Windows ===
 
 set APP_NAME=TillioPOS
-set APP_VERSION=1.0.0
+if "%APP_VERSION%"=="" set APP_VERSION=2.1.0
 set MAIN_CLASS=com.saitech.pos.Launcher
-set FAT_JAR=pos-1.0-SNAPSHOT.jar
+if "%FAT_JAR%"=="" set FAT_JAR=pos-2.1.0.jar
 set MODULES=java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml
 set OUTPUT_DIR=packaging\output\win
 

@@ -17,14 +17,14 @@ Before beginning installation at a client site, verify the following:
 | Internet (Initial) | Required for first install only | Offline post-installation |
 | Power Backup | UPS rated ≥ 1 hour | Mandatory for data safety |
 | Backup Drive | External USB or cloud drive accessible | Daily backup target |
-| Release Bundle | `TillioPOS-1.0.0.exe` (Windows) or `TillioPOS-1.0.1.dmg` (macOS) | Verify SHA-256 checksum |
+| Release Bundle | `TillioPOS-2.1.0.exe` (Windows) or `TillioPOS-2.1.0.dmg` (macOS) | Verify SHA-256 checksum |
 
 ### 1.1 Verify Installer Integrity
 ```bash
 # Verify the installer checksum before deployment
-shasum -a 256 TillioPOS-1.0.0.exe
+shasum -a 256 TillioPOS-2.1.0.exe
 # Compare output against the official checksum file released
-cat TillioPOS_v1.0.0.checksum.txt
+cat TillioPOS_v2.1.0.checksum.txt
 ```
 
 ---
@@ -51,7 +51,7 @@ Tillio is deployed as a **single, self-contained native application installer** 
 ### Step 1: Run the Native Installer
 
 #### For Windows:
-1. Copy the `TillioPOS-1.0.0.exe` installer to the client system.
+1. Copy the `TillioPOS-2.1.0.exe` installer to the client system.
 2. Double-click the installer file.
 3. Follow the wizard prompts:
    - Accept the license agreement.
@@ -60,7 +60,7 @@ Tillio is deployed as a **single, self-contained native application installer** 
 4. Click **Install**, then click **Finish** to complete.
 
 #### For macOS:
-1. Copy the `TillioPOS-1.0.1.dmg` disk image to the client system.
+1. Copy the `TillioPOS-2.1.0.dmg` disk image to the client system.
 2. Double-click the `.dmg` file to mount it.
 3. Drag the **TillioPOS** app icon into the **Applications** folder.
 4. (If blocked by Gatekeeper): Right-click the app, choose **Open**, and confirm on the security prompt.
