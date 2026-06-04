@@ -137,7 +137,9 @@ final class GstInvoiceDocumentFactory {
                 new GstInvoiceDocument.FooterSection(
                         firstNonBlank(safeSettings.getTermsConditions(),
                                 "Goods once sold will be replaced only as per applicable law and store policy."),
-                        "Batch-sensitive medicines are accepted for return only with valid bill, sealed condition, and within the store's approved return window.",
+                        com.saitech.pos.util.FeatureFlags.isPharmacy()
+                                ? "Batch-sensitive medicines are accepted for return only with valid bill, sealed condition, and within the store's approved return window."
+                                : "Goods once sold are eligible for exchange/return within 7 days of purchase in their original packaging and unused condition.",
                         "Authorised Signatory",
                         firstNonBlank(safeSettings.getPharmacyName(), "Authorised Signatory")),
                 new GstInvoiceDocument.EInvoiceSection(
