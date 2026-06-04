@@ -193,23 +193,7 @@ final class GstInvoiceHtmlRenderer {
                     {{einvoice_html}}
 
                     <table>
-                        <thead>
-                                <th style="width:3%">#</th>
-                                <th style="width:20%">DESCRIPTION</th>
-                                <th style="width:6%">HSN</th>
-                                <th style="width:8%">MFG</th>
-                                <th class="num" style="width:5%">QTY</th>
-                                <th style="width:6%">UNIT</th>
-                                <th style="width:8%">BATCH</th>
-                                <th style="width:7%">EXPDT</th>
-                                <th class="num" style="width:7%">MRP</th>
-                                <th class="num" style="width:5%">DISC%</th>
-                                <th class="num" style="width:5%">CGST%</th>
-                                <th class="num" style="width:5%">SGST%</th>
-                                <th class="num" style="width:5%">IGST%</th>
-                                <th class="num" style="width:10%">AMOUNT</th>
-                            </tr>
-                        </thead>
+                        {{table_header}}
                         <tbody>{{item_rows}}</tbody>
                     </table>
 
@@ -240,6 +224,45 @@ final class GstInvoiceHtmlRenderer {
         GstInvoiceDocument safeDocument = document != null ? document : GstInvoiceDocumentFactory.from(null, settings);
         String template = loadTemplate();
 
+        boolean isPharmacy = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        String tableHeader;
+        if (isPharmacy) {
+            tableHeader = "<thead>\n" +
+                    "                <tr>\n" +
+                    "                    <th style=\"width:3%\">#</th>\n" +
+                    "                    <th style=\"width:20%\">DESCRIPTION</th>\n" +
+                    "                    <th style=\"width:6%\">HSN</th>\n" +
+                    "                    <th style=\"width:8%\">MFG</th>\n" +
+                    "                    <th class=\"num\" style=\"width:5%\">QTY</th>\n" +
+                    "                    <th style=\"width:6%\">UNIT</th>\n" +
+                    "                    <th style=\"width:8%\">BATCH</th>\n" +
+                    "                    <th style=\"width:7%\">EXPDT</th>\n" +
+                    "                    <th class=\"num\" style=\"width:7%\">MRP</th>\n" +
+                    "                    <th class=\"num\" style=\"width:5%\">DISC%</th>\n" +
+                    "                    <th class=\"num\" style=\"width:5%\">CGST%</th>\n" +
+                    "                    <th class=\"num\" style=\"width:5%\">SGST%</th>\n" +
+                    "                    <th class=\"num\" style=\"width:5%\">IGST%</th>\n" +
+                    "                    <th class=\"num\" style=\"width:10%\">AMOUNT</th>\n" +
+                    "                </tr>\n" +
+                    "            </thead>";
+        } else {
+            tableHeader = "<thead>\n" +
+                    "                <tr>\n" +
+                    "                    <th style=\"width:4%\">#</th>\n" +
+                    "                    <th style=\"width:34%\">DESCRIPTION</th>\n" +
+                    "                    <th style=\"width:8%\">HSN</th>\n" +
+                    "                    <th class=\"num\" style=\"width:6%\">QTY</th>\n" +
+                    "                    <th style=\"width:6%\">UNIT</th>\n" +
+                    "                    <th class=\"num\" style=\"width:8%\">MRP</th>\n" +
+                    "                    <th class=\"num\" style=\"width:6%\">DISC%</th>\n" +
+                    "                    <th class=\"num\" style=\"width:6%\">CGST%</th>\n" +
+                    "                    <th class=\"num\" style=\"width:6%\">SGST%</th>\n" +
+                    "                    <th class=\"num\" style=\"width:6%\">IGST%</th>\n" +
+                    "                    <th class=\"num\" style=\"width:10%\">AMOUNT</th>\n" +
+                    "                </tr>\n" +
+                    "            </thead>";
+        }
+
         return template
                 .replace("{{layout_class}}", isThermal(settings) ? "thermal" : "a4")
                 .replace("{{document_title}}", GstInvoiceSupport.html(safeDocument.title()))
@@ -251,6 +274,7 @@ final class GstInvoiceHtmlRenderer {
                 .replace("{{drug_licenses}}", GstInvoiceSupport.html(joinLicenses(safeDocument)))
                 .replace("{{customer_html}}", customerHtml(safeDocument))
                 .replace("{{metadata_html}}", metadataHtml(safeDocument))
+                .replace("{{table_header}}", tableHeader)
                 .replace("{{item_rows}}", itemRows(safeDocument))
                 .replace("{{summary_html}}", summaryHtml(safeDocument))
                 .replace("{{amount_in_words}}", GstInvoiceSupport.html(safeDocument.summary().amountInWords()))
@@ -310,17 +334,26 @@ final class GstInvoiceHtmlRenderer {
 
     private static String itemRows(GstInvoiceDocument document) {
         StringBuilder rows = new StringBuilder();
+        boolean isPharmacy = com.saitech.pos.util.FeatureFlags.isPharmacy();
         for (GstInvoiceDocument.ItemLine item : document.items()) {
             rows.append("<tr>")
                     .append(cell(String.valueOf(item.serialNo()), false))
                     .append(cell(item.itemName() + (item.netContent() != null && !item.netContent().equals("-") ? " (" + item.netContent() + ")" : ""), false))
-                    .append(cell(item.hsnCode(), false))
-                    .append(cell(item.manufacturerName(), false))
-                    .append(cell(item.quantityText(), true))
-                    .append(cell(shortUnit(item.unitText()), false))
-                    .append(cell(item.batchNumber(), false))
-                    .append(cell(item.expiryDate(), false))
-                    .append(cellHtml(GstInvoiceSupport.currencyHtml(item.mrp()), true))
+                    .append(cell(item.hsnCode(), false));
+            
+            if (isPharmacy) {
+                rows.append(cell(item.manufacturerName(), false));
+            }
+            
+            rows.append(cell(item.quantityText(), true))
+                    .append(cell(shortUnit(item.unitText()), false));
+            
+            if (isPharmacy) {
+                rows.append(cell(item.batchNumber(), false))
+                        .append(cell(item.expiryDate(), false));
+            }
+            
+            rows.append(cellHtml(GstInvoiceSupport.currencyHtml(item.mrp()), true))
                     .append(cell(percentText(item.discountDisplay()), true))
                     .append(cell(percentText(item.cgstRate()), true))
                     .append(cell(percentText(item.sgstRate()), true))
@@ -329,7 +362,7 @@ final class GstInvoiceHtmlRenderer {
                     .append("</tr>");
         }
         if (rows.isEmpty()) {
-            rows.append("<tr><td colspan=\"14\">No billed items available.</td></tr>");
+            rows.append("<tr><td colspan=\"").append(isPharmacy ? "14" : "11").append("\">No billed items available.</td></tr>");
         }
         return rows.toString();
     }

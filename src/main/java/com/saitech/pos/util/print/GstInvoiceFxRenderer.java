@@ -188,21 +188,38 @@ final class GstInvoiceFxRenderer {
         VBox table = new VBox(0);
         table.setStyle(separatorTop(true));
 
-        List<ColumnSpec> columns = List.of(
-                new ColumnSpec("SR", 26, false),
-                new ColumnSpec("DESCRIPTION", 212, false),
-                new ColumnSpec("HSN", 50, false),
-                new ColumnSpec("MFG", 78, false),
-                new ColumnSpec("QTY", 40, true),
-                new ColumnSpec("UNIT", 44, false),
-                new ColumnSpec("BATCH", 56, false),
-                new ColumnSpec("EXPDT", 50, false),
-                new ColumnSpec("MRP", 58, true),
-                new ColumnSpec("DISC%", 50, true),
-                new ColumnSpec("CGST%", 52, true),
-                new ColumnSpec("SGST%", 52, true),
-                new ColumnSpec("IGST%", 52, true),
-                new ColumnSpec("AMOUNT", 76, true));
+        boolean isPharmacy = com.saitech.pos.util.FeatureFlags.isPharmacy();
+        List<ColumnSpec> columns;
+        if (isPharmacy) {
+            columns = List.of(
+                    new ColumnSpec("SR", 26, false),
+                    new ColumnSpec("DESCRIPTION", 212, false),
+                    new ColumnSpec("HSN", 50, false),
+                    new ColumnSpec("MFG", 78, false),
+                    new ColumnSpec("QTY", 40, true),
+                    new ColumnSpec("UNIT", 44, false),
+                    new ColumnSpec("BATCH", 56, false),
+                    new ColumnSpec("EXPDT", 50, false),
+                    new ColumnSpec("MRP", 58, true),
+                    new ColumnSpec("DISC%", 50, true),
+                    new ColumnSpec("CGST%", 52, true),
+                    new ColumnSpec("SGST%", 52, true),
+                    new ColumnSpec("IGST%", 52, true),
+                    new ColumnSpec("AMOUNT", 76, true));
+        } else {
+            columns = List.of(
+                    new ColumnSpec("SR", 30, false),
+                    new ColumnSpec("DESCRIPTION", 350, false),
+                    new ColumnSpec("HSN", 60, false),
+                    new ColumnSpec("QTY", 50, true),
+                    new ColumnSpec("UNIT", 50, false),
+                    new ColumnSpec("MRP", 70, true),
+                    new ColumnSpec("DISC%", 50, true),
+                    new ColumnSpec("CGST%", 55, true),
+                    new ColumnSpec("SGST%", 55, true),
+                    new ColumnSpec("IGST%", 55, true),
+                    new ColumnSpec("AMOUNT", 90, true));
+        }
         List<Double> widths = normalize(columns, A4_INNER_WIDTH);
 
         table.getChildren().add(tableRow(columns, widths, columns.stream().map(ColumnSpec::title).toList(), true));
@@ -212,21 +229,27 @@ final class GstInvoiceFxRenderer {
         }
 
         for (GstInvoiceDocument.ItemLine item : items) {
-            table.getChildren().add(tableRow(columns, widths, List.of(
-                    String.valueOf(item.serialNo()),
-                    item.itemName(),
-                    item.hsnCode(),
-                    item.manufacturerName(),
-                    item.quantityText(),
-                    shortUnit(item.unitText()),
-                    item.batchNumber(),
-                    item.expiryDate(),
-                    GstInvoiceSupport.currency(item.mrp()),
-                    percentText(item.discountDisplay()),
-                    percentText(item.cgstRate()),
-                    percentText(item.sgstRate()),
-                    percentText(item.igstRate()),
-                    GstInvoiceSupport.currency(item.finalAmount())), false));
+            List<String> values = new java.util.ArrayList<>();
+            values.add(String.valueOf(item.serialNo()));
+            values.add(item.itemName());
+            values.add(item.hsnCode());
+            if (isPharmacy) {
+                values.add(item.manufacturerName());
+            }
+            values.add(item.quantityText());
+            values.add(shortUnit(item.unitText()));
+            if (isPharmacy) {
+                values.add(item.batchNumber());
+                values.add(item.expiryDate());
+            }
+            values.add(GstInvoiceSupport.currency(item.mrp()));
+            values.add(percentText(item.discountDisplay()));
+            values.add(percentText(item.cgstRate()));
+            values.add(percentText(item.sgstRate()));
+            values.add(percentText(item.igstRate()));
+            values.add(GstInvoiceSupport.currency(item.finalAmount()));
+
+            table.getChildren().add(tableRow(columns, widths, values, false));
         }
 
         return table;
@@ -372,15 +395,25 @@ final class GstInvoiceFxRenderer {
         }
 
         for (GstInvoiceDocument.ItemLine item : items) {
-            String itemText = item.itemName()
-                    + "\nHSN:" + item.hsnCode()
-                    + " MFG:" + item.manufacturerName()
-                    + "\nB:" + item.batchNumber()
-                    + " E:" + item.expiryDate()
-                    + "\nMRP:" + GstInvoiceSupport.currency(item.mrp())
-                    + " D:" + percentText(item.discountDisplay())
-                    + "% C:" + percentText(item.cgstRate())
-                    + "% S:" + percentText(item.sgstRate()) + "%";
+            String itemText;
+            if (com.saitech.pos.util.FeatureFlags.isPharmacy()) {
+                itemText = item.itemName()
+                        + "\nHSN:" + item.hsnCode()
+                        + " MFG:" + item.manufacturerName()
+                        + "\nB:" + item.batchNumber()
+                        + " E:" + item.expiryDate()
+                        + "\nMRP:" + GstInvoiceSupport.currency(item.mrp())
+                        + " D:" + percentText(item.discountDisplay())
+                        + "% C:" + percentText(item.cgstRate())
+                        + "% S:" + percentText(item.sgstRate()) + "%";
+            } else {
+                itemText = item.itemName()
+                        + "\nHSN:" + item.hsnCode()
+                        + "\nMRP:" + GstInvoiceSupport.currency(item.mrp())
+                        + " D:" + percentText(item.discountDisplay())
+                        + "% C:" + percentText(item.cgstRate())
+                        + "% S:" + percentText(item.sgstRate()) + "%";
+            }
             box.getChildren().add(tableRow(columns, widths, List.of(
                     itemText,
                     item.quantityText() + " " + shortUnit(item.unitText()),
