@@ -1081,6 +1081,9 @@ public class PurchaseController implements Initializable {
                 if (selectedVariant.getMrp() != null && selectedVariant.getMrp().compareTo(BigDecimal.ZERO) > 0) {
                     mrpField.setText(selectedVariant.getMrp().toPlainString());
                 }
+                if (selectedVariant.getPurchaseRate() != null && selectedVariant.getPurchaseRate().compareTo(BigDecimal.ZERO) > 0) {
+                    setRateFieldValue(selectedVariant.getPurchaseRate().toPlainString(), false);
+                }
             }
         } catch (Exception e) {
             logger.error("Error opening Variant Selector", e);

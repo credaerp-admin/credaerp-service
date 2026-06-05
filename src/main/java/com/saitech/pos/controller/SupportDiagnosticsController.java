@@ -34,8 +34,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -44,6 +46,7 @@ import java.util.List;
 import java.util.ResourceBundle;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import javafx.scene.control.ComboBox;
 
 public class SupportDiagnosticsController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(SupportDiagnosticsController.class);
@@ -57,6 +60,7 @@ public class SupportDiagnosticsController implements Initializable {
     @FXML private Label backupHealthLabel;
     @FXML private Label javaVersionLabel;
     @FXML private Button exportLogsBtn;
+    @FXML private ComboBox<String> logRangeComboBox;
     @FXML private TextArea diagnosticOutput;
     @FXML private Label statusLabel;
     @FXML private VBox healthDetailsContainer;
@@ -69,15 +73,25 @@ public class SupportDiagnosticsController implements Initializable {
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         healthMonitor = ApplicationHealthMonitor.getInstance();
-        
-        // Setup health monitoring buttons
+
+        // Populate log range selector
+        if (logRangeComboBox != null) {
+            logRangeComboBox.getItems().addAll(
+                "Last 15 Minutes",
+                "Last 1 Hour",
+                "Today",
+                "Full Session (All Logs)"
+            );
+            logRangeComboBox.setValue("Last 1 Hour"); // sensible default
+        }
+
         if (refreshHealthBtn != null) {
             refreshHealthBtn.setOnAction(e -> refreshHealthStatus());
         }
         if (exportReportBtn != null) {
             exportReportBtn.setOnAction(e -> exportHealthReport());
         }
-        
+
         loadSystemDiagnostics();
         refreshHealthStatus();
     }
@@ -376,6 +390,11 @@ public class SupportDiagnosticsController implements Initializable {
         exportLogsBtn.setText("Exporting...");
         diagnosticOutput.appendText("\nStarting support bundle export...\n");
 
+        // Capture the range selection on the FX thread BEFORE going async
+        final String selectedRange = (logRangeComboBox != null && logRangeComboBox.getValue() != null)
+                ? logRangeComboBox.getValue()
+                : "Full Session (All Logs)";
+
         javafx.concurrent.Task<File> exportTask = new javafx.concurrent.Task<>() {
             @Override
             protected File call() throws Exception {
@@ -389,13 +408,13 @@ public class SupportDiagnosticsController implements Initializable {
 
                 List<File> logFiles = collectAllLogFiles();
 
-                // Build a complete diagnostics snapshot from live system state
-                String diagnosticsSnapshot = buildDiagnosticsSnapshot(logFiles);
+                // Build diagnostics snapshot with time-filtered logs
+                String diagnosticsSnapshot = buildDiagnosticsSnapshot(logFiles, selectedRange);
 
                 try (FileOutputStream fos = new FileOutputStream(zipFile);
                      ZipOutputStream zos = new ZipOutputStream(fos)) {
                     writeTextEntry(zos, "diagnostics.txt", diagnosticsSnapshot);
-                    writeLogEntries(zos, logFiles);
+                    writeLogEntries(zos, logFiles, selectedRange);
                     writeConfigEntry(zos);
                 }
                 if (!FileSecurityUtil.ensureOwnerOnlyFile(zipFile)) {
@@ -427,7 +446,7 @@ public class SupportDiagnosticsController implements Initializable {
     }
 
     /** Builds a comprehensive diagnostics text from live system state (runs in background thread). */
-    private String buildDiagnosticsSnapshot(List<File> logFiles) {
+    private String buildDiagnosticsSnapshot(List<File> logFiles, String logRange) {
         StringBuilder sb = new StringBuilder();
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -435,6 +454,7 @@ public class SupportDiagnosticsController implements Initializable {
         sb.append("  TILLIO POS — SUPPORT DIAGNOSTICS BUNDLE\n");
         sb.append("============================================================\n");
         sb.append("Export Date   : ").append(LocalDateTime.now().format(fmt)).append("\n");
+        sb.append("Log Range     : ").append(logRange).append("\n");
         sb.append("App Version   : ").append(Constants.APP_NAME).append(" ").append(Constants.APP_VERSION).append("\n");
         sb.append("OS            : ").append(System.getProperty("os.name"))
                 .append(" (").append(System.getProperty("os.arch")).append(")\n");
@@ -521,19 +541,21 @@ public class SupportDiagnosticsController implements Initializable {
             }
         }
 
-        // Tail of each log file (last 500 lines)
+        // Filtered tail of each log file
         for (File logFile : logFiles) {
             sb.append("\n============================================================\n");
-            sb.append("  LOG: ").append(logFile.getName()).append("\n");
+            sb.append("  LOG: ").append(logFile.getName())
+              .append(" [").append(logRange).append("]\n");
             sb.append("============================================================\n");
             try {
-                List<String> lines = Files.readAllLines(logFile.toPath(), StandardCharsets.UTF_8);
-                int start = Math.max(0, lines.size() - 500);
-                if (start > 0) {
-                    sb.append("  [Showing last 500 of ").append(lines.size()).append(" lines]\n\n");
+                List<String> allLines = Files.readAllLines(logFile.toPath(), StandardCharsets.UTF_8);
+                List<String> filtered = filterLogLines(allLines, logRange);
+                if (filtered.size() < allLines.size()) {
+                    sb.append("  [Showing ").append(filtered.size())
+                      .append(" of ").append(allLines.size()).append(" lines for range: ").append(logRange).append("]\n\n");
                 }
-                for (int i = start; i < lines.size(); i++) {
-                    sb.append(lines.get(i)).append("\n");
+                for (String line : filtered) {
+                    sb.append(line).append("\n");
                 }
             } catch (Exception ex) {
                 sb.append("  Could not read log file: ").append(ex.getMessage()).append("\n");
@@ -545,6 +567,59 @@ public class SupportDiagnosticsController implements Initializable {
         sb.append("============================================================\n");
 
         return sb.toString();
+    }
+
+    /**
+     * Filters log lines to only those within the chosen time window.
+     * Lines that cannot be timestamp-parsed (continuation lines, stack traces)
+     * are always included so diagnostic context is preserved.
+     */
+    private List<String> filterLogLines(List<String> lines, String range) {
+        if ("Full Session (All Logs)".equals(range)) {
+            return lines;
+        }
+        LocalDateTime cutoff = switch (range) {
+            case "Last 15 Minutes" -> LocalDateTime.now().minusMinutes(15);
+            case "Last 1 Hour"     -> LocalDateTime.now().minusHours(1);
+            case "Today"           -> LocalDate.now().atStartOfDay();
+            default                -> null;
+        };
+        if (cutoff == null) return lines;
+
+        List<String> result = new ArrayList<>();
+        boolean lastLineIncluded = false;
+        for (String line : lines) {
+            LocalDateTime ts = parseLogTimestamp(line);
+            if (ts == null) {
+                // Continuation line (stack trace etc.) — include if previous line was included
+                if (lastLineIncluded) result.add(line);
+            } else if (!ts.isBefore(cutoff)) {
+                result.add(line);
+                lastLineIncluded = true;
+            } else {
+                lastLineIncluded = false;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Tries to parse the leading timestamp from a log line.
+     * Supports common Logback/Log4j patterns: "yyyy-MM-dd HH:mm:ss" and "yyyy-MM-dd HH:mm:ss.SSS".
+     * Returns null if the line does not start with a recognisable timestamp.
+     */
+    private static final DateTimeFormatter LOG_TS_LONG  = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+    private static final DateTimeFormatter LOG_TS_SHORT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    private LocalDateTime parseLogTimestamp(String line) {
+        if (line == null || line.length() < 19) return null;
+        String prefix23 = line.length() >= 23 ? line.substring(0, 23) : null;
+        String prefix19 = line.substring(0, 19);
+        if (prefix23 != null) {
+            try { return LocalDateTime.parse(prefix23, LOG_TS_LONG);  } catch (DateTimeParseException ignored) {}
+        }
+        try { return LocalDateTime.parse(prefix19, LOG_TS_SHORT); } catch (DateTimeParseException ignored) {}
+        return null;
     }
 
 
@@ -598,24 +673,30 @@ public class SupportDiagnosticsController implements Initializable {
             .toList();
     }
 
-    private void writeLogEntries(ZipOutputStream zos, List<File> logFiles) throws IOException {
+    private void writeLogEntries(ZipOutputStream zos, List<File> logFiles, String logRange) throws IOException {
         if (logFiles.isEmpty()) {
             writeTextEntry(zos, "logs/README.txt", "No log files were found in the standard locations.");
             return;
         }
 
-        byte[] bytes = new byte[ZIP_BUFFER_SIZE];
         for (File file : logFiles) {
-            // Use a flat 'logs/' structure in the ZIP regardless of source location
-            ZipEntry zipEntry = new ZipEntry("logs/" + file.getName());
-            zos.putNextEntry(zipEntry);
-            try (FileInputStream fis = new FileInputStream(file)) {
-                int length;
-                while ((length = fis.read(bytes)) != -1) {
-                    zos.write(bytes, 0, length);
+            // Filter lines according to the selected range before zipping
+            try {
+                List<String> allLines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
+                List<String> filtered = filterLogLines(allLines, logRange);
+                String content = String.join(System.lineSeparator(), filtered);
+                writeTextEntry(zos, "logs/" + file.getName(), content);
+            } catch (Exception e) {
+                // Fall back to raw copy if filtering fails
+                ZipEntry zipEntry = new ZipEntry("logs/" + file.getName());
+                zos.putNextEntry(zipEntry);
+                byte[] buf = new byte[ZIP_BUFFER_SIZE];
+                try (FileInputStream fis = new FileInputStream(file)) {
+                    int length;
+                    while ((length = fis.read(buf)) != -1) zos.write(buf, 0, length);
                 }
+                zos.closeEntry();
             }
-            zos.closeEntry();
         }
     }
 

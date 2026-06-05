@@ -1,5 +1,6 @@
 package com.saitech.pos.util;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -8,9 +9,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class TenantContextTest {
 
+    @BeforeEach
+    void setUp() {
+        SessionManager.logout();
+        TenantContext.clear();
+    }
+
     @AfterEach
     void tearDown() {
         SessionManager.logout();
+        TenantContext.clear();
     }
 
     @Test

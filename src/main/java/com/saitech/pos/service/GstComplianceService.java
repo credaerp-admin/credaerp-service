@@ -265,8 +265,6 @@ public class GstComplianceService {
             return;
         }
 
-        invoice.setGstApplicable(true);
-
         // Resolve vendor type
         String vendorType = resolveVendorType(vendor);
 
@@ -281,6 +279,10 @@ public class GstComplianceService {
         boolean rcmApplicable = determineRcmApplicability(vendor, purchaseCategory, settings);
         invoice.setRcmApplicable(rcmApplicable);
         invoice.setReverseCharge(rcmApplicable);
+
+        // Set GST applicability based on vendor registry or RCM
+        boolean gstApplicable = isVendorRegistered(vendor) || rcmApplicable;
+        invoice.setGstApplicable(gstApplicable);
 
         // Calculate RCM tax payable
         if (rcmApplicable) {
@@ -301,7 +303,7 @@ public class GstComplianceService {
         // Apply ITC eligibility to individual items
         if (invoice.getItems() != null) {
             for (PurchaseItem item : invoice.getItems()) {
-                if (item.getItcEligibility() == null || item.getItcEligibility().isEmpty()) {
+                if (item.getItcEligibility() == null || item.getItcEligibility().isEmpty() || "ELIGIBLE".equals(item.getItcEligibility())) {
                     if (rcmApplicable) {
                         item.setItcEligibility("RCM");
                     } else if (!itcEligible) {

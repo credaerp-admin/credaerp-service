@@ -110,12 +110,22 @@
             <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
             <Label text="Diagnostic Actions" style="-fx-font-size: 18px; -fx-font-weight: 700; -fx-text-fill: -t-primary;"/>
             
-            <VBox spacing="10">
+            <VBox spacing="12">
+                <!-- Log Range Selector -->
+                <HBox alignment="CENTER_LEFT" spacing="12">
+                    <Label text="📋 Log Range:" style="-fx-font-weight: 700; -fx-font-size: 13px; -fx-text-fill: -t-text-primary;"/>
+                    <ComboBox fx:id="logRangeComboBox" prefWidth="200"
+                              style="-fx-font-size: 13px;"
+                              promptText="Select range…"/>
+                    <Label text="Choose how much log history to include in the bundle."
+                           style="-fx-text-fill: -t-text-muted; -fx-font-size: 12px;" wrapText="true" maxWidth="320"/>
+                </HBox>
+                <!-- Export Button -->
                 <HBox alignment="CENTER_LEFT" spacing="15">
-                    <Button fx:id="exportLogsBtn" text="Export Support Bundle" onAction="#handleExportLogs" 
-                            style="-fx-background-color: #3b82f6; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand; -fx-background-radius: 6;" 
+                    <Button fx:id="exportLogsBtn" text="Export Support Bundle" onAction="#handleExportLogs"
+                            style="-fx-background-color: #3b82f6; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand; -fx-background-radius: 6;"
                             minWidth="200" />
-                    <Label text="Creates a ZIP with diagnostics, logs, and config details for technical support." 
+                    <Label text="Creates a ZIP with diagnostics, filtered logs, and config details for technical support."
                            styleClass="text-muted" wrapText="true" maxWidth="400" />
                 </HBox>
             </VBox>

@@ -63,6 +63,34 @@ public class DatabaseUtilTest {
                 DatabaseUtilTest.class.getClassLoader(),
                 new Class<?>[]{Connection.class},
                 (proxy, method, args) -> {
+                    if (method.getName().equals("prepareStatement")) {
+                        return createNoOpPreparedStatement();
+                    }
+                    Class<?> returnType = method.getReturnType();
+                    if (returnType == boolean.class) {
+                        return false;
+                    }
+                    if (returnType == int.class) {
+                        return 0;
+                    }
+                    if (returnType == long.class) {
+                        return 0L;
+                    }
+                    if (returnType == float.class) {
+                        return 0f;
+                    }
+                    if (returnType == double.class) {
+                        return 0d;
+                    }
+                    return null;
+                });
+    }
+
+    private static java.sql.PreparedStatement createNoOpPreparedStatement() {
+        return (java.sql.PreparedStatement) Proxy.newProxyInstance(
+                DatabaseUtilTest.class.getClassLoader(),
+                new Class<?>[]{java.sql.PreparedStatement.class},
+                (proxy, method, args) -> {
                     Class<?> returnType = method.getReturnType();
                     if (returnType == boolean.class) {
                         return false;

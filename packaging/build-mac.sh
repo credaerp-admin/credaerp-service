@@ -56,5 +56,19 @@ $JAVA_HOME/bin/jpackage \
   --java-options "--enable-native-access=ALL-UNNAMED" \
   --icon assets/arogyapos_icon.icns
 
-echo "=== Build Complete! ==="
+# 5. Copy support tools into the output directory
+echo "Copying support tools (reset-admin, recover-license)..."
+cp -f "reset-admin.sh" "$OUTPUT_DIR/reset-admin.sh"
+cp -f "recover-license.sh" "$OUTPUT_DIR/recover-license.sh"
+chmod +x "$OUTPUT_DIR/reset-admin.sh"
+chmod +x "$OUTPUT_DIR/recover-license.sh"
+
+echo ""
+echo "[Support Tools Included in Output]"
+echo "  reset-admin.sh     - Run on client Mac to reset the admin password."
+echo "  recover-license.sh - Run on client Mac to re-activate a license."
+echo "  Both scripts use the bundled Java runtime. No Java installation required."
+echo ""
+
+echo "=== Build Complete ==="
 echo "Application DMG available at: $OUTPUT_DIR"

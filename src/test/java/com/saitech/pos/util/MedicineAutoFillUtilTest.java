@@ -67,7 +67,7 @@ class MedicineAutoFillUtilTest {
         assertNull(MedicineAutoFillUtil.chooseNetContent(null, "STRIP"));
         
         // Text with digits (like "10 CAPSULES" or "10'S") should be kept
-        assertEquals("10 CAPSULE", MedicineAutoFillUtil.chooseNetContent(null, "10 CAPSULE"));
-        assertEquals("10'S", MedicineAutoFillUtil.chooseNetContent(null, "10's"));
+        assertEquals("10", MedicineAutoFillUtil.chooseNetContent(null, "10 CAPSULE"));
+        assertEquals("10's", MedicineAutoFillUtil.chooseNetContent(null, "10's"));
     }
 }

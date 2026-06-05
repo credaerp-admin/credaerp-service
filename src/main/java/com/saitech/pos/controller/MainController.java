@@ -531,9 +531,11 @@ public class MainController implements Initializable {
         if (clock != null) clock.stop();
         if (sessionTimeline != null) sessionTimeline.stop();
 
-        auditDAO.log("app_user",
-                SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0,
-                "LOGOUT", "User logged out");
+        if (SessionManager.getCurrentUser() != null && TenantContext.getOptionalTenantId() != null) {
+            auditDAO.log("app_user",
+                    SessionManager.getCurrentUser().getId(),
+                    "LOGOUT", "User logged out");
+        }
         SessionManager.logout();
         TenantContext.bindConfiguredTenant();
         try {

@@ -13,7 +13,7 @@ public class BackupManagerTest {
         String dir = (String) method.invoke(null);
         
         assertNotNull(dir);
-        assertTrue(dir.contains("ArogyaPOS_Backups") || dir.equals(System.getProperty("app.backup.dir")));
+        assertTrue(dir.contains("ArogyaPOS_Backups") || dir.contains("Tillio") || dir.equals(System.getProperty("app.backup.dir")));
     }
 
     @Test

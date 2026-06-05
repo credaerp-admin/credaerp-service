@@ -28,6 +28,7 @@
 | Report generating OOM | Large result set, streaming skipped | Scenario 16 |
 | PITR recovery needed | WAL archive restore procedure | Scenario 17 |
 | Forensic tamper detected | Unauthorized DB modification | Scenario 18 |
+| Lost or forgotten Admin credentials | Locked out / forgotten password | Scenario 19 |
 
 ---
 
@@ -295,3 +296,66 @@ Refer to the detailed recovery walkthrough in [BACKUP_PITR.md](file:///Users/sai
 /Applications/TillioPOS.app/Contents/runtime/pgsql/bin/pg_dump -h 127.0.0.1 -p 5432 -U postgres -F c -b pos_db > forensic_backup.dump
 ```
 3. Contact the legal compliance team before modifying any database files.
+
+---
+
+## Scenario 19: Administrator Password Recovery
+
+**Symptom:** The client has forgotten their admin password or is locked out of the `admin` account, and needs to recover access.
+
+**Pre-requisites:**
+1. Support Engineer has local or remote terminal/command access to the client machine.
+2. The Tillio application must be closed before running the recovery.
+
+**Step-by-Step Recovery Procedure:**
+
+### Step 1: Open Terminal / Command Prompt with Administrative Privileges
+- **Windows:** Right-click Command Prompt (`cmd.exe`) and select **Run as administrator**.
+- **macOS / Linux:** Open Terminal.
+
+### Step 2: Navigate to the Tillio Installation Directory
+Navigate to the directory where the Tillio application is installed:
+- **Windows:**
+  ```cmd
+  cd "C:\Program Files\TillioPOS"
+  ```
+- **macOS:**
+  ```bash
+  cd "/Applications/TillioPOS.app/Contents"
+  ```
+- **Linux:**
+  ```bash
+  cd "/opt/TillioPOS"
+  ```
+
+### Step 3: Run the Recovery Script
+Execute the recovery script corresponding to the operating system. The script automatically runs PostgreSQL from the bundled package, boots the Java utility utilizing the local JRE, and terminates the PostgreSQL database cleanly upon completion.
+
+- **Windows:**
+  ```cmd
+  reset-admin.bat
+  ```
+- **macOS / Linux:**
+  ```bash
+  ./reset-admin.sh
+  ```
+
+### Step 4: Reset the Admin Password
+1. When prompted by the tool:
+   `Enter new admin password: `
+   Type the new administrative password (minimum 10 characters) and press Enter.
+2. When prompted:
+   `Confirm new admin password: `
+   Retype the password and press Enter.
+3. The tool will print the following output on success:
+   ```text
+   Hashing password...
+   Updating database...
+   SUCCESS: Admin password has been reset successfully.
+   You can now log in to ArogyaPOS with the new credentials.
+   ```
+
+### Step 5: Start the Application and Log In
+- Launch the Tillio desktop application.
+- Log in using username `admin` and the newly configured password.
+

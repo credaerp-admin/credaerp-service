@@ -65,6 +65,7 @@ public class SessionManager {
         if (currentUser == null) return false;
         // Check session timeout
         if (isSessionExpired()) {
+            logSessionTimeout();
             logout();
             return false;
         }
@@ -74,6 +75,7 @@ public class SessionManager {
             com.saitech.pos.dao.UserDAO userDAO = new com.saitech.pos.dao.UserDAO();
             User dbUser = userDAO.getUserById(currentUser.getId());
             if (dbUser == null || !dbUser.isActive() || dbUser.getSessionVersion() != currentUser.getSessionVersion()) {
+                logSessionInvalidated();
                 logout();
                 return false;
             }
@@ -202,5 +204,25 @@ public class SessionManager {
         return currentUser != null && currentUser.getRole() != null
                 ? currentUser.getRole().trim().toUpperCase()
                 : "";
+    }
+
+    private static void logSessionTimeout() {
+        if (currentUser != null && TenantContext.getOptionalTenantId() != null) {
+            try {
+                new com.saitech.pos.dao.AuditDAO().log("app_user", currentUser.getId(), "LOGOUT", "Session expired due to inactivity");
+            } catch (Throwable t) {
+                // Ignore audit log failure during session timeout to prevent crash loops
+            }
+        }
+    }
+
+    private static void logSessionInvalidated() {
+        if (currentUser != null && TenantContext.getOptionalTenantId() != null) {
+            try {
+                new com.saitech.pos.dao.AuditDAO().log("app_user", currentUser.getId(), "LOGOUT", "Session invalidated or user deactivated");
+            } catch (Throwable t) {
+                // Ignore audit log failure during session invalidation to prevent crash loops
+            }
+        }
     }
 }

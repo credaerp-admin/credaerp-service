@@ -6,8 +6,7 @@ import com.saitech.pos.util.LicenseManager;
 import java.util.Scanner;
 
 /**
- * Vendor-side standalone license recovery tool.
- * This stays out of the client runtime jar.
+ * Standalone license recovery tool, compiled in the main jar but run separately.
  */
 public class LicenseRecoveryTool {
 

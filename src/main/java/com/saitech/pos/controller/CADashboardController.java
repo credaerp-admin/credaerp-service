@@ -123,12 +123,14 @@ public class CADashboardController implements Initializable {
             monthSelector.getItems().add(month.name());
         }
         int currentYear = LocalDate.now().getYear();
-        for (int i = currentYear - 5; i <= currentYear; i++) {
+        // Range: 5 years back → 1 year ahead, so the upcoming year always shows
+        // without any manual intervention (auto-advances on Jan 1 of the new year).
+        for (int i = currentYear - 5; i <= currentYear + 1; i++) {
             yearSelector.getItems().add(i);
         }
         monthSelector.setValue(LocalDate.now().getMonth().name());
         yearSelector.setValue(currentYear);
-        
+
         monthSelector.setOnAction(e -> loadData());
         yearSelector.setOnAction(e -> loadData());
     }

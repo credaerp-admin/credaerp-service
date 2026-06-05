@@ -42,6 +42,18 @@ if errorlevel 1 (
     exit /b %errorlevel%
 )
 
+echo Copying support tools (reset-admin, recover-license)...
+set APP_INSTALL_DIR="%OUTPUT_DIR%\%APP_NAME%"
+if not exist %APP_INSTALL_DIR% set APP_INSTALL_DIR="%OUTPUT_DIR%"
+copy /Y "reset-admin.bat" "%OUTPUT_DIR%\reset-admin.bat"
+copy /Y "recover-license.bat" "%OUTPUT_DIR%\recover-license.bat"
+echo.
+echo [Support Tools Included]
+echo   reset-admin.bat    - Run this to reset the admin password on client machines.
+echo   recover-license.bat- Run this to re-activate a license on client machines.
+echo   Both scripts use the bundled Java runtime. No Java installation required.
+echo.
+
 echo === Build Complete! ===
 echo Application Installer available at: %OUTPUT_DIR%
 endlocal

@@ -52,6 +52,8 @@ import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.util.converter.BigDecimalStringConverter;
+import javafx.util.converter.IntegerStringConverter;
 import lombok.Getter;
 import org.controlsfx.control.textfield.AutoCompletionBinding;
 import org.controlsfx.control.textfield.TextFields;
@@ -125,6 +127,8 @@ public class ItemFormController {
     @FXML private VBox ratioContainer;
     @FXML private VBox netContentContainer;
     @FXML private VBox looseSaleContainer;
+    @FXML private VBox unitContainer;
+    @FXML private VBox markupContainer;
 
     // Retail Specific Fields
     @FXML private TextField colorField;
@@ -203,23 +207,76 @@ public class ItemFormController {
         variantColorCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("color"));
         variantSizeCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("size"));
         variantSkuCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("sku"));
-        
         variantMrpCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("mrp"));
         variantPriceCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("sellingRate"));
         variantStockCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("currentStock"));
         variantReorderCol.setCellValueFactory(new javafx.scene.control.cell.PropertyValueFactory<>("reorderLevel"));
 
-        // Make columns editable
+        // --- String columns ---
         variantColorCol.setCellFactory(javafx.scene.control.cell.TextFieldTableCell.forTableColumn());
-        variantColorCol.setOnEditCommit(event -> event.getTableView().getItems().get(event.getTablePosition().getRow()).setColor(event.getNewValue()));
+        variantColorCol.setOnEditCommit(e -> {
+            ItemVariant v = e.getTableView().getItems().get(e.getTablePosition().getRow());
+            v.setColor(e.getNewValue());
+            variantTable.refresh();
+        });
 
         variantSizeCol.setCellFactory(javafx.scene.control.cell.TextFieldTableCell.forTableColumn());
-        variantSizeCol.setOnEditCommit(event -> event.getTableView().getItems().get(event.getTablePosition().getRow()).setSize(event.getNewValue()));
+        variantSizeCol.setOnEditCommit(e -> {
+            ItemVariant v = e.getTableView().getItems().get(e.getTablePosition().getRow());
+            v.setSize(e.getNewValue());
+            variantTable.refresh();
+        });
 
         variantSkuCol.setCellFactory(javafx.scene.control.cell.TextFieldTableCell.forTableColumn());
-        variantSkuCol.setOnEditCommit(event -> event.getTableView().getItems().get(event.getTablePosition().getRow()).setSku(event.getNewValue()));
+        variantSkuCol.setOnEditCommit(e -> {
+            ItemVariant v = e.getTableView().getItems().get(e.getTablePosition().getRow());
+            v.setSku(e.getNewValue());
+            variantTable.refresh();
+        });
 
-        // Setup delete action
+        // --- BigDecimal columns (MRP, Sale Price) ---
+        variantMrpCol.setCellFactory(
+            javafx.scene.control.cell.TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+        variantMrpCol.setOnEditCommit(e -> {
+            if (e.getNewValue() != null) {
+                ItemVariant v = e.getTableView().getItems().get(e.getTablePosition().getRow());
+                v.setMrp(e.getNewValue());
+                variantTable.refresh();
+            }
+        });
+
+        variantPriceCol.setCellFactory(
+            javafx.scene.control.cell.TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+        variantPriceCol.setOnEditCommit(e -> {
+            if (e.getNewValue() != null) {
+                ItemVariant v = e.getTableView().getItems().get(e.getTablePosition().getRow());
+                v.setSellingRate(e.getNewValue());
+                variantTable.refresh();
+            }
+        });
+
+        // --- Integer columns (Stock, Reorder) ---
+        variantStockCol.setCellFactory(
+            javafx.scene.control.cell.TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
+        variantStockCol.setOnEditCommit(e -> {
+            if (e.getNewValue() != null) {
+                ItemVariant v = e.getTableView().getItems().get(e.getTablePosition().getRow());
+                v.setCurrentStock(e.getNewValue());
+                variantTable.refresh();
+            }
+        });
+
+        variantReorderCol.setCellFactory(
+            javafx.scene.control.cell.TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
+        variantReorderCol.setOnEditCommit(e -> {
+            if (e.getNewValue() != null) {
+                ItemVariant v = e.getTableView().getItems().get(e.getTablePosition().getRow());
+                v.setReorderLevel(e.getNewValue());
+                variantTable.refresh();
+            }
+        });
+
+        // --- Delete action column ---
         variantActionCol.setCellFactory(param -> new TableCell<>() {
             private final Button deleteBtn = new Button("✖");
             {
@@ -304,24 +361,28 @@ public class ItemFormController {
         boolean isPharma = FeatureFlags.isPharmacy();
         boolean supportsVariants = Capabilities.supportsVariants();
 
+        // Basic info: generic name is pharma-only
         if (genericNameContainer != null) {
             genericNameContainer.setVisible(isPharma);
             genericNameContainer.setManaged(isPharma);
         }
+        // Pharma-only regulatory warning card
         if (regulatoryCard != null) {
             regulatoryCard.setVisible(isPharma);
             regulatoryCard.setManaged(isPharma);
         }
+        // Retail-only spec card (Color, Size, Gender, Material)
         if (retailSpecCard != null) {
             retailSpecCard.setVisible(supportsVariants);
             retailSpecCard.setManaged(supportsVariants);
         }
+        // Retail-only variant/matrix section
         if (variantSection != null) {
             variantSection.setVisible(supportsVariants);
             variantSection.setManaged(supportsVariants);
         }
-        
-        // Individual pharma fields in general section
+
+        // Technical Specifications card — pharma-only sub-fields
         if (scheduleContainer != null) {
             scheduleContainer.setVisible(isPharma);
             scheduleContainer.setManaged(isPharma);
@@ -339,10 +400,25 @@ public class ItemFormController {
             looseSaleContainer.setManaged(isPharma);
         }
 
+        // Unit — always visible; for retail it becomes a standalone full-width field
+        // since Schedule (col 0) is hidden, Unit shifts to the first visible slot.
+        // Markup — always visible for all verticals (useful for margin tracking).
+        // unitContainer and markupContainer are intentionally NOT hidden so retail
+        // users can still specify units (PCS, MTR, PAIR …) and markup %.
+        // (No visibility toggle needed — they remain visible for all verticals.)
+
         if (!isPharma) {
             nameField.setPromptText("Enter item name (e.g. Cotton T-Shirt)");
             if (titleLabel != null && currentItem == null) {
                 titleLabel.setText("Add New Retail Item");
+            }
+            // Update unit combobox tooltip for retail context
+            if (unitComboBox != null) {
+                unitComboBox.setPromptText("Select Unit (PCS, MTR, PAIR…)");
+            }
+            // Markup tooltip already set in FXML; update label context
+            if (markupContainer != null) {
+                // Already visible — nothing extra needed
             }
         }
     }
