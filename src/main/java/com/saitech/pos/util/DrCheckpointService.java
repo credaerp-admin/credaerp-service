@@ -112,27 +112,43 @@ public final class DrCheckpointService {
             ClosureFinancials fin = queryCurrentTotals(conn);
             String hash = computeIntegrityHash(-1, LocalDate.now(), fin, walLsn);
 
-            String sql = """
-                    INSERT INTO dr_checkpoint
-                        (checkpoint_type, reference_id, closure_date, tenant_id,
-                         sales_count, sales_value, returns_count, returns_value,
-                         total_tax, gross_profit, total_inventory_value, total_inventory_items,
-                         wal_lsn, integrity_hash, notes)
-                    VALUES ('MANUAL', NULL, CURRENT_DATE, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """;
-            try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setInt       (1, fin.salesCount());
-                ps.setBigDecimal(2, fin.salesValue());
-                ps.setInt       (3, fin.returnsCount());
-                ps.setBigDecimal(4, fin.returnsValue());
-                ps.setBigDecimal(5, fin.totalTax());
-                ps.setBigDecimal(6, fin.grossProfit());
-                ps.setBigDecimal(7, fin.inventoryValue());
-                ps.setInt       (8, fin.inventoryItems());
-                ps.setString    (9, walLsn);
-                ps.setString    (10, hash);
-                ps.setString    (11, notes);
-                ps.executeUpdate();
+            // dr_checkpoint is tenant-bound. Set transaction-local tenant context
+            // so enforce_tenant_binding trigger passes when called from a system context.
+            conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement setCtx = conn.prepareStatement(
+                        "SET LOCAL app.tenant_id = '1'")) {
+                    setCtx.execute();
+                }
+
+                String sql = """
+                        INSERT INTO dr_checkpoint
+                            (checkpoint_type, reference_id, closure_date, tenant_id,
+                             sales_count, sales_value, returns_count, returns_value,
+                             total_tax, gross_profit, total_inventory_value, total_inventory_items,
+                             wal_lsn, integrity_hash, notes)
+                        VALUES ('MANUAL', NULL, CURRENT_DATE, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """;
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.setInt       (1, fin.salesCount());
+                    ps.setBigDecimal(2, fin.salesValue());
+                    ps.setInt       (3, fin.returnsCount());
+                    ps.setBigDecimal(4, fin.returnsValue());
+                    ps.setBigDecimal(5, fin.totalTax());
+                    ps.setBigDecimal(6, fin.grossProfit());
+                    ps.setBigDecimal(7, fin.inventoryValue());
+                    ps.setInt       (8, fin.inventoryItems());
+                    ps.setString    (9, walLsn);
+                    ps.setString    (10, hash);
+                    ps.setString    (11, notes);
+                    ps.executeUpdate();
+                }
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            } finally {
+                conn.setAutoCommit(true);
             }
 
             RecoveryAuditLogger.log("MANUAL_CHECKPOINT_WRITTEN", "INFO",

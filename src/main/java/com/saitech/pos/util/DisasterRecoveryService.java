@@ -259,16 +259,33 @@ public final class DisasterRecoveryService {
             logger.error("[DR] Sequence auto-alignment failed on startup", e);
         }
 
-        // 4. WAL Archiving Configuration Check (calls log_wal_readiness() defined in V44)
+        // 4. WAL Archiving Configuration Check (calls log_wal_readiness() defined in V44/V58)
         sb.append("  WAL Archiving Status:\n");
         try (Connection conn = DatabaseUtil.getConnection()) {
             boolean isReady = false;
-            try (PreparedStatement ps = conn.prepareStatement("SELECT log_wal_readiness()")) {
-                try (ResultSet rs = ps.executeQuery()) {
+            // log_wal_readiness() inserts into a tenant-bound table. During startup
+            // no user is logged in, so we must supply the system tenant context
+            // (tenant_id = 1) as a transaction-local setting. Using a manual
+            // transaction ensures SET LOCAL does not leak to other pool callers.
+            boolean prevAutoCommit = conn.getAutoCommit();
+            try {
+                conn.setAutoCommit(false);
+                try (PreparedStatement setCtx = conn.prepareStatement(
+                        "SET LOCAL app.tenant_id = '1'")) {
+                    setCtx.execute();
+                }
+                try (PreparedStatement ps = conn.prepareStatement("SELECT log_wal_readiness()");
+                     ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         isReady = rs.getBoolean(1);
                     }
                 }
+                conn.commit();
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            } finally {
+                conn.setAutoCommit(prevAutoCommit);
             }
             
             String getStatusSql = "SELECT wal_level, archive_mode, archive_command FROM wal_readiness_status ORDER BY checked_at DESC LIMIT 1";
