@@ -44,7 +44,7 @@ public class BusinessProfileDAO {
         // Default: backward-compatible pharmacy profile
         BusinessProfile defaultProfile = new BusinessProfile();
         defaultProfile.setVertical(BusinessVertical.PHARMACY);
-        defaultProfile.setBusinessName("Tillio Pharmacy");
+        defaultProfile.setBusinessName("CredaERP Pharmacy");
         defaultProfile.setIconEmoji("💊");
         return defaultProfile;
     }

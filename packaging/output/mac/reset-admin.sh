@@ -1,10 +1,10 @@
 #!/bin/bash
 echo "========================================"
-echo "   Tillio Emergency Admin Recovery"
+echo "   CredaERP Emergency Admin Recovery"
 echo "========================================"
 echo ""
 echo "NOTE: This tool will reset the administrator password directly in the database."
-echo "IMPORTANT: Close the Tillio application before running this tool."
+echo "IMPORTANT: Close the CredaERP application before running this tool."
 echo ""
 
 INSTALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,15 +38,15 @@ else
         PGSQL_DIR="$INSTALL_DIR/pgsql"
     fi
 
-    PGDATA="$HOME/Tillio/data/pgdata"
-    PGLOG="$HOME/Tillio/logs/pgsql.log"
+    PGDATA="$HOME/CredaERP/data/pgdata"
+    PGLOG="$HOME/CredaERP/logs/pgsql.log"
     PG_CTL="$PGSQL_DIR/bin/pg_ctl"
 
     # Start bundled PostgreSQL (same way the app does on first run)
     PG_STARTED=false
     if [ -f "$PG_CTL" ]; then
         echo "[INFO] Starting bundled PostgreSQL database..."
-        mkdir -p "$HOME/Tillio/logs"
+        mkdir -p "$HOME/CredaERP/logs"
         "$PG_CTL" -D "$PGDATA" -l "$PGLOG" start
         sleep 3
         PG_STARTED=true

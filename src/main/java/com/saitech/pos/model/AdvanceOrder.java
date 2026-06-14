@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Represents a customer's advance medicine order in Tillio POS.
+ * Represents a customer's advance medicine order in CredaERP.
  *
  * Status Lifecycle:
  *   PENDING → STOCK_AVAILABLE → READY_FOR_PICKUP → CONVERTED

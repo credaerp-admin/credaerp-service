@@ -746,7 +746,7 @@ public class MainController implements Initializable {
         if (scene == null || !(scene.getWindow() instanceof Stage stage)) {
             return;
         }
-        String suffix = SessionManager.isTrainingMode() ? " — Training Sandbox" : " — Tillio POS";
+        String suffix = SessionManager.isTrainingMode() ? " — Training Sandbox" : " — CredaERP";
         stage.setTitle(businessName + suffix);
     }
 

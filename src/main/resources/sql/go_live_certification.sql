@@ -1,5 +1,5 @@
 -- =============================================================================
--- ArogyaPOS / Tillio production go-live certification gate
+-- ArogyaPOS / CredaERP production go-live certification gate
 --
 -- Usage:
 --   psql -v tenant_id=<tenant> -f src/main/resources/sql/go_live_certification.sql

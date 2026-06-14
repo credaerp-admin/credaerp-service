@@ -1,7 +1,7 @@
 package com.saitech.pos.model;
 
 /**
- * Defines the supported business verticals for the Tillio POS platform.
+ * Defines the supported business verticals for the CredaERP platform.
  * Each vertical controls which features, fields, and modules are active.
  */
 public enum BusinessVertical {

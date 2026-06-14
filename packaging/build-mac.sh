@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")/.."
 
 # Configuration
-APP_NAME="TillioPOS"
+APP_NAME="CredaERP"
 APP_VERSION="${APP_VERSION:-2.1.0}"
 MAIN_CLASS="com.saitech.pos.Launcher"
 FAT_JAR="${FAT_JAR:-pos-2.1.0.jar}"
@@ -13,7 +13,7 @@ FAT_JAR="${FAT_JAR:-pos-2.1.0.jar}"
 MODULES="java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml"
 OUTPUT_DIR="packaging/output/mac"
 
-echo "=== Building Tillio POS for macOS ==="
+echo "=== Building CredaERP for macOS ==="
 
 # Ensure JAVA_HOME is set
 if [ -z "$JAVA_HOME" ]; then

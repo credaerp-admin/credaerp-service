@@ -25,9 +25,9 @@ public class Constants {
             logger.error("Error loading internal config.properties", e);
         }
 
-        // Overlay external config from user's Tillio home directory.
+        // Overlay external config from user's CredaERP home directory.
         // Legacy ~/ArogyaPOS/config.properties is intentionally no longer supported.
-        java.io.File externalConfig = new java.io.File(System.getProperty("user.home") + "/Tillio/config.properties");
+        java.io.File externalConfig = new java.io.File(System.getProperty("user.home") + "/CredaERP/config.properties");
         if (ignoreExternalConfig) {
             logger.info("Ignoring external config.properties because pos.config.ignoreExternal=true");
         } else if (externalConfig.exists()) {
@@ -140,7 +140,7 @@ public class Constants {
 
 
     // Application Info
-    public static final String APP_NAME = getProperty("app.name", "Tillio");
+    public static final String APP_NAME = getProperty("app.name", "CredaERP");
     public static final String APP_VERSION = getProperty("app.version", "1.0.0");
 
     // Session Settings
@@ -181,15 +181,15 @@ public class Constants {
     };
 
     /**
-     * Get the root directory for all Tillio application data.
+     * Get the root directory for all CredaERP application data.
      */
     public static String getAppHome() {
         String home = System.getProperty("user.home");
         String os = System.getProperty("os.name").toLowerCase();
         if (os.contains("win")) {
-            return home + "\\Tillio";
+            return home + "\\CredaERP";
         } else {
-            return home + "/Tillio";
+            return home + "/CredaERP";
         }
     }
 }

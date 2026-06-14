@@ -1,4 +1,4 @@
--- Tillio Multi-Vertical Retail POS Schema (PostgreSQL)
+-- CredaERP Multi-Vertical Retail POS Schema (PostgreSQL)
 -- Idempotent script for automated environment setup
 -- Supports: Pharmacy, Clothing, Grocery, Electronics, Hardware, General Retail
 
@@ -635,7 +635,7 @@ ALTER SEQUENCE public.brand_id_seq OWNED BY public.brand.id;
 CREATE TABLE public.business_profile (
     id integer NOT NULL,
     vertical character varying(30) DEFAULT 'PHARMACY'::character varying NOT NULL,
-    business_name character varying(200) DEFAULT 'Tillio Store'::character varying NOT NULL,
+    business_name character varying(200) DEFAULT 'CredaERP Store'::character varying NOT NULL,
     tagline character varying(200),
     icon_emoji character varying(10) DEFAULT '🏪'::character varying,
     tenant_id integer DEFAULT 1,
@@ -704,7 +704,7 @@ ALTER SEQUENCE public.category_id_seq OWNED BY public.category.id;
 
 CREATE TABLE public.company_settings (
     id integer NOT NULL,
-    pharmacy_name character varying(200) DEFAULT 'Tillio Store'::character varying NOT NULL,
+    pharmacy_name character varying(200) DEFAULT 'CredaERP Store'::character varying NOT NULL,
     business_vertical character varying(30) DEFAULT 'PHARMACY'::character varying,
     address text,
     city character varying(100),

@@ -3,9 +3,9 @@ setlocal
 
 cd /d "%~dp0\.."
 
-echo === Building Tillio POS for Windows ===
+echo === Building CredaERP for Windows ===
 
-set APP_NAME=TillioPOS
+set APP_NAME=CredaERP
 if "%APP_VERSION%"=="" set APP_VERSION=2.1.0
 set MAIN_CLASS=com.saitech.pos.Launcher
 if "%FAT_JAR%"=="" set FAT_JAR=pos-2.1.0.jar
