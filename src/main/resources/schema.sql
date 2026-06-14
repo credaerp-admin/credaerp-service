@@ -2952,6 +2952,7 @@ CREATE TABLE public.purchase_item (
     scheme_discount_percent numeric(5,2) DEFAULT 0,
     tenant_id integer DEFAULT 1,
     itc_blocked_reason character varying(100),
+    blocked_reason character varying(200),
     taxable_value numeric(18,4) DEFAULT 0,
     hsn_code character varying(15),
     itc_eligibility character varying(30) DEFAULT 'ELIGIBLE'::character varying,

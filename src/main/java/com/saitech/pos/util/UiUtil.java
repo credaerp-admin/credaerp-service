@@ -128,6 +128,8 @@ public final class UiUtil {
             return;
         }
         scene.getProperties().put(SELECTION_BEHAVIOR_KEY, Boolean.TRUE);
+
+        // ── Mouse: clear stale table/list selections on background clicks ──────────
         scene.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
             if (event.isConsumed() || event.getButton() != MouseButton.PRIMARY) {
                 return;
@@ -161,6 +163,30 @@ public final class UiUtil {
             }
 
             clearSelectionControls(scene.getRoot());
+        });
+
+        // ── Keyboard: Enter / Space opens a focused ComboBox or ChoiceBox dropdown ─
+        scene.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() != javafx.scene.input.KeyCode.ENTER
+                    && event.getCode() != javafx.scene.input.KeyCode.SPACE) {
+                return;
+            }
+            Node focused = scene.getFocusOwner();
+            if (focused instanceof ComboBoxBase<?> combo) {
+                if (!combo.isShowing()) {
+                    combo.show();
+                    event.consume();
+                }
+            } else if (focused instanceof ChoiceBox<?> choiceBox) {
+                // ChoiceBox uses show() via skin, fire a synthetic action
+                choiceBox.fireEvent(new javafx.scene.input.MouseEvent(
+                        javafx.scene.input.MouseEvent.MOUSE_PRESSED,
+                        0, 0, 0, 0,
+                        MouseButton.PRIMARY, 1,
+                        false, false, false, false,
+                        true, false, false, false, false, false, null));
+                event.consume();
+            }
         });
     }
 
