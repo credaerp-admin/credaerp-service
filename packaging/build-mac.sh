@@ -17,8 +17,16 @@ echo "=== Building CredaERP for macOS ==="
 
 # Ensure JAVA_HOME is set
 if [ -z "$JAVA_HOME" ]; then
-    echo "Setting JAVA_HOME to default Java 25..."
-    export JAVA_HOME=/Library/Java/JavaVirtualMachines/microsoft-25.jdk/Contents/Home
+    # Auto-detect on macOS; falls back gracefully
+    if /usr/libexec/java_home -v 21 &>/dev/null; then
+        export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+    elif /usr/libexec/java_home &>/dev/null; then
+        export JAVA_HOME=$(/usr/libexec/java_home)
+    else
+        echo "ERROR: JAVA_HOME is not set and could not be auto-detected."
+        exit 1
+    fi
+    echo "Auto-detected JAVA_HOME: $JAVA_HOME"
 fi
 
 # 1. Clean and build the fat jar
