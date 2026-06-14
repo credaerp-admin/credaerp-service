@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")/.."
 
 # Configuration
-APP_NAME="TillioPOS"
+APP_NAME="CredaERP"
 APP_VERSION="${APP_VERSION:-2.1.0}"
 MAIN_CLASS="com.saitech.pos.Launcher"
 FAT_JAR="${FAT_JAR:-pos-2.1.0.jar}"
@@ -13,7 +13,7 @@ FAT_JAR="${FAT_JAR:-pos-2.1.0.jar}"
 MODULES="java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml"
 OUTPUT_DIR="packaging/output/mac"
 
-echo "=== Building Tillio POS for macOS ==="
+echo "=== Building CredaERP for macOS ==="
 
 # Ensure JAVA_HOME is set
 if [ -z "$JAVA_HOME" ]; then
@@ -56,5 +56,19 @@ $JAVA_HOME/bin/jpackage \
   --java-options "--enable-native-access=ALL-UNNAMED" \
   --icon assets/arogyapos_icon.icns
 
-echo "=== Build Complete! ==="
+# 5. Copy support tools into the output directory
+echo "Copying support tools (reset-admin, recover-license)..."
+cp -f "reset-admin.sh" "$OUTPUT_DIR/reset-admin.sh"
+cp -f "recover-license.sh" "$OUTPUT_DIR/recover-license.sh"
+chmod +x "$OUTPUT_DIR/reset-admin.sh"
+chmod +x "$OUTPUT_DIR/recover-license.sh"
+
+echo ""
+echo "[Support Tools Included in Output]"
+echo "  reset-admin.sh     - Run on client Mac to reset the admin password."
+echo "  recover-license.sh - Run on client Mac to re-activate a license."
+echo "  Both scripts use the bundled Java runtime. No Java installation required."
+echo ""
+
+echo "=== Build Complete ==="
 echo "Application DMG available at: $OUTPUT_DIR"

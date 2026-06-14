@@ -5,12 +5,12 @@ import com.saitech.pos.model.BusinessCapabilities;
 import com.saitech.pos.model.BusinessVertical;
 
 /**
- * Central feature toggle utility for the Tillio multi-vertical POS platform.
+ * Central feature toggle utility for the CredaERP multi-vertical POS platform.
  * All UI visibility checks and business logic guards should go through this class.
  *
  * <p>Initialized once at app startup from the tenant's {@link BusinessProfile}.
  * Defaults to {@link BusinessVertical#PHARMACY} for backward compatibility with
- * existing Tillio POS deployments.
+ * existing CredaERP deployments.
  */
 public final class FeatureFlags {
 
@@ -129,6 +129,6 @@ public final class FeatureFlags {
 
     /** Get the default brand name for the platform. */
     public static String getBrandName() {
-        return "Tillio";
+        return "CredaERP";
     }
 }

@@ -80,11 +80,11 @@ public class App extends Application {
             } catch (PostgresStartupException e) {
                 logger.error("Bundled PostgreSQL failed to start", e);
                 AlertUtil.showError("Database Startup Failed",
-                    "Tillio POS could not start its internal database.\n\n" +
+                    "CredaERP could not start its internal database.\n\n" +
                     e.getMessage() + "\n\n" +
                     "Please restart the application. If the problem persists, " +
                     "contact support and share the file:\n" +
-                    System.getProperty("user.home") + "/Tillio/logs/pgsql.log");
+                    System.getProperty("user.home") + "/CredaERP/logs/pgsql.log");
                 System.exit(1);
             }
         }
@@ -157,7 +157,7 @@ public class App extends Application {
 
         Scene scene = UiUtil.createStyledScene(getClass(), root);
 
-        stage.setTitle(businessName + " — Tillio POS");
+        stage.setTitle(businessName + " — CredaERP");
         try {
             stage.getIcons().add(new javafx.scene.image.Image(getClass().getResourceAsStream("/images/icon.png")));
         } catch (Exception e) {
@@ -402,7 +402,7 @@ public class App extends Application {
             try {
                 Parent root = FXMLLoader.load(getClass().getResource("/fxml/first_branding.fxml"));
                 Stage setupStage = new Stage();
-                setupStage.setTitle("Tillio — Initial Setup Wizard");
+                setupStage.setTitle("CredaERP — Initial Setup Wizard");
                 setupStage.initModality(Modality.APPLICATION_MODAL);
                 Scene scene = UiUtil.createStyledScene(getClass(), root);
                 setupStage.setScene(scene);

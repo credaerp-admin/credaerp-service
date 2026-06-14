@@ -977,8 +977,8 @@ public abstract class BaseE2ETest extends ApplicationTest {
     }
 
     private void prepareIsolatedTenant() {
-        TenantContext.setCurrentTenantId(E2E_TENANT_ID);
         SessionManager.logout();
+        TenantContext.setCurrentTenantId(E2E_TENANT_ID);
         CompanySettingsDAO.invalidateCache();
 
         try (Connection conn = DatabaseUtil.getConnection()) {

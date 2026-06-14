@@ -63,18 +63,43 @@ public final class RecoveryAuditLogger {
     private static void write(Connection conn, String eventType, String severity,
                                String actor, String detail, Map<String, Object> payloadJson)
             throws SQLException {
-        String sql = """
-                INSERT INTO recovery_audit_log
-                    (event_type, severity, actor, tenant_id, detail, payload_json, occurred_at)
-                VALUES (?, ?, ?, 1, ?, ?::jsonb, CURRENT_TIMESTAMP)
-                """;
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, truncate(eventType, 50));
-            ps.setString(2, truncate(severity, 10));
-            ps.setString(3, truncate(actor, 100));
-            ps.setString(4, detail);
-            ps.setString(5, payloadJson == null ? null : toJson(payloadJson));
-            ps.executeUpdate();
+        // recovery_audit_log is tenant-bound (enforce_tenant_binding trigger).
+        // This logger is called at startup before any user session exists, so
+        // app.tenant_id is NULL.  We must supply it as a transaction-local
+        // setting here.  We save/restore autoCommit to avoid interfering with
+        // a caller that may already be inside a transaction.
+        boolean prevAutoCommit = conn.getAutoCommit();
+        boolean ownTx = prevAutoCommit; // we only manage the tx if not already in one
+        try {
+            if (ownTx) conn.setAutoCommit(false);
+
+            try (PreparedStatement setCtx = conn.prepareStatement(
+                    "SET LOCAL app.tenant_id = '1'")) {
+                setCtx.execute();
+            }
+
+            String sql = """
+                    INSERT INTO recovery_audit_log
+                        (event_type, severity, actor, tenant_id, detail, payload_json, occurred_at)
+                    VALUES (?, ?, ?, 1, ?, ?::jsonb, CURRENT_TIMESTAMP)
+                    """;
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, truncate(eventType, 50));
+                ps.setString(2, truncate(severity, 10));
+                ps.setString(3, truncate(actor, 100));
+                ps.setString(4, detail);
+                ps.setString(5, payloadJson == null ? null : toJson(payloadJson));
+                ps.executeUpdate();
+            }
+
+            if (ownTx) conn.commit();
+        } catch (SQLException ex) {
+            if (ownTx) {
+                try { conn.rollback(); } catch (SQLException ignore) {}
+            }
+            throw ex;
+        } finally {
+            if (ownTx) conn.setAutoCommit(prevAutoCommit);
         }
     }
 

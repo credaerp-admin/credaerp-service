@@ -63,7 +63,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 /**
- * Centralised print/export gateway for Tillio POS.
+ * Centralised print/export gateway for CredaERP.
  *
  * <p>The in-app preview is treated as the source of truth for printable business
  * documents. PDF save and hard-copy print now render from the same JavaFX preview

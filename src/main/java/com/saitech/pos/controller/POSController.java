@@ -845,7 +845,7 @@ public class POSController implements Initializable {
                 showAlert("Invalid quantity format. Use 1, 1.5, or 1+5", Alert.AlertType.ERROR);
             }
             billTable.refresh();
-            rearmBarcodeScanner(false);
+            // Focus moves to Disc% cell; search field is re-armed after disc commit
             Platform.runLater(() -> focusBillCellForEditing(item, discCol));
         });
 
@@ -898,10 +898,8 @@ public class POSController implements Initializable {
                 }
                 updateTotals();
                 billTable.refresh();
-                Platform.runLater(() -> {
-                    billTable.getSelectionModel().clearSelection();
-                    searchField.requestFocus();
-                });
+                billTable.getSelectionModel().clearSelection();
+                rearmBarcodeScanner(false);
             } catch (Exception e) {
                 billTable.refresh();
             }

@@ -23,10 +23,10 @@ public class EncryptionUtil {
             return envPepper.trim();
         }
 
-        // 2. Try ~/Tillio/keystore file
+        // 2. Try ~/CredaERP/keystore file
         String userHome = System.getProperty("user.home");
         if (userHome != null) {
-            java.io.File keystoreFile = new java.io.File(userHome + "/Tillio/keystore");
+            java.io.File keystoreFile = new java.io.File(userHome + "/CredaERP/keystore");
             if (keystoreFile.exists() && keystoreFile.isFile()) {
                 try {
                     byte[] bytes = java.nio.file.Files.readAllBytes(keystoreFile.toPath());

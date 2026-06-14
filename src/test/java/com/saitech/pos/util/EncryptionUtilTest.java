@@ -7,7 +7,7 @@ public class EncryptionUtilTest {
 
     @Test
     public void testEncryptDecryptRoundTrip() {
-        String plainText = "Hello_Tillio_Enterprise_2026";
+        String plainText = "Hello_CredaERP_Enterprise_2026";
         String encrypted = EncryptionUtil.encrypt(plainText);
         assertNotNull(encrypted);
         assertNotEquals(plainText, encrypted);

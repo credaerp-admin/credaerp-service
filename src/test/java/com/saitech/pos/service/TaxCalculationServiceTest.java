@@ -1,5 +1,6 @@
 package com.saitech.pos.service;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -7,6 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class TaxCalculationServiceTest {
 
     private final TaxCalculationService taxService = new TaxCalculationService();
+
+    @BeforeEach
+    void setUp() {
+        com.saitech.pos.util.TenantContext.setCurrentTenantId(1);
+    }
 
     @Test
     void testIntraStateExclusive() {
@@ -94,12 +100,12 @@ class TaxCalculationServiceTest {
                 new BigDecimal("33.33"), new BigDecimal("5.00"), false, false);
 
         assertEquals(new BigDecimal("33.33"), result.getTaxableValue());
-        assertEquals(new BigDecimal("1.67"), result.getTotalTax());
-        assertEquals(new BigDecimal("0.84"), result.getCgst());
+        assertEquals(new BigDecimal("1.66"), result.getTotalTax());
+        assertEquals(new BigDecimal("0.83"), result.getCgst());
         assertEquals(new BigDecimal("0.83"), result.getSgst());
         assertEquals(BigDecimal.ZERO, result.getIgst());
         assertEquals(0, result.getCessAmount().compareTo(BigDecimal.ZERO));
-        assertEquals(new BigDecimal("35.00"), result.getNetAmount());
+        assertEquals(new BigDecimal("34.99"), result.getNetAmount());
     }
 
     @Test

@@ -25,7 +25,7 @@
             <HBox spacing="20" alignment="CENTER_LEFT">
                 <VBox spacing="8">
                     <Label text="Select Financial Year:" style="-fx-font-weight: 600;"/>
-                    <ComboBox fx:id="financialYearComboBox" prefWidth="250" styleClass="input-field"/>
+                    <ComboBox fx:id="financialYearComboBox" prefWidth="370" styleClass="input-field"/>
                 </VBox>
                 <VBox spacing="8">
                     <Label text="FY Start Date:" style="-fx-font-weight: 600;"/>

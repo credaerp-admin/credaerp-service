@@ -42,6 +42,8 @@ class CacheInvalidationTest {
         mockedTenantContext.when(TenantContext::getCurrentTenantId).thenReturn(1);
 
         taxDAO = new TaxDAO();
+        // TaxDAO has a class-level STATIC_CACHE; clear it so every test starts from an empty cache
+        taxDAO.invalidateTaxCache();
     }
 
     @AfterEach

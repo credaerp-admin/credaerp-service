@@ -251,7 +251,7 @@ public class MedicineCatalogSyncService {
 
     private void saveState(File stateFile, Properties props) {
         try (FileOutputStream out = new FileOutputStream(stateFile)) {
-            props.store(out, "Tillio POS medicine catalog sync state");
+            props.store(out, "CredaERP medicine catalog sync state");
         } catch (IOException e) {
             logger.debug("Could not save sync state file", e);
         }

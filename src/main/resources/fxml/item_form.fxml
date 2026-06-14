@@ -181,7 +181,7 @@
                         <Label text="Drug Schedule" styleClass="details-label"/>
                         <ComboBox fx:id="scheduleComboBox" promptText="Select Schedule" maxWidth="Infinity" styleClass="premium-combo"/>
                     </VBox>
-                    <VBox spacing="5" GridPane.columnIndex="1">
+                    <VBox fx:id="unitContainer" spacing="5" GridPane.columnIndex="1">
                         <Label text="Unit" styleClass="details-label"/>
                         <ComboBox fx:id="unitComboBox" promptText="Auto / Select Unit" maxWidth="Infinity" styleClass="premium-combo"/>
                     </VBox>
@@ -194,8 +194,12 @@
                         <TextField fx:id="netContentField" promptText="e.g. 100ml, 10x10" styleClass="premium-text-field"/>
                     </VBox>
 
-                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
-                        <Label text="Markup %" styleClass="details-label"/>
+                    <VBox fx:id="markupContainer" spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
+                        <Label text="Markup %" styleClass="details-label">
+                            <tooltip>
+                                <Tooltip text="Markup % is used to auto-calculate Selling Price from Purchase Rate. e.g. PurchaseRate × (1 + Markup%) = SaleRate" />
+                            </tooltip>
+                        </Label>
                         <TextField fx:id="markupField" promptText="0.00" styleClass="premium-text-field"/>
                     </VBox>
                     <VBox fx:id="looseSaleContainer" spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1" GridPane.columnSpan="3">
@@ -218,6 +222,7 @@
                     <Button text="➕ Add Variant" onAction="#handleAddVariant" styleClass="secondary-button" style="-fx-font-size: 11px;"/>
                 </HBox>
                 <TableView fx:id="variantTable" prefHeight="200" styleClass="entry-ledger-table">
+                    <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
                     <columns>
                         <TableColumn fx:id="variantColorCol" text="Color" prefWidth="100"/>
                         <TableColumn fx:id="variantSizeCol" text="Size" prefWidth="80"/>

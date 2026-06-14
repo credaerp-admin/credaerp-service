@@ -5,7 +5,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * Represents the business profile configuration for a Tillio tenant.
+ * Represents the business profile configuration for a CredaERP tenant.
  * Created during first-boot setup and drives feature visibility across the app.
  */
 @Data
@@ -14,7 +14,7 @@ import lombok.NoArgsConstructor;
 public class BusinessProfile {
     private int id;
     private BusinessVertical vertical = BusinessVertical.GENERAL;
-    private String businessName = "Tillio Store";
+    private String businessName = "CredaERP Store";
     private String tagline;
     private String iconEmoji = "🏪";
     private boolean active = true;

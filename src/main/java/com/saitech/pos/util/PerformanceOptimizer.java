@@ -5,7 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Performance optimization utilities for Tillio POS
+ * Performance optimization utilities for CredaERP
  *
  * CRITICAL RULES:
  * ✅ Optimize UI responsiveness without changing business logic

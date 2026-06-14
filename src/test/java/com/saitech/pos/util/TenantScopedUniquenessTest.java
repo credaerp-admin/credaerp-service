@@ -22,32 +22,38 @@ class TenantScopedUniquenessTest {
         DatabaseInitializer.initialize();
     }
 
+    private void setTenantContext(Connection conn, int tenantId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT set_config('app.tenant_id', ?, false)")) {
+            ps.setString(1, Integer.toString(tenantId));
+            ps.execute();
+        }
+    }
+
     @Test
     void tenantOwnedKeysAllowSameValueAcrossDifferentTenants() throws Exception {
         try (Connection conn = DatabaseUtil.getConnection()) {
             conn.setAutoCommit(false);
             try {
+                setTenantContext(conn, 1);
                 int roleId = ensureRole(conn, "TENANT_SCOPE_TEST_ROLE");
 
+                setTenantContext(conn, 9101);
                 insertUser(conn, "shared-admin", roleId, 9101);
-                insertUser(conn, "shared-admin", roleId, 9102);
-
                 insertCustomer(conn, "Shared Customer T1", "9000000001", 9101);
-                insertCustomer(conn, "Shared Customer T2", "9000000001", 9102);
-
                 insertItem(conn, "Shared Barcode Item T1", "TENANT-BC-01", 9101);
-                insertItem(conn, "Shared Barcode Item T2", "TENANT-BC-01", 9102);
-
                 insertSalesInvoice(conn, "SALE-SHARED-01", 9101);
-                insertSalesInvoice(conn, "SALE-SHARED-01", 9102);
-
                 insertPurchaseInvoice(conn, "PUR-SHARED-01", 9101);
-                insertPurchaseInvoice(conn, "PUR-SHARED-01", 9102);
-
                 insertSalesReturn(conn, "RET-SHARED-01", 9101);
-                insertSalesReturn(conn, "RET-SHARED-01", 9102);
-
                 insertPurchaseReturn(conn, "PR-SHARED-01", 9101);
+
+                setTenantContext(conn, 9102);
+                insertUser(conn, "shared-admin", roleId, 9102);
+                insertCustomer(conn, "Shared Customer T2", "9000000001", 9102);
+                insertItem(conn, "Shared Barcode Item T2", "TENANT-BC-01", 9102);
+                insertSalesInvoice(conn, "SALE-SHARED-01", 9102);
+                insertPurchaseInvoice(conn, "PUR-SHARED-01", 9102);
+                insertSalesReturn(conn, "RET-SHARED-01", 9102);
                 insertPurchaseReturn(conn, "PR-SHARED-01", 9102);
             } finally {
                 conn.rollback();
@@ -61,7 +67,10 @@ class TenantScopedUniquenessTest {
         try (Connection conn = DatabaseUtil.getConnection()) {
             conn.setAutoCommit(false);
             try {
+                setTenantContext(conn, 1);
                 int roleId = ensureRole(conn, "TENANT_SCOPE_TEST_ROLE");
+                
+                setTenantContext(conn, 9201);
                 insertUser(conn, "same-tenant-admin", roleId, 9201);
                 Savepoint afterUserInsert = conn.setSavepoint();
                 assertThrows(SQLException.class, () -> insertUser(conn, "same-tenant-admin", roleId, 9201));

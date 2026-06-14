@@ -24,8 +24,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   macOS:   {install}/runtime/pgsql/bin/pg_ctl
  *
  *   Data (user-writable, survives app updates):
- *   Windows: %USERPROFILE%\Tillio\data\pgdata
- *   macOS:   ~/Tillio/data/pgdata
+ *   Windows: %USERPROFILE%\CredaERP\data\pgdata
+ *   macOS:   ~/CredaERP/data/pgdata
  * </pre>
  *
  * <h3>Development mode</h3>
@@ -45,7 +45,7 @@ public class PostgresManager {
     private static final String RUNTIME_DIR  = "runtime";
     private static final String PGSQL_DIR    = "pgsql";
 
-    // Relative paths inside the user's Tillio home
+    // Relative paths inside the user's CredaERP home
     private static final String DATA_SUBDIR  = "data";
     private static final String PGDATA_DIR   = "pgdata";
     private static final String LOGS_SUBDIR  = "logs";
@@ -176,8 +176,8 @@ public class PostgresManager {
      * The pgdata directory path (may not exist yet before first boot).
      *
      * <pre>
-     *   Windows: %USERPROFILE%\Tillio\data\pgdata
-     *   macOS:   ~/Tillio/data/pgdata
+     *   Windows: %USERPROFILE%\CredaERP\data\pgdata
+     *   macOS:   ~/CredaERP/data/pgdata
      * </pre>
      */
     public static Path getDataDirectory() {
@@ -193,7 +193,7 @@ public class PostgresManager {
      *
      * Searches relative to the running JAR (jpackage layout):
      * <pre>
-     *   {install}/app/TillioPOS.jar   ← code source
+     *   {install}/app/CredaERP.jar   ← code source
      *   {install}/runtime/pgsql/bin/pg_ctl[.exe]
      * </pre>
      * Also honours the system property {@code tillio.postgres.bin} for
@@ -270,7 +270,7 @@ public class PostgresManager {
     private static void writePostgresConfig(Path pgData, int port) throws IOException {
         Path conf = pgData.resolve("postgresql.conf");
         String extra =
-            "\n# --- Tillio POS managed settings ---\n" +
+            "\n# --- CredaERP managed settings ---\n" +
             "listen_addresses = '127.0.0.1'\n" +
             "port = " + port + "\n" +
             "max_connections = 20\n" +

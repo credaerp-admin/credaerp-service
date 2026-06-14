@@ -26,7 +26,12 @@ public class UnitDAO extends BaseDAO<Unit> {
             createDefaultUnit("BOTTLE", "BOTTLE", "BTL", "Bottle based packing unit", false, true, "BTL"),
             createDefaultUnit("VIAL", "VIAL", "VIAL", "Vial based packing unit", false, true, "OTH"),
             createDefaultUnit("CAP", "CAPSULE", "CAP", "Capsule based sale unit", true, false, "OTH"),
-            createDefaultUnit("TAB", "TABLET", "TAB", "Tablet based sale unit", true, false, "OTH")
+            createDefaultUnit("TAB", "TABLET", "TAB", "Tablet based sale unit", true, false, "OTH"),
+            createDefaultUnit("SET", "SET", "SET", "Set based sale unit", true, false, "SET"),
+            createDefaultUnit("MTR", "METERS", "MTR", "Meter based sale unit", true, false, "MTR"),
+            createDefaultUnit("DOZ", "DOZEN", "DOZ", "Dozen based sale unit", true, false, "DOZ"),
+            createDefaultUnit("PAIR", "PAIR", "PAIR", "Pair based sale unit", true, false, "PRS"),
+            createDefaultUnit("PKT", "PACKET", "PKT", "Packet based sale unit", true, false, "PAC")
     );
 
     @Override

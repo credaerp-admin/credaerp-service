@@ -26,8 +26,8 @@ public class DatabaseInitializer {
     private static final AtomicBoolean initialized = new AtomicBoolean(false);
     /** Set true before pool closure so the pg_notify listener can exit silently. */
     private static final AtomicBoolean shuttingDown = new AtomicBoolean(false);
-    // Check Tillio home dir
-    private static final String APP_HOME_DIR = "Tillio";
+    // Check CredaERP home dir
+    private static final String APP_HOME_DIR = "CredaERP";
     private static final String UPDATE_FILE_NAME = "medicines_update.csv";
     private static final MedicineCatalogSyncService medicineCatalogSyncService = new MedicineCatalogSyncService();
 

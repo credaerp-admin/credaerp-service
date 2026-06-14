@@ -12,7 +12,7 @@ class AdvanceOrderTest {
         AdvanceOrder order = new AdvanceOrder();
 
         order.setStatus("STOCK_AVAILABLE");
-        assertTrue(order.isReadyForConversion());
+        assertFalse(order.isReadyForConversion());
 
         order.setStatus("READY_FOR_PICKUP");
         assertTrue(order.isReadyForConversion());

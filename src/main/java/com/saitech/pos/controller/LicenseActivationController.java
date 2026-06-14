@@ -36,8 +36,7 @@ public class LicenseActivationController implements Initializable {
     @FXML private VBox licenseInfoBox;
     @FXML private Button activateButton;
     @FXML private Button continueButton;
-    @FXML private Button copyInstalledKeyButton;
-    @FXML private Button exportInstalledKeyButton;
+
 
     private final CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
     static record LicenseScreenState(
@@ -185,47 +184,7 @@ public class LicenseActivationController implements Initializable {
         AppExecutor.runTask(validateTask);
     }
 
-    @FXML
-    private void handleCopyInstalledKey() {
-        if (currentLicense == null || currentLicense.getLicenseKey() == null || currentLicense.getLicenseKey().isBlank()) {
-            AlertUtil.showError("No License", "No installed license key is available to copy.");
-            return;
-        }
 
-        ClipboardContent content = new ClipboardContent();
-        content.putString(currentLicense.getLicenseKey());
-        Clipboard.getSystemClipboard().setContent(content);
-        statusLabel.setText("Installed license key copied to clipboard.");
-        statusLabel.setStyle("-fx-text-fill: #27ae60; -fx-font-weight: bold;");
-    }
-
-    @FXML
-    private void handleExportInstalledKey() {
-        if (currentLicense == null || currentLicense.getLicenseKey() == null || currentLicense.getLicenseKey().isBlank()) {
-            AlertUtil.showError("No License", "No installed license key is available to export.");
-            return;
-        }
-
-        FileChooser fileChooser = new FileChooser();
-        fileChooser.setTitle("Export Installed License");
-        fileChooser.setInitialFileName(buildLicenseExportFileName(currentLicense));
-        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Text Files", "*.txt"));
-        File file = fileChooser.showSaveDialog(licenseKeyField.getScene().getWindow());
-        if (file == null) {
-            return;
-        }
-
-        try (FileOutputStream fos = new FileOutputStream(file)) {
-            fos.write(buildLicenseExportContent(currentLicense).getBytes(StandardCharsets.UTF_8));
-            FileSecurityUtil.ensureOwnerOnlyFile(file);
-            statusLabel.setText("Installed license exported to " + file.getName() + ".");
-            statusLabel.setStyle("-fx-text-fill: #27ae60; -fx-font-weight: bold;");
-            AlertUtil.showInfo("License Exported", "Installed license exported to:\n" + file.getAbsolutePath());
-        } catch (Exception e) {
-            logger.error("Failed to export installed license", e);
-            AlertUtil.showError("Export Failed", "Could not export installed license: " + e.getMessage());
-        }
-    }
 
     private void showLicenseStatus(LicenseInfo license) {
         licenseInfoBox.setVisible(true);
@@ -258,23 +217,7 @@ public class LicenseActivationController implements Initializable {
         if (licenseKeyField != null) licenseKeyField.setDisable(busy);
         if (activateButton != null) activateButton.setDisable(busy);
         if (continueButton != null) continueButton.setDisable(busy);
-        if (copyInstalledKeyButton != null) copyInstalledKeyButton.setDisable(busy || currentLicense == null);
-        if (exportInstalledKeyButton != null) exportInstalledKeyButton.setDisable(busy || currentLicense == null);
     }
 
-    private String buildLicenseExportContent(LicenseInfo license) {
-        return Constants.APP_NAME + " Installed License Backup\n"
-                + "Pharmacy: " + license.getPharmacyName() + "\n"
-                + "Plan: " + license.getPlanDisplayName() + "\n"
-                + "Expiry: " + license.getExpiryDate() + "\n"
-                + "Machine ID: " + license.getHardwareFingerprint() + "\n"
-                + "License Key:\n"
-                + license.getLicenseKey() + "\n";
-    }
 
-    private String buildLicenseExportFileName(LicenseInfo license) {
-        String pharmacy = license.getPharmacyName() != null ? license.getPharmacyName() : "license";
-        String normalized = pharmacy.replaceAll("[^A-Za-z0-9_-]+", "_");
-        return normalized + "_license_backup.txt";
-    }
 }

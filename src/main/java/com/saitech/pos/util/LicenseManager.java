@@ -32,7 +32,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Manages offline license validation for Tillio POS.
+ * Manages offline license validation for CredaERP.
  * 
  * License Key Format: BASE64(payload|SIG|rsaSignatureBase64)
  * Payload: pharmacyName|hardwareFingerprint|expiryDate|licenseType|maxUsers

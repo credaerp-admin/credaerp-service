@@ -103,14 +103,15 @@ public class DayClosureDAOComprehensiveTest extends DayClosureTestBase {
             closure.setTotalIgst(new BigDecimal("0.00"));
             closure.setNotes("Day closed successfully");
 
+            int auditCountBefore = countAuditLogs("day_closure", "INSERT");
             // Save
             boolean saved = dayClosureDAO.saveClosure(closure, TEST_USER_ID);
             assertTrue(saved, "Closure should be saved successfully");
             assertNotEquals(0, closure.getId(), "ID should be generated after save");
 
             // Verify audit log created
-            int auditCount = countAuditLogs("day_closure", "INSERT");
-            assertEquals(1, auditCount, "Audit log should be created for closure");
+            int auditCountAfter = countAuditLogs("day_closure", "INSERT");
+            assertEquals(auditCountBefore + 1, auditCountAfter, "Audit log should be created for closure");
         }
 
         @Test

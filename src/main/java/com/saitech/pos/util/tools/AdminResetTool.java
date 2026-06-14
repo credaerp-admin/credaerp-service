@@ -12,8 +12,7 @@ import java.util.Base64;
 import java.util.Scanner;
 
 /**
- * Vendor-side standalone admin reset tool.
- * This stays out of the client runtime jar.
+ * Standalone admin reset tool, compiled in the main jar but run separately.
  */
 public class AdminResetTool {
 
@@ -79,7 +78,7 @@ public class AdminResetTool {
             ps.setString(1, passwordHash);
             int affected = ps.executeUpdate();
             if (affected == 0) {
-                sql = "UPDATE app_user SET password_hash = ? WHERE role_id = (SELECT id FROM role WHERE name = 'ADMIN') LIMIT 1";
+                sql = "UPDATE app_user SET password_hash = ? WHERE id = (SELECT id FROM app_user WHERE role_id = (SELECT id FROM role WHERE name = 'ADMIN') LIMIT 1)";
                 try (PreparedStatement ps2 = conn.prepareStatement(sql)) {
                     ps2.setString(1, passwordHash);
                     if (ps2.executeUpdate() == 0) {

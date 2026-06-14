@@ -111,8 +111,16 @@ public class TaxCalculationService {
             if (isInterstate) {
                 igst = totalTax;
             } else {
-                cgst = totalTax.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
-                sgst = totalTax.subtract(cgst);
+                if (inclusive) {
+                    cgst = totalTax.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
+                    sgst = cgst;
+                } else {
+                    BigDecimal halfRate = taxPercent.divide(BigDecimal.valueOf(2), 8, RoundingMode.HALF_UP);
+                    cgst = taxableValue.multiply(halfRate).divide(hundred, 2, RoundingMode.HALF_UP);
+                    sgst = cgst;
+                    totalTax = cgst.add(sgst);
+                    netAmount = taxableValue.add(totalTax).add(cessAmount).setScale(2, RoundingMode.HALF_UP);
+                }
             }
         }
 
@@ -122,7 +130,7 @@ public class TaxCalculationService {
             if (isInterstate) {
                 igst = igst.add(diff);
             } else {
-                sgst = sgst.add(diff);
+                taxableValue = taxableValue.add(diff);
             }
         }
 

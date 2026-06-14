@@ -78,6 +78,8 @@ public class DayClosureRecoveryTest extends DayClosureTestBase {
             closure.setOpeningBalance(new BigDecimal("1000.00"));
             closure.setActualCashCounted(new BigDecimal("5000.00"));
 
+            int auditCountBefore = countAuditLogs("day_closure", "INSERT");
+
             // Save should succeed
             boolean saved = dayClosureDAO.saveClosure(closure, TEST_USER_ID);
             assertTrue(saved, "Save should succeed");
@@ -97,8 +99,8 @@ public class DayClosureRecoveryTest extends DayClosureTestBase {
             }
 
             // Verify audit log exists (in same transaction)
-            int auditCount = countAuditLogs("day_closure", "INSERT");
-            assertEquals(1, auditCount, "Audit log should exist");
+            int auditCountAfter = countAuditLogs("day_closure", "INSERT");
+            assertEquals(auditCountBefore + 1, auditCountAfter, "Audit log should exist");
         }
 
         @Test
@@ -227,19 +229,21 @@ public class DayClosureRecoveryTest extends DayClosureTestBase {
             closure.setOpeningBalance(BigDecimal.ZERO);
             closure.setActualCashCounted(new BigDecimal("5000.00"));
 
+            int firstInsertAuditCountBefore = countAuditLogs("day_closure", "INSERT");
+
             // First save
             dayClosureDAO.saveClosure(closure, TEST_USER_ID);
-            int firstAuditCount = countAuditLogs("day_closure", "INSERT");
+            int firstInsertAuditCountAfter = countAuditLogs("day_closure", "INSERT");
+            assertEquals(firstInsertAuditCountBefore + 1, firstInsertAuditCountAfter, "Should have 1 INSERT log");
+
+            int secondUpdateAuditCountBefore = countAuditLogs("day_closure", "UPDATE");
 
             // Second save (update)
             closure.setNotes("Updated");
             dayClosureDAO.saveClosure(closure, TEST_USER_ID);
-            int secondAuditCount = countAuditLogs("day_closure", "UPDATE");
+            int secondUpdateAuditCountAfter = countAuditLogs("day_closure", "UPDATE");
 
-            // Should have one INSERT and one UPDATE, not two INSERTs
-            assertEquals(1, firstAuditCount, "Should have 1 INSERT log");
-            assertTrue(secondAuditCount >= 1 || firstAuditCount <= 2,
-                "Should not duplicate INSERT logs on update");
+            assertEquals(secondUpdateAuditCountBefore + 1, secondUpdateAuditCountAfter, "Should have 1 UPDATE log");
         }
 
         @Test

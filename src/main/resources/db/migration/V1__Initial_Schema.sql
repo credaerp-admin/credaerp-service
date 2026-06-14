@@ -1,4 +1,4 @@
--- Tillio Multi-Vertical Retail POS Schema (PostgreSQL)
+-- CredaERP Multi-Vertical Retail POS Schema (PostgreSQL)
 -- Idempotent script for automated environment setup
 -- Supports: Pharmacy, Clothing, Grocery, Electronics, Hardware, General Retail
 
@@ -879,11 +879,11 @@ CREATE TABLE IF NOT EXISTS license_info (
     tenant_id INTEGER DEFAULT 1
 );
 
--- Business Profile (Tillio Multi-Vertical)
+-- Business Profile (CredaERP Multi-Vertical)
 CREATE TABLE IF NOT EXISTS business_profile (
     id SERIAL PRIMARY KEY,
     vertical VARCHAR(30) NOT NULL DEFAULT 'PHARMACY',
-    business_name VARCHAR(200) NOT NULL DEFAULT 'Tillio Store',
+    business_name VARCHAR(200) NOT NULL DEFAULT 'CredaERP Store',
     tagline VARCHAR(200),
     icon_emoji VARCHAR(10) DEFAULT '🏪',
     tenant_id INTEGER DEFAULT 1,
@@ -893,7 +893,7 @@ CREATE TABLE IF NOT EXISTS business_profile (
 -- Company Settings
 CREATE TABLE IF NOT EXISTS company_settings (
     id SERIAL PRIMARY KEY,
-    pharmacy_name VARCHAR(200) NOT NULL DEFAULT 'Tillio Store',
+    pharmacy_name VARCHAR(200) NOT NULL DEFAULT 'CredaERP Store',
     business_vertical VARCHAR(30) DEFAULT 'PHARMACY',
     address TEXT,
     city VARCHAR(100),
@@ -934,7 +934,7 @@ CREATE TABLE IF NOT EXISTS company_settings (
 );
 
 INSERT INTO company_settings (pharmacy_name, address, city, state, pincode, phone, dl_no_1, gstin, fssai)
-SELECT 'Tillio Store', '123, Health Street, Sector 5', 'Kolkata', 'West Bengal', '700001', 
+SELECT 'CredaERP Store', '123, Health Street, Sector 5', 'Kolkata', 'West Bengal', '700001', 
         '+91 98765 43210', 'DL No: 20/WB/KOL/2026', 'GSTIN: 19ABCDE1234F1Z5', 'FSSAI: 12818019000000'
 WHERE NOT EXISTS (SELECT 1 FROM company_settings);
 
@@ -1932,7 +1932,7 @@ BEGIN
     CREATE INDEX IF NOT EXISTS idx_advance_order_name_trgm ON advance_order USING gin (customer_name gin_trgm_ops);
 
     -- ======================================================
-    -- Tillio Multi-Vertical Migrations
+    -- CredaERP Multi-Vertical Migrations
     -- ======================================================
 
     -- Business Profile table
@@ -1940,7 +1940,7 @@ BEGIN
         CREATE TABLE business_profile (
             id SERIAL PRIMARY KEY,
             vertical VARCHAR(30) NOT NULL DEFAULT 'PHARMACY',
-            business_name VARCHAR(200) NOT NULL DEFAULT 'Tillio Store',
+            business_name VARCHAR(200) NOT NULL DEFAULT 'CredaERP Store',
             tagline VARCHAR(200),
             icon_emoji VARCHAR(10) DEFAULT '🏪',
             tenant_id INTEGER DEFAULT 1,
