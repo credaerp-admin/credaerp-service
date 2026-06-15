@@ -227,7 +227,7 @@ public class InvoiceReviewController {
         TableColumn<InvoiceLineItem, String> linkCol = new TableColumn<>("Linked Product");
         linkCol.setCellValueFactory(cell -> {
             String name = cell.getValue().getMatchedItemName();
-            return new SimpleStringProperty(name != null ? name : "[Will Auto-Create]");
+            return new SimpleStringProperty(name != null ? name : "⚠ UNLINKED — Add in Inventory first");
         });
         linkCol.setPrefWidth(180);
         linkCol.setEditable(false);
@@ -411,9 +411,9 @@ public class InvoiceReviewController {
             linkedItemLabel.setText(lineItem.getMatchedItemName() + " (Confirm?)");
             linkedItemLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #eab308;");
         } else {
-            itemStatusBadge.setStyle("-fx-background-color: #3b82f6; -fx-text-fill: white; -fx-background-radius: 4; -fx-padding: 2 6;");
-            linkedItemLabel.setText("Will Auto-Create in Inventory");
-            linkedItemLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #3b82f6;");
+            itemStatusBadge.setStyle("-fx-background-color: #ef4444; -fx-text-fill: white; -fx-background-radius: 4; -fx-padding: 2 6;");
+            linkedItemLabel.setText("⚠ Not in Inventory — Please link to existing item or add in Inventory first");
+            linkedItemLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #ef4444;");
         }
 
         // Trigger search
@@ -612,17 +612,38 @@ public class InvoiceReviewController {
             return;
         }
 
-        // Verify all invoices have a matched vendor
+        // Verify all invoices have a matched vendor and all items are linked
+        List<String> unresolvedErrors = new ArrayList<>();
         for (InvoiceExtractedData inv : invoices) {
+            String invLabel = inv.getInvoiceNumber() != null ? inv.getInvoiceNumber() : new java.io.File(inv.getFilePath()).getName();
             if (inv.getMatchedVendorId() <= 0) {
-                showAlert("Commit Error", "Invoice " + new java.io.File(inv.getFilePath()).getName() + " has unresolved vendor details.\n" +
-                                          "Please match it to an existing vendor or add a new vendor.");
-                return;
+                unresolvedErrors.add("Invoice [" + invLabel + "]: Vendor not resolved. Match to existing vendor or add new vendor.");
             }
             if (inv.getItems().isEmpty()) {
-                showAlert("Commit Error", "Invoice " + inv.getInvoiceNumber() + " contains no line items.");
-                return;
+                unresolvedErrors.add("Invoice [" + invLabel + "]: Contains no line items.");
             }
+            // Check for unlinked items
+            List<String> unlinkedItems = new ArrayList<>();
+            for (InvoiceLineItem line : inv.getItems()) {
+                if (line.getMatchedItemId() <= 0 || "NEW".equals(line.getStatus()) || "UNRESOLVED".equals(line.getStatus())) {
+                    unlinkedItems.add("  • " + line.getItemName());
+                }
+            }
+            if (!unlinkedItems.isEmpty()) {
+                unresolvedErrors.add("Invoice [" + invLabel + "]: " + unlinkedItems.size() + " item(s) not linked to inventory:\n" +
+                        String.join("\n", unlinkedItems) + "\n" +
+                        "→ Please link each item to an existing product, or add the item in Inventory first.");
+            }
+        }
+        if (!unresolvedErrors.isEmpty()) {
+            Alert errAlert = new Alert(Alert.AlertType.WARNING);
+            errAlert.setTitle("Cannot Commit — Unresolved Items");
+            errAlert.setHeaderText("Please resolve the following before committing:");
+            errAlert.setContentText(String.join("\n\n", unresolvedErrors));
+            errAlert.getDialogPane().setMinWidth(520);
+            errAlert.getDialogPane().setMinHeight(300);
+            errAlert.showAndWait();
+            return;
         }
 
         Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
@@ -638,46 +659,12 @@ public class InvoiceReviewController {
 
     private void processAndCommitInvoices() {
         int committedCount = 0;
-        int newItemsCount = 0;
         
         try (Connection conn = DatabaseUtil.getConnection()) {
             conn.setAutoCommit(false); // transaction boundary
             
             try {
                 for (InvoiceExtractedData inv : invoices) {
-                    // 1. Create unmatched items in inventory
-                    for (InvoiceLineItem line : inv.getItems()) {
-                        if (line.getMatchedItemId() == 0 || "NEW".equals(line.getStatus())) {
-                            Item newItem = new Item();
-                            newItem.setName(line.getItemName());
-                            newItem.setHsnCode(line.getHsnCode() != null ? line.getHsnCode() : "3004");
-                            newItem.setMrp(line.getMrp());
-                            newItem.setPurchaseRate(line.getPurchaseRate());
-                            newItem.setSellingRate(line.getMrp()); // default to MRP
-                            newItem.setReorderLevel(10);
-                            newItem.setCurrentStock(0);
-                            newItem.setActive(true);
-                            
-                            // Auto-generate barcode (random 12-digits)
-                            String barcode = generateRandomBarcode();
-                            newItem.setBarcode(barcode);
-                            
-                            // Match tax
-                            Tax matchedTax = taxPercentMap.get(line.getTaxPercent());
-                            newItem.setTaxId(matchedTax != null ? matchedTax.getId() : (allTaxes.isEmpty() ? 1 : allTaxes.get(0).getId()));
-                            newItem.setCessPercent(line.getCessPercent());
-                            
-                            boolean itemSaved = itemDAO.saveItem(conn, newItem);
-                            if (!itemSaved) {
-                                throw new Exception("Failed to auto-create item: " + line.getItemName());
-                            }
-                            
-                            line.setMatchedItemId(newItem.getId());
-                            line.setMatchedItemName(newItem.getName());
-                            line.setStatus("MATCHED");
-                            newItemsCount++;
-                        }
-                    }
 
                     // 2. Build and save PurchaseInvoice
                     PurchaseInvoice pinv = new PurchaseInvoice();
@@ -770,7 +757,7 @@ public class InvoiceReviewController {
                 
                 conn.commit(); // commit all
                 
-                showAlert("Success", String.format("Stock committed successfully!\n- %d Purchase Invoices Saved\n- %d New Inventory Items Created", committedCount, newItemsCount));
+                showAlert("Success", String.format("Stock committed successfully!\n- %d Purchase Invoice(s) Saved", committedCount));
                 
                 // Close window
                 handleClose(null);
@@ -784,15 +771,6 @@ public class InvoiceReviewController {
             logger.error("Database connection failure on commit", e);
             showAlert("Error", "Database error: " + e.getMessage());
         }
-    }
-
-    private String generateRandomBarcode() {
-        StringBuilder sb = new StringBuilder();
-        sb.append("890"); // India country prefix
-        for (int i = 0; i < 9; i++) {
-            sb.append((int) (Math.random() * 10));
-        }
-        return sb.toString();
     }
 
     private LocalDate parseExpiryDate(String expStr) {
