@@ -9,8 +9,16 @@ import org.slf4j.LoggerFactory;
 
 public class ProductResolutionService {
     private static final Logger logger = LoggerFactory.getLogger(ProductResolutionService.class);
-    private final ItemDAO itemDAO = new ItemDAO();
+    private ItemDAO itemDAO;
     private List<Item> allItemsCache = null;
+
+    public ProductResolutionService() {
+        this.itemDAO = new ItemDAO();
+    }
+
+    public ProductResolutionService(ItemDAO itemDAO) {
+        this.itemDAO = itemDAO;
+    }
 
     /**
      * Resolve a list of extracted invoice line items against the existing database.

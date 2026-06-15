@@ -11,11 +11,11 @@ import java.util.regex.Pattern;
 public class HeuristicParser {
 
     private static final Pattern GSTIN_PATTERN = Pattern.compile(
-            "\\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z0-9]{1}[Zz][A-Z0-9]{1}\\b"
+            "\\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z][Zz][0-9A-Z]\\b"
     );
 
     private static final Pattern INVOICE_NO_PATTERN = Pattern.compile(
-            "(?i)(?:invoice|inv|bill|invoice\\s*no|bill\\s*no|document\\s*no|inv\\s*no)\\s*[:\\-#\\s]+([A-Za-z0-9/\\-_]+)"
+            "(?i)(?:invoice\\s*no|bill\\s*no|document\\s*no|inv\\s*no|invoice|inv|bill)\\s*[:\\-#\\s]+([A-Za-z0-9/\\-_]+)"
     );
 
     // Matches DD/MM/YYYY, DD-MM-YYYY, YYYY-MM-DD
@@ -133,11 +133,29 @@ public class HeuristicParser {
     }
 
     private static InvoiceLineItem tryParseLine(String[] parts) {
-        // Find where the numbers start
+        String expiryDate = null;
+        String batchNo = null;
+
+        // 1. Scan all parts to extract expiry date and batch code first
+        for (int i = 0; i < parts.length; i++) {
+            String p = parts[i];
+            Matcher expMatcher = EXPIRY_PATTERN.matcher(p);
+            if (expMatcher.find()) {
+                expiryDate = p;
+            }
+            if (batchNo == null && p.matches("(?=.*[A-Za-z])(?=.*\\d)[A-Za-z0-9\\-_]{4,12}")) {
+                String lowerP = p.toLowerCase();
+                if (!lowerP.endsWith("mg") && !lowerP.endsWith("ml") && !lowerP.endsWith("mcg") && !lowerP.endsWith("g")) {
+                    batchNo = p;
+                }
+            }
+        }
+
+        // Find where the numeric values start
         int numberStartIdx = -1;
         for (int i = 0; i < parts.length; i++) {
             String p = parts[i].replaceAll("[%₹,]", "");
-            if (isNumeric(p) && !p.contains("/")) { // ignore expiry like 12/28
+            if (isNumeric(p) && !p.contains("/") && !p.equals(batchNo)) {
                 numberStartIdx = i;
                 break;
             }
@@ -147,10 +165,24 @@ public class HeuristicParser {
             return null; // No item name before numbers
         }
 
-        // Build item name from parts before the first number
+        // Build item name from parts before the first number, excluding labels, expiry and batch info
         StringBuilder nameBuilder = new StringBuilder();
         for (int i = 0; i < numberStartIdx; i++) {
-            nameBuilder.append(parts[i]).append(" ");
+            String p = parts[i];
+            String lower = p.toLowerCase();
+
+            if (expiryDate != null && p.equals(expiryDate)) {
+                continue;
+            }
+            if (batchNo != null && p.equals(batchNo)) {
+                continue;
+            }
+            if (lower.equals("exp:") || lower.equals("exp") || lower.equals("expiry") ||
+                lower.equals("batch:") || lower.equals("batch") || lower.equals("b.no:") || lower.equals("b.no")) {
+                continue;
+            }
+
+            nameBuilder.append(p).append(" ");
         }
         String itemName = nameBuilder.toString().trim();
 
@@ -162,26 +194,19 @@ public class HeuristicParser {
 
         // Parse numeric values from the remaining parts
         List<BigDecimal> numbers = new ArrayList<>();
-        String batchNo = null;
-        String expiryDate = null;
 
         for (int i = numberStartIdx; i < parts.length; i++) {
             String p = parts[i];
-            
-            // Check for Expiry format (e.g. 12/28)
-            Matcher expMatcher = EXPIRY_PATTERN.matcher(p);
-            if (expMatcher.find()) {
-                expiryDate = p;
-                continue;
-            }
-
-            // Check if batch number (alphanumeric, often contains letters and digits)
-            if (batchNo == null && p.matches("(?=.*[A-Za-z])(?=.*\\d)[A-Za-z0-9\\-_]{4,12}")) {
-                batchNo = p;
-                continue;
-            }
-
             String cleanNum = p.replaceAll("[%₹,]", "");
+            
+            // Skip already parsed non-numeric fields if encountered again
+            if (expiryDate != null && p.equals(expiryDate)) {
+                continue;
+            }
+            if (batchNo != null && p.equals(batchNo)) {
+                continue;
+            }
+
             if (isNumeric(cleanNum)) {
                 numbers.add(new BigDecimal(cleanNum));
             }

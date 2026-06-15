@@ -43,7 +43,8 @@ class HeuristicParserTest {
         assertEquals(0, new BigDecimal("12").compareTo(item1.getTaxPercent()));
 
         InvoiceLineItem item2 = result.getItems().get(1);
-        assertEquals("Amoxicillin 500mg Batch: AMX551", item2.getItemName());
+        assertEquals("Amoxicillin 500mg", item2.getItemName());
+        assertEquals("AMX551", item2.getBatchNo());
         assertEquals("08/28", item2.getExpiryDate());
         assertEquals(50, item2.getQuantity());
         assertEquals(0, new BigDecimal("25.00").compareTo(item2.getPurchaseRate()));
