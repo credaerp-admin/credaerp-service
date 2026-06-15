@@ -146,6 +146,28 @@ public class VendorDAO {
         return null;
     }
 
+    public Vendor findByGstin(String gstin) {
+        if (gstin == null || gstin.trim().isEmpty()) {
+            return null;
+        }
+        String sql = "SELECT id, name, legal_name, contact_person, phone, email, address, gst_no, state_code, gst_registration_type, registration_no, is_registered, opening_balance, outstanding_balance, credit_limit, created_at FROM vendor " +
+                "WHERE UPPER(gst_no) = UPPER(?) AND tenant_id = ?";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, gstin.trim());
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSetToVendor(rs);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Database error finding vendor by GSTIN", e);
+        }
+        return null;
+    }
+
     public boolean saveVendor(Vendor vendor) {
         if (vendor.getId() == 0) {
             return insertVendor(vendor);

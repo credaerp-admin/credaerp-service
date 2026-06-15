@@ -274,10 +274,11 @@ public class AdvanceOrderFormController implements Initializable {
             // Row number label
             Label numLabel = new Label((index + 1) + ".");
             numLabel.setPrefWidth(22);
-            numLabel.setStyle("-fx-font-weight:700; -fx-text-fill:#64748b;");
+            numLabel.setStyle("-fx-font-weight:700; -fx-text-fill:-t-text-muted;");
 
             // Medicine ComboBox
             medicineCombo = new ComboBox<>(itemOptions);
+            medicineCombo.getStyleClass().add("premium-combo");
             medicineCombo.setEditable(true);
             medicineCombo.setPrefWidth(320);
             medicineCombo.setPromptText("Search medicine name or barcode...");
@@ -357,6 +358,7 @@ public class AdvanceOrderFormController implements Initializable {
 
             // Quantity field
             qtyField = new TextField("1");
+            qtyField.getStyleClass().add("premium-text-field");
             qtyField.setPrefWidth(60);
             qtyField.setPromptText("Qty");
             qtyField.setStyle("-fx-alignment:CENTER;");
@@ -369,11 +371,11 @@ public class AdvanceOrderFormController implements Initializable {
             // Stock status indicator
             stockLabel = new Label("—");
             stockLabel.setPrefWidth(160);
-            stockLabel.setStyle("-fx-font-size:11px; -fx-font-weight:700; -fx-text-fill:#94a3b8;");
+            stockLabel.setStyle("-fx-font-size:11px; -fx-font-weight:700; -fx-text-fill:-t-text-muted;");
 
             // Remove row button
             Button removeBtn = new Button("✕");
-            removeBtn.setStyle("-fx-background-color:transparent; -fx-text-fill:#ef4444; " +
+            removeBtn.setStyle("-fx-background-color:transparent; -fx-text-fill:-t-danger; " +
                     "-fx-font-weight:800; -fx-cursor:hand; -fx-padding:4 6;");
             removeBtn.setOnAction(e -> removeRow(this));
 
@@ -429,20 +431,20 @@ public class AdvanceOrderFormController implements Initializable {
         private void checkStockForRow(Item item) {
             if (item == null) {
                 stockLabel.setText("—");
-                stockLabel.setStyle("-fx-font-size:11px; -fx-text-fill:#94a3b8;");
+                stockLabel.setStyle("-fx-font-size:11px; -fx-text-fill:-t-text-muted;");
                 return;
             }
             int requestedQty = parseQty();
             int currentStock = item.getCurrentStock();
             if (currentStock >= requestedQty) {
                 stockLabel.setText("🟢 In Stock (" + currentStock + ")");
-                stockLabel.setStyle("-fx-font-size:11px; -fx-font-weight:800; -fx-text-fill:#10b981;");
+                stockLabel.setStyle("-fx-font-size:11px; -fx-font-weight:800; -fx-text-fill:-t-success;");
             } else if (currentStock > 0) {
                 stockLabel.setText("🟠 Low Stock (" + currentStock + " available)");
-                stockLabel.setStyle("-fx-font-size:11px; -fx-font-weight:800; -fx-text-fill:#f59e0b;");
+                stockLabel.setStyle("-fx-font-size:11px; -fx-font-weight:800; -fx-text-fill:-t-warning;");
             } else {
                 stockLabel.setText("🔴 Out of Stock — Will Procure");
-                stockLabel.setStyle("-fx-font-size:11px; -fx-font-weight:800; -fx-text-fill:#ef4444;");
+                stockLabel.setStyle("-fx-font-size:11px; -fx-font-weight:800; -fx-text-fill:-t-danger;");
             }
         }
 

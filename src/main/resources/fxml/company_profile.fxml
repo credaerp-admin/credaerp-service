@@ -160,6 +160,18 @@
                     <Spinner fx:id="phonepeSaltIndexSpinner" editable="true" GridPane.rowIndex="8" GridPane.columnIndex="1" />
                 </GridPane>
             </TitledPane>
+
+            <TitledPane text="OCR &amp; AI Settings (Optional)" expanded="true">
+                <GridPane hgap="10" vgap="10" style="-fx-padding: 10;">
+                    <columnConstraints>
+                        <ColumnConstraints prefWidth="120" />
+                        <ColumnConstraints hgrow="ALWAYS" />
+                    </columnConstraints>
+                    
+                    <Label text="Gemini API Key" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                    <PasswordField fx:id="geminiApiKeyField" promptText="Enter free Gemini API key from aistudio.google.com" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+                </GridPane>
+            </TitledPane>
         </VBox>
     </ScrollPane>
 

@@ -59,8 +59,10 @@ import org.controlsfx.control.textfield.AutoCompletionBinding;
 import org.controlsfx.control.textfield.TextFields;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
+import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.layout.VBox;
+import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.util.StringConverter;
 
@@ -940,6 +942,13 @@ public class ItemFormController {
             lastAutoSuggestedHsn = "";
         }
         applyFeatureGuards();
+
+        // Show Print Barcode button only for existing items that have been saved
+        if (printBarcodeButton != null) {
+            boolean isExistingItem = (item != null && item.getId() > 0);
+            printBarcodeButton.setVisible(isExistingItem);
+            printBarcodeButton.setManaged(isExistingItem);
+        }
     }
 
     private void applyMasterCommercialDefaults(MedicineMaster mm) {
@@ -1228,6 +1237,8 @@ public class ItemFormController {
     private Button saveButton;
     @FXML
     private Button cancelButton;
+    @FXML
+    private Button printBarcodeButton;
 
     private String safeTrim(String text) {
         return text == null ? "" : text.trim();
@@ -1414,6 +1425,36 @@ public class ItemFormController {
     @FXML
     public void handleCancel() {
         closeStage();
+    }
+
+    @FXML
+    public void handlePrintBarcode() {
+        if (currentItem == null || currentItem.getId() <= 0) return;
+        try {
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource("/fxml/barcode_print_dialog.fxml"));
+            Parent root = loader.load();
+
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Print Barcode Labels – " + currentItem.getName());
+            dialogStage.initModality(Modality.WINDOW_MODAL);
+            dialogStage.initOwner(nameField.getScene().getWindow());
+            dialogStage.setResizable(false);
+
+            Scene scene = new Scene(root);
+            scene.getStylesheets().add(
+                    getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+
+            BarcodePrintDialogController controller = loader.getController();
+            controller.setItem(currentItem);
+
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Failed to open barcode print dialog", e);
+            showAlert("Barcode Print Error",
+                    "Could not open barcode print dialog: " + e.getMessage());
+        }
     }
 
     private boolean isInputValid() {

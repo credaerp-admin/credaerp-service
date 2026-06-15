@@ -98,6 +98,8 @@ public class CompanyProfileController implements Initializable {
     private PasswordField phonepeSaltKeyField;
     @FXML
     private Spinner<Integer> phonepeSaltIndexSpinner;
+    @FXML
+    private PasswordField geminiApiKeyField;
 
     private CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
     private CompanySettings settings;
@@ -192,6 +194,7 @@ public class CompanyProfileController implements Initializable {
         setTextSafely(pedConfigField, settings.getPedConfig());
         setTextSafely(phonepeMerchantIdField, settings.getPhonepeMerchantId());
         setTextSafely(phonepeSaltKeyField, settings.getPhonepeSaltKey());
+        setTextSafely(geminiApiKeyField, settings.getGeminiApiKey());
         if (phonepeSaltIndexSpinner != null) {
             int saltIndex = settings.getPhonepeSaltIndex() > 0 ? settings.getPhonepeSaltIndex() : 1;
             phonepeSaltIndexSpinner.getValueFactory().setValue(saltIndex);
@@ -229,6 +232,7 @@ public class CompanyProfileController implements Initializable {
         if (phonepeMerchantIdField != null) phonepeMerchantIdField.setDisable(busy);
         if (phonepeSaltKeyField != null) phonepeSaltKeyField.setDisable(busy);
         if (phonepeSaltIndexSpinner != null) phonepeSaltIndexSpinner.setDisable(busy);
+        if (geminiApiKeyField != null) geminiApiKeyField.setDisable(busy);
         if (saveBtn != null) saveBtn.setDisable(busy);
         if (closeBtn != null) closeBtn.setDisable(busy);
     }
@@ -361,6 +365,7 @@ public class CompanyProfileController implements Initializable {
         snapshot.setPedConfig(getTextSafely(pedConfigField));
         snapshot.setPhonepeMerchantId(getTextSafely(phonepeMerchantIdField));
         snapshot.setPhonepeSaltKey(getTextSafely(phonepeSaltKeyField));
+        snapshot.setGeminiApiKey(getTextSafely(geminiApiKeyField));
         if (phonepeSaltIndexSpinner != null && phonepeSaltIndexSpinner.getValue() != null) {
             snapshot.setPhonepeSaltIndex(phonepeSaltIndexSpinner.getValue());
         } else {

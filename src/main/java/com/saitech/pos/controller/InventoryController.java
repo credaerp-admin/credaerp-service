@@ -329,9 +329,9 @@ public class InventoryController implements Initializable {
         reorderCol.setMaxWidth(90);
 
         // Actions column remains strictly fixed
-        actionCol.setPrefWidth(90);
-        actionCol.setMinWidth(90);
-        actionCol.setMaxWidth(90);
+        actionCol.setPrefWidth(125);
+        actionCol.setMinWidth(125);
+        actionCol.setMaxWidth(125);
 
         if (!itemTable.getStyleClass().contains("entry-ledger-table")) {
             itemTable.getStyleClass().add("entry-ledger-table");
@@ -530,6 +530,7 @@ public class InventoryController implements Initializable {
 
         actionCol.setCellFactory(param -> new TableCell<>() {
             private final Button editBtn = new Button("📝");
+            private final Button printBtn = new Button("🏷️");
             private final Button deleteBtn = new Button("✖");
             {
                 editBtn.getStyleClass().addAll("action-button", "primary");
@@ -538,6 +539,14 @@ public class InventoryController implements Initializable {
                 editBtn.setOnAction(event -> {
                     Item item = (Item) getTableRow().getItem();
                     if (item != null) editItem(item);
+                });
+
+                printBtn.getStyleClass().addAll("action-button", "info");
+                printBtn.setStyle("-fx-padding: 4 8; -fx-font-size: 13px; -fx-cursor: hand;");
+                printBtn.setTooltip(new Tooltip("Print Barcode Labels"));
+                printBtn.setOnAction(event -> {
+                    Item item = (Item) getTableRow().getItem();
+                    if (item != null) openBarcodePrintDialog(item);
                 });
 
                 deleteBtn.getStyleClass().addAll("action-button", "danger");
@@ -555,7 +564,7 @@ public class InventoryController implements Initializable {
                 if (empty || getTableRow() == null || getTableRow().getItem() == null) {
                     setGraphic(null);
                 } else {
-                    HBox box = new HBox(10, editBtn, deleteBtn);
+                    HBox box = new HBox(6, editBtn, printBtn, deleteBtn);
                     box.setAlignment(Pos.CENTER);
                     setGraphic(box);
                 }
@@ -1330,6 +1339,34 @@ public class InventoryController implements Initializable {
         }
     }
 
+
+    private void openBarcodePrintDialog(Item item) {
+        try {
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource("/fxml/barcode_print_dialog.fxml"));
+            javafx.scene.Parent root = loader.load();
+
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Print Barcode Labels – " + item.getName());
+            dialogStage.initModality(Modality.WINDOW_MODAL);
+            dialogStage.initOwner(inventoryTabPane.getScene().getWindow());
+            dialogStage.setResizable(false);
+
+            Scene scene = new Scene(root);
+            scene.getStylesheets().add(
+                    getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+
+            BarcodePrintDialogController controller = loader.getController();
+            controller.setItem(item);
+
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Failed to open barcode print dialog for item {}", item.getId(), e);
+            showError("Barcode Print Error",
+                    "Could not open barcode print dialog: " + e.getMessage());
+        }
+    }
 
     // Inner class for progress dialog
     class ProgressDialog extends Dialog<Void> {

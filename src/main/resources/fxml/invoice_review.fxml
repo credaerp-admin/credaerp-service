@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox prefHeight="700.0" prefWidth="1150.0" spacing="0" style="-fx-background-color: #f1f5f9; -fx-font-family: 'Inter', sans-serif;" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.InvoiceReviewController">
+    <!-- Header -->
+    <HBox alignment="CENTER_LEFT" spacing="20" style="-fx-background-color: #1e293b; -fx-padding: 15 20;">
+        <VBox>
+            <Label text="📸 Vendor Invoice Scanner & Review Panel" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: white;" />
+            <Label text="Review and verify details extracted from uploaded vendor bills before committing to stock" style="-fx-font-size: 11px; -fx-text-fill: #94a3b8;" />
+        </VBox>
+        <Region HBox.hgrow="ALWAYS" />
+        <Button fx:id="closeBtn" onAction="#handleClose" style="-fx-background-color: transparent; -fx-text-fill: #94a3b8; -fx-font-size: 16px; -fx-font-weight: bold; -fx-cursor: hand;" text="✕" />
+    </HBox>
+
+    <!-- Main Body Split -->
+    <SplitPane dividerPositions="0.22" VBox.vgrow="ALWAYS" style="-fx-background-color: transparent; -fx-padding: 10;">
+        <!-- Left Panel: Invoices list -->
+        <VBox spacing="10" style="-fx-background-color: white; -fx-background-radius: 8; -fx-padding: 10;">
+            <Label text="UPLOADED BILLS" style="-fx-font-size: 11px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+            <ListView fx:id="invoiceListView" VBox.vgrow="ALWAYS" style="-fx-background-radius: 6; -fx-border-color: #e2e8f0; -fx-border-radius: 6;" />
+            <Button fx:id="deleteInvoiceBtn" maxWidth="Infinity" onAction="#handleDeleteInvoice" style="-fx-background-color: #f1f5f9; -fx-text-fill: #ef4444; -fx-font-weight: bold; -fx-padding: 8;" text="🗑 Delete Selected Bill" />
+        </VBox>
+
+        <!-- Right Panel: Workspace for selected invoice -->
+        <VBox fx:id="workspaceContainer" spacing="15" style="-fx-background-color: white; -fx-background-radius: 8; -fx-padding: 15;">
+            <!-- Invoice Header Card -->
+            <GridPane hgap="15" vgap="10" style="-fx-background-color: #f8fafc; -fx-padding: 15; -fx-background-radius: 6; -fx-border-color: #e2e8f0; -fx-border-radius: 6;">
+                <columnConstraints>
+                    <ColumnConstraints hgrow="ALWAYS" minWidth="220.0" />
+                    <ColumnConstraints hgrow="SOMETIMES" minWidth="150.0" />
+                    <ColumnConstraints hgrow="SOMETIMES" minWidth="150.0" />
+                </columnConstraints>
+                
+                <!-- Vendor Info -->
+                <VBox spacing="5" GridPane.columnIndex="0" GridPane.rowIndex="0" GridPane.rowSpan="2">
+                    <HBox alignment="CENTER_LEFT" spacing="5">
+                        <Label text="RESOLVED VENDOR" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+                        <Label fx:id="vendorStatusBadge" text="NEW" style="-fx-font-size: 9px; -fx-font-weight: 800; -fx-text-fill: white; -fx-background-color: #eab308; -fx-padding: 1 5; -fx-background-radius: 3;" />
+                    </HBox>
+                    <HBox spacing="10" alignment="CENTER_LEFT">
+                        <ComboBox fx:id="vendorSearchComboBox" prefHeight="30.0" prefWidth="250.0" promptText="Select/Search Vendor" />
+                        <Button onAction="#handleCreateNewVendor" style="-fx-background-color: #3b82f6; -fx-text-fill: white; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 6 10;" text="+ Add Vendor" />
+                    </HBox>
+                    <Label fx:id="extractedGstinLabel" text="Extracted GSTIN: 19AAAAA1111A1Z1" style="-fx-font-size: 10px; -fx-text-fill: #64748b;" />
+                </VBox>
+
+                <!-- Invoice Details -->
+                <VBox spacing="5" GridPane.columnIndex="1" GridPane.rowIndex="0">
+                    <Label text="INVOICE NUMBER" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+                    <TextField fx:id="invoiceNoField" prefHeight="30.0" />
+                </VBox>
+                
+                <VBox spacing="5" GridPane.columnIndex="2" GridPane.rowIndex="0">
+                    <Label text="INVOICE DATE" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+                    <DatePicker fx:id="invoiceDatePicker" prefHeight="30.0" maxWidth="Infinity" />
+                </VBox>
+                
+                <!-- Totals -->
+                <VBox spacing="5" GridPane.columnIndex="1" GridPane.rowIndex="1">
+                    <Label text="TAX AMOUNT" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+                    <Label fx:id="taxAmountLabel" text="Rs. 0.00" style="-fx-font-size: 14px; -fx-font-weight: 700; -fx-text-fill: #475569;" />
+                </VBox>
+                
+                <VBox spacing="5" GridPane.columnIndex="2" GridPane.rowIndex="1">
+                    <Label text="GRAND TOTAL" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+                    <Label fx:id="grandTotalLabel" text="Rs. 0.00" style="-fx-font-size: 16px; -fx-font-weight: 800; -fx-text-fill: #10b981;" />
+                </VBox>
+                <rowConstraints>
+                    <RowConstraints />
+                    <RowConstraints />
+                </rowConstraints>
+            </GridPane>
+
+            <!-- Line Items & Resolution Split Panel -->
+            <SplitPane dividerPositions="0.72" VBox.vgrow="ALWAYS" style="-fx-background-color: transparent;">
+                <!-- Left VBox: Table -->
+                <VBox spacing="5" style="-fx-padding: 0 10 0 0;">
+                    <HBox alignment="CENTER_LEFT" spacing="10">
+                        <Label text="EXTRACTED ITEMS" style="-fx-font-size: 11px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+                        <Region HBox.hgrow="ALWAYS" />
+                        <Label text="Double-click columns (Qty, MRP, Rate, etc.) to edit" style="-fx-font-size: 10px; -fx-text-fill: #94a3b8; -fx-font-style: italic;" />
+                    </HBox>
+                    <TableView fx:id="itemsTable" editable="true" VBox.vgrow="ALWAYS" style="-fx-border-color: #e2e8f0; -fx-border-radius: 6; -fx-background-radius: 6;" />
+                </VBox>
+
+                <!-- Right VBox: Item Matcher panel -->
+                <VBox spacing="10" style="-fx-background-color: #f8fafc; -fx-padding: 12; -fx-border-color: #e2e8f0; -fx-border-radius: 6; -fx-background-radius: 6;">
+                    <Label text="ITEM RESOLUTION WORKSPACE" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #475569;" />
+                    <Separator />
+
+                    <VBox spacing="3">
+                        <Label text="Extracted Item Name" style="-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: #64748b;" />
+                        <Label fx:id="selectedExtNameLabel" text="(No item selected)" style="-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #1e293b;" wrapText="true" />
+                    </VBox>
+
+                    <VBox spacing="5">
+                        <Label text="Resolution Status" style="-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: #64748b;" />
+                        <HBox alignment="CENTER_LEFT" spacing="5">
+                            <Label fx:id="itemStatusBadge" text="UNRESOLVED" style="-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: white; -fx-background-color: #ef4444; -fx-padding: 2 6; -fx-background-radius: 4;" />
+                        </HBox>
+                    </VBox>
+
+                    <VBox spacing="3">
+                        <Label text="Linked Inventory Product" style="-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: #64748b;" />
+                        <Label fx:id="linkedItemLabel" text="Not Linked" style="-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #ef4444;" wrapText="true" />
+                    </VBox>
+
+                    <Separator />
+                    <Label text="SEARCH &amp; LINK INVENTORY" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #475569;" />
+                    
+                    <HBox spacing="5">
+                        <TextField fx:id="itemSearchField" promptText="Type item name..." HBox.hgrow="ALWAYS" prefHeight="30.0" />
+                        <Button onAction="#handleSearchItems" style="-fx-background-color: #475569; -fx-text-fill: white; -fx-font-size: 11px; -fx-font-weight: bold;" text="Search" />
+                    </HBox>
+
+                    <ListView fx:id="searchResultsListView" VBox.vgrow="ALWAYS" style="-fx-border-color: #cbd5e1; -fx-border-radius: 4;" />
+
+                    <HBox spacing="8" alignment="CENTER">
+                        <Button fx:id="linkProductBtn" maxWidth="Infinity" HBox.hgrow="ALWAYS" onAction="#handleLinkProduct" style="-fx-background-color: #10b981; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8;" text="🔗 Link Product" />
+                        <Button fx:id="createNewItemBtn" maxWidth="Infinity" HBox.hgrow="ALWAYS" onAction="#handleMarkAsNew" style="-fx-background-color: #3b82f6; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8;" text="🆕 Create As New" />
+                    </HBox>
+                </VBox>
+            </SplitPane>
+        </VBox>
+    </SplitPane>
+
+    <!-- Footer Controls -->
+    <HBox alignment="CENTER_RIGHT" spacing="15" style="-fx-background-color: #f8fafc; -fx-padding: 15 20; -fx-border-color: #e2e8f0; -fx-border-width: 1 0 0 0;">
+        <Label fx:id="overallSummaryLabel" text="Summary: 0 bills loaded." style="-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #475569;" />
+        <Region HBox.hgrow="ALWAYS" />
+        <Button onAction="#handleClose" style="-fx-background-color: #cbd5e1; -fx-text-fill: #334155; -fx-font-weight: bold; -fx-padding: 8 20; -fx-cursor: hand;" text="Cancel" />
+        <Button fx:id="commitAllBtn" onAction="#handleCommitAll" style="-fx-background-color: #10b981; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8 25; -fx-cursor: hand;" text="Commit All Invoices to Stock" />
+    </HBox>
+</VBox>

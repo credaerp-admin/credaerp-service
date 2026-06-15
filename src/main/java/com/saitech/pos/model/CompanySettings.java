@@ -86,6 +86,9 @@ public class CompanySettings {
     // Inventory Valuation
     private String valuationMethod = "WEIGHTED_AVERAGE";
 
+    // Gemini API Key for OCR
+    private String geminiApiKey;
+
     /**
      * Get formatted full address for invoice printing
      */
@@ -213,6 +216,7 @@ public class CompanySettings {
         copy.setAutoBlockCompositionItc(autoBlockCompositionItc);
         copy.setCompositionScheme(compositionScheme);
         copy.setValuationMethod(valuationMethod);
+        copy.setGeminiApiKey(geminiApiKey);
         return copy;
     }
 }

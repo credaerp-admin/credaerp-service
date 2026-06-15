@@ -2138,4 +2138,91 @@ public class PurchaseController implements Initializable {
                 .findFirst()
                 .orElse(null);
     }
+
+    @FXML
+    private void handleScanInvoices() {
+        javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
+        fileChooser.setTitle("Select Vendor Invoice Files (Photos or PDFs)");
+        fileChooser.getExtensionFilters().addAll(
+                new javafx.stage.FileChooser.ExtensionFilter("Invoice Files (*.pdf, *.jpg, *.jpeg, *.png, *.webp)", "*.pdf", "*.jpg", "*.jpeg", "*.png", "*.webp"),
+                new javafx.stage.FileChooser.ExtensionFilter("PDF Files (*.pdf)", "*.pdf"),
+                new javafx.stage.FileChooser.ExtensionFilter("Image Files (*.jpg, *.jpeg, *.png, *.webp)", "*.jpg", "*.jpeg", "*.png", "*.webp")
+        );
+        
+        List<java.io.File> selectedFiles = fileChooser.showOpenMultipleDialog(purchaseTable.getScene().getWindow());
+        if (selectedFiles == null || selectedFiles.isEmpty()) {
+            return;
+        }
+
+        setUIBusy(true);
+
+        javafx.concurrent.Task<List<com.saitech.pos.model.InvoiceExtractedData>> scanTask = new javafx.concurrent.Task<>() {
+            @Override
+            protected List<com.saitech.pos.model.InvoiceExtractedData> call() throws Exception {
+                com.saitech.pos.service.InvoiceScannerService scannerService = new com.saitech.pos.service.InvoiceScannerService();
+                List<com.saitech.pos.model.InvoiceExtractedData> results = new ArrayList<>();
+                List<String> errors = new ArrayList<>();
+
+                for (java.io.File file : selectedFiles) {
+                    try {
+                        com.saitech.pos.model.InvoiceExtractedData data = scannerService.scanInvoice(file);
+                        if (data != null) {
+                            results.add(data);
+                        }
+                    } catch (Exception e) {
+                        logger.error("Error scanning file: " + file.getName(), e);
+                        errors.add(file.getName() + ": " + e.getMessage());
+                    }
+                }
+
+                if (!errors.isEmpty()) {
+                    throw new RuntimeException(String.join("\n", errors));
+                }
+
+                return results;
+            }
+
+            @Override
+            protected void succeeded() {
+                setUIBusy(false);
+                List<com.saitech.pos.model.InvoiceExtractedData> results = getValue();
+                if (results == null || results.isEmpty()) {
+                    showAlert("Scanning Failed", "No invoice details could be extracted.");
+                    return;
+                }
+                openInvoiceReviewScreen(results);
+            }
+
+            @Override
+            protected void failed() {
+                setUIBusy(false);
+                Throwable exception = getException();
+                String message = exception != null ? exception.getMessage() : "Unknown error";
+                showAlert("Scanning Warning/Error", "Errors occurred during scanning:\n" + message);
+            }
+        };
+
+        com.saitech.pos.util.AppExecutor.runTask(scanTask);
+    }
+
+    private void openInvoiceReviewScreen(List<com.saitech.pos.model.InvoiceExtractedData> dataList) {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/invoice_review.fxml"));
+            VBox page = loader.load();
+            Stage stage = new Stage();
+            stage.setTitle("Verify Extracted Invoice Bills");
+            stage.initModality(Modality.WINDOW_MODAL);
+            stage.initOwner(purchaseTable.getScene().getWindow());
+            stage.setScene(com.saitech.pos.util.UiUtil.createStyledScene(getClass(), page));
+            
+            InvoiceReviewController controller = loader.getController();
+            controller.setInvoices(dataList);
+            
+            stage.showAndWait();
+            newPurchase();
+        } catch (Exception e) {
+            logger.error("Error opening Invoice Review UI", e);
+            showAlert("Error", "Could not open Invoice Review Panel: " + e.getMessage());
+        }
+    }
 }

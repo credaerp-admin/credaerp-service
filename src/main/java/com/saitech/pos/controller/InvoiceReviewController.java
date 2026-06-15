@@ -1,0 +1,846 @@
+package com.saitech.pos.controller;
+
+import com.saitech.pos.dao.CompanySettingsDAO;
+import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.dao.PurchaseDAO;
+import com.saitech.pos.dao.TaxDAO;
+import com.saitech.pos.dao.VendorDAO;
+import com.saitech.pos.model.*;
+import com.saitech.pos.service.ProductResolutionService;
+import com.saitech.pos.service.TaxCalculationService;
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.TenantContext;
+import javafx.beans.property.SimpleObjectProperty;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.event.ActionEvent;
+import javafx.fxml.FXML;
+import javafx.scene.control.*;
+import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.scene.control.cell.TextFieldTableCell;
+import javafx.scene.layout.VBox;
+import javafx.stage.Stage;
+import javafx.util.converter.BigDecimalStringConverter;
+import javafx.util.converter.IntegerStringConverter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Connection;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+public class InvoiceReviewController {
+    private static final Logger logger = LoggerFactory.getLogger(InvoiceReviewController.class);
+
+    @FXML private ListView<InvoiceExtractedData> invoiceListView;
+    @FXML private VBox workspaceContainer;
+    
+    // Invoice details fields
+    @FXML private ComboBox<Vendor> vendorSearchComboBox;
+    @FXML private Label vendorStatusBadge;
+    @FXML private Label extractedGstinLabel;
+    @FXML private TextField invoiceNoField;
+    @FXML private DatePicker invoiceDatePicker;
+    @FXML private Label taxAmountLabel;
+    @FXML private Label grandTotalLabel;
+    
+    // Line items table
+    @FXML private TableView<InvoiceLineItem> itemsTable;
+    
+    // Item Resolution Workspace
+    @FXML private Label selectedExtNameLabel;
+    @FXML private Label itemStatusBadge;
+    @FXML private Label linkedItemLabel;
+    @FXML private TextField itemSearchField;
+    @FXML private ListView<Item> searchResultsListView;
+    @FXML private Button linkProductBtn;
+    @FXML private Button createNewItemBtn;
+    
+    // Footer details
+    @FXML private Label overallSummaryLabel;
+    @FXML private Button commitAllBtn;
+    @FXML private Button closeBtn;
+
+    private final ObservableList<InvoiceExtractedData> invoices = FXCollections.observableArrayList();
+    private InvoiceExtractedData selectedInvoice;
+    private InvoiceLineItem selectedItem;
+    
+    private final VendorDAO vendorDAO = new VendorDAO();
+    private final ItemDAO itemDAO = new ItemDAO();
+    private final PurchaseDAO purchaseDAO = new PurchaseDAO();
+    private final ProductResolutionService productResolutionService = new ProductResolutionService();
+    private final TaxCalculationService taxCalculationService = new TaxCalculationService();
+    
+    private final List<Vendor> allVendors = new ArrayList<>();
+    private final List<Tax> allTaxes = new ArrayList<>();
+    private final Map<BigDecimal, Tax> taxPercentMap = new HashMap<>();
+
+    @FXML
+    public void initialize() {
+        loadInitialData();
+        setupInvoiceListView();
+        setupItemsTable();
+        setupItemResolutionWorkspace();
+        setupVendorComboBox();
+    }
+
+    public void setInvoices(List<InvoiceExtractedData> dataList) {
+        invoices.clear();
+        invoices.addAll(dataList);
+        if (!invoices.isEmpty()) {
+            invoiceListView.getSelectionModel().select(0);
+        }
+        updateOverallSummary();
+    }
+
+    private void loadInitialData() {
+        try {
+            allVendors.addAll(vendorDAO.getAllVendors());
+            
+            // Load tax codes for auto-resolving tax percent
+            List<Tax> taxes = new com.saitech.pos.dao.TaxDAO().getAll();
+            if (taxes != null) {
+                allTaxes.addAll(taxes);
+                for (Tax t : taxes) {
+                    taxPercentMap.put(t.getPercentage(), t);
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Failed to load initial data in InvoiceReviewController", e);
+        }
+    }
+
+    private void setupInvoiceListView() {
+        invoiceListView.setItems(invoices);
+        invoiceListView.setCellFactory(lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(InvoiceExtractedData item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    setGraphic(null);
+                } else {
+                    String fileName = item.getFilePath() != null ? new java.io.File(item.getFilePath()).getName() : "Invoice";
+                    String text = String.format("%s\n(Inv: %s)", fileName, item.getInvoiceNumber() != null ? item.getInvoiceNumber() : "N/A");
+                    setText(text);
+                    
+                    // Simple styling based on status
+                    if ("READY".equals(item.getStatus())) {
+                        setStyle("-fx-border-color: #10b981; -fx-border-width: 0 0 0 4; -fx-padding: 5;");
+                    } else if ("NEW_VENDOR".equals(item.getStatus())) {
+                        setStyle("-fx-border-color: #eab308; -fx-border-width: 0 0 0 4; -fx-padding: 5;");
+                    } else {
+                        setStyle("-fx-border-color: #ef4444; -fx-border-width: 0 0 0 4; -fx-padding: 5;");
+                    }
+                }
+            }
+        });
+
+        invoiceListView.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null) {
+                selectInvoice(newVal);
+            }
+        });
+    }
+
+    @SuppressWarnings("unchecked")
+    private void setupItemsTable() {
+        TableColumn<InvoiceLineItem, String> nameCol = new TableColumn<>("Extracted Name");
+        nameCol.setCellValueFactory(new PropertyValueFactory<>("itemName"));
+        nameCol.setPrefWidth(220);
+        nameCol.setEditable(false);
+
+        TableColumn<InvoiceLineItem, String> batchCol = new TableColumn<>("Batch");
+        batchCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
+        batchCol.setCellFactory(TextFieldTableCell.forTableColumn());
+        batchCol.setOnEditCommit(event -> {
+            event.getRowValue().setBatchNo(event.getNewValue());
+            recalculateInvoiceTotals();
+        });
+        batchCol.setPrefWidth(85);
+
+        TableColumn<InvoiceLineItem, String> expCol = new TableColumn<>("Expiry");
+        expCol.setCellValueFactory(new PropertyValueFactory<>("expiryDate"));
+        expCol.setCellFactory(TextFieldTableCell.forTableColumn());
+        expCol.setOnEditCommit(event -> {
+            event.getRowValue().setExpiryDate(event.getNewValue());
+            recalculateInvoiceTotals();
+        });
+        expCol.setPrefWidth(75);
+
+        TableColumn<InvoiceLineItem, Integer> qtyCol = new TableColumn<>("Qty");
+        qtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
+        qtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
+        qtyCol.setOnEditCommit(event -> {
+            event.getRowValue().setQuantity(event.getNewValue() != null ? event.getNewValue() : 0);
+            recalculateInvoiceTotals();
+        });
+        qtyCol.setPrefWidth(60);
+
+        TableColumn<InvoiceLineItem, Integer> freeQtyCol = new TableColumn<>("Free");
+        freeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
+        freeQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
+        freeQtyCol.setOnEditCommit(event -> {
+            event.getRowValue().setFreeQuantity(event.getNewValue() != null ? event.getNewValue() : 0);
+            recalculateInvoiceTotals();
+        });
+        freeQtyCol.setPrefWidth(60);
+
+        TableColumn<InvoiceLineItem, BigDecimal> rateCol = new TableColumn<>("Rate");
+        rateCol.setCellValueFactory(new PropertyValueFactory<>("purchaseRate"));
+        rateCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+        rateCol.setOnEditCommit(event -> {
+            event.getRowValue().setPurchaseRate(event.getNewValue() != null ? event.getNewValue() : BigDecimal.ZERO);
+            recalculateInvoiceTotals();
+        });
+        rateCol.setPrefWidth(75);
+
+        TableColumn<InvoiceLineItem, BigDecimal> mrpCol = new TableColumn<>("MRP");
+        mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
+        mrpCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+        mrpCol.setOnEditCommit(event -> {
+            event.getRowValue().setMrp(event.getNewValue() != null ? event.getNewValue() : BigDecimal.ZERO);
+            recalculateInvoiceTotals();
+        });
+        mrpCol.setPrefWidth(75);
+
+        TableColumn<InvoiceLineItem, BigDecimal> taxCol = new TableColumn<>("GST %");
+        taxCol.setCellValueFactory(new PropertyValueFactory<>("taxPercent"));
+        taxCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+        taxCol.setOnEditCommit(event -> {
+            BigDecimal val = event.getNewValue() != null ? event.getNewValue() : BigDecimal.ZERO;
+            event.getRowValue().setTaxPercent(val);
+            BigDecimal half = val.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
+            event.getRowValue().setCgstPercent(half);
+            event.getRowValue().setSgstPercent(half);
+            recalculateInvoiceTotals();
+        });
+        taxCol.setPrefWidth(65);
+
+        TableColumn<InvoiceLineItem, String> linkCol = new TableColumn<>("Linked Product");
+        linkCol.setCellValueFactory(cell -> {
+            String name = cell.getValue().getMatchedItemName();
+            return new SimpleStringProperty(name != null ? name : "[Will Auto-Create]");
+        });
+        linkCol.setPrefWidth(180);
+        linkCol.setEditable(false);
+
+        TableColumn<InvoiceLineItem, String> statusCol = new TableColumn<>("Status");
+        statusCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getStatus()));
+        statusCol.setPrefWidth(80);
+        statusCol.setEditable(false);
+
+        itemsTable.getColumns().addAll(nameCol, statusCol, linkCol, qtyCol, freeQtyCol, rateCol, mrpCol, taxCol, batchCol, expCol);
+
+        itemsTable.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null) {
+                selectItem(newVal);
+            }
+        });
+    }
+
+    private void setupItemResolutionWorkspace() {
+        searchResultsListView.setCellFactory(lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(Item item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    setText(String.format("%s (MRP: Rs. %.2f, Stock: %d)", item.getName(), item.getMrp(), item.getCurrentStock()));
+                }
+            }
+        });
+
+        // Search trigger
+        itemSearchField.textProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null && newVal.trim().length() > 2) {
+                executeItemSearch(newVal.trim());
+            }
+        });
+    }
+
+    private void setupVendorComboBox() {
+        vendorSearchComboBox.setItems(FXCollections.observableArrayList(allVendors));
+        vendorSearchComboBox.setCellFactory(lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(Vendor v, boolean empty) {
+                super.updateItem(v, empty);
+                if (empty || v == null) {
+                    setText(null);
+                } else {
+                    setText(v.getName() + " (GSTIN: " + (v.getGstNo() != null ? v.getGstNo() : "N/A") + ")");
+                }
+            }
+        });
+
+        // Custom string converter to search/select
+        vendorSearchComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null && selectedInvoice != null) {
+                selectedInvoice.setMatchedVendorId(newVal.getId());
+                selectedInvoice.setMatchedVendorName(newVal.getName());
+                selectedInvoice.setVendorName(newVal.getName());
+                selectedInvoice.setVendorGstin(newVal.getGstNo());
+                selectedInvoice.setVendorAddress(newVal.getAddress());
+                
+                selectedInvoice.setStatus("READY");
+                updateInvoiceStatusBadge();
+                invoiceListView.refresh();
+            }
+        });
+    }
+
+    private void selectInvoice(InvoiceExtractedData invoice) {
+        this.selectedInvoice = invoice;
+        
+        // Populate fields
+        invoiceNoField.setText(invoice.getInvoiceNumber());
+        extractedGstinLabel.setText("Extracted GSTIN: " + (invoice.getVendorGstin() != null ? invoice.getVendorGstin() : "None"));
+        
+        // Parse date
+        try {
+            if (invoice.getInvoiceDate() != null) {
+                String dStr = invoice.getInvoiceDate().replaceAll("[/\\-]", "-");
+                String[] parts = dStr.split("-");
+                if (parts.length == 3) {
+                    // Try parsing DD-MM-YYYY or YYYY-MM-DD
+                    if (parts[0].length() == 4) {
+                        invoiceDatePicker.setValue(LocalDate.parse(dStr));
+                    } else {
+                        // format to YYYY-MM-DD
+                        int day = Integer.parseInt(parts[0]);
+                        int month = Integer.parseInt(parts[1]);
+                        int year = Integer.parseInt(parts[2]);
+                        if (year < 100) year += 2000;
+                        invoiceDatePicker.setValue(LocalDate.of(year, month, day));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            invoiceDatePicker.setValue(LocalDate.now());
+        }
+
+        // Set matching vendor
+        if (invoice.getMatchedVendorId() > 0) {
+            for (Vendor v : allVendors) {
+                if (v.getId() == invoice.getMatchedVendorId()) {
+                    vendorSearchComboBox.getSelectionModel().select(v);
+                    break;
+                }
+            }
+        } else {
+            // Check if fuzzy match is possible
+            vendorSearchComboBox.getSelectionModel().clearSelection();
+            Vendor fuzzyMatch = fuzzySearchVendor(invoice.getVendorName(), invoice.getVendorGstin());
+            if (fuzzyMatch != null) {
+                vendorSearchComboBox.getSelectionModel().select(fuzzyMatch);
+                invoice.setMatchedVendorId(fuzzyMatch.getId());
+                invoice.setMatchedVendorName(fuzzyMatch.getName());
+            } else {
+                invoice.setStatus("NEW_VENDOR");
+            }
+        }
+
+        updateInvoiceStatusBadge();
+
+        // Run fuzzy resolution for items
+        productResolutionService.resolveItems(invoice.getItems());
+
+        // Bind table
+        itemsTable.setItems(FXCollections.observableArrayList(invoice.getItems()));
+        if (!invoice.getItems().isEmpty()) {
+            itemsTable.getSelectionModel().select(0);
+        } else {
+            clearItemResolutionPane();
+        }
+
+        recalculateInvoiceTotals();
+    }
+
+    private void updateInvoiceStatusBadge() {
+        if (selectedInvoice == null) return;
+        
+        if (selectedInvoice.getMatchedVendorId() > 0) {
+            vendorStatusBadge.setText("MATCHED");
+            vendorStatusBadge.setStyle("-fx-background-color: #10b981; -fx-text-fill: white; -fx-background-radius: 3; -fx-padding: 2 6;");
+        } else {
+            vendorStatusBadge.setText("NEW VENDOR");
+            vendorStatusBadge.setStyle("-fx-background-color: #eab308; -fx-text-fill: white; -fx-background-radius: 3; -fx-padding: 2 6;");
+        }
+    }
+
+    private Vendor fuzzySearchVendor(String name, String gstin) {
+        if (gstin != null && !gstin.trim().isEmpty()) {
+            // Find by GSTIN
+            for (Vendor v : allVendors) {
+                if (v.getGstNo() != null && v.getGstNo().equalsIgnoreCase(gstin)) {
+                    return v;
+                }
+            }
+        }
+        if (name != null && !name.trim().isEmpty()) {
+            for (Vendor v : allVendors) {
+                if (ProductResolutionService.getSimilarity(name, v.getName()) >= 0.80) {
+                    return v;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void selectItem(InvoiceLineItem lineItem) {
+        this.selectedItem = lineItem;
+        
+        selectedExtNameLabel.setText(lineItem.getItemName());
+        itemStatusBadge.setText(lineItem.getStatus());
+        
+        // Badge color
+        if ("MATCHED".equals(lineItem.getStatus())) {
+            itemStatusBadge.setStyle("-fx-background-color: #10b981; -fx-text-fill: white; -fx-background-radius: 4; -fx-padding: 2 6;");
+            linkedItemLabel.setText(lineItem.getMatchedItemName());
+            linkedItemLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #10b981;");
+        } else if ("FUZZY".equals(lineItem.getStatus())) {
+            itemStatusBadge.setStyle("-fx-background-color: #eab308; -fx-text-fill: white; -fx-background-radius: 4; -fx-padding: 2 6;");
+            linkedItemLabel.setText(lineItem.getMatchedItemName() + " (Confirm?)");
+            linkedItemLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #eab308;");
+        } else {
+            itemStatusBadge.setStyle("-fx-background-color: #3b82f6; -fx-text-fill: white; -fx-background-radius: 4; -fx-padding: 2 6;");
+            linkedItemLabel.setText("Will Auto-Create in Inventory");
+            linkedItemLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #3b82f6;");
+        }
+
+        // Trigger search
+        itemSearchField.setText(lineItem.getItemName());
+        executeItemSearch(lineItem.getItemName());
+    }
+
+    private void clearItemResolutionPane() {
+        selectedExtNameLabel.setText("(No item selected)");
+        itemStatusBadge.setText("UNRESOLVED");
+        itemStatusBadge.setStyle("-fx-background-color: #64748b; -fx-text-fill: white; -fx-background-radius: 4; -fx-padding: 2 6;");
+        linkedItemLabel.setText("Not Linked");
+        linkedItemLabel.setStyle("-fx-font-size: 12px; -fx-text-fill: #64748b;");
+        searchResultsListView.getItems().clear();
+        itemSearchField.clear();
+    }
+
+    private void executeItemSearch(String query) {
+        List<Item> results = itemDAO.searchItems(query);
+        searchResultsListView.setItems(FXCollections.observableArrayList(results));
+    }
+
+    @FXML
+    private void handleSearchItems(ActionEvent event) {
+        String q = itemSearchField.getText();
+        if (q != null && !q.trim().isEmpty()) {
+            executeItemSearch(q.trim());
+        }
+    }
+
+    @FXML
+    private void handleLinkProduct(ActionEvent event) {
+        if (selectedItem == null) return;
+        Item matched = searchResultsListView.getSelectionModel().getSelectedItem();
+        if (matched == null) {
+            showAlert("Selection Error", "Please select a product from search results to link.");
+            return;
+        }
+
+        selectedItem.setMatchedItemId(matched.getId());
+        selectedItem.setMatchedItemName(matched.getName());
+        selectedItem.setStatus("MATCHED");
+        
+        // Copy standard database tax details
+        selectedItem.setTaxPercent(matched.getTaxPercentage());
+        BigDecimal half = matched.getTaxPercentage().divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
+        selectedItem.setCgstPercent(half);
+        selectedItem.setSgstPercent(half);
+
+        itemsTable.refresh();
+        selectItem(selectedItem); // update badge
+        recalculateInvoiceTotals();
+    }
+
+    @FXML
+    private void handleMarkAsNew(ActionEvent event) {
+        if (selectedItem == null) return;
+        selectedItem.setMatchedItemId(0);
+        selectedItem.setMatchedItemName(null);
+        selectedItem.setStatus("NEW");
+
+        itemsTable.refresh();
+        selectItem(selectedItem); // update badge
+        recalculateInvoiceTotals();
+    }
+
+    @FXML
+    private void handleCreateNewVendor(ActionEvent event) {
+        if (selectedInvoice == null) return;
+
+        // Quick input dialog for vendor name
+        TextInputDialog dialog = new TextInputDialog(selectedInvoice.getVendorName());
+        dialog.setTitle("New Vendor Details");
+        dialog.setHeaderText("Add New Vendor on the Fly");
+        dialog.setContentText("Vendor Legal Name:");
+        dialog.showAndWait().ifPresent(name -> {
+            if (name.trim().isEmpty()) return;
+            
+            try {
+                Vendor v = new Vendor();
+                v.setName(name.trim());
+                v.setLegalName(name.trim());
+                v.setGstNo(selectedInvoice.getVendorGstin());
+                v.setAddress(selectedInvoice.getVendorAddress() != null ? selectedInvoice.getVendorAddress() : "");
+                v.setRegistered(v.getGstNo() != null && !v.getGstNo().trim().isEmpty());
+                v.setVendorType(v.isRegistered() ? "REGULAR" : "UNREGISTERED");
+                v.setOutstandingBalance(BigDecimal.ZERO);
+                v.setOpeningBalance(BigDecimal.ZERO);
+                v.setCreditLimit(BigDecimal.ZERO);
+                v.setStateCode(v.isRegistered() ? v.getGstNo().substring(0, 2) : "19"); // Default West Bengal state code
+                
+                boolean saved = vendorDAO.saveVendor(v);
+                if (saved) {
+                    // Reload vendor cache list
+                    allVendors.clear();
+                    allVendors.addAll(vendorDAO.getAllVendors());
+                    vendorSearchComboBox.setItems(FXCollections.observableArrayList(allVendors));
+                    
+                    // Match
+                    vendorSearchComboBox.getSelectionModel().select(v);
+                    selectedInvoice.setMatchedVendorId(v.getId());
+                    selectedInvoice.setMatchedVendorName(v.getName());
+                    selectedInvoice.setStatus("READY");
+                    updateInvoiceStatusBadge();
+                    invoiceListView.refresh();
+                    showAlert("Success", "Vendor " + v.getName() + " created successfully.");
+                } else {
+                    showAlert("Error", "Could not save vendor in database.");
+                }
+            } catch (Exception e) {
+                logger.error("Failed to add vendor", e);
+                showAlert("Error", "Error adding vendor: " + e.getMessage());
+            }
+        });
+    }
+
+    private void recalculateInvoiceTotals() {
+        if (selectedInvoice == null) return;
+        
+        // Perform local tax calculation
+        BigDecimal subTotal = BigDecimal.ZERO;
+        BigDecimal taxTotal = BigDecimal.ZERO;
+        
+        boolean isInterstate = false;
+        // Check if vendor state is different from company settings
+        try {
+            CompanySettings companySettings = CompanySettingsDAO.getCachedSettings();
+            String compStateCode = companySettings.getStateCode() != null ? companySettings.getStateCode() : "19";
+            
+            Vendor selectedVendor = vendorSearchComboBox.getSelectionModel().getSelectedItem();
+            if (selectedVendor != null && selectedVendor.getStateCode() != null) {
+                isInterstate = !compStateCode.equals(selectedVendor.getStateCode());
+            } else if (selectedInvoice.getVendorGstin() != null && selectedInvoice.getVendorGstin().length() >= 2) {
+                String stateCode = selectedInvoice.getVendorGstin().substring(0, 2);
+                isInterstate = !compStateCode.equals(stateCode);
+            }
+        } catch (Exception e) {
+            // ignore
+        }
+
+        for (InvoiceLineItem item : selectedInvoice.getItems()) {
+            BigDecimal qty = BigDecimal.valueOf(item.getQuantity());
+            BigDecimal grossLine = item.getPurchaseRate().multiply(qty);
+            subTotal = subTotal.add(grossLine);
+            
+            // Calculate taxes
+            BigDecimal taxPercent = item.getTaxPercent();
+            TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
+                    grossLine, taxPercent, isInterstate, false, item.getCessPercent()
+            );
+            taxTotal = taxTotal.add(breakdown.getTotalTax());
+        }
+
+        BigDecimal grandTotal = subTotal.add(taxTotal);
+        
+        selectedInvoice.setSubTotal(subTotal);
+        selectedInvoice.setTaxAmount(taxTotal);
+        selectedInvoice.setGrandTotal(grandTotal);
+
+        // Update labels
+        taxAmountLabel.setText(String.format("Rs. %,.2f", taxTotal));
+        grandTotalLabel.setText(String.format("Rs. %,.2f", grandTotal));
+    }
+
+    @FXML
+    private void handleDeleteInvoice(ActionEvent event) {
+        if (selectedInvoice == null) return;
+        
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        alert.setTitle("Confirm Delete");
+        alert.setHeaderText("Delete Invoice Scan");
+        alert.setContentText("Are you sure you want to discard this scanned invoice?");
+        alert.showAndWait().ifPresent(btn -> {
+            if (btn == ButtonType.OK) {
+                invoices.remove(selectedInvoice);
+                selectedInvoice = null;
+                if (!invoices.isEmpty()) {
+                    invoiceListView.getSelectionModel().select(0);
+                } else {
+                    clearItemResolutionPane();
+                    itemsTable.getItems().clear();
+                    invoiceNoField.clear();
+                    extractedGstinLabel.setText("Extracted GSTIN: None");
+                    taxAmountLabel.setText("Rs. 0.00");
+                    grandTotalLabel.setText("Rs. 0.00");
+                }
+                updateOverallSummary();
+            }
+        });
+    }
+
+    @FXML
+    private void handleCommitAll(ActionEvent event) {
+        if (invoices.isEmpty()) {
+            showAlert("Commit Error", "No invoices loaded to commit.");
+            return;
+        }
+
+        // Verify all invoices have a matched vendor
+        for (InvoiceExtractedData inv : invoices) {
+            if (inv.getMatchedVendorId() <= 0) {
+                showAlert("Commit Error", "Invoice " + new java.io.File(inv.getFilePath()).getName() + " has unresolved vendor details.\n" +
+                                          "Please match it to an existing vendor or add a new vendor.");
+                return;
+            }
+            if (inv.getItems().isEmpty()) {
+                showAlert("Commit Error", "Invoice " + inv.getInvoiceNumber() + " contains no line items.");
+                return;
+            }
+        }
+
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+        confirm.setTitle("Confirm Commit");
+        confirm.setHeaderText("Commit Scanned Invoices");
+        confirm.setContentText("Are you sure you want to commit all " + invoices.size() + " invoices to stock?");
+        confirm.showAndWait().ifPresent(btn -> {
+            if (btn == ButtonType.OK) {
+                processAndCommitInvoices();
+            }
+        });
+    }
+
+    private void processAndCommitInvoices() {
+        int committedCount = 0;
+        int newItemsCount = 0;
+        
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            conn.setAutoCommit(false); // transaction boundary
+            
+            try {
+                for (InvoiceExtractedData inv : invoices) {
+                    // 1. Create unmatched items in inventory
+                    for (InvoiceLineItem line : inv.getItems()) {
+                        if (line.getMatchedItemId() == 0 || "NEW".equals(line.getStatus())) {
+                            Item newItem = new Item();
+                            newItem.setName(line.getItemName());
+                            newItem.setHsnCode(line.getHsnCode() != null ? line.getHsnCode() : "3004");
+                            newItem.setMrp(line.getMrp());
+                            newItem.setPurchaseRate(line.getPurchaseRate());
+                            newItem.setSellingRate(line.getMrp()); // default to MRP
+                            newItem.setReorderLevel(10);
+                            newItem.setCurrentStock(0);
+                            newItem.setActive(true);
+                            
+                            // Auto-generate barcode (random 12-digits)
+                            String barcode = generateRandomBarcode();
+                            newItem.setBarcode(barcode);
+                            
+                            // Match tax
+                            Tax matchedTax = taxPercentMap.get(line.getTaxPercent());
+                            newItem.setTaxId(matchedTax != null ? matchedTax.getId() : (allTaxes.isEmpty() ? 1 : allTaxes.get(0).getId()));
+                            newItem.setCessPercent(line.getCessPercent());
+                            
+                            boolean itemSaved = itemDAO.saveItem(conn, newItem);
+                            if (!itemSaved) {
+                                throw new Exception("Failed to auto-create item: " + line.getItemName());
+                            }
+                            
+                            line.setMatchedItemId(newItem.getId());
+                            line.setMatchedItemName(newItem.getName());
+                            line.setStatus("MATCHED");
+                            newItemsCount++;
+                        }
+                    }
+
+                    // 2. Build and save PurchaseInvoice
+                    PurchaseInvoice pinv = new PurchaseInvoice();
+                    pinv.setInvoiceNo(inv.getInvoiceNumber() != null ? inv.getInvoiceNumber() : "SCAN-" + System.currentTimeMillis());
+                    pinv.setVendorInvoiceNo(inv.getInvoiceNumber());
+                    pinv.setInvoiceDate(invoiceDatePicker.getValue() != null ? invoiceDatePicker.getValue() : LocalDate.now());
+                    pinv.setVendorId(inv.getMatchedVendorId());
+                    pinv.setVendorName(inv.getMatchedVendorName());
+                    pinv.setPaymentMode("Cash"); // default
+                    pinv.setPaymentStatus("Paid"); // default
+                    
+                    // Map items
+                    List<PurchaseItem> pitems = new ArrayList<>();
+                    BigDecimal baseTotal = BigDecimal.ZERO;
+                    BigDecimal taxTotal = BigDecimal.ZERO;
+                    BigDecimal cgstTotal = BigDecimal.ZERO;
+                    BigDecimal sgstTotal = BigDecimal.ZERO;
+                    BigDecimal igstTotal = BigDecimal.ZERO;
+
+                    // Fetch POS configuration to check interstate
+                    CompanySettings compSettings = CompanySettingsDAO.getCachedSettings();
+                    String compStateCode = compSettings.getStateCode() != null ? compSettings.getStateCode() : "19";
+                    Vendor selectedVendor = vendorDAO.getVendorById(inv.getMatchedVendorId());
+                    boolean isInterstate = selectedVendor != null && selectedVendor.getStateCode() != null && !compStateCode.equals(selectedVendor.getStateCode());
+
+                    for (InvoiceLineItem line : inv.getItems()) {
+                        PurchaseItem pi = new PurchaseItem();
+                        pi.setItemId(line.getMatchedItemId());
+                        pi.setItemName(line.getMatchedItemName());
+                        pi.setBatchNo(line.getBatchNo());
+                        
+                        // Parse expiry
+                        LocalDate expDate = parseExpiryDate(line.getExpiryDate());
+                        pi.setExpiryDate(expDate);
+                        
+                        pi.setQuantity(line.getQuantity());
+                        pi.setFreeQuantity(line.getFreeQuantity());
+                        pi.setPurchaseRate(line.getPurchaseRate());
+                        pi.setMrp(line.getMrp());
+                        pi.setTaxPercent(line.getTaxPercent());
+                        pi.setInterstate(isInterstate);
+                        pi.setHsnCode(line.getHsnCode());
+                        pi.setItcEligibility("ELIGIBLE");
+                        
+                        // Calculate line tax
+                        BigDecimal grossLine = line.getPurchaseRate().multiply(BigDecimal.valueOf(line.getQuantity()));
+                        TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
+                                grossLine, line.getTaxPercent(), isInterstate, false, line.getCessPercent()
+                        );
+                        
+                        pi.setDiscountAmount(BigDecimal.ZERO);
+                        pi.setCgstAmount(breakdown.getCgst());
+                        pi.setSgstAmount(breakdown.getSgst());
+                        pi.setIgstAmount(breakdown.getIgst());
+                        pi.setTaxAmount(breakdown.getTotalTax());
+                        pi.setNetAmount(breakdown.getNetAmount());
+                        
+                        int totalPieces = line.getQuantity() + line.getFreeQuantity();
+                        pi.setLandedCost(totalPieces > 0 ? breakdown.getNetAmount().divide(BigDecimal.valueOf(totalPieces), 4, RoundingMode.HALF_UP) : BigDecimal.ZERO);
+
+                        baseTotal = baseTotal.add(grossLine);
+                        taxTotal = taxTotal.add(breakdown.getTotalTax());
+                        cgstTotal = cgstTotal.add(breakdown.getCgst());
+                        sgstTotal = sgstTotal.add(breakdown.getSgst());
+                        igstTotal = igstTotal.add(breakdown.getIgst());
+                        
+                        pitems.add(pi);
+                    }
+                    
+                    pinv.setItems(pitems);
+                    pinv.setTotalAmount(baseTotal);
+                    pinv.setTaxAmount(taxTotal);
+                    pinv.setCgstAmount(cgstTotal);
+                    pinv.setSgstAmount(sgstTotal);
+                    pinv.setIgstAmount(igstTotal);
+                    pinv.setDiscountAmount(BigDecimal.ZERO);
+                    pinv.setOtherCharges(BigDecimal.ZERO);
+                    pinv.setRoundOff(BigDecimal.ZERO);
+                    pinv.setNetAmount(baseTotal.add(taxTotal));
+                    pinv.setPaidAmount(pinv.getNetAmount());
+                    pinv.setBalanceAmount(BigDecimal.ZERO);
+                    
+                    // Save purchase within current transaction
+                    int result = purchaseDAO.savePurchase(conn, pinv);
+                    if (result <= 0) {
+                        throw new Exception("Failed to commit purchase invoice " + inv.getInvoiceNumber());
+                    }
+                    committedCount++;
+                }
+                
+                conn.commit(); // commit all
+                
+                showAlert("Success", String.format("Stock committed successfully!\n- %d Purchase Invoices Saved\n- %d New Inventory Items Created", committedCount, newItemsCount));
+                
+                // Close window
+                handleClose(null);
+                
+            } catch (Exception e) {
+                conn.rollback(); // rollback transaction
+                logger.error("Failed to commit invoices transaction", e);
+                showAlert("Error", "Failed to commit invoices: " + e.getMessage());
+            }
+        } catch (Exception e) {
+            logger.error("Database connection failure on commit", e);
+            showAlert("Error", "Database error: " + e.getMessage());
+        }
+    }
+
+    private String generateRandomBarcode() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("890"); // India country prefix
+        for (int i = 0; i < 9; i++) {
+            sb.append((int) (Math.random() * 10));
+        }
+        return sb.toString();
+    }
+
+    private LocalDate parseExpiryDate(String expStr) {
+        if (expStr == null || expStr.trim().isEmpty()) {
+            return LocalDate.now().plusYears(2); // fallback
+        }
+        
+        try {
+            String clean = expStr.trim().replaceAll("[/\\-]", "-");
+            String[] parts = clean.split("-");
+            if (parts.length == 2) {
+                // MM-YY format
+                int month = Integer.parseInt(parts[0]);
+                int year = Integer.parseInt(parts[1]);
+                if (year < 100) year += 2000;
+                
+                // Get last day of that month
+                LocalDate firstDay = LocalDate.of(year, month, 1);
+                return firstDay.plusMonths(1).minusDays(1);
+            } else if (parts.length == 3) {
+                // DD-MM-YYYY format
+                int day = Integer.parseInt(parts[0]);
+                int month = Integer.parseInt(parts[1]);
+                int year = Integer.parseInt(parts[2]);
+                if (year < 100) year += 2000;
+                return LocalDate.of(year, month, day);
+            }
+        } catch (Exception e) {
+            // ignore and fallback
+        }
+        return LocalDate.now().plusYears(2);
+    }
+
+    private void updateOverallSummary() {
+        overallSummaryLabel.setText(String.format("Summary: %d bills loaded.", invoices.size()));
+    }
+
+    @FXML
+    private void handleClose(ActionEvent event) {
+        Stage stage = (Stage) closeBtn.getScene().getWindow();
+        stage.close();
+    }
+
+    private void showAlert(String title, String content) {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(content);
+        alert.showAndWait();
+    }
+}

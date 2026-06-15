@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.image.ImageView?>
+
+<VBox spacing="0" prefWidth="720" prefHeight="480"
+      styleClass="form-container"
+      stylesheets="@../css/style.css"
+      xmlns="http://javafx.com/javafx/17"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="com.saitech.pos.controller.BarcodePrintDialogController">
+
+    <!-- ══ MODAL HEADER ════════════════════════════════════════════ -->
+    <HBox alignment="CENTER_LEFT" spacing="12"
+          style="-fx-background-color: linear-gradient(to right, -t-primary, -t-secondary-dark);
+                 -fx-padding: 14 20; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.08), 8, 0, 0, 2);">
+        <Label text="🏷️" style="-fx-font-size:22px;"/>
+        <VBox spacing="2">
+            <Label text="Print Barcode Labels"
+                   style="-fx-font-size:16px; -fx-font-weight:800; -fx-text-fill:white;"/>
+            <Label text="Configure copies, sizes, and print layout for inventory tags"
+                   style="-fx-font-size:11px; -fx-text-fill:rgba(255,255,255,0.85);"/>
+        </VBox>
+    </HBox>
+
+    <!-- ══ BODY split-panel ═════════════════════════════════════════ -->
+    <HBox spacing="20" VBox.vgrow="ALWAYS" style="-fx-padding: 20 24;">
+        
+        <!-- LEFT: Configuration Panel -->
+        <VBox spacing="12" HBox.hgrow="ALWAYS" prefWidth="420">
+            <ScrollPane fitToWidth="true" style="-fx-background-color:transparent; -fx-background:transparent; -fx-border-width:0;" VBox.vgrow="ALWAYS">
+                <VBox spacing="12">
+                    
+                    <!-- Item / Batch Selection Section -->
+                    <VBox spacing="10" styleClass="card">
+                        <Label text="Item Details &amp; Options" styleClass="card-title-small"/>
+                        
+                        <GridPane hgap="12" vgap="8">
+                            <columnConstraints>
+                                <ColumnConstraints percentWidth="50"/>
+                                <ColumnConstraints percentWidth="50"/>
+                            </columnConstraints>
+                            
+                            <VBox spacing="4" GridPane.columnIndex="0" GridPane.rowIndex="0" GridPane.columnSpan="2">
+                                <Label text="Item Name" styleClass="details-label"/>
+                                <TextField fx:id="nameField" editable="false" styleClass="premium-text-field" style="-fx-background-color: -t-bg;"/>
+                            </VBox>
+
+                            <VBox fx:id="batchSelectionBox" spacing="4" GridPane.columnIndex="0" GridPane.rowIndex="1" GridPane.columnSpan="2">
+                                <Label text="Select Active Batch (Pharmacy)" styleClass="details-label"/>
+                                <ComboBox fx:id="batchComboBox" promptText="Select batch to autofill details..." maxWidth="Infinity" styleClass="premium-combo"/>
+                            </VBox>
+
+                            <VBox fx:id="batchNoBox" spacing="4" GridPane.columnIndex="0" GridPane.rowIndex="2">
+                                <Label text="Batch Number" styleClass="details-label"/>
+                                <TextField fx:id="batchNoField" promptText="e.g. DL5024" styleClass="premium-text-field"/>
+                            </VBox>
+                            
+                            <VBox fx:id="expiryBox" spacing="4" GridPane.columnIndex="1" GridPane.rowIndex="2">
+                                <Label text="Expiry Date" styleClass="details-label"/>
+                                <TextField fx:id="expiryField" promptText="e.g. 12/28" styleClass="premium-text-field"/>
+                            </VBox>
+
+                            <VBox fx:id="sizeColorBox" spacing="4" GridPane.columnIndex="0" GridPane.rowIndex="3" GridPane.columnSpan="2">
+                                <Label text="Size &amp; Color Details (Apparel)" styleClass="details-label"/>
+                                <TextField fx:id="sizeColorField" promptText="e.g. Size: L | Color: Red" styleClass="premium-text-field"/>
+                            </VBox>
+                        </GridPane>
+                    </VBox>
+
+                    <!-- Layout Options & Copies -->
+                    <VBox spacing="10" styleClass="card">
+                        <Label text="Print Customization" styleClass="card-title-small"/>
+                        
+                        <GridPane hgap="12" vgap="8">
+                            <columnConstraints>
+                                <ColumnConstraints percentWidth="50"/>
+                                <ColumnConstraints percentWidth="50"/>
+                            </columnConstraints>
+
+                            <VBox spacing="4" GridPane.columnIndex="0" GridPane.rowIndex="0">
+                                <Label text="Label Dimensions" styleClass="details-label"/>
+                                <ComboBox fx:id="sizeComboBox" maxWidth="Infinity" styleClass="premium-combo"/>
+                            </VBox>
+
+                            <VBox spacing="4" GridPane.columnIndex="1" GridPane.rowIndex="0">
+                                <Label text="Number of Copies" styleClass="details-label"/>
+                                <TextField fx:id="copiesField" text="1" styleClass="premium-text-field" style="-fx-alignment: CENTER;"/>
+                            </VBox>
+                        </GridPane>
+
+                        <FlowPane hgap="16" vgap="8" style="-fx-padding: 6 0 0 0;">
+                            <CheckBox fx:id="includeNameCheck" text="Product Name" selected="true" style="-fx-font-size: 11px;"/>
+                            <CheckBox fx:id="includeDetailsCheck" text="Batch / Size details" selected="true" style="-fx-font-size: 11px;"/>
+                            <CheckBox fx:id="includePriceCheck" text="MRP / Price" selected="true" style="-fx-font-size: 11px;"/>
+                        </FlowPane>
+                    </VBox>
+
+                </VBox>
+            </ScrollPane>
+        </VBox>
+
+        <!-- RIGHT: Live Preview Panel -->
+        <VBox spacing="12" alignment="TOP_CENTER" prefWidth="240" styleClass="card"
+              style="-fx-background-color: -t-bg-alt; -fx-border-color: -t-border; -fx-border-style: dashed; -fx-border-width: 1.5; -fx-border-radius: 10;">
+            
+            <Label text="LIVE PREVIEW"
+                   style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: -t-text-muted; -fx-padding: 0 0 10 0;"/>
+
+            <StackPane VBox.vgrow="ALWAYS" alignment="CENTER">
+                <!-- Outer label shell representing physical paper -->
+                <VBox fx:id="previewContainer" spacing="3" alignment="CENTER"
+                      style="-fx-background-color: white; -fx-background-radius: 6; -fx-padding: 10;
+                             -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.1), 8, 0, 0, 3);
+                             -fx-border-color: #cbd5e1; -fx-border-width: 1; -fx-border-radius: 6;">
+                    
+                    <Label fx:id="prevNameLabel" text="Product Name" wrapText="true"
+                           style="-fx-font-size: 8px; -fx-font-weight: bold; -fx-text-fill: black; -fx-alignment: center; -fx-text-alignment: center;"/>
+                    
+                    <Label fx:id="prevDetailsLabel" text="B: BATCH  Exp: MM/YY"
+                           style="-fx-font-size: 7px; -fx-text-fill: #334155; -fx-alignment: center; -fx-text-alignment: center;"/>
+                    
+                    <ImageView fx:id="prevBarcodeImage" fitWidth="120" fitHeight="24" preserveRatio="true"/>
+                    
+                    <HBox alignment="CENTER" spacing="5">
+                        <Label fx:id="prevBarcodeText" text="890123456789"
+                               style="-fx-font-size: 7px; -fx-font-family: monospace; -fx-text-fill: black;"/>
+                        <Label fx:id="prevPriceLabel" text="MRP: Rs. 0.00"
+                               style="-fx-font-size: 7px; -fx-font-weight: bold; -fx-text-fill: black;"/>
+                    </HBox>
+                </VBox>
+            </StackPane>
+
+            <Label text="Simulates thermal printer layout"
+                   style="-fx-font-size: 10px; -fx-text-fill:-t-text-muted; -fx-alignment: center;"/>
+        </VBox>
+
+    </HBox>
+
+    <!-- ══ FOOTER ACTIONS ═══════════════════════════════════════════ -->
+    <HBox alignment="CENTER_RIGHT" spacing="12"
+          style="-fx-background-color: white; -fx-padding: 12 24;
+                 -fx-border-color: -t-border; -fx-border-width: 1 0 0 0;">
+        <Label fx:id="statusLabel" text="" visible="false"
+               style="-fx-font-size:12px; -fx-font-weight:700;"/>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Button text="Cancel" onAction="#handleCancel"
+                styleClass="secondary-button"/>
+        <Button fx:id="printBtn" text="🖨️ Print Labels" onAction="#handlePrint"
+                styleClass="primary-button"/>
+    </HBox>
+
+</VBox>
