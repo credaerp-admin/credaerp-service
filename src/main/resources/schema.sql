@@ -2205,7 +2205,7 @@ CREATE UNLOGGED TABLE public.gstr1_materialized_cache (
     gstin character varying(20),
     recipient_name character varying(255),
     pos_state_code character varying(10),
-    supply_nature character varying(20),
+    supply_nature character varying(100),
     rate numeric(10,2),
     taxable_value numeric(15,2),
     total_cgst numeric(15,2),
