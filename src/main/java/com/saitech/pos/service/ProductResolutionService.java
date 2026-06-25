@@ -61,6 +61,10 @@ public class ProductResolutionService {
                     if (extItem.getTaxPercent() == null || extItem.getTaxPercent().signum() == 0) {
                         extItem.setTaxPercent(item.getTaxPercentage());
                     }
+                    // Populate default HSN details if missing from invoice
+                    if (extItem.getHsnCode() == null || extItem.getHsnCode().trim().isEmpty()) {
+                        extItem.setHsnCode(item.getHsnCode());
+                    }
                     return;
                 }
             }
@@ -89,6 +93,9 @@ public class ProductResolutionService {
             if (extItem.getTaxPercent() == null || extItem.getTaxPercent().signum() == 0) {
                 extItem.setTaxPercent(bestMatch.getTaxPercentage());
             }
+            if (extItem.getHsnCode() == null || extItem.getHsnCode().trim().isEmpty()) {
+                extItem.setHsnCode(bestMatch.getHsnCode());
+            }
         } else if (bestMatch != null && highestSimilarity >= 0.70) {
             extItem.setMatchedItemId(bestMatch.getId());
             extItem.setMatchedItemName(bestMatch.getName());
@@ -96,6 +103,9 @@ public class ProductResolutionService {
             
             if (extItem.getTaxPercent() == null || extItem.getTaxPercent().signum() == 0) {
                 extItem.setTaxPercent(bestMatch.getTaxPercentage());
+            }
+            if (extItem.getHsnCode() == null || extItem.getHsnCode().trim().isEmpty()) {
+                extItem.setHsnCode(bestMatch.getHsnCode());
             }
         } else {
             extItem.setStatus("NEW"); // Item doesn't exist, will be created on compile

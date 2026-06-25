@@ -138,7 +138,7 @@
                     </VBox>
                     <VBox spacing="5" GridPane.columnIndex="2">
                         <Label text="Reorder Level" styleClass="details-label"/>
-                        <TextField fx:id="reorderLevelField" text="1" styleClass="premium-text-field"/>
+                        <TextField fx:id="reorderLevelField" promptText="Min pack qty" styleClass="premium-text-field"/>
 
                     </VBox>
                     
@@ -185,13 +185,13 @@
                         <Label text="Unit" styleClass="details-label"/>
                         <ComboBox fx:id="unitComboBox" promptText="Auto / Select Unit" maxWidth="Infinity" styleClass="premium-combo"/>
                     </VBox>
-                    <VBox fx:id="ratioContainer" spacing="5" GridPane.columnIndex="2">
+                    <VBox fx:id="ratioContainer" spacing="5" GridPane.columnIndex="2" visible="false" managed="false">
                         <Label text="Ratio (Pack Size)" styleClass="details-label"/>
                         <TextField fx:id="ratioField" promptText="e.g. 10" styleClass="premium-text-field"/>
                     </VBox>
-                    <VBox fx:id="netContentContainer" spacing="5" GridPane.columnIndex="3">
-                        <Label text="Net Content" styleClass="details-label"/>
-                        <TextField fx:id="netContentField" promptText="e.g. 100ml, 10x10" styleClass="premium-text-field"/>
+                    <VBox fx:id="netContentContainer" spacing="5" GridPane.columnIndex="2" GridPane.columnSpan="2">
+                        <Label text="Pack Size" styleClass="details-label"/>
+                        <TextField fx:id="netContentField" promptText="e.g. 15 TABS, 100 ML, 1x10 CAP" styleClass="premium-text-field"/>
                     </VBox>
 
                     <VBox fx:id="markupContainer" spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">

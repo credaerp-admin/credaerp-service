@@ -83,6 +83,7 @@ public abstract class BaseE2ETest extends ApplicationTest {
         System.setProperty("pos.test.mode", "true");
         System.setProperty("testfx.launch.timeout", "120000");
         System.setProperty("testfx.setup.timeout", "120000");
+        com.saitech.pos.test.TestContainerManager.startContainer();
         applyTestDbOverride("e2e.db.url", "db.url");
         applyTestDbOverride("e2e.db.user", "db.user");
         applyTestDbOverride("e2e.db.password", "db.password");

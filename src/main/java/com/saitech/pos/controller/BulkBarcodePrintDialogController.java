@@ -1,0 +1,420 @@
+package com.saitech.pos.controller;
+ 
+import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.model.Item;
+import com.saitech.pos.model.ItemBatch;
+import com.saitech.pos.util.AppExecutor;
+import com.saitech.pos.util.Capabilities;
+import com.saitech.pos.util.PrinterUtil;
+import javafx.application.Platform;
+import javafx.beans.property.SimpleIntegerProperty;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.embed.swing.SwingFXUtils;
+import javafx.fxml.FXML;
+import javafx.fxml.Initializable;
+import javafx.scene.control.*;
+import javafx.scene.control.cell.PropertyValueFactory;
+import javafx.scene.control.cell.TextFieldTableCell;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.scene.layout.VBox;
+import javafx.stage.Stage;
+import javafx.util.converter.IntegerStringConverter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+ 
+import java.awt.image.BufferedImage;
+import java.math.BigDecimal;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.ResourceBundle;
+ 
+public class BulkBarcodePrintDialogController implements Initializable {
+    private static final Logger logger = LoggerFactory.getLogger(BulkBarcodePrintDialogController.class);
+ 
+    @FXML private TableView<PrintRow> selectedItemsTable;
+    @FXML private TableColumn<PrintRow, String> nameCol;
+    @FXML private TableColumn<PrintRow, String> barcodeCol;
+    @FXML private TableColumn<PrintRow, Integer> stockCol;
+    @FXML private TableColumn<PrintRow, Integer> copiesCol;
+ 
+    @FXML private ComboBox<String> sizeComboBox;
+    @FXML private CheckBox includeNameCheck;
+    @FXML private CheckBox includeDetailsCheck;
+    @FXML private CheckBox includePriceCheck;
+ 
+    // Preview
+    @FXML private VBox previewContainer;
+    @FXML private Label prevNameLabel;
+    @FXML private Label prevDetailsLabel;
+    @FXML private ImageView prevBarcodeImage;
+    @FXML private Label prevBarcodeText;
+    @FXML private Label prevPriceLabel;
+ 
+    @FXML private Label statusLabel;
+    @FXML private Button printBtn;
+    @FXML private Button cancelBtn;
+ 
+    private final ItemDAO itemDAO = new ItemDAO();
+ 
+    @Override
+    public void initialize(URL url, ResourceBundle rb) {
+        setupTableColumns();
+        setupSizeCombo();
+        setupInputListeners();
+    }
+ 
+    private void setupTableColumns() {
+        nameCol.setCellValueFactory(new PropertyValueFactory<>("name"));
+        barcodeCol.setCellValueFactory(new PropertyValueFactory<>("barcode"));
+        stockCol.setCellValueFactory(new PropertyValueFactory<>("stock"));
+        copiesCol.setCellValueFactory(new PropertyValueFactory<>("copies"));
+ 
+        // Make copies column editable
+        copiesCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
+        copiesCol.setOnEditCommit(event -> {
+            PrintRow row = event.getRowValue();
+            if (row != null && event.getNewValue() != null) {
+                row.setCopies(Math.max(0, event.getNewValue()));
+            }
+        });
+    }
+ 
+    private void setupSizeCombo() {
+        sizeComboBox.setItems(FXCollections.observableArrayList(
+            "50mm x 25mm", 
+            "38mm x 25mm",
+            "A4 Sheet (3x8 Grid - 24 Labels)",
+            "A4 Sheet (3x10 Grid - 30 Labels)",
+            "A4 Sheet (4x10 Grid - 40 Labels)"
+        ));
+        sizeComboBox.setValue("50mm x 25mm");
+    }
+ 
+    private void setupInputListeners() {
+        // Handle row selection for preview
+        selectedItemsTable.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null) {
+                updatePreview(newVal);
+            }
+        });
+ 
+        // Update preview dynamically on config changes
+        sizeComboBox.valueProperty().addListener((obs, o, n) -> refreshCurrentPreview());
+        includeNameCheck.selectedProperty().addListener((obs, o, n) -> refreshCurrentPreview());
+        includeDetailsCheck.selectedProperty().addListener((obs, o, n) -> refreshCurrentPreview());
+        includePriceCheck.selectedProperty().addListener((obs, o, n) -> refreshCurrentPreview());
+    }
+ 
+    private void refreshCurrentPreview() {
+        PrintRow selected = selectedItemsTable.getSelectionModel().getSelectedItem();
+        if (selected != null) {
+            updatePreview(selected);
+        }
+    }
+ 
+    public void setItems(List<Item> items) {
+        ObservableList<PrintRow> rows = FXCollections.observableArrayList();
+        for (Item item : items) {
+            BigDecimal multiplier = item.getStockMultiplier();
+            int stockVal = item.getCurrentStock();
+            int packs = stockVal;
+            if (multiplier != null && multiplier.compareTo(BigDecimal.ONE) > 0) {
+                packs = stockVal / multiplier.intValue();
+                if (packs <= 0 && stockVal > 0) {
+                    packs = 1;
+                }
+            }
+            int copies = packs > 0 ? packs : 1;
+            rows.add(new PrintRow(item, packs, copies));
+        }
+        selectedItemsTable.setItems(rows);
+ 
+        if (!rows.isEmpty()) {
+            selectedItemsTable.getSelectionModel().select(0);
+            updatePreview(rows.get(0));
+        }
+ 
+        // Asynchronously load batches for Pharmacy items
+        if (Capabilities.requiresBatchTracking()) {
+            AppExecutor.runTask(new javafx.concurrent.Task<Void>() {
+                @Override
+                protected Void call() {
+                    for (PrintRow row : rows) {
+                        try {
+                            List<ItemBatch> batches = itemDAO.getBatchesForItem(row.getItem().getId());
+                            if (batches != null && !batches.isEmpty()) {
+                                row.setActiveBatch(batches.get(0));
+                            }
+                        } catch (Exception e) {
+                            logger.error("Error loading batches for row: {}", row.getName(), e);
+                        }
+                    }
+                    return null;
+                }
+ 
+                @Override
+                protected void succeeded() {
+                    refreshCurrentPreview();
+                }
+            });
+        }
+    }
+ 
+    private void updatePreview(PrintRow row) {
+        if (row == null) return;
+        Item item = row.getItem();
+ 
+        // Product Name
+        prevNameLabel.setText(item.getName());
+        prevNameLabel.setVisible(includeNameCheck.isSelected());
+        prevNameLabel.setManaged(includeNameCheck.isSelected());
+ 
+        // Details
+        boolean requiresBatch = Capabilities.requiresBatchTracking();
+        boolean isApparel = (item.getSize() != null && !item.getSize().isBlank()) || 
+                            (item.getColor() != null && !item.getColor().isBlank());
+        
+        boolean showDetails = includeDetailsCheck.isSelected() && (requiresBatch || isApparel);
+        prevDetailsLabel.setVisible(showDetails);
+        prevDetailsLabel.setManaged(showDetails);
+ 
+        if (showDetails) {
+            if (requiresBatch && row.getActiveBatch() != null) {
+                String bNo = row.getActiveBatch().getBatchNo();
+                String exp = row.getActiveBatch().getExpiryDate() != null ? 
+                    row.getActiveBatch().getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "";
+                prevDetailsLabel.setText("B: " + bNo + "  Exp: " + exp);
+            } else if (isApparel) {
+                String sc = "";
+                if (item.getSize() != null && !item.getSize().isBlank()) sc += "Size: " + item.getSize();
+                if (item.getColor() != null && !item.getColor().isBlank()) {
+                    if (!sc.isEmpty()) sc += " | ";
+                    sc += "Color: " + item.getColor();
+                }
+                prevDetailsLabel.setText(sc);
+            } else {
+                prevDetailsLabel.setText("");
+            }
+        }
+ 
+        // Barcode Image
+        String barcodeVal = (item.getBarcode() != null && !item.getBarcode().isBlank()) ? 
+            item.getBarcode() : "890000000000";
+        prevBarcodeText.setText(barcodeVal);
+        
+        Image barcodeImg = generateBarcodeFx(barcodeVal);
+        if (barcodeImg != null) {
+            prevBarcodeImage.setImage(barcodeImg);
+            prevBarcodeImage.setVisible(true);
+            prevBarcodeImage.setManaged(true);
+        } else {
+            prevBarcodeImage.setVisible(false);
+            prevBarcodeImage.setManaged(false);
+        }
+ 
+        // Price
+        BigDecimal price = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
+        if (requiresBatch && row.getActiveBatch() != null) {
+            price = row.getActiveBatch().getMrp();
+        }
+        prevPriceLabel.setText("MRP: Rs." + String.format("%.2f", price));
+        prevPriceLabel.setVisible(includePriceCheck.isSelected());
+        prevPriceLabel.setManaged(includePriceCheck.isSelected());
+ 
+        // Adjust container dimensions
+        String size = sizeComboBox.getValue();
+        if ("38mm x 25mm".equalsIgnoreCase(size)) {
+            previewContainer.setPrefWidth(140);
+            previewContainer.setPrefHeight(90);
+        } else if (size != null && size.startsWith("A4 Sheet")) {
+            previewContainer.setPrefWidth(220);
+            previewContainer.setPrefHeight(90);
+        } else {
+            previewContainer.setPrefWidth(180);
+            previewContainer.setPrefHeight(90);
+        }
+    }
+ 
+    private Image generateBarcodeFx(String data) {
+        if (data == null || data.isBlank()) return null;
+        try {
+            com.google.zxing.common.BitMatrix matrix = new com.google.zxing.MultiFormatWriter().encode(
+                    data, com.google.zxing.BarcodeFormat.CODE_128, 240, 50);
+            BufferedImage img = com.google.zxing.client.j2se.MatrixToImageWriter.toBufferedImage(matrix);
+            return SwingFXUtils.toFXImage(img, null);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+ 
+    @FXML
+    private void handlePrint() {
+        List<PrinterUtil.BulkPrintItem> printItems = new ArrayList<>();
+        for (PrintRow row : selectedItemsTable.getItems()) {
+            if (row.getCopies() <= 0) continue;
+            
+            Item item = row.getItem();
+            String barcodeVal = (item.getBarcode() != null && !item.getBarcode().isBlank()) ? 
+                item.getBarcode() : "890000000000";
+            
+            String pName = includeNameCheck.isSelected() ? item.getName() : "";
+            
+            BigDecimal priceVal = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
+            if (Capabilities.requiresBatchTracking() && row.getActiveBatch() != null) {
+                priceVal = row.getActiveBatch().getMrp();
+            }
+            String priceStr = includePriceCheck.isSelected() ? String.format("%.2f", priceVal) : "";
+            
+            String bNo = "";
+            String exp = "";
+            String scDetails = "";
+ 
+            if (includeDetailsCheck.isSelected()) {
+                if (Capabilities.requiresBatchTracking() && row.getActiveBatch() != null) {
+                    bNo = row.getActiveBatch().getBatchNo();
+                    exp = row.getActiveBatch().getExpiryDate() != null ? 
+                        row.getActiveBatch().getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "";
+                } else {
+                    String sc = "";
+                    if (item.getSize() != null && !item.getSize().isBlank()) sc += "Size: " + item.getSize();
+                    if (item.getColor() != null && !item.getColor().isBlank()) {
+                        if (!sc.isEmpty()) sc += " | ";
+                        sc += "Color: " + item.getColor();
+                    }
+                    scDetails = sc;
+                }
+            }
+ 
+            printItems.add(new PrinterUtil.BulkPrintItem(
+                item, barcodeVal, pName, priceStr, bNo, exp, scDetails, row.getCopies()
+            ));
+        }
+ 
+        if (printItems.isEmpty()) {
+            showStatus("⚠️ No items to print (all copies set to 0)", "warning");
+            return;
+        }
+ 
+        final String labelSize = sizeComboBox.getValue();
+        if (labelSize != null && labelSize.startsWith("A4 Sheet")) {
+            javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
+            fileChooser.setTitle("Save Bulk Barcode Labels PDF");
+            fileChooser.setInitialFileName("bulk_barcode_labels.pdf");
+            fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("PDF Files (*.pdf)", "*.pdf"));
+            java.io.File file = fileChooser.showSaveDialog(printBtn.getScene().getWindow());
+            if (file != null) {
+                showStatus("⏳ Generating A4 Grid PDF...", "info");
+                printBtn.setDisable(true);
+                cancelBtn.setDisable(true);
+                AppExecutor.execute(() -> {
+                    try {
+                        PrinterUtil.generateA4GridPdf(printItems, labelSize, file);
+                        Platform.runLater(() -> {
+                            showStatus("✅ PDF Saved Successfully!", "success");
+                            try {
+                                if (java.awt.Desktop.isDesktopSupported()) {
+                                    java.awt.Desktop.getDesktop().open(file);
+                                }
+                            } catch (Exception ignored) {}
+                            new Thread(() -> {
+                                try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
+                                Platform.runLater(this::closeDialog);
+                            }).start();
+                        });
+                    } catch (Exception e) {
+                        logger.error("Failed to generate A4 PDF in bulk", e);
+                        Platform.runLater(() -> {
+                            showStatus("❌ PDF generation failed: " + e.getMessage(), "error");
+                            printBtn.setDisable(false);
+                            cancelBtn.setDisable(false);
+                        });
+                    }
+                });
+            }
+            return;
+        }
+
+        showStatus("⏳ Sending bulk print job...", "info");
+        printBtn.setDisable(true);
+        cancelBtn.setDisable(true);
+ 
+        AppExecutor.execute(() -> {
+            try {
+                PrinterUtil.printBulkBarcodes(printItems, labelSize);
+                Platform.runLater(() -> {
+                    showStatus("✅ Print job sent successfully!", "success");
+                    new Thread(() -> {
+                        try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
+                        Platform.runLater(this::closeDialog);
+                    }).start();
+                });
+            } catch (Exception e) {
+                logger.error("Failed to print barcodes in bulk", e);
+                Platform.runLater(() -> {
+                    showStatus("❌ Printing failed: " + e.getMessage(), "error");
+                    printBtn.setDisable(false);
+                    cancelBtn.setDisable(false);
+                });
+            }
+        });
+    }
+ 
+    @FXML
+    private void handleCancel() {
+        closeDialog();
+    }
+ 
+    private void showStatus(String msg, String type) {
+        statusLabel.setText(msg);
+        if ("error".equals(type) || "warning".equals(type)) {
+            statusLabel.setStyle("-fx-text-fill: -t-danger; -fx-font-weight: bold;");
+        } else if ("success".equals(type)) {
+            statusLabel.setStyle("-fx-text-fill: -t-success; -fx-font-weight: bold;");
+        } else {
+            statusLabel.setStyle("-fx-text-fill: -t-text-muted;");
+        }
+    }
+ 
+    private void closeDialog() {
+        Stage stage = (Stage) printBtn.getScene().getWindow();
+        stage.close();
+    }
+ 
+    public static class PrintRow {
+        private final Item item;
+        private final SimpleStringProperty name;
+        private final SimpleStringProperty barcode;
+        private final SimpleIntegerProperty stock;
+        private final SimpleIntegerProperty copies;
+        private ItemBatch activeBatch;
+ 
+        public PrintRow(Item item, int stock, int copies) {
+            this.item = item;
+            this.name = new SimpleStringProperty(item.getName());
+            this.barcode = new SimpleStringProperty(item.getBarcode() != null ? item.getBarcode() : "");
+            this.stock = new SimpleIntegerProperty(stock);
+            this.copies = new SimpleIntegerProperty(copies);
+        }
+ 
+        public Item getItem() { return item; }
+        public String getName() { return name.get(); }
+        public SimpleStringProperty nameProperty() { return name; }
+        
+        public String getBarcode() { return barcode.get(); }
+        public SimpleStringProperty barcodeProperty() { return barcode; }
+ 
+        public int getStock() { return stock.get(); }
+        public SimpleIntegerProperty stockProperty() { return stock; }
+ 
+        public int getCopies() { return copies.get(); }
+        public void setCopies(int copies) { this.copies.set(copies); }
+        public SimpleIntegerProperty copiesProperty() { return copies; }
+ 
+        public ItemBatch getActiveBatch() { return activeBatch; }
+        public void setActiveBatch(ItemBatch activeBatch) { this.activeBatch = activeBatch; }
+    }
+}

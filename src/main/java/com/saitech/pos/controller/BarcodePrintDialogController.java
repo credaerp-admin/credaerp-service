@@ -67,7 +67,13 @@ public class BarcodePrintDialogController implements Initializable {
     }
 
     private void setupSizeCombo() {
-        sizeComboBox.setItems(FXCollections.observableArrayList("50mm x 25mm", "38mm x 25mm"));
+        sizeComboBox.setItems(FXCollections.observableArrayList(
+            "50mm x 25mm", 
+            "38mm x 25mm",
+            "A4 Sheet (3x8 Grid - 24 Labels)",
+            "A4 Sheet (3x10 Grid - 30 Labels)",
+            "A4 Sheet (4x10 Grid - 40 Labels)"
+        ));
         sizeComboBox.setValue("50mm x 25mm");
     }
 
@@ -79,13 +85,15 @@ public class BarcodePrintDialogController implements Initializable {
             }
         });
 
-        // Trigger preview update on changes
+        // Trigger preview update and copies refresh when batch selection changes
         batchComboBox.valueProperty().addListener((obs, o, n) -> {
             if (n != null) {
                 batchNoField.setText(n.getBatchNo());
-                String expStr = n.getExpiryDate() != null ? 
+                String expStr = n.getExpiryDate() != null ?
                     n.getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "";
                 expiryField.setText(expStr);
+                // Auto-fill copies from this batch's physical quantity (converted to packs)
+                updateCopiesFromBatch(n);
             }
             updatePreview();
         });
@@ -102,7 +110,9 @@ public class BarcodePrintDialogController implements Initializable {
     public void setItem(Item item) {
         this.item = item;
         nameField.setText(item.getName());
-        copiesField.setText(String.valueOf(item.getCurrentStock() > 0 ? item.getCurrentStock() : 1));
+        // Copies will be auto-filled once the batch combo is populated (see updateCopiesFromBatch).
+        // Default to 1 until a batch is selected.
+        copiesField.setText("1");
 
         boolean requiresBatch = Capabilities.requiresBatchTracking();
         
@@ -138,6 +148,29 @@ public class BarcodePrintDialogController implements Initializable {
         } else {
             updatePreview();
         }
+    }
+
+    /**
+     * Updates the copies field from the selected batch's physical stock quantity,
+     * converted from individual units to packs using the item's stock multiplier.
+     * e.g. batch.quantity = 30 tablets, multiplier = 15 ("15 TABS") → copies = 2 strips
+     */
+    private void updateCopiesFromBatch(ItemBatch batch) {
+        if (item == null || batch == null) return;
+        int batchQty = batch.getQuantity();
+        if (batchQty <= 0) {
+            copiesField.setText("1");
+            return;
+        }
+        BigDecimal multiplier = item.getStockMultiplier();
+        int copies;
+        if (multiplier != null && multiplier.compareTo(BigDecimal.ONE) > 0) {
+            copies = batchQty / multiplier.intValue();
+            if (copies <= 0) copies = 1;
+        } else {
+            copies = batchQty;
+        }
+        copiesField.setText(String.valueOf(copies));
     }
 
     private void loadItemBatches() {
@@ -217,8 +250,12 @@ public class BarcodePrintDialogController implements Initializable {
         prevPriceLabel.setManaged(includePriceCheck.isSelected());
 
         // Adjust dimensions
-        if ("38mm x 25mm".equalsIgnoreCase(sizeComboBox.getValue())) {
+        String size = sizeComboBox.getValue();
+        if ("38mm x 25mm".equalsIgnoreCase(size)) {
             previewContainer.setPrefWidth(140);
+            previewContainer.setPrefHeight(90);
+        } else if (size != null && size.startsWith("A4 Sheet")) {
+            previewContainer.setPrefWidth(220);
             previewContainer.setPrefHeight(90);
         } else {
             previewContainer.setPrefWidth(180);
@@ -280,6 +317,43 @@ public class BarcodePrintDialogController implements Initializable {
         final String finalExp = exp;
         final String finalScDetails = scDetails;
         final String labelSize = sizeComboBox.getValue();
+
+        if (labelSize != null && labelSize.startsWith("A4 Sheet")) {
+            javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
+            fileChooser.setTitle("Save Barcode Labels PDF");
+            fileChooser.setInitialFileName(item.getName().replaceAll("[^a-zA-Z0-9]", "_") + "_labels.pdf");
+            fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("PDF Files (*.pdf)", "*.pdf"));
+            java.io.File file = fileChooser.showSaveDialog(printBtn.getScene().getWindow());
+            if (file != null) {
+                showStatus("⏳ Generating A4 Grid PDF...", "info");
+                printBtn.setDisable(true);
+                AppExecutor.execute(() -> {
+                    try {
+                        PrinterUtil.BulkPrintItem bpi = new PrinterUtil.BulkPrintItem(item, finalBarcode, pName, finalPrice, finalBNo, finalExp, finalScDetails, finalCopies);
+                        PrinterUtil.generateA4GridPdf(java.util.List.of(bpi), labelSize, file);
+                        Platform.runLater(() -> {
+                            showStatus("✅ PDF Saved Successfully!", "success");
+                            try {
+                                if (java.awt.Desktop.isDesktopSupported()) {
+                                    java.awt.Desktop.getDesktop().open(file);
+                                }
+                            } catch (Exception ignored) {}
+                            new Thread(() -> {
+                                try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
+                                Platform.runLater(this::closeDialog);
+                            }).start();
+                        });
+                    } catch (Exception e) {
+                        logger.error("Failed to generate A4 PDF", e);
+                        Platform.runLater(() -> {
+                            showStatus("❌ PDF generation failed: " + e.getMessage(), "error");
+                            printBtn.setDisable(false);
+                        });
+                    }
+                });
+            }
+            return;
+        }
 
         showStatus("⏳ Sending print job...", "info");
         printBtn.setDisable(true);

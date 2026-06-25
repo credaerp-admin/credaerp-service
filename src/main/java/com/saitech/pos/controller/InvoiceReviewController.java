@@ -16,6 +16,7 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
+import javafx.fxml.FXMLLoader;
 import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.control.cell.TextFieldTableCell;
@@ -93,7 +94,19 @@ public class InvoiceReviewController {
 
     public void setInvoices(List<InvoiceExtractedData> dataList) {
         invoices.clear();
-        invoices.addAll(dataList);
+        for (InvoiceExtractedData invoice : dataList) {
+            if (invoice.getMatchedVendorId() <= 0) {
+                Vendor fuzzyMatch = fuzzySearchVendor(invoice.getVendorName(), invoice.getVendorGstin());
+                if (fuzzyMatch != null) {
+                    invoice.setMatchedVendorId(fuzzyMatch.getId());
+                    invoice.setMatchedVendorName(fuzzyMatch.getName());
+                    invoice.setStatus("READY");
+                } else {
+                    invoice.setStatus("NEW_VENDOR");
+                }
+            }
+            invoices.add(invoice);
+        }
         if (!invoices.isEmpty()) {
             invoiceListView.getSelectionModel().select(0);
         }
@@ -378,16 +391,36 @@ public class InvoiceReviewController {
 
     private Vendor fuzzySearchVendor(String name, String gstin) {
         if (gstin != null && !gstin.trim().isEmpty()) {
-            // Find by GSTIN
+            String cleanGstin = gstin.trim().replaceAll("[^a-zA-Z0-9]", "");
             for (Vendor v : allVendors) {
-                if (v.getGstNo() != null && v.getGstNo().equalsIgnoreCase(gstin)) {
-                    return v;
+                if (v.getGstNo() != null) {
+                    String cleanVGstin = v.getGstNo().trim().replaceAll("[^a-zA-Z0-9]", "");
+                    if (cleanVGstin.equalsIgnoreCase(cleanGstin)) {
+                        return v;
+                    }
                 }
             }
         }
         if (name != null && !name.trim().isEmpty()) {
+            String cleanName = name.trim().toLowerCase();
+            // 1. Try exact case-insensitive match
             for (Vendor v : allVendors) {
-                if (ProductResolutionService.getSimilarity(name, v.getName()) >= 0.80) {
+                if (v.getName() != null && v.getName().trim().equalsIgnoreCase(cleanName)) {
+                    return v;
+                }
+            }
+            // 2. Try contains/starts-with match
+            for (Vendor v : allVendors) {
+                if (v.getName() != null) {
+                    String vName = v.getName().trim().toLowerCase();
+                    if (vName.contains(cleanName) || cleanName.contains(vName)) {
+                        return v;
+                    }
+                }
+            }
+            // 3. Fallback to similarity
+            for (Vendor v : allVendors) {
+                if (v.getName() != null && ProductResolutionService.getSimilarity(name, v.getName()) >= 0.75) {
                     return v;
                 }
             }
@@ -457,6 +490,11 @@ public class InvoiceReviewController {
         selectedItem.setMatchedItemName(matched.getName());
         selectedItem.setStatus("MATCHED");
         
+        // Copy standard HSN code if missing from invoice
+        if (selectedItem.getHsnCode() == null || selectedItem.getHsnCode().trim().isEmpty()) {
+            selectedItem.setHsnCode(matched.getHsnCode());
+        }
+        
         // Copy standard database tax details
         selectedItem.setTaxPercent(matched.getTaxPercentage());
         BigDecimal half = matched.getTaxPercentage().divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
@@ -484,50 +522,60 @@ public class InvoiceReviewController {
     private void handleCreateNewVendor(ActionEvent event) {
         if (selectedInvoice == null) return;
 
-        // Quick input dialog for vendor name
-        TextInputDialog dialog = new TextInputDialog(selectedInvoice.getVendorName());
-        dialog.setTitle("New Vendor Details");
-        dialog.setHeaderText("Add New Vendor on the Fly");
-        dialog.setContentText("Vendor Legal Name:");
-        dialog.showAndWait().ifPresent(name -> {
-            if (name.trim().isEmpty()) return;
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/vendor_form.fxml"));
+            VBox page = loader.load();
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Add New Vendor");
+            dialogStage.initModality(javafx.stage.Modality.WINDOW_MODAL);
+            dialogStage.initOwner(vendorSearchComboBox.getScene().getWindow());
+            dialogStage.setScene(com.saitech.pos.util.UiUtil.createStyledScene(getClass(), page));
+
+            VendorFormController controller = loader.getController();
             
-            try {
-                Vendor v = new Vendor();
-                v.setName(name.trim());
-                v.setLegalName(name.trim());
-                v.setGstNo(selectedInvoice.getVendorGstin());
-                v.setAddress(selectedInvoice.getVendorAddress() != null ? selectedInvoice.getVendorAddress() : "");
-                v.setRegistered(v.getGstNo() != null && !v.getGstNo().trim().isEmpty());
-                v.setVendorType(v.isRegistered() ? "REGULAR" : "UNREGISTERED");
-                v.setOutstandingBalance(BigDecimal.ZERO);
-                v.setOpeningBalance(BigDecimal.ZERO);
-                v.setCreditLimit(BigDecimal.ZERO);
-                v.setStateCode(v.isRegistered() ? v.getGstNo().substring(0, 2) : "19"); // Default West Bengal state code
-                
-                boolean saved = vendorDAO.saveVendor(v);
-                if (saved) {
-                    // Reload vendor cache list
-                    allVendors.clear();
-                    allVendors.addAll(vendorDAO.getAllVendors());
-                    vendorSearchComboBox.setItems(FXCollections.observableArrayList(allVendors));
-                    
-                    // Match
-                    vendorSearchComboBox.getSelectionModel().select(v);
-                    selectedInvoice.setMatchedVendorId(v.getId());
-                    selectedInvoice.setMatchedVendorName(v.getName());
-                    selectedInvoice.setStatus("READY");
-                    updateInvoiceStatusBadge();
-                    invoiceListView.refresh();
-                    showAlert("Success", "Vendor " + v.getName() + " created successfully.");
-                } else {
-                    showAlert("Error", "Could not save vendor in database.");
-                }
-            } catch (Exception e) {
-                logger.error("Failed to add vendor", e);
-                showAlert("Error", "Error adding vendor: " + e.getMessage());
+            Vendor v = new Vendor();
+            v.setName(selectedInvoice.getVendorName() != null ? selectedInvoice.getVendorName().trim().toUpperCase() : "");
+            v.setLegalName(selectedInvoice.getVendorName() != null ? selectedInvoice.getVendorName().trim().toUpperCase() : "");
+            v.setGstNo(selectedInvoice.getVendorGstin() != null ? selectedInvoice.getVendorGstin().trim().toUpperCase() : "");
+            v.setAddress(selectedInvoice.getVendorAddress() != null ? selectedInvoice.getVendorAddress().trim().toUpperCase() : "");
+            v.setPhone(selectedInvoice.getVendorPhone() != null ? com.saitech.pos.util.GstComplianceUtil.cleanPhoneNumber(selectedInvoice.getVendorPhone()) : "");
+            v.setOpeningBalance(BigDecimal.ZERO);
+            v.setCreditLimit(BigDecimal.ZERO);
+            v.setOutstandingBalance(BigDecimal.ZERO);
+            
+            if (v.getGstNo() != null && v.getGstNo().length() >= 2) {
+                v.setStateCode(v.getGstNo().substring(0, 2));
+            } else {
+                v.setStateCode("19"); // Default West Bengal state code
             }
-        });
+            
+            controller.setVendor(v);
+
+            dialogStage.showAndWait();
+
+            if (controller.isSaveClicked() && controller.getVendor() != null) {
+                Vendor savedVendor = controller.getVendor();
+                allVendors.clear();
+                allVendors.addAll(vendorDAO.getAllVendors());
+                vendorSearchComboBox.setItems(FXCollections.observableArrayList(allVendors));
+                
+                for (Vendor listVendor : allVendors) {
+                    if (listVendor.getName().equalsIgnoreCase(savedVendor.getName()) || 
+                        (listVendor.getGstNo() != null && !listVendor.getGstNo().isEmpty() && listVendor.getGstNo().equalsIgnoreCase(savedVendor.getGstNo()))) {
+                        vendorSearchComboBox.getSelectionModel().select(listVendor);
+                        selectedInvoice.setMatchedVendorId(listVendor.getId());
+                        selectedInvoice.setMatchedVendorName(listVendor.getName());
+                        selectedInvoice.setStatus("READY");
+                        updateInvoiceStatusBadge();
+                        invoiceListView.refresh();
+                        break;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Error opening new vendor form", e);
+            showAlert("Error", "Could not open vendor form: " + e.getMessage());
+        }
     }
 
     private void recalculateInvoiceTotals() {
@@ -556,7 +604,19 @@ public class InvoiceReviewController {
 
         for (InvoiceLineItem item : selectedInvoice.getItems()) {
             BigDecimal qty = BigDecimal.valueOf(item.getQuantity());
-            BigDecimal grossLine = item.getPurchaseRate().multiply(qty);
+            BigDecimal ratio = BigDecimal.ONE;
+            if (item.getMatchedItemId() > 0) {
+                try {
+                    Item matchedItem = itemDAO.getItemById(item.getMatchedItemId());
+                    if (matchedItem != null && matchedItem.getRatio() != null && matchedItem.getRatio().compareTo(BigDecimal.ZERO) > 0) {
+                        ratio = matchedItem.getRatio();
+                    }
+                } catch (Exception e) {
+                    // ignore
+                }
+            }
+            BigDecimal packs = qty.divide(ratio, 8, RoundingMode.HALF_UP);
+            BigDecimal grossLine = item.getPurchaseRate().multiply(packs);
             subTotal = subTotal.add(grossLine);
             
             // Calculate taxes
@@ -700,8 +760,27 @@ public class InvoiceReviewController {
                         LocalDate expDate = parseExpiryDate(line.getExpiryDate());
                         pi.setExpiryDate(expDate);
                         
-                        pi.setQuantity(line.getQuantity());
-                        pi.setFreeQuantity(line.getFreeQuantity());
+                        BigDecimal ratio = BigDecimal.ONE;
+                        if (line.getMatchedItemId() > 0) {
+                            try {
+                                Item matchedItem = itemDAO.getItemById(line.getMatchedItemId());
+                                if (matchedItem != null && matchedItem.getRatio() != null && matchedItem.getRatio().compareTo(BigDecimal.ZERO) > 0) {
+                                    ratio = matchedItem.getRatio();
+                                }
+                            } catch (Exception e) {
+                                // ignore
+                            }
+                        }
+
+                        int ratioInt = ratio.intValue();
+                        int packs = line.getQuantity() / ratioInt;
+                        int loose = line.getQuantity() % ratioInt;
+                        int freePacks = line.getFreeQuantity() / ratioInt;
+
+                        pi.setQuantity(packs);
+                        pi.setLooseQuantity(loose);
+                        pi.setFreeQuantity(freePacks);
+                        pi.setUnitRatio(ratio);
                         pi.setPurchaseRate(line.getPurchaseRate());
                         pi.setMrp(line.getMrp());
                         pi.setTaxPercent(line.getTaxPercent());
@@ -709,8 +788,10 @@ public class InvoiceReviewController {
                         pi.setHsnCode(line.getHsnCode());
                         pi.setItcEligibility("ELIGIBLE");
                         
-                        // Calculate line tax
-                        BigDecimal grossLine = line.getPurchaseRate().multiply(BigDecimal.valueOf(line.getQuantity()));
+                        // Calculate line tax based on effective pack quantity (packs + loose / ratio)
+                        BigDecimal qtyBigDecimal = BigDecimal.valueOf(line.getQuantity());
+                        BigDecimal packsBigDecimal = qtyBigDecimal.divide(ratio, 8, RoundingMode.HALF_UP);
+                        BigDecimal grossLine = line.getPurchaseRate().multiply(packsBigDecimal);
                         TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
                                 grossLine, line.getTaxPercent(), isInterstate, false, line.getCessPercent()
                         );

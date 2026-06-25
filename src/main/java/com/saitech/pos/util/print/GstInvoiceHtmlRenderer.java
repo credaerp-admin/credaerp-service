@@ -234,7 +234,7 @@ final class GstInvoiceHtmlRenderer {
                     "                    <th style=\"width:6%\">HSN</th>\n" +
                     "                    <th style=\"width:8%\">MFG</th>\n" +
                     "                    <th class=\"num\" style=\"width:5%\">QTY</th>\n" +
-                    "                    <th style=\"width:6%\">UNIT</th>\n" +
+                    "                    <th style=\"width:6%\">PACK SIZE</th>\n" +
                     "                    <th style=\"width:8%\">BATCH</th>\n" +
                     "                    <th style=\"width:7%\">EXPDT</th>\n" +
                     "                    <th class=\"num\" style=\"width:7%\">MRP</th>\n" +
@@ -252,7 +252,7 @@ final class GstInvoiceHtmlRenderer {
                     "                    <th style=\"width:34%\">DESCRIPTION</th>\n" +
                     "                    <th style=\"width:8%\">HSN</th>\n" +
                     "                    <th class=\"num\" style=\"width:6%\">QTY</th>\n" +
-                    "                    <th style=\"width:6%\">UNIT</th>\n" +
+                    "                    <th style=\"width:6%\">PACK SIZE</th>\n" +
                     "                    <th class=\"num\" style=\"width:8%\">MRP</th>\n" +
                     "                    <th class=\"num\" style=\"width:6%\">DISC%</th>\n" +
                     "                    <th class=\"num\" style=\"width:6%\">CGST%</th>\n" +

@@ -107,7 +107,7 @@ public class POSController implements Initializable {
     @FXML
     private TableColumn<SaleItem, String> qtyCol;
     @FXML
-    private TableColumn<SaleItem, Integer> looseQtyCol;
+    private TableColumn<SaleItem, String> looseQtyCol;
     @FXML
     private TableColumn<SaleItem, BigDecimal> mrpCol; // MRP (incl tax)
     @FXML
@@ -382,7 +382,7 @@ public class POSController implements Initializable {
         // Add item on Enter
         searchField.setOnAction(e -> addItemByInput());
 
-        // Recalculate totals when bill changes or discount changes
+        // Recalculate totals when bill changes
         billItems.addListener((ListChangeListener<SaleItem>) c -> updateTotals());
         cashDiscountField.textProperty().addListener((obs, oldVal, newVal) -> updateTotals());
 
@@ -521,8 +521,12 @@ public class POSController implements Initializable {
                             showExpiredBatchUnavailableAlert(item);
                         }
                         rearmBarcodeScanner(true);
-                    } else {
+                    } else if (sellableBatches.size() == 1) {
+                        // Only one sellable batch — add directly (no interruption)
                         addItemToBill(item, sellableBatches.get(0), null);
+                    } else {
+                        // Multiple batches with different MRP/purchase rate — let pharmacist choose
+                        showBatchSelectionDialog(item, sellableBatches);
                     }
                 }
             };
@@ -561,6 +565,45 @@ public class POSController implements Initializable {
 
     static boolean exceedsAvailableQuantity(int requestedQuantity, int availableQuantity) {
         return requestedQuantity > availableQuantity;
+    }
+
+    /**
+     * Resolves the per-pack unit count for a SaleItem.
+     * Option A locks ratio=1 for all items, so unitRatio on SaleItem is always 1.
+     * The actual count ("7 TABS" -> 7) is parsed from netContent as a fallback.
+     */
+    private int parsePackCount(SaleItem si) {
+        BigDecimal ratio = si.getUnitRatio();
+        if (ratio != null && ratio.compareTo(BigDecimal.ONE) > 0) {
+            return ratio.intValue();
+        }
+        return parsePackCountFromText(si.getNetContent());
+    }
+
+    /**
+     * Parses a unit count from a pack-size string.
+     * Volume/weight units (ML) return 1 — sold as a whole bottle.
+     * Examples: "7 TABS" -> 7, "1x10 CAP" -> 10, "400 ML" -> 1
+     */
+    private int parsePackCountFromText(String nc) {
+        if (nc == null || nc.isBlank()) return 1;
+        String s = nc.trim().toUpperCase();
+        // Volume units -> whole bottle = 1 unit
+        if (s.matches(".*\\b(ML|MCG|MG/ML)\\b.*")) return 1;
+        // NxM pattern: "1x10 CAP" -> 10
+        java.util.regex.Matcher m =
+                java.util.regex.Pattern.compile("\\d+\\s*[Xx]\\s*(\\d+)").matcher(s);
+        if (m.find()) {
+            int count = Integer.parseInt(m.group(1));
+            if (count > 1) return count;
+        }
+        // Plain number: "7 TABS" -> 7, "15 TABS" -> 15
+        m = java.util.regex.Pattern.compile("^(\\d+(?:\\.\\d+)?)").matcher(s);
+        if (m.find()) {
+            int count = (int) Double.parseDouble(m.group(1));
+            if (count > 1) return count;
+        }
+        return 1;
     }
 
     static List<ItemBatch> filterSellableBatches(List<ItemBatch> batches, LocalDate today) {
@@ -620,7 +663,7 @@ public class POSController implements Initializable {
         if (rackCol != null)
             rackCol.setVisible(true); // Requirement: Rack should be visible even in smart mode
         if (looseQtyCol != null)
-            looseQtyCol.setVisible(!smart);
+            looseQtyCol.setVisible(true); // Pack Size always visible
 
         // Toggle Doctor field visibility in header
         if (doctorNameField != null) {
@@ -646,8 +689,8 @@ public class POSController implements Initializable {
         batchCol.setPrefWidth(85);
         expiryCol.setPrefWidth(70);
         qtyCol.setPrefWidth(60);
-        looseQtyCol.setMinWidth(40);
-        looseQtyCol.setPrefWidth(50);
+        looseQtyCol.setMinWidth(55);
+        looseQtyCol.setPrefWidth(70);
         mrpCol.setPrefWidth(80);
         discCol.setMinWidth(60);
         discCol.setPrefWidth(75);
@@ -771,21 +814,14 @@ public class POSController implements Initializable {
             }
         });
 
-        // Qty Column (STRIP / PACK) - Now supports fractional entry (e.g., 1.5)
+        // Qty Column — shows TOTAL UNITS (strips x pack count from netContent + loose pieces)
+        // Option A locks ratio=1, so pack count is parsed from netContent text.
+        // e.g. 1 strip of "7 TABS" Januvia -> displays 7; 1 bottle "400 ML" -> displays 1
         qtyCol.setCellValueFactory(cellData -> {
             SaleItem si = cellData.getValue();
-            BigDecimal ratio = si.getUnitRatio();
-            if (ratio.compareTo(BigDecimal.ONE) <= 0) {
-                return new SimpleStringProperty(String.valueOf(si.getQuantity()));
-            }
-            if (si.getLooseQuantity() == 0) {
-                return new SimpleStringProperty(String.valueOf(si.getQuantity()));
-            }
-            // Display as 1.5 or 1+5 depending on preference. Marg uses fractional or
-            // decimal.
-            // We'll use decimal for cleaner look, but support both on input.
-            double fractional = si.getQuantity() + (si.getLooseQuantity() / ratio.doubleValue());
-            return new SimpleStringProperty(String.format("%.2f", fractional).replaceAll("\\.?0+$", ""));
+            int packCount = parsePackCount(si);
+            int totalUnits = si.getQuantity() * packCount + si.getLooseQuantity();
+            return new SimpleStringProperty(String.valueOf(totalUnits));
         });
         qtyCol.setStyle("-fx-alignment: CENTER;");
         qtyCol.setCellFactory(TextFieldTableCell.forTableColumn());
@@ -801,45 +837,37 @@ public class POSController implements Initializable {
                 int pieces;
 
                 if (input.contains("+")) {
+                    // "2+5" -> 2 strips + 5 loose pieces directly
                     String[] parts = input.split("\\+");
                     strips = Integer.parseInt(parts[0].trim());
-                    // Smart logic: if ratio is high, second part is pieces. If low/absent, maybe
-                    // it's free qty?
-                    // Usually in Marg, "10+2" in Qty field means 10 billable + 2 free.
-                    // But our input logic also uses "+" for loose pieces (e.g. 1 strip + 5 tabs).
-                    // We'll prioritize Free Qty if it's a whole strip sale.
                     pieces = Integer.parseInt(parts[1].trim());
-
-                    // If the user wants 10 strips + 2 free, they might type "10+2f" or similar.
-                    // For now, if ratio is 1 (default), we'll treat second part as free qty.
-                    if (ratio.compareTo(BigDecimal.ONE) <= 0) {
-                        item.setFreeQuantity(pieces);
+                } else {
+                    // Plain number = total units; back-calculate using pack count from netContent
+                    int totalUnits = (int) Double.parseDouble(input);
+                    int packCount = parsePackCount(item); // e.g. 7 for "7 TABS" Januvia
+                    if (packCount > 1) {
+                        strips = totalUnits / packCount;
+                        pieces = totalUnits % packCount;
+                    } else {
+                        strips = totalUnits;
                         pieces = 0;
                     }
-                } else if (input.contains("/")) {
-                    String[] parts = input.split("/");
-                    strips = Integer.parseInt(parts[0].trim());
-                    pieces = Integer.parseInt(parts[1].trim());
-                } else {
-                    double val = Double.parseDouble(input);
-                    strips = (int) val;
-                    double fractionalPart = val - strips;
-                    pieces = (int) Math.round(fractionalPart * ratio.doubleValue());
                 }
 
-                item.setQuantity(strips);
-                item.setLooseQuantity(pieces);
-
-                int totalPieces = item.getTotalPieces();
-                if (totalPieces <= 0 && item.getFreeQuantity() <= 0) {
+                if (strips <= 0 && pieces <= 0) {
                     billItems.remove(item);
-                } else if (exceedsAvailableQuantity(totalPieces, item.getAvailableQuantity())) {
-                    showAlert(
-                            "Cannot bill more than available batch stock pieces (" + item.getAvailableQuantity() + ")",
-                            Alert.AlertType.WARNING);
                 } else {
-                    recalculateItemTaxes(item);
-                    updateTotals();
+                    item.setQuantity(Math.max(0, strips));
+                    item.setLooseQuantity(Math.max(0, pieces));
+                    int totalPieces = item.getTotalPieces();
+                    if (exceedsAvailableQuantity(totalPieces, item.getAvailableQuantity())) {
+                        showAlert(
+                                "Cannot bill more than available batch stock pieces (" + item.getAvailableQuantity() + ")",
+                                Alert.AlertType.WARNING);
+                    } else {
+                        recalculateItemTaxes(item);
+                        updateTotals();
+                    }
                 }
             } catch (Exception e) {
                 showAlert("Invalid quantity format. Use 1, 1.5, or 1+5", Alert.AlertType.ERROR);
@@ -849,12 +877,13 @@ public class POSController implements Initializable {
             Platform.runLater(() -> focusBillCellForEditing(item, discCol));
         });
 
+        // Pack Size Column — shows netContent (e.g. "10 TABS", "400 ML", "1x10 CAP")
         looseQtyCol.setCellValueFactory(cellData -> {
-            SaleItem item = cellData.getValue();
-            return new javafx.beans.property.SimpleIntegerProperty(item.getTotalPieces()).asObject();
+            String nc = cellData.getValue().getNetContent();
+            return new SimpleStringProperty(nc != null && !nc.isBlank() ? nc : "-");
         });
         looseQtyCol.setStyle("-fx-alignment: CENTER; -fx-font-weight: bold; -fx-text-fill: -t-primary;");
-        // Non-editable Pcs column as per user request
+        // Non-editable display column
 
         // MRP Column
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
@@ -1266,14 +1295,18 @@ public class POSController implements Initializable {
             saleItem.setGenericName(item.getGenericName());
             saleItem.setRackName(item.getRackName());
             saleItem.setManufacturerName(item.getManufacturerName());
-            saleItem.setNetContent(item.getNetContent());
+            saleItem.setNetContent(item.getPackingDisplay());
 
             saleItem.setVendorName(batch != null ? batch.getVendorName() : null);
             saleItem.setHsnCode(item.getHsnCode());
             saleItem.setExpiryDate(batch != null ? batch.getExpiryDate() : null);
             saleItem.setQuantity(1);
             saleItem.setLooseQuantity(0);
-            saleItem.setUnitRatio(item.getStockMultiplier());
+            // Set unit_ratio from the pack count in netContent (e.g. "7 TABS" → 7).
+            // Option A locks item.ratio=1, and getStockMultiplier() returns 1 for
+            // non-loose-sale items. Parsing from netContent ensures the correct
+            // multiplier is stored in the DB for invoices, reports, and analytics.
+            saleItem.setUnitRatio(BigDecimal.valueOf(parsePackCountFromText(item.getPackingDisplay())));
             saleItem.setDiscountPercent(BigDecimal.ZERO);
             saleItem.setTaxPercent(item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO);
             saleItem.setCessPercent(item.getCessPercent() != null ? item.getCessPercent() : BigDecimal.ZERO);
@@ -1376,6 +1409,7 @@ public class POSController implements Initializable {
             rearmBarcodeScanner(true);
         }
     }
+
 
     private void updateTotals() {
         BigDecimal totalGrossMrp = billItems.stream()

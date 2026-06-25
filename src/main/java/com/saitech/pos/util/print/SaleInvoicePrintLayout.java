@@ -45,7 +45,7 @@ public final class SaleInvoicePrintLayout {
                 new TransactionPrintDocument.Column("HSN", 78, false),
                 new TransactionPrintDocument.Column("Mfg", 100, false),
                 new TransactionPrintDocument.Column("Qty", 56, true),
-                new TransactionPrintDocument.Column("Unit", 62, false),
+                new TransactionPrintDocument.Column("Pack Size", 80, false),
                 new TransactionPrintDocument.Column("Batch", 84, false),
                 new TransactionPrintDocument.Column("Expdt", 70, false),
                 new TransactionPrintDocument.Column("MRP", 80, true),

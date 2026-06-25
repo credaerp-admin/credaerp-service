@@ -596,9 +596,11 @@ public class PurchaseDAO {
                 "COALESCE(adj.adjusted_free_qty, 0) as adjusted_free_qty, " +
                 "GREATEST(pi.quantity - COALESCE(adj.adjusted_qty, 0), 0) as eligible_qty, " +
                 "GREATEST(pi.free_quantity - COALESCE(adj.adjusted_free_qty, 0), 0) as eligible_free_qty, " +
-                "COALESCE(iv.current_stock, ib.quantity, 0) as physical_stock, ib.vendor_id, v.name as vendor_name " +
+                "COALESCE(iv.current_stock, ib.quantity, 0) as physical_stock, ib.vendor_id, v.name as vendor_name, " +
+                "i.net_content, u.unit_code " +
                 "FROM purchase_item pi " +
                 "LEFT JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id " +
+                "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id " +
                 "LEFT JOIN item_variant iv ON pi.variant_id = iv.id AND iv.tenant_id = pi.tenant_id " +
                 "LEFT JOIN item_batch ib ON pi.batch_id = ib.id AND pi.tenant_id = ib.tenant_id " +
                 "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = ib.tenant_id " +
@@ -634,6 +636,10 @@ public class PurchaseDAO {
                     item.setLooseQuantity(JdbcUtil.safeGetInt(rs, "loose_quantity"));
                     item.setFreeQuantity(JdbcUtil.safeGetInt(rs, "free_quantity"));
                     item.setUnitRatio(JdbcUtil.safeGetBigDecimal(rs, "unit_ratio"));
+                    
+                    String netContent = JdbcUtil.safeGetString(rs, "net_content");
+                    String unitCode = JdbcUtil.safeGetString(rs, "unit_code");
+                    item.setNetContent(com.saitech.pos.model.Item.formatPackingDisplay(netContent, unitCode));
                     
                     // The 'purchase_item' table stores the transaction rate in 'rate'
                     item.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "rate"));

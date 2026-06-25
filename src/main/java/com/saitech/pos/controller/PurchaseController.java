@@ -99,6 +99,8 @@ public class PurchaseController implements Initializable {
     @FXML
     private Button savePurchaseBtn;
     @FXML
+    private Button scanInvoicesBtn;
+    @FXML
     private HBox poReferenceBanner;
     @FXML
     private Label poRefLabel;
@@ -1015,11 +1017,9 @@ public class PurchaseController implements Initializable {
             mrpField.setText(item.getMrp() != null ? item.getMrp().toPlainString() : "0.00");
             setRateFieldValue(item.getPurchaseRate() != null ? item.getPurchaseRate().toPlainString() : "0.00", false);
 
-            // Fetch and display multiplier (pieces per unit)
-            // As per user requirement, we use getStockMultiplier() which considers Ratio and Net Content
             BigDecimal multiplier = item.getStockMultiplier();
             if (itemRatioLabel != null) {
-                itemRatioLabel.setText("Multi: " + multiplier.stripTrailingZeros().toPlainString());
+                itemRatioLabel.setText("Pack Size: " + item.getPackingDisplay());
             }
 
             // High-Speed UX: Default quantity to 1 for immediate calculation
@@ -1226,7 +1226,7 @@ public class PurchaseController implements Initializable {
             }
 
             String qtyInput = qtyField.getText().trim();
-            BigDecimal ratio = selectedItem.getUnitRatio();
+            BigDecimal ratio = selectedItem.getStockMultiplier(); // use netContent-derived count (e.g. 15 for "15 TABS")
             int quantity;
             int looseQuantity = 0;
 
@@ -1943,6 +1943,20 @@ public class PurchaseController implements Initializable {
         invoiceDatePicker.setValue(LocalDate.now());
         clearPoReference();
         clearItemForm();
+        refreshScanButtonState();
+    }
+
+    private void refreshScanButtonState() {
+        if (scanInvoicesBtn != null) {
+            com.saitech.pos.model.CompanySettings settings = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+            boolean hasKey = settings != null && settings.getGeminiApiKey() != null && !settings.getGeminiApiKey().trim().isEmpty();
+            scanInvoicesBtn.setDisable(!hasKey);
+            if (!hasKey) {
+                scanInvoicesBtn.setTooltip(new Tooltip("Configure Gemini API Key in Settings to enable Smart Procurement Scan"));
+            } else {
+                scanInvoicesBtn.setTooltip(null);
+            }
+        }
     }
 
     private void showAlert(String title, String message) {

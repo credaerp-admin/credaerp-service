@@ -117,6 +117,14 @@ public final class FeatureFlags {
         return vertical == BusinessVertical.WHOLESALE;
     }
 
+    /**
+     * Whether the Cancel Invoice button and workflow should be available.
+     * Returns {@code false} for Pharmacy (use Sales Return / Credit Note instead).
+     */
+    public static boolean isSaleInvoiceCancellationAllowed() {
+        return vertical.isSaleInvoiceCancellationAllowed();
+    }
+
     /** Get the appropriate term for customer/patient (e.g., 'Patient' or 'Customer'). */
     public static String getCustomerTerm() {
         return vertical.getCustomerTerm();

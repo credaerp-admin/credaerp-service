@@ -133,9 +133,9 @@ public class VendorFormController {
         String normalizedGstin = GstComplianceUtil.normalizeGstin(gstNoField.getText());
         currentVendor.setName(nameField.getText().trim());
         currentVendor.setLegalName(GstComplianceUtil.resolveLegalName(legalNameField.getText(), nameField.getText()));
-        currentVendor.setContactPerson(contactPersonField.getText().trim());
+        currentVendor.setContactPerson(GstComplianceUtil.trimToEmpty(contactPersonField.getText()));
         currentVendor.setPhone(phoneField.getText().trim());
-        currentVendor.setEmail(emailField.getText().trim());
+        currentVendor.setEmail(GstComplianceUtil.trimToEmpty(emailField.getText()));
         currentVendor.setGstNo(normalizedGstin);
         currentVendor.setStateCode(GstComplianceUtil.resolvePlaceOfSupplyStateCode(
                 stateCodeField.getText(),
@@ -146,12 +146,12 @@ public class VendorFormController {
                 gstRegistrationTypeComboBox != null ? gstRegistrationTypeComboBox.getValue() : "",
                 normalizedGstin
         ));
-        currentVendor.setRegistrationNo(registrationNoField.getText().trim());
+        currentVendor.setRegistrationNo(GstComplianceUtil.trimToEmpty(registrationNoField.getText()));
         if (shouldAllowOpeningBalanceEdit(currentVendor)) {
             currentVendor.setOpeningBalance(parseNonNegativeAmount(openingBalanceField.getText(), "Opening balance"));
         }
         currentVendor.setCreditLimit(parseNonNegativeAmount(creditLimitField.getText(), "Credit limit"));
-        currentVendor.setAddress(addressArea.getText().trim());
+        currentVendor.setAddress(GstComplianceUtil.trimToEmpty(addressArea.getText()));
 
         setFormBusy(true);
         Task<Boolean> saveTask = new Task<>() {
@@ -334,5 +334,9 @@ public class VendorFormController {
             gstinValidationLabel.setText("\u274C Invalid");
             gstinValidationLabel.setStyle("-fx-font-size: 13px; -fx-min-width: 90; -fx-text-fill: #E74C3C; -fx-font-weight: bold;");
         }
+    }
+
+    public Vendor getVendor() {
+        return currentVendor;
     }
 }

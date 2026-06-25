@@ -15,6 +15,7 @@ public class PrinterUtilTest {
     @BeforeAll
     public static void setup() {
         JavaFxTestBootstrap.initToolkit();
+        com.saitech.pos.util.TenantContext.setCurrentTenantId(1);
     }
 
     @Test
@@ -56,5 +57,25 @@ public class PrinterUtilTest {
                 System.setProperty("pos.test.mode", original);
             }
         }
+    }
+
+    @Test
+    public void testGenerateA4GridPdf() throws Exception {
+        java.io.File tempFile = java.io.File.createTempFile("a4_test_labels_", ".pdf");
+        tempFile.deleteOnExit();
+
+        com.saitech.pos.model.Item item = new com.saitech.pos.model.Item();
+        item.setName("Thyronorm 125mcg");
+        item.setBarcode("890123456789");
+        item.setMrp(new BigDecimal("150.00"));
+
+        PrinterUtil.BulkPrintItem bulkItem = new PrinterUtil.BulkPrintItem(
+            item, "890123456789", "Thyronorm 125mcg", "150.00", "B1234", "12/28", "", 5
+        );
+
+        PrinterUtil.generateA4GridPdf(java.util.List.of(bulkItem), "A4 Sheet (3x10 Grid - 30 Labels)", tempFile);
+
+        assertTrue(tempFile.exists());
+        assertTrue(tempFile.length() > 0);
     }
 }

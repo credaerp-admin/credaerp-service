@@ -53,6 +53,30 @@ public class Item {
     private String material;
     private String gender;
 
+    // Added field to capture the item's unit code
+    private String unitCode;
+
+    public String getPackingDisplay() {
+        return formatPackingDisplay(netContent, unitCode);
+    }
+
+    public static String formatPackingDisplay(String netContent, String unitCode) {
+        if (netContent == null || netContent.isBlank()) {
+            return unitCode != null ? unitCode : "";
+        }
+        if (unitCode == null || unitCode.isBlank()) {
+            return netContent;
+        }
+        String uc = unitCode.toUpperCase().trim();
+        String nc = netContent.toUpperCase().trim();
+        if (nc.contains(uc) || 
+            (uc.equals("TAB") && nc.contains("TABLET")) || 
+            (uc.equals("CAP") && nc.contains("CAPSULE")) ||
+            (uc.equals("BOTTLE") && nc.contains("BTL"))) {
+            return netContent;
+        }
+        return netContent + " " + unitCode;
+    }
 
     public BigDecimal getUnitRatio() {
         return ratio != null && ratio.compareTo(BigDecimal.ZERO) > 0 ? ratio : BigDecimal.ONE;
@@ -65,6 +89,10 @@ public class Item {
      */
     public BigDecimal getStockMultiplier() {
         BigDecimal baseRatio = getUnitRatio();
+        // If not a loose sale item, it is sold by whole pack/bottle. Multiplier must be 1.0.
+        if (!isLooseSale) {
+            return baseRatio;
+        }
         if (netContent == null || netContent.isBlank()) {
             return baseRatio;
         }

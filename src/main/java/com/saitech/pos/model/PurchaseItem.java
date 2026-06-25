@@ -52,6 +52,7 @@ public class PurchaseItem {
     private String vendorName;
     private String itcEligibility = "ELIGIBLE"; // ELIGIBLE, BLOCKED, REVERSED
     private String blockedReason;
+    private String netContent;
 
     public BigDecimal getUnitRatio() {
         return unitRatio != null && unitRatio.compareTo(BigDecimal.ZERO) > 0 ? unitRatio : BigDecimal.ONE;

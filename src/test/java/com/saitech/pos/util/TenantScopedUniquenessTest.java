@@ -15,11 +15,28 @@ import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-class TenantScopedUniquenessTest {
+class TenantScopedUniquenessTest extends com.saitech.pos.test.TestContainerDatabaseBase {
 
-    @BeforeAll
-    static void initializeSchema() {
-        DatabaseInitializer.initialize();
+    @org.junit.jupiter.api.BeforeEach
+    void setupTest() throws SQLException {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            conn.setAutoCommit(false);
+            try (java.sql.Statement stmt = conn.createStatement()) {
+                stmt.execute("TRUNCATE TABLE app_user, sales_invoice_payment, sales_item, sales_invoice, " +
+                             "purchase_item, purchase_invoice, " +
+                             "sales_return_item, sales_return, " +
+                             "purchase_return_item, purchase_return, " +
+                             "inventory_ledger, item_batch, item, customer, " +
+                             "gl_voucher_line, gl_voucher, " +
+                             "day_closure_stock_snapshot, day_closure_tax_digest, day_closure RESTART IDENTITY CASCADE");
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        }
     }
 
     private void setTenantContext(Connection conn, int tenantId) throws SQLException {

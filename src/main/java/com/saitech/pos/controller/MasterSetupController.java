@@ -147,11 +147,19 @@ public class MasterSetupController<T> implements Initializable {
         });
 
         descriptionCol.setCellValueFactory(cellData -> {
+            T value = cellData.getValue();
+            if (value == null) {
+                return new SimpleStringProperty("");
+            }
             try {
-                Object desc = cellData.getValue().getClass()
-                        .getMethod("getDescription").invoke(cellData.getValue());
+                java.lang.reflect.Method method = value.getClass().getMethod("getDescription");
+                Object desc = method.invoke(value);
                 return new SimpleStringProperty(desc != null ? desc.toString() : "");
+            } catch (NoSuchMethodException e) {
+                logger.trace("Could not read description property from {} / {} (expected if entity has no description)", value.getClass().getName(), entityName);
+                return new SimpleStringProperty("");
             } catch (Exception e) {
+                logger.error("Unexpected error reading description property from {} / {}", value.getClass().getName(), entityName, e);
                 return new SimpleStringProperty("");
             }
         });
@@ -160,8 +168,8 @@ public class MasterSetupController<T> implements Initializable {
             T item = event.getRowValue();
             String previousValue = event.getOldValue();
             try {
-                item.getClass().getMethod("setDescription", String.class)
-                        .invoke(item, event.getNewValue());
+                java.lang.reflect.Method method = item.getClass().getMethod("setDescription", String.class);
+                method.invoke(item, event.getNewValue());
                 if (saveFunction != null) {
                     setUIBusy(true);
                     Task<Void> saveTask = new Task<>() {

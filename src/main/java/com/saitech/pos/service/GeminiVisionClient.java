@@ -47,13 +47,14 @@ public class GeminiVisionClient {
         // Text prompt part
         JsonObject textPart = new JsonObject();
         textPart.addProperty("text", 
-            "Extract structured data from this invoice image. Find the vendor name, vendor GSTIN (15 character Indian tax number starting with digits), vendor address, invoice number, invoice date, subtotal, tax amount, grand total, and line items.\n" +
+            "Extract structured data from this invoice image. Find the vendor name, vendor GSTIN (15 character Indian tax number starting with digits), vendor address, vendor phone/mobile number, invoice number, invoice date, subtotal, tax amount, grand total, and line items.\n" +
             "For each line item, extract: product name, HSN code, batch number, expiry date (format DD/MM/YYYY or MM/YY), quantity, purchase rate, MRP, GST percent, CGST percent, SGST percent, IGST percent, and cess percent.\n" +
             "Output MUST be in valid JSON conforming to this schema:\n" +
             "{\n" +
             "  \"vendorName\": \"string\",\n" +
             "  \"vendorGstin\": \"string\",\n" +
             "  \"vendorAddress\": \"string\",\n" +
+            "  \"vendorPhone\": \"string\",\n" +
             "  \"invoiceNumber\": \"string\",\n" +
             "  \"invoiceDate\": \"string\",\n" +
             "  \"subTotal\": number,\n" +
@@ -77,7 +78,8 @@ public class GeminiVisionClient {
             "  ]\n" +
             "}\n" +
             "Rules:\n" +
-            "- Ensure quantities are integers.\n" +
+            "- Ensure quantities are integers. Extract the exact billing quantity as written on the invoice (e.g. if the invoice lists a packing size of 15 tablets and quantity of 15, extract 15. Do not scale or divide it by the pack size into boxes/packs, keep the raw quantity value).\n" +
+            "- If both packs/boxes and loose quantity are present on the invoice, extract the quantity in loose units (pcs/tabs/caps) as written in the quantity column.\n" +
             "- Rates and MRPs must be numbers.\n" +
             "- Return JSON only. No code blocks or markdown wrappers."
         );
@@ -103,7 +105,9 @@ public class GeminiVisionClient {
         String payload = gson.toJson(requestJson);
 
         // 3. Build HTTP Request
-        String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=" + apiKey;
+        String url =
+                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key="
+                        + apiKey;
         HttpClient client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(15))
                 .build();
@@ -112,7 +116,7 @@ public class GeminiVisionClient {
                 .uri(URI.create(url))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(payload))
-                .timeout(Duration.ofSeconds(30))
+                .timeout(Duration.ofSeconds(120))
                 .build();
 
         // 4. Execute HTTP Request
@@ -127,7 +131,7 @@ public class GeminiVisionClient {
         // 5. Parse Gemini API Response
         JsonObject responseJson = gson.fromJson(response.body(), JsonObject.class);
         JsonArray candidates = responseJson.getAsJsonArray("candidates");
-        if (candidates == null || candidates.size() == 0) {
+        if (candidates == null || candidates.isEmpty()) {
             throw new Exception("No text was extracted by Gemini. Response payload: " + response.body());
         }
 

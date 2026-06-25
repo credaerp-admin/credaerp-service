@@ -14,6 +14,7 @@ public class InvoiceExtractedData {
     private String vendorName;
     private String vendorGstin;
     private String vendorAddress;
+    private String vendorPhone;
     private String invoiceNumber;
     private String invoiceDate; // e.g. "2026-06-15"
     private List<InvoiceLineItem> items = new ArrayList<>();

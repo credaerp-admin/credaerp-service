@@ -195,22 +195,53 @@ final class GstInvoiceDocumentFactory {
     }
 
     private static String quantityDisplay(SaleItem item) {
-        BigDecimal totalQty = chargeableQuantity(item).stripTrailingZeros();
-        return totalQty.toPlainString();
+        if (item == null) return "0";
+        BigDecimal unitRatio = item.getUnitRatio();
+        if (unitRatio == null || unitRatio.compareTo(BigDecimal.ZERO) <= 0) unitRatio = BigDecimal.ONE;
+
+        int packCount;
+        if (unitRatio.compareTo(BigDecimal.ONE) > 0) {
+            packCount = unitRatio.intValue();
+        } else {
+            // Option A: ratio locked to 1; parse count from netContent ("7 TABS" -> 7, "400 ML" -> 1)
+            packCount = parsePackCountFromNetContent(item.getNetContent());
+        }
+        int totalUnits = item.getQuantity() * packCount + item.getLooseQuantity();
+        return String.valueOf(totalUnits);
     }
 
+    /** Parses unit count from pack-size text. Volume units (ML) return 1. */
+    private static int parsePackCountFromNetContent(String nc) {
+        if (nc == null || nc.isBlank()) return 1;
+        String s = nc.trim().toUpperCase();
+        if (s.matches(".*\\b(ML|MCG|MG/ML)\\b.*")) return 1;
+        java.util.regex.Matcher m =
+                java.util.regex.Pattern.compile("\\d+\\s*[Xx]\\s*(\\d+)").matcher(s);
+        if (m.find()) {
+            int c = Integer.parseInt(m.group(1));
+            if (c > 1) return c;
+        }
+        m = java.util.regex.Pattern.compile("^(\\d+(?:\\.\\d+)?)").matcher(s);
+        if (m.find()) {
+            int c = (int) Double.parseDouble(m.group(1));
+            if (c > 1) return c;
+        }
+        return 1;
+    }
+
+
     private static String unitDisplay(SaleItem item) {
+        // Show pack size description from netContent (e.g. "10 TABS", "400 ML", "1x10 CAP")
+        String netContent = item != null ? item.getNetContent() : null;
+        if (netContent != null && !netContent.isBlank()) {
+            return netContent;
+        }
+        // Fallback if netContent not populated
         BigDecimal unitRatio = item != null ? item.getUnitRatio() : BigDecimal.ONE;
-        if (unitRatio == null || unitRatio.compareTo(BigDecimal.ONE) <= 0) {
-            return "Unit";
+        if (unitRatio != null && unitRatio.compareTo(BigDecimal.ONE) > 0) {
+            return unitRatio.stripTrailingZeros().toPlainString() + " units";
         }
-        if (item.getQuantity() > 0 && item.getLooseQuantity() > 0) {
-            return "Strip + Pcs";
-        }
-        if (item.getQuantity() > 0) {
-            return "Strip";
-        }
-        return "Pcs";
+        return "Unit";
     }
 
     private static String discountDisplay(SaleItem item, BigDecimal itemTotal, BigDecimal discountValue) {

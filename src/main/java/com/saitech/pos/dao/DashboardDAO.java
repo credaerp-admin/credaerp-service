@@ -126,6 +126,7 @@ public class DashboardDAO {
                     stats.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs, "gross_profit"));
                     stats.setTodaySale(JdbcUtil.safeGetBigDecimal(rs, "today_sale"));
                     stats.setMonthSale(JdbcUtil.safeGetBigDecimal(rs, "month_sale"));
+                    stats.setMonthSaleNet(JdbcUtil.safeGetBigDecimal(rs, "month_sale_net"));
                     stats.setTodayPurchase(JdbcUtil.safeGetBigDecimal(rs, "today_purchase"));
                     stats.setMonthPurchase(JdbcUtil.safeGetBigDecimal(rs, "month_purchase"));
  
@@ -158,6 +159,7 @@ public class DashboardDAO {
                                 stats.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs2, "gross_profit"));
                                 stats.setTodaySale(JdbcUtil.safeGetBigDecimal(rs2, "today_sale"));
                                 stats.setMonthSale(JdbcUtil.safeGetBigDecimal(rs2, "month_sale"));
+                                stats.setMonthSaleNet(JdbcUtil.safeGetBigDecimal(rs2, "month_sale_net"));
                                 stats.setTodayPurchase(JdbcUtil.safeGetBigDecimal(rs2, "today_purchase"));
                                 stats.setMonthPurchase(JdbcUtil.safeGetBigDecimal(rs2, "month_purchase"));
                                 

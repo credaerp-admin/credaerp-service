@@ -123,6 +123,7 @@ public class InvoiceHistoryController implements Initializable {
         loadInvoices();
         applyTerminology();
         applyEInvoiceVisibility();
+        applyCancellationVisibility();
         logger.info("InvoiceHistoryController initialized.");
     }
 
@@ -141,6 +142,19 @@ public class InvoiceHistoryController implements Initializable {
         if (invoiceHistoryEInvoiceBtn != null) {
             invoiceHistoryEInvoiceBtn.setVisible(eInvoiceEnabled);
             invoiceHistoryEInvoiceBtn.setManaged(eInvoiceEnabled);
+        }
+    }
+
+    /**
+     * Hides the Cancel Invoice button for verticals where direct cancellation is
+     * not permitted (e.g. Pharmacy). Pharmacy must use Sales Return / Credit Note
+     * to maintain the required drug register and GST audit trail.
+     */
+    private void applyCancellationVisibility() {
+        boolean cancellationAllowed = com.saitech.pos.util.FeatureFlags.isSaleInvoiceCancellationAllowed();
+        if (invoiceHistoryCancelBtn != null) {
+            invoiceHistoryCancelBtn.setVisible(cancellationAllowed);
+            invoiceHistoryCancelBtn.setManaged(cancellationAllowed);
         }
     }
 

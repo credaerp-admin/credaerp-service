@@ -20,7 +20,7 @@
                     </VBox>
                     <ProgressIndicator fx:id="purchaseProgress" visible="false" prefWidth="25" prefHeight="25"/>
                     <Region HBox.hgrow="ALWAYS" />
-                    <Button fx:id="scanInvoicesBtn" text="📸 Scan/Import Invoices" onAction="#handleScanInvoices" styleClass="action-button" style="-fx-padding: 8 15; -fx-background-color: #3b82f6; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand;" />
+                    <Button fx:id="scanInvoicesBtn" text="📸 Smart Procurement Scan" onAction="#handleScanInvoices" styleClass="action-button" style="-fx-padding: 8 15; -fx-background-color: #3b82f6; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand;" />
                     <Button fx:id="newPurchaseBtn" text="➕ New Purchase" onAction="#newPurchase" styleClass="action-button, success" style="-fx-padding: 8 15;" />
                 </HBox>
 

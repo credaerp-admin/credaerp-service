@@ -68,7 +68,7 @@ public class DashboardController implements Initializable {
     @FXML
     private Label inventoryQtyLabel, todaySaleLabel, todayPurchaseLabel, expiryLabel;
     @FXML
-    private Label monthSaleLabel, profitLabel, valueAtRiskLabel;
+    private Label monthSaleLabel, profitLabel, valueAtRiskLabel, marginPercentLabel, costWarningLabel;
     @FXML
     private AreaChart<String, Number> salesChart;
     @FXML
@@ -404,11 +404,36 @@ public class DashboardController implements Initializable {
                 stats.getTodayPurchase() != null ? stats.getTodayPurchase() : java.math.BigDecimal.ZERO));
         expiryLabel.setText(stats.getExpiringSoonItems() + " Items");
 
-        monthSaleLabel.setText(String.format("Rs. %,.2f",
-                stats.getMonthSale() != null ? stats.getMonthSale() : java.math.BigDecimal.ZERO));
-        
-        profitLabel.setText(String.format("Rs. %,.2f",
-                stats.getGrossProfit() != null ? stats.getGrossProfit() : java.math.BigDecimal.ZERO));
+        BigDecimal monthSale    = stats.getMonthSale()    != null ? stats.getMonthSale()    : java.math.BigDecimal.ZERO; // taxable (ex-GST) — used for margin %
+        BigDecimal monthSaleNet = stats.getMonthSaleNet() != null ? stats.getMonthSaleNet() : java.math.BigDecimal.ZERO; // incl. GST — shown on card
+        BigDecimal grossProfit  = stats.getGrossProfit()  != null ? stats.getGrossProfit()  : java.math.BigDecimal.ZERO;
+
+        // Show the total billed amount (incl. GST) — what the pharmacist understands as "total sales"
+        monthSaleLabel.setText(String.format("Rs. %,.2f", monthSaleNet));
+        profitLabel.setText(String.format("Rs. %,.2f", grossProfit));
+
+        if (marginPercentLabel != null) {
+            if (monthSale.compareTo(BigDecimal.ZERO) > 0) {
+                // Margin is calculated on taxable value (ex-GST) — correct accounting basis
+                BigDecimal margin = grossProfit.multiply(new BigDecimal("100")).divide(monthSale, 1, java.math.RoundingMode.HALF_UP);
+                marginPercentLabel.setText(String.format("(%,.1f%%)", margin));
+
+                if (costWarningLabel != null) {
+                    // Warn if margin > 50% — almost certainly means purchase rates are missing
+                    // (typical pharmacy margin is 15-30%; > 50% is a data quality flag)
+                    boolean showWarning = margin.compareTo(new BigDecimal("50")) >= 0;
+                    costWarningLabel.setText(String.format("⚠️ Margin %.1f%% — check purchase rates", margin));
+                    costWarningLabel.setVisible(showWarning);
+                    costWarningLabel.setManaged(showWarning);
+                }
+            } else {
+                marginPercentLabel.setText("(0.0%)");
+                if (costWarningLabel != null) {
+                    costWarningLabel.setVisible(false);
+                    costWarningLabel.setManaged(false);
+                }
+            }
+        }
 
         // Held Sales
         if (heldSalesCountLabel != null) {

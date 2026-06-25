@@ -22,6 +22,7 @@ class HeuristicParserTest {
         assertEquals("INV-2026-991", result.getInvoiceNumber());
         assertEquals("15/06/2026", result.getInvoiceDate());
         assertEquals("APEX DISTRIBUTORS", result.getVendorName());
+        assertEquals("9876543210", result.getVendorPhone());
     }
 
     @Test

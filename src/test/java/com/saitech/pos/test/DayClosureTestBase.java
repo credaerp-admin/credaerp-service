@@ -20,20 +20,39 @@ import com.saitech.pos.util.DatabaseInitializer;
  * Base test class providing shared test infrastructure for Day Closure suite.
  * Manages database setup, teardown, and assertion helpers.
  */
-public class DayClosureTestBase {
+public class DayClosureTestBase extends TestContainerDatabaseBase {
     protected static final int TENANT_ID = 1;
     protected static final int TEST_USER_ID = 1;
     protected static final String TEST_USERNAME = "TEST_USER";
 
     @BeforeEach
     protected void setupTest() {
-        DatabaseInitializer.initialize();
         TenantContext.setCurrentTenantId(TENANT_ID);
         try {
-            cleanupDayClosures();
-            cleanupDayClosureAuditLogs();
+            cleanupDatabase();
         } catch (SQLException e) {
-            throw new RuntimeException("Failed to clean up test day closures", e);
+            throw new RuntimeException("Failed to clean up test database", e);
+        }
+    }
+
+    protected void cleanupDatabase() throws SQLException {
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            conn.setAutoCommit(false);
+            try (java.sql.Statement stmt = conn.createStatement()) {
+                stmt.execute("TRUNCATE TABLE app_user, sales_invoice_payment, sales_item, sales_invoice, " +
+                             "purchase_item, purchase_invoice, " +
+                             "sales_return_item, sales_return, " +
+                             "purchase_return_item, purchase_return, " +
+                             "inventory_ledger, item_batch, item, customer, " +
+                             "gl_voucher_line, gl_voucher, " +
+                             "day_closure_stock_snapshot, day_closure_tax_digest, day_closure RESTART IDENTITY CASCADE");
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
         }
     }
 

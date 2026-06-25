@@ -236,4 +236,25 @@ public final class GstComplianceUtil {
             default -> SUPPLY_CATEGORY_TAXABLE;
         };
     }
+
+    public static String cleanPhoneNumber(String phone) {
+        if (phone == null) {
+            return "";
+        }
+        // Remove all non-digit characters
+        String digits = phone.replaceAll("\\D", "");
+        // If it starts with 91 and has 12 digits, take the last 10 digits
+        if (digits.length() == 12 && digits.startsWith("91")) {
+            return digits.substring(2);
+        }
+        // If it starts with 0 and has 11 digits, take the last 10 digits
+        if (digits.length() == 11 && digits.startsWith("0")) {
+            return digits.substring(1);
+        }
+        // If it's longer than 10 digits, try to extract the last 10 digits
+        if (digits.length() > 10) {
+            return digits.substring(digits.length() - 10);
+        }
+        return digits;
+    }
 }

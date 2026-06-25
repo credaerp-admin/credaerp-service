@@ -8,7 +8,7 @@
     <!-- Header -->
     <HBox alignment="CENTER_LEFT" spacing="20" style="-fx-background-color: #1e293b; -fx-padding: 15 20;">
         <VBox>
-            <Label text="📸 Vendor Invoice Scanner & Review Panel" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: white;" />
+            <Label text="📸 Vendor Invoice Scanner &amp; Review Panel" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: white;" />
             <Label text="Review and verify details extracted from uploaded vendor bills before committing to stock" style="-fx-font-size: 11px; -fx-text-fill: #94a3b8;" />
         </VBox>
         <Region HBox.hgrow="ALWAYS" />

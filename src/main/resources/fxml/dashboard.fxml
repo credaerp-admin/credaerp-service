@@ -70,8 +70,12 @@
                     </VBox>
                     <VBox spacing="2" HBox.hgrow="ALWAYS">
                         <Label text="EST. GROSS PROFIT" styleClass="kpi-title" style="-fx-text-fill: #065f46;" wrapText="true" />
-                        <Label fx:id="profitLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-font-size: 22px; -fx-text-fill: #22c55e;" wrapText="true" />
-                        <Label text="Current month" styleClass="kpi-subtitle" style="-fx-text-fill: #065f46;" wrapText="true" />
+                        <HBox alignment="BASELINE_LEFT" spacing="5">
+                            <Label fx:id="profitLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-font-size: 22px; -fx-text-fill: #22c55e;" wrapText="true" />
+                            <Label fx:id="marginPercentLabel" text="(0.0%)" style="-fx-text-fill: #16a34a; -fx-font-weight: 700; -fx-font-size: 13px;" wrapText="true" />
+                        </HBox>
+                        <Label text="Current month · on taxable sales" styleClass="kpi-subtitle" style="-fx-text-fill: #065f46;" wrapText="true" />
+                        <Label fx:id="costWarningLabel" text="⚠️ Margin high — check purchase rates" style="-fx-text-fill: #d97706; -fx-font-size: 11px; -fx-font-weight: bold;" visible="false" managed="false" wrapText="true" />
                     </VBox>
                 </HBox>
             </VBox>
@@ -119,6 +123,7 @@
                     <VBox spacing="2" HBox.hgrow="ALWAYS">
                         <Label text="MONTHLY SALE" styleClass="kpi-title" wrapText="true" />
                         <Label fx:id="monthSaleLabel" text="Rs.  0.00" styleClass="kpi-value" style="-fx-font-size: 22px;" wrapText="true" maxWidth="250" />
+                        <Label text="Total billed · incl. GST" styleClass="kpi-subtitle" wrapText="true" />
                     </VBox>
                 </HBox>
             </VBox>

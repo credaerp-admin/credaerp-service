@@ -31,6 +31,8 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.util.List;
+import java.util.ArrayList;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -47,6 +49,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Button;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.SelectionMode;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.Dialog;
@@ -80,7 +83,7 @@ public class InventoryController implements Initializable {
     private TableColumn<Item, String> nameCol;
 
     @FXML
-    private TableColumn<Item, BigDecimal> mrpCol;
+    private TableColumn<Item, Item> mrpCol;
 
     @FXML
     private TableColumn<Item, Item> stockCol;
@@ -282,6 +285,7 @@ public class InventoryController implements Initializable {
 
     private void setupTable() {
         TableFormatUtil.configureStandardTable(itemTable);
+        itemTable.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
         
         // Unbind any conflicting column properties
         nameCol.prefWidthProperty().unbind();
@@ -417,23 +421,46 @@ public class InventoryController implements Initializable {
 
 
         
-        mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));
+
+        mrpCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue()));
         mrpCol.setStyle("-fx-alignment: CENTER-RIGHT;");
-        mrpCol.setCellFactory(column -> new TableCell<Item, BigDecimal>() {
+        mrpCol.setCellFactory(column -> new TableCell<Item, Item>() {
 
             @Override
-            protected void updateItem(BigDecimal item, boolean empty) {
+            protected void updateItem(Item item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
                 } else {
-                    setText(String.format("%,.2f", item));
+                    BigDecimal packMrp = computePackMrp(item);
+                    setText(packMrp != null ? String.format("%,.2f", packMrp) : "");
                 }
+            }
+
+            private BigDecimal computePackMrp(Item item) {
+                if (item == null) return null;
+                BigDecimal mrp = item.getMrp();
+                if (mrp == null) return null;
+                // For loose-sale items the stored MRP is per-unit; multiply by stock multiplier
+                // (parsed from Net Content text, e.g. "15 TABS" → 15) to get pack MRP.
+                // ratio is always 1 — getStockMultiplier() is the correct source of truth.
+                if (item.isLooseSale()) {
+                    BigDecimal multiplier = item.getStockMultiplier();
+                    if (multiplier != null && multiplier.compareTo(BigDecimal.ONE) > 0) {
+                        return mrp.multiply(multiplier).setScale(2, java.math.RoundingMode.HALF_UP);
+                    }
+                }
+                // Non-loose-sale items already store pack MRP
+                return mrp;
             }
         });
 
 
-        netContentCol.setCellValueFactory(new PropertyValueFactory<>("netContent"));
+
+        netContentCol.setCellValueFactory(cellData -> {
+            Item item = cellData.getValue();
+            return new javafx.beans.property.SimpleStringProperty(item != null ? item.getPackingDisplay() : "");
+        });
         netContentCol.setStyle("-fx-alignment: CENTER; -fx-text-fill: -t-text-muted;");
 
         stockCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue()));
@@ -1365,6 +1392,43 @@ public class InventoryController implements Initializable {
             logger.error("Failed to open barcode print dialog for item {}", item.getId(), e);
             showError("Barcode Print Error",
                     "Could not open barcode print dialog: " + e.getMessage());
+        }
+    }
+
+    @FXML
+    private void handleBulkPrintBarcode() {
+        List<Item> selectedItems = new ArrayList<>(itemTable.getSelectionModel().getSelectedItems());
+        selectedItems.removeIf(java.util.Objects::isNull);
+
+        if (selectedItems.isEmpty()) {
+            showInfo("Bulk Barcode Print", "Please select one or more items from the table first.");
+            return;
+        }
+
+        try {
+            FXMLLoader loader = new FXMLLoader(
+                    getClass().getResource("/fxml/bulk_barcode_print_dialog.fxml"));
+            javafx.scene.Parent root = loader.load();
+
+            Stage dialogStage = new Stage();
+            dialogStage.setTitle("Bulk Print Barcode Labels");
+            dialogStage.initModality(Modality.WINDOW_MODAL);
+            dialogStage.initOwner(inventoryTabPane.getScene().getWindow());
+            dialogStage.setResizable(false);
+
+            Scene scene = new Scene(root);
+            scene.getStylesheets().add(
+                    getClass().getResource("/css/style.css").toExternalForm());
+            dialogStage.setScene(scene);
+
+            BulkBarcodePrintDialogController controller = loader.getController();
+            controller.setItems(selectedItems);
+
+            dialogStage.showAndWait();
+        } catch (Exception e) {
+            logger.error("Failed to open bulk barcode print dialog", e);
+            showError("Barcode Print Error",
+                    "Could not open bulk barcode print dialog: " + e.getMessage());
         }
     }
 

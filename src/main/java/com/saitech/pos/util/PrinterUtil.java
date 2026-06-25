@@ -894,4 +894,281 @@ public class PrinterUtil {
             return null;
         }
     }
+
+    public static class BulkPrintItem {
+        private com.saitech.pos.model.Item item;
+        private String barcode;
+        private String name;
+        private String priceStr;
+        private String batchNo;
+        private String expiryStr;
+        private String sizeColorStr;
+        private int copies;
+
+        public BulkPrintItem(com.saitech.pos.model.Item item, String barcode, String name, String priceStr, String batchNo, String expiryStr, String sizeColorStr, int copies) {
+            this.item = item;
+            this.barcode = barcode;
+            this.name = name;
+            this.priceStr = priceStr;
+            this.batchNo = batchNo;
+            this.expiryStr = expiryStr;
+            this.sizeColorStr = sizeColorStr;
+            this.copies = copies;
+        }
+
+        public com.saitech.pos.model.Item getItem() { return item; }
+        public String getBarcode() { return barcode; }
+        public String getName() { return name; }
+        public String getPriceStr() { return priceStr; }
+        public String getBatchNo() { return batchNo; }
+        public String getExpiryStr() { return expiryStr; }
+        public String getSizeColorStr() { return sizeColorStr; }
+        public int getCopies() { return copies; }
+    }
+
+    public static void printBulkBarcodes(List<BulkPrintItem> items, String labelSize) {
+        CompanySettings cs = getSettings();
+        com.saitech.pos.util.print.PdfExportRuntime.executeExport("Barcode_Print_Bulk", () -> {
+            File tmp = null;
+            try {
+                tmp = File.createTempFile("barcode_bulk_print_", ".pdf");
+                try (PDDocument doc = new PDDocument()) {
+                    float widthPoints = 141.73f; // 50mm
+                    float heightPoints = 70.86f; // 25mm
+                    if ("38mm x 25mm".equalsIgnoreCase(labelSize)) {
+                        widthPoints = 107.71f;
+                    }
+
+                    for (BulkPrintItem pi : items) {
+                        if (pi.getCopies() <= 0) continue;
+
+                        BufferedImage barcodeImage = generateBarcodeImage(pi.getBarcode(), 180, 40);
+                        org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject pdBarcodeImage = null;
+                        if (barcodeImage != null) {
+                            pdBarcodeImage = LosslessFactory.createFromImage(doc, barcodeImage);
+                        }
+
+                        for (int i = 0; i < pi.getCopies(); i++) {
+                            PDPage page = new PDPage(new PDRectangle(widthPoints, heightPoints));
+                            doc.addPage(page);
+
+                            try (PDPageContentStream content = new PDPageContentStream(doc, page)) {
+                                // Draw Product Name (centered)
+                                String displayName = pi.getName();
+                                if (displayName != null && !displayName.isBlank()) {
+                                    content.beginText();
+                                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 7f);
+                                    if (displayName.length() > 22) displayName = displayName.substring(0, 20) + "..";
+                                    float nameWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(displayName) / 1000f * 7f;
+                                    content.newLineAtOffset((widthPoints - nameWidth) / 2f, heightPoints - 9f);
+                                    content.showText(displayName);
+                                    content.endText();
+                                }
+
+                                // Draw Details Line (Batch/Expiry or Size/Color) (centered)
+                                String details = "";
+                                if (pi.getBatchNo() != null && !pi.getBatchNo().isBlank()) {
+                                    details += "B: " + pi.getBatchNo();
+                                    if (pi.getExpiryStr() != null && !pi.getExpiryStr().isBlank()) {
+                                        details += "  E: " + pi.getExpiryStr();
+                                    }
+                                } else if (pi.getSizeColorStr() != null && !pi.getSizeColorStr().isBlank()) {
+                                    details = pi.getSizeColorStr();
+                                }
+
+                                if (!details.isEmpty()) {
+                                    content.beginText();
+                                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 6f);
+                                    if (details.length() > 26) details = details.substring(0, 24) + "..";
+                                    float detailsWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(details) / 1000f * 6f;
+                                    content.newLineAtOffset((widthPoints - detailsWidth) / 2f, heightPoints - 16f);
+                                    content.showText(details);
+                                    content.endText();
+                                }
+
+                                // Draw Barcode Image (centered)
+                                if (pdBarcodeImage != null) {
+                                    float imgWidth = widthPoints * 0.82f;
+                                    float imgHeight = 22f;
+                                    content.drawImage(pdBarcodeImage, (widthPoints - imgWidth) / 2f, 15f, imgWidth, imgHeight);
+                                }
+
+                                // Draw Barcode Text & Price (centered)
+                                content.beginText();
+                                content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 6f);
+                                String bottomText = pi.getBarcode() != null ? pi.getBarcode() : "";
+                                if (pi.getPriceStr() != null && !pi.getPriceStr().isBlank()) {
+                                    bottomText += "   MRP: " + pi.getPriceStr();
+                                }
+                                float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(bottomText) / 1000f * 6f;
+                                content.newLineAtOffset((widthPoints - bottomWidth) / 2f, 5f);
+                                content.showText(bottomText);
+                                content.endText();
+                            }
+                        }
+                    }
+                    doc.save(tmp);
+                }
+                sendToPrinter(tmp, cs, "Bulk_Barcode_Labels");
+            } catch (Exception e) {
+                log.error("Bulk Barcode print failed", e);
+            } finally {
+                deleteTmp(tmp);
+            }
+        });
+    }
+
+    public static void generateA4GridPdf(List<BulkPrintItem> printItems, String layoutType, File outFile) throws IOException {
+        int cols = 3;
+        int rows = 10;
+        float topMargin = 36f;
+        float bottomMargin = 36f;
+        float leftMargin = 24f;
+        float rightMargin = 24f;
+
+        if (layoutType != null) {
+            if (layoutType.contains("3x8") || layoutType.contains("24")) {
+                cols = 3;
+                rows = 8;
+            } else if (layoutType.contains("3x10") || layoutType.contains("30")) {
+                cols = 3;
+                rows = 10;
+            } else if (layoutType.contains("4x10") || layoutType.contains("40")) {
+                cols = 4;
+                rows = 10;
+                leftMargin = 20f;
+                rightMargin = 20f;
+            }
+        }
+
+        float pageWidth = PDRectangle.A4.getWidth();
+        float pageHeight = PDRectangle.A4.getHeight();
+        float usableWidth = pageWidth - leftMargin - rightMargin;
+        float usableHeight = pageHeight - topMargin - bottomMargin;
+        float colWidth = usableWidth / cols;
+        float rowHeight = usableHeight / rows;
+
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = null;
+            PDPageContentStream content = null;
+            
+            // Cache generated barcode images to avoid regenerating for multiple copies
+            java.util.Map<String, org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject> barcodeImages = new java.util.HashMap<>();
+
+            int totalCellsPerPage = cols * rows;
+            int cellIndex = 0;
+
+            for (BulkPrintItem pi : printItems) {
+                if (pi.getCopies() <= 0) continue;
+
+                // Load or generate barcode image
+                org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject pdBarcodeImage = null;
+                String barcodeText = pi.getBarcode() != null ? pi.getBarcode() : "890000000000";
+                if (!barcodeImages.containsKey(barcodeText)) {
+                    BufferedImage barcodeImage = generateBarcodeImage(barcodeText, 200, 45);
+                    if (barcodeImage != null) {
+                        pdBarcodeImage = LosslessFactory.createFromImage(doc, barcodeImage);
+                        barcodeImages.put(barcodeText, pdBarcodeImage);
+                    }
+                } else {
+                    pdBarcodeImage = barcodeImages.get(barcodeText);
+                }
+
+                for (int copy = 0; copy < pi.getCopies(); copy++) {
+                    int pageCellIndex = cellIndex % totalCellsPerPage;
+                    if (pageCellIndex == 0) {
+                        if (content != null) {
+                            content.close();
+                        }
+                        page = new PDPage(PDRectangle.A4);
+                        doc.addPage(page);
+                        content = new PDPageContentStream(doc, page);
+                    }
+
+                    int r = pageCellIndex / cols;
+                    int c = pageCellIndex % cols;
+
+                    float cellX = leftMargin + c * colWidth;
+                    float cellY = pageHeight - topMargin - (r + 1) * rowHeight;
+
+                    // Label padding
+                    float padLeft = 5f;
+                    float padRight = 5f;
+                    float labelUsableWidth = colWidth - padLeft - padRight;
+
+                    // 1. Draw Name (Centered)
+                    String name = pi.getName() != null ? pi.getName() : "";
+                    if (!name.isBlank()) {
+                        content.beginText();
+                        content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 7f);
+                        
+                        // Simple text wrapping / truncation to fit label
+                        float maxChars = labelUsableWidth / 4.2f;
+                        if (name.length() > maxChars) {
+                            name = name.substring(0, Math.max(5, (int) maxChars - 3)) + "...";
+                        }
+                        float nameWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(name) / 1000f * 7f;
+                        content.newLineAtOffset(cellX + (colWidth - nameWidth) / 2f, cellY + rowHeight - 11f);
+                        content.showText(name);
+                        content.endText();
+                    }
+
+                    // 2. Draw Details (Centered)
+                    String details = "";
+                    if (pi.getBatchNo() != null && !pi.getBatchNo().isBlank()) {
+                        details += "B: " + pi.getBatchNo();
+                        if (pi.getExpiryStr() != null && !pi.getExpiryStr().isBlank()) {
+                            details += "  Exp: " + pi.getExpiryStr();
+                        }
+                    } else if (pi.getSizeColorStr() != null && !pi.getSizeColorStr().isBlank()) {
+                        details = pi.getSizeColorStr();
+                    }
+
+                    if (!details.isEmpty()) {
+                        content.beginText();
+                        content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 6f);
+                        float maxChars = labelUsableWidth / 3.6f;
+                        if (details.length() > maxChars) {
+                            details = details.substring(0, Math.max(5, (int) maxChars - 3)) + "...";
+                        }
+                        float detailsWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(details) / 1000f * 6f;
+                        content.newLineAtOffset(cellX + (colWidth - detailsWidth) / 2f, cellY + rowHeight - 19f);
+                        content.showText(details);
+                        content.endText();
+                    }
+
+                    // 3. Draw Barcode Image (Centered)
+                    if (pdBarcodeImage != null) {
+                        float imgWidth = labelUsableWidth * 0.9f;
+                        float imgHeight = Math.min(22f, rowHeight * 0.3f);
+                        float imgY = cellY + 14f;
+                        content.drawImage(pdBarcodeImage, cellX + (colWidth - imgWidth) / 2f, imgY, imgWidth, imgHeight);
+                    }
+
+                    // 4. Draw Barcode text & Price (Centered)
+                    content.beginText();
+                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 6f);
+                    String bottomText = barcodeText;
+                    if (pi.getPriceStr() != null && !pi.getPriceStr().isBlank()) {
+                        bottomText += "   MRP: " + pi.getPriceStr();
+                    }
+                    float maxChars = labelUsableWidth / 3.6f;
+                    if (bottomText.length() > maxChars) {
+                        bottomText = bottomText.substring(0, Math.max(5, (int) maxChars - 3)) + "...";
+                    }
+                    float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(bottomText) / 1000f * 6f;
+                    content.newLineAtOffset(cellX + (colWidth - bottomWidth) / 2f, cellY + 5f);
+                    content.showText(bottomText);
+                    content.endText();
+
+                    cellIndex++;
+                }
+            }
+
+            if (content != null) {
+                content.close();
+            }
+            doc.save(outFile);
+        }
+    }
 }

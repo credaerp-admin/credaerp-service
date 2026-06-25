@@ -54,7 +54,7 @@
                             <TableColumn fx:id="batchCol" text="Batch" prefWidth="80" />
                             <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="70" />
                             <TableColumn fx:id="qtyCol" text="Qty" prefWidth="50" />
-                            <TableColumn fx:id="looseQtyCol" text="Pcs" prefWidth="50" />
+                            <TableColumn fx:id="looseQtyCol" text="Pack Size" prefWidth="70" />
                             <TableColumn fx:id="mrpCol" text="MRP" prefWidth="70" />
                             <TableColumn fx:id="discCol" text="Disc%" prefWidth="50" />
                             <TableColumn fx:id="itemPriceCol" text="Rate" visible="false" />

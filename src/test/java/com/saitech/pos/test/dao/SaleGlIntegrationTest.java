@@ -48,11 +48,8 @@ public class SaleGlIntegrationTest extends DayClosureTestBase {
     @AfterEach
     @Override
     public void tearDownTest() {
-        try {
-            cleanupTestData();
-        } catch (SQLException e) {
-            // ignore
-        }
+        // Base class cleanupDatabase() (called in setupTest) handles all cleanup
+        // via TRUNCATE CASCADE before each test. No manual DELETE needed here.
         super.tearDownTest();
     }
 
@@ -90,27 +87,8 @@ public class SaleGlIntegrationTest extends DayClosureTestBase {
         }
     }
 
-    private void cleanupTestData() throws SQLException {
-        try (Connection conn = DatabaseUtil.getConnection()) {
-            if (testInvoiceId > 0) {
-                // Remove inventory_ledger entries referencing this invoice's batch
-                if (testBatchId > 0) {
-                    conn.prepareStatement("DELETE FROM inventory_ledger WHERE batch_id = " + testBatchId).executeUpdate();
-                }
-                // Remove GL voucher lines then vouchers for this invoice
-                conn.prepareStatement(
-                    "DELETE FROM gl_voucher_line WHERE voucher_id IN " +
-                    "(SELECT id FROM gl_voucher WHERE source_module = 'SALE' AND source_id = " + testInvoiceId + ")"
-                ).executeUpdate();
-                conn.prepareStatement("DELETE FROM gl_voucher WHERE source_module = 'SALE' AND source_id = " + testInvoiceId).executeUpdate();
-                // Delete sale -> cascades to sales_item, sales_payment
-                conn.prepareStatement("DELETE FROM sales_invoice WHERE id = " + testInvoiceId).executeUpdate();
-            }
-            if (testBatchId > 0) conn.prepareStatement("DELETE FROM item_batch WHERE id = " + testBatchId).executeUpdate();
-            if (testItemId > 0) conn.prepareStatement("DELETE FROM item WHERE id = " + testItemId).executeUpdate();
-            // Leave customer in place since phone is unique and we use ON CONFLICT in setup
-        }
-    }
+    // cleanupTestData() removed: base class cleanupDatabase() in @BeforeEach handles all
+    // cleanup atomically via TRUNCATE ... CASCADE before each test.
 
     @Test
     @DisplayName("Test: Full Sale -> GL -> Audit -> Inventory Atomic Flow")

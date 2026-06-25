@@ -183,9 +183,7 @@ public class ItemFormController {
         setupAutocomplete();
         setupInputListeners();
         setupVariantTable();
-        if (ratioField != null && (ratioField.getText() == null || ratioField.getText().trim().isEmpty())) {
-            ratioField.setText("1");
-        }
+        // ratio is always 1 internally — no user-facing default needed
         updateHsnStatusLabel("Maintain the exact 6/8-digit HSN from the vendor bill or GST search.", false);
 
         if (taxComboBox != null) {
@@ -298,11 +296,14 @@ public class ItemFormController {
 
     @FXML
     private void handleAddVariant() {
+        int defaultReorder = computeDefaultReorderLevel();
+
         ItemVariant variant = ItemVariant.builder()
                 .mrp(parseBigDecimal(mrpField.getText(), BigDecimal.ZERO))
                 .sellingRate(parseBigDecimal(sellingRateField.getText(), BigDecimal.ZERO))
                 .purchaseRate(parseBigDecimal(sellingRateField.getText(), BigDecimal.ZERO)) // Default to sale rate for now
                 .currentStock(0)
+                .reorderLevel(defaultReorder)
                 .active(true)
                 .build();
         itemVariants.add(variant);
@@ -324,6 +325,8 @@ public class ItemFormController {
         BigDecimal defaultMrp = parseBigDecimal(mrpField.getText(), BigDecimal.ZERO);
         BigDecimal defaultPrice = parseBigDecimal(sellingRateField.getText(), BigDecimal.ZERO);
 
+        int defaultReorder = computeDefaultReorderLevel();
+
         for (String c : colors) {
             for (String s : sizes) {
                 String color = c.trim();
@@ -344,7 +347,7 @@ public class ItemFormController {
                             .sellingRate(defaultPrice)
                             .purchaseRate(defaultPrice)
                             .currentStock(0)
-                            .reorderLevel(1)
+                            .reorderLevel(defaultReorder)
                             .active(true)
                             .build());
                 }
@@ -389,10 +392,7 @@ public class ItemFormController {
             scheduleContainer.setVisible(isPharma);
             scheduleContainer.setManaged(isPharma);
         }
-        if (ratioContainer != null) {
-            ratioContainer.setVisible(isPharma);
-            ratioContainer.setManaged(isPharma);
-        }
+        // ratioContainer is permanently hidden via FXML — ratio is always 1 internally
         if (netContentContainer != null) {
             netContentContainer.setVisible(isPharma);
             netContentContainer.setManaged(isPharma);
@@ -462,9 +462,143 @@ public class ItemFormController {
                 }
             });
         }
+
+        // Link Reorder Level (min) to Pack Size (netContent) automatically, but only for solid units.
+        // For liquid/weight units (ML, SYR, GM, etc.) the min stays at 1.
+        if (netContentField != null && reorderLevelField != null) {
+            netContentField.textProperty().addListener((obs, oldVal, newVal) -> {
+                if (newVal != null) {
+                    applySmartReorderDefault(oldVal != null ? oldVal.trim() : "");
+                }
+            });
+        }
+
+        // When the unit is changed, re-evaluate what the default reorder level should be.
+        if (unitComboBox != null && reorderLevelField != null) {
+            unitComboBox.valueProperty().addListener((obs, oldUnit, newUnit) -> {
+                if (newUnit != null) {
+                    applySmartReorderDefault(null);
+                }
+            });
+        }
+
+        // Auto-toggle Rx Required when drug schedule is manually changed.
+        // Indian drug law: H, H1, X → prescription mandatory; G, C, OTC → not mandatory.
+        if (scheduleComboBox != null && rxRequiredCheckBox != null) {
+            scheduleComboBox.valueProperty().addListener((obs, oldSch, newSch) -> {
+                if (newSch != null) {
+                    String schName = newSch.getName().toUpperCase(java.util.Locale.ENGLISH).trim();
+                    // H and H1 both contain "H"; X is explicit
+                    rxRequiredCheckBox.setSelected(schName.contains("H") || schName.contains("X"));
+                } else {
+                    // Schedule cleared — clear Rx requirement
+                    rxRequiredCheckBox.setSelected(false);
+                }
+            });
+        }
+    }
+
+    /**
+     * Auto-sets the reorder level field based on the selected unit type and the Pack Size text
+     * (netContent). Net Content is the single source of truth for pack count.
+     * - Solid units (TAB, CAP, PILL, etc.): min = count parsed from netContent (e.g. "15 TABS" → 15)
+     * - Liquid/weight units (ML, SYR, GM, L, etc.): min = 1
+     *
+     * Only updates the field if it is currently empty, "1", or equal to the previously
+     * auto-derived value (i.e., not a deliberate user override).
+     *
+     * @param prevNetContent the previous netContent value to detect non-user-override states
+     */
+    private void applySmartReorderDefault(String prevNetContent) {
+        if (reorderLevelField == null) return;
+        String currentReorder = reorderLevelField.getText();
+        int prevCount = prevNetContent != null ? parseCountFromNetContent(prevNetContent) : -1;
+        boolean isDefault = currentReorder == null
+                || currentReorder.trim().isEmpty()
+                || "1".equals(currentReorder.trim())
+                || (prevCount > 0 && currentReorder.trim().equals(String.valueOf(prevCount)));
+        if (!isDefault) return; // user has manually set a value — don't override it
+
+        Unit selectedUnit = (unitComboBox != null) ? unitComboBox.getValue() : null;
+        String unitCode = selectedUnit != null ? selectedUnit.getUnitCode() : null;
+
+        if (isSolidUnit(unitCode)) {
+            // Solid dosage form → min = count from Pack Size text
+            String nc = (netContentField != null) ? netContentField.getText() : null;
+            int count = parseCountFromNetContent(nc);
+            reorderLevelField.setText(String.valueOf(count));
+        } else {
+            // Liquid/weight/unknown unit → min = 1 pack
+            reorderLevelField.setText("1");
+        }
+    }
+
+    /**
+     * Parses the numeric pack count from a free-text Pack Size string.
+     * Examples:
+     *   "15 TABS"   → 15
+     *   "1x10 CAP"  → 10 (takes the second number in NxM patterns)
+     *   "10*10"     → 10 (second factor)
+     *   "100 ML"    → 100 (caller guards with isSolidUnit before using this)
+     *   null / ""   → 1
+     */
+    private int parseCountFromNetContent(String netContent) {
+        if (netContent == null || netContent.isBlank()) return 1;
+        String upper = netContent.toUpperCase(java.util.Locale.ENGLISH).trim();
+        // NxM or N*M pattern — take the second (inner) number, e.g. "1x15" → 15, "10*10" → 10
+        java.util.regex.Matcher m1 =
+                java.util.regex.Pattern.compile("\\d+\\s*[xX*]\\s*(\\d+)").matcher(upper);
+        if (m1.find()) {
+            try { return Integer.parseInt(m1.group(1)); } catch (NumberFormatException ignored) {}
+        }
+        // Number immediately before a unit keyword, e.g. "15 TABS", "10CAPS"
+        java.util.regex.Matcher m2 =
+                java.util.regex.Pattern.compile("(\\d+)\\s*(?:TAB|CAP|PC|PILL|PCS|NOS|STRIP|SUPP|SACHET)").matcher(upper);
+        if (m2.find()) {
+            try { return Integer.parseInt(m2.group(1)); } catch (NumberFormatException ignored) {}
+        }
+        // First standalone number (e.g. "15", "100 ML" → 100)
+        java.util.regex.Matcher m3 =
+                java.util.regex.Pattern.compile("(\\d+)").matcher(upper);
+        if (m3.find()) {
+            try { return Integer.parseInt(m3.group(1)); } catch (NumberFormatException ignored) {}
+        }
+        return 1;
+    }
+
+    /**
+     * Returns true if the unit code represents a solid dosage form
+     * (tablets, capsules, pills, suppositories, etc.) for which the
+     * min reorder should default to the pack size.
+     */
+    private boolean isSolidUnit(String unitCode) {
+        if (unitCode == null || unitCode.isBlank()) return true; // default to solid behaviour
+        String uc = unitCode.toUpperCase(java.util.Locale.ENGLISH).trim();
+        return uc.equals("TAB") || uc.equals("TABLET") || uc.equals("TABS")
+                || uc.equals("CAP") || uc.equals("CAPSULE") || uc.equals("CAPS")
+                || uc.equals("PILL") || uc.equals("PILLS")
+                || uc.equals("SUPP") || uc.equals("SACHET")
+                || uc.equals("NOS") || uc.equals("PCS") || uc.equals("STRIP");
+    }
+
+    /**
+     * Returns the appropriate default reorder level (min qty) for a new variant
+     * or matrix entry based on the currently selected unit type:
+     * - Solid units (TAB, CAP, PILL…): defaults to pack size (ratio).
+     * - Liquid/weight units (ML, SYR, GM…): defaults to 1.
+     */
+    private int computeDefaultReorderLevel() {
+        Unit selectedUnit = (unitComboBox != null) ? unitComboBox.getValue() : null;
+        String unitCode = selectedUnit != null ? selectedUnit.getUnitCode() : null;
+        if (isSolidUnit(unitCode)) {
+            String nc = (netContentField != null) ? netContentField.getText() : null;
+            return parseCountFromNetContent(nc);
+        }
+        return 1;
     }
 
     private void setupAutocomplete() {
+
         // Converter to make generic fields display well in suggestion menus but 
         // return correct string when selected
         StringConverter<MedicineMaster> nameConverter = new StringConverter<>() {
@@ -674,7 +808,7 @@ public class ItemFormController {
     private void resetPharmaDetails() {
         if (scheduleComboBox != null) scheduleComboBox.setValue(null);
         if (unitComboBox != null) unitComboBox.setValue(null);
-        if (ratioField != null) ratioField.setText("1");
+        // ratio is always 1 internally — no reset needed
         if (netContentField != null) netContentField.clear();
         if (rxRequiredCheckBox != null) rxRequiredCheckBox.setSelected(false);
         if (looseSaleCheckBox != null) looseSaleCheckBox.setSelected(false);
@@ -956,17 +1090,7 @@ public class ItemFormController {
             applyAmountField(mrpField, mm.getMrp());
         }
 
-        if (mm.getRatio() != null && mm.getRatio().compareTo(BigDecimal.ZERO) > 0) {
-            ratioField.setText(mm.getRatio().stripTrailingZeros().toPlainString());
-        } else {
-            BigDecimal inferredRatio = MedicineAutoFillUtil.suggestRatio(mm.getPackSizeLabel(),
-                    MedicineAutoFillUtil.suggestUnit(mm.getUnitName(), mm.getUnitSymbol(),
-                            mm.getPackSizeLabel(), mm.getBrandName(), mm.getGenericName(), mm.getNetContent()));
-            if (inferredRatio != null && inferredRatio.compareTo(BigDecimal.ZERO) > 0
-                    && (ratioField.getText() == null || ratioField.getText().trim().isEmpty() || "1".equals(ratioField.getText().trim()))) {
-                ratioField.setText(inferredRatio.stripTrailingZeros().toPlainString());
-            }
-        }
+        // ratio is always 1 — not auto-filled from medicine master
 
         String netContent = MedicineAutoFillUtil.chooseNetContent(mm.getNetContent(), mm.getPackSizeLabel());
         if (netContent != null && (netContentField.getText() == null || netContentField.getText().trim().isEmpty())) {
@@ -1002,10 +1126,7 @@ public class ItemFormController {
                 && template.getSellingRate() != null && template.getSellingRate().compareTo(BigDecimal.ZERO) > 0) {
             applyAmountField(sellingRateField, template.getSellingRate());
         }
-        if ((ratioField.getText() == null || ratioField.getText().trim().isEmpty() || "1".equals(ratioField.getText().trim()))
-                && template.getRatio() != null && template.getRatio().compareTo(BigDecimal.ZERO) > 0) {
-            ratioField.setText(template.getRatio().stripTrailingZeros().toPlainString());
-        }
+        // ratio is always 1 — not restored from historical template
         if ((netContentField.getText() == null || netContentField.getText().trim().isEmpty())
                 && template.getNetContent() != null && !template.getNetContent().isBlank()) {
             netContentField.setText(template.getNetContent().trim().toUpperCase());
@@ -1285,7 +1406,7 @@ public class ItemFormController {
             currentItem.setLooseSale(looseSaleCheckBox.isSelected());
             currentItem.setNetContent(safeTrim(netContentField.getText()));
             currentItem.setNote(safeTrim(noteField.getText()));
-            currentItem.setRatio(parseRequiredPositiveRatio(ratioField.getText() != null && !ratioField.getText().trim().isEmpty() ? ratioField.getText().trim() : "1"));
+            currentItem.setRatio(BigDecimal.ONE); // ratio is always 1; pack count is derived from netContent
             try { currentItem.setMarkupPercentage(new BigDecimal(safeTrim(markupField.getText()))); } catch (Exception e) { currentItem.setMarkupPercentage(null); }
 
             // Populate Retail Fields
@@ -1484,7 +1605,7 @@ public class ItemFormController {
                 mrpField.getText(),
                 sellingRateField.getText(),
                 reorderLevelField.getText(),
-                ratioField.getText(),
+                "1", // ratio is always 1 — not user-entered
                 markupField.getText(),
                 cessPercentField != null ? cessPercentField.getText() : ""
         ));
@@ -1688,17 +1809,7 @@ public class ItemFormController {
             errors.append("Reorder Level must be a valid whole number.\n");
         }
 
-        if (ratioText == null || ratioText.trim().isEmpty()) {
-            errors.append("Ratio is required.\n");
-        } else {
-            try {
-                if (new BigDecimal(ratioText.trim()).compareTo(BigDecimal.ZERO) <= 0) {
-                    errors.append("Ratio must be greater than zero.\n");
-                }
-            } catch (Exception e) {
-                errors.append("Ratio must be a valid number.\n");
-            }
-        }
+        // ratio is always 1 internally — no user validation needed
 
         if (markupText != null && !markupText.trim().isEmpty()) {
             try {

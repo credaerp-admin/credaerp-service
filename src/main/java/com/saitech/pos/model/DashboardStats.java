@@ -19,7 +19,8 @@ public class DashboardStats {
     private int lowStockItems;
     private BigDecimal todaySale = BigDecimal.ZERO;
     private BigDecimal todayPurchase = BigDecimal.ZERO;
-    private BigDecimal monthSale = BigDecimal.ZERO;
+    private BigDecimal monthSale = BigDecimal.ZERO;       // taxable value (ex-GST) — used for margin %
+    private BigDecimal monthSaleNet = BigDecimal.ZERO;    // net amount (incl. GST) — shown on dashboard card
     private BigDecimal monthPurchase = BigDecimal.ZERO;
     private BigDecimal cashInHand = BigDecimal.ZERO;
     private BigDecimal bankBalance = BigDecimal.ZERO;

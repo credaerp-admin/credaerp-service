@@ -14,10 +14,9 @@ public class InvoiceScannerService {
     private static final Logger logger = LoggerFactory.getLogger(InvoiceScannerService.class);
     
     private final PDFBoxParser pdfBoxParser = new PDFBoxParser();
-    private final TesseractImageParser tesseractImageParser = new TesseractImageParser();
 
     /**
-     * Parse a single invoice file (PDF or Image) using the appropriate online/offline engine.
+     * Parse a single invoice file (PDF or Image) using the appropriate engine.
      */
     public InvoiceExtractedData scanInvoice(File file) throws Exception {
         if (file == null || !file.exists()) {
@@ -33,25 +32,25 @@ public class InvoiceScannerService {
             return pdfBoxParser.parse(file);
         }
 
-        // 2. Images (JPG, PNG, WEBP)
-        // Check if Gemini API key is configured and we have internet connection
+        // 2. Images (JPG, PNG, WEBP) parsed via Gemini API
         CompanySettings settings = CompanySettingsDAO.getCachedSettings();
-        String apiKey = settings.getGeminiApiKey();
+        String apiKey = settings != null ? settings.getGeminiApiKey() : null;
 
-        if (apiKey != null && !apiKey.trim().isEmpty() && isInternetAvailable()) {
-            try {
-                logger.info("Attempting online OCR via Gemini Vision API: {}", file.getName());
-                return GeminiVisionClient.parseImage(file, apiKey);
-            } catch (Exception e) {
-                logger.warn("Online Gemini OCR failed, falling back to local Tesseract OCR: {}", e.getMessage());
-                // Fall through to offline Tesseract
-            }
-        } else {
-            logger.info("Gemini API key not configured or offline; using local Tesseract OCR");
+        if (apiKey == null || apiKey.trim().isEmpty()) {
+            throw new Exception("Smart Procurement Scan requires a Gemini API Key. Please configure your free Gemini API Key in Settings (Company Profile) to scan image invoices.");
         }
 
-        // Fallback: Offline Tesseract OCR
-        return tesseractImageParser.parse(file);
+        if (!isInternetAvailable()) {
+            throw new Exception("No internet connection detected. Gemini OCR requires an active internet connection to scan invoice images.");
+        }
+
+        try {
+            logger.info("Attempting online OCR via Gemini Vision API: {}", file.getName());
+            return GeminiVisionClient.parseImage(file, apiKey);
+        } catch (Exception e) {
+            logger.error("Gemini OCR failed for file: " + file.getName(), e);
+            throw new Exception("Gemini OCR failed to scan the image: " + e.getMessage() + "\n\nPlease try again or proceed with manual invoice entry.", e);
+        }
     }
 
     /**

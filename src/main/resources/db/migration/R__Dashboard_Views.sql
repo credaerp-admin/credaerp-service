@@ -99,14 +99,14 @@ monthly_trends AS (
             TO_CHAR(dt, 'Mon YY') as month_name,
             SUM(amount) as total
         FROM (
-            SELECT tenant_id, DATE_TRUNC('month', invoice_date) as dt, net_amount as amount
+            SELECT tenant_id, DATE_TRUNC('month', invoice_date) as dt, taxable_amount as amount
             FROM sales_invoice
             WHERE invoice_date >= (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '12 months')
             AND (status IS NULL OR status != 'Cancelled')
             
             UNION ALL
             
-            SELECT tenant_id, DATE_TRUNC('month', return_date) as dt, -net_amount as amount
+            SELECT tenant_id, DATE_TRUNC('month', return_date) as dt, -total_amount as amount
             FROM sales_return
             WHERE return_date >= (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '12 months')
         ) m_base
@@ -198,15 +198,16 @@ monthly_profit AS (
 sales_period_totals AS (
     SELECT
         tenant_id,
-        COALESCE(SUM(CASE WHEN txn_date >= CURRENT_DATE THEN amount ELSE 0 END), 0) AS today_sale,
-        COALESCE(SUM(CASE WHEN txn_date >= DATE_TRUNC('month', CURRENT_DATE)::date THEN amount ELSE 0 END), 0) AS month_sale
+        COALESCE(SUM(CASE WHEN txn_date >= CURRENT_DATE THEN amount_taxable ELSE 0 END), 0) AS today_sale,
+        COALESCE(SUM(CASE WHEN txn_date >= DATE_TRUNC('month', CURRENT_DATE)::date THEN amount_taxable ELSE 0 END), 0) AS month_sale,
+        COALESCE(SUM(CASE WHEN txn_date >= DATE_TRUNC('month', CURRENT_DATE)::date THEN amount_net ELSE 0 END), 0) AS month_sale_net
     FROM (
-        SELECT tenant_id, invoice_date::date AS txn_date, net_amount AS amount
+        SELECT tenant_id, invoice_date::date AS txn_date, taxable_amount AS amount_taxable, net_amount AS amount_net
         FROM sales_invoice
         WHERE invoice_date >= DATE_TRUNC('month', CURRENT_DATE)
           AND status IS DISTINCT FROM 'Cancelled'
         UNION ALL
-        SELECT tenant_id, return_date::date AS txn_date, -net_amount AS amount
+        SELECT tenant_id, return_date::date AS txn_date, -total_amount AS amount_taxable, -total_amount AS amount_net
         FROM sales_return
         WHERE return_date >= DATE_TRUNC('month', CURRENT_DATE)
     ) spt
@@ -249,6 +250,7 @@ SELECT
     COALESCE(mp.gross_profit, 0) as gross_profit,
     GREATEST(COALESCE(spt.today_sale, 0), 0) AS today_sale,
     GREATEST(COALESCE(spt.month_sale, 0), 0) AS month_sale,
+    GREATEST(COALESCE(spt.month_sale_net, 0), 0) AS month_sale_net,
     GREATEST(COALESCE(ppt.today_purchase, 0), 0) AS today_purchase,
     GREATEST(COALESCE(ppt.month_purchase, 0), 0) AS month_purchase,
     CURRENT_TIMESTAMP as last_refreshed

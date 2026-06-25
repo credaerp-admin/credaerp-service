@@ -28,6 +28,10 @@ public class HeuristicParser {
             "\\b(0[1-9]|1[0-2])[/\\-]([2-9]\\d)\\b|\\b(0[1-9]|1[0-2])[/\\-]20([2-9]\\d)\\b"
     );
 
+    private static final Pattern PHONE_PATTERN = Pattern.compile(
+            "(?i)(?:phone|mobile|mob|contact|tel|telephone)\\s*[:\\-#\\s]+(\\+?[0-9\\s\\-]{8,15})"
+    );
+
     public static InvoiceExtractedData parseRawText(String text) {
         InvoiceExtractedData data = new InvoiceExtractedData();
         if (text == null || text.isBlank()) {
@@ -67,6 +71,12 @@ public class HeuristicParser {
         Matcher dateMatcher = DATE_PATTERN.matcher(text);
         if (dateMatcher.find()) {
             data.setInvoiceDate(dateMatcher.group(0));
+        }
+
+        // 3b. Extract Phone
+        Matcher phoneMatcher = PHONE_PATTERN.matcher(text);
+        if (phoneMatcher.find()) {
+            data.setVendorPhone(com.saitech.pos.util.GstComplianceUtil.cleanPhoneNumber(phoneMatcher.group(1)));
         }
 
         // 4. Extract Vendor Name (Heuristic: usually the first non-empty line of the text)
@@ -133,20 +143,54 @@ public class HeuristicParser {
     }
 
     private static InvoiceLineItem tryParseLine(String[] parts) {
-        String expiryDate = null;
-        String batchNo = null;
+        String rawExpiryPart = null;
+        String cleanedExpiryDate = null;
+        String rawBatchPart = null;
+        String cleanedBatchNo = null;
 
         // 1. Scan all parts to extract expiry date and batch code first
         for (int i = 0; i < parts.length; i++) {
             String p = parts[i];
-            Matcher expMatcher = EXPIRY_PATTERN.matcher(p);
+            String cleanP = p.trim();
+            if (cleanP.isEmpty()) continue;
+
+            // Try to match expiry pattern
+            Matcher expMatcher = EXPIRY_PATTERN.matcher(cleanP);
             if (expMatcher.find()) {
-                expiryDate = p;
+                rawExpiryPart = p;
+                cleanedExpiryDate = expMatcher.group(0);
             }
-            if (batchNo == null && p.matches("(?=.*[A-Za-z])(?=.*\\d)[A-Za-z0-9\\-_]{4,12}")) {
-                String lowerP = p.toLowerCase();
-                if (!lowerP.endsWith("mg") && !lowerP.endsWith("ml") && !lowerP.endsWith("mcg") && !lowerP.endsWith("g")) {
-                    batchNo = p;
+
+            // Heuristic for Batch number:
+            String lowerP = cleanP.toLowerCase().replaceAll("[:\\-#]", "");
+            if ((lowerP.equals("batch") || lowerP.equals("bno") || lowerP.equals("bn") || lowerP.equals("batchno")) 
+                && i + 1 < parts.length) {
+                String nextP = parts[i + 1].trim();
+                // Ensure next part is not an expiry date or a standard label
+                if (!EXPIRY_PATTERN.matcher(nextP).find() && !nextP.toLowerCase().contains("total") && nextP.length() >= 2) {
+                    rawBatchPart = parts[i + 1];
+                    cleanedBatchNo = nextP.replaceAll("[:\\-#]", "");
+                }
+            }
+
+            // Another heuristic: batch number starts with batch: or b.no:
+            if (rawBatchPart == null) {
+                String lowerP2 = cleanP.toLowerCase();
+                if (lowerP2.startsWith("batch:") || lowerP2.startsWith("b.no:") || lowerP2.startsWith("b/no:") || lowerP2.startsWith("b/n:")) {
+                    int colonIdx = cleanP.indexOf(':');
+                    if (colonIdx != -1 && colonIdx + 1 < cleanP.length()) {
+                        rawBatchPart = p;
+                        cleanedBatchNo = cleanP.substring(colonIdx + 1).trim().replaceAll("[:\\-#]", "");
+                    }
+                }
+            }
+
+            // Fallback default batch pattern: alphanumeric string of length 4 to 12 containing both letters and numbers
+            if (rawBatchPart == null && cleanP.matches("(?=.*[A-Za-z])(?=.*\\d)[A-Za-z0-9\\-_]{4,12}")) {
+                String lowerP3 = cleanP.toLowerCase();
+                if (!lowerP3.endsWith("mg") && !lowerP3.endsWith("ml") && !lowerP3.endsWith("mcg") && !lowerP3.endsWith("g")) {
+                    rawBatchPart = p;
+                    cleanedBatchNo = cleanP;
                 }
             }
         }
@@ -155,7 +199,7 @@ public class HeuristicParser {
         int numberStartIdx = -1;
         for (int i = 0; i < parts.length; i++) {
             String p = parts[i].replaceAll("[%₹,]", "");
-            if (isNumeric(p) && !p.contains("/") && !p.equals(batchNo)) {
+            if (isNumeric(p) && !p.contains("/") && !p.equals(rawBatchPart) && !p.equals(rawExpiryPart)) {
                 numberStartIdx = i;
                 break;
             }
@@ -171,10 +215,10 @@ public class HeuristicParser {
             String p = parts[i];
             String lower = p.toLowerCase();
 
-            if (expiryDate != null && p.equals(expiryDate)) {
+            if (rawExpiryPart != null && p.equals(rawExpiryPart)) {
                 continue;
             }
-            if (batchNo != null && p.equals(batchNo)) {
+            if (rawBatchPart != null && p.equals(rawBatchPart)) {
                 continue;
             }
             if (lower.equals("exp:") || lower.equals("exp") || lower.equals("expiry") ||
@@ -198,12 +242,12 @@ public class HeuristicParser {
         for (int i = numberStartIdx; i < parts.length; i++) {
             String p = parts[i];
             String cleanNum = p.replaceAll("[%₹,]", "");
-            
+
             // Skip already parsed non-numeric fields if encountered again
-            if (expiryDate != null && p.equals(expiryDate)) {
+            if (rawExpiryPart != null && p.equals(rawExpiryPart)) {
                 continue;
             }
-            if (batchNo != null && p.equals(batchNo)) {
+            if (rawBatchPart != null && p.equals(rawBatchPart)) {
                 continue;
             }
 
@@ -218,8 +262,8 @@ public class HeuristicParser {
 
         InvoiceLineItem item = new InvoiceLineItem();
         item.setItemName(itemName);
-        item.setBatchNo(batchNo != null ? batchNo : "BATCH-1");
-        item.setExpiryDate(expiryDate != null ? expiryDate : "12/28");
+        item.setBatchNo(cleanedBatchNo != null ? cleanedBatchNo : "BATCH-1");
+        item.setExpiryDate(cleanedExpiryDate != null ? cleanedExpiryDate : "12/28");
 
         // Heuristic mapping of extracted numbers:
         // Number 1: usually Quantity (integer)

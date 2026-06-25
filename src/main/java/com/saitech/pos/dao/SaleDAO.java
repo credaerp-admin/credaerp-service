@@ -766,9 +766,10 @@ public class SaleDAO {
 
     private List<SaleItem> getItemsForInvoice(Connection conn, int invoiceId) throws SQLException {
         List<SaleItem> items = new ArrayList<>();
-        String sql = "SELECT si.*, i.cess_percent AS item_cess_percent, i.name as item_name, i.generic_name, i.net_content, COALESCE(m.name, '') as manufacturer_name, iv.variant_name " +
+        String sql = "SELECT si.*, i.cess_percent AS item_cess_percent, i.name as item_name, i.generic_name, i.net_content, COALESCE(m.name, '') as manufacturer_name, iv.variant_name, u.unit_code " +
                 "FROM sales_item si " +
                 "JOIN item i ON si.item_id = i.id " +
+                "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id " +
                 "LEFT JOIN item_variant iv ON si.variant_id = iv.id " +
                 "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id AND m.tenant_id = i.tenant_id " +
                 "WHERE si.sales_id = ? AND si.tenant_id = ? AND i.tenant_id = ?";
@@ -788,7 +789,10 @@ public class SaleDAO {
                     item.setVariantName(JdbcUtil.safeGetString(rs, "variant_name"));
                     item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
                     item.setGenericName(JdbcUtil.safeGetString(rs, "generic_name"));
-                    item.setNetContent(JdbcUtil.safeGetString(rs, "net_content"));
+                    
+                    String netContent = JdbcUtil.safeGetString(rs, "net_content");
+                    String unitCode = JdbcUtil.safeGetString(rs, "unit_code");
+                    item.setNetContent(com.saitech.pos.model.Item.formatPackingDisplay(netContent, unitCode));
                     item.setManufacturerName(JdbcUtil.safeGetString(rs, "manufacturer_name"));
                     item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
                     item.setHsnCode(JdbcUtil.safeGetString(rs, "hsn_code"));

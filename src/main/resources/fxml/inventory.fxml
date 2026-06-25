@@ -25,6 +25,7 @@
                         <Button onAction="#importFromCSV" text="📤 Import" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: -t-primary; -fx-border-color: -t-primary; -fx-border-width: 1; -fx-border-radius: 6;" />
                         <Button onAction="#exportToCSV" text="📥 Export" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: -t-text-muted; -fx-border-color: -t-border; -fx-border-width: 1; -fx-border-radius: 6;" />
                         <Button onAction="#refreshList" text="🔄 Refresh" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: -t-text-muted; -fx-border-color: -t-border; -fx-border-width: 1; -fx-border-radius: 6;" />
+                        <Button fx:id="printBarcodesBtn" onAction="#handleBulkPrintBarcode" text="🏷️ Print Barcodes" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: #16A34A; -fx-border-color: #16A34A; -fx-border-width: 1; -fx-border-radius: 6;" />
                         <Button fx:id="addMedicineBtn" onAction="#addNewItem" text="➕ Add Item" styleClass="action-button, success" />
                     </HBox>
                 </HBox>
@@ -50,7 +51,7 @@
                                 <TableColumn fx:id="rackCol" text="Rack" />
                                 <TableColumn fx:id="mrpCol" text="MRP" />
                                 <TableColumn fx:id="netContentCol" text="Pack Size" />
-                                <TableColumn fx:id="stockCol" text="Stock(Qty)" />
+                                <TableColumn fx:id="stockCol" text="Qty" />
                                 <TableColumn fx:id="reorderCol" text="Min" />
                                 <TableColumn fx:id="actionCol" text="Actions" />
 

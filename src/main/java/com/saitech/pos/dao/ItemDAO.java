@@ -33,14 +33,15 @@ public class ItemDAO {
     private static final int SEARCH_RESULT_LIMIT = 20;
     private static final String ITEM_SELECT_FIELDS = "SELECT i.*, b.name as brand_name, c.name as category_name, " +
             "m.name as manufacturer_name, t.name as tax_name, t.percentage as tax_percentage, t.tax_type as tax_type, " +
-            "ds.name as drug_schedule_name, r.name as rack_name ";
+            "ds.name as drug_schedule_name, r.name as rack_name, u.unit_code as unit_code ";
     private static final String ITEM_DETAIL_JOINS =
             "LEFT JOIN brand b ON i.brand_id = b.id AND b.tenant_id = i.tenant_id " +
             "LEFT JOIN category c ON i.category_id = c.id AND c.tenant_id = i.tenant_id " +
             "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id AND m.tenant_id = i.tenant_id " +
             "LEFT JOIN tax t ON i.tax_id = t.id AND t.tenant_id = i.tenant_id " +
             "LEFT JOIN drug_schedule ds ON i.drug_schedule_id = ds.id AND ds.tenant_id = i.tenant_id " +
-            "LEFT JOIN rack r ON i.rack_id = r.id AND r.tenant_id = i.tenant_id ";
+            "LEFT JOIN rack r ON i.rack_id = r.id AND r.tenant_id = i.tenant_id " +
+            "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id ";
 
     private static final String ITEM_MASTER_JOINS = "FROM item i " + ITEM_DETAIL_JOINS;
     private AuditDAO auditDAO = new AuditDAO();
@@ -795,6 +796,7 @@ public class ItemDAO {
         item.setRatio(JdbcUtil.safeGetBigDecimal(rs, "ratio"));
         item.setLooseSale(rs.getBoolean("is_loose_sale"));
         item.setNetContent(JdbcUtil.safeGetString(rs, "net_content"));
+        item.setUnitCode(JdbcUtil.safeGetString(rs, "unit_code"));
         item.setMarkupPercentage(JdbcUtil.safeGetBigDecimal(rs, "markup_percentage"));
         item.setNote(JdbcUtil.safeGetString(rs, "note"));
         item.setPrescriptionRequired(rs.getBoolean("is_prescription_required"));

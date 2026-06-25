@@ -98,6 +98,22 @@ public enum BusinessVertical {
     public boolean isDLFSSAIEnabled() { return this == PHARMACY || this == GROCERY; }
 
     /**
+     * Whether direct sale invoice cancellation is permitted for this vertical.
+     * <p>
+     * PHARMACY: Returns {@code false}. Indian drug regulations (CDSCO / State Drug
+     * Controllers) require that dispensed medicine records be corrected via a proper
+     * Sales Return or Credit Note workflow — not by hard-cancelling the invoice.
+     * Drug registers (Schedule H, H1, X), batch FEFO stock, and GST compliance
+     * all depend on an unbroken audit trail. Hard cancellation breaks this trail.
+     * <p>
+     * All other verticals: Returns {@code true} — standard retail cancellation is
+     * permissible and the Cancel Invoice button is shown.
+     */
+    public boolean isSaleInvoiceCancellationAllowed() {
+        return this != PHARMACY;
+    }
+
+    /**
      * Returns the appropriate term for the customer based on the vertical.
      * Pharmacy uses 'Patient', while others use 'Customer'.
      */
