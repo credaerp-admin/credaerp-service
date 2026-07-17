@@ -704,8 +704,6 @@ public class GstFilingController implements Initializable {
             final BigDecimal netItc = eligibleItc.subtract(reversedItc);
 
             Platform.runLater(() -> {
-                inwardTaxLabel.setText(String.format("Net ITC: %,.2f", netItc));
-
                 if (!outwardData.isEmpty()) {
                     setupDynamicTable(gstr3bOutwardTable, outwardData);
                 }
