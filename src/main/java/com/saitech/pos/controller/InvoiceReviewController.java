@@ -604,18 +604,18 @@ public class InvoiceReviewController {
 
         for (InvoiceLineItem item : selectedInvoice.getItems()) {
             BigDecimal qty = BigDecimal.valueOf(item.getQuantity());
-            BigDecimal ratio = BigDecimal.ONE;
+            BigDecimal multiplier = BigDecimal.ONE;
             if (item.getMatchedItemId() > 0) {
                 try {
                     Item matchedItem = itemDAO.getItemById(item.getMatchedItemId());
-                    if (matchedItem != null && matchedItem.getRatio() != null && matchedItem.getRatio().compareTo(BigDecimal.ZERO) > 0) {
-                        ratio = matchedItem.getRatio();
+                    if (matchedItem != null) {
+                        multiplier = matchedItem.getStockMultiplier();
                     }
                 } catch (Exception e) {
                     // ignore
                 }
             }
-            BigDecimal packs = qty.divide(ratio, 8, RoundingMode.HALF_UP);
+            BigDecimal packs = qty.divide(multiplier, 8, RoundingMode.HALF_UP);
             BigDecimal grossLine = item.getPurchaseRate().multiply(packs);
             subTotal = subTotal.add(grossLine);
             
@@ -760,27 +760,27 @@ public class InvoiceReviewController {
                         LocalDate expDate = parseExpiryDate(line.getExpiryDate());
                         pi.setExpiryDate(expDate);
                         
-                        BigDecimal ratio = BigDecimal.ONE;
+                        BigDecimal multiplier = BigDecimal.ONE;
                         if (line.getMatchedItemId() > 0) {
                             try {
                                 Item matchedItem = itemDAO.getItemById(line.getMatchedItemId());
-                                if (matchedItem != null && matchedItem.getRatio() != null && matchedItem.getRatio().compareTo(BigDecimal.ZERO) > 0) {
-                                    ratio = matchedItem.getRatio();
+                                if (matchedItem != null) {
+                                    multiplier = matchedItem.getStockMultiplier();
                                 }
                             } catch (Exception e) {
                                 // ignore
                             }
                         }
 
-                        int ratioInt = ratio.intValue();
-                        int packs = line.getQuantity() / ratioInt;
-                        int loose = line.getQuantity() % ratioInt;
-                        int freePacks = line.getFreeQuantity() / ratioInt;
+                        int multiplierInt = multiplier.intValue();
+                        int packs = line.getQuantity() / multiplierInt;
+                        int loose = line.getQuantity() % multiplierInt;
+                        int freePacks = line.getFreeQuantity() / multiplierInt;
 
                         pi.setQuantity(packs);
                         pi.setLooseQuantity(loose);
                         pi.setFreeQuantity(freePacks);
-                        pi.setUnitRatio(ratio);
+                        pi.setUnitRatio(multiplier);
                         pi.setPurchaseRate(line.getPurchaseRate());
                         pi.setMrp(line.getMrp());
                         pi.setTaxPercent(line.getTaxPercent());
@@ -790,7 +790,7 @@ public class InvoiceReviewController {
                         
                         // Calculate line tax based on effective pack quantity (packs + loose / ratio)
                         BigDecimal qtyBigDecimal = BigDecimal.valueOf(line.getQuantity());
-                        BigDecimal packsBigDecimal = qtyBigDecimal.divide(ratio, 8, RoundingMode.HALF_UP);
+                        BigDecimal packsBigDecimal = qtyBigDecimal.divide(multiplier, 8, RoundingMode.HALF_UP);
                         BigDecimal grossLine = line.getPurchaseRate().multiply(packsBigDecimal);
                         TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
                                 grossLine, line.getTaxPercent(), isInterstate, false, line.getCessPercent()

@@ -78,8 +78,7 @@ public class GeminiVisionClient {
             "  ]\n" +
             "}\n" +
             "Rules:\n" +
-            "- Ensure quantities are integers. Extract the exact billing quantity as written on the invoice (e.g. if the invoice lists a packing size of 15 tablets and quantity of 15, extract 15. Do not scale or divide it by the pack size into boxes/packs, keep the raw quantity value).\n" +
-            "- If both packs/boxes and loose quantity are present on the invoice, extract the quantity in loose units (pcs/tabs/caps) as written in the quantity column.\n" +
+            "- Ensure quantities are integers. Extract the quantity EXACTLY as it appears on the invoice's quantity column. If the invoice shows the quantity as net units (smallest saleable unit like tablets/capsules), extract that number. Do NOT convert to packs/strips/bottles. For example: if the invoice shows 15 tablets (packing 15 tablets), extract quantity as 15. If the invoice shows 20 capsules, extract quantity as 20.\n" +
             "- Rates and MRPs must be numbers.\n" +
             "- Return JSON only. No code blocks or markdown wrappers."
         );
