@@ -78,8 +78,16 @@ public class GeminiVisionClient {
             "  ]\n" +
             "}\n" +
             "Rules:\n" +
-            "- Ensure quantities are integers. Extract the quantity EXACTLY as it appears on the invoice's quantity column. If the invoice shows the quantity as net units (smallest saleable unit like tablets/capsules), extract that number. Do NOT convert to packs/strips/bottles. For example: if the invoice shows 15 tablets (packing 15 tablets), extract quantity as 15. If the invoice shows 20 capsules, extract quantity as 20.\n" +
-            "- Rates and MRPs must be numbers.\n" +
+            "- This is a PHARMACY business. MRP (Maximum Retail Price) is always GST-INCLUSIVE in India by law.\n" +
+            "- purchaseRate: Extract the DEALER PRICE / PURCHASE RATE / D.Price / PTR (Price to Retailer) per pack from the invoice. This is typically the tax-exclusive cost at which the retailer buys the product. If only MRP is shown and no separate dealer price, then back-calculate: purchaseRate = MRP / (1 + GST%/100). If a 'Discount' percentage is shown, apply it to derive the actual purchase rate.\n" +
+            "- mrp: Extract the MRP as printed on the invoice (this is GST-inclusive). Output it exactly as shown.\n" +
+            "- Ensure quantities are integers. You MUST calculate and output the absolute NET QUANTITY (total individual pieces/tablets/capsules/ml).\n" +
+            "  - If the invoice's QTY column represents Packs/Strips/Boxes (e.g., QTY is 2, Packing is 15 tablets), you MUST multiply QTY by the packing size to output Net Qty (output 30).\n" +
+            "  - If the invoice's QTY column already represents individual pieces (e.g., QTY is 30, Packing is 15 tablets), then output 30.\n" +
+            "  - Hint to determine if QTY is Packs or Pieces: check the math! If QTY * Rate equals the Amount, then QTY is Packs. If QTY * Rate is much greater than the Amount (e.g. QTY * Rate == Amount * PackSize), then QTY is Pieces.\n" +
+            "  - Always output the calculated Net Qty. Do NOT just blindly extract the printed number if it represents Packs.\n" +
+            "- Rates and MRPs must be numbers (per pack, not per unit).\n" +
+            "- taxPercent: Extract the total GST percentage (e.g., if CGST is 6% and SGST is 6%, output taxPercent as 12).\n" +
             "- Return JSON only. No code blocks or markdown wrappers."
         );
         parts.add(textPart);

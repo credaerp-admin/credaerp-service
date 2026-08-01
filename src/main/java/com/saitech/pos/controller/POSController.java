@@ -32,6 +32,7 @@ import com.saitech.pos.util.Capabilities;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.PosWorkflowContext;
 import com.saitech.pos.util.FeatureFlags;
+import com.saitech.pos.util.PharmacyQuantityUtil;
 import com.saitech.pos.util.TableFormatUtil;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -1040,11 +1041,15 @@ public class POSController implements Initializable {
     }
 
     private void recalculateItemTaxes(SaleItem item) {
-        BigDecimal totalPacks = new BigDecimal(item.getQuantity())
-                .add(item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0
-                        ? new BigDecimal(item.getLooseQuantity()).divide(item.getUnitRatio(), 8, RoundingMode.HALF_UP)
-                        : BigDecimal.ZERO);
-        BigDecimal mrpValue = item.getMrp().multiply(totalPacks).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalUnits = PharmacyQuantityUtil.computeNetQuantityUnits(
+                item.getQuantity(),
+                item.getLooseQuantity(),
+                item.getUnitRatio());
+        BigDecimal mrpValue = PharmacyQuantityUtil.calculateTotalValue(
+                item.getMrp(),
+                item.getQuantity(),
+                item.getLooseQuantity(),
+                item.getUnitRatio());
 
         // In the new architecture, we preserve per-item discount if already set
         // item.setDiscountAmount(BigDecimal.ZERO);

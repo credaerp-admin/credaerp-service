@@ -40,6 +40,12 @@ public class PurchaseItem {
     private BigDecimal netAmount = BigDecimal.ZERO;
     private BigDecimal landedCost = BigDecimal.ZERO;
 
+    // Phase 2 Pharmacy Pack-Size & Unit-Pricing fields
+    private BigDecimal packSize;
+    private BigDecimal purchasePackPrice;
+    private BigDecimal unitPurchasePrice;
+    private BigDecimal netQuantityUnits;
+
     // Transient fields for invoice-level discount distribution
     private BigDecimal allocatedDiscount = BigDecimal.ZERO;
     private BigDecimal adjustedTaxableValue = BigDecimal.ZERO;

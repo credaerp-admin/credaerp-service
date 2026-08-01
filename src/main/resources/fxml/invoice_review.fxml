@@ -32,6 +32,7 @@
                     <ColumnConstraints hgrow="ALWAYS" minWidth="220.0" />
                     <ColumnConstraints hgrow="SOMETIMES" minWidth="150.0" />
                     <ColumnConstraints hgrow="SOMETIMES" minWidth="150.0" />
+                    <ColumnConstraints hgrow="SOMETIMES" minWidth="130.0" />
                 </columnConstraints>
                 
                 <!-- Vendor Info -->
@@ -67,6 +68,12 @@
                 <VBox spacing="5" GridPane.columnIndex="2" GridPane.rowIndex="1">
                     <Label text="GRAND TOTAL" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
                     <Label fx:id="grandTotalLabel" text="Rs. 0.00" style="-fx-font-size: 16px; -fx-font-weight: 800; -fx-text-fill: #10b981;" />
+                </VBox>
+
+                <!-- ITC Eligibility -->
+                <VBox spacing="5" GridPane.columnIndex="3" GridPane.rowIndex="0">
+                    <Label text="ITC ELIGIBILITY" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+                    <ComboBox fx:id="itcEligibilityComboBox" prefHeight="30.0" prefWidth="130.0" />
                 </VBox>
                 <rowConstraints>
                     <RowConstraints />

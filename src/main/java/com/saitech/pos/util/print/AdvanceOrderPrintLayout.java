@@ -38,9 +38,12 @@ public final class AdvanceOrderPrintLayout {
         );
 
         List<List<String>> rows = new ArrayList<>();
+        com.saitech.pos.dao.ItemDAO itemDAO = new com.saitech.pos.dao.ItemDAO();
         for (AdvanceOrderItem item : order.getItems()) {
+            com.saitech.pos.model.Item dbItem = itemDAO.getItemById(item.getItemId());
+            BigDecimal ratio = dbItem != null ? dbItem.getEffectivePackSize() : BigDecimal.ONE;
             BigDecimal rate = item.getUnitMrp() != null ? item.getUnitMrp() : BigDecimal.ZERO;
-            BigDecimal lineTotal = rate.multiply(new BigDecimal(item.getQuantity()));
+            BigDecimal lineTotal = com.saitech.pos.util.PharmacyQuantityUtil.calculateTotalValue(rate, 0, item.getQuantity(), ratio);
             
             rows.add(List.of(
                     item.getItemName() + (item.getGenericName() != null ? " (" + item.getGenericName() + ")" : ""),

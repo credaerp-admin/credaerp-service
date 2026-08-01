@@ -23,6 +23,7 @@ public class InvoiceLineItem {
     private BigDecimal sgstPercent = BigDecimal.ZERO;
     private BigDecimal igstPercent = BigDecimal.ZERO;
     private BigDecimal cessPercent = BigDecimal.ZERO;
+    private transient BigDecimal effectivePackSize = BigDecimal.ONE;
     
     // Status of matching
     private String status = "NEW"; // MATCHED, FUZZY, NEW, UNRESOLVED

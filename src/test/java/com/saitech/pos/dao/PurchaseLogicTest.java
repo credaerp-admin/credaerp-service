@@ -78,4 +78,31 @@ class PurchaseLogicTest {
         assertEquals(0, resultId);
         verify(mockConnection).rollback();
     }
+
+    @Test
+    void testItemEffectivePackSize() {
+        com.saitech.pos.model.Item item = new com.saitech.pos.model.Item();
+        item.setName("DOLO 650 TABLET");
+        item.setNetContent("15 TABS");
+        item.setUnitCode("TAB");
+        
+        assertEquals(new java.math.BigDecimal("15"), item.getEffectivePackSize());
+    }
+
+    @Test
+    void testPurchaseItemPackAmountCalculation() {
+        com.saitech.pos.model.PurchaseItem pi = new com.saitech.pos.model.PurchaseItem();
+        pi.setQuantity(1); // 1 pack
+        pi.setLooseQuantity(0);
+        pi.setUnitRatio(new java.math.BigDecimal("15"));
+        pi.setPurchaseRate(new java.math.BigDecimal("32.13"));
+        
+        java.math.BigDecimal netUnits = com.saitech.pos.util.PharmacyQuantityUtil.computeNetQuantityUnits(pi.getQuantity(), pi.getLooseQuantity(), pi.getUnitRatio());
+        java.math.BigDecimal totalPacks = netUnits.divide(pi.getUnitRatio(), 8, java.math.RoundingMode.HALF_UP);
+        java.math.BigDecimal grossBase = pi.getPurchaseRate().multiply(totalPacks);
+        
+        assertEquals(new java.math.BigDecimal("15"), netUnits);
+        assertEquals(0, new java.math.BigDecimal("1.00000000").compareTo(totalPacks));
+        assertEquals(0, new java.math.BigDecimal("32.13").compareTo(grossBase.setScale(2, java.math.RoundingMode.HALF_UP)));
+    }
 }

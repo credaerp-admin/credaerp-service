@@ -478,17 +478,7 @@ public class InventoryController implements Initializable {
             }
 
             private String formatStock(Item item) {
-                BigDecimal multiplier = item.getStockMultiplier();
-                int stock = item.getCurrentStock();
-                if (multiplier.compareTo(BigDecimal.ONE) <= 0) {
-                    return String.valueOf(stock);
-                }
-                int m = multiplier.intValue();
-                int qty = stock / m;
-                int loose = stock % m;
-                if (qty == 0) return String.valueOf(loose);
-                if (loose == 0) return String.valueOf(qty);
-                return qty + " + " + loose;
+                return String.valueOf(item.getCurrentStock());
             }
 
             @Override
@@ -762,8 +752,13 @@ public class InventoryController implements Initializable {
             deleteTask.setOnFailed(e -> {
                 loadingIndicator.setVisible(false);
                 itemTable.setOpacity(1.0);
-                logger.error("Failed to deactivate item {}", item.getId(), deleteTask.getException());
-                showError("Delete Failed", "Could not deactivate the selected item.");
+                Throwable failure = deleteTask.getException();
+                logger.error("Failed to deactivate item {}", item.getId(), failure);
+                if (failure instanceof IllegalStateException) {
+                    showError("Deactivation Blocked", failure.getMessage());
+                } else {
+                    showError("Delete Failed", "Could not deactivate the selected item.");
+                }
             });
 
             AppExecutor.runTask(deleteTask);

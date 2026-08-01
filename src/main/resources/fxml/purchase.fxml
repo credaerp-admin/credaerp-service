@@ -128,17 +128,13 @@
                                         </HBox>
                                         <TextField fx:id="expiryField" id="expiryField" promptText="MM/YY" prefHeight="38" style="-fx-background-radius: 8;" />
                                     </VBox>
-                                    <VBox spacing="5" minWidth="80" maxWidth="100">
-                                        <HBox spacing="2">
-                                            <Label text="QTY" styleClass="pos-kpi-label" />
-                                            <Label text="*" style="-fx-text-fill: #ef4444; -fx-font-weight: bold;" />
-                                        </HBox>
-                                        <TextField fx:id="qtyField" prefHeight="38" style="-fx-background-radius: 8;" />
-                                    </VBox>
-                                    <VBox spacing="5" minWidth="80" maxWidth="100">
-                                        <Label text="PCS" styleClass="pos-kpi-label" />
-                                        <TextField fx:id="looseQtyField" prefHeight="38" promptText="0" style="-fx-background-radius: 8;" />
-                                    </VBox>
+                                     <VBox spacing="5" minWidth="100" maxWidth="130">
+                                         <HBox spacing="2">
+                                             <Label text="NET QTY" styleClass="pos-kpi-label" />
+                                             <Label text="*" style="-fx-text-fill: #ef4444; -fx-font-weight: bold;" />
+                                         </HBox>
+                                         <TextField fx:id="qtyField" promptText="Net Qty" prefHeight="38" style="-fx-background-radius: 8;" />
+                                     </VBox>
                                 </HBox>
                                 
                                 <HBox spacing="10" alignment="BOTTOM_LEFT">
@@ -190,7 +186,7 @@
                                 <TableColumn fx:id="batchCol" text="Batch" prefWidth="80" />
                                 <TableColumn fx:id="expiryCol" text="Expiry" prefWidth="70" />
                                 <TableColumn fx:id="qtyCol" text="Qty" prefWidth="50" />
-                                <TableColumn fx:id="looseQtyCol" text="Pcs" prefWidth="50" />
+                                <TableColumn fx:id="looseQtyCol" text="Pack Size" prefWidth="70" />
                                 <TableColumn fx:id="freeQtyCol" text="Free" prefWidth="50" />
                                 <TableColumn fx:id="mrpCol" text="MRP" prefWidth="70" />
                                 <TableColumn fx:id="rateCol" text="Pur. Rate" prefWidth="70" />

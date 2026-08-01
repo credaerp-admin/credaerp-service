@@ -12,6 +12,7 @@ import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.Capabilities;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.FeatureFlags;
+import com.saitech.pos.util.PharmacyQuantityUtil;
 import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.util.TableFormatUtil;
 import com.saitech.pos.model.Item;
@@ -151,7 +152,7 @@ public class PurchaseController implements Initializable {
     @FXML
     private TableColumn<PurchaseItem, String> qtyCol;
     @FXML
-    private TableColumn<PurchaseItem, Integer> looseQtyCol;
+    private TableColumn<PurchaseItem, String> looseQtyCol;
     @FXML
     private TableColumn<PurchaseItem, BigDecimal> rateCol;
     @FXML
@@ -578,19 +579,13 @@ public class PurchaseController implements Initializable {
                 new SimpleStringProperty(cellData.getValue().getExpiryDate() != null ?
                         formatExpiryMonthYear(cellData.getValue().getExpiryDate()) : ""));
         expiryCol.setStyle("-fx-alignment: CENTER;");
-
-        qtyCol.setCellValueFactory(cellData -> {
-            PurchaseItem pi = cellData.getValue();
-            BigDecimal ratio = pi.getUnitRatio();
-            if (ratio.compareTo(BigDecimal.ONE) <= 0 || pi.getLooseQuantity() == 0) {
-                return new SimpleStringProperty(String.valueOf(pi.getQuantity()));
-            }
-            double fractional = pi.getQuantity() + (pi.getLooseQuantity() / ratio.doubleValue());
-            return new SimpleStringProperty(String.format("%.2f", fractional).replaceAll("\\.?0+$", ""));
+        qtyCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(String.valueOf(cellData.getValue().getTotalPieces())));
+        qtyCol.setStyle("-fx-alignment: CENTER; -fx-font-weight: bold;");
+        looseQtyCol.setCellValueFactory(cellData -> {
+            BigDecimal ratio = cellData.getValue().getUnitRatio();
+            return new javafx.beans.property.SimpleStringProperty(ratio != null ? ratio.stripTrailingZeros().toPlainString() : "1");
         });
-        qtyCol.setStyle("-fx-alignment: CENTER;");
-        looseQtyCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getTotalPieces()));
-        looseQtyCol.setStyle("-fx-alignment: CENTER;");
+        looseQtyCol.setStyle("-fx-alignment: CENTER; -fx-text-fill: -t-text-muted;");
         freeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
         freeQtyCol.setStyle("-fx-alignment: CENTER;");
         rateCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue().getPurchaseRate()));
@@ -1017,14 +1012,14 @@ public class PurchaseController implements Initializable {
             mrpField.setText(item.getMrp() != null ? item.getMrp().toPlainString() : "0.00");
             setRateFieldValue(item.getPurchaseRate() != null ? item.getPurchaseRate().toPlainString() : "0.00", false);
 
-            BigDecimal multiplier = item.getStockMultiplier();
+            BigDecimal packSizeBD = item.getEffectivePackSize();
             if (itemRatioLabel != null) {
                 itemRatioLabel.setText("Pack Size: " + item.getPackingDisplay());
             }
 
-            // High-Speed UX: Default quantity to 1 for immediate calculation
-            qtyField.setText("1");
-            autoCalculatePcs();
+            // High-Speed Pharmacy UX: Default Net Qty to 1 Pack Size (e.g., 15 for Dolo 650)
+            int defaultNetQty = packSizeBD.compareTo(BigDecimal.ZERO) > 0 ? packSizeBD.intValue() : 1;
+            qtyField.setText(String.valueOf(defaultNetQty));
             
             // Resolve tax percentage: item's own tax → default tax → zero
             BigDecimal totalTaxPct = item.getTaxPercentage();
@@ -1130,6 +1125,9 @@ public class PurchaseController implements Initializable {
      * E.g. 1 strip of 10 tabs → Pcs = 10; 2 strips → Pcs = 20.
      */
     private void autoCalculatePcs() {
+        if (looseQtyField == null) {
+            return;
+        }
         if (selectedItem == null) {
             looseQtyField.clear();
             return;
@@ -1162,6 +1160,9 @@ public class PurchaseController implements Initializable {
     }
 
     private int resolveAdditionalLoosePieces(int quantity, BigDecimal ratio) {
+        if (looseQtyField == null) {
+            return 0;
+        }
         int enteredPieces = parseOptionalNonNegativeInt(looseQtyField.getText(), "Pcs");
         if (enteredPieces == 0) {
             return 0;
@@ -1226,7 +1227,9 @@ public class PurchaseController implements Initializable {
             }
 
             String qtyInput = qtyField.getText().trim();
-            BigDecimal ratio = selectedItem.getStockMultiplier(); // use netContent-derived count (e.g. 15 for "15 TABS")
+            BigDecimal ratio = selectedItem.getStockMultiplier(); // pack size e.g. 15 for Dolo 650
+            int packSize = ratio.compareTo(BigDecimal.ZERO) > 0 ? ratio.intValue() : 1;
+            int netQtyUnits;
             int quantity;
             int looseQuantity = 0;
 
@@ -1235,12 +1238,17 @@ public class PurchaseController implements Initializable {
                 String[] parts = qtyInput.split(sep);
                 quantity = Integer.parseInt(parts[0].trim());
                 looseQuantity = Integer.parseInt(parts[1].trim());
+                netQtyUnits = quantity * packSize + looseQuantity;
             } else {
-                double val = Double.parseDouble(qtyInput);
-                quantity = (int) val;
-                double fractionalPart = val - quantity;
-                looseQuantity = (int) Math.round(fractionalPart * ratio.doubleValue());
+                netQtyUnits = Integer.parseInt(qtyInput);
+                if (netQtyUnits <= 0) {
+                    showAlert("Validation Error", "Net Quantity must be greater than 0");
+                    return;
+                }
+                quantity = packSize > 0 ? netQtyUnits / packSize : netQtyUnits;
+                looseQuantity = packSize > 0 ? netQtyUnits % packSize : 0;
             }
+
             int freeQuantity = parseOptionalNonNegativeInt(freeQtyField.getText(), "Free quantity");
             BigDecimal mrp = mrpField.getText().trim().isEmpty()
                     ? BigDecimal.ZERO
@@ -1255,7 +1263,6 @@ public class PurchaseController implements Initializable {
             if (mrp.compareTo(BigDecimal.ZERO) <= 0) {
                 mrp = purchaseRate;
             }
-
 
             LocalDate expiryDate = null;
             if (expiryField.getText() != null && !expiryField.getText().trim().isEmpty()) {
@@ -1294,12 +1301,13 @@ public class PurchaseController implements Initializable {
             pi.setHsnCode(selectedItem.getHsnCode());
             pi.setExpiryDate(expiryDate);
             pi.setQuantity(quantity);
+            pi.setLooseQuantity(looseQuantity);
+            pi.setNetQuantityUnits(new BigDecimal(netQtyUnits));
+            pi.setPackSize(ratio);
             pi.setItcEligibility(itcEligibilityComboBox.getValue() != null ? itcEligibilityComboBox.getValue() : "ELIGIBLE");
             
             // Multiplier logic
-            BigDecimal multiplier = selectedItem.getStockMultiplier();
-            pi.setUnitRatio(multiplier);
-            pi.setLooseQuantity(resolveAdditionalLoosePieces(quantity, multiplier));
+            pi.setUnitRatio(ratio);
             pi.setFreeQuantity(freeQuantity);
             pi.setMrp(mrp);
             pi.setTaxPercent(taxPercent);
@@ -1548,15 +1556,17 @@ public class PurchaseController implements Initializable {
         try { return new BigDecimal(text.trim()); } catch (NumberFormatException e) { return BigDecimal.ZERO; }
     }
 
-    private static BigDecimal effectiveQuantity(PurchaseItem item) {
+    private static BigDecimal effectivePacks(PurchaseItem item) {
         if (item == null) {
             return BigDecimal.ZERO;
         }
-        BigDecimal ratio = item.getUnitRatio() != null && item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0
+        BigDecimal ratio = item.getUnitRatio() != null && item.getUnitRatio().compareTo(BigDecimal.ONE) > 0
                 ? item.getUnitRatio()
-                : BigDecimal.ONE;
-        return BigDecimal.valueOf(item.getQuantity())
-                .add(BigDecimal.valueOf(item.getLooseQuantity()).divide(ratio, 4, RoundingMode.HALF_UP));
+                : (item.getPackSize() != null && item.getPackSize().compareTo(BigDecimal.ZERO) > 0
+                    ? item.getPackSize()
+                    : BigDecimal.ONE);
+        BigDecimal netUnits = PharmacyQuantityUtil.computeNetQuantityUnits(item.getQuantity(), item.getLooseQuantity(), ratio);
+        return netUnits.divide(ratio, 8, RoundingMode.HALF_UP);
     }
 
     private void updateTotals() {
@@ -1564,7 +1574,7 @@ public class PurchaseController implements Initializable {
         
         // Step 1: Calculate Gross Taxable Base for all items
         for (PurchaseItem item : purchaseItems) {
-            BigDecimal totalPacks = effectiveQuantity(item);
+            BigDecimal totalPacks = effectivePacks(item);
             BigDecimal itemGrossBase = item.getPurchaseRate().multiply(totalPacks);
             grossTaxableTotal = grossTaxableTotal.add(itemGrossBase);
         }
@@ -1574,8 +1584,6 @@ public class PurchaseController implements Initializable {
         // Prevent discount exceeding total
         if (cashDiscount.compareTo(grossTaxableTotal) > 0) {
             cashDiscount = grossTaxableTotal;
-            // Optionally update UI to reflect capped discount
-            // Platform.runLater(() -> cashDiscountField.setText(grossTaxableTotal.toPlainString()));
         }
 
         BigDecimal totalTax = BigDecimal.ZERO;
@@ -1584,7 +1592,7 @@ public class PurchaseController implements Initializable {
 
         // Step 2: Proportional Allocation and Tax Calculation
         for (PurchaseItem item : purchaseItems) {
-            BigDecimal totalPacks = effectiveQuantity(item);
+            BigDecimal totalPacks = effectivePacks(item);
             BigDecimal itemGrossBase = item.getPurchaseRate().multiply(totalPacks);
             
             BigDecimal allocatedDiscount = BigDecimal.ZERO;
@@ -1612,10 +1620,14 @@ public class PurchaseController implements Initializable {
             item.setCessAmount(breakdown.getCessAmount());
             item.setNetAmount(breakdown.getNetAmount());
             
-            // Landed Cost per piece
-            int totalPieces = item.getTotalPieces();
-            if (totalPieces > 0) {
-                item.setLandedCost(breakdown.getNetAmount().divide(new BigDecimal(totalPieces), 4, RoundingMode.HALF_UP));
+            // Landed Cost at pack level
+            BigDecimal unitRatio = item.getUnitRatio() != null && item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0 ? item.getUnitRatio() : BigDecimal.ONE;
+            BigDecimal effectivePacks = BigDecimal.valueOf(item.getQuantity() + item.getFreeQuantity());
+            if (effectivePacks.compareTo(BigDecimal.ZERO) == 0 && item.getLooseQuantity() > 0) {
+                effectivePacks = BigDecimal.valueOf(item.getLooseQuantity()).divide(unitRatio, 8, RoundingMode.HALF_UP);
+            }
+            if (effectivePacks.compareTo(BigDecimal.ZERO) > 0) {
+                item.setLandedCost(breakdown.getNetAmount().divide(effectivePacks, 4, RoundingMode.HALF_UP));
             } else {
                 item.setLandedCost(BigDecimal.ZERO);
             }
@@ -1747,7 +1759,7 @@ public class PurchaseController implements Initializable {
                 BigDecimal totalIgst = BigDecimal.ZERO;
 
                 for (PurchaseItem pi : invoiceItems) {
-                    baseTotal = baseTotal.add(pi.getPurchaseRate().multiply(effectiveQuantity(pi)));
+                    baseTotal = baseTotal.add(pi.getPurchaseRate().multiply(effectivePacks(pi)));
                     totalTax = totalTax.add(pi.getTaxAmount());
                     totalDiscount = totalDiscount.add(pi.getDiscountAmount() != null ? pi.getDiscountAmount() : BigDecimal.ZERO);
                     totalCgst = totalCgst.add(pi.getCgstAmount() != null ? pi.getCgstAmount() : BigDecimal.ZERO);

@@ -46,6 +46,18 @@ public class Item {
     private boolean active;
     private String createdAt;
 
+    // Pharmacy Pack-Size & Unit-Pricing Semantics (Phase 2)
+    private BigDecimal packSize;
+    private BigDecimal purchasePackPrice;
+    private BigDecimal salePackPrice;
+    private BigDecimal unitPurchasePrice;
+    private BigDecimal unitSalePrice;
+
+    // Archival Audit Metadata
+    private java.time.LocalDateTime archivedAt;
+    private Integer archivedBy;
+    private String archiveReason;
+
     // Retail-specific fields (clothing, fashion, general retail)
     private String color;
     private String size;
@@ -88,50 +100,58 @@ public class Item {
      * Syrup (Ratio 1, Net Content 100 ML) -> Multiplier 1
      */
     public BigDecimal getStockMultiplier() {
-        BigDecimal baseRatio = getUnitRatio();
-        // If not a loose sale item, it is sold by whole pack/bottle. Multiplier must be 1.0.
-        if (!isLooseSale) {
-            return baseRatio;
-        }
-        if (netContent == null || netContent.isBlank()) {
-            return baseRatio;
-        }
+        return getEffectivePackSize();
+    }
 
-        String upperContent = netContent.toUpperCase(java.util.Locale.ENGLISH);
-        
-        // Multiplier should be 1 for liquids/powders unless explicitly marked as multiple containers
-        if (upperContent.contains("ML") || upperContent.contains(" L") || 
-            upperContent.contains("GM") || upperContent.contains("KG")) {
-            return baseRatio;
+    public BigDecimal getEffectivePackSize() {
+        if (packSize != null && packSize.compareTo(BigDecimal.ONE) > 0) {
+            return packSize;
         }
-
-        // Try to match formats like "1x15 TABS" or "10 * 15" where the second number is the content
-        java.util.regex.Matcher m1 = java.util.regex.Pattern.compile("(?:\\d+\\s*[xX*]\\s*)(\\d+(?:\\.\\d+)?)").matcher(upperContent);
-        if (m1.find()) {
-            try { return baseRatio.multiply(new BigDecimal(m1.group(1))); } catch (Exception e) {}
+        if (ratio != null && ratio.compareTo(BigDecimal.ONE) > 0) {
+            return ratio;
         }
-
-        // Try to match formats where the number is right before TAB/CAP/PC/PILL (e.g., "15 TABS")
-        java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(TAB|CAP|PC|PILL|SUPP|VAG)").matcher(upperContent);
-        if (m2.find()) {
-            try { return baseRatio.multiply(new BigDecimal(m2.group(1))); } catch (Exception e) {}
-        }
-
-        // Fallback to the first number, but try to be smart if the first number is 1 (e.g., "1 Strip of 15")
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)").matcher(upperContent);
-        if (matcher.find()) {
-            try {
-                BigDecimal firstMatch = new BigDecimal(matcher.group(1));
-                if (firstMatch.compareTo(BigDecimal.ONE) == 0 && matcher.find()) {
-                    // If the first number is 1 and there is a second number, it's likely the pack size
-                    return baseRatio.multiply(new BigDecimal(matcher.group(1)));
-                }
-                return baseRatio.multiply(firstMatch);
-            } catch (Exception e) {
-                return baseRatio;
+        String evidence = (netContent != null ? netContent : "") + " " + (unitCode != null ? unitCode : "");
+        if (!evidence.isBlank()) {
+            String upperContent = evidence.toUpperCase(java.util.Locale.ENGLISH).trim();
+            java.util.regex.Matcher m1 = java.util.regex.Pattern.compile("(?:\\d+\\s*[xX*]\\s*)(\\d+(?:\\.\\d+)?)").matcher(upperContent);
+            if (m1.find()) {
+                try { return new BigDecimal(m1.group(1)); } catch (Exception e) {}
             }
+            java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(TAB|CAP|PC|PILL|SUPP|VAG|STRIP|TABS|CAPS|TABLET|TABLETS|CAPSULE|CAPSULES|'S)").matcher(upperContent);
+            if (m2.find()) {
+                try { return new BigDecimal(m2.group(1)); } catch (Exception e) {}
+            }
+            try {
+                BigDecimal parsed = new BigDecimal(upperContent);
+                if (parsed.compareTo(BigDecimal.ZERO) > 0) {
+                    return parsed;
+                }
+            } catch (Exception ignored) {}
         }
+        return getUnitRatio();
+    }
 
-        return baseRatio;
+    public BigDecimal getDerivedUnitSalePrice() {
+        if (unitSalePrice != null && unitSalePrice.compareTo(BigDecimal.ZERO) > 0) {
+            return unitSalePrice;
+        }
+        BigDecimal ps = getEffectivePackSize();
+        BigDecimal price = salePackPrice != null && salePackPrice.compareTo(BigDecimal.ZERO) > 0 ? salePackPrice : (sellingRate != null ? sellingRate : mrp);
+        if (price != null && ps.compareTo(BigDecimal.ZERO) > 0) {
+            return price.divide(ps, 4, java.math.RoundingMode.HALF_UP);
+        }
+        return price != null ? price : BigDecimal.ZERO;
+    }
+
+    public BigDecimal getDerivedUnitPurchasePrice() {
+        if (unitPurchasePrice != null && unitPurchasePrice.compareTo(BigDecimal.ZERO) > 0) {
+            return unitPurchasePrice;
+        }
+        BigDecimal ps = getEffectivePackSize();
+        BigDecimal price = purchasePackPrice != null && purchasePackPrice.compareTo(BigDecimal.ZERO) > 0 ? purchasePackPrice : purchaseRate;
+        if (price != null && ps.compareTo(BigDecimal.ZERO) > 0) {
+            return price.divide(ps, 4, java.math.RoundingMode.HALF_UP);
+        }
+        return price != null ? price : BigDecimal.ZERO;
     }
 }

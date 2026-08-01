@@ -683,9 +683,18 @@ public class AdvanceOrderController implements Initializable {
         saleItem.setBatchNo(batch.getBatchNo());
         saleItem.setHsnCode(item.getHsnCode());
         saleItem.setExpiryDate(batch.getExpiryDate());
-        saleItem.setQuantity(quantity);
-        saleItem.setLooseQuantity(0);
-        saleItem.setUnitRatio(item.getStockMultiplier()); // Use getStockMultiplier() to match direct POS path (accounts for netContent e.g. 15 TABS)
+        BigDecimal ratio = item.getStockMultiplier();
+        if (ratio == null || ratio.compareTo(BigDecimal.ZERO) <= 0) {
+            ratio = BigDecimal.ONE;
+        }
+        int packSize = ratio.intValue();
+        int packs = quantity / packSize;
+        int loose = quantity % packSize;
+
+        saleItem.setQuantity(packs);
+        saleItem.setLooseQuantity(loose);
+        saleItem.setUnitRatio(ratio);
+        saleItem.setNetContent(item.getPackingDisplay());
         saleItem.setMrp(batch.getMrp() != null
                 ? batch.getMrp()
                 : (item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO));
@@ -710,8 +719,8 @@ public class AdvanceOrderController implements Initializable {
     }
 
     private void recalculateSaleItemPricing(SaleItem saleItem) {
-        BigDecimal totalPacks = BigDecimal.valueOf(saleItem.getQuantity());
-        BigDecimal mrpValue = saleItem.getMrp().multiply(totalPacks).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal mrpValue = com.saitech.pos.util.PharmacyQuantityUtil.calculateTotalValue(
+                saleItem.getMrp(), saleItem.getQuantity(), saleItem.getLooseQuantity(), saleItem.getUnitRatio());
         BigDecimal discountAmount = mrpValue.multiply(saleItem.getDiscountPercent())
                 .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
         saleItem.setDiscountAmount(discountAmount);

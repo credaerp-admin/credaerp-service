@@ -207,8 +207,8 @@ public class SaleDAO {
                 String sqlItem = "INSERT INTO sales_item (" +
                         "sales_id, item_id, batch_id, variant_id, batch_no, hsn_code, expiry_date, quantity, loose_quantity, unit_ratio, " +
                         "rate, mrp, item_price, discount_percent, scheme_discount_percent, discount_amount, taxable_value, " +
-                        "tax_percent, gst_supply_category, cgst_amount, sgst_amount, igst_amount, is_interstate, tax_amount, net_amount, purchase_rate, free_quantity, cess_amount, tenant_id) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                        "tax_percent, gst_supply_category, cgst_amount, sgst_amount, igst_amount, is_interstate, tax_amount, net_amount, purchase_rate, free_quantity, cess_amount, tenant_id, pack_size, sale_pack_price, unit_sale_price, net_quantity_units) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
                 try (PreparedStatement psItem = conn.prepareStatement(sqlItem);
                      PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
@@ -219,6 +219,11 @@ public class SaleDAO {
                                 ? item.getBatchId()
                                 : resolveCurrentBatchId(conn, item.getItemId(), item.getBatchNo(), tenantId);
                         item.setBatchId(batchId);
+
+                        BigDecimal packSize = item.getPackSize() != null && item.getPackSize().compareTo(BigDecimal.ZERO) > 0 ? item.getPackSize() : item.getUnitRatio();
+                        BigDecimal salePackPrice = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
+                        BigDecimal unitSalePrice = packSize.compareTo(BigDecimal.ZERO) > 0 ? salePackPrice.divide(packSize, 4, java.math.RoundingMode.HALF_UP) : salePackPrice;
+                        BigDecimal netQuantityUnits = new BigDecimal(item.getTotalPieces());
 
                         int paramIndex = 1;
                         psItem.setInt(paramIndex++, invoiceId);
@@ -252,6 +257,10 @@ public class SaleDAO {
                         psItem.setInt(paramIndex++, item.getFreeQuantity());
                         psItem.setBigDecimal(paramIndex++, item.getCessAmount() != null ? item.getCessAmount() : BigDecimal.ZERO);
                         psItem.setInt(paramIndex++, tenantId);
+                        psItem.setBigDecimal(paramIndex++, packSize);
+                        psItem.setBigDecimal(paramIndex++, salePackPrice);
+                        psItem.setBigDecimal(paramIndex++, unitSalePrice);
+                        psItem.setBigDecimal(paramIndex++, netQuantityUnits);
                         psItem.executeUpdate();
 
                         // Update batch/variant stock (total deduction = calculated pieces)

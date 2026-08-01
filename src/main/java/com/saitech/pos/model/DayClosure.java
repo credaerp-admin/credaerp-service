@@ -19,6 +19,9 @@ public class DayClosure {
     private BigDecimal systemCash = BigDecimal.ZERO;
     private BigDecimal systemUpi = BigDecimal.ZERO;
     private BigDecimal systemCard = BigDecimal.ZERO;
+    private BigDecimal systemBankTransfer = BigDecimal.ZERO;
+    private BigDecimal systemCredit = BigDecimal.ZERO;
+    private BigDecimal systemOther = BigDecimal.ZERO;
     private BigDecimal systemTotalExpected = BigDecimal.ZERO;
     
     private BigDecimal actualCashCounted = BigDecimal.ZERO;
@@ -58,6 +61,12 @@ public class DayClosure {
     public void setSystemUpi(BigDecimal systemUpi) { this.systemUpi = systemUpi; }
     public BigDecimal getSystemCard() { return systemCard; }
     public void setSystemCard(BigDecimal systemCard) { this.systemCard = systemCard; }
+    public BigDecimal getSystemBankTransfer() { return systemBankTransfer; }
+    public void setSystemBankTransfer(BigDecimal systemBankTransfer) { this.systemBankTransfer = systemBankTransfer; }
+    public BigDecimal getSystemCredit() { return systemCredit; }
+    public void setSystemCredit(BigDecimal systemCredit) { this.systemCredit = systemCredit; }
+    public BigDecimal getSystemOther() { return systemOther; }
+    public void setSystemOther(BigDecimal systemOther) { this.systemOther = systemOther; }
     public BigDecimal getSystemTotalExpected() { return systemTotalExpected; }
     public void setSystemTotalExpected(BigDecimal systemTotalExpected) { this.systemTotalExpected = systemTotalExpected; }
     public BigDecimal getActualCashCounted() { return actualCashCounted; }

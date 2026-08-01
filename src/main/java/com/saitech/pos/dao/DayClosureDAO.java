@@ -17,6 +17,7 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -227,11 +228,11 @@ public class DayClosureDAO {
             "(SELECT COALESCE(SUM(outstanding_balance), 0) FROM vendor WHERE tenant_id = ?) as out_pay";
 
         String profitSql = "SELECT SUM(profit) as total_profit FROM (" +
-            "SELECT (si.taxable_value - (si.quantity * si.purchase_rate)) as profit " +
+            "SELECT (si.taxable_value - (((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
             "FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id " +
             "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? AND sinv.tenant_id = ? AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
             "UNION ALL " +
-            "SELECT -(sri.taxable_value - (sri.quantity * si.purchase_rate)) as profit " +
+            "SELECT -(sri.taxable_value - (((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
             "FROM sales_return_item sri JOIN sales_return sr ON sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id " +
             "JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +
             "WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ?" +
@@ -273,6 +274,9 @@ public class DayClosureDAO {
             BigDecimal systemCash = BigDecimal.ZERO;
             BigDecimal systemUpi = BigDecimal.ZERO;
             BigDecimal systemCard = BigDecimal.ZERO;
+            BigDecimal systemBankTransfer = BigDecimal.ZERO;
+            BigDecimal systemCredit = BigDecimal.ZERO;
+            BigDecimal systemOther = BigDecimal.ZERO;
 
             try (PreparedStatement ps = conn.prepareStatement(paymentSql)) {
                 int tenantId = TenantContext.getCurrentTenantId();
@@ -285,9 +289,20 @@ public class DayClosureDAO {
                     while (rs.next()) {
                         String mode = JdbcUtil.safeGetString(rs, "payment_mode");
                         BigDecimal total = JdbcUtil.safeGetBigDecimal(rs, "total");
-                        if ("Cash".equalsIgnoreCase(mode)) systemCash = systemCash.add(total);
-                        else if ("UPI".equalsIgnoreCase(mode)) systemUpi = systemUpi.add(total);
-                        else if ("Card".equalsIgnoreCase(mode)) systemCard = systemCard.add(total);
+                        String normalizedMode = normalizePaymentMode(mode);
+                        if ("Cash".equals(normalizedMode)) {
+                            systemCash = systemCash.add(total);
+                        } else if ("UPI".equals(normalizedMode)) {
+                            systemUpi = systemUpi.add(total);
+                        } else if ("Card".equals(normalizedMode)) {
+                            systemCard = systemCard.add(total);
+                        } else if ("Bank Transfer".equals(normalizedMode)) {
+                            systemBankTransfer = systemBankTransfer.add(total);
+                        } else if ("Credit".equals(normalizedMode)) {
+                            systemCredit = systemCredit.add(total);
+                        } else {
+                            systemOther = systemOther.add(total);
+                        }
                     }
                 }
             }
@@ -295,7 +310,16 @@ public class DayClosureDAO {
             closure.setSystemCash(systemCash);
             closure.setSystemUpi(systemUpi);
             closure.setSystemCard(systemCard);
-            closure.setSystemTotalExpected(closure.getOpeningBalance().add(systemCash).add(systemUpi).add(systemCard));
+            closure.setSystemBankTransfer(systemBankTransfer);
+            closure.setSystemCredit(systemCredit);
+            closure.setSystemOther(systemOther);
+            closure.setSystemTotalExpected(closure.getOpeningBalance()
+                    .add(systemCash)
+                    .add(systemUpi)
+                    .add(systemCard)
+                    .add(systemBankTransfer)
+                    .add(systemCredit)
+                    .add(systemOther));
 
             try (PreparedStatement ps = conn.prepareStatement(financialSql)) {
                 int tenantId = TenantContext.getCurrentTenantId();
@@ -357,6 +381,35 @@ public class DayClosureDAO {
         return closure;
     }
 
+    public BigDecimal classifyPaymentModeAmount(String paymentMode, BigDecimal amount) {
+        String normalizedMode = normalizePaymentMode(paymentMode);
+        return amount != null ? amount : BigDecimal.ZERO;
+    }
+
+    private String normalizePaymentMode(String paymentMode) {
+        if (paymentMode == null || paymentMode.isBlank()) {
+            return "Other";
+        }
+
+        String normalized = paymentMode.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
+        if (normalized.contains("cash")) {
+            return "Cash";
+        }
+        if (normalized.contains("upi")) {
+            return "UPI";
+        }
+        if (normalized.contains("card")) {
+            return "Card";
+        }
+        if (normalized.contains("bank") || normalized.contains("netbanking") || normalized.contains("cheque")) {
+            return "Bank Transfer";
+        }
+        if (normalized.contains("credit") || normalized.contains("receivable") || normalized.contains("outstanding")) {
+            return "Credit";
+        }
+        return "Other";
+    }
+
     private void populateClosureFromResultSet(ResultSet rs, DayClosure closure) throws SQLException {
         closure.setId(rs.getInt("id"));
         closure.setClosureDate(JdbcUtil.safeGetLocalDate(rs, "closure_date"));
@@ -368,6 +421,9 @@ public class DayClosureDAO {
         closure.setSystemCash(JdbcUtil.safeGetBigDecimal(rs, "system_cash"));
         closure.setSystemUpi(JdbcUtil.safeGetBigDecimal(rs, "system_upi"));
         closure.setSystemCard(JdbcUtil.safeGetBigDecimal(rs, "system_card"));
+        closure.setSystemBankTransfer(JdbcUtil.safeGetBigDecimal(rs, "system_bank_transfer"));
+        closure.setSystemCredit(JdbcUtil.safeGetBigDecimal(rs, "system_credit"));
+        closure.setSystemOther(JdbcUtil.safeGetBigDecimal(rs, "system_other"));
         closure.setSystemTotalExpected(JdbcUtil.safeGetBigDecimal(rs, "system_total_expected"));
         closure.setActualCashCounted(JdbcUtil.safeGetBigDecimal(rs, "actual_cash_counted"));
         closure.setCashShortExcess(JdbcUtil.safeGetBigDecimal(rs, "cash_short_excess"));
@@ -429,6 +485,7 @@ public class DayClosureDAO {
         String sql;
         if (isUpdate) {
             sql = "UPDATE day_closure SET opening_balance = ?, system_cash = ?, system_upi = ?, system_card = ?, " +
+                  "system_bank_transfer = ?, system_credit = ?, system_other = ?, " +
                   "system_total_expected = ?, actual_cash_counted = ?, cash_short_excess = ?, notes = ?, " +
                   "closed_by = ?, closed_at = ?, status = ?, " +
                   "sales_count = ?, sales_value = ?, returns_count = ?, returns_value = ?, " +
@@ -437,11 +494,11 @@ public class DayClosureDAO {
                   "WHERE id = ? AND tenant_id = ?";
         } else {
             sql = "INSERT INTO day_closure (closure_date, closed_by, opening_balance, " +
-                  "system_cash, system_upi, system_card, system_total_expected, actual_cash_counted, " +
+                  "system_cash, system_upi, system_card, system_bank_transfer, system_credit, system_other, system_total_expected, actual_cash_counted, " +
                   "cash_short_excess, notes, tenant_id, status, opened_at, " +
                   "sales_count, sales_value, returns_count, returns_value, " +
                   "total_cgst, total_sgst, total_igst, outstanding_receivables, " +
-                  "outstanding_payables, gross_profit, terminal_id, denomination_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))";
+                  "outstanding_payables, gross_profit, terminal_id, denomination_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))";
         }
 
         Connection conn = null;
@@ -455,27 +512,30 @@ public class DayClosureDAO {
                     ps.setBigDecimal(2, closure.getSystemCash());
                     ps.setBigDecimal(3, closure.getSystemUpi());
                     ps.setBigDecimal(4, closure.getSystemCard());
-                    ps.setBigDecimal(5, closure.getSystemTotalExpected());
-                    ps.setBigDecimal(6, closure.getActualCashCounted());
-                    ps.setBigDecimal(7, closure.getCashShortExcess());
-                    ps.setString(8, closure.getNotes());
-                    ps.setInt(9, userId);
-                    ps.setTimestamp(10, Timestamp.valueOf(LocalDateTime.now()));
-                    ps.setString(11, closure.getStatus());
-                    ps.setInt(12, closure.getSalesCount());
-                    ps.setBigDecimal(13, closure.getSalesValue());
-                    ps.setInt(14, closure.getReturnsCount());
-                    ps.setBigDecimal(15, closure.getReturnsValue());
-                    ps.setBigDecimal(16, closure.getTotalCgst());
-                    ps.setBigDecimal(17, closure.getTotalSgst());
-                    ps.setBigDecimal(18, closure.getTotalIgst());
-                    ps.setBigDecimal(19, closure.getOutstandingReceivables());
-                    ps.setBigDecimal(20, closure.getOutstandingPayables());
-                    ps.setBigDecimal(21, closure.getGrossProfit());
-                    ps.setObject(22, closure.getTerminalId());
-                    ps.setString(23, closure.getDenominationJson());
-                    ps.setInt(24, closure.getId());
-                    ps.setInt(25, TenantContext.getCurrentTenantId());
+                    ps.setBigDecimal(5, closure.getSystemBankTransfer());
+                    ps.setBigDecimal(6, closure.getSystemCredit());
+                    ps.setBigDecimal(7, closure.getSystemOther());
+                    ps.setBigDecimal(8, closure.getSystemTotalExpected());
+                    ps.setBigDecimal(9, closure.getActualCashCounted());
+                    ps.setBigDecimal(10, closure.getCashShortExcess());
+                    ps.setString(11, closure.getNotes());
+                    ps.setInt(12, userId);
+                    ps.setTimestamp(13, Timestamp.valueOf(LocalDateTime.now()));
+                    ps.setString(14, closure.getStatus());
+                    ps.setInt(15, closure.getSalesCount());
+                    ps.setBigDecimal(16, closure.getSalesValue());
+                    ps.setInt(17, closure.getReturnsCount());
+                    ps.setBigDecimal(18, closure.getReturnsValue());
+                    ps.setBigDecimal(19, closure.getTotalCgst());
+                    ps.setBigDecimal(20, closure.getTotalSgst());
+                    ps.setBigDecimal(21, closure.getTotalIgst());
+                    ps.setBigDecimal(22, closure.getOutstandingReceivables());
+                    ps.setBigDecimal(23, closure.getOutstandingPayables());
+                    ps.setBigDecimal(24, closure.getGrossProfit());
+                    ps.setObject(25, closure.getTerminalId());
+                    ps.setString(26, closure.getDenominationJson());
+                    ps.setInt(27, closure.getId());
+                    ps.setInt(28, TenantContext.getCurrentTenantId());
                 } else {
                     ps.setDate(1, Date.valueOf(closure.getClosureDate()));
                     ps.setInt(2, userId);
@@ -483,25 +543,28 @@ public class DayClosureDAO {
                     ps.setBigDecimal(4, closure.getSystemCash());
                     ps.setBigDecimal(5, closure.getSystemUpi());
                     ps.setBigDecimal(6, closure.getSystemCard());
-                    ps.setBigDecimal(7, closure.getSystemTotalExpected());
-                    ps.setBigDecimal(8, closure.getActualCashCounted());
-                    ps.setBigDecimal(9, closure.getCashShortExcess());
-                    ps.setString(10, closure.getNotes());
-                    ps.setInt(11, TenantContext.getCurrentTenantId());
-                    ps.setString(12, closure.getStatus());
-                    ps.setTimestamp(13, closure.getOpenedAt() != null ? Timestamp.valueOf(closure.getOpenedAt()) : Timestamp.valueOf(LocalDateTime.now()));
-                    ps.setInt(14, closure.getSalesCount());
-                    ps.setBigDecimal(15, closure.getSalesValue());
-                    ps.setInt(16, closure.getReturnsCount());
-                    ps.setBigDecimal(17, closure.getReturnsValue());
-                    ps.setBigDecimal(18, closure.getTotalCgst());
-                    ps.setBigDecimal(19, closure.getTotalSgst());
-                    ps.setBigDecimal(20, closure.getTotalIgst());
-                    ps.setBigDecimal(21, closure.getOutstandingReceivables());
-                    ps.setBigDecimal(22, closure.getOutstandingPayables());
-                    ps.setBigDecimal(23, closure.getGrossProfit());
-                    ps.setObject(24, closure.getTerminalId());
-                    ps.setString(25, closure.getDenominationJson());
+                    ps.setBigDecimal(7, closure.getSystemBankTransfer());
+                    ps.setBigDecimal(8, closure.getSystemCredit());
+                    ps.setBigDecimal(9, closure.getSystemOther());
+                    ps.setBigDecimal(10, closure.getSystemTotalExpected());
+                    ps.setBigDecimal(11, closure.getActualCashCounted());
+                    ps.setBigDecimal(12, closure.getCashShortExcess());
+                    ps.setString(13, closure.getNotes());
+                    ps.setInt(14, TenantContext.getCurrentTenantId());
+                    ps.setString(15, closure.getStatus());
+                    ps.setTimestamp(16, closure.getOpenedAt() != null ? Timestamp.valueOf(closure.getOpenedAt()) : Timestamp.valueOf(LocalDateTime.now()));
+                    ps.setInt(17, closure.getSalesCount());
+                    ps.setBigDecimal(18, closure.getSalesValue());
+                    ps.setInt(19, closure.getReturnsCount());
+                    ps.setBigDecimal(20, closure.getReturnsValue());
+                    ps.setBigDecimal(21, closure.getTotalCgst());
+                    ps.setBigDecimal(22, closure.getTotalSgst());
+                    ps.setBigDecimal(23, closure.getTotalIgst());
+                    ps.setBigDecimal(24, closure.getOutstandingReceivables());
+                    ps.setBigDecimal(25, closure.getOutstandingPayables());
+                    ps.setBigDecimal(26, closure.getGrossProfit());
+                    ps.setObject(27, closure.getTerminalId());
+                    ps.setString(28, closure.getDenominationJson());
                 }
 
                 if (ps.executeUpdate() > 0) {

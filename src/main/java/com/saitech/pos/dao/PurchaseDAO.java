@@ -196,14 +196,15 @@ public class PurchaseDAO {
 
             // Insert Purchase Items mapping
             String sqlItem = "INSERT INTO purchase_item (purchase_id, item_id, batch_id, variant_id, item_name, batch_no, hsn_code, expiry_date, quantity, " +
-                    "loose_quantity, free_quantity, unit_ratio, rate, purchase_rate, mrp, tax_percent, cgst_amount, sgst_amount, igst_amount, is_interstate, itc_eligibility, blocked_reason, tax_amount, net_amount, discount_percent, discount_amount, scheme_discount_percent, cess_amount, tenant_id, landed_cost) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    "loose_quantity, free_quantity, unit_ratio, rate, purchase_rate, mrp, tax_percent, cgst_amount, sgst_amount, igst_amount, is_interstate, itc_eligibility, blocked_reason, tax_amount, net_amount, discount_percent, discount_amount, scheme_discount_percent, cess_amount, tenant_id, landed_cost, pack_size, purchase_pack_price, unit_purchase_price, net_quantity_units) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             // Update item master stock total (M6 Fix: Weighted Average Costing)
             String sqlUpdateMasterStock = "UPDATE item SET " +
                     "purchase_rate = CASE WHEN current_stock + ? > 0 THEN ((current_stock * purchase_rate) + (? * ?)) / (current_stock + ?) ELSE ? END, " +
                     "current_stock = current_stock + ?, mrp = ? WHERE id = ? AND tenant_id = ?";
-            try (PreparedStatement psItem = conn.prepareStatement(sqlItem);
+            GstItcLedgerDAO gstItcLedgerDAO = new GstItcLedgerDAO();
+            try (PreparedStatement psItem = conn.prepareStatement(sqlItem, Statement.RETURN_GENERATED_KEYS);
                  PreparedStatement psUpdateMaster = conn.prepareStatement(sqlUpdateMasterStock);
                  PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
                 int tenantId = TenantContext.getCurrentTenantId();
@@ -242,6 +243,11 @@ public class PurchaseDAO {
                     item.setBatchId(batchId);
                     item.setVendorId(vendorId != null ? vendorId : 0);
 
+                    BigDecimal packSize = item.getPackSize() != null && item.getPackSize().compareTo(BigDecimal.ZERO) > 0 ? item.getPackSize() : item.getUnitRatio();
+                    BigDecimal purchasePackPrice = zero(item.getPurchaseRate());
+                    BigDecimal unitPurchasePrice = packSize.compareTo(BigDecimal.ZERO) > 0 ? purchasePackPrice.divide(packSize, 4, java.math.RoundingMode.HALF_UP) : purchasePackPrice;
+                    BigDecimal netQuantityUnits = new BigDecimal(totalStockPieces);
+
                     psItem.setInt(1, invoiceId);
                     psItem.setInt(2, item.getItemId());
                     psItem.setObject(3, batchId > 0 ? batchId : null);
@@ -272,7 +278,35 @@ public class PurchaseDAO {
                     psItem.setBigDecimal(28, zero(item.getCessAmount()));
                     psItem.setInt(29, tenantId);
                     psItem.setBigDecimal(30, zero(item.getLandedCost()));
+                    psItem.setBigDecimal(31, packSize);
+                    psItem.setBigDecimal(32, purchasePackPrice);
+                    psItem.setBigDecimal(33, unitPurchasePrice);
+                    psItem.setBigDecimal(34, netQuantityUnits);
                     psItem.executeUpdate();
+
+                    int purchaseItemId = 0;
+                    try (ResultSet generatedKeys = psItem.getGeneratedKeys()) {
+                        if (generatedKeys.next()) {
+                            purchaseItemId = generatedKeys.getInt(1);
+                        }
+                    }
+
+                    // Record entry into canonical GST ITC Ledger
+                    com.saitech.pos.model.GstItcLedger itcEntry = new com.saitech.pos.model.GstItcLedger();
+                    itcEntry.setTenantId(tenantId);
+                    itcEntry.setPurchaseInvoiceId(invoiceId);
+                    itcEntry.setPurchaseItemId(purchaseItemId);
+                    String taxPeriod = invoice.getInvoiceDate() != null ? invoice.getInvoiceDate().toString().substring(0, 7) : "";
+                    itcEntry.setTaxPeriod(taxPeriod);
+                    itcEntry.setItcEligibility(item.getItcEligibility() != null ? item.getItcEligibility() : "ELIGIBLE");
+                    itcEntry.setTaxableValue(zero(item.getNetAmount()).subtract(zero(item.getTaxAmount())).subtract(zero(item.getCessAmount())));
+                    itcEntry.setCgstAmount(zero(item.getCgstAmount()));
+                    itcEntry.setSgstAmount(zero(item.getSgstAmount()));
+                    itcEntry.setIgstAmount(zero(item.getIgstAmount()));
+                    itcEntry.setCessAmount(zero(item.getCessAmount()));
+                    itcEntry.setTaxAmount(zero(item.getTaxAmount()));
+                    itcEntry.setSourceType("BOOKS");
+                    gstItcLedgerDAO.recordItcEntry(conn, itcEntry);
 
                     if (item.getVariantId() != null && item.getVariantId() > 0) {
                         adjustVariantQuantity(conn, item.getVariantId(), totalStockPieces, tenantId);

@@ -419,11 +419,11 @@ public class AnalyticsDAO {
                 "    FROM item_variant iv JOIN item i ON iv.item_id = i.id" +
                 ") " +
                 "SELECT i.id, i.name, i.net_content, COALESCE(i.ratio, 1) as ratio, COALESCE(i.current_stock, 0) as current_stock, " +
-                " (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) AS stock, " +
+                " COALESCE(i.current_stock, 0)::numeric AS stock, " +
                 "COALESCE(i.reorder_level, 0)::numeric AS reorder_level, " +
                 "0::numeric AS ads, 999::numeric AS doc, " +
                 riskExpr + " AS risk, " +
-                "GREATEST(COALESCE(i.reorder_level, 0)::numeric - (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)), 0) AS suggestion " +
+                "GREATEST(COALESCE(i.reorder_level, 0)::numeric - COALESCE(i.current_stock, 0)::numeric, 0) AS suggestion " +
                 "FROM combined_stock i WHERE i.is_active = true AND i.tenant_id = ? ");
         if (searchMode == InventoryIntelligenceSearchMode.NAME) {
             sql.append("AND LOWER(i.name) LIKE ? ");
@@ -578,11 +578,11 @@ public class AnalyticsDAO {
     private String inventoryIntelligenceBaseCte(InventoryIntelligenceSearchMode searchMode) {
         StringBuilder sql = new StringBuilder("WITH base AS (");
         sql.append(" SELECT i.id, i.name, i.net_content, COALESCE(i.ratio, 1) as ratio, COALESCE(i.current_stock, 0) as current_stock, ");
-        sql.append("        (COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) AS stock, ");
+        sql.append("        COALESCE(i.current_stock, 0)::numeric AS stock, ");
         sql.append("        COALESCE(i.reorder_level, 0)::numeric AS reorder_level, ");
         sql.append("        COALESCE(ia.average_daily_sales, 0)::numeric AS ads, ");
         sql.append("        CASE WHEN COALESCE(ia.average_daily_sales, 0) > 0 ");
-        sql.append("             THEN ROUND(((COALESCE(i.current_stock, 0)::numeric / COALESCE(i.ratio, 1)) / ia.average_daily_sales), 1) ");
+        sql.append("             THEN ROUND((COALESCE(i.current_stock, 0)::numeric / ia.average_daily_sales), 1) ");
         sql.append("             ELSE 999::numeric END AS doc ");
         sql.append(" FROM item i ");
         sql.append(" LEFT JOIN item_analytics ia ON i.id = ia.item_id AND ia.tenant_id = i.tenant_id ");
@@ -751,9 +751,9 @@ public class AnalyticsDAO {
                     BigDecimal ads_pieces = JdbcUtil.safeGetBigDecimal(rs, "ads_pieces");
                     BigDecimal reorderLevel = JdbcUtil.safeGetBigDecimal(rs, "reorder_level");
 
-                    // Standardize all units to PACKS for intelligence calculations using the same logic as Stock view
-                    BigDecimal ads = ads_pieces.divide(multiplier, 4, RoundingMode.HALF_UP);
-                    BigDecimal currentStockInPacks = stock.divide(multiplier, 4, RoundingMode.HALF_UP);
+                    // Standardize all units to NET QTY (PIECES) for intelligence calculations
+                    BigDecimal ads = ads_pieces;
+                    BigDecimal currentStockInPacks = stock;
 
                     BigDecimal doc = ads.compareTo(BigDecimal.ZERO) > 0 ? 
                                      currentStockInPacks.divide(ads, 1, RoundingMode.HALF_UP) : BigDecimal.valueOf(999);
@@ -1114,7 +1114,7 @@ public class AnalyticsDAO {
                       "  FROM sales_invoice s" +
                       "  LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id" +
                       "  LEFT JOIN (" +
-                      "    SELECT sales_id, SUM((quantity * COALESCE(unit_ratio, 1) + COALESCE(loose_quantity, 0)) * COALESCE(purchase_rate, 0)) as total_cost" +
+                      "    SELECT sales_id, SUM(((quantity * COALESCE(unit_ratio, 1) + COALESCE(loose_quantity, 0))::numeric / NULLIF(COALESCE(unit_ratio, 1), 0)) * COALESCE(purchase_rate, 0)) as total_cost" +
                       "    FROM sales_item WHERE tenant_id = ? GROUP BY sales_id" +
                       "  ) cost_agg ON s.id = cost_agg.sales_id" +
                       "  WHERE s.invoice_date >= ? AND s.invoice_date <= ? AND s.tenant_id = ?" +
@@ -1133,7 +1133,7 @@ public class AnalyticsDAO {
                       "    SELECT sri.return_id," +
                       "      SUM(COALESCE(sri.taxable_value, 0)) as total_taxable," +
                       "      SUM(COALESCE(sri.tax_amount, 0)) as total_tax," +
-                      "      SUM((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0)) as total_cost" +
+                      "      SUM(((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0)) as total_cost" +
                       "    FROM sales_return_item sri" +
                       "    JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id" +
                       "    WHERE sri.tenant_id = ? GROUP BY sri.return_id" +
@@ -1185,7 +1185,7 @@ public class AnalyticsDAO {
     }
 
     private BigDecimal calculateInvoiceCost(Connection conn, int salesId) throws SQLException {
-        String sql = "SELECT SUM((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0)) FROM sales_item si WHERE si.sales_id = ? AND si.tenant_id = ?";
+        String sql = "SELECT SUM(((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0)) FROM sales_item si WHERE si.sales_id = ? AND si.tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, salesId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
@@ -1203,12 +1203,12 @@ public class AnalyticsDAO {
         String purchaseSql = "SELECT SUM(net_amount) as total_purchases FROM purchase_invoice " +
                              "WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ?";
         String profitSql = "WITH profit_base AS ( " +
-                           "  SELECT si.taxable_value - ((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0)) as profit " +
+                           "  SELECT si.taxable_value - (((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0)) as profit " +
                            "  FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                            "  WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? AND sinv.tenant_id = ? " +
                            "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                            "  UNION ALL " +
-                           "  SELECT -(sri.taxable_value - ((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
+                           "  SELECT -(sri.taxable_value - (((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
                            "  FROM sales_return_item sri " +
                            "  JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                            "  JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +

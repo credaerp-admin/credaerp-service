@@ -3,14 +3,11 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.PurchaseDAO;
-import com.saitech.pos.dao.TaxDAO;
 import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.model.*;
 import com.saitech.pos.service.ProductResolutionService;
 import com.saitech.pos.service.TaxCalculationService;
 import com.saitech.pos.util.DatabaseUtil;
-import com.saitech.pos.util.TenantContext;
-import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -31,7 +28,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Connection;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -51,6 +47,7 @@ public class InvoiceReviewController {
     @FXML private DatePicker invoiceDatePicker;
     @FXML private Label taxAmountLabel;
     @FXML private Label grandTotalLabel;
+    @FXML private ComboBox<String> itcEligibilityComboBox;
     
     // Line items table
     @FXML private TableView<InvoiceLineItem> itemsTable;
@@ -90,6 +87,7 @@ public class InvoiceReviewController {
         setupItemsTable();
         setupItemResolutionWorkspace();
         setupVendorComboBox();
+        setupItcEligibilityComboBox();
     }
 
     public void setInvoices(List<InvoiceExtractedData> dataList) {
@@ -188,25 +186,31 @@ public class InvoiceReviewController {
         });
         expCol.setPrefWidth(75);
 
-        TableColumn<InvoiceLineItem, Integer> qtyCol = new TableColumn<>("Qty");
+        TableColumn<InvoiceLineItem, Integer> qtyCol = new TableColumn<>("Net Qty");
         qtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
         qtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
         qtyCol.setOnEditCommit(event -> {
             event.getRowValue().setQuantity(event.getNewValue() != null ? event.getNewValue() : 0);
             recalculateInvoiceTotals();
         });
-        qtyCol.setPrefWidth(60);
+        qtyCol.setPrefWidth(70);
 
-        TableColumn<InvoiceLineItem, Integer> freeQtyCol = new TableColumn<>("Free");
+        TableColumn<InvoiceLineItem, Integer> freeQtyCol = new TableColumn<>("Free Qty");
         freeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
         freeQtyCol.setCellFactory(TextFieldTableCell.forTableColumn(new IntegerStringConverter()));
         freeQtyCol.setOnEditCommit(event -> {
             event.getRowValue().setFreeQuantity(event.getNewValue() != null ? event.getNewValue() : 0);
             recalculateInvoiceTotals();
         });
-        freeQtyCol.setPrefWidth(60);
+        freeQtyCol.setPrefWidth(70);
 
-        TableColumn<InvoiceLineItem, BigDecimal> rateCol = new TableColumn<>("Rate");
+        TableColumn<InvoiceLineItem, BigDecimal> packSizeCol = new TableColumn<>("Pack Size");
+        packSizeCol.setCellValueFactory(new PropertyValueFactory<>("effectivePackSize"));
+        packSizeCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
+        packSizeCol.setEditable(false);
+        packSizeCol.setPrefWidth(70);
+
+        TableColumn<InvoiceLineItem, BigDecimal> rateCol = new TableColumn<>("Pur. Rate");
         rateCol.setCellValueFactory(new PropertyValueFactory<>("purchaseRate"));
         rateCol.setCellFactory(TextFieldTableCell.forTableColumn(new BigDecimalStringConverter()));
         rateCol.setOnEditCommit(event -> {
@@ -248,11 +252,10 @@ public class InvoiceReviewController {
         TableColumn<InvoiceLineItem, String> statusCol = new TableColumn<>("Status");
         statusCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getStatus()));
         statusCol.setPrefWidth(80);
-        statusCol.setEditable(false);
 
-        itemsTable.getColumns().addAll(nameCol, statusCol, linkCol, qtyCol, freeQtyCol, rateCol, mrpCol, taxCol, batchCol, expCol);
-
-        itemsTable.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+        itemsTable.getColumns().addAll(
+                nameCol, batchCol, expCol, packSizeCol, qtyCol, freeQtyCol, rateCol, mrpCol, taxCol, linkCol, statusCol
+        ); itemsTable.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
                 selectItem(newVal);
             }
@@ -278,6 +281,13 @@ public class InvoiceReviewController {
                 executeItemSearch(newVal.trim());
             }
         });
+    }
+
+    private void setupItcEligibilityComboBox() {
+        if (itcEligibilityComboBox != null) {
+            itcEligibilityComboBox.setItems(FXCollections.observableArrayList("ELIGIBLE", "BLOCKED", "REVERSED"));
+            itcEligibilityComboBox.setValue("ELIGIBLE");
+        }
     }
 
     private void setupVendorComboBox() {
@@ -311,6 +321,9 @@ public class InvoiceReviewController {
     }
 
     private void selectInvoice(InvoiceExtractedData invoice) {
+        // Sync any edits from the previous invoice back to its model
+        syncCurrentInvoiceFromUI();
+        
         this.selectedInvoice = invoice;
         
         // Populate fields
@@ -501,6 +514,8 @@ public class InvoiceReviewController {
         selectedItem.setCgstPercent(half);
         selectedItem.setSgstPercent(half);
 
+        selectedItem.setEffectivePackSize(matched.getEffectivePackSize());
+
         itemsTable.refresh();
         selectItem(selectedItem); // update badge
         recalculateInvoiceTotals();
@@ -604,17 +619,8 @@ public class InvoiceReviewController {
 
         for (InvoiceLineItem item : selectedInvoice.getItems()) {
             BigDecimal qty = BigDecimal.valueOf(item.getQuantity());
-            BigDecimal multiplier = BigDecimal.ONE;
-            if (item.getMatchedItemId() > 0) {
-                try {
-                    Item matchedItem = itemDAO.getItemById(item.getMatchedItemId());
-                    if (matchedItem != null) {
-                        multiplier = matchedItem.getStockMultiplier();
-                    }
-                } catch (Exception e) {
-                    // ignore
-                }
-            }
+            BigDecimal multiplier = item.getEffectivePackSize() != null ? item.getEffectivePackSize() : BigDecimal.ONE;
+            
             BigDecimal packs = qty.divide(multiplier, 8, RoundingMode.HALF_UP);
             BigDecimal grossLine = item.getPurchaseRate().multiply(packs);
             subTotal = subTotal.add(grossLine);
@@ -717,6 +723,19 @@ public class InvoiceReviewController {
         });
     }
 
+    private void syncCurrentInvoiceFromUI() {
+        if (selectedInvoice == null) return;
+        // Sync invoice number from text field
+        String editedInvoiceNo = invoiceNoField.getText();
+        if (editedInvoiceNo != null && !editedInvoiceNo.trim().isEmpty()) {
+            selectedInvoice.setInvoiceNumber(editedInvoiceNo.trim());
+        }
+        // Sync invoice date from date picker
+        if (invoiceDatePicker.getValue() != null) {
+            selectedInvoice.setInvoiceDate(invoiceDatePicker.getValue().toString());
+        }
+    }
+
     private void processAndCommitInvoices() {
         int committedCount = 0;
         
@@ -724,13 +743,26 @@ public class InvoiceReviewController {
             conn.setAutoCommit(false); // transaction boundary
             
             try {
+                // Sync current UI edits before committing
+                syncCurrentInvoiceFromUI();
+                
                 for (InvoiceExtractedData inv : invoices) {
 
                     // 2. Build and save PurchaseInvoice
                     PurchaseInvoice pinv = new PurchaseInvoice();
                     pinv.setInvoiceNo(inv.getInvoiceNumber() != null ? inv.getInvoiceNumber() : "SCAN-" + System.currentTimeMillis());
                     pinv.setVendorInvoiceNo(inv.getInvoiceNumber());
-                    pinv.setInvoiceDate(invoiceDatePicker.getValue() != null ? invoiceDatePicker.getValue() : LocalDate.now());
+                    
+                    // Parse the stored invoice date from the model (synced from UI)
+                    LocalDate invDate = LocalDate.now();
+                    try {
+                        if (inv.getInvoiceDate() != null) {
+                            invDate = LocalDate.parse(inv.getInvoiceDate());
+                        }
+                    } catch (Exception e) {
+                        // fallback to today
+                    }
+                    pinv.setInvoiceDate(invDate);
                     pinv.setVendorId(inv.getMatchedVendorId());
                     pinv.setVendorName(inv.getMatchedVendorName());
                     pinv.setPaymentMode("Cash"); // default
@@ -786,7 +818,7 @@ public class InvoiceReviewController {
                         pi.setTaxPercent(line.getTaxPercent());
                         pi.setInterstate(isInterstate);
                         pi.setHsnCode(line.getHsnCode());
-                        pi.setItcEligibility("ELIGIBLE");
+                        pi.setItcEligibility(itcEligibilityComboBox.getValue() != null ? itcEligibilityComboBox.getValue() : "ELIGIBLE");
                         
                         // Calculate line tax based on effective pack quantity (packs + loose / ratio)
                         BigDecimal qtyBigDecimal = BigDecimal.valueOf(line.getQuantity());
@@ -803,8 +835,8 @@ public class InvoiceReviewController {
                         pi.setTaxAmount(breakdown.getTotalTax());
                         pi.setNetAmount(breakdown.getNetAmount());
                         
-                        int totalPieces = line.getQuantity() + line.getFreeQuantity();
-                        pi.setLandedCost(totalPieces > 0 ? breakdown.getNetAmount().divide(BigDecimal.valueOf(totalPieces), 4, RoundingMode.HALF_UP) : BigDecimal.ZERO);
+                        BigDecimal totalPacks = packsBigDecimal.add(BigDecimal.valueOf(line.getFreeQuantity()).divide(multiplier, 8, RoundingMode.HALF_UP));
+                        pi.setLandedCost(totalPacks.compareTo(BigDecimal.ZERO) > 0 ? breakdown.getNetAmount().divide(totalPacks, 4, RoundingMode.HALF_UP) : BigDecimal.ZERO);
 
                         baseTotal = baseTotal.add(grossLine);
                         taxTotal = taxTotal.add(breakdown.getTotalTax());
@@ -815,17 +847,36 @@ public class InvoiceReviewController {
                         pitems.add(pi);
                     }
                     
+                    BigDecimal finalTax = (inv.getTaxAmount() != null && inv.getTaxAmount().compareTo(BigDecimal.ZERO) > 0) ? inv.getTaxAmount() : taxTotal;
+                    BigDecimal finalNet = (inv.getGrandTotal() != null && inv.getGrandTotal().compareTo(BigDecimal.ZERO) > 0) ? inv.getGrandTotal() : baseTotal.add(taxTotal);
+                    BigDecimal finalSub = finalNet.subtract(finalTax);
+
+                    BigDecimal cgstVal = cgstTotal;
+                    BigDecimal sgstVal = sgstTotal;
+                    BigDecimal igstVal = igstTotal;
+                    if (finalTax.compareTo(taxTotal) != 0) {
+                        if (isInterstate) {
+                            igstVal = finalTax;
+                            cgstVal = BigDecimal.ZERO;
+                            sgstVal = BigDecimal.ZERO;
+                        } else {
+                            cgstVal = finalTax.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
+                            sgstVal = cgstVal;
+                            igstVal = BigDecimal.ZERO;
+                        }
+                    }
+
                     pinv.setItems(pitems);
-                    pinv.setTotalAmount(baseTotal);
-                    pinv.setTaxAmount(taxTotal);
-                    pinv.setCgstAmount(cgstTotal);
-                    pinv.setSgstAmount(sgstTotal);
-                    pinv.setIgstAmount(igstTotal);
+                    pinv.setTotalAmount(finalSub);
+                    pinv.setTaxAmount(finalTax);
+                    pinv.setCgstAmount(cgstVal);
+                    pinv.setSgstAmount(sgstVal);
+                    pinv.setIgstAmount(igstVal);
                     pinv.setDiscountAmount(BigDecimal.ZERO);
                     pinv.setOtherCharges(BigDecimal.ZERO);
                     pinv.setRoundOff(BigDecimal.ZERO);
-                    pinv.setNetAmount(baseTotal.add(taxTotal));
-                    pinv.setPaidAmount(pinv.getNetAmount());
+                    pinv.setNetAmount(finalNet);
+                    pinv.setPaidAmount(finalNet);
                     pinv.setBalanceAmount(BigDecimal.ZERO);
                     
                     // Save purchase within current transaction

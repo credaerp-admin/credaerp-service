@@ -239,7 +239,10 @@ public class DayClosureController implements Initializable {
         BigDecimal expected = currentClosure.getOpeningBalance()
                 .add(currentClosure.getSystemCash())
                 .add(currentClosure.getSystemUpi())
-                .add(currentClosure.getSystemCard());
+                .add(currentClosure.getSystemCard())
+                .add(currentClosure.getSystemBankTransfer())
+                .add(currentClosure.getSystemCredit())
+                .add(currentClosure.getSystemOther());
         currentClosure.setSystemTotalExpected(expected);
         systemTotalLabel.setText(String.format("Rs. %,.2f", expected));
     }

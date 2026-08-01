@@ -65,6 +65,13 @@ public class ProductResolutionService {
                     if (extItem.getHsnCode() == null || extItem.getHsnCode().trim().isEmpty()) {
                         extItem.setHsnCode(item.getHsnCode());
                     }
+
+                    // Net Qty Translation
+                    java.math.BigDecimal ratio = item.getEffectivePackSize();
+                    if (ratio != null && ratio.compareTo(java.math.BigDecimal.ONE) > 0) {
+                        extItem.setEffectivePackSize(ratio);
+                    }
+
                     return;
                 }
             }
@@ -96,6 +103,11 @@ public class ProductResolutionService {
             if (extItem.getHsnCode() == null || extItem.getHsnCode().trim().isEmpty()) {
                 extItem.setHsnCode(bestMatch.getHsnCode());
             }
+
+            java.math.BigDecimal ratio = bestMatch.getEffectivePackSize();
+            if (ratio != null && ratio.compareTo(java.math.BigDecimal.ONE) > 0) {
+                extItem.setEffectivePackSize(ratio);
+            }
         } else if (bestMatch != null && highestSimilarity >= 0.70) {
             extItem.setMatchedItemId(bestMatch.getId());
             extItem.setMatchedItemName(bestMatch.getName());
@@ -106,6 +118,11 @@ public class ProductResolutionService {
             }
             if (extItem.getHsnCode() == null || extItem.getHsnCode().trim().isEmpty()) {
                 extItem.setHsnCode(bestMatch.getHsnCode());
+            }
+
+            java.math.BigDecimal ratio = bestMatch.getEffectivePackSize();
+            if (ratio != null && ratio.compareTo(java.math.BigDecimal.ONE) > 0) {
+                extItem.setEffectivePackSize(ratio);
             }
         } else {
             extItem.setStatus("NEW"); // Item doesn't exist, will be created on compile

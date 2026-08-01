@@ -950,8 +950,8 @@ public class ExtendedReportDAO {
                 "COALESCE(ib.quantity, 0) AS stock_qty, " +
                 "COALESCE(ib.purchase_rate, 0) AS purchase_rate, " +
                 "COALESCE(ib.mrp, 0) AS mrp, " +
-                "(COALESCE(ib.quantity, 0)::numeric * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
-                "(COALESCE(ib.quantity, 0)::numeric * COALESCE(ib.mrp, 0)) AS mrp_value " +
+                "((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(ib.unit_ratio, i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
+                "((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(ib.unit_ratio, i.ratio, 1), 0)) * COALESCE(ib.mrp, 0)) AS mrp_value " +
                 "FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id AND i.tenant_id = ib.tenant_id " +
                 "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = v.tenant_id " +
@@ -1745,7 +1745,7 @@ public class ExtendedReportDAO {
                 "    ib.expiry_date, " +
                 "    ib.quantity, " +
                 "    ib.purchase_rate, " +
-                "    (ib.quantity * ib.purchase_rate) AS stock_value, " +
+                "    ((ib.quantity::numeric / NULLIF(COALESCE(ib.unit_ratio, i.ratio, 1), 0)) * ib.purchase_rate) AS stock_value, " +
                 "    EXTRACT(DAY FROM (CURRENT_TIMESTAMP - ib.created_at)) AS age_in_days, " +
                 "    CASE " +
                 "        WHEN EXTRACT(DAY FROM (CURRENT_TIMESTAMP - ib.created_at)) <= 30 THEN '0-30 Days' " +
@@ -1814,8 +1814,8 @@ public class ExtendedReportDAO {
             "        i.name AS item_name, " +
             "        i.net_content, " +
             "        c.name AS category_name, " +
-            "        COALESCE(SUM(ib.quantity), 0) AS total_stock_packs, " +
-            "        COALESCE(SUM(ib.quantity * ib.purchase_rate), 0) AS total_stock_value, " +
+            "        COALESCE(SUM(ib.quantity::numeric / NULLIF(COALESCE(ib.unit_ratio, i.ratio, 1), 0)), 0) AS total_stock_packs, " +
+            "        COALESCE(SUM((ib.quantity::numeric / NULLIF(COALESCE(ib.unit_ratio, i.ratio, 1), 0)) * ib.purchase_rate), 0) AS total_stock_value, " +
             "        MIN(ib.created_at) AS oldest_stock_date " +
             "    FROM item i " +
             "    LEFT JOIN item_batch ib ON i.id = ib.item_id " +

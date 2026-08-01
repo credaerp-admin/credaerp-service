@@ -52,7 +52,7 @@ public class DashboardControllerTest extends BaseControllerTest {
     public void testStatsLoading() {
         DashboardStats stats = new DashboardStats(
             100, 5, BigDecimal.valueOf(5000.0), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-            BigDecimal.ZERO, BigDecimal.ZERO, 0, 0, java.util.Collections.emptyMap(), java.util.Collections.emptyMap(),
+            BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0, 0, java.util.Collections.emptyMap(), java.util.Collections.emptyMap(),
             0, 0, BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO, 0, 0
         );
         

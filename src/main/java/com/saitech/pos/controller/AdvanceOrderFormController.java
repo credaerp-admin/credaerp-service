@@ -10,6 +10,12 @@ import com.saitech.pos.model.Item;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.PrinterUtil;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Scene;
+import javafx.scene.control.ScrollPane;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
 import javafx.animation.PauseTransition;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -195,7 +201,8 @@ public class AdvanceOrderFormController implements Initializable {
         for (MedicineRow row : medicineRows) {
             if (row.isValid()) {
                 BigDecimal mrp = row.selectedItem.getMrp() != null ? row.selectedItem.getMrp() : BigDecimal.ZERO;
-                total = total.add(mrp.multiply(new BigDecimal(row.parseQty())));
+                BigDecimal ratio = row.selectedItem.getEffectivePackSize();
+                total = total.add(com.saitech.pos.util.PharmacyQuantityUtil.calculateTotalValue(mrp, 0, row.parseQty(), ratio));
             }
         }
         estimatedTotalLabel.setText("Rs. " + String.format("%,.2f", total));
@@ -253,6 +260,7 @@ public class AdvanceOrderFormController implements Initializable {
         private final int index;
         private HBox container;
         private ComboBox<Item> medicineCombo;
+        private Label packSizeLabel;
         private TextField qtyField;
         private Label stockLabel;
         private final ObservableList<Item> itemOptions = FXCollections.observableArrayList();
@@ -349,6 +357,12 @@ public class AdvanceOrderFormController implements Initializable {
                         itemOptions.add(0, n);
                     }
                     syncEditorText(formatItemDisplayText(n));
+                    if (n != null) {
+                        qtyField.setText(String.valueOf(n.getEffectivePackSize().intValue()));
+                        packSizeLabel.setText(String.valueOf(n.getEffectivePackSize().intValue()));
+                    } else {
+                        packSizeLabel.setText("1");
+                    }
                     checkStockForRow(n);
                     updateEstimatedTotal();
                 } finally {
@@ -356,11 +370,16 @@ public class AdvanceOrderFormController implements Initializable {
                 }
             });
 
+            // Pack Size Label
+            packSizeLabel = new Label("1");
+            packSizeLabel.setPrefWidth(60);
+            packSizeLabel.setStyle("-fx-alignment:CENTER; -fx-font-weight:700; -fx-text-fill:-t-text-muted;");
+
             // Quantity field
             qtyField = new TextField("1");
             qtyField.getStyleClass().add("premium-text-field");
             qtyField.setPrefWidth(60);
-            qtyField.setPromptText("Qty");
+            qtyField.setPromptText("Net Qty");
             qtyField.setStyle("-fx-alignment:CENTER;");
             qtyField.textProperty().addListener((obs, o, n) -> {
                 if (!n.matches("\\d*")) qtyField.setText(n.replaceAll("[^\\d]", ""));
@@ -379,7 +398,7 @@ public class AdvanceOrderFormController implements Initializable {
                     "-fx-font-weight:800; -fx-cursor:hand; -fx-padding:4 6;");
             removeBtn.setOnAction(e -> removeRow(this));
 
-            container.getChildren().addAll(numLabel, medicineCombo, qtyField, stockLabel, removeBtn);
+            container.getChildren().addAll(numLabel, medicineCombo, packSizeLabel, qtyField, stockLabel, removeBtn);
             HBox.setHgrow(medicineCombo, Priority.ALWAYS);
             return container;
         }
@@ -494,21 +513,18 @@ public class AdvanceOrderFormController implements Initializable {
             @Override protected void succeeded() {
                 String orderNo = getValue();
                 if (orderNo != null) {
-                    boolean print = AlertUtil.showConfirm("Order Saved",
+                    AlertUtil.showInfo("Order Saved",
                             "Advance Order " + orderNo + " has been created successfully.\n" +
-                            "Out-of-stock items have been automatically added to the procurement queue.\n\n" +
-                            "Would you like to print the order receipt now?", "Print Receipt");
+                            "Out-of-stock items have been automatically added to the procurement queue.");
                     
-                    if (print) {
-                        AppExecutor.runTask(new javafx.concurrent.Task<AdvanceOrder>() {
-                            @Override protected AdvanceOrder call() {
-                                return advanceOrderDAO.getAdvanceOrderByNo(orderNo);
-                            }
-                            @Override protected void succeeded() {
-                                if (getValue() != null) PrinterUtil.printAdvanceOrder(getValue());
-                            }
-                        });
-                    }
+                    AppExecutor.runTask(new javafx.concurrent.Task<AdvanceOrder>() {
+                        @Override protected AdvanceOrder call() {
+                            return advanceOrderDAO.getAdvanceOrderByNo(orderNo);
+                        }
+                        @Override protected void succeeded() {
+                            if (getValue() != null) showPrintPreview(getValue());
+                        }
+                    });
                     
                     if (onSaved != null) onSaved.run();
                     closeForm();
@@ -563,7 +579,8 @@ public class AdvanceOrderFormController implements Initializable {
             if (row.isValid()) {
                 items.add(row.toModel());
                 BigDecimal mrp = row.selectedItem.getMrp() != null ? row.selectedItem.getMrp() : BigDecimal.ZERO;
-                estTotal = estTotal.add(mrp.multiply(new BigDecimal(row.parseQty())));
+                BigDecimal ratio = row.selectedItem.getEffectivePackSize();
+                estTotal = estTotal.add(com.saitech.pos.util.PharmacyQuantityUtil.calculateTotalValue(mrp, 0, row.parseQty(), ratio));
             }
         }
         order.setEstimatedTotalAmount(estTotal);
@@ -591,5 +608,58 @@ public class AdvanceOrderFormController implements Initializable {
             default      -> "-fx-text-fill:#10b981; -fx-font-weight:700;";
         });
         statusLabel.setVisible(true);
+    }
+    
+    private void showPrintPreview(AdvanceOrder order) {
+        try {
+            Stage previewStage = new Stage();
+            previewStage.setTitle("Print Preview - Advance Order " + order.getOrderNo());
+            previewStage.initModality(Modality.WINDOW_MODAL);
+            previewStage.initOwner(saveBtn.getScene().getWindow());
+
+            javafx.scene.layout.VBox previewContent = (javafx.scene.layout.VBox) PrinterUtil.createAdvanceOrderContent(order);
+
+            ScrollPane scrollPane = new ScrollPane(previewContent);
+            scrollPane.setFitToWidth(true);
+            scrollPane.setStyle("-fx-background-color: white;");
+            scrollPane.setPrefViewportWidth(800);
+            scrollPane.setPrefViewportHeight(900);
+
+            javafx.scene.control.Button printButton = new javafx.scene.control.Button("🖨️ Print");
+            printButton.setStyle(
+                    "-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            printButton.setOnAction(e -> {
+                PrinterUtil.printAdvanceOrder(order);
+                previewStage.close();
+            });
+
+            javafx.scene.control.Button savePdfButton = new javafx.scene.control.Button("Save PDF");
+            savePdfButton.setStyle(
+                    "-fx-background-color: #1f5f8b; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            savePdfButton.setOnAction(e -> {
+                savePdfButton.setDisable(true);
+                PrinterUtil.exportAdvanceOrderToPdf(order, exported -> savePdfButton.setDisable(false));
+            });
+
+            javafx.scene.control.Button closeButton = new javafx.scene.control.Button("Close");
+            closeButton.setStyle(
+                    "-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            closeButton.setOnAction(e -> previewStage.close());
+
+            javafx.scene.layout.HBox buttonBar = new javafx.scene.layout.HBox(20, printButton, savePdfButton, closeButton);
+            buttonBar.setAlignment(Pos.CENTER);
+            buttonBar.setPadding(new Insets(15));
+            buttonBar.setStyle("-fx-background-color: #f5f5f5;");
+
+            javafx.scene.layout.VBox root = new javafx.scene.layout.VBox(10, scrollPane, buttonBar);
+            root.setStyle("-fx-background-color: #f0f0f0; -fx-padding: 10;");
+
+            Scene scene = new Scene(root, 900, 1000);
+            previewStage.setScene(scene);
+            previewStage.show();
+        } catch (Exception e) {
+            logger.error("Error showing print preview for Advance Order", e);
+            showStatus("❌ Error showing print preview", "error");
+        }
     }
 }

@@ -49,6 +49,12 @@ public class SaleItem {
     private BigDecimal netAmount = BigDecimal.ZERO;        // Final amount = Item Price + Tax + Cess
     private BigDecimal purchaseRate = BigDecimal.ZERO;      // Your cost price
 
+    // Phase 2 Pharmacy Pack-Size & Unit-Pricing fields
+    private BigDecimal packSize;
+    private BigDecimal salePackPrice;
+    private BigDecimal unitSalePrice;
+    private BigDecimal netQuantityUnits;
+
     // Transient fields for invoice-level discount distribution
     private BigDecimal allocatedDiscount = BigDecimal.ZERO;
     private BigDecimal adjustedTaxableValue = BigDecimal.ZERO;

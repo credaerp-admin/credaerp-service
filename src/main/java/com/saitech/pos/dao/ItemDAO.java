@@ -508,27 +508,75 @@ public class ItemDAO {
     }
 
     public boolean deleteItem(int id) {
-        String sql = "UPDATE item SET is_active = false WHERE id = ? AND tenant_id = ?";
-        try (Connection conn = DatabaseUtil.getConnection();
-                PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, id);
-            ps.setInt(2, TenantContext.getCurrentTenantId());
-            boolean success = ps.executeUpdate() > 0;
-            if (success) {
-                auditDAO.log("item", id, "DELETE", "Soft deleted item with ID: " + id);
-                CacheManager.removeByPrefix("item_search_" + TenantContext.getCurrentTenantId() + "_");
-                CacheManager.remove("item_all_" + TenantContext.getCurrentTenantId());
-                
-                Item deletedItem = new Item();
-                deletedItem.setId(id);
-                deletedItem.setActive(false);
-                EventBus.publish(new ItemUpdatedEvent(deletedItem));
+        com.saitech.pos.model.User user = com.saitech.pos.util.SessionManager.getCurrentUser();
+        int userId = user != null ? user.getId() : 0;
+        return archiveItem(id, userId, "Item soft-deleted from inventory master");
+    }
+
+    public boolean archiveItem(int id, int userId, String reason) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            validateItemCanBeArchived(conn, id, tenantId);
+
+            String sql = "UPDATE item SET is_active = false, archived_at = CURRENT_TIMESTAMP, archived_by = ?, archive_reason = ? WHERE id = ? AND tenant_id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                if (userId > 0) {
+                    ps.setInt(1, userId);
+                } else {
+                    ps.setNull(1, java.sql.Types.INTEGER);
+                }
+                ps.setString(2, reason != null ? reason : "Archived");
+                ps.setInt(3, id);
+                ps.setInt(4, tenantId);
+                boolean success = ps.executeUpdate() > 0;
+                if (success) {
+                    auditDAO.log("item", id, "DELETE", "Archived item ID: " + id + " Reason: " + reason);
+                    CacheManager.removeByPrefix("item_search_" + tenantId + "_");
+                    CacheManager.remove("item_all_" + tenantId);
+
+                    Item deletedItem = new Item();
+                    deletedItem.setId(id);
+                    deletedItem.setActive(false);
+                    EventBus.publish(new ItemUpdatedEvent(deletedItem));
+                }
+                return success;
             }
-            return success;
         } catch (SQLException e) {
-            logger.error("Error deleting item: {}", id, e);
+            logger.error("Error archiving item: {}", id, e);
+        } catch (IllegalStateException e) {
+            logger.warn("Blocked deactivation for item {}: {}", id, e.getMessage());
+            throw e;
         }
         return false;
+    }
+
+    private void validateItemCanBeArchived(Connection conn, int itemId, int tenantId) throws SQLException {
+        String sql = "SELECT COUNT(*) AS blocked_count FROM (" +
+                "SELECT 1 FROM item_batch WHERE item_id = ? AND tenant_id = ? " +
+                "UNION ALL " +
+                "SELECT 1 FROM inventory_ledger WHERE item_id = ? AND tenant_id = ? " +
+                "UNION ALL " +
+                "SELECT 1 FROM purchase_item WHERE item_id = ? AND tenant_id = ? " +
+                "UNION ALL " +
+                "SELECT 1 FROM sales_item WHERE item_id = ? AND tenant_id = ? " +
+                "UNION ALL " +
+                "SELECT 1 FROM sales_return_item WHERE item_id = ? AND tenant_id = ? " +
+                "UNION ALL " +
+                "SELECT 1 FROM purchase_return_item WHERE item_id = ? AND tenant_id = ?" +
+                ") refs";
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            int index = 1;
+            for (int i = 0; i < 6; i++) {
+                ps.setInt(index++, itemId);
+                ps.setInt(index++, tenantId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getInt(1) > 0) {
+                    throw new IllegalStateException("Item has stock or transactional references and cannot be deactivated.");
+                }
+            }
+        }
     }
 
     public List<ItemBatch> getBatchesForItem(int itemId) {
@@ -808,6 +856,14 @@ public class ItemDAO {
         item.setStyleCode(JdbcUtil.safeGetString(rs, "style_code"));
         item.setMaterial(JdbcUtil.safeGetString(rs, "material"));
         item.setGender(JdbcUtil.safeGetString(rs, "gender"));
+        item.setPackSize(JdbcUtil.safeGetBigDecimal(rs, "pack_size"));
+        item.setPurchasePackPrice(JdbcUtil.safeGetBigDecimal(rs, "purchase_pack_price"));
+        item.setSalePackPrice(JdbcUtil.safeGetBigDecimal(rs, "sale_pack_price"));
+        item.setUnitPurchasePrice(JdbcUtil.safeGetBigDecimal(rs, "unit_purchase_price"));
+        item.setUnitSalePrice(JdbcUtil.safeGetBigDecimal(rs, "unit_sale_price"));
+        item.setArchivedAt(JdbcUtil.safeGetLocalDateTime(rs, "archived_at"));
+        item.setArchivedBy(JdbcUtil.safeGetInt(rs, "archived_by"));
+        item.setArchiveReason(JdbcUtil.safeGetString(rs, "archive_reason"));
 
         return item;
     }

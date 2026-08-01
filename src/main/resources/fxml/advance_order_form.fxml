@@ -101,7 +101,8 @@
                 <HBox spacing="8" style="-fx-padding:4 0 2 0;">
                     <Label text="#" prefWidth="22" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
                     <Label text="Medicine Name / Generic" prefWidth="320" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
-                    <Label text="Qty" prefWidth="60" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
+                    <Label text="Pack Size" prefWidth="60" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
+                    <Label text="Net Qty" prefWidth="60" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
                     <Label text="Stock Status" prefWidth="160" styleClass="details-label" style="-fx-text-fill: -t-text-muted;"/>
                 </HBox>
 
