@@ -51,9 +51,24 @@ public class DashboardControllerTest extends BaseControllerTest {
     @Test
     public void testStatsLoading() {
         DashboardStats stats = new DashboardStats(
-            100, 5, BigDecimal.valueOf(5000.0), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-            BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0, 0, java.util.Collections.emptyMap(), java.util.Collections.emptyMap(),
-            0, 0, BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO, 0, 0
+            100, 5,
+            BigDecimal.valueOf(5000.0),  // todaySale (ex-GST, internal)
+            BigDecimal.valueOf(5000.0),  // todaySaleNet (GST-incl, shown on card)
+            BigDecimal.ZERO,             // todayPurchase
+            BigDecimal.ZERO,             // monthSale
+            BigDecimal.ZERO,             // monthSaleNet
+            BigDecimal.ZERO,             // monthPurchase
+            BigDecimal.ZERO,             // cashInHand
+            BigDecimal.ZERO,             // bankBalance
+            0, 0,                        // totalCustomers, totalVendors
+            java.util.Collections.emptyMap(),  // monthlySales
+            java.util.Collections.emptyMap(),  // paymentModeSplit
+            0, 0,                        // expiredItems, expiringSoonItems
+            BigDecimal.ZERO,             // grossProfit
+            BigDecimal.ZERO,             // expiryValueRisk
+            0,                           // heldSalesCount
+            BigDecimal.ZERO,             // heldSalesValue
+            0, 0                         // advanceOrdersActive, advanceOrdersReady
         );
         
         when(dashboardDAO.getDashboardStats()).thenReturn(stats);

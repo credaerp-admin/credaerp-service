@@ -27,12 +27,12 @@ public class YearEndDAO {
 
     public record PreFlightResult(
             int unclosedShifts, int heldSales, int activeAdvanceOrders,
-            int unfiledGstMonths, int negativeStockItems, boolean alreadyClosed) {
+            int unfiledGstMonths, int negativeStockItems, int expiredStockItems, boolean alreadyClosed) {
         public boolean hasBlockingIssues() {
             return unclosedShifts > 0 || heldSales > 0 || negativeStockItems > 0 || alreadyClosed;
         }
         public boolean hasWarnings() {
-            return activeAdvanceOrders > 0 || unfiledGstMonths > 0;
+            return activeAdvanceOrders > 0 || unfiledGstMonths > 0 || expiredStockItems > 0;
         }
     }
     private final ConnectionProvider connectionProvider;
@@ -72,10 +72,13 @@ public class YearEndDAO {
             int negStock = queryInt(conn,
                 "SELECT COUNT(*) FROM item_batch WHERE tenant_id=? AND quantity<0",
                 tenantId);
+            int expiredStock = queryInt(conn,
+                "SELECT COUNT(*) FROM item_batch WHERE tenant_id=? AND quantity>0 AND expiry_date IS NOT NULL AND expiry_date < CURRENT_DATE",
+                tenantId);
             boolean closed = queryInt(conn,
                 "SELECT COUNT(*) FROM financial_year_closure WHERE tenant_id=? AND fy_end_date=?",
                 tenantId, java.sql.Date.valueOf(fyEnd)) > 0;
-            return new PreFlightResult(unclosed, held, advOrders, unfiledGst, negStock, closed);
+            return new PreFlightResult(unclosed, held, advOrders, unfiledGst, negStock, expiredStock, closed);
         } catch (SQLException e) {
             logger.error("Pre-flight check failed", e);
             throw new IllegalStateException("Could not run pre-flight checks.", e);
@@ -126,9 +129,15 @@ public class YearEndDAO {
                 snapshotBalances(conn, closureId, tenantId);
                 snapshotGstDigest(conn, closureId, fyStart, fyEnd, tenantId);
 
+                // 2b. ITC Reversal for expired/written-off stock (GAP 2)
+                computeItcReversalForExpiredStock(conn, closureId, fyStart, fyEnd, tenantId);
+
                 // 3. Accounting Carry-Forward
                 carryForwardCustomerBalances(conn, tenantId);
                 carryForwardVendorBalances(conn, tenantId);
+
+                // 3b. ITC Carry-Forward at FY boundary (March closing → April opening)
+                carryForwardItcAtYearEnd(conn, fyEnd, tenantId);
 
                 // 4. Transaction Locking
                 lockTransactions(conn, fyStart, fyEnd, tenantId);
@@ -284,16 +293,138 @@ public class YearEndDAO {
     }
 
     private void snapshotGstDigest(Connection conn, int closureId, LocalDate start, LocalDate end, int tenantId) throws SQLException {
-        String sql = "INSERT INTO financial_year_closure_gst (closure_id, total_sales_taxable, total_sales_cgst, total_sales_sgst, total_sales_igst, total_sales_net, tenant_id) " +
-                "SELECT ?, SUM(taxable_amount), SUM(cgst_amount), SUM(sgst_amount), SUM(igst_amount), SUM(total_amount), ? " +
+        // Phase 1: Insert with sales data
+        String sqlSales = "INSERT INTO financial_year_closure_gst " +
+                "(closure_id, total_sales_taxable, total_sales_cgst, total_sales_sgst, total_sales_igst, total_sales_net, invoice_count, tenant_id) " +
+                "SELECT ?, COALESCE(SUM(taxable_amount),0), COALESCE(SUM(cgst_amount),0), COALESCE(SUM(sgst_amount),0), " +
+                "COALESCE(SUM(igst_amount),0), COALESCE(SUM(total_amount),0), COUNT(*), ? " +
                 "FROM sales_invoice WHERE tenant_id = ? AND invoice_date >= ? AND invoice_date <= ? AND (status IS NULL OR status != 'CANCELLED')";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sqlSales)) {
             ps.setInt(1, closureId);
             ps.setInt(2, tenantId);
             ps.setInt(3, tenantId);
             ps.setDate(4, Date.valueOf(start));
             ps.setDate(5, Date.valueOf(end));
             ps.executeUpdate();
+        }
+
+        // Phase 2: Update with purchase data
+        String sqlPurchase = "UPDATE financial_year_closure_gst SET " +
+                "total_purchase_taxable = sub.ptax, total_purchase_cgst = sub.pcgst, " +
+                "total_purchase_sgst = sub.psgst, total_purchase_igst = sub.pigst, total_purchase_net = sub.pnet " +
+                "FROM (SELECT COALESCE(SUM(total_amount),0) AS ptax, COALESCE(SUM(cgst_amount),0) AS pcgst, " +
+                "COALESCE(SUM(sgst_amount),0) AS psgst, COALESCE(SUM(igst_amount),0) AS pigst, " +
+                "COALESCE(SUM(net_amount),0) AS pnet " +
+                "FROM purchase_invoice WHERE tenant_id = ? AND invoice_date >= ? AND invoice_date <= ?) sub " +
+                "WHERE closure_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sqlPurchase)) {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, Date.valueOf(start));
+            ps.setDate(3, Date.valueOf(end));
+            ps.setInt(4, closureId);
+            ps.executeUpdate();
+        }
+
+        // Phase 3: Update with sales returns total
+        String sqlSalesReturns = "UPDATE financial_year_closure_gst SET total_sales_returns = sub.sr_net, " +
+                "return_count = sub.sr_count " +
+                "FROM (SELECT COALESCE(SUM(net_amount),0) AS sr_net, COUNT(*) AS sr_count " +
+                "FROM sales_return WHERE tenant_id = ? AND return_date >= ? AND return_date <= ?) sub " +
+                "WHERE closure_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sqlSalesReturns)) {
+            ps.setInt(1, tenantId);
+            ps.setTimestamp(2, Timestamp.valueOf(start.atStartOfDay()));
+            ps.setTimestamp(3, Timestamp.valueOf(end.atTime(23, 59, 59)));
+            ps.setInt(4, closureId);
+            ps.executeUpdate();
+        }
+
+        // Phase 4: Update with purchase returns total
+        String sqlPurchaseReturns = "UPDATE financial_year_closure_gst SET total_purchase_returns = sub.pr_net " +
+                "FROM (SELECT COALESCE(SUM(net_amount),0) AS pr_net " +
+                "FROM purchase_return WHERE tenant_id = ? AND return_date >= ? AND return_date <= ?) sub " +
+                "WHERE closure_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sqlPurchaseReturns)) {
+            ps.setInt(1, tenantId);
+            ps.setTimestamp(2, Timestamp.valueOf(start.atStartOfDay()));
+            ps.setTimestamp(3, Timestamp.valueOf(end.atTime(23, 59, 59)));
+            ps.setInt(4, closureId);
+            ps.executeUpdate();
+        }
+
+        // Phase 5: Compute annual turnover and ITC figures
+        String sqlFinalize = "UPDATE financial_year_closure_gst SET " +
+                "annual_turnover = COALESCE(total_sales_net,0) - COALESCE(total_sales_returns,0), " +
+                "itc_available = COALESCE(total_purchase_cgst,0) + COALESCE(total_purchase_sgst,0) + COALESCE(total_purchase_igst,0), " +
+                "itc_claimed = COALESCE(total_purchase_cgst,0) + COALESCE(total_purchase_sgst,0) + COALESCE(total_purchase_igst,0) " +
+                "WHERE closure_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sqlFinalize)) {
+            ps.setInt(1, closureId);
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * GAP 2: Compute ITC reversal for expired stock batches and stock write-offs.
+     * 
+     * For pharmacy: expired stock that has qty > 0 still sitting in inventory means the GST
+     * paid on purchase of those goods should be reversed (ITC reversal under Rule 43).
+     * Similarly, stock written off via stock adjustments (negative differences) during the FY
+     * represents goods no longer available for taxable supply.
+     */
+    private void computeItcReversalForExpiredStock(Connection conn, int closureId, LocalDate fyStart, LocalDate fyEnd, int tenantId) throws SQLException {
+        BigDecimal expiredStockItcReversal = BigDecimal.ZERO;
+        BigDecimal writeOffItcReversal = BigDecimal.ZERO;
+
+        // 1. Expired batches: compute GST paid on expired stock still in inventory
+        // GST component = purchase_rate * tax_percentage / 100 for each expired batch unit
+        // Join through item → tax table (item.tax_id → tax.percentage) — item has no direct gst_rate column
+        String sqlExpired = "SELECT COALESCE(SUM(ib.quantity * ib.purchase_rate * COALESCE(t.percentage, 0) / 100), 0) " +
+                "FROM item_batch ib " +
+                "JOIN item i ON ib.item_id = i.id " +
+                "LEFT JOIN tax t ON i.tax_id = t.id " +
+                "WHERE ib.tenant_id = ? AND ib.quantity > 0 AND ib.expiry_date IS NOT NULL AND ib.expiry_date <= ?";
+        try (PreparedStatement ps = conn.prepareStatement(sqlExpired)) {
+            ps.setInt(1, tenantId);
+            ps.setDate(2, Date.valueOf(fyEnd));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getBigDecimal(1) != null) expiredStockItcReversal = rs.getBigDecimal(1);
+            }
+        }
+
+        // Stock write-offs: sum of GST on negative stock adjustments during the FY
+        // Join through item → tax table for GST rate
+        String sqlWriteOff = "SELECT COALESCE(SUM(ABS(sal.difference) * ib.purchase_rate * COALESCE(t.percentage, 0) / 100), 0) " +
+                "FROM stock_adjustment_log sal " +
+                "JOIN item_batch ib ON sal.batch_id = ib.id " +
+                "JOIN item i ON sal.item_id = i.id " +
+                "LEFT JOIN tax t ON i.tax_id = t.id " +
+                "WHERE sal.tenant_id = ? AND sal.difference < 0 " +
+                "AND sal.adjustment_date >= ? AND sal.adjustment_date <= ?";
+        try (PreparedStatement ps = conn.prepareStatement(sqlWriteOff)) {
+            ps.setInt(1, tenantId);
+            ps.setTimestamp(2, Timestamp.valueOf(fyStart.atStartOfDay()));
+            ps.setTimestamp(3, Timestamp.valueOf(fyEnd.atTime(23, 59, 59)));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getBigDecimal(1) != null) writeOffItcReversal = rs.getBigDecimal(1);
+            }
+        }
+
+        BigDecimal totalReversal = expiredStockItcReversal.add(writeOffItcReversal);
+
+        if (totalReversal.compareTo(BigDecimal.ZERO) > 0) {
+            // Update the GST digest: reduce itc_claimed by the reversal amount
+            String sqlUpdate = "UPDATE financial_year_closure_gst SET " +
+                    "itc_claimed = GREATEST(COALESCE(itc_claimed, 0) - ?, 0) " +
+                    "WHERE closure_id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(sqlUpdate)) {
+                ps.setBigDecimal(1, totalReversal);
+                ps.setInt(2, closureId);
+                ps.executeUpdate();
+            }
+
+            logger.info("ITC Reversal computed for closure {}: expired_stock={}, write_offs={}, total_reversal={}",
+                    closureId, expiredStockItcReversal, writeOffItcReversal, totalReversal);
         }
     }
 
@@ -311,6 +442,62 @@ public class YearEndDAO {
             ps.setInt(1, tenantId);
             ps.executeUpdate();
         }
+    }
+
+    /**
+     * GAP 7 Fix: Carry forward the closing ITC balance from March (last month of FY)
+     * to April (first month of next FY) during year-end closure.
+     */
+    private void carryForwardItcAtYearEnd(Connection conn, LocalDate fyEnd, int tenantId) throws SQLException {
+        // March of the closing FY (e.g., "032026" for FY 2025-26 ending 31-Mar-2026)
+        String marchPeriod = String.format("%02d%04d", fyEnd.getMonthValue(), fyEnd.getYear());
+        // April of the next FY (e.g., "042026")
+        LocalDate nextFyStart = fyEnd.plusDays(1);
+        String aprilPeriod = String.format("%02d%04d", nextFyStart.getMonthValue(), nextFyStart.getYear());
+        String nextFyLabel = buildFinancialYearLabel(nextFyStart);
+
+        // Read closing ITC balance from March
+        BigDecimal closingItc = BigDecimal.ZERO;
+        String sqlRead = "SELECT closing_itc_balance FROM gst_filing_period WHERE tenant_id = ? AND tax_period = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sqlRead)) {
+            ps.setInt(1, tenantId);
+            ps.setString(2, marchPeriod);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getBigDecimal(1) != null) {
+                    closingItc = rs.getBigDecimal(1);
+                }
+            }
+        }
+
+        // If no explicit closing balance, compute from total purchase GST minus purchase return GST
+        if (closingItc.compareTo(BigDecimal.ZERO) == 0) {
+            String sqlComputeItc = "SELECT COALESCE(SUM(cgst_amount + sgst_amount + igst_amount), 0) " +
+                    "FROM purchase_invoice WHERE tenant_id = ? AND itc_eligible = true " +
+                    "AND invoice_date >= ? AND invoice_date <= ?";
+            LocalDate fyStart = LocalDate.of(fyEnd.getYear() - (fyEnd.getMonthValue() >= 4 ? 0 : 1), 4, 1);
+            try (PreparedStatement ps = conn.prepareStatement(sqlComputeItc)) {
+                ps.setInt(1, tenantId);
+                ps.setDate(2, Date.valueOf(fyStart));
+                ps.setDate(3, Date.valueOf(fyEnd));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) closingItc = rs.getBigDecimal(1);
+                }
+            }
+        }
+
+        // Upsert April opening ITC balance
+        String sqlUpsert = "INSERT INTO gst_filing_period (tenant_id, financial_year, tax_period, opening_itc_balance, updated_at) " +
+                "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) " +
+                "ON CONFLICT (tenant_id, tax_period) DO UPDATE SET opening_itc_balance = EXCLUDED.opening_itc_balance, updated_at = CURRENT_TIMESTAMP";
+        try (PreparedStatement ps = conn.prepareStatement(sqlUpsert)) {
+            ps.setInt(1, tenantId);
+            ps.setString(2, nextFyLabel);
+            ps.setString(3, aprilPeriod);
+            ps.setBigDecimal(4, closingItc);
+            ps.executeUpdate();
+        }
+
+        logger.info("ITC carry-forward: March {} closing={} → April {} opening={}", marchPeriod, closingItc, aprilPeriod, closingItc);
     }
 
     private void lockTransactions(Connection conn, LocalDate start, LocalDate end, int tenantId) throws SQLException {
@@ -571,4 +758,332 @@ public class YearEndDAO {
     interface ConnectionProvider {
         Connection getConnection() throws SQLException;
     }
+
+    // ========== GAP 5: Closing Stock Valuation Report ==========
+
+    public record ClosingStockItem(int itemId, String itemName, String barcode,
+                                    int quantity, BigDecimal purchaseRate, BigDecimal sellingRate,
+                                    BigDecimal mrp, BigDecimal costValue, BigDecimal mrpValue) {}
+
+    public List<ClosingStockItem> getClosingStockReport(int closureId) {
+        List<ClosingStockItem> items = new ArrayList<>();
+        String sql = "SELECT item_id, item_name, barcode, quantity, purchase_rate, selling_rate, mrp, cost_value, mrp_value " +
+                "FROM financial_year_closure_item WHERE closure_id = ? ORDER BY item_name";
+        try (Connection conn = connectionProvider.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, closureId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    items.add(new ClosingStockItem(
+                            rs.getInt("item_id"), rs.getString("item_name"), rs.getString("barcode"),
+                            rs.getInt("quantity"), JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"),
+                            JdbcUtil.safeGetBigDecimal(rs, "selling_rate"), JdbcUtil.safeGetBigDecimal(rs, "mrp"),
+                            JdbcUtil.safeGetBigDecimal(rs, "cost_value"), JdbcUtil.safeGetBigDecimal(rs, "mrp_value")));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Failed to load closing stock report for closure {}", closureId, e);
+        }
+        return items;
+    }
+
+    // ========== GAP 6: Trading Account / P&L ==========
+
+    public record TradingAccount(
+            BigDecimal openingStockValue, BigDecimal closingStockValue,
+            BigDecimal totalPurchases, BigDecimal purchaseReturns,
+            BigDecimal totalSales, BigDecimal salesReturns,
+            BigDecimal costOfGoodsSold, BigDecimal grossProfit, String financialYearLabel) {
+    }
+
+    public TradingAccount getTradingAccount(int closureId) {
+        int tenantId = tenantIdSupplier.getAsInt();
+
+        try (Connection conn = connectionProvider.getConnection()) {
+            // 1. Get current closure info
+            BigDecimal closingStockValue = BigDecimal.ZERO;
+            String fyLabel = "";
+            LocalDate fyStart = null, fyEnd = null;
+
+            String sqlClosure = "SELECT financial_year_label, fy_start_date, fy_end_date, total_cost_value FROM financial_year_closure WHERE id = ? AND tenant_id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(sqlClosure)) {
+                ps.setInt(1, closureId);
+                ps.setInt(2, tenantId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        fyLabel = rs.getString("financial_year_label");
+                        fyStart = rs.getDate("fy_start_date").toLocalDate();
+                        fyEnd = rs.getDate("fy_end_date").toLocalDate();
+                        closingStockValue = JdbcUtil.safeGetBigDecimal(rs, "total_cost_value");
+                    }
+                }
+            }
+
+            if (fyStart == null) return null;
+
+            // 2. Get opening stock from PREVIOUS year's closure (if exists)
+            BigDecimal openingStockValue = BigDecimal.ZERO;
+            String sqlPrevClosure = "SELECT total_cost_value FROM financial_year_closure WHERE tenant_id = ? AND fy_end_date < ? AND status = 'CLOSED' ORDER BY fy_end_date DESC LIMIT 1";
+            try (PreparedStatement ps = conn.prepareStatement(sqlPrevClosure)) {
+                ps.setInt(1, tenantId);
+                ps.setDate(2, Date.valueOf(fyStart));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) openingStockValue = JdbcUtil.safeGetBigDecimal(rs, "total_cost_value");
+                }
+            }
+
+            // 3. Get GST digest for this closure
+            BigDecimal totalPurchases = BigDecimal.ZERO, purchaseReturns = BigDecimal.ZERO;
+            BigDecimal totalSales = BigDecimal.ZERO, salesReturns = BigDecimal.ZERO;
+
+            String sqlGst = "SELECT total_purchase_net, total_purchase_returns, total_sales_net, total_sales_returns FROM financial_year_closure_gst WHERE closure_id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(sqlGst)) {
+                ps.setInt(1, closureId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        totalPurchases = JdbcUtil.safeGetBigDecimal(rs, "total_purchase_net");
+                        purchaseReturns = JdbcUtil.safeGetBigDecimal(rs, "total_purchase_returns");
+                        totalSales = JdbcUtil.safeGetBigDecimal(rs, "total_sales_net");
+                        salesReturns = JdbcUtil.safeGetBigDecimal(rs, "total_sales_returns");
+                    }
+                }
+            }
+
+            // 4. Calculate COGS and Gross Profit
+            // COGS = Opening Stock + Net Purchases - Closing Stock
+            BigDecimal netPurchases = totalPurchases.subtract(purchaseReturns);
+            BigDecimal cogs = openingStockValue.add(netPurchases).subtract(closingStockValue);
+            BigDecimal netSales = totalSales.subtract(salesReturns);
+            BigDecimal grossProfit = netSales.subtract(cogs);
+
+            return new TradingAccount(openingStockValue, closingStockValue, totalPurchases, purchaseReturns,
+                    totalSales, salesReturns, cogs, grossProfit, fyLabel);
+
+        } catch (SQLException e) {
+            logger.error("Failed to compute trading account for closure {}", closureId, e);
+            return null;
+        }
+    }
+
+    // ========== GAP 3: GSTR-9 Annual Summary ==========
+
+    public record GstAnnualSummary(
+            BigDecimal salesTaxable, BigDecimal salesCgst, BigDecimal salesSgst, BigDecimal salesIgst, BigDecimal salesNet,
+            BigDecimal purchaseTaxable, BigDecimal purchaseCgst, BigDecimal purchaseSgst, BigDecimal purchaseIgst, BigDecimal purchaseNet,
+            BigDecimal salesReturns, BigDecimal purchaseReturns,
+            BigDecimal annualTurnover, BigDecimal itcAvailable, BigDecimal itcClaimed,
+            int invoiceCount, int returnCount) {}
+
+    public GstAnnualSummary getGstAnnualSummary(int closureId) {
+        String sql = "SELECT total_sales_taxable, total_sales_cgst, total_sales_sgst, total_sales_igst, total_sales_net, " +
+                "total_purchase_taxable, total_purchase_cgst, total_purchase_sgst, total_purchase_igst, total_purchase_net, " +
+                "total_sales_returns, total_purchase_returns, annual_turnover, itc_available, itc_claimed, invoice_count, return_count " +
+                "FROM financial_year_closure_gst WHERE closure_id = ?";
+        try (Connection conn = connectionProvider.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, closureId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return new GstAnnualSummary(
+                            JdbcUtil.safeGetBigDecimal(rs, "total_sales_taxable"),
+                            JdbcUtil.safeGetBigDecimal(rs, "total_sales_cgst"),
+                            JdbcUtil.safeGetBigDecimal(rs, "total_sales_sgst"),
+                            JdbcUtil.safeGetBigDecimal(rs, "total_sales_igst"),
+                            JdbcUtil.safeGetBigDecimal(rs, "total_sales_net"),
+                            JdbcUtil.safeGetBigDecimal(rs, "total_purchase_taxable"),
+                            JdbcUtil.safeGetBigDecimal(rs, "total_purchase_cgst"),
+                            JdbcUtil.safeGetBigDecimal(rs, "total_purchase_sgst"),
+                            JdbcUtil.safeGetBigDecimal(rs, "total_purchase_igst"),
+                            JdbcUtil.safeGetBigDecimal(rs, "total_purchase_net"),
+                            JdbcUtil.safeGetBigDecimal(rs, "total_sales_returns"),
+                            JdbcUtil.safeGetBigDecimal(rs, "total_purchase_returns"),
+                            JdbcUtil.safeGetBigDecimal(rs, "annual_turnover"),
+                            JdbcUtil.safeGetBigDecimal(rs, "itc_available"),
+                            JdbcUtil.safeGetBigDecimal(rs, "itc_claimed"),
+                            JdbcUtil.safeGetInt(rs, "invoice_count"),
+                            JdbcUtil.safeGetInt(rs, "return_count"));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Failed to load GST annual summary for closure {}", closureId, e);
+        }
+        return null;
+    }
+
+    // ========== GAP 8: Dead / Slow-Moving / Non-Moving Stock Report ==========
+
+    public record StockMovementItem(int itemId, String itemName, String barcode,
+                                     int currentStock, BigDecimal stockValue,
+                                     int qtySold, String movementCategory) {}
+
+    /**
+     * Identifies dead stock (0 sales in FY), slow-moving (< threshold), and non-moving items.
+     * @param fyStart start date of the financial year
+     * @param fyEnd end date of the financial year
+     * @param slowMovingThreshold qty sold below this is considered slow-moving
+     */
+    public List<StockMovementItem> getDeadSlowMovingStock(LocalDate fyStart, LocalDate fyEnd, int slowMovingThreshold) {
+        int tenantId = tenantIdSupplier.getAsInt();
+        List<StockMovementItem> items = new ArrayList<>();
+
+        // Left join item_batch (active stock) with sales_item (qty sold during FY)
+        String sql = "SELECT i.id AS item_id, i.name AS item_name, i.barcode, " +
+                "COALESCE(SUM(ib.quantity), 0) AS current_stock, " +
+                "COALESCE(SUM(ib.quantity * ib.purchase_rate), 0) AS stock_value, " +
+                "COALESCE(sold.qty_sold, 0) AS qty_sold " +
+                "FROM item i " +
+                "JOIN item_batch ib ON i.id = ib.item_id AND ib.tenant_id = ? AND ib.quantity > 0 " +
+                "LEFT JOIN (" +
+                "  SELECT si.item_id, SUM(si.quantity) AS qty_sold " +
+                "  FROM sales_item si " +
+                "  JOIN sales_invoice sv ON si.sales_id = sv.id " +
+                "  WHERE sv.tenant_id = ? AND sv.invoice_date >= ? AND sv.invoice_date <= ? " +
+                "  AND (sv.status IS NULL OR sv.status != 'CANCELLED') " +
+                "  GROUP BY si.item_id" +
+                ") sold ON i.id = sold.item_id " +
+                "WHERE i.tenant_id = ? AND i.is_active = true " +
+                "GROUP BY i.id, i.name, i.barcode, sold.qty_sold " +
+                "HAVING COALESCE(SUM(ib.quantity), 0) > 0 " +
+                "ORDER BY COALESCE(sold.qty_sold, 0) ASC, i.name ASC";
+
+        try (Connection conn = connectionProvider.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            ps.setInt(2, tenantId);
+            ps.setDate(3, Date.valueOf(fyStart));
+            ps.setDate(4, Date.valueOf(fyEnd));
+            ps.setInt(5, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int qtySold = rs.getInt("qty_sold");
+                    String category;
+                    if (qtySold == 0) {
+                        category = "DEAD STOCK";
+                    } else if (qtySold <= slowMovingThreshold) {
+                        category = "SLOW MOVING";
+                    } else {
+                        continue; // Skip normal items
+                    }
+                    items.add(new StockMovementItem(
+                            rs.getInt("item_id"), rs.getString("item_name"), rs.getString("barcode"),
+                            rs.getInt("current_stock"),
+                            JdbcUtil.safeGetBigDecimal(rs, "stock_value"),
+                            qtySold, category));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Failed to generate dead/slow-moving stock report", e);
+        }
+        return items;
+    }
+
+    // ========== GAP 9: Physical Stock Audit — Variance Data ==========
+
+    public record StockAuditItem(int batchId, int itemId, String itemName, String batchNo,
+                                  LocalDate expiryDate, int systemQuantity, BigDecimal purchaseRate, BigDecimal mrp) {}
+
+    /**
+     * Returns all active batches with stock > 0 for physical stock audit.
+     * The user enters physical count externally; variance = physical - system.
+     */
+    public List<StockAuditItem> getStockAuditSheet() {
+        int tenantId = tenantIdSupplier.getAsInt();
+        List<StockAuditItem> items = new ArrayList<>();
+
+        String sql = "SELECT ib.id AS batch_id, ib.item_id, i.name AS item_name, ib.batch_no, " +
+                "ib.expiry_date, ib.quantity, ib.purchase_rate, ib.mrp " +
+                "FROM item_batch ib " +
+                "JOIN item i ON ib.item_id = i.id " +
+                "WHERE ib.tenant_id = ? AND ib.quantity > 0 AND i.is_active = true " +
+                "ORDER BY i.name, ib.batch_no";
+
+        try (Connection conn = connectionProvider.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    items.add(new StockAuditItem(
+                            rs.getInt("batch_id"), rs.getInt("item_id"),
+                            rs.getString("item_name"), rs.getString("batch_no"),
+                            rs.getDate("expiry_date") != null ? rs.getDate("expiry_date").toLocalDate() : null,
+                            rs.getInt("quantity"),
+                            JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"),
+                            JdbcUtil.safeGetBigDecimal(rs, "mrp")));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Failed to generate stock audit sheet", e);
+        }
+        return items;
+    }
+
+    // ========== GAP 10: Opening Stock Entry ==========
+
+    public record OpeningStockEntry(int itemId, String itemName, String batchNo,
+                                     LocalDate expiryDate, int quantity,
+                                     BigDecimal purchaseRate, BigDecimal mrp) {}
+
+    /**
+     * Imports opening stock entries for a new financial year or first-time setup.
+     * Creates item_batch records for each entry. Purely for inventory setup.
+     */
+    public int importOpeningStock(List<OpeningStockEntry> entries, String financialYearLabel) {
+        int tenantId = tenantIdSupplier.getAsInt();
+        int imported = 0;
+
+        String sqlBatch = "INSERT INTO item_batch (item_id, batch_no, expiry_date, quantity, purchase_rate, mrp, vendor_id, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, NULL, ?)";
+        String sqlItem = "UPDATE item SET current_stock = current_stock + ? WHERE id = ? AND tenant_id = ?";
+
+        try (Connection conn = connectionProvider.getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement psBatch = conn.prepareStatement(sqlBatch);
+                 PreparedStatement psItem = conn.prepareStatement(sqlItem)) {
+
+                for (OpeningStockEntry entry : entries) {
+                    if (entry.quantity() <= 0) continue;
+
+                    // Insert batch
+                    psBatch.setInt(1, entry.itemId());
+                    psBatch.setString(2, entry.batchNo() != null ? entry.batchNo() : "OPENING-" + financialYearLabel);
+                    if (entry.expiryDate() != null) {
+                        psBatch.setDate(3, Date.valueOf(entry.expiryDate()));
+                    } else {
+                        psBatch.setNull(3, java.sql.Types.DATE);
+                    }
+                    psBatch.setInt(4, entry.quantity());
+                    psBatch.setBigDecimal(5, entry.purchaseRate());
+                    psBatch.setBigDecimal(6, entry.mrp());
+                    psBatch.setInt(7, tenantId);
+                    psBatch.addBatch();
+
+                    // Update master stock
+                    psItem.setInt(1, entry.quantity());
+                    psItem.setInt(2, entry.itemId());
+                    psItem.setInt(3, tenantId);
+                    psItem.addBatch();
+
+                    imported++;
+                }
+
+                psBatch.executeBatch();
+                psItem.executeBatch();
+
+                // Audit log
+                new AuditDAO().log(conn, "item", 0, "OPENING_STOCK",
+                        "Opening stock entry: " + imported + " batches imported for " + financialYearLabel);
+
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                logger.error("Error importing opening stock", e);
+                throw new IllegalStateException("Failed to import opening stock.", e);
+            }
+        } catch (SQLException e) {
+            logger.error("DB connection error for opening stock import", e);
+            throw new IllegalStateException("Database error.", e);
+        }
+        return imported;
+    }
 }
+

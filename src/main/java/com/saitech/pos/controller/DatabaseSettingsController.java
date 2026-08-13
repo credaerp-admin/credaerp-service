@@ -337,6 +337,65 @@ public class DatabaseSettingsController implements Initializable {
         ((Stage) backupPathField.getScene().getWindow()).close();
     }
 
+    @FXML
+    private void handleExportInventory() {
+        exportData("inventory", "Export Inventory (Item Master & Closing Stock)", file -> {
+            com.saitech.pos.util.MigrationExporter.exportInventory(file);
+        });
+    }
+
+    @FXML
+    private void handleExportCustomers() {
+        exportData("customers", "Export Customer Balances", file -> {
+            com.saitech.pos.util.MigrationExporter.exportCustomers(file);
+        });
+    }
+
+    @FXML
+    private void handleExportVendors() {
+        exportData("vendors", "Export Vendor Balances", file -> {
+            com.saitech.pos.util.MigrationExporter.exportVendors(file);
+        });
+    }
+
+    private void exportData(String prefix, String title, ExporterAction action) {
+        javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
+        fileChooser.setTitle(title);
+        fileChooser.setInitialFileName("export_" + prefix + "_" + System.currentTimeMillis() + ".csv");
+        fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("CSV Files", "*.csv"));
+        File file = fileChooser.showSaveDialog(backupPathField.getScene().getWindow());
+
+        if (file != null) {
+            setOperationBusy(true);
+            javafx.concurrent.Task<Void> exportTask = new javafx.concurrent.Task<>() {
+                @Override
+                protected Void call() throws Exception {
+                    action.export(file);
+                    return null;
+                }
+
+                @Override
+                protected void succeeded() {
+                    setOperationBusy(false);
+                    showAlert("Export Successful", "Data exported successfully to:\n" + file.getAbsolutePath());
+                }
+
+                @Override
+                protected void failed() {
+                    setOperationBusy(false);
+                    logger.error("Error exporting data", getException());
+                    showAlert("Export Failed", "Error exporting data: " + getException().getMessage());
+                }
+            };
+            AppExecutor.runTask(exportTask);
+        }
+    }
+
+    @FunctionalInterface
+    private interface ExporterAction {
+        void export(File file) throws Exception;
+    }
+
     private void showAlert(String title, String content) {
         javafx.application.Platform.runLater(() -> {
             Alert alert = new Alert(Alert.AlertType.INFORMATION);

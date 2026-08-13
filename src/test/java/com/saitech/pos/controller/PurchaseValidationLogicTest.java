@@ -35,11 +35,45 @@ class PurchaseValidationLogicTest {
 
     @Test
     void calculatesPurchaseRateFromMrpDiscount() {
+        // MRP 100, 20% discount, 0% GST → ex-GST rate = 100 × 0.80 / 1.00 = 80.00
         assertEquals(new BigDecimal("80.00"),
                 PurchaseController.calculatePurchaseRateFromMrp(new BigDecimal("100.00"), new BigDecimal("20.00"), BigDecimal.ZERO));
-        assertEquals(new BigDecimal("90.00"),
-                PurchaseController.resolvePurchaseRate("", new BigDecimal("100.00"), new BigDecimal("10.00"), BigDecimal.ZERO));
+
+        // MRP 300, 0% discount, 5% GST → ex-GST rate = 300 / 1.05 = 285.71
+        // Net rate (what user sees) = 300.00 (no discount applied)
+        assertEquals(new BigDecimal("285.71"),
+                PurchaseController.calculatePurchaseRateFromMrp(new BigDecimal("300.00"), BigDecimal.ZERO, new BigDecimal("5.00")));
+
+        // MRP 300, 25% discount, 5% GST → ex-GST rate = 300 × 0.75 / 1.05 = 214.29
+        // Net rate (what user sees in green) = 225.00
+        assertEquals(new BigDecimal("214.29"),
+                PurchaseController.calculatePurchaseRateFromMrp(new BigDecimal("300.00"), new BigDecimal("25.00"), new BigDecimal("5.00")));
+
+        // resolvePurchaseRate: explicit rate takes priority
         assertEquals(new BigDecimal("88.50"),
                 PurchaseController.resolvePurchaseRate("88.50", new BigDecimal("100.00"), new BigDecimal("10.00"), BigDecimal.ZERO));
+
+        // resolvePurchaseRate: derive from MRP when no rate given
+        assertEquals(new BigDecimal("90.00"),
+                PurchaseController.resolvePurchaseRate("", new BigDecimal("100.00"), new BigDecimal("10.00"), BigDecimal.ZERO));
+    }
+
+    @Test
+    void netRateFromMrpIsInclusiveAmount() {
+        // netRate = MRP × (1 - disc%) — this is what the user sees (GST-inclusive)
+        // MRP 300, 25% discount → 300 × 0.75 = 225.00
+        assertEquals(new BigDecimal("225.00"),
+                PurchaseController.netRateFromMrp(new BigDecimal("300.00"), new BigDecimal("25.00")));
+
+        // MRP 300, no discount → 300.00
+        assertEquals(new BigDecimal("300.00"),
+                PurchaseController.netRateFromMrp(new BigDecimal("300.00"), BigDecimal.ZERO));
+
+        // Verify: ex-GST rate + 5% GST = inclusive net rate
+        // 214.29 × 1.05 = 225.00 ✓
+        BigDecimal exGst = PurchaseController.calculatePurchaseRateFromMrp(
+                new BigDecimal("300.00"), new BigDecimal("25.00"), new BigDecimal("5.00"));
+        BigDecimal reconstructed = exGst.multiply(new BigDecimal("1.05")).setScale(2, java.math.RoundingMode.HALF_UP);
+        assertEquals(new BigDecimal("225.00"), reconstructed);
     }
 }

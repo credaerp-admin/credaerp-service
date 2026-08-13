@@ -125,6 +125,8 @@ public class PurchaseController implements Initializable {
     @FXML
     private TextField rateField;
     @FXML
+    private Label netRateLabel;   // displays GST-inclusive net rate = MRP × (1 - disc%)
+    @FXML
     private TextField mrpField;
     @FXML
     private TextField cashDiscountField;
@@ -327,27 +329,44 @@ public class PurchaseController implements Initializable {
     }
 
     private void autoCalculatePurchaseRate() {
-        if (isItemSelectionActive || purchaseRateManuallyOverridden) return;
+        if (isItemSelectionActive || purchaseRateManuallyOverridden) {
+            if (netRateLabel != null) netRateLabel.setText("—");
+            return;
+        }
         try {
             String mrpText = mrpField.getText();
-            if (mrpText == null || mrpText.trim().isEmpty()) return;
-            
+            if (mrpText == null || mrpText.trim().isEmpty()) {
+                if (netRateLabel != null) netRateLabel.setText("—");
+                return;
+            }
+
             BigDecimal mrp = new BigDecimal(mrpText.trim());
-            if (mrp.compareTo(BigDecimal.ZERO) <= 0) return;
+            if (mrp.compareTo(BigDecimal.ZERO) <= 0) {
+                if (netRateLabel != null) netRateLabel.setText("—");
+                return;
+            }
 
             BigDecimal vendorDiscount = parseOptionalPercent(vendorMrpDiscountField.getText(), "Vendor MRP discount");
-            
-            // We need tax percentage for the calculation
+
+            // We need tax percentage for the ex-GST calculation
             BigDecimal cgstPct = parseOptionalNonNegativeBigDecimal(cgstPercentField.getText(), "CGST percent");
             BigDecimal sgstPct = parseOptionalNonNegativeBigDecimal(sgstPercentField.getText(), "SGST percent");
             BigDecimal igstPct = parseOptionalNonNegativeBigDecimal(igstPercentField.getText(), "IGST percent");
             BigDecimal taxPercent = cgstPct.add(sgstPct).add(igstPct);
 
+            // Set ex-GST rate in rateField (used by invoice calculation)
             BigDecimal derivedRate = calculatePurchaseRateFromMrp(mrp, vendorDiscount, taxPercent);
             setRateFieldValue(derivedRate.toPlainString(), false);
+
+            // Show inclusive net rate (what pharmacy actually pays vendor)
+            BigDecimal netRate = netRateFromMrp(mrp, vendorDiscount);
+            if (netRateLabel != null) {
+                netRateLabel.setText(String.format("₹ %,.2f", netRate));
+            }
         } catch (Exception e) {
             // Only log, don't show alert during auto-calc as user might be mid-typing
             logger.debug("Auto-calculation skip: " + e.getMessage());
+            if (netRateLabel != null) netRateLabel.setText("—");
         }
     }
 
@@ -1498,21 +1517,51 @@ public class PurchaseController implements Initializable {
             throw new IllegalArgumentException("MRP must be greater than zero.");
         }
         BigDecimal discount = vendorDiscountPercent == null ? BigDecimal.ZERO : vendorDiscountPercent;
-        BigDecimal tax = taxPercent == null ? BigDecimal.ZERO : taxPercent;
+        BigDecimal tax     = taxPercent == null ? BigDecimal.ZERO : taxPercent;
 
         if (discount.compareTo(BigDecimal.ZERO) < 0 || discount.compareTo(new BigDecimal("100")) > 0) {
             throw new IllegalArgumentException("Vendor MRP discount cannot exceed 100.");
         }
-        
-        // Base MRP = MRP / (1 + Tax%)
-        BigDecimal taxDivisor = BigDecimal.ONE.add(tax.divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP));
-        BigDecimal baseMrp = mrp.divide(taxDivisor, 4, RoundingMode.HALF_UP);
-        
-        // Purchase Rate = Base MRP * (1 - Margin%)
+
+        // MRP is GST-inclusive (printed on box).
+        // Vendor discount is applied on MRP → the effective purchase price is also inclusive.
+        // effective inclusive price = MRP × (1 - discount%)
+        //
+        // Our purchase_rate column stores the EX-GST (taxable) value because
+        // TaxCalculationService adds GST on top when building the invoice total.
+        // So we must strip GST out here:
+        //
+        //   purchase_rate (ex-GST) = MRP × (1 - discount%) / (1 + GST%)
+        //
+        // Example: MRP 300, 25% discount, 5% GST
+        //   Inclusive price  = 300 × 0.75       = 225.00
+        //   Ex-GST rate      = 225 / 1.05        = 214.29  ← stored in purchase_rate
+        //   GST (5% on base) = 214.29 × 0.05    =  10.71
+        //   Net paid         = 214.29 + 10.71    = 225.00  ✓
+        //
+        // NOTE: The UI companion method netRateFromMrp() shows 225.00 to the user
+        // so they always see the GST-inclusive amount, not the confusing ex-GST base.
+        BigDecimal taxDivisor = BigDecimal.ONE.add(
+                tax.divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP));
+        BigDecimal inclusivePrice = mrp.multiply(
+                new BigDecimal("100").subtract(discount)
+                        .divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP));
+        return inclusivePrice.divide(taxDivisor, 2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Returns the GST-inclusive net purchase price the pharmacy actually pays the vendor.
+     * This is what is shown to the user in the "Net Rate" display field.
+     *   netRate = MRP × (1 - vendorDiscount%)
+     */
+    static BigDecimal netRateFromMrp(BigDecimal mrp, BigDecimal vendorDiscountPercent) {
+        if (mrp == null || mrp.compareTo(BigDecimal.ZERO) <= 0) return BigDecimal.ZERO;
+        BigDecimal discount = vendorDiscountPercent == null ? BigDecimal.ZERO : vendorDiscountPercent;
         BigDecimal multiplier = new BigDecimal("100").subtract(discount)
                 .divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
-        return baseMrp.multiply(multiplier).setScale(2, RoundingMode.HALF_UP);
+        return mrp.multiply(multiplier).setScale(2, RoundingMode.HALF_UP);
     }
+
 
     static BigDecimal resolvePurchaseRate(String rateText, BigDecimal mrp, BigDecimal vendorDiscountPercent, BigDecimal taxPercent) {
         if (rateText != null && !rateText.trim().isEmpty()) {
@@ -1533,9 +1582,16 @@ public class PurchaseController implements Initializable {
             BigDecimal sgstPct = parseOptionalNonNegativeBigDecimal(sgstPercentField.getText(), "SGST percent");
             BigDecimal igstPct = parseOptionalNonNegativeBigDecimal(igstPercentField.getText(), "IGST percent");
             BigDecimal taxPercent = cgstPct.add(sgstPct).add(igstPct);
-            
+
+            // Set ex-GST rate (what gets taxed in invoice)
             BigDecimal derivedRate = calculatePurchaseRateFromMrp(mrp, vendorDiscount, taxPercent);
             setRateFieldValue(derivedRate.toPlainString(), false);
+
+            // Show inclusive net rate to user
+            BigDecimal netRate = netRateFromMrp(mrp, vendorDiscount);
+            if (netRateLabel != null) {
+                netRateLabel.setText(String.format("₹ %,.2f", netRate));
+            }
         } catch (IllegalArgumentException e) {
             showAlert("Validation Error", e.getMessage());
         }

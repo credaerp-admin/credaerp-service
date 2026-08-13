@@ -169,8 +169,9 @@ def main():
         root = normalize_brand_root(name)
         form = extract_standard_form(name, item.get('unit', ''))
         salt = item.get('salt', '').strip()
+        manufacturer = item.get('manufacturer', '').strip()
         
-        data = MedicineData(mrp=float(mrp), confidence=1, comp1=salt, pack_size=item.get('unit', ''))
+        data = MedicineData(mrp=float(mrp), confidence=1, comp1=salt, manufacturer=manufacturer, pack_size=item.get('unit', ''))
         
         # 1. Composite Match (ROOT + FORM) - Higher precision than exact string
         # TIE-BREAKING: Pick the higher price (Full size usually)

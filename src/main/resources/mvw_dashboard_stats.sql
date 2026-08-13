@@ -1,7 +1,8 @@
--- Materialized View for Dashboard Analytics (v4)
--- OPTIMIZED: Removed correlated subquery in monthly_profit (was causing 47s refresh).
---            Replaced with a pre-aggregated JOIN.
---            Fixed top_selling LIMIT to use RANK() OVER PARTITION for multi-tenant correctness.
+-- Materialized View for Dashboard Analytics (v5)
+-- FIXED: Added today_sale, today_purchase, month_sale, month_sale_net, month_purchase columns.
+--        Fixed gross_profit to use taxable (ex-GST) sales value minus purchase cost —
+--        industry standard: Gross Profit = Net Sales (ex-tax) - COGS.
+--        Previously used net_amount (GST-inclusive) which inflated gross profit incorrectly.
 
 DROP MATERIALIZED VIEW IF EXISTS mvw_dashboard_stats;
 
@@ -121,9 +122,7 @@ expiry_risk AS (
     FROM item_batch ib
     GROUP BY ib.tenant_id
 ),
--- FIX C4: Replace correlated subquery with a pre-aggregated JOIN.
--- OLD: triggered N×subquery (one per invoice row) — caused 47-second MV refresh.
--- NEW: single grouped JOIN over sales_item, then joined once to sales_invoice.
+-- Pre-aggregated item cost per invoice (avoids N×correlated subquery)
 item_cost_agg AS (
     SELECT
         si.sales_id,
@@ -135,15 +134,58 @@ item_cost_agg AS (
     FROM sales_item si
     GROUP BY si.sales_id, si.tenant_id
 ),
+-- FIXED: Gross Profit = Taxable Revenue (ex-GST) - Purchase Cost (ex-GST)
+-- Industry standard: compare like-with-like. total_amount is the ex-tax subtotal on sales_invoice.
+-- This ensures GST collected on behalf of govt is NOT counted as profit.
 monthly_profit AS (
     SELECT
         sinv.tenant_id,
-        SUM(sinv.net_amount - COALESCE(ica.total_cost, 0)) AS gross_profit
+        SUM(sinv.total_amount - COALESCE(ica.total_cost, 0)) AS gross_profit
     FROM sales_invoice sinv
     LEFT JOIN item_cost_agg ica ON ica.sales_id = sinv.id AND ica.tenant_id = sinv.tenant_id
     WHERE sinv.invoice_date >= DATE_TRUNC('month', CURRENT_DATE)
     AND (sinv.status IS NULL OR sinv.status != 'Cancelled')
     GROUP BY sinv.tenant_id
+),
+-- Today's sale & purchase stats (real-time — refreshed with MV)
+today_sale_agg AS (
+    SELECT
+        tenant_id,
+        -- total_amount = taxable (ex-GST) — used for profit calculation display
+        SUM(total_amount) AS today_sale,
+        -- net_amount = GST-inclusive — what the customer actually paid
+        SUM(net_amount)   AS today_sale_net
+    FROM sales_invoice
+    WHERE invoice_date = CURRENT_DATE
+    AND (status IS NULL OR status != 'Cancelled')
+    GROUP BY tenant_id
+),
+month_sale_agg AS (
+    SELECT
+        tenant_id,
+        SUM(total_amount) AS month_sale,
+        SUM(net_amount)   AS month_sale_net
+    FROM sales_invoice
+    WHERE invoice_date >= DATE_TRUNC('month', CURRENT_DATE)
+    AND (status IS NULL OR status != 'Cancelled')
+    GROUP BY tenant_id
+),
+today_purchase_agg AS (
+    SELECT
+        tenant_id,
+        -- net_amount on purchase invoices is what was paid to vendor (GST-inclusive)
+        SUM(net_amount) AS today_purchase
+    FROM purchase_invoice
+    WHERE invoice_date = CURRENT_DATE
+    GROUP BY tenant_id
+),
+month_purchase_agg AS (
+    SELECT
+        tenant_id,
+        SUM(net_amount) AS month_purchase
+    FROM purchase_invoice
+    WHERE invoice_date >= DATE_TRUNC('month', CURRENT_DATE)
+    GROUP BY tenant_id
 )
 SELECT
     t.tenant_id,
@@ -163,6 +205,14 @@ SELECT
     COALESCE(er.expired_items, 0) as expired_items,
     COALESCE(er.expiring_soon_items, 0) as expiring_soon_items,
     COALESCE(mp.gross_profit, 0) as gross_profit,
+    -- Today's real-time stats
+    COALESCE(ts2.today_sale, 0)          as today_sale,
+    COALESCE(ts2.today_sale_net, 0)      as today_sale_net,
+    COALESCE(tp.today_purchase, 0)       as today_purchase,
+    -- Month-to-date stats
+    COALESCE(ms.month_sale, 0)           as month_sale,
+    COALESCE(ms.month_sale_net, 0)       as month_sale_net,
+    COALESCE(mp2.month_purchase, 0)      as month_purchase,
     CURRENT_TIMESTAMP as last_refreshed
 FROM (SELECT DISTINCT tenant_id FROM app_user) t
 LEFT JOIN item_agg i ON t.tenant_id = i.tenant_id
@@ -175,7 +225,11 @@ LEFT JOIN doctor_stats ds ON t.tenant_id = ds.tenant_id
 LEFT JOIN monthly_trends mt ON t.tenant_id = mt.tenant_id
 LEFT JOIN payment_modes pm ON t.tenant_id = pm.tenant_id
 LEFT JOIN expiry_risk er ON t.tenant_id = er.tenant_id
-LEFT JOIN monthly_profit mp ON t.tenant_id = mp.tenant_id;
+LEFT JOIN monthly_profit mp ON t.tenant_id = mp.tenant_id
+LEFT JOIN today_sale_agg ts2 ON t.tenant_id = ts2.tenant_id
+LEFT JOIN today_purchase_agg tp ON t.tenant_id = tp.tenant_id
+LEFT JOIN month_sale_agg ms ON t.tenant_id = ms.tenant_id
+LEFT JOIN month_purchase_agg mp2 ON t.tenant_id = mp2.tenant_id;
 
 -- Unique index required for REFRESH MATERIALIZED VIEW CONCURRENTLY
 CREATE UNIQUE INDEX idx_mvw_dashboard_stats_tenant_id ON mvw_dashboard_stats (tenant_id);

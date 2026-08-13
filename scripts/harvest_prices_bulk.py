@@ -125,17 +125,18 @@ def extract_medicines(html):
                 
     find_skulist(data)
     
-    results = []
     for sku in skus:
         if 'title' in sku and 'price' in sku:
             price_str = str(sku.get('price')).replace('₹', '').replace(',', '').strip()
             try:
                 price_val = float(price_str)
+                manufacturer = sku.get("manufacturer_name") or sku.get("manufacturerName") or sku.get("brand") or sku.get("manufacturer", "")
                 results.append({
                     "name": sku.get("title").upper(),
                     "mrp": price_val,
                     "salt": sku.get("shortComposition", ""),
-                    "unit": sku.get("packSizeLabel", "")
+                    "unit": sku.get("packSizeLabel", ""),
+                    "manufacturer": manufacturer
                 })
             except ValueError:
                 pass
@@ -143,6 +144,15 @@ def extract_medicines(html):
 
 async def main():
     print("Starting Stealth Price Harvester...")
+    
+    alphabets_to_process = ALPHABETS
+    if len(sys.argv) > 1:
+        args = "".join(sys.argv[1:]).lower()
+        alphabets_to_process = "".join([c for c in args if c in ALPHABETS])
+        if not alphabets_to_process:
+            alphabets_to_process = ALPHABETS
+    
+    print(f"Targeting alphabets: {alphabets_to_process.upper()}")
     
     results = []
     # Load previously harvested data if it exists so we don't start from 0
@@ -167,7 +177,7 @@ async def main():
             if item.get('name'):
                 processed_chars.add(item['name'][0].lower())
         
-        for char in ALPHABETS:
+        for char in alphabets_to_process:
             # Skip if we already have data for this character
             if char in processed_chars:
                 print(f"--- Skipping Alphabet {char.upper()} (Already harvested) ---")

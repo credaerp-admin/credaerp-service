@@ -106,35 +106,15 @@ public class DashboardDAO {
             "SELECT total_items, low_stock_items, total_customers, total_vendors, " +
             "       held_sales_count, held_sales_value, advance_orders_active, advance_orders_ready, " +
             "       monthly_sales_json, payment_modes_json, expired_items, expiring_soon_items, gross_profit, " +
-            "       today_sale, month_sale, today_purchase, month_purchase " +
+            "       today_sale, today_sale_net, today_purchase, " +
+            "       month_sale, month_sale_net, month_purchase " +
             "FROM mvw_dashboard_stats WHERE tenant_id = ?";
  
         try (PreparedStatement ps = conn.prepareStatement(mvwSql)) {
             ps.setInt(1, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    stats.setTotalItems(rs.getInt("total_items"));
-                    stats.setLowStockItems(rs.getInt("low_stock_items"));
-                    stats.setTotalCustomers(rs.getInt("total_customers"));
-                    stats.setTotalVendors(rs.getInt("total_vendors"));
-                    stats.setHeldSalesCount(rs.getInt("held_sales_count"));
-                    stats.setHeldSalesValue(JdbcUtil.safeGetBigDecimal(rs, "held_sales_value"));
-                    stats.setAdvanceOrdersActive(rs.getInt("advance_orders_active"));
-                    stats.setAdvanceOrdersReady(rs.getInt("advance_orders_ready"));
-                    stats.setExpiredItems(rs.getInt("expired_items"));
-                    stats.setExpiringSoonItems(rs.getInt("expiring_soon_items"));
-                    stats.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs, "gross_profit"));
-                    stats.setTodaySale(JdbcUtil.safeGetBigDecimal(rs, "today_sale"));
-                    stats.setMonthSale(JdbcUtil.safeGetBigDecimal(rs, "month_sale"));
-                    stats.setMonthSaleNet(JdbcUtil.safeGetBigDecimal(rs, "month_sale_net"));
-                    stats.setTodayPurchase(JdbcUtil.safeGetBigDecimal(rs, "today_purchase"));
-                    stats.setMonthPurchase(JdbcUtil.safeGetBigDecimal(rs, "month_purchase"));
- 
-                    String monthlyJson = rs.getString("monthly_sales_json");
-                    if (monthlyJson != null) stats.setMonthlySales(parseJsonToMap(monthlyJson));
- 
-                    String paymentJson = rs.getString("payment_modes_json");
-                    if (paymentJson != null) stats.setPaymentModeSplit(parseJsonToMap(paymentJson));
+                    mapMvwRow(rs, stats);
                 } else {
                     // FALLBACK: If MV is empty for this tenant (e.g. fresh install), trigger a synchronous refresh
                     // for the first load to ensure charts are populated.
@@ -146,34 +126,46 @@ public class DashboardDAO {
                         ps2.setInt(1, tenantId);
                         try (ResultSet rs2 = ps2.executeQuery()) {
                             if (rs2.next()) {
-                                stats.setTotalItems(rs2.getInt("total_items"));
-                                stats.setLowStockItems(rs2.getInt("low_stock_items"));
-                                stats.setTotalCustomers(rs2.getInt("total_customers"));
-                                stats.setTotalVendors(rs2.getInt("total_vendors"));
-                                stats.setHeldSalesCount(rs2.getInt("held_sales_count"));
-                                stats.setHeldSalesValue(JdbcUtil.safeGetBigDecimal(rs2, "held_sales_value"));
-                                stats.setAdvanceOrdersActive(rs2.getInt("advance_orders_active"));
-                                stats.setAdvanceOrdersReady(rs2.getInt("advance_orders_ready"));
-                                stats.setExpiredItems(rs2.getInt("expired_items"));
-                                stats.setExpiringSoonItems(rs2.getInt("expiring_soon_items"));
-                                stats.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs2, "gross_profit"));
-                                stats.setTodaySale(JdbcUtil.safeGetBigDecimal(rs2, "today_sale"));
-                                stats.setMonthSale(JdbcUtil.safeGetBigDecimal(rs2, "month_sale"));
-                                stats.setMonthSaleNet(JdbcUtil.safeGetBigDecimal(rs2, "month_sale_net"));
-                                stats.setTodayPurchase(JdbcUtil.safeGetBigDecimal(rs2, "today_purchase"));
-                                stats.setMonthPurchase(JdbcUtil.safeGetBigDecimal(rs2, "month_purchase"));
-                                
-                                String monthlyJson = rs2.getString("monthly_sales_json");
-                                if (monthlyJson != null) stats.setMonthlySales(parseJsonToMap(monthlyJson));
-                                
-                                String paymentJson = rs2.getString("payment_modes_json");
-                                if (paymentJson != null) stats.setPaymentModeSplit(parseJsonToMap(paymentJson));
+                                mapMvwRow(rs2, stats);
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Maps a single ResultSet row from mvw_dashboard_stats into DashboardStats.
+     * Centralised to avoid duplication between the primary and fallback read paths.
+     */
+    private void mapMvwRow(ResultSet rs, DashboardStats stats) throws SQLException {
+        stats.setTotalItems(rs.getInt("total_items"));
+        stats.setLowStockItems(rs.getInt("low_stock_items"));
+        stats.setTotalCustomers(rs.getInt("total_customers"));
+        stats.setTotalVendors(rs.getInt("total_vendors"));
+        stats.setHeldSalesCount(rs.getInt("held_sales_count"));
+        stats.setHeldSalesValue(JdbcUtil.safeGetBigDecimal(rs, "held_sales_value"));
+        stats.setAdvanceOrdersActive(rs.getInt("advance_orders_active"));
+        stats.setAdvanceOrdersReady(rs.getInt("advance_orders_ready"));
+        stats.setExpiredItems(rs.getInt("expired_items"));
+        stats.setExpiringSoonItems(rs.getInt("expiring_soon_items"));
+        stats.setGrossProfit(JdbcUtil.safeGetBigDecimal(rs, "gross_profit"));
+        // today_sale = taxable (ex-GST) — kept for internal profit % logic
+        stats.setTodaySale(JdbcUtil.safeGetBigDecimal(rs, "today_sale"));
+        // today_sale_net = GST-inclusive — what the pharmacist billed today; shown on card
+        stats.setTodaySaleNet(JdbcUtil.safeGetBigDecimal(rs, "today_sale_net"));
+        // today_purchase = GST-inclusive — what was paid to vendors today; shown on card
+        stats.setTodayPurchase(JdbcUtil.safeGetBigDecimal(rs, "today_purchase"));
+        stats.setMonthSale(JdbcUtil.safeGetBigDecimal(rs, "month_sale"));
+        stats.setMonthSaleNet(JdbcUtil.safeGetBigDecimal(rs, "month_sale_net"));
+        stats.setMonthPurchase(JdbcUtil.safeGetBigDecimal(rs, "month_purchase"));
+
+        String monthlyJson = rs.getString("monthly_sales_json");
+        if (monthlyJson != null) stats.setMonthlySales(parseJsonToMap(monthlyJson));
+
+        String paymentJson = rs.getString("payment_modes_json");
+        if (paymentJson != null) stats.setPaymentModeSplit(parseJsonToMap(paymentJson));
     }
 
     public Map<String, BigDecimal> getTopSellingItems(int limit) {

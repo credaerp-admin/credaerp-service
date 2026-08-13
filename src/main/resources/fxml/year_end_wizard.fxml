@@ -82,21 +82,29 @@
                 <Label fx:id="negStockCount" text="0" GridPane.columnIndex="1" GridPane.rowIndex="2" style="-fx-font-weight: 700;"/>
                 <Label fx:id="negStockStatus" text="PASS" GridPane.columnIndex="2" GridPane.rowIndex="2"/>
 
-                <!-- Row 4: Unfiled GST -->
+                <!-- Row 4: Expired Stock (Warning) -->
                 <HBox spacing="10" alignment="CENTER_LEFT" GridPane.columnIndex="0" GridPane.rowIndex="3">
+                    <Label fx:id="expiredStockIcon" text="●" style="-fx-font-size: 18px;"/>
+                    <Label text="Expired Stock Batches (Unsold):"/>
+                </HBox>
+                <Label fx:id="expiredStockCount" text="0" GridPane.columnIndex="1" GridPane.rowIndex="3" style="-fx-font-weight: 700;"/>
+                <Label fx:id="expiredStockStatus" text="PASS" GridPane.columnIndex="2" GridPane.rowIndex="3"/>
+
+                <!-- Row 5: Unfiled GST -->
+                <HBox spacing="10" alignment="CENTER_LEFT" GridPane.columnIndex="0" GridPane.rowIndex="4">
                     <Label fx:id="unfiledGstIcon" text="●" style="-fx-font-size: 18px;"/>
                     <Label text="Unfiled GSTR-1 Periods:"/>
                 </HBox>
-                <Label fx:id="unfiledGstCount" text="0" GridPane.columnIndex="1" GridPane.rowIndex="3" style="-fx-font-weight: 700;"/>
-                <Label fx:id="unfiledGstStatus" text="PASS" GridPane.columnIndex="2" GridPane.rowIndex="3"/>
+                <Label fx:id="unfiledGstCount" text="0" GridPane.columnIndex="1" GridPane.rowIndex="4" style="-fx-font-weight: 700;"/>
+                <Label fx:id="unfiledGstStatus" text="PASS" GridPane.columnIndex="2" GridPane.rowIndex="4"/>
                 
-                <!-- Row 5: Already Closed -->
-                <HBox spacing="10" alignment="CENTER_LEFT" GridPane.columnIndex="0" GridPane.rowIndex="4">
+                <!-- Row 6: Already Closed -->
+                <HBox spacing="10" alignment="CENTER_LEFT" GridPane.columnIndex="0" GridPane.rowIndex="5">
                     <Label fx:id="alreadyClosedIcon" text="●" style="-fx-font-size: 18px;"/>
                     <Label text="Year Already Closed:"/>
                 </HBox>
-                <Label fx:id="alreadyClosedValue" text="No" GridPane.columnIndex="1" GridPane.rowIndex="4" style="-fx-font-weight: 700;"/>
-                <Label fx:id="alreadyClosedStatus" text="PASS" GridPane.columnIndex="2" GridPane.rowIndex="4"/>
+                <Label fx:id="alreadyClosedValue" text="No" GridPane.columnIndex="1" GridPane.rowIndex="5" style="-fx-font-weight: 700;"/>
+                <Label fx:id="alreadyClosedStatus" text="PASS" GridPane.columnIndex="2" GridPane.rowIndex="5"/>
             </GridPane>
             
             <VBox fx:id="blockingWarningBox" spacing="5" style="-fx-padding: 10; -fx-background-color: -t-danger-light; -fx-background-radius: 5;" visible="false" managed="false">
@@ -133,9 +141,45 @@
                 </columns>
             </TableView>
 
-            <HBox alignment="CENTER_RIGHT" spacing="15">
+            <HBox alignment="CENTER_RIGHT" spacing="10">
+                <Button text="📊 Closing Stock Report" onAction="#handleClosingStockReport" styleClass="btn, btn-outline-primary"/>
+                <Button text="📈 Trading Account" onAction="#handleTradingAccount" styleClass="btn, btn-outline-primary"/>
+                <Button text="🧾 GSTR-9 Summary" onAction="#handleGstAnnualSummary" styleClass="btn, btn-outline-primary"/>
+                <Region HBox.hgrow="ALWAYS" />
                 <Button fx:id="btnReopenYear" text="🔓 Reopen Selected Year" onAction="#handleReopenYear" styleClass="btn, btn-outline-danger" disable="true"/>
             </HBox>
+        </VBox>
+        <!-- 4. Inventory Analysis & Tools Card -->
+        <VBox spacing="15" styleClass="card">
+            <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
+            <HBox alignment="CENTER_LEFT" spacing="10">
+                <Label text="4. Inventory Analysis &amp; Tools" style="-fx-font-size: 18px; -fx-font-weight: 700; -fx-text-fill: -t-text-primary;"/>
+            </HBox>
+            <Separator/>
+
+            <!-- Stock Carry-Forward Info Banner -->
+            <HBox spacing="12" style="-fx-background-color: -t-success-light; -fx-padding: 12; -fx-background-radius: 6;">
+                <Label text="✅" style="-fx-font-size: 16px;"/>
+                <VBox spacing="3">
+                    <Label text="Stock automatically carries forward — no action needed" style="-fx-font-weight: 700; -fx-text-fill: -t-success;"/>
+                    <Label text="All item batches with quantity &gt; 0 continue into the new financial year unchanged. Year-end closure only takes a snapshot (audit record) — it does NOT delete or reset stock. Your inventory is always live and continuous." style="-fx-text-fill: -t-text-muted; -fx-font-size: 12px;" wrapText="true"/>
+                </VBox>
+            </HBox>
+
+            <Label text="Analysis Tools:" style="-fx-font-weight: 600; -fx-padding: 5 0 0 0;"/>
+            <HBox spacing="10" alignment="CENTER_LEFT">
+                <Button text="📉 Dead / Slow-Moving Stock" onAction="#handleDeadStockReport" styleClass="btn, btn-outline-warning"/>
+                <Button text="📋 Stock Audit Sheet (Print)" onAction="#handleStockAuditSheet" styleClass="btn, btn-outline-primary"/>
+                <Button text="📥 How to Enter Opening Stock" onAction="#handleOpeningStockEntry" styleClass="btn, btn-outline-primary"/>
+            </HBox>
+
+            <Label text="Data Export &amp; Migration (Export your data for backup or migration to another system):" style="-fx-font-weight: 600; -fx-padding: 5 0 0 0;"/>
+            <HBox spacing="10" alignment="CENTER_LEFT">
+                <Button text="📦 Export Item Master &amp; Stock" onAction="#handleExportInventoryFromYearEnd" styleClass="btn, btn-outline-primary"/>
+                <Button text="👥 Export Customers" onAction="#handleExportCustomersFromYearEnd" styleClass="btn, btn-outline-primary"/>
+                <Button text="🏭 Export Vendors" onAction="#handleExportVendorsFromYearEnd" styleClass="btn, btn-outline-primary"/>
+            </HBox>
+            <Label text="Tip: These exports produce CSV files compatible with Tally, Marg, and our own Import Opening Stock feature." style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px; -fx-font-style: italic;"/>
         </VBox>
 
         <!-- Enterprise Compliance Banner -->

@@ -398,8 +398,9 @@ public class DashboardController implements Initializable {
 
         // Update Labels with null checks
         inventoryQtyLabel.setText((stats.getTotalItems() + " / " + stats.getLowStockItems()));
+        // Show GST-inclusive amounts on both cards so they are comparable (what was billed vs what was paid)
         todaySaleLabel.setText(String.format("Rs. %,.2f",
-                stats.getTodaySale() != null ? stats.getTodaySale() : java.math.BigDecimal.ZERO));
+                stats.getTodaySaleNet() != null ? stats.getTodaySaleNet() : java.math.BigDecimal.ZERO));
         todayPurchaseLabel.setText(String.format("Rs. %,.2f",
                 stats.getTodayPurchase() != null ? stats.getTodayPurchase() : java.math.BigDecimal.ZERO));
         expiryLabel.setText(stats.getExpiringSoonItems() + " Items");

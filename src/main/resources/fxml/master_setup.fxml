@@ -24,8 +24,9 @@
     <TableView fx:id="masterTable" VBox.vgrow="ALWAYS">
         <columns>
             <TableColumn fx:id="idCol" text="ID" prefWidth="50" />
-            <TableColumn fx:id="nameCol" text="Name" prefWidth="200" />
-            <TableColumn fx:id="descriptionCol" text="Description" prefWidth="300" />
+            <TableColumn fx:id="nameCol" text="Name" prefWidth="160" />
+            <TableColumn fx:id="locationCol" text="Location" prefWidth="160" />
+            <TableColumn fx:id="descriptionCol" text="Description" prefWidth="250" />
             <TableColumn fx:id="actionCol" text="Actions" prefWidth="100" />
         </columns>
     </TableView>

@@ -41,6 +41,8 @@ public class MasterSetupController<T> implements Initializable {
     @FXML
     private TableColumn<T, String> nameCol;
     @FXML
+    private TableColumn<T, String> locationCol;
+    @FXML
     private TableColumn<T, String> descriptionCol;
     @FXML
     private TableColumn<T, Void> actionCol;
@@ -163,6 +165,23 @@ public class MasterSetupController<T> implements Initializable {
                 return new SimpleStringProperty("");
             }
         });
+
+        // Location column — only shown/relevant for entities that have a getLocation() method (e.g. Rack)
+        if (locationCol != null) {
+            locationCol.setCellValueFactory(cellData -> {
+                T value = cellData.getValue();
+                if (value == null) return new SimpleStringProperty("");
+                try {
+                    java.lang.reflect.Method method = value.getClass().getMethod("getLocation");
+                    Object loc = method.invoke(value);
+                    return new SimpleStringProperty(loc != null ? loc.toString() : "");
+                } catch (NoSuchMethodException e) {
+                    return new SimpleStringProperty(""); // Not all masters have location
+                } catch (Exception e) {
+                    return new SimpleStringProperty("");
+                }
+            });
+        }
         descriptionCol.setCellFactory(TextFieldTableCell.forTableColumn());
         descriptionCol.setOnEditCommit(event -> {
             T item = event.getRowValue();

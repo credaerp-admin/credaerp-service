@@ -213,9 +213,21 @@ public class MedicineMasterDAO {
             String line;
             
             conn.setAutoCommit(false);
-            String insertSql = "INSERT INTO medicine_master (brand_name, generic_name, hsn_code, category_name, manufacturer_name, drug_schedule, pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content) " +
+            String insertSql = "INSERT INTO medicine_master " +
+                             "(brand_name, generic_name, hsn_code, category_name, manufacturer_name, " +
+                             " drug_schedule, pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content) " +
                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-                             "ON CONFLICT (brand_name) DO UPDATE SET brand_name = EXCLUDED.brand_name";
+                             "ON CONFLICT (brand_name) DO UPDATE SET " +
+                             // MRP is ALWAYS updated — this is the whole point of catalog sync
+                             "mrp               = COALESCE(EXCLUDED.mrp, medicine_master.mrp), " +
+                             // Other fields: prefer new non-null value, fall back to existing
+                             "generic_name      = COALESCE(EXCLUDED.generic_name, medicine_master.generic_name), " +
+                             "hsn_code          = COALESCE(EXCLUDED.hsn_code, medicine_master.hsn_code), " +
+                             "category_name     = COALESCE(EXCLUDED.category_name, medicine_master.category_name), " +
+                             "manufacturer_name = COALESCE(EXCLUDED.manufacturer_name, medicine_master.manufacturer_name), " +
+                             "pack_size_label   = COALESCE(EXCLUDED.pack_size_label, medicine_master.pack_size_label), " +
+                             "ratio             = COALESCE(EXCLUDED.ratio, medicine_master.ratio), " +
+                             "net_content       = COALESCE(EXCLUDED.net_content, medicine_master.net_content)";
             
             try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
                 int batchCount = 0;

@@ -2,36 +2,72 @@ name: Monthly Medicine Catalog Sync
 
 on:
   schedule:
-    # 1st of every month at 00:00 UTC (every 30 days)
+    # 1st of every month at 00:00 UTC
     - cron: '0 0 1 * *'
-  workflow_dispatch: # Allows manual triggering for testing
+  workflow_dispatch:
 
 jobs:
-  sync-catalog:
+  harvest:
+    name: Bulk Harvest Prices
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        alphabets: ["a b c d e", "f g h i j", "k l m n o", "p q r s t", "u v w x y z"]
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.10'
-
       - name: Install Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install requests
+        run: pip install aiohttp
+      - name: Harvest Targets
+        run: python3 scripts/harvest_prices_bulk.py ${{ matrix.alphabets }}
+      - name: Upload Harvest
+        uses: actions/upload-artifact@v4
+        with:
+          name: mrp_harvest_${{ strategy.job-index }}
+          path: mrp_harvest.json
+          retention-days: 1
 
-      - name: Run Harvester and Enrichment
+  merge-and-enrich:
+    name: Merge and Enrich Catalog
+    needs: harvest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Download Harvests
+        uses: actions/download-artifact@v4
+        with:
+          path: harvests
+      - name: Install Dependencies
+        run: pip install requests
+      - name: Merge JSON and Scrape New OTC
         run: |
           mkdir -p output
-          echo "Running OTC Scraper..."
-          # Append new OTC items to our master repository file
+          echo "Running OTC Scraper (New names)..."
           python3 scripts/scrape_1mg_otc.py scripts/medicines_master.csv
           
+          echo "Merging JSON harvests..."
+          python3 -c "
+          import json, os, glob
+          results = []
+          for f in glob.glob('harvests/**/*.json', recursive=True):
+              try:
+                  results.extend(json.load(open(f)))
+              except Exception as e:
+                  print(f'Error reading {f}: {e}')
+          print(f'Total items harvested: {len(results)}')
+          with open('scripts/mrp_harvest_clean.json', 'w') as out:
+              json.dump(results, out)
+          "
+          
           echo "Running Enrichment Pipeline..."
-          # Process the entire master file and output the final synced CSV
           python3 scripts/enrich_all_600k.py scripts/medicines_master.csv scripts/mrp_harvest_clean.json output/medicines_latest.csv
 
       - name: Push to Catalog Repository
@@ -40,19 +76,13 @@ jobs:
         run: |
           git config --global user.name "Arogya-Sync-Bot"
           git config --global user.email "bot@saitech-systems.com"
-          
-          # Clone the destination repo using the PAT for authentication
           git clone https://${API_TOKEN_GITHUB}@github.com/SAdhikari2/medicines-catalog.git dest_repo
-          
-          # Move the updated CSV
           mv output/medicines_latest.csv dest_repo/medicines_latest.csv
-          
           cd dest_repo
           git add medicines_latest.csv
-          
           if git diff --staged --quiet; then
             echo "No changes in catalog."
           else
-            git commit -m "Monthly automated catalog update: $(date -u)"
+            git commit -m "Automated catalog update: $(date -u)"
             git push origin main
           fi

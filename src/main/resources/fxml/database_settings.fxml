@@ -64,6 +64,17 @@
 
     <Separator />
 
+    <Label text="📤 Data Portability &amp; Migration" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: #2c3e50;" />
+    <Label text="Export your data to CSV format for external analysis or migration" style="-fx-text-fill: #7f8c8d; -fx-font-size: 13px;" />
+
+    <HBox spacing="15" alignment="CENTER_LEFT">
+        <Button text="Export Item Master &amp; Closing Stock" onAction="#handleExportInventory" style="-fx-background-color: #27ae60; -fx-text-fill: white;" />
+        <Button text="Export Customer Balances" onAction="#handleExportCustomers" style="-fx-background-color: #27ae60; -fx-text-fill: white;" />
+        <Button text="Export Vendor Balances" onAction="#handleExportVendors" style="-fx-background-color: #27ae60; -fx-text-fill: white;" />
+    </HBox>
+
+    <Separator />
+
     <HBox spacing="10" alignment="CENTER_RIGHT">
         <Button fx:id="saveBtn" text="Save Settings" onAction="#handleSave" style="-fx-background-color: #27ae60; -fx-text-fill: white; -fx-padding: 8 20; -fx-font-weight: bold;" />
         <Button fx:id="closeBtn" text="Close" onAction="#handleClose" style="-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-padding: 8 20;" />
