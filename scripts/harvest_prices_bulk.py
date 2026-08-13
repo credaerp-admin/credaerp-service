@@ -125,6 +125,7 @@ def extract_medicines(html):
                 
     find_skulist(data)
     
+    results = []
     for sku in skus:
         if 'title' in sku and 'price' in sku:
             price_str = str(sku.get('price')).replace('₹', '').replace(',', '').strip()
