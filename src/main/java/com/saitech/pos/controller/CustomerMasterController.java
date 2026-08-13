@@ -38,6 +38,9 @@ import javafx.util.Duration;
 import javafx.geometry.Pos;
 import javafx.scene.layout.HBox;
 import java.util.concurrent.atomic.AtomicLong;
+import java.io.File;
+import javafx.stage.FileChooser;
+import com.saitech.pos.util.MigrationExporter;
 
 public class CustomerMasterController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(CustomerMasterController.class);
@@ -416,6 +419,42 @@ public class CustomerMasterController implements Initializable {
         } catch (IOException e) {
             logger.error("Error opening customer payment dialog", e);
             showAlert("System Error", "Could not open customer payment dialog.");
+        }
+    }
+
+
+    
+    @FXML
+    private void handleExportCSV() {
+        FileChooser fileChooser = new FileChooser();
+        fileChooser.setTitle("Export Customers to CSV");
+        fileChooser.setInitialFileName("customer_export.csv");
+        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV Files", "*.csv"));
+        File file = fileChooser.showSaveDialog(customerTable.getScene().getWindow());
+
+        if (file != null) {
+            loadingIndicator.setVisible(true);
+            javafx.concurrent.Task<Void> exportTask = new javafx.concurrent.Task<>() {
+                @Override
+                protected Void call() throws Exception {
+                    MigrationExporter.exportCustomers(file);
+                    return null;
+                }
+
+                @Override
+                protected void succeeded() {
+                    loadingIndicator.setVisible(false);
+                    showAlert("Export Successful", "Customer records exported successfully.");
+                }
+
+                @Override
+                protected void failed() {
+                    loadingIndicator.setVisible(false);
+                    showAlert("Export Failed", "Error exporting customers: " + getException().getMessage());
+                    logger.error("Error exporting customers", getException());
+                }
+            };
+            AppExecutor.runTask(exportTask);
         }
     }
 

@@ -286,7 +286,7 @@ public class DatabaseUtil {
         }
     }
 
-    private static boolean isPostgresUrl(String jdbcUrl) {
+    public static boolean isPostgresUrl(String jdbcUrl) {
         return jdbcUrl != null && jdbcUrl.startsWith("jdbc:postgresql:");
     }
 

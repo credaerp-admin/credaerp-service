@@ -2102,12 +2102,22 @@ public class POSController implements Initializable {
 
             String doctorName = doctorNameField != null ? doctorNameField.getText().trim() : "";
             if (doctorName.isEmpty()) {
-                showAlert("Doctor details are mandatory before billing Schedule " + scheduleName + " medicines.",
-                        Alert.AlertType.WARNING);
-                if (doctorNameField != null) {
-                    doctorNameField.requestFocus();
+                javafx.scene.control.TextInputDialog dialog = new javafx.scene.control.TextInputDialog("Self");
+                dialog.setTitle("Doctor Name Required");
+                dialog.setHeaderText("Doctor details are mandatory before billing Schedule " + scheduleName + " medicines.");
+                dialog.setContentText("Enter Doctor Name (or 'Self'):");
+                java.util.Optional<String> result = dialog.showAndWait();
+                if (result.isPresent() && !result.get().trim().isEmpty()) {
+                    doctorName = result.get().trim();
+                    if (doctorNameField != null) {
+                        doctorNameField.setText(doctorName);
+                    }
+                } else {
+                    if (doctorNameField != null) {
+                        doctorNameField.requestFocus();
+                    }
+                    return false;
                 }
-                return false;
             }
 
             final com.saitech.pos.model.Doctor doctor;

@@ -123,9 +123,7 @@ public class PurchaseController implements Initializable {
     @FXML
     private TextField freeQtyField;
     @FXML
-    private TextField rateField;
-    @FXML
-    private Label netRateLabel;   // displays GST-inclusive net rate = MRP × (1 - disc%)
+    private TextField netRateField;
     @FXML
     private TextField mrpField;
     @FXML
@@ -205,7 +203,7 @@ public class PurchaseController implements Initializable {
     private boolean isInterstatePurchase = false;
     private boolean itemSearchInternalUpdate = false;
     private boolean purchaseRateManuallyOverridden = false;
-    private boolean rateFieldProgrammaticUpdate = false;
+    private boolean netRateProgrammaticUpdate = false;
     private final AtomicLong vendorSearchRequestVersion = new AtomicLong();
     private final PauseTransition vendorSearchDebounce = new PauseTransition(Duration.millis(250));
     private boolean vendorEditorInternalUpdate = false;
@@ -243,11 +241,26 @@ public class PurchaseController implements Initializable {
             calculateBalance();
         });
 
-        rateField.textProperty().addListener((obs, oldVal, newVal) -> {
-            if (rateFieldProgrammaticUpdate || isItemSelectionActive) {
+        netRateField.textProperty().addListener((obs, oldVal, newVal) -> {
+            if (netRateProgrammaticUpdate || isItemSelectionActive) {
                 return;
             }
             purchaseRateManuallyOverridden = newVal != null && !newVal.trim().isEmpty();
+            if (purchaseRateManuallyOverridden && !vendorMrpDiscountField.isFocused()) {
+                try {
+                    String mrpStr = mrpField.getText();
+                    if (mrpStr != null && !mrpStr.trim().isEmpty()) {
+                        BigDecimal mrp = new BigDecimal(mrpStr.trim());
+                        BigDecimal netRate = new BigDecimal(newVal.trim());
+                        if (mrp.compareTo(BigDecimal.ZERO) > 0) {
+                            BigDecimal disc = mrp.subtract(netRate).divide(mrp, 4, java.math.RoundingMode.HALF_UP).multiply(new BigDecimal("100"));
+                            vendorMrpDiscountField.setText(disc.setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString());
+                        }
+                    }
+                } catch (Exception e) {
+                    // Ignore while typing
+                }
+            }
         });
 
         // Auto-calculate purchase rate when MRP, Discount, or Tax changes
@@ -330,43 +343,29 @@ public class PurchaseController implements Initializable {
 
     private void autoCalculatePurchaseRate() {
         if (isItemSelectionActive || purchaseRateManuallyOverridden) {
-            if (netRateLabel != null) netRateLabel.setText("—");
             return;
         }
         try {
             String mrpText = mrpField.getText();
             if (mrpText == null || mrpText.trim().isEmpty()) {
-                if (netRateLabel != null) netRateLabel.setText("—");
+                setNetRateFieldValue("", false);
                 return;
             }
 
             BigDecimal mrp = new BigDecimal(mrpText.trim());
             if (mrp.compareTo(BigDecimal.ZERO) <= 0) {
-                if (netRateLabel != null) netRateLabel.setText("—");
+                setNetRateFieldValue("", false);
                 return;
             }
 
             BigDecimal vendorDiscount = parseOptionalPercent(vendorMrpDiscountField.getText(), "Vendor MRP discount");
 
-            // We need tax percentage for the ex-GST calculation
-            BigDecimal cgstPct = parseOptionalNonNegativeBigDecimal(cgstPercentField.getText(), "CGST percent");
-            BigDecimal sgstPct = parseOptionalNonNegativeBigDecimal(sgstPercentField.getText(), "SGST percent");
-            BigDecimal igstPct = parseOptionalNonNegativeBigDecimal(igstPercentField.getText(), "IGST percent");
-            BigDecimal taxPercent = cgstPct.add(sgstPct).add(igstPct);
-
-            // Set ex-GST rate in rateField (used by invoice calculation)
-            BigDecimal derivedRate = calculatePurchaseRateFromMrp(mrp, vendorDiscount, taxPercent);
-            setRateFieldValue(derivedRate.toPlainString(), false);
-
             // Show inclusive net rate (what pharmacy actually pays vendor)
             BigDecimal netRate = netRateFromMrp(mrp, vendorDiscount);
-            if (netRateLabel != null) {
-                netRateLabel.setText(String.format("₹ %,.2f", netRate));
-            }
+            setNetRateFieldValue(netRate.setScale(2, RoundingMode.HALF_UP).toPlainString(), false);
         } catch (Exception e) {
             // Only log, don't show alert during auto-calc as user might be mid-typing
             logger.debug("Auto-calculation skip: " + e.getMessage());
-            if (netRateLabel != null) netRateLabel.setText("—");
         }
     }
 
@@ -1029,7 +1028,14 @@ public class PurchaseController implements Initializable {
             
             // Populate MRP from item master
             mrpField.setText(item.getMrp() != null ? item.getMrp().toPlainString() : "0.00");
-            setRateFieldValue(item.getPurchaseRate() != null ? item.getPurchaseRate().toPlainString() : "0.00", false);
+            
+            BigDecimal taxPct = item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO;
+            if (item.getPurchaseRate() != null) {
+                BigDecimal incRate = item.getPurchaseRate().multiply(BigDecimal.ONE.add(taxPct.divide(new BigDecimal("100"), 4, java.math.RoundingMode.HALF_UP))).setScale(2, java.math.RoundingMode.HALF_UP);
+                setNetRateFieldValue(incRate.toPlainString(), false);
+            } else {
+                setNetRateFieldValue("0.00", false);
+            }
 
             BigDecimal packSizeBD = item.getEffectivePackSize();
             if (itemRatioLabel != null) {
@@ -1096,7 +1102,9 @@ public class PurchaseController implements Initializable {
                     mrpField.setText(selectedVariant.getMrp().toPlainString());
                 }
                 if (selectedVariant.getPurchaseRate() != null && selectedVariant.getPurchaseRate().compareTo(BigDecimal.ZERO) > 0) {
-                    setRateFieldValue(selectedVariant.getPurchaseRate().toPlainString(), false);
+                    BigDecimal itemTax = item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO;
+                    BigDecimal incRate = selectedVariant.getPurchaseRate().multiply(BigDecimal.ONE.add(itemTax.divide(new BigDecimal("100"), 4, java.math.RoundingMode.HALF_UP))).setScale(2, java.math.RoundingMode.HALF_UP);
+                    setNetRateFieldValue(incRate.toPlainString(), false);
                 }
             }
         } catch (Exception e) {
@@ -1278,7 +1286,7 @@ public class PurchaseController implements Initializable {
             BigDecimal igstPct = parseOptionalNonNegativeBigDecimal(igstPercentField.getText(), "IGST percent");
             BigDecimal taxPercent = cgstPct.add(sgstPct).add(igstPct);
 
-            BigDecimal purchaseRate = resolvePurchaseRate(rateField.getText(), mrp, vendorMrpDiscount, taxPercent);
+            BigDecimal purchaseRate = resolvePurchaseRate(netRateField != null ? netRateField.getText() : "", mrp, vendorMrpDiscount, taxPercent);
             if (mrp.compareTo(BigDecimal.ZERO) <= 0) {
                 mrp = purchaseRate;
             }
@@ -1360,7 +1368,7 @@ public class PurchaseController implements Initializable {
         otherChargesField.clear();
         otherChargesReasonField.clear();
         roundOffLabel.setText("0.00");
-        setRateFieldValue("", false);
+        setNetRateFieldValue("", false);
         mrpField.clear();
         vendorMrpDiscountField.clear();
         selectedItem = null;
@@ -1563,14 +1571,22 @@ public class PurchaseController implements Initializable {
     }
 
 
-    static BigDecimal resolvePurchaseRate(String rateText, BigDecimal mrp, BigDecimal vendorDiscountPercent, BigDecimal taxPercent) {
-        if (rateText != null && !rateText.trim().isEmpty()) {
-            return parseRequiredPositiveBigDecimal(rateText, "Purchase rate");
+    static BigDecimal resolvePurchaseRate(String netRateText, BigDecimal mrp, BigDecimal vendorDiscountPercent, BigDecimal taxPercent) {
+        BigDecimal netRate = null;
+        if (netRateText != null && !netRateText.trim().isEmpty()) {
+            netRate = parseRequiredPositiveBigDecimal(netRateText, "Purchase rate (Net)");
+        } else if (mrp != null && mrp.compareTo(BigDecimal.ZERO) > 0) {
+            netRate = netRateFromMrp(mrp, vendorDiscountPercent);
         }
-        if (mrp != null && mrp.compareTo(BigDecimal.ZERO) > 0) {
-            return calculatePurchaseRateFromMrp(mrp, vendorDiscountPercent, taxPercent);
+        
+        if (netRate == null) {
+            throw new IllegalArgumentException("Please enter Net Rate or provide MRP with vendor discount.");
         }
-        throw new IllegalArgumentException("Please enter purchase rate or provide MRP with vendor discount.");
+        
+        // Convert to ex-GST base rate for internal storage
+        BigDecimal taxDivisor = BigDecimal.ONE.add(
+                (taxPercent == null ? BigDecimal.ZERO : taxPercent).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP));
+        return netRate.divide(taxDivisor, 2, RoundingMode.HALF_UP);
     }
 
     @FXML
@@ -1578,31 +1594,23 @@ public class PurchaseController implements Initializable {
         try {
             BigDecimal mrp = parseRequiredPositiveBigDecimal(mrpField.getText(), "MRP");
             BigDecimal vendorDiscount = parseOptionalPercent(vendorMrpDiscountField.getText(), "Vendor MRP discount");
-            BigDecimal cgstPct = parseOptionalNonNegativeBigDecimal(cgstPercentField.getText(), "CGST percent");
-            BigDecimal sgstPct = parseOptionalNonNegativeBigDecimal(sgstPercentField.getText(), "SGST percent");
-            BigDecimal igstPct = parseOptionalNonNegativeBigDecimal(igstPercentField.getText(), "IGST percent");
-            BigDecimal taxPercent = cgstPct.add(sgstPct).add(igstPct);
-
-            // Set ex-GST rate (what gets taxed in invoice)
-            BigDecimal derivedRate = calculatePurchaseRateFromMrp(mrp, vendorDiscount, taxPercent);
-            setRateFieldValue(derivedRate.toPlainString(), false);
 
             // Show inclusive net rate to user
             BigDecimal netRate = netRateFromMrp(mrp, vendorDiscount);
-            if (netRateLabel != null) {
-                netRateLabel.setText(String.format("₹ %,.2f", netRate));
-            }
+            setNetRateFieldValue(netRate.setScale(2, RoundingMode.HALF_UP).toPlainString(), false);
         } catch (IllegalArgumentException e) {
             showAlert("Validation Error", e.getMessage());
         }
     }
 
-    private void setRateFieldValue(String value, boolean manualOverride) {
-        rateFieldProgrammaticUpdate = true;
+    private void setNetRateFieldValue(String value, boolean manualOverride) {
+        netRateProgrammaticUpdate = true;
         try {
-            rateField.setText(value);
+            if (netRateField != null) {
+                netRateField.setText(value);
+            }
         } finally {
-            rateFieldProgrammaticUpdate = false;
+            netRateProgrammaticUpdate = false;
         }
         purchaseRateManuallyOverridden = manualOverride && value != null && !value.trim().isEmpty();
     }
@@ -1683,7 +1691,11 @@ public class PurchaseController implements Initializable {
                 effectivePacks = BigDecimal.valueOf(item.getLooseQuantity()).divide(unitRatio, 8, RoundingMode.HALF_UP);
             }
             if (effectivePacks.compareTo(BigDecimal.ZERO) > 0) {
-                item.setLandedCost(breakdown.getNetAmount().divide(effectivePacks, 4, RoundingMode.HALF_UP));
+                if ("INELIGIBLE".equalsIgnoreCase(item.getItcEligibility()) || "BLOCKED".equalsIgnoreCase(item.getItcEligibility())) {
+                    item.setLandedCost(breakdown.getNetAmount().divide(effectivePacks, 4, RoundingMode.HALF_UP));
+                } else {
+                    item.setLandedCost(breakdown.getTaxableValue().divide(effectivePacks, 4, RoundingMode.HALF_UP));
+                }
             } else {
                 item.setLandedCost(BigDecimal.ZERO);
             }

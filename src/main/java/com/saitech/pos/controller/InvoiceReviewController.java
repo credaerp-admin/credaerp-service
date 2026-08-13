@@ -628,7 +628,7 @@ public class InvoiceReviewController {
             // Calculate taxes
             BigDecimal taxPercent = item.getTaxPercent();
             TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
-                    grossLine, taxPercent, isInterstate, false, item.getCessPercent()
+                    grossLine, taxPercent, isInterstate, true, item.getCessPercent()
             );
             taxTotal = taxTotal.add(breakdown.getTotalTax());
         }
@@ -825,9 +825,10 @@ public class InvoiceReviewController {
                         BigDecimal packsBigDecimal = qtyBigDecimal.divide(multiplier, 8, RoundingMode.HALF_UP);
                         BigDecimal grossLine = line.getPurchaseRate().multiply(packsBigDecimal);
                         TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
-                                grossLine, line.getTaxPercent(), isInterstate, false, line.getCessPercent()
+                                grossLine, line.getTaxPercent(), isInterstate, true, line.getCessPercent()
                         );
                         
+                        pi.setPurchaseRate(packsBigDecimal.compareTo(BigDecimal.ZERO) > 0 ? breakdown.getTaxableValue().divide(packsBigDecimal, 4, RoundingMode.HALF_UP) : BigDecimal.ZERO);
                         pi.setDiscountAmount(BigDecimal.ZERO);
                         pi.setCgstAmount(breakdown.getCgst());
                         pi.setSgstAmount(breakdown.getSgst());
@@ -836,7 +837,15 @@ public class InvoiceReviewController {
                         pi.setNetAmount(breakdown.getNetAmount());
                         
                         BigDecimal totalPacks = packsBigDecimal.add(BigDecimal.valueOf(line.getFreeQuantity()).divide(multiplier, 8, RoundingMode.HALF_UP));
-                        pi.setLandedCost(totalPacks.compareTo(BigDecimal.ZERO) > 0 ? breakdown.getNetAmount().divide(totalPacks, 4, RoundingMode.HALF_UP) : BigDecimal.ZERO);
+                        if (totalPacks.compareTo(BigDecimal.ZERO) > 0) {
+                            if ("INELIGIBLE".equalsIgnoreCase(pi.getItcEligibility()) || "BLOCKED".equalsIgnoreCase(pi.getItcEligibility())) {
+                                pi.setLandedCost(breakdown.getNetAmount().divide(totalPacks, 4, RoundingMode.HALF_UP));
+                            } else {
+                                pi.setLandedCost(breakdown.getTaxableValue().divide(totalPacks, 4, RoundingMode.HALF_UP));
+                            }
+                        } else {
+                            pi.setLandedCost(BigDecimal.ZERO);
+                        }
 
                         baseTotal = baseTotal.add(grossLine);
                         taxTotal = taxTotal.add(breakdown.getTotalTax());

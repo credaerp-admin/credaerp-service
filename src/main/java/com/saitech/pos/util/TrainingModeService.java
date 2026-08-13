@@ -30,6 +30,11 @@ public class TrainingModeService {
             boolean originalAutoCommit = conn.getAutoCommit();
             try {
                 conn.setAutoCommit(false);
+                if (DatabaseUtil.isPostgresUrl(Constants.DB_URL)) {
+                    try (PreparedStatement ps = conn.prepareStatement("SELECT set_config('app.rls_maintenance', 'true', true)")) {
+                        ps.execute();
+                    }
+                }
                 copyLookupMasters(conn, sourceTenantId, trainingTenantId);
                 copyOperationalMasters(conn, sourceTenantId, trainingTenantId);
                 copyInventorySnapshot(conn, sourceTenantId, trainingTenantId);

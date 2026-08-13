@@ -16,6 +16,8 @@
     <HBox spacing="10">
         <TextField fx:id="searchField" promptText="Search Vendors by Name, Contact, Email or ID..." HBox.hgrow="ALWAYS" styleClass="text-field" prefHeight="40" />
         <Button text="🔍 Search" onAction="#handleSearch" styleClass="action-button, search-button" prefHeight="40" />
+        <Region HBox.hgrow="ALWAYS" />
+        <Button onAction="#handleExportCSV" text="📥 Export" styleClass="action-button" style="-fx-background-color: -t-surface; -fx-text-fill: -t-text-muted; -fx-border-color: -t-border; -fx-border-width: 1; -fx-border-radius: 6;" />
     </HBox>
 
     <StackPane VBox.vgrow="ALWAYS">

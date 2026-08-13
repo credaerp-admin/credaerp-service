@@ -199,6 +199,7 @@ sales_period_totals AS (
     SELECT
         tenant_id,
         COALESCE(SUM(CASE WHEN txn_date >= CURRENT_DATE THEN amount_taxable ELSE 0 END), 0) AS today_sale,
+        COALESCE(SUM(CASE WHEN txn_date >= CURRENT_DATE THEN amount_net ELSE 0 END), 0) AS today_sale_net,
         COALESCE(SUM(CASE WHEN txn_date >= DATE_TRUNC('month', CURRENT_DATE)::date THEN amount_taxable ELSE 0 END), 0) AS month_sale,
         COALESCE(SUM(CASE WHEN txn_date >= DATE_TRUNC('month', CURRENT_DATE)::date THEN amount_net ELSE 0 END), 0) AS month_sale_net
     FROM (
@@ -249,6 +250,7 @@ SELECT
     COALESCE(er.expiring_soon_items, 0) as expiring_soon_items,
     COALESCE(mp.gross_profit, 0) as gross_profit,
     GREATEST(COALESCE(spt.today_sale, 0), 0) AS today_sale,
+    GREATEST(COALESCE(spt.today_sale_net, 0), 0) AS today_sale_net,
     GREATEST(COALESCE(spt.month_sale, 0), 0) AS month_sale,
     GREATEST(COALESCE(spt.month_sale_net, 0), 0) AS month_sale_net,
     GREATEST(COALESCE(ppt.today_purchase, 0), 0) AS today_purchase,

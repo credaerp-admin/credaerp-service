@@ -23,6 +23,12 @@ import java.net.URL;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ResourceBundle;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.layout.GridPane;
+import javafx.geometry.Insets;
+import javafx.scene.Node;
 
 public class DayClosureController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(DayClosureController.class);
@@ -40,6 +46,8 @@ public class DayClosureController implements Initializable {
     @FXML private Button btnFetchLastCash;
     
     @FXML private TextField actualCashField;
+    @FXML private TextField actualCardField;
+    @FXML private TextField actualUpiField;
     @FXML private Label cashDiffLabel;
     @FXML private TextArea notesArea;
     
@@ -64,6 +72,7 @@ public class DayClosureController implements Initializable {
     private com.saitech.pos.dao.AnalyticsDAO analyticsDAO = new com.saitech.pos.dao.AnalyticsDAO();
     private com.saitech.pos.service.BackupService backupService = new com.saitech.pos.service.BackupService();
     private DayClosure currentClosure;
+    private String denominationJson = "{}";
 
     @FXML private javafx.scene.layout.VBox rootPane;
 
@@ -193,6 +202,8 @@ public class DayClosureController implements Initializable {
             openingBalanceField.setDisable(true);
             btnFetchLastCash.setDisable(true);
             actualCashField.setDisable(true);
+            if (actualCardField != null) actualCardField.setDisable(true);
+            if (actualUpiField != null) actualUpiField.setDisable(true);
             notesArea.setDisable(true);
             
             btnSaveClosure.setText("➕ Start New Shift");
@@ -209,6 +220,8 @@ public class DayClosureController implements Initializable {
             openingBalanceField.setDisable(true);
             btnFetchLastCash.setDisable(true);
             actualCashField.setDisable(false);
+            if (actualCardField != null) actualCardField.setDisable(false);
+            if (actualUpiField != null) actualUpiField.setDisable(false);
             notesArea.setDisable(false);
             
             btnSaveClosure.setText("🔒 Close Shift");
@@ -224,6 +237,8 @@ public class DayClosureController implements Initializable {
             openingBalanceField.setDisable(false);
             btnFetchLastCash.setDisable(false);
             actualCashField.setDisable(true);
+            if (actualCardField != null) actualCardField.setDisable(true);
+            if (actualUpiField != null) actualUpiField.setDisable(true);
             notesArea.setDisable(true);
             
             btnSaveClosure.setText("🚀 Start Shift");
@@ -349,6 +364,15 @@ public class DayClosureController implements Initializable {
             currentClosure.setActualCashCounted(actualCash);
             currentClosure.setCashShortExcess(diff);
 
+            // Inject card/upi into JSON string
+            String cardVal = actualCardField != null ? actualCardField.getText() : "0";
+            String upiVal = actualUpiField != null ? actualUpiField.getText() : "0";
+            String finalJson = String.format("{\"denominations\": %s, \"actualCard\": \"%s\", \"actualUpi\": \"%s\"}", 
+                (denominationJson == null || denominationJson.isEmpty() ? "{}" : denominationJson), 
+                (cardVal == null || cardVal.isEmpty() ? "0" : cardVal), 
+                (upiVal == null || upiVal.isEmpty() ? "0" : upiVal));
+            currentClosure.setDenominationJson(finalJson);
+
             String notes = notesArea.getText() == null ? "" : notesArea.getText().trim();
             if (currentClosure.getClosureDate().isBefore(LocalDate.now())) {
                 String auditNote = "[LATE CLOSURE recorded on " + LocalDateTime.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME) + "]";
@@ -447,5 +471,73 @@ public class DayClosureController implements Initializable {
             btnSaveClosure.setDisable(false);
         });
         AppExecutor.runTask(saveTask);
+    }
+
+    @FXML
+    private void handleDenominationPopup() {
+        Dialog<BigDecimal> dialog = new Dialog<>();
+        dialog.setTitle("Cash Denominations");
+        dialog.setHeaderText("Enter exact count of each note/coin");
+
+        ButtonType saveButtonType = new ButtonType("Calculate & Apply", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(saveButtonType, ButtonType.CANCEL);
+
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(10);
+        grid.setPadding(new Insets(20, 150, 10, 10));
+
+        TextField f500 = new TextField(); f500.setPromptText("Count");
+        TextField f200 = new TextField(); f200.setPromptText("Count");
+        TextField f100 = new TextField(); f100.setPromptText("Count");
+        TextField f50 = new TextField(); f50.setPromptText("Count");
+        TextField f20 = new TextField(); f20.setPromptText("Count");
+        TextField f10 = new TextField(); f10.setPromptText("Count");
+        TextField coins = new TextField(); coins.setPromptText("Total Coin Value");
+
+        grid.add(new Label("₹ 500:"), 0, 0); grid.add(f500, 1, 0);
+        grid.add(new Label("₹ 200:"), 0, 1); grid.add(f200, 1, 1);
+        grid.add(new Label("₹ 100:"), 0, 2); grid.add(f100, 1, 2);
+        grid.add(new Label("₹ 50:"), 0, 3); grid.add(f50, 1, 3);
+        grid.add(new Label("₹ 20:"), 0, 4); grid.add(f20, 1, 4);
+        grid.add(new Label("₹ 10:"), 0, 5); grid.add(f10, 1, 5);
+        grid.add(new Label("Coins Total:"), 0, 6); grid.add(coins, 1, 6);
+
+        dialog.getDialogPane().setContent(grid);
+
+        dialog.setResultConverter(dialogButton -> {
+            if (dialogButton == saveButtonType) {
+                try {
+                    int c500 = f500.getText().isEmpty() ? 0 : Integer.parseInt(f500.getText());
+                    int c200 = f200.getText().isEmpty() ? 0 : Integer.parseInt(f200.getText());
+                    int c100 = f100.getText().isEmpty() ? 0 : Integer.parseInt(f100.getText());
+                    int c50 = f50.getText().isEmpty() ? 0 : Integer.parseInt(f50.getText());
+                    int c20 = f20.getText().isEmpty() ? 0 : Integer.parseInt(f20.getText());
+                    int c10 = f10.getText().isEmpty() ? 0 : Integer.parseInt(f10.getText());
+                    BigDecimal coinVal = coins.getText().isEmpty() ? BigDecimal.ZERO : new BigDecimal(coins.getText());
+
+                    BigDecimal total = new BigDecimal(c500 * 500)
+                            .add(new BigDecimal(c200 * 200))
+                            .add(new BigDecimal(c100 * 100))
+                            .add(new BigDecimal(c50 * 50))
+                            .add(new BigDecimal(c20 * 20))
+                            .add(new BigDecimal(c10 * 10))
+                            .add(coinVal);
+
+                    denominationJson = String.format("{\"500\":%d,\"200\":%d,\"100\":%d,\"50\":%d,\"20\":%d,\"10\":%d,\"coins\":%.2f}", 
+                        c500, c200, c100, c50, c20, c10, coinVal);
+
+                    return total;
+                } catch (Exception e) {
+                    AlertUtil.showError("Invalid Input", "Please enter valid numeric counts.");
+                }
+            }
+            return null;
+        });
+
+        dialog.showAndWait().ifPresent(total -> {
+            actualCashField.setText(total.toString());
+            calculateDifference();
+        });
     }
 }

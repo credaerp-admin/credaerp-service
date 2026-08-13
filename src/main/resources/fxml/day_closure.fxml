@@ -58,12 +58,21 @@
                 
                 <VBox spacing="8">
                     <Label text="Actual Cash Counted in Drawer (Rs):" style="-fx-font-weight: 600;"/>
-                    <TextField fx:id="actualCashField" promptText="Enter exact cash amount..." styleClass="input-field" style="-fx-font-size: 16px; -fx-padding: 10;"/>
+                    <HBox spacing="10">
+                        <TextField fx:id="actualCashField" promptText="Enter exact cash amount..." styleClass="input-field" style="-fx-font-size: 16px; -fx-padding: 10;" HBox.hgrow="ALWAYS"/>
+                        <Button text="🧮 Denominations" onAction="#handleDenominationPopup" styleClass="btn, btn-outline" prefHeight="42"/>
+                    </HBox>
                 </VBox>
                 
                 <GridPane vgap="15" hgap="20" style="-fx-padding: 10 0 0 0;">
-                    <Label text="Cash Short/Excess:" GridPane.columnIndex="0" GridPane.rowIndex="0" style="-fx-font-weight: 600;"/>
-                    <Label fx:id="cashDiffLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="0" style="-fx-font-weight: 800; -fx-font-size: 16px;"/>
+                    <Label text="Actual Card (EDC Total):" GridPane.columnIndex="0" GridPane.rowIndex="0" style="-fx-font-weight: 600;"/>
+                    <TextField fx:id="actualCardField" promptText="0.00" GridPane.columnIndex="1" GridPane.rowIndex="0" styleClass="input-field"/>
+                    
+                    <Label text="Actual UPI (Batch Total):" GridPane.columnIndex="0" GridPane.rowIndex="1" style="-fx-font-weight: 600;"/>
+                    <TextField fx:id="actualUpiField" promptText="0.00" GridPane.columnIndex="1" GridPane.rowIndex="1" styleClass="input-field"/>
+                    
+                    <Label text="Cash Short/Excess:" GridPane.columnIndex="0" GridPane.rowIndex="2" style="-fx-font-weight: 600;"/>
+                    <Label fx:id="cashDiffLabel" text="Rs. 0.00" GridPane.columnIndex="1" GridPane.rowIndex="2" style="-fx-font-weight: 800; -fx-font-size: 16px;"/>
                 </GridPane>
                 
                 <VBox spacing="8" style="-fx-padding: 10 0 0 0;">

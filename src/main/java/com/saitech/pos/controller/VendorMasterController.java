@@ -31,6 +31,9 @@ import javafx.util.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
+import java.io.File;
+import javafx.stage.FileChooser;
+import com.saitech.pos.util.MigrationExporter;
 
 public class VendorMasterController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(VendorMasterController.class);
@@ -306,5 +309,39 @@ public class VendorMasterController implements Initializable {
             alert.setContentText(content);
             alert.showAndWait();
         });
+    }
+
+    @FXML
+    private void handleExportCSV() {
+        FileChooser fileChooser = new FileChooser();
+        fileChooser.setTitle("Export Vendors to CSV");
+        fileChooser.setInitialFileName("vendor_export.csv");
+        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV Files", "*.csv"));
+        File file = fileChooser.showSaveDialog(vendorTable.getScene().getWindow());
+
+        if (file != null) {
+            loadingIndicator.setVisible(true);
+            javafx.concurrent.Task<Void> exportTask = new javafx.concurrent.Task<>() {
+                @Override
+                protected Void call() throws Exception {
+                    MigrationExporter.exportVendors(file);
+                    return null;
+                }
+
+                @Override
+                protected void succeeded() {
+                    loadingIndicator.setVisible(false);
+                    showAlert("Export Successful", "Vendor records exported successfully.");
+                }
+
+                @Override
+                protected void failed() {
+                    loadingIndicator.setVisible(false);
+                    showAlert("Export Failed", "Error exporting vendors: " + getException().getMessage());
+                    logger.error("Error exporting vendors", getException());
+                }
+            };
+            AppExecutor.runTask(exportTask);
+        }
     }
 }
