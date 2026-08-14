@@ -18,6 +18,7 @@ import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.control.cell.TextFieldTableCell;
 import javafx.scene.layout.VBox;
+import javafx.scene.layout.HBox;
 import javafx.stage.Stage;
 import javafx.util.converter.BigDecimalStringConverter;
 import javafx.util.converter.IntegerStringConverter;
@@ -61,6 +62,11 @@ public class InvoiceReviewController {
     @FXML private Button linkProductBtn;
     @FXML private Button createNewItemBtn;
     
+    @FXML private ComboBox<String> paymentModeComboBox;
+    @FXML private ComboBox<String> paymentStatusComboBox;
+    @FXML private HBox partialPaymentHBox;
+    @FXML private TextField paidAmountField;
+    
     // Footer details
     @FXML private Label overallSummaryLabel;
     @FXML private Button commitAllBtn;
@@ -88,6 +94,7 @@ public class InvoiceReviewController {
         setupItemResolutionWorkspace();
         setupVendorComboBox();
         setupItcEligibilityComboBox();
+        setupPaymentWorkflow();
     }
 
     public void setInvoices(List<InvoiceExtractedData> dataList) {
@@ -290,6 +297,36 @@ public class InvoiceReviewController {
         }
     }
 
+    private void setupPaymentWorkflow() {
+        paymentModeComboBox.setItems(FXCollections.observableArrayList("Cash", "Card", "UPI", "Bank Transfer", "Credit"));
+        paymentStatusComboBox.setItems(FXCollections.observableArrayList("Pending", "Paid", "Partially Paid"));
+        
+        paymentStatusComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            boolean isPartial = "Partially Paid".equals(newVal);
+            partialPaymentHBox.setVisible(isPartial);
+            partialPaymentHBox.setManaged(isPartial);
+            if (selectedInvoice != null && newVal != null) {
+                selectedInvoice.setPaymentStatus(newVal);
+            }
+        });
+
+        paymentModeComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (selectedInvoice != null && newVal != null) {
+                selectedInvoice.setPaymentMode(newVal);
+            }
+        });
+
+        paidAmountField.textProperty().addListener((obs, oldVal, newVal) -> {
+            if (selectedInvoice != null && newVal != null && !newVal.isEmpty()) {
+                try {
+                    selectedInvoice.setPaidAmount(new BigDecimal(newVal));
+                } catch (NumberFormatException e) {
+                    // Ignore invalid input
+                }
+            }
+        });
+    }
+
     private void setupVendorComboBox() {
         vendorSearchComboBox.setItems(FXCollections.observableArrayList(allVendors));
         vendorSearchComboBox.setCellFactory(lv -> new ListCell<>() {
@@ -386,6 +423,11 @@ public class InvoiceReviewController {
         } else {
             clearItemResolutionPane();
         }
+
+        // Payment Workflow bindings
+        paymentModeComboBox.getSelectionModel().select(invoice.getPaymentMode() != null ? invoice.getPaymentMode() : "Cash");
+        paymentStatusComboBox.getSelectionModel().select(invoice.getPaymentStatus() != null ? invoice.getPaymentStatus() : "Paid");
+        paidAmountField.setText(invoice.getPaidAmount() != null ? invoice.getPaidAmount().toString() : "0");
 
         recalculateInvoiceTotals();
     }
@@ -623,13 +665,14 @@ public class InvoiceReviewController {
             
             BigDecimal packs = qty.divide(multiplier, 8, RoundingMode.HALF_UP);
             BigDecimal grossLine = item.getPurchaseRate().multiply(packs);
-            subTotal = subTotal.add(grossLine);
             
             // Calculate taxes
             BigDecimal taxPercent = item.getTaxPercent();
             TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
                     grossLine, taxPercent, isInterstate, true, item.getCessPercent()
             );
+            
+            subTotal = subTotal.add(breakdown.getTaxableValue());
             taxTotal = taxTotal.add(breakdown.getTotalTax());
         }
 
@@ -847,7 +890,7 @@ public class InvoiceReviewController {
                             pi.setLandedCost(BigDecimal.ZERO);
                         }
 
-                        baseTotal = baseTotal.add(grossLine);
+                        baseTotal = baseTotal.add(breakdown.getTaxableValue());
                         taxTotal = taxTotal.add(breakdown.getTotalTax());
                         cgstTotal = cgstTotal.add(breakdown.getCgst());
                         sgstTotal = sgstTotal.add(breakdown.getSgst());
@@ -882,11 +925,21 @@ public class InvoiceReviewController {
                     pinv.setSgstAmount(sgstVal);
                     pinv.setIgstAmount(igstVal);
                     pinv.setDiscountAmount(BigDecimal.ZERO);
+                    pinv.setNetAmount(finalNet);
                     pinv.setOtherCharges(BigDecimal.ZERO);
                     pinv.setRoundOff(BigDecimal.ZERO);
-                    pinv.setNetAmount(finalNet);
-                    pinv.setPaidAmount(finalNet);
-                    pinv.setBalanceAmount(BigDecimal.ZERO);
+                    
+                    pinv.setPaymentMode(inv.getPaymentMode());
+                    pinv.setPaymentStatus(inv.getPaymentStatus());
+                    
+                    BigDecimal paid = inv.getPaidAmount();
+                    if ("Paid".equals(inv.getPaymentStatus())) {
+                        paid = finalNet;
+                    } else if ("Pending".equals(inv.getPaymentStatus())) {
+                        paid = BigDecimal.ZERO;
+                    }
+                    pinv.setPaidAmount(paid);
+                    pinv.setBalanceAmount(finalNet.subtract(paid));
                     
                     // Save purchase within current transaction
                     int result = purchaseDAO.savePurchase(conn, pinv);

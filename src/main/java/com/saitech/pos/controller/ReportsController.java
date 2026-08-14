@@ -748,7 +748,7 @@ public class ReportsController implements Initializable {
                 new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Invoice No", "invoice_no", 0.113, ColumnType.TEXT), new ReportColumn("Vendor", "vendor_name", 0.157, ColumnType.TEXT), new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), new ReportColumn("Batch", "batch_no", 0.104, ColumnType.TEXT), new ReportColumn("Purchased Qty", "purchased_qty", 0.096, ColumnType.QTY), new ReportColumn("Free Qty", "free_qty", 0.078, ColumnType.QTY)
             }),
             new ExtendedReportMeta("groupwiseStockValue", "Groupwise Stock Value", "Snapshot valuation of current inventory grouped by item group.", "Use this to review locked capital by product group.", "Operations workspace", "Inventory analytics", "Snapshot based on current stock, cost, and MRP.", true, new ReportColumn[]{
-                new ReportColumn("Group", "group_name", 0.174, ColumnType.TEXT), new ReportColumn("Items", "item_count", 0.078, ColumnType.INTEGER), new ReportColumn("Stock Qty", "stock_qty", 0.096, ColumnType.QTY), new ReportColumn("Cost Value", "cost_value", 0.104, ColumnType.AMOUNT), new ReportColumn("MRP Value", "mrp_value", 0.104, ColumnType.AMOUNT)
+                new ReportColumn("Group", "group_name", 0.174, ColumnType.TEXT), new ReportColumn("Items", "item_count", 0.078, ColumnType.INTEGER), new ReportColumn("Stock Qty", "stock_qty", 0.096, ColumnType.QTY), new ReportColumn("Cost (Ex. GST)", "cost_value", 0.104, ColumnType.AMOUNT), new ReportColumn("MRP (Inc. GST)", "mrp_value", 0.104, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("vendorwiseStock", "Vendorwise Stock", "Snapshot of on-hand stock lots with vendor ownership, quantity, and valuation.", "Use this for vendor-wise stock statements and inward dispute resolution.", "Operations workspace", "Inventory compliance", "Vendor attribution is exact for vendor-aware lots; ambiguous legacy stock remains unassigned.", true, new ReportColumn[]{
                 new ReportColumn("Vendor", "vendor_name", 0.157, ColumnType.TEXT), 
@@ -759,8 +759,8 @@ public class ReportsController implements Initializable {
                 new ReportColumn("Stock Qty", "stock_qty", 0.07, ColumnType.QTY), 
                 new ReportColumn("Purchase Rate", "purchase_rate", 0.087, ColumnType.AMOUNT), 
                 new ReportColumn("MRP", "mrp", 0.078, ColumnType.AMOUNT), 
-                new ReportColumn("Cost Value", "cost_value", 0.096, ColumnType.AMOUNT), 
-                new ReportColumn("MRP Value", "mrp_value", 0.096, ColumnType.AMOUNT)
+                new ReportColumn("Cost (Ex. GST)", "cost_value", 0.096, ColumnType.AMOUNT), 
+                new ReportColumn("MRP (Inc. GST)", "mrp_value", 0.096, ColumnType.AMOUNT)
             }),
             new ExtendedReportMeta("vendorWiseExpiryIssue", "Vendor Wise Expiry Issue", "Vendor-linked expiry issue register showing quantities, values, and credit note references.", "Use this while following up expiry claims and vendor credits.", "Operations workspace", "Expiry control", "Derived from recorded expiry return transactions.", false, new ReportColumn[]{
                 new ReportColumn("Date", "report_date", 0.096, ColumnType.DATE), new ReportColumn("Vendor", "vendor_name", 0.157, ColumnType.TEXT), new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), new ReportColumn("Batch", "batch_no", 0.104, ColumnType.TEXT), new ReportColumn("Qty", "quantity", 0.078, ColumnType.QTY), new ReportColumn("MRP", "mrp", 0.087, ColumnType.AMOUNT), new ReportColumn("Total Value", "total_value", 0.104, ColumnType.AMOUNT), new ReportColumn("Credit Note", "credit_note_no", 0.104, ColumnType.TEXT)
@@ -823,7 +823,7 @@ public class ReportsController implements Initializable {
                 new ReportColumn("Batch", "batch_no", 0.104, ColumnType.TEXT), 
                 new ReportColumn("Expiry", "expiry_date", 0.096, ColumnType.DATE),
                 new ReportColumn("Qty", "quantity", 0.078, ColumnType.QTY),
-                new ReportColumn("Cost Value", "stock_value", 0.104, ColumnType.AMOUNT),
+                new ReportColumn("Cost (Ex. GST)", "stock_value", 0.104, ColumnType.AMOUNT),
                 new ReportColumn("Age (Days)", "age_in_days", 0.087, ColumnType.INTEGER),
                 new ReportColumn("Bucket", "bucket", 0.113, ColumnType.TEXT),
                 new ReportColumn("Vendor", "vendor_name", 0.157, ColumnType.TEXT)
@@ -1384,7 +1384,7 @@ public class ReportsController implements Initializable {
         addColumn("Tax", 5, 0.078, ColumnType.AMOUNT);
     }
     private void setupStockValueColumns() {
-        addColumn("Item Name", 0, 0.191); addColumn("Stock", 1, 0.07, ColumnType.QTY); addColumn("Rate", 2, 0.078, ColumnType.AMOUNT); addColumn("Value(Cost)", 3, 0.104, ColumnType.AMOUNT); addColumn("Value(MRP)", 4, 0.104, ColumnType.AMOUNT);
+        addColumn("Item Name", 0, 0.191); addColumn("Stock", 1, 0.07, ColumnType.QTY); addColumn("Rate", 2, 0.078, ColumnType.AMOUNT); addColumn("Cost (Ex. GST)", 3, 0.104, ColumnType.AMOUNT); addColumn("MRP (Inc. GST)", 4, 0.104, ColumnType.AMOUNT);
     }
     private void setupGstr2Columns() {
         addColumn("Status", 0, 0.087);

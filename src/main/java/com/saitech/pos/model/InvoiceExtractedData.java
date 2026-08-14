@@ -31,4 +31,9 @@ public class InvoiceExtractedData {
     // File reference
     private String filePath;
     private boolean isPdf = false;
+    
+    // Payment workflow
+    private String paymentMode = "Cash";
+    private String paymentStatus = "Paid"; // Defaulting to Paid as per existing behavior, user can change it
+    private BigDecimal paidAmount = BigDecimal.ZERO;
 }

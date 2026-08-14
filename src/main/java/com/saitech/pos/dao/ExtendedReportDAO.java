@@ -809,8 +809,8 @@ public class ExtendedReportDAO {
         String sql = "SELECT COALESCE(NULLIF(TRIM(g.name), ''), 'Ungrouped') AS group_name, " +
                 "COUNT(DISTINCT i.id) AS item_count, " +
                 "SUM(COALESCE(ib.quantity, 0)) AS stock_qty, " +
-                "SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
-                "SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(ib.mrp, 0)) AS mrp_value " +
+                "SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
+                "SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(ib.mrp, 0)) AS mrp_value " +
                 "FROM item i " +
                 "JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
                 "LEFT JOIN item_group g ON i.item_group_id = g.id AND g.tenant_id = i.tenant_id " +
@@ -854,16 +854,16 @@ public class ExtendedReportDAO {
                   "  SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, " +
                   "         SUM(ib.quantity)::bigint AS stock_qty, " +
                   "         SUM(COALESCE(ib.quantity, 0)) AS total_qty_raw, " +
-                  "         SUM(COALESCE(ib.quantity, 0) * (COALESCE(ib.purchase_rate, 0) / NULLIF(COALESCE(i.ratio, 1), 0))) AS total_cost_raw, " +
-                  "         SUM(COALESCE(ib.quantity, 0) * (COALESCE(ib.mrp, 0) / NULLIF(COALESCE(i.ratio, 1), 0))) AS total_mrp_raw " +
+                  "         SUM(COALESCE(ib.quantity, 0) * (COALESCE(ib.purchase_rate, 0) / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0))) AS total_cost_raw, " +
+                  "         SUM(COALESCE(ib.quantity, 0) * (COALESCE(ib.mrp, 0) / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0))) AS total_mrp_raw " +
                   "  FROM item i " +
                   "  JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
                   "  WHERE i.tenant_id = ? AND COALESCE(ib.quantity, 0) > 0 " +
                   "  GROUP BY i.id, i.name, i.ratio " +
                   "), master_only AS (" +
                   "  SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, i.current_stock::bigint AS stock_qty, " +
-                  "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(i.purchase_rate, 0) AS cost_value, " +
-                  "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(i.mrp, 0) AS mrp_value " +
+                  "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(i.purchase_rate, 0) AS cost_value, " +
+                  "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(i.mrp, 0) AS mrp_value " +
                   "  FROM item i " +
                   "  WHERE i.tenant_id = ? AND COALESCE(i.current_stock, 0) > 0 " +
                   "    AND NOT EXISTS (" +
@@ -880,16 +880,16 @@ public class ExtendedReportDAO {
                 "WITH batch_lines AS (" +
                 "  SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, " +
                 "         SUM(ib.quantity)::bigint AS stock_qty, " +
-                "         SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
-                "         SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(ib.mrp, 0)) AS mrp_value " +
+                "         SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
+                "         SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(ib.mrp, 0)) AS mrp_value " +
                 "  FROM item i " +
                 "  JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
                 "  WHERE i.tenant_id = ? AND COALESCE(ib.quantity, 0) > 0 " +
                 "  GROUP BY i.id, i.name, i.ratio " +
                 "), master_only AS (" +
                 "  SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, i.current_stock::bigint AS stock_qty, " +
-                "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(i.purchase_rate, 0) AS cost_value, " +
-                "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(i.mrp, 0) AS mrp_value " +
+                "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(i.purchase_rate, 0) AS cost_value, " +
+                "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(i.mrp, 0) AS mrp_value " +
                 "  FROM item i " +
                 "  WHERE i.tenant_id = ? AND COALESCE(i.current_stock, 0) > 0 " +
                 "    AND NOT EXISTS (" +
@@ -950,8 +950,8 @@ public class ExtendedReportDAO {
                 "COALESCE(ib.quantity, 0) AS stock_qty, " +
                 "COALESCE(ib.purchase_rate, 0) AS purchase_rate, " +
                 "COALESCE(ib.mrp, 0) AS mrp, " +
-                "((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(ib.unit_ratio, i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
-                "((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(ib.unit_ratio, i.ratio, 1), 0)) * COALESCE(ib.mrp, 0)) AS mrp_value " +
+                "((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
+                "((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(ib.mrp, 0)) AS mrp_value " +
                 "FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id AND i.tenant_id = ib.tenant_id " +
                 "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = v.tenant_id " +
@@ -1676,6 +1676,7 @@ public class ExtendedReportDAO {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("txn_date", startDate.atStartOfDay());
             row.put("item_name", keyParts[0]);
+            row.put("net_content", "-");
             row.put("batch_no", keyParts[1]);
             row.put("variant_name", keyParts[2]);
             row.put("entry_type", "Opening Balance");
@@ -1698,6 +1699,7 @@ public class ExtendedReportDAO {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("txn_date", movement.get("txn_date"));
             row.put("item_name", movement.get("item_name"));
+            row.put("net_content", movement.get("net_content"));
             row.put("batch_no", movement.get("batch_no"));
             row.put("variant_name", movement.get("variant_name"));
             row.put("entry_type", movement.get("entry_type"));
@@ -1745,7 +1747,7 @@ public class ExtendedReportDAO {
                 "    ib.expiry_date, " +
                 "    ib.quantity, " +
                 "    ib.purchase_rate, " +
-                "    ((ib.quantity::numeric / NULLIF(COALESCE(ib.unit_ratio, i.ratio, 1), 0)) * ib.purchase_rate) AS stock_value, " +
+                "    ((ib.quantity::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * ib.purchase_rate) AS stock_value, " +
                 "    EXTRACT(DAY FROM (CURRENT_TIMESTAMP - ib.created_at)) AS age_in_days, " +
                 "    CASE " +
                 "        WHEN EXTRACT(DAY FROM (CURRENT_TIMESTAMP - ib.created_at)) <= 30 THEN '0-30 Days' " +
@@ -1814,8 +1816,8 @@ public class ExtendedReportDAO {
             "        i.name AS item_name, " +
             "        i.net_content, " +
             "        c.name AS category_name, " +
-            "        COALESCE(SUM(ib.quantity::numeric / NULLIF(COALESCE(ib.unit_ratio, i.ratio, 1), 0)), 0) AS total_stock_packs, " +
-            "        COALESCE(SUM((ib.quantity::numeric / NULLIF(COALESCE(ib.unit_ratio, i.ratio, 1), 0)) * ib.purchase_rate), 0) AS total_stock_value, " +
+            "        COALESCE(SUM(ib.quantity::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)), 0) AS total_stock_packs, " +
+            "        COALESCE(SUM((ib.quantity::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * ib.purchase_rate), 0) AS total_stock_value, " +
             "        MIN(ib.created_at) AS oldest_stock_date " +
             "    FROM item i " +
             "    LEFT JOIN item_batch ib ON i.id = ib.item_id " +

@@ -202,7 +202,7 @@ public class PurchaseDAO {
             // Update item master stock total (M6 Fix: Weighted Average Costing)
             String sqlUpdateMasterStock = "UPDATE item SET " +
                     "purchase_rate = CASE WHEN current_stock + ? > 0 THEN ((current_stock * purchase_rate) + (? * ?)) / (current_stock + ?) ELSE ? END, " +
-                    "current_stock = current_stock + ?, mrp = ? WHERE id = ? AND tenant_id = ?";
+                    "current_stock = current_stock + ?, mrp = ?, pack_size = ?, ratio = ? WHERE id = ? AND tenant_id = ?";
             GstItcLedgerDAO gstItcLedgerDAO = new GstItcLedgerDAO();
             try (PreparedStatement psItem = conn.prepareStatement(sqlItem, Statement.RETURN_GENERATED_KEYS);
                  PreparedStatement psUpdateMaster = conn.prepareStatement(sqlUpdateMasterStock);
@@ -319,8 +319,10 @@ public class PurchaseDAO {
                     psUpdateMaster.setBigDecimal(5, batchRate);
                     psUpdateMaster.setInt(6, totalStockPieces);
                     psUpdateMaster.setBigDecimal(7, zero(item.getMrp()));
-                    psUpdateMaster.setInt(8, item.getItemId());
-                    psUpdateMaster.setInt(9, tenantId);
+                    psUpdateMaster.setBigDecimal(8, packSize);
+                    psUpdateMaster.setBigDecimal(9, packSize);
+                    psUpdateMaster.setInt(10, item.getItemId());
+                    psUpdateMaster.setInt(11, tenantId);
                     ensureUpdateSucceeded(psUpdateMaster.executeUpdate(), "purchase item stock update");
 
                     InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), batchId,

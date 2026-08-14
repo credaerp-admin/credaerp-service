@@ -36,7 +36,7 @@
                 </columnConstraints>
                 
                 <!-- Vendor Info -->
-                <VBox spacing="5" GridPane.columnIndex="0" GridPane.rowIndex="0" GridPane.rowSpan="2">
+                <VBox spacing="5" GridPane.columnIndex="0" GridPane.rowIndex="0" GridPane.rowSpan="3">
                     <HBox alignment="CENTER_LEFT" spacing="5">
                         <Label text="RESOLVED VENDOR" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
                         <Label fx:id="vendorStatusBadge" text="NEW" style="-fx-font-size: 9px; -fx-font-weight: 800; -fx-text-fill: white; -fx-background-color: #eab308; -fx-padding: 1 5; -fx-background-radius: 3;" />
@@ -75,7 +75,23 @@
                     <Label text="ITC ELIGIBILITY" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
                     <ComboBox fx:id="itcEligibilityComboBox" prefHeight="30.0" prefWidth="130.0" />
                 </VBox>
+                <!-- Payment Workflow -->
+                <VBox spacing="5" GridPane.columnIndex="1" GridPane.rowIndex="2">
+                    <Label text="PAYMENT MODE" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+                    <ComboBox fx:id="paymentModeComboBox" prefHeight="30.0" prefWidth="150.0" />
+                </VBox>
+                <VBox spacing="5" GridPane.columnIndex="2" GridPane.rowIndex="2">
+                    <Label text="PAYMENT STATUS" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+                    <ComboBox fx:id="paymentStatusComboBox" prefHeight="30.0" prefWidth="150.0" />
+                </VBox>
+                <HBox fx:id="partialPaymentHBox" spacing="5" alignment="CENTER_LEFT" GridPane.columnIndex="3" GridPane.rowIndex="2" visible="false" managed="false">
+                    <VBox spacing="5">
+                        <Label text="PAID AMOUNT" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #64748b;" />
+                        <TextField fx:id="paidAmountField" prefHeight="30.0" prefWidth="130.0" promptText="Amount" />
+                    </VBox>
+                </HBox>
                 <rowConstraints>
+                    <RowConstraints />
                     <RowConstraints />
                     <RowConstraints />
                 </rowConstraints>
@@ -127,7 +143,6 @@
 
                     <HBox spacing="8" alignment="CENTER">
                         <Button fx:id="linkProductBtn" maxWidth="Infinity" HBox.hgrow="ALWAYS" onAction="#handleLinkProduct" style="-fx-background-color: #10b981; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8;" text="🔗 Link Product" />
-                        <Button fx:id="createNewItemBtn" maxWidth="Infinity" HBox.hgrow="ALWAYS" onAction="#handleMarkAsNew" style="-fx-background-color: #3b82f6; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8;" text="🆕 Create As New" />
                     </HBox>
                 </VBox>
             </SplitPane>
