@@ -276,8 +276,29 @@ public class InvoiceReviewController {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
+                    setGraphic(null);
                 } else {
-                    setText(String.format("%s (MRP: Rs. %.2f, Stock: %d)", item.getName(), item.getMrp(), item.getCurrentStock()));
+                    javafx.scene.layout.VBox cellBox = new javafx.scene.layout.VBox(2);
+                    cellBox.setPadding(new javafx.geometry.Insets(4, 6, 4, 6));
+                    
+                    Label nameLabel = new Label(item.getName());
+                    nameLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #1e293b;");
+                    nameLabel.setWrapText(true);
+                    nameLabel.setMaxWidth(Double.MAX_VALUE);
+                    
+                    String details = String.format("MRP: ₹%.2f  |  Stock: %d  |  GST: %s%%",
+                            item.getMrp() != null ? item.getMrp() : java.math.BigDecimal.ZERO,
+                            item.getCurrentStock(),
+                            item.getTaxPercentage() != null ? item.getTaxPercentage().stripTrailingZeros().toPlainString() : "0");
+                    if (item.getHsnCode() != null && !item.getHsnCode().isEmpty()) {
+                        details += "  |  HSN: " + item.getHsnCode();
+                    }
+                    Label detailsLabel = new Label(details);
+                    detailsLabel.setStyle("-fx-font-size: 10px; -fx-text-fill: #64748b;");
+                    
+                    cellBox.getChildren().addAll(nameLabel, detailsLabel);
+                    setGraphic(cellBox);
+                    setText(null);
                 }
             }
         });
@@ -972,10 +993,35 @@ public class InvoiceReviewController {
                 
                 conn.commit(); // commit all
                 
+                // Invalidate dashboard and query caches so CA Dashboard / GST Filing
+                // reflect the new purchases immediately (without waiting for cache TTL expiry).
+                // The manual PurchaseDAO.savePurchase(invoice) wrapper does this automatically,
+                // but Smart Scan calls the inner savePurchase(conn, invoice) directly.
+                com.saitech.pos.util.DashboardCache.invalidate(com.saitech.pos.util.TenantContext.getCurrentTenantId());
+                com.saitech.pos.util.QueryResultCache.getInstance().invalidateTenant(com.saitech.pos.util.TenantContext.getCurrentTenantId());
+                
+                // pg_notify for event-driven dashboard refresh.
+                // Must commit after NOTIFY since conn is in manual-commit mode.
+                try (java.sql.Statement notifyStmt = conn.createStatement()) {
+                    notifyStmt.execute("NOTIFY dashboard_refresh");
+                    conn.commit();
+                } catch (Exception notifyEx) {
+                    logger.warn("pg_notify failed after smart scan commit: {}", notifyEx.getMessage());
+                }
+                
+                // Synchronously refresh the materialized view so the main dashboard
+                // shows updated today_purchase immediately (not after 5s poll delay).
+                try {
+                    com.saitech.pos.util.DatabaseUtil.refreshDashboardMaterializedView(true);
+                } catch (Exception mvEx) {
+                    logger.warn("MV refresh after smart scan commit failed: {}", mvEx.getMessage());
+                }
+                
                 showAlert("Success", String.format("Stock committed successfully!\n- %d Purchase Invoice(s) Saved", committedCount));
                 
                 // Close window
                 handleClose(null);
+
                 
             } catch (Exception e) {
                 conn.rollback(); // rollback transaction

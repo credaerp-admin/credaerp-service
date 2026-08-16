@@ -98,7 +98,7 @@
             </GridPane>
 
             <!-- Line Items & Resolution Split Panel -->
-            <SplitPane dividerPositions="0.72" VBox.vgrow="ALWAYS" style="-fx-background-color: transparent;">
+            <SplitPane dividerPositions="0.60" VBox.vgrow="ALWAYS" style="-fx-background-color: transparent;">
                 <!-- Left VBox: Table -->
                 <VBox spacing="5" style="-fx-padding: 0 10 0 0;">
                     <HBox alignment="CENTER_LEFT" spacing="10">
@@ -110,41 +110,41 @@
                 </VBox>
 
                 <!-- Right VBox: Item Matcher panel -->
-                <VBox spacing="10" style="-fx-background-color: #f8fafc; -fx-padding: 12; -fx-border-color: #e2e8f0; -fx-border-radius: 6; -fx-background-radius: 6;">
+                <ScrollPane fitToWidth="true" fitToHeight="true" hbarPolicy="NEVER" style="-fx-background-color: transparent; -fx-border-color: transparent;">
+                <VBox spacing="5" style="-fx-background-color: #f8fafc; -fx-padding: 10; -fx-border-color: #e2e8f0; -fx-border-radius: 6; -fx-background-radius: 6;">
                     <Label text="ITEM RESOLUTION WORKSPACE" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #475569;" />
                     <Separator />
 
-                    <VBox spacing="3">
-                        <Label text="Extracted Item Name" style="-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: #64748b;" />
-                        <Label fx:id="selectedExtNameLabel" text="(No item selected)" style="-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #1e293b;" wrapText="true" />
-                    </VBox>
+                    <!-- Compact: Extracted name + status on same row -->
+                    <HBox spacing="8" alignment="CENTER_LEFT">
+                        <VBox spacing="2" HBox.hgrow="ALWAYS">
+                            <Label text="Extracted Name" style="-fx-font-size: 9px; -fx-font-weight: bold; -fx-text-fill: #94a3b8;" />
+                            <Label fx:id="selectedExtNameLabel" text="(No item selected)" style="-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #1e293b;" wrapText="true" />
+                        </VBox>
+                        <Label fx:id="itemStatusBadge" text="UNRESOLVED" style="-fx-font-size: 9px; -fx-font-weight: bold; -fx-text-fill: white; -fx-background-color: #ef4444; -fx-padding: 2 6; -fx-background-radius: 4;" />
+                    </HBox>
 
-                    <VBox spacing="5">
-                        <Label text="Resolution Status" style="-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: #64748b;" />
-                        <HBox alignment="CENTER_LEFT" spacing="5">
-                            <Label fx:id="itemStatusBadge" text="UNRESOLVED" style="-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: white; -fx-background-color: #ef4444; -fx-padding: 2 6; -fx-background-radius: 4;" />
-                        </HBox>
-                    </VBox>
-
-                    <VBox spacing="3">
-                        <Label text="Linked Inventory Product" style="-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: #64748b;" />
-                        <Label fx:id="linkedItemLabel" text="Not Linked" style="-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #ef4444;" wrapText="true" />
-                    </VBox>
+                    <!-- Linked product -->
+                    <HBox spacing="5" alignment="CENTER_LEFT">
+                        <Label text="Linked:" style="-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: #64748b;" />
+                        <Label fx:id="linkedItemLabel" text="Not Linked" style="-fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #ef4444;" wrapText="true" HBox.hgrow="ALWAYS" />
+                    </HBox>
 
                     <Separator />
                     <Label text="SEARCH &amp; LINK INVENTORY" style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: #475569;" />
                     
                     <HBox spacing="5">
-                        <TextField fx:id="itemSearchField" promptText="Type item name..." HBox.hgrow="ALWAYS" prefHeight="30.0" />
+                        <TextField fx:id="itemSearchField" promptText="Type item name..." HBox.hgrow="ALWAYS" prefHeight="28.0" />
                         <Button onAction="#handleSearchItems" style="-fx-background-color: #475569; -fx-text-fill: white; -fx-font-size: 11px; -fx-font-weight: bold;" text="Search" />
                     </HBox>
 
-                    <ListView fx:id="searchResultsListView" VBox.vgrow="ALWAYS" style="-fx-border-color: #cbd5e1; -fx-border-radius: 4;" />
+                    <ListView fx:id="searchResultsListView" VBox.vgrow="ALWAYS" prefHeight="150" style="-fx-border-color: #cbd5e1; -fx-border-radius: 4; -fx-font-size: 12px;" />
 
                     <HBox spacing="8" alignment="CENTER">
-                        <Button fx:id="linkProductBtn" maxWidth="Infinity" HBox.hgrow="ALWAYS" onAction="#handleLinkProduct" style="-fx-background-color: #10b981; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 8;" text="🔗 Link Product" />
+                        <Button fx:id="linkProductBtn" maxWidth="Infinity" HBox.hgrow="ALWAYS" onAction="#handleLinkProduct" style="-fx-background-color: #10b981; -fx-text-fill: white; -fx-font-weight: bold; -fx-padding: 6;" text="🔗 Link Product" />
                     </HBox>
                 </VBox>
+                </ScrollPane>
             </SplitPane>
         </VBox>
     </SplitPane>
