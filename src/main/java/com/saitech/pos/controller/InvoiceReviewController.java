@@ -669,7 +669,7 @@ public class InvoiceReviewController {
             // Calculate taxes
             BigDecimal taxPercent = item.getTaxPercent();
             TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
-                    grossLine, taxPercent, isInterstate, true, item.getCessPercent()
+                    grossLine, taxPercent, isInterstate, false, item.getCessPercent()
             );
             
             subTotal = subTotal.add(breakdown.getTaxableValue());
@@ -836,14 +836,34 @@ public class InvoiceReviewController {
                         pi.setExpiryDate(expDate);
                         
                         BigDecimal multiplier = BigDecimal.ONE;
+                        // Authoritative tax values from matched DB item (overrides Gemini extraction which may miss tax cols)
+                        BigDecimal effectiveTaxPercent = line.getTaxPercent() != null ? line.getTaxPercent() : BigDecimal.ZERO;
+                        BigDecimal effectiveCessPercent = line.getCessPercent() != null ? line.getCessPercent() : BigDecimal.ZERO;
+                        String effectiveHsnCode = line.getHsnCode();
+                        String effectiveGenericName = null;
+
                         if (line.getMatchedItemId() > 0) {
                             try {
                                 Item matchedItem = itemDAO.getItemById(line.getMatchedItemId());
                                 if (matchedItem != null) {
                                     multiplier = matchedItem.getStockMultiplier();
+                                    // Always use DB item's tax percentage as the authoritative source.
+                                    // Gemini OCR often fails to read the GST% column correctly.
+                                    if (matchedItem.getTaxPercentage() != null && matchedItem.getTaxPercentage().compareTo(BigDecimal.ZERO) > 0) {
+                                        effectiveTaxPercent = matchedItem.getTaxPercentage();
+                                    }
+                                    // Use DB cess percent if available
+                                    if (matchedItem.getCessPercent() != null && matchedItem.getCessPercent().compareTo(BigDecimal.ZERO) > 0) {
+                                        effectiveCessPercent = matchedItem.getCessPercent();
+                                    }
+                                    // Fill HSN from DB if missing from extracted data
+                                    if (effectiveHsnCode == null || effectiveHsnCode.trim().isEmpty()) {
+                                        effectiveHsnCode = matchedItem.getHsnCode();
+                                    }
+                                    effectiveGenericName = matchedItem.getGenericName();
                                 }
                             } catch (Exception e) {
-                                // ignore
+                                // ignore - use extracted values
                             }
                         }
 
@@ -858,9 +878,10 @@ public class InvoiceReviewController {
                         pi.setUnitRatio(multiplier);
                         pi.setPurchaseRate(line.getPurchaseRate());
                         pi.setMrp(line.getMrp());
-                        pi.setTaxPercent(line.getTaxPercent());
+                        pi.setTaxPercent(effectiveTaxPercent);
                         pi.setInterstate(isInterstate);
-                        pi.setHsnCode(line.getHsnCode());
+                        pi.setHsnCode(effectiveHsnCode);
+                        pi.setGenericName(effectiveGenericName);
                         pi.setItcEligibility(itcEligibilityComboBox.getValue() != null ? itcEligibilityComboBox.getValue() : "ELIGIBLE");
                         
                         // Calculate line tax based on effective pack quantity (packs + loose / ratio)
@@ -868,7 +889,7 @@ public class InvoiceReviewController {
                         BigDecimal packsBigDecimal = qtyBigDecimal.divide(multiplier, 8, RoundingMode.HALF_UP);
                         BigDecimal grossLine = line.getPurchaseRate().multiply(packsBigDecimal);
                         TaxCalculationService.TaxBreakdown breakdown = taxCalculationService.calculate(
-                                grossLine, line.getTaxPercent(), isInterstate, true, line.getCessPercent()
+                                grossLine, effectiveTaxPercent, isInterstate, false, effectiveCessPercent
                         );
                         
                         pi.setPurchaseRate(packsBigDecimal.compareTo(BigDecimal.ZERO) > 0 ? breakdown.getTaxableValue().divide(packsBigDecimal, 4, RoundingMode.HALF_UP) : BigDecimal.ZERO);

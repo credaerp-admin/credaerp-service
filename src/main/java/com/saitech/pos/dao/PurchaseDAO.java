@@ -747,22 +747,35 @@ public class PurchaseDAO {
                 selectPs.setNull(5, Types.INTEGER);
             }
             try (ResultSet rs = selectPs.executeQuery()) {
-                while (rs.next()) {
+                if (rs.next()) {
+                    // Batch already exists — always update (merge) regardless of rate difference.
+                    // Use weighted average costing (WAC) to recalculate the stored purchase rate.
+                    int batchId = rs.getInt("id");
+                    int existingQty = rs.getInt("quantity");
                     BigDecimal existingRate = JdbcUtil.safeGetBigDecimal(rs, "purchase_rate");
-                    if (existingRate.compareTo(purchaseRate) == 0) {
-                        int batchId = rs.getInt("id");
-                        String updateSql = "UPDATE item_batch SET quantity = quantity + ?, expiry_date = ?, mrp = ? " +
-                                "WHERE id = ? AND tenant_id = ?";
-                        try (PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
-                            updatePs.setInt(1, quantityToAdd);
-                            updatePs.setDate(2, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
-                            updatePs.setBigDecimal(3, zero(item.getMrp()));
-                            updatePs.setInt(4, batchId);
-                            updatePs.setInt(5, tenantId);
-                            ensureUpdateSucceeded(updatePs.executeUpdate(), "batch stock merge");
-                        }
-                        return batchId;
+
+                    BigDecimal newTotalQty = BigDecimal.valueOf(existingQty + quantityToAdd);
+                    BigDecimal wacRate;
+                    if (newTotalQty.compareTo(BigDecimal.ZERO) > 0) {
+                        wacRate = existingRate.multiply(BigDecimal.valueOf(existingQty))
+                                .add(purchaseRate.multiply(BigDecimal.valueOf(quantityToAdd)))
+                                .divide(newTotalQty, 4, RoundingMode.HALF_UP);
+                    } else {
+                        wacRate = purchaseRate;
                     }
+
+                    String updateSql = "UPDATE item_batch SET quantity = quantity + ?, purchase_rate = ?, expiry_date = ?, mrp = ? " +
+                            "WHERE id = ? AND tenant_id = ?";
+                    try (PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
+                        updatePs.setInt(1, quantityToAdd);
+                        updatePs.setBigDecimal(2, wacRate);
+                        updatePs.setDate(3, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
+                        updatePs.setBigDecimal(4, zero(item.getMrp()));
+                        updatePs.setInt(5, batchId);
+                        updatePs.setInt(6, tenantId);
+                        ensureUpdateSucceeded(updatePs.executeUpdate(), "batch stock merge");
+                    }
+                    return batchId;
                 }
             }
         }
@@ -790,6 +803,7 @@ public class PurchaseDAO {
         }
         throw new SQLException("Unable to persist item batch for purchase line " + item.getItemId());
     }
+
 
     private void ensureUpdateSucceeded(int updatedRows, String operation) throws SQLException {
         if (updatedRows == 0) {

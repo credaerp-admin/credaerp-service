@@ -3576,21 +3576,24 @@ public class POSController implements Initializable {
                 return;
             }
             billTable.scrollTo(rowIndex);
-            billTable.requestFocus();
-            billTable.getSelectionModel().clearSelection();
-            billTable.getFocusModel().focus(rowIndex, column);
-            billTable.edit(rowIndex, column);
-            Platform.runLater(() -> {
+            
+            // Allow TableView refresh to complete UI layout
+            javafx.animation.PauseTransition pause = new javafx.animation.PauseTransition(javafx.util.Duration.millis(50));
+            pause.setOnFinished(e -> {
                 billTable.getSelectionModel().clearSelection();
                 billTable.getFocusModel().focus(rowIndex, column);
                 billTable.edit(rowIndex, column);
-                Node editor = billTable.lookup(".text-field");
-                if (editor instanceof TextField textField) {
-                    textField.requestFocus();
-                    textField.positionCaret(textField.getText() != null ? textField.getText().length() : 0);
-                    textField.deselect();
-                }
+                
+                Platform.runLater(() -> {
+                    Node editor = billTable.lookup(".text-field");
+                    if (editor instanceof TextField textField) {
+                        textField.requestFocus();
+                        textField.positionCaret(textField.getText() != null ? textField.getText().length() : 0);
+                        textField.deselect();
+                    }
+                });
             });
+            pause.play();
         });
     }
 
