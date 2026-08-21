@@ -62,6 +62,22 @@
                         <Label text="Required By Date" styleClass="details-label"/>
                         <DatePicker fx:id="requiredByDatePicker" maxWidth="Infinity" styleClass="premium-combo"/>
                     </VBox>
+
+                    <VBox spacing="5" GridPane.columnIndex="0" GridPane.rowIndex="2">
+                        <Label text="GST Registration Type" styleClass="details-label"/>
+                        <ComboBox fx:id="gstRegTypeCombo" maxWidth="Infinity" styleClass="premium-combo" promptText="Unregistered" />
+                    </VBox>
+
+                    <HBox spacing="10" GridPane.columnIndex="1" GridPane.rowIndex="2">
+                        <VBox spacing="5" HBox.hgrow="ALWAYS">
+                            <Label text="GSTIN" styleClass="details-label"/>
+                            <TextField fx:id="gstinField" promptText="GST Number" maxWidth="Infinity" styleClass="premium-text-field"/>
+                        </VBox>
+                        <VBox spacing="5" prefWidth="80">
+                            <Label text="State Code" styleClass="details-label"/>
+                            <TextField fx:id="stateCodeField" promptText="Code" maxWidth="Infinity" styleClass="premium-text-field"/>
+                        </VBox>
+                    </HBox>
                 </GridPane>
             </VBox>
 

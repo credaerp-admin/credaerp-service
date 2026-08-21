@@ -64,6 +64,9 @@ public class AdvanceOrderFormController implements Initializable {
     @FXML private TextField doctorNameField;
     @FXML private TextField prescriptionNoField;
     @FXML private DatePicker requiredByDatePicker;
+    @FXML private ComboBox<String> gstRegTypeCombo;
+    @FXML private TextField gstinField;
+    @FXML private TextField stateCodeField;
     @FXML private TextField advanceAmountField;
     @FXML private ComboBox<String> paymentModeCombo;
     @FXML private TextArea notesArea;
@@ -93,6 +96,10 @@ public class AdvanceOrderFormController implements Initializable {
     public void initialize(URL url, ResourceBundle rb) {
         setupCustomerCombo();
         setupPaymentModeCombo();
+        if (gstRegTypeCombo != null) {
+            gstRegTypeCombo.getItems().addAll("Unregistered", "Consumer", "Regular", "Composition");
+            gstRegTypeCombo.setValue("Unregistered");
+        }
         requiredByDatePicker.setValue(LocalDate.now().plusDays(3));
         addMedicineRow(); // start with one row
     }
@@ -136,6 +143,9 @@ public class AdvanceOrderFormController implements Initializable {
             if (n != null) {
                 customerNameField.setText(n.getName());
                 customerPhoneField.setText(n.getPhone() != null ? n.getPhone() : "");
+                if (gstRegTypeCombo != null) gstRegTypeCombo.setValue(n.getGstRegistrationType() != null ? n.getGstRegistrationType() : "Unregistered");
+                if (gstinField != null) gstinField.setText(n.getGstNo() != null ? n.getGstNo() : "");
+                if (stateCodeField != null) stateCodeField.setText(n.getStateCode() != null ? n.getStateCode() : "");
             }
         });
 
@@ -506,8 +516,26 @@ public class AdvanceOrderFormController implements Initializable {
         saveBtn.setDisable(true);
         showStatus("⏳ Saving advance order...", "info");
 
+        String gstRegType = gstRegTypeCombo != null ? gstRegTypeCombo.getValue() : "Unregistered";
+        String gstin = gstinField != null ? gstinField.getText().trim() : "";
+        String stateCode = stateCodeField != null ? stateCodeField.getText().trim() : "";
+
         AppExecutor.runTask(new javafx.concurrent.Task<String>() {
             @Override protected String call() {
+                // Auto-create customer if they typed a name but didn't select from DB
+                if (order.getCustomerId() <= 0 && order.getCustomerName() != null && !order.getCustomerName().isEmpty()) {
+                    Customer newCust = new Customer();
+                    newCust.setName(order.getCustomerName());
+                    newCust.setPhone(order.getCustomerPhone() != null ? order.getCustomerPhone() : "");
+                    newCust.setGstRegistrationType(gstRegType);
+                    newCust.setGstNo(gstin);
+                    newCust.setStateCode(stateCode);
+                    try {
+                        if (customerDAO.saveCustomer(newCust)) {
+                            order.setCustomerId(newCust.getId());
+                        }
+                    } catch(Exception e) { /* ignore */ }
+                }
                 return advanceOrderDAO.createAdvanceOrder(order);
             }
             @Override protected void succeeded() {

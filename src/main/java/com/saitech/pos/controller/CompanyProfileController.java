@@ -4,6 +4,7 @@ import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.AlertUtil;
+import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.SessionManager;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
@@ -17,6 +18,7 @@ import javafx.scene.control.Spinner;
 import javafx.scene.control.SpinnerValueFactory;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TitledPane;
 import javafx.scene.control.ToggleGroup;
 import javafx.stage.Stage;
 import org.slf4j.Logger;
@@ -75,6 +77,8 @@ public class CompanyProfileController implements Initializable {
 
     // Integrated Payment Settings
     @FXML
+    private TitledPane pedSettingsPane;
+    @FXML
     private CheckBox pedEnabledCheck;
     @FXML
     private ComboBox<String> pedProviderCombo;
@@ -100,6 +104,8 @@ public class CompanyProfileController implements Initializable {
     private Spinner<Integer> phonepeSaltIndexSpinner;
     @FXML
     private PasswordField geminiApiKeyField;
+    @FXML
+    private TextField geminiModelField;
 
     private CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
     private CompanySettings settings;
@@ -118,7 +124,23 @@ public class CompanyProfileController implements Initializable {
         if (phonepeSaltIndexSpinner != null) {
             phonepeSaltIndexSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(1, 10, 1));
         }
+        applyPedFeatureAvailability();
         loadSettings();
+    }
+
+    private void applyPedFeatureAvailability() {
+        if (FeatureFlags.isIntegratedPaymentEnabled()) {
+            if (pedSettingsPane != null) {
+                pedSettingsPane.setDisable(false);
+                pedSettingsPane.setText("Integrated Payments (PED)");
+            }
+            return;
+        }
+        if (pedSettingsPane != null) {
+            pedSettingsPane.setExpanded(false);
+            pedSettingsPane.setDisable(true);
+            pedSettingsPane.setText("Integrated Payments (PED) (Coming Soon)");
+        }
     }
 
     private void loadSettings() {
@@ -195,6 +217,7 @@ public class CompanyProfileController implements Initializable {
         setTextSafely(phonepeMerchantIdField, settings.getPhonepeMerchantId());
         setTextSafely(phonepeSaltKeyField, settings.getPhonepeSaltKey());
         setTextSafely(geminiApiKeyField, settings.getGeminiApiKey());
+        setTextSafely(geminiModelField, settings.getGeminiModel());
         if (phonepeSaltIndexSpinner != null) {
             int saltIndex = settings.getPhonepeSaltIndex() > 0 ? settings.getPhonepeSaltIndex() : 1;
             phonepeSaltIndexSpinner.getValueFactory().setValue(saltIndex);
@@ -222,17 +245,19 @@ public class CompanyProfileController implements Initializable {
         if (footerMessageField != null) footerMessageField.setDisable(busy);
         if (showGstOnBillCheck != null) showGstOnBillCheck.setDisable(busy);
         if (showLicenseOnBillCheck != null) showLicenseOnBillCheck.setDisable(busy);
-        if (pedEnabledCheck != null) pedEnabledCheck.setDisable(busy);
-        if (pedProviderCombo != null) pedProviderCombo.setDisable(busy);
-        if (cloudModeRadio != null) cloudModeRadio.setDisable(busy);
-        if (localModeRadio != null) localModeRadio.setDisable(busy);
-        if (phonepeTerminalIdField != null) phonepeTerminalIdField.setDisable(busy);
-        if (pedIpField != null) pedIpField.setDisable(busy);
-        if (pedConfigField != null) pedConfigField.setDisable(busy);
-        if (phonepeMerchantIdField != null) phonepeMerchantIdField.setDisable(busy);
-        if (phonepeSaltKeyField != null) phonepeSaltKeyField.setDisable(busy);
-        if (phonepeSaltIndexSpinner != null) phonepeSaltIndexSpinner.setDisable(busy);
+        boolean pedBusy = busy || !FeatureFlags.isIntegratedPaymentEnabled();
+        if (pedEnabledCheck != null) pedEnabledCheck.setDisable(pedBusy);
+        if (pedProviderCombo != null) pedProviderCombo.setDisable(pedBusy);
+        if (cloudModeRadio != null) cloudModeRadio.setDisable(pedBusy);
+        if (localModeRadio != null) localModeRadio.setDisable(pedBusy);
+        if (phonepeTerminalIdField != null) phonepeTerminalIdField.setDisable(pedBusy);
+        if (pedIpField != null) pedIpField.setDisable(pedBusy);
+        if (pedConfigField != null) pedConfigField.setDisable(pedBusy);
+        if (phonepeMerchantIdField != null) phonepeMerchantIdField.setDisable(pedBusy);
+        if (phonepeSaltKeyField != null) phonepeSaltKeyField.setDisable(pedBusy);
+        if (phonepeSaltIndexSpinner != null) phonepeSaltIndexSpinner.setDisable(pedBusy);
         if (geminiApiKeyField != null) geminiApiKeyField.setDisable(busy);
+        if (geminiModelField != null) geminiModelField.setDisable(busy);
         if (saveBtn != null) saveBtn.setDisable(busy);
         if (closeBtn != null) closeBtn.setDisable(busy);
     }
@@ -350,6 +375,28 @@ public class CompanyProfileController implements Initializable {
         snapshot.setPrintLicense(showLicenseOnBillCheck != null && showLicenseOnBillCheck.isSelected());
         snapshot.setShowLicenseOnBill(showLicenseOnBillCheck != null && showLicenseOnBillCheck.isSelected());
 
+        applyPedSettingsToSnapshot(snapshot);
+        snapshot.setGeminiApiKey(getTextSafely(geminiApiKeyField));
+        snapshot.setGeminiModel(getTextSafely(geminiModelField));
+        return snapshot;
+    }
+
+    private void applyPedSettingsToSnapshot(CompanySettings snapshot) {
+        if (!FeatureFlags.isIntegratedPaymentEnabled()) {
+            snapshot.setPedEnabled(false);
+            if (settings != null) {
+                snapshot.setPedProvider(settings.getPedProvider());
+                snapshot.setPedConnectionMode(settings.getPedConnectionMode());
+                snapshot.setPhonepeTerminalId(settings.getPhonepeTerminalId());
+                snapshot.setPedIpAddress(settings.getPedIpAddress());
+                snapshot.setPedConfig(settings.getPedConfig());
+                snapshot.setPhonepeMerchantId(settings.getPhonepeMerchantId());
+                snapshot.setPhonepeSaltKey(settings.getPhonepeSaltKey());
+                snapshot.setPhonepeSaltIndex(settings.getPhonepeSaltIndex() > 0 ? settings.getPhonepeSaltIndex() : 1);
+            }
+            return;
+        }
+
         snapshot.setPedEnabled(pedEnabledCheck != null && pedEnabledCheck.isSelected());
         snapshot.setPedProvider(pedProviderCombo != null && pedProviderCombo.getValue() != null
                 ? pedProviderCombo.getValue()
@@ -365,12 +412,10 @@ public class CompanyProfileController implements Initializable {
         snapshot.setPedConfig(getTextSafely(pedConfigField));
         snapshot.setPhonepeMerchantId(getTextSafely(phonepeMerchantIdField));
         snapshot.setPhonepeSaltKey(getTextSafely(phonepeSaltKeyField));
-        snapshot.setGeminiApiKey(getTextSafely(geminiApiKeyField));
         if (phonepeSaltIndexSpinner != null && phonepeSaltIndexSpinner.getValue() != null) {
             snapshot.setPhonepeSaltIndex(phonepeSaltIndexSpinner.getValue());
         } else {
             snapshot.setPhonepeSaltIndex(1);
         }
-        return snapshot;
     }
 }

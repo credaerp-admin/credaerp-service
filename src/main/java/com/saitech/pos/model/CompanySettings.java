@@ -88,6 +88,7 @@ public class CompanySettings {
 
     // Gemini API Key for OCR
     private String geminiApiKey;
+    private String geminiModel;
 
     /**
      * Get formatted full address for invoice printing
@@ -217,6 +218,7 @@ public class CompanySettings {
         copy.setCompositionScheme(compositionScheme);
         copy.setValuationMethod(valuationMethod);
         copy.setGeminiApiKey(geminiApiKey);
+        copy.setGeminiModel(geminiModel);
         return copy;
     }
 }

@@ -515,8 +515,8 @@ public class ExtendedReportDAO {
                 "  SELECT COALESCE(NULLIF(TRIM(pi.item_name), ''), i.name) AS item_name," +
                 "    iv.variant_name," +
                 "    COUNT(DISTINCT p.id) AS invoice_count," +
-                "    SUM(COALESCE(pi.quantity, 0) + COALESCE(pi.loose_quantity, 0)) AS purchased_qty," +
-                "    SUM(COALESCE(pi.free_quantity, 0)) AS free_qty," +
+                "    SUM((COALESCE(pi.quantity, 0) * COALESCE(pi.unit_ratio, 1)) + COALESCE(pi.loose_quantity, 0)) AS purchased_qty," +
+                "    SUM(COALESCE(pi.free_quantity, 0) * COALESCE(pi.unit_ratio, 1)) AS free_qty," +
                 "    AVG(COALESCE(pi.purchase_rate, 0)) AS avg_rate," +
                 "    AVG(COALESCE(pi.tax_percent, 0)) AS avg_tax_percent," +
                 "    SUM(COALESCE(pi.taxable_value, 0)) AS total_taxable," +
@@ -532,7 +532,7 @@ public class ExtendedReportDAO {
                 "  SELECT COALESCE(i.name, 'Unknown') AS item_name," +
                 "    iv.variant_name," +
                 "    0 AS invoice_count," +
-                "    -SUM(COALESCE(pri.quantity, 0) + COALESCE(pri.loose_quantity, 0)) AS purchased_qty," +
+                "    -SUM((COALESCE(pri.quantity, 0) * COALESCE(pri.unit_ratio, 1)) + COALESCE(pri.loose_quantity, 0)) AS purchased_qty," +
                 "    0::numeric AS free_qty," +
                 "    AVG(COALESCE(pri.rate, 0)) AS avg_rate," +
                 "    NULL::numeric AS avg_tax_percent," +

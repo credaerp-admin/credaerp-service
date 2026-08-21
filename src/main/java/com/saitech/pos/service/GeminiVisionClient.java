@@ -112,8 +112,13 @@ public class GeminiVisionClient {
         String payload = gson.toJson(requestJson);
 
         // 3. Build HTTP Request
+        com.saitech.pos.model.CompanySettings settings = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+        String model = (settings != null && settings.getGeminiModel() != null && !settings.getGeminiModel().trim().isEmpty())
+                ? settings.getGeminiModel().trim()
+                : com.saitech.pos.util.Constants.GEMINI_VISION_MODEL;
+
         String url =
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key="
+                "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key="
                         + apiKey;
         HttpClient client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(15))

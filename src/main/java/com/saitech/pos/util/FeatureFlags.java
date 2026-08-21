@@ -139,4 +139,16 @@ public final class FeatureFlags {
     public static String getBrandName() {
         return "CredaERP";
     }
+
+    // ─── Work-in-Progress Features ─────────────────────────────────────
+
+    /**
+     * Integrated Payment (PED) terminal settings and checkout integration.
+     * Set to {@code true} when the feature is ready for production use.
+     */
+    private static final boolean INTEGRATED_PAYMENT_ENABLED = false;
+
+    public static boolean isIntegratedPaymentEnabled() {
+        return INTEGRATED_PAYMENT_ENABLED;
+    }
 }

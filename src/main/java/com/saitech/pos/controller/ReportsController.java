@@ -1358,7 +1358,7 @@ public class ReportsController implements Initializable {
         addColumn("Total", 11, 0.08, ColumnType.AMOUNT);
     }
     private void setupPurchaseColumns() {
-        addColumn("Inv No", 0, 0.096); addColumn("Vendor", 1, 0.13); addColumn("Date", 2, 0.078, ColumnType.DATE); addColumn("Gross", 3, 0.087, ColumnType.AMOUNT); addColumn("Tax", 4, 0.078, ColumnType.AMOUNT); addColumn("Net", 5, 0.096, ColumnType.AMOUNT);
+        addColumn("Inv No", 0, 0.096); addColumn("Vendor", 1, 0.13); addColumn("Date", 2, 0.078, ColumnType.DATE); addColumn("Gross", 3, 0.087, ColumnType.AMOUNT); addColumn("Tax", 4, 0.078, ColumnType.AMOUNT); addColumn("Round", 5, 0.06, ColumnType.AMOUNT); addColumn("Net", 6, 0.096, ColumnType.AMOUNT);
     }
     private void setupProfitLossColumns() {
         addColumn("Ref", 0, 0.07); addColumn("Type", 1, 0.07); addColumn("Date", 2, 0.122, ColumnType.DATETIME); addColumn("Rev", 3, 0.087, ColumnType.AMOUNT); addColumn("Cost", 4, 0.087, ColumnType.AMOUNT); addColumn("Profit", 5, 0.087, ColumnType.AMOUNT);
@@ -1547,6 +1547,17 @@ public class ReportsController implements Initializable {
     // --- Standard Generation Logic ---
 
     private void updateReportDataFromResult(com.saitech.pos.service.ReportGenerationService.ReportResult result) {
+        if (result == null) {
+            updateReportData(FXCollections.observableArrayList());
+            javafx.application.Platform.runLater(() -> {
+                javafx.scene.control.Alert alert = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.INFORMATION);
+                alert.setTitle("No Data");
+                alert.setHeaderText(null);
+                alert.setContentText("No data available for the selected report in this period. Ensure the return is filed/imported first.");
+                alert.showAndWait();
+            });
+            return;
+        }
         ObservableList<ObservableList<String>> data = FXCollections.observableArrayList();
         for (List<String> rowData : result.data) {
             ObservableList<String> observableRow = FXCollections.observableArrayList(rowData);
@@ -3331,7 +3342,7 @@ public class ReportsController implements Initializable {
         exports.add(buildCsvExport("gstr1_nil_exempt_non_gst.csv", List.of("Section", "POS", "Supply", "Docs", "Value"), mapToObs(reportGenerationService.getGstr1NonTaxableSummary(range.startDate(), range.endDate()))));
         exports.add(buildCsvExport("gstr1_doc_summary.csv", List.of("Document", "From", "To", "Total", "Cancelled", "Net Issued"), mapToObs(reportGenerationService.getGstr1DocSummary(range.startDate(), range.endDate()))));
 
-        exports.add(buildCsvExport("purchase_register_inward.csv", List.of("Inv No", "Vendor", "Taxable", "Tax", "Total"), mapToObs(reportGenerationService.generatePaginatedReportPage("PURCHASE_REGISTER", range.startDate(), range.endDate(), range.startDateTime(), range.endDateTime(), 0, 100000).data)));
+        exports.add(buildCsvExport("purchase_register_inward.csv", List.of("Inv No", "Vendor", "Date", "Gross", "Tax", "Round Off", "Net"), mapToObs(reportGenerationService.generatePaginatedReportPage("PURCHASE_REGISTER", range.startDate(), range.endDate(), range.startDateTime(), range.endDateTime(), 0, 100000).data)));
         exports.add(buildCsvExport("gstr2b_reconciliation.csv", List.of("Status", "Bucket", "Books Ref", "Supplier Inv", "Date", "Vendor", "GSTIN", "POS", "Taxable", "Tax", "Total", "Tax Diff", "Action"), mapToObs(reportGenerationService.generateGstr2Report(range.startDate(), range.endDate()).data)));
         exports.add(buildCsvExport("gstr2b_reconciliation_summary.csv", List.of("Status", "Bucket", "Docs", "Taxable", "Tax", "Total", "Note"), mapToObs(reportGenerationService.generateGstr2SummaryReport(range.startDate(), range.endDate()).data)));
         exports.add(buildCsvExport("gstr2b_supplier_summary.csv", List.of("Supplier", "GSTIN", "Docs", "Review", "Ready", "Taxable", "Tax", "Total", "Top Issue"), mapToObs(reportGenerationService.generateGstr2SupplierSummaryReport(range.startDate(), range.endDate()).data)));

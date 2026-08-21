@@ -173,6 +173,10 @@ public class Constants {
             getIntProperty("app.medicine.update.connect.timeout.ms", 8000);
     public static final int MEDICINE_UPDATE_READ_TIMEOUT_MS =
             getIntProperty("app.medicine.update.read.timeout.ms", 20000);
+            
+    // Gemini Vision OCR Model Config
+    public static final String GEMINI_VISION_MODEL = 
+            getProperty("app.gemini.vision.model", "gemini-3.6-flash");
 
     // Months (static)
     public static final String[] MONTHS = {

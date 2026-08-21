@@ -673,7 +673,7 @@ public class SalesReturnController implements Initializable {
             Alert alert = new Alert(Alert.AlertType.WARNING);
             alert.setTitle("Shift Required");
             alert.setHeaderText("Till is Closed / No Active Shift");
-            alert.setContentText("You MUST start a new shift (Open the Till) before performing any transactions. \n\nGo to: Maintenance -> Day Closure / Shift Mgmt");
+            alert.setContentText(dayClosureDAO.getTransactionBlockMessage());
             alert.showAndWait();
             return;
         }

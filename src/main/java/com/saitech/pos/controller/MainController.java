@@ -3,7 +3,9 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.AuditDAO;
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.DashboardDAO;
+import com.saitech.pos.dao.DayClosureDAO;
 import com.saitech.pos.model.CompanySettings;
+import com.saitech.pos.model.DayClosure;
 import com.saitech.pos.model.LicenseFeature;
 import com.saitech.pos.model.DashboardStats;
 import com.saitech.pos.model.LicenseInfo;
@@ -105,6 +107,7 @@ public class MainController implements Initializable {
         applyRoleBasedAccess();
         applyFeatureGuards();
         showDashboard();
+        checkShiftStatusOnStartup();
 
         // Background cleanup tasks (Held sales, uncollected Advance Orders, and Archive rotations)
         AppExecutor.runTask(new javafx.concurrent.Task<Void>() {
@@ -141,6 +144,32 @@ public class MainController implements Initializable {
 
         // Register global keyboard shortcuts after scene is ready
         javafx.application.Platform.runLater(this::registerGlobalShortcuts);
+    }
+
+    private void checkShiftStatusOnStartup() {
+        javafx.application.Platform.runLater(() -> {
+            try {
+                com.saitech.pos.dao.DayClosureDAO dcDAO = new com.saitech.pos.dao.DayClosureDAO();
+                com.saitech.pos.model.DayClosure stale = dcDAO.findStaleShift();
+                if (stale != null) {
+                    javafx.scene.control.Alert alert = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.WARNING);
+                    alert.setTitle("Pending Day Closure");
+                    alert.setHeaderText("Previous Day Shift Not Closed");
+                    alert.setContentText("The shift/day for " + stale.getClosureDate() + " was not closed.\nPlease perform a Day Closure to reconcile cash and generate reports.");
+                    
+                    javafx.scene.control.ButtonType btnCloseShift = new javafx.scene.control.ButtonType("Go to Day Closure");
+                    javafx.scene.control.ButtonType btnIgnore = new javafx.scene.control.ButtonType("Remind Later", javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE);
+                    alert.getButtonTypes().setAll(btnCloseShift, btnIgnore);
+                    
+                    java.util.Optional<javafx.scene.control.ButtonType> res = alert.showAndWait();
+                    if (res.isPresent() && res.get() == btnCloseShift) {
+                        showDayClosure();
+                    }
+                }
+            } catch (Exception e) {
+                logger.error("Failed to check shift status on startup", e);
+            }
+        });
     }
 
     private void updateDateTime() {

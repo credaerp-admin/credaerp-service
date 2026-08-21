@@ -117,8 +117,8 @@ public class CompanySettingsDAO {
                 "ped_enabled, ped_provider, ped_connection_mode, ped_ip_address, ped_config, " +
                 "phonepe_merchant_id, phonepe_terminal_id, phonepe_salt_key, phonepe_salt_index, " +
                 "address_line_2, cin_no, footer_message, gst_no, drug_license_no, fssai_no, " +
-                "loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, e_invoice_enabled, valuation_method, is_composition_scheme, gemini_api_key, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, e_invoice_enabled, valuation_method, is_composition_scheme, gemini_api_key, gemini_model, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -126,7 +126,8 @@ public class CompanySettingsDAO {
             ps.setString(50, s.getValuationMethod());
             ps.setBoolean(51, s.isCompositionScheme());
             ps.setString(52, s.getGeminiApiKey());
-            ps.setInt(53, TenantContext.getCurrentTenantId());
+            ps.setString(53, s.getGeminiModel());
+            ps.setInt(54, TenantContext.getCurrentTenantId());
             int affected = ps.executeUpdate();
             if (affected > 0) {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -152,7 +153,7 @@ public class CompanySettingsDAO {
                 "ped_enabled=?, ped_provider=?, ped_connection_mode=?, ped_ip_address=?, ped_config=?, " +
                 "phonepe_merchant_id=?, phonepe_terminal_id=?, phonepe_salt_key=?, phonepe_salt_index=?, " +
                 "address_line_2=?, cin_no=?, footer_message=?, gst_no=?, drug_license_no=?, fssai_no=?, " +
-                "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, e_invoice_enabled=?, valuation_method=?, is_composition_scheme=?, gemini_api_key=?, " +
+                "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, e_invoice_enabled=?, valuation_method=?, is_composition_scheme=?, gemini_api_key=?, gemini_model=?, " +
                 "updated_at=CURRENT_TIMESTAMP " +
                 "WHERE id=? AND tenant_id=?";
 
@@ -162,8 +163,9 @@ public class CompanySettingsDAO {
             ps.setString(50, s.getValuationMethod());
             ps.setBoolean(51, s.isCompositionScheme());
             ps.setString(52, s.getGeminiApiKey());
-            ps.setInt(53, s.getId());
-            ps.setInt(54, TenantContext.getCurrentTenantId());
+            ps.setString(53, s.getGeminiModel());
+            ps.setInt(54, s.getId());
+            ps.setInt(55, TenantContext.getCurrentTenantId());
             boolean result = ps.executeUpdate() > 0;
             if (result) {
                 tenantCache.put(TenantContext.getCurrentTenantId(), s);
@@ -293,6 +295,7 @@ public class CompanySettingsDAO {
         s.setValuationMethod(JdbcUtil.safeGetString(rs, "valuation_method"));
         s.setCompositionScheme(JdbcUtil.safeGetBoolean(rs, "is_composition_scheme"));
         s.setGeminiApiKey(JdbcUtil.safeGetString(rs, "gemini_api_key"));
+        s.setGeminiModel(JdbcUtil.safeGetString(rs, "gemini_model"));
         if (s.getValuationMethod() == null || s.getValuationMethod().isBlank()) {
             s.setValuationMethod("WEIGHTED_AVERAGE");
         }

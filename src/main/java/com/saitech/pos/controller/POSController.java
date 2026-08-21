@@ -743,7 +743,8 @@ public class POSController implements Initializable {
                     setText(null);
                 } else {
                     SaleItem si = getTableView().getItems().get(getIndex());
-                    brandLabel.setText(si.getItemName());
+                    String packInfo = (si.getNetContent() != null && !si.getNetContent().isBlank()) ? " (" + si.getNetContent() + ")" : "";
+                    brandLabel.setText(si.getItemName() + packInfo);
                     String genericName = si.getGenericName() != null ? si.getGenericName().trim() : "";
                     container.getChildren().setAll(brandLabel);
                     if (!genericName.isEmpty()) {
@@ -1243,8 +1244,7 @@ public class POSController implements Initializable {
             Alert alert = new Alert(Alert.AlertType.WARNING);
             alert.setTitle("Shift Required");
             alert.setHeaderText("Till is Closed / No Active Shift");
-            alert.setContentText(
-                    "You MUST start a new shift (Open the Till) before performing any transactions. \n\nGo to: Maintenance -> Day Closure / Shift Mgmt");
+            alert.setContentText(dayClosureDAO.getTransactionBlockMessage());
             alert.showAndWait();
             return;
         }
@@ -1961,8 +1961,7 @@ public class POSController implements Initializable {
             Alert alert = new Alert(Alert.AlertType.WARNING);
             alert.setTitle("Shift Required");
             alert.setHeaderText("Till is Closed / No Active Shift");
-            alert.setContentText(
-                    "You MUST start a new shift (Open the Till) before performing any transactions. \n\nGo to: Maintenance -> Day Closure / Shift Mgmt");
+            alert.setContentText(dayClosureDAO.getTransactionBlockMessage());
             alert.showAndWait();
             return;
         }
@@ -2075,6 +2074,28 @@ public class POSController implements Initializable {
     }
 
     private boolean validateControlledSaleCompliance() {
+        boolean requiresPrescription = billItems.stream().anyMatch(SaleItem::isPrescriptionRequired);
+        
+        String doctorName = doctorNameField != null ? doctorNameField.getText().trim() : "";
+        if (doctorName.isEmpty()) {
+            javafx.scene.control.TextInputDialog dialog = new javafx.scene.control.TextInputDialog("Self");
+            dialog.setTitle("Doctor Name");
+            dialog.setHeaderText(requiresPrescription ? "Doctor details are mandatory for prescription medicines." : "Doctor name is not provided.");
+            dialog.setContentText("Enter Doctor Name (or 'Self'):");
+            java.util.Optional<String> result = dialog.showAndWait();
+            if (result.isPresent() && !result.get().trim().isEmpty()) {
+                doctorName = result.get().trim();
+                if (doctorNameField != null) {
+                    doctorNameField.setText(doctorName);
+                }
+            } else {
+                if (doctorNameField != null) {
+                    doctorNameField.requestFocus();
+                }
+                return false;
+            }
+        }
+        
         for (SaleItem billItem : billItems) {
             if (!billItem.isPrescriptionRequired()) {
                 continue;
@@ -2098,26 +2119,6 @@ public class POSController implements Initializable {
                 showAlert("Selected customer is missing address. Update Customer Master before billing Schedule "
                         + scheduleName + " medicines.", Alert.AlertType.WARNING);
                 return false;
-            }
-
-            String doctorName = doctorNameField != null ? doctorNameField.getText().trim() : "";
-            if (doctorName.isEmpty()) {
-                javafx.scene.control.TextInputDialog dialog = new javafx.scene.control.TextInputDialog("Self");
-                dialog.setTitle("Doctor Name Required");
-                dialog.setHeaderText("Doctor details are mandatory before billing Schedule " + scheduleName + " medicines.");
-                dialog.setContentText("Enter Doctor Name (or 'Self'):");
-                java.util.Optional<String> result = dialog.showAndWait();
-                if (result.isPresent() && !result.get().trim().isEmpty()) {
-                    doctorName = result.get().trim();
-                    if (doctorNameField != null) {
-                        doctorNameField.setText(doctorName);
-                    }
-                } else {
-                    if (doctorNameField != null) {
-                        doctorNameField.requestFocus();
-                    }
-                    return false;
-                }
             }
 
             final com.saitech.pos.model.Doctor doctor;
@@ -2906,7 +2907,22 @@ public class POSController implements Initializable {
     private void applyHeldSale(HeldSaleResumeContext context) {
         HeldSale heldSale = context.heldSale;
         resetBillState();
-        billItems.setAll(cloneSaleItems(heldSale.getItems()));
+        
+        // Restore transient fields (rackName, netContent) that are not stored in held_sale_item table
+        List<SaleItem> clonedItems = cloneSaleItems(heldSale.getItems());
+        for (SaleItem item : clonedItems) {
+            if (item.getItemId() > 0) {
+                try {
+                    Item master = itemDAO.getItemById(item.getItemId());
+                    if (master != null) {
+                        item.setRackName(master.getRackName());
+                        item.setNetContent(master.getPackingDisplay());
+                    }
+                } catch (Exception e) { /* ignore */ }
+            }
+        }
+        
+        billItems.setAll(clonedItems);
         rememberAdvanceOrderReference(heldSale.getNotes());
 
         if (heldSale.getCustomerId() > 0) {
@@ -3009,6 +3025,8 @@ public class POSController implements Initializable {
         clone.setBatchId(item.getBatchId());
         clone.setItemName(item.getItemName());
         clone.setGenericName(item.getGenericName());
+        clone.setRackName(item.getRackName());
+        clone.setNetContent(item.getNetContent());
         clone.setManufacturerName(item.getManufacturerName());
         clone.setVendorName(item.getVendorName());
         clone.setBatchNo(item.getBatchNo());

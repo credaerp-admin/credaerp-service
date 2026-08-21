@@ -482,6 +482,32 @@ public class MasterSetupController<T> implements Initializable {
         if (titleLabel != null && entityName != null) {
             titleLabel.setText(entityName + " Master");
         }
+        
+        // Streamline columns based on entity type to prevent misleading headers
+        if (entityName != null && locationCol != null) {
+            if ("Unit".equalsIgnoreCase(entityName)) {
+                locationCol.setText("Symbol");
+                locationCol.setCellValueFactory(new PropertyValueFactory<>("symbol"));
+                locationCol.setVisible(true);
+            } else if ("Doctor".equalsIgnoreCase(entityName)) {
+                locationCol.setText("Specialization");
+                locationCol.setCellValueFactory(new PropertyValueFactory<>("specialization"));
+                locationCol.setVisible(true);
+            } else if ("Rack".equalsIgnoreCase(entityName)) {
+                locationCol.setText("Location");
+                locationCol.setCellValueFactory(new PropertyValueFactory<>("location"));
+                locationCol.setVisible(true);
+            } else if ("Tax".equalsIgnoreCase(entityName)) {
+                locationCol.setText("Percentage");
+                locationCol.setCellValueFactory(new PropertyValueFactory<>("percentage"));
+                locationCol.setVisible(true);
+            } else {
+                // For Brand, Category, Item Group, Manufacturer, GenericContent, etc.
+                // Hide the unused column
+                locationCol.setVisible(false);
+            }
+        }
+
         if (initialized && getAllFunction != null) {
             // Defer data load to AFTER the stage is shown.
             // Without this, the async task's UI update fires before the scene is

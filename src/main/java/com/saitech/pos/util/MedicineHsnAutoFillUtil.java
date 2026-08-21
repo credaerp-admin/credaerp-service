@@ -126,6 +126,10 @@ public final class MedicineHsnAutoFillUtil {
                     List.of("levothyroxine", "liothyronine", "thyroxine", "propylthiouracil", "methimazole",
                             "potassium iodide", "sodium iodide")),
 
+            HsnRule.of("antivertigo", "30049039",
+                    List.of("vertigo", "antivertigo", "menieres", "dizziness"),
+                    List.of("betahistine", "vertin", "cinnarizine", "dimenhydrinate", "meclizine", "prochlorperazine")),
+
             HsnRule.of("psychiatric", "30049099",
                     List.of("psychiatric", "antidepressant", "depression", "anxiety", "antipsychotic", "schizophrenia", "mental"),
                     List.of("fluoxetine", "sertraline", "paroxetine", "escitalopram", "citalopram",

@@ -46,8 +46,8 @@ public class InvoiceReviewController {
     @FXML private Label extractedGstinLabel;
     @FXML private TextField invoiceNoField;
     @FXML private DatePicker invoiceDatePicker;
-    @FXML private Label taxAmountLabel;
-    @FXML private Label grandTotalLabel;
+    @FXML private TextField taxAmountField;
+    @FXML private TextField grandTotalField;
     @FXML private ComboBox<String> itcEligibilityComboBox;
     
     // Line items table
@@ -93,6 +93,22 @@ public class InvoiceReviewController {
         setupItemsTable();
         setupItemResolutionWorkspace();
         setupVendorComboBox();
+        
+        taxAmountField.textProperty().addListener((obs, oldV, newV) -> {
+            if (selectedInvoice != null && newV != null && !newV.isEmpty()) {
+                try {
+                    selectedInvoice.setTaxAmount(new BigDecimal(newV.replaceAll("[^0-9.]", "")));
+                } catch(NumberFormatException e) { /* ignore */ }
+            }
+        });
+        
+        grandTotalField.textProperty().addListener((obs, oldV, newV) -> {
+            if (selectedInvoice != null && newV != null && !newV.isEmpty()) {
+                try {
+                    selectedInvoice.setGrandTotal(new BigDecimal(newV.replaceAll("[^0-9.]", "")));
+                } catch(NumberFormatException e) { /* ignore */ }
+            }
+        });
         setupItcEligibilityComboBox();
         setupPaymentWorkflow();
     }
@@ -700,12 +716,20 @@ public class InvoiceReviewController {
         BigDecimal grandTotal = subTotal.add(taxTotal);
         
         selectedInvoice.setSubTotal(subTotal);
-        selectedInvoice.setTaxAmount(taxTotal);
-        selectedInvoice.setGrandTotal(grandTotal);
+        if (selectedInvoice.getTaxAmount() == null || selectedInvoice.getTaxAmount().compareTo(BigDecimal.ZERO) == 0) {
+            selectedInvoice.setTaxAmount(taxTotal);
+        }
+        if (selectedInvoice.getGrandTotal() == null || selectedInvoice.getGrandTotal().compareTo(BigDecimal.ZERO) == 0) {
+            selectedInvoice.setGrandTotal(grandTotal);
+        }
 
         // Update labels
-        taxAmountLabel.setText(String.format("Rs. %,.2f", taxTotal));
-        grandTotalLabel.setText(String.format("Rs. %,.2f", grandTotal));
+        if (!taxAmountField.isFocused()) {
+            taxAmountField.setText(selectedInvoice.getTaxAmount() != null ? String.format("%.2f", selectedInvoice.getTaxAmount()) : "");
+        }
+        if (!grandTotalField.isFocused()) {
+            grandTotalField.setText(selectedInvoice.getGrandTotal() != null ? String.format("%.2f", selectedInvoice.getGrandTotal()) : "");
+        }
     }
 
     @FXML
@@ -727,8 +751,8 @@ public class InvoiceReviewController {
                     itemsTable.getItems().clear();
                     invoiceNoField.clear();
                     extractedGstinLabel.setText("Extracted GSTIN: None");
-                    taxAmountLabel.setText("Rs. 0.00");
-                    grandTotalLabel.setText("Rs. 0.00");
+                    taxAmountField.setText("");
+                    grandTotalField.setText("");
                 }
                 updateOverallSummary();
             }
@@ -943,7 +967,8 @@ public class InvoiceReviewController {
                     
                     BigDecimal finalTax = (inv.getTaxAmount() != null && inv.getTaxAmount().compareTo(BigDecimal.ZERO) > 0) ? inv.getTaxAmount() : taxTotal;
                     BigDecimal finalNet = (inv.getGrandTotal() != null && inv.getGrandTotal().compareTo(BigDecimal.ZERO) > 0) ? inv.getGrandTotal() : baseTotal.add(taxTotal);
-                    BigDecimal finalSub = finalNet.subtract(finalTax);
+                    BigDecimal finalSub = baseTotal;
+                    BigDecimal roundOff = finalNet.subtract(baseTotal.add(finalTax));
 
                     BigDecimal cgstVal = cgstTotal;
                     BigDecimal sgstVal = sgstTotal;
@@ -969,7 +994,7 @@ public class InvoiceReviewController {
                     pinv.setDiscountAmount(BigDecimal.ZERO);
                     pinv.setNetAmount(finalNet);
                     pinv.setOtherCharges(BigDecimal.ZERO);
-                    pinv.setRoundOff(BigDecimal.ZERO);
+                    pinv.setRoundOff(roundOff);
                     
                     pinv.setPaymentMode(inv.getPaymentMode());
                     pinv.setPaymentStatus(inv.getPaymentStatus());

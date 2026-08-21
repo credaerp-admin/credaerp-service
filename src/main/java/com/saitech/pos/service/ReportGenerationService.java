@@ -185,14 +185,19 @@ public class ReportGenerationService {
     public ReportResult generateGstr2Report(LocalDate s, LocalDate e) {
         List<Map<String, Object>> recs = extendedReportDAO.getPurchaseReconciliationReport(s, e);
         return mapExtendedRecordsToData(recs, new ReportColumn[]{
-            new ReportColumn("Status", "status", 0.1, ColumnType.TEXT),
-            new ReportColumn("Source", "source", 0.1, ColumnType.TEXT),
-            new ReportColumn("GSTIN", "vendor_gstin", 0.15, ColumnType.TEXT),
-            new ReportColumn("Vendor", "vendor_name", 0.2, ColumnType.TEXT),
-            new ReportColumn("Inv No", "doc_num", 0.15, ColumnType.TEXT),
-            new ReportColumn("Date", "doc_date", 0.1, ColumnType.DATE),
-            new ReportColumn("Taxable", "taxable_value", 0.1, ColumnType.AMOUNT),
-            new ReportColumn("Tax", "tax_amount", 0.1, ColumnType.AMOUNT)
+            new ReportColumn("Status", "status", 0.087, ColumnType.TEXT),
+            new ReportColumn("Bucket", "bucket", 0.174, ColumnType.TEXT),
+            new ReportColumn("Books Ref", "books_invoice_no", 0.122, ColumnType.TEXT),
+            new ReportColumn("Supplier Inv", "supplier_invoice_no", 0.122, ColumnType.TEXT),
+            new ReportColumn("Date", "invoice_date", 0.087, ColumnType.DATE),
+            new ReportColumn("Vendor", "vendor_name", 0.174, ColumnType.TEXT),
+            new ReportColumn("GSTIN", "vendor_gstin", 0.122, ColumnType.TEXT),
+            new ReportColumn("POS", "pos_state_code", 0.07, ColumnType.TEXT),
+            new ReportColumn("Taxable", "taxable_value", 0.104, ColumnType.AMOUNT),
+            new ReportColumn("Tax", "tax_amount", 0.096, ColumnType.AMOUNT),
+            new ReportColumn("Total", "total_amount", 0.104, ColumnType.AMOUNT),
+            new ReportColumn("Tax Diff", "tax_diff", 0.12, ColumnType.AMOUNT),
+            new ReportColumn("Action", "action_needed", 0.243, ColumnType.TEXT)
         });
     }
 
@@ -614,7 +619,7 @@ public class ReportGenerationService {
     }
 
     private List<List<String>> mapPurchaseInvoicesToData(List<PurchaseInvoice> invs) {
-        return invs.stream().map(i -> Arrays.asList(i.getInvoiceNo(), i.getVendorName(), formatD(i.getInvoiceDate()), formatAmount(i.getTotalAmount()), formatAmount(i.getTaxAmount()), formatAmount(i.getNetAmount()))).collect(Collectors.toList());
+        return invs.stream().map(i -> Arrays.asList(i.getInvoiceNo(), i.getVendorName(), formatD(i.getInvoiceDate()), formatAmount(i.getTotalAmount()), formatAmount(i.getTaxAmount()), formatAmount(i.getRoundOff()), formatAmount(i.getNetAmount()))).collect(Collectors.toList());
     }
 
     private List<List<String>> mapMovementToData(List<Map<String, Object>> recs) {

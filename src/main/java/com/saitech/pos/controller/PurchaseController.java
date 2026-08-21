@@ -391,7 +391,7 @@ public class PurchaseController implements Initializable {
     @FXML
     private void handlePurchaseReturn() {
         if (!dayClosureDAO.hasActiveShift()) {
-            showAlert("Shift Required", "A shift must be open to perform any procurement adjustments or returns.");
+            showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
             return;
         }
         try {
@@ -415,7 +415,7 @@ public class PurchaseController implements Initializable {
     @FXML
     private void handleDebitNote() {
         if (!dayClosureDAO.hasActiveShift()) {
-            showAlert("Shift Required", "A shift must be open to generate debit notes.");
+            showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
             return;
         }
         try {
@@ -476,7 +476,7 @@ public class PurchaseController implements Initializable {
     @FXML
     private void handleVendorPayment() {
         if (!dayClosureDAO.hasActiveShift()) {
-            showAlert("Shift Required", "A shift must be open to record vendor payments.");
+            showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
             return;
         }
         try {
@@ -1215,7 +1215,7 @@ public class PurchaseController implements Initializable {
     @FXML
     public void addPurchaseItem() {
         if (!dayClosureDAO.hasActiveShift()) {
-            showAlert("Shift Required", "A shift must be open to add items to procurement entry.");
+            showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
             return;
         }
         try {
@@ -1761,7 +1761,7 @@ public class PurchaseController implements Initializable {
     @FXML
     public void savePurchase() {
         if (!dayClosureDAO.hasActiveShift()) {
-            showAlert("Shift Required", "A shift must be open to save procurement invoices and update stock.");
+            showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
             return;
         }
         if (purchaseItems.isEmpty()) {

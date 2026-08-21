@@ -1373,6 +1373,11 @@
     -fx-text-fill: rgba(255, 255, 255, 0.82);
 }
 
+.combo-box-popup .list-view .list-cell .rich-combo-cell .desc-label,
+.combo-box-popup .list-view .list-cell .desc-label {
+    -fx-text-fill: -t-text-muted;
+}
+
 /* Keep selected value readable in closed state */
 .simple-combo-box .list-cell {
     -fx-text-fill: -t-text-primary;

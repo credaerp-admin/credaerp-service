@@ -90,7 +90,7 @@ public class GlReconciliationService {
         List<MismatchRecord> mismatches = new ArrayList<>();
         String sql = "SELECT module, source_id, reference_no, operational_amount, gl_amount, variance " +
                      "FROM v_gl_operational_recon " +
-                     "WHERE tenant_id = ? AND transaction_date = ? AND ABS(variance) > 0.005";
+                     "WHERE tenant_id = ? AND transaction_date = ? AND ABS(variance) > 0.50";
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, tenantId);

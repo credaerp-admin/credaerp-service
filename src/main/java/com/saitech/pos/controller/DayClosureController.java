@@ -15,6 +15,8 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TableColumn;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -67,6 +69,15 @@ public class DayClosureController implements Initializable {
     @FXML private Label outstandingRecLabel;
     @FXML private Label outstandingPayLabel;
 
+    @FXML private TableView<DayClosure> historyTable;
+    @FXML private TableColumn<DayClosure, String> colHistDate;
+    @FXML private TableColumn<DayClosure, String> colHistOpenedAt;
+    @FXML private TableColumn<DayClosure, String> colHistClosedAt;
+    @FXML private TableColumn<DayClosure, String> colHistExpected;
+    @FXML private TableColumn<DayClosure, String> colHistActual;
+    @FXML private TableColumn<DayClosure, String> colHistDiff;
+    @FXML private TableColumn<DayClosure, String> colHistStatus;
+
     private DayClosureDAO dao = new DayClosureDAO();
     private com.saitech.pos.dao.AuditDAO auditDAO = new com.saitech.pos.dao.AuditDAO();
     private com.saitech.pos.dao.AnalyticsDAO analyticsDAO = new com.saitech.pos.dao.AnalyticsDAO();
@@ -79,6 +90,17 @@ public class DayClosureController implements Initializable {
     @Override
     public void initialize(URL location, ResourceBundle resources) {
         if (!AuthorizationService.requirePermission(Permission.DAY_CLOSURE, rootPane)) return;
+        
+        // Setup History Table Columns
+        colHistDate.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getClosureDate().toString()));
+        colHistOpenedAt.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getOpenedAt() != null ? cellData.getValue().getOpenedAt().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")) : ""));
+        colHistClosedAt.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getClosedAt() != null ? cellData.getValue().getClosedAt().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")) : ""));
+        colHistExpected.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty("₹" + cellData.getValue().getSystemTotalExpected().setScale(2, java.math.RoundingMode.HALF_UP).toString()));
+        colHistActual.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty("₹" + cellData.getValue().getActualCashCounted().setScale(2, java.math.RoundingMode.HALF_UP).toString()));
+        colHistDiff.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty("₹" + cellData.getValue().getCashShortExcess().setScale(2, java.math.RoundingMode.HALF_UP).toString()));
+        colHistStatus.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getStatus()));
+        
+        handleLoadHistory();
         closureDatePicker.setValue(LocalDate.now());
         
         // Auto-calculate difference on actual cash input
@@ -248,6 +270,13 @@ public class DayClosureController implements Initializable {
             calculateDifference();
         }
     }
+    @FXML
+    private void handleLoadHistory() {
+        if (historyTable != null) {
+            java.util.List<DayClosure> recentClosures = dao.getRecentClosures(15);
+            historyTable.setItems(javafx.collections.FXCollections.observableArrayList(recentClosures));
+        }
+    }
 
     private void calculateTotalExpected() {
         if (currentClosure == null) return;
@@ -294,7 +323,7 @@ public class DayClosureController implements Initializable {
 
     @FXML
     private void handleSaveClosure() {
-        if (currentClosure == null) return;
+        if (currentClosure == null || btnSaveClosure.isDisabled()) return;
         
         // Handle "Start New Shift" mode
         if (currentClosure.getId() > 0 && "CLOSED".equals(currentClosure.getStatus())) {
@@ -455,6 +484,7 @@ public class DayClosureController implements Initializable {
                         "Shift started with opening balance: " + closureToSave.getOpeningBalance());
                 }
                 loadCurrentClosure();
+                handleLoadHistory();
             } else {
                 // success=false can mean operator declined pre-flight OR DB error
                 if (isClosingShift) {

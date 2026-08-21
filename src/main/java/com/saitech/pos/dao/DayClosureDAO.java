@@ -25,7 +25,7 @@ public class DayClosureDAO {
     private static final Logger logger = LoggerFactory.getLogger(DayClosureDAO.class);
 
     public boolean hasActiveShift() {
-        String sql = "SELECT 1 FROM day_closure WHERE status = 'OPEN' AND tenant_id = ? LIMIT 1";
+        String sql = "SELECT 1 FROM day_closure WHERE status = 'OPEN' AND closure_date = CURRENT_DATE AND tenant_id = ? LIMIT 1";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
@@ -36,6 +36,27 @@ public class DayClosureDAO {
             logger.error("Error checking active shift", e);
         }
         return false;
+    }
+
+    public boolean hasStaleOpenShift() {
+        return findStaleShift() != null;
+    }
+
+    /**
+     * Message shown when billing/purchase is blocked due to shift state.
+     */
+    public String getTransactionBlockMessage() {
+        DayClosure stale = findStaleShift();
+        if (stale != null) {
+            return "An unclosed shift from " + stale.getClosureDate()
+                    + " must be closed before new transactions.\n\n"
+                    + "Go to: Day Closure (EOD) in the sidebar, close that shift, then start today's shift.";
+        }
+        if (!hasActiveShift()) {
+            return "Today's shift has not been started (till is closed).\n\n"
+                    + "Go to: Day Closure (EOD) → Start Shift before billing or purchasing.";
+        }
+        return "";
     }
 
     /**
@@ -82,7 +103,9 @@ public class DayClosureDAO {
 
     public java.util.List<DayClosure> getRecentClosures(int limit) {
         java.util.List<DayClosure> closures = new java.util.ArrayList<>();
-        String sql = "SELECT * FROM day_closure WHERE tenant_id = ? ORDER BY closure_date DESC, id DESC LIMIT ?";
+        String sql = "SELECT dc.*, u.full_name AS closed_by_name FROM day_closure dc " +
+                "LEFT JOIN app_user u ON dc.closed_by = u.id " +
+                "WHERE dc.tenant_id = ? ORDER BY dc.closure_date DESC, dc.id DESC LIMIT ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
@@ -91,6 +114,7 @@ public class DayClosureDAO {
                 while (rs.next()) {
                     DayClosure closure = new DayClosure();
                     populateClosureFromResultSet(rs, closure);
+                    closure.setClosedByName(JdbcUtil.safeGetString(rs, "closed_by_name"));
                     closures.add(closure);
                 }
             }
@@ -119,8 +143,21 @@ public class DayClosureDAO {
      * Must be used by any method that already has an active transaction.
      */
     public boolean isDateClosed(Connection conn, LocalDate date) throws SQLException {
-        String sql = "SELECT 1 FROM day_closure WHERE closure_date = ? AND status = 'CLOSED' AND tenant_id = ? LIMIT 1";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+        // First check if there is an OPEN shift for this date
+        String openSql = "SELECT 1 FROM day_closure WHERE closure_date = ? AND status = 'OPEN' AND tenant_id = ? LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(openSql)) {
+            ps.setDate(1, Date.valueOf(date));
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return false; // There is an open shift, so the date is NOT closed
+                }
+            }
+        }
+
+        // If no open shift exists, check if a CLOSED shift exists
+        String closedSql = "SELECT 1 FROM day_closure WHERE closure_date = ? AND status = 'CLOSED' AND tenant_id = ? LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(closedSql)) {
             ps.setDate(1, Date.valueOf(date));
             ps.setInt(2, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {

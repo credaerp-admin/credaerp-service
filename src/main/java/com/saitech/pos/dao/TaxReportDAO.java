@@ -635,7 +635,7 @@ public class TaxReportDAO {
 
         HsnMasterDAO.HsnCode match = hsnMasterDAO.findByCode(reportHsn);
         if (match != null && match.getDescription() != null && !match.getDescription().isBlank()) {
-            return match.getDescription().trim();
+            return match.getDescription().replaceAll("(?i)&#xA0;|#A0;|&#x20;", " ").replaceAll("\\s+", " ").trim();
         }
 
         return itemCount > 1
