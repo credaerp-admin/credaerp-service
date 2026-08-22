@@ -763,7 +763,9 @@ CREATE TABLE public.company_settings (
     rcm_enabled boolean DEFAULT false,
     auto_block_composition_itc boolean DEFAULT true,
     valuation_method character varying(20) DEFAULT 'WEIGHTED_AVERAGE'::character varying,
-    is_composition_scheme boolean DEFAULT false
+    is_composition_scheme boolean DEFAULT false,
+    gemini_api_key character varying(256),
+    gemini_model character varying(100)
 );
 
 
