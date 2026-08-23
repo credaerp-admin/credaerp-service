@@ -106,8 +106,10 @@ public class SaleDAO {
         int invoiceId = 0;
         validateCustomerCreditLimit(conn, invoice);
 
-        // Generate invoice number
+        // Generate invoice number and write it back to the invoice object so the
+        // caller (print flow) can read it without a separate DB round-trip.
         String invoiceNo = generateInvoiceNo(conn);
+        invoice.setInvoiceNo(invoiceNo);
 
                 // Phase 2: E-Invoice Readiness
                 // H2 Audit Fix: Use cached settings to avoid DB hit on every transaction

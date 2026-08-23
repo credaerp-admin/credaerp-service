@@ -1093,25 +1093,21 @@ public class GstFilingController implements Initializable {
                 }
             }
 
-            // Portal 3B ITC
-            BigDecimal portalItc = BigDecimal.ZERO;
-            List<Map<String, Object>> gstr3b = taxReportDAO.getGstr3bReport(periodStart, periodEnd,
-                    periodSelector.getValue());
-            if (gstr3b != null) {
-                for (Map<String, Object> r : gstr3b) {
-                    String code = (String) r.get("table_code");
-                    if ("4(A)(5)".equals(code)) {
-                        portalItc = portalItc.add((BigDecimal) r.getOrDefault("taxable_value", BigDecimal.ZERO));
-                    } else if ("4(B)".equals(code)) {
-                        portalItc = portalItc.subtract((BigDecimal) r.getOrDefault("taxable_value", BigDecimal.ZERO));
-                    }
-                }
-            }
+            // Portal 2B ITC — read from actual imported GSTR-2B data (gst_2b_import table).
+            // Previously this read from getGstr3bReport() (books-derived), which always matched
+            // Books (Purchase) and made the reconciliation meaningless before any JSON import.
+            Gst2bImportDAO gstr2bDao = new Gst2bImportDAO();
+            java.util.Map<String, BigDecimal> gstr2bTotals = gstr2bDao.getImportTotals(periodSelector.getValue());
+            BigDecimal portalItcRaw = gstr2bTotals.get("taxable_value");
+            // Zero total means no import has been done for this period yet
+            boolean gstr2bImported = portalItcRaw != null && portalItcRaw.compareTo(BigDecimal.ZERO) != 0;
+            BigDecimal portalItc = portalItcRaw != null ? portalItcRaw : BigDecimal.ZERO;
 
             final BigDecimal fBooksSales = booksSales;
             final BigDecimal fPortalGstr1 = portalGstr1;
             final BigDecimal fBooksPurchase = booksPurchase;
             final BigDecimal fPortalItc = portalItc;
+            final boolean fGstr2bImported = gstr2bImported;
 
             Platform.runLater(() -> {
                 reconBooksSalesLabel.setText(String.format("%,.2f", fBooksSales));
@@ -1124,14 +1120,24 @@ public class GstFilingController implements Initializable {
                     reconSalesDiffLabel.setStyle("-fx-text-fill: green; -fx-font-weight: bold; -fx-font-size: 18px;");
 
                 reconBooksPurchaseLabel.setText(String.format("%,.2f", fBooksPurchase));
-                reconPortalItcLabel.setText(String.format("%,.2f", fPortalItc));
-                BigDecimal pDiff = fBooksPurchase.subtract(fPortalItc);
-                reconPurchaseDiffLabel.setText(String.format("%,.2f", pDiff));
-                if (pDiff.compareTo(BigDecimal.ZERO) != 0)
-                    reconPurchaseDiffLabel.setStyle("-fx-text-fill: red; -fx-font-weight: bold; -fx-font-size: 18px;");
-                else
-                    reconPurchaseDiffLabel
-                            .setStyle("-fx-text-fill: green; -fx-font-weight: bold; -fx-font-size: 18px;");
+
+                if (fGstr2bImported) {
+                    // GSTR-2B JSON has been imported — show real portal value and diff
+                    reconPortalItcLabel.setText(String.format("%,.2f", fPortalItc));
+                    reconPortalItcLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+                    BigDecimal pDiff = fBooksPurchase.subtract(fPortalItc);
+                    reconPurchaseDiffLabel.setText(String.format("%,.2f", pDiff));
+                    if (pDiff.compareTo(BigDecimal.ZERO) != 0)
+                        reconPurchaseDiffLabel.setStyle("-fx-text-fill: red; -fx-font-weight: bold; -fx-font-size: 18px;");
+                    else
+                        reconPurchaseDiffLabel.setStyle("-fx-text-fill: green; -fx-font-weight: bold; -fx-font-size: 18px;");
+                } else {
+                    // GSTR-2B JSON not yet imported — show placeholder so the user knows comparison isn't available
+                    reconPortalItcLabel.setText("Not Imported");
+                    reconPortalItcLabel.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #888888;");
+                    reconPurchaseDiffLabel.setText("N/A");
+                    reconPurchaseDiffLabel.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #888888;");
+                }
 
                 loadReconDetailData();
             });

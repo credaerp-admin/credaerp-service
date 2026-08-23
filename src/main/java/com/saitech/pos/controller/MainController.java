@@ -252,24 +252,29 @@ public class MainController implements Initializable {
 
         licenseTask.setOnSucceeded(e -> {
             LicenseInfo license = licenseTask.getValue();
+            java.time.format.DateTimeFormatter df = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd");
             if (license == null) {
                 licenseStatusLabel.setText("⚠️ NO LICENSE");
                 licenseStatusLabel.setStyle("-fx-text-fill: -t-danger;");
                 return;
             }
 
+            String plan = license.getPlanDisplayName() != null ? license.getPlanDisplayName() : (license.getLicenseType() != null ? license.getLicenseType() : "UNKNOWN");
+            String expiry = license.getExpiryDate() != null ? license.getExpiryDate().format(df) : "Unknown";
+
+            // Always display plan and expiry date in footer
             if (license.isExpired()) {
-                licenseStatusLabel.setText("❌ LICENSE EXPIRED");
+                licenseStatusLabel.setText("❌ " + plan + " · Expired " + expiry);
                 licenseStatusLabel.setStyle("-fx-text-fill: -t-danger;");
             } else if (license.isExpiresToday()) {
-                licenseStatusLabel.setText("⌛ EXPIRES TODAY");
+                licenseStatusLabel.setText("⌛ " + plan + " · Expires Today (" + expiry + ")");
                 licenseStatusLabel.setStyle("-fx-text-fill: -t-warning;");
             } else if (license.isExpiringSoon()) {
                 long days = license.getDaysRemaining();
-                licenseStatusLabel.setText("⌛ RENEW SOON: " + days + " DAYS");
+                licenseStatusLabel.setText("⌛ " + plan + " · Expires " + expiry + " (" + days + " days)");
                 licenseStatusLabel.setStyle("-fx-text-fill: -t-warning;");
             } else {
-                licenseStatusLabel.setText("✅ " + license.getPlanDisplayName() + " Plan • " + license.getPharmacyName());
+                licenseStatusLabel.setText("✅ " + plan + " · Expires " + expiry);
                 licenseStatusLabel.setStyle("-fx-text-fill: -color-primary;");
             }
         });

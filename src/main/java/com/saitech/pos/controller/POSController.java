@@ -1567,8 +1567,10 @@ public class POSController implements Initializable {
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("Select Patient / Customer");
-            dialogStage.initModality(Modality.WINDOW_MODAL);
-            dialogStage.initOwner(searchField.getScene().getWindow());
+            javafx.stage.Window owner = (searchField != null && searchField.getScene() != null)
+                    ? searchField.getScene().getWindow()
+                    : com.saitech.pos.util.UiUtil.getActiveWindow();
+            com.saitech.pos.util.UiUtil.configureModal(dialogStage, owner);
             Scene scene = UiUtil.createStyledScene(getClass(), page);
             dialogStage.setScene(scene);
 

@@ -154,7 +154,8 @@
                         </VBox>
                         <VBox styleClass="report-workspace-card" style="-fx-padding: 10;" HBox.hgrow="ALWAYS">
                             <Label text="Portal (2B ITC)" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
-                            <Label fx:id="reconPortalItcLabel" text="0.00" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+                            <Label fx:id="reconPortalItcLabel" text="Not Imported" style="-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #888888;" />
+                            <Label text="↑ Import GSTR-2B JSON" style="-fx-text-fill: -t-text-muted; -fx-font-size: 10px;" />
                         </VBox>
                         <VBox styleClass="report-workspace-card" style="-fx-padding: 10;" HBox.hgrow="ALWAYS">
                             <Label text="Sales Diff" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
@@ -162,14 +163,14 @@
                         </VBox>
                         <VBox styleClass="report-workspace-card" style="-fx-padding: 10;" HBox.hgrow="ALWAYS">
                             <Label text="Purchase Diff" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
-                            <Label fx:id="reconPurchaseDiffLabel" text="0.00" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+                            <Label fx:id="reconPurchaseDiffLabel" text="N/A" style="-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #888888;" />
                         </VBox>
                     </HBox>
 
                     <VBox spacing="5" VBox.vgrow="ALWAYS">
                         <Label text="GSTR-2B Inward Reconciliation Detail" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
                         <TableView fx:id="reconDetailTable" VBox.vgrow="ALWAYS" styleClass="reports-table">
-                            <placeholder><Label text="No reconciliation data found. Import GSTR-2B JSON to begin."/></placeholder>
+                            <placeholder><Label text="No GSTR-2B data imported. Use '📥 Import GSTR-2B JSON' button above to load portal data and start reconciliation."/></placeholder>
                         </TableView>
                     </VBox>
                 </VBox>

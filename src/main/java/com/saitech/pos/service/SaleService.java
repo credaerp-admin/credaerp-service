@@ -75,6 +75,21 @@ public class SaleService {
 
                 invoice.setId(invoiceId);
 
+                // Re-fetch the saved invoice with DB-enriched items (manufacturer name, net_content, etc.)
+                // The in-memory POS cart items don't carry manufacturerName; the DB join in
+                // getInvoiceById does. This one fetch ensures the GST invoice print shows
+                // correct Invoice No and MFG fields without any extra network round-trip.
+                try {
+                    SaleInvoice dbInvoice = saleDAO.getInvoiceById(conn, invoiceId);
+                    if (dbInvoice != null) {
+                        invoice.setInvoiceNo(dbInvoice.getInvoiceNo());
+                        invoice.setItems(dbInvoice.getItems());
+                    }
+                } catch (Exception fetchEx) {
+                    logger.warn("Could not re-fetch invoice items post-save (MFG/InvoiceNo may be missing on print): {}",
+                            fetchEx.getMessage());
+                }
+
                 // Publish Event to UI
                 com.saitech.pos.util.EventBus.publish(new com.saitech.pos.event.SaleCompletedEvent(invoiceId, invoice.getNetAmount(), invoice));
 

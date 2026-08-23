@@ -87,12 +87,14 @@ public class BackupManager {
             String database = urlParts.length > 2 ? urlParts[2].replaceAll("\\?.*", "") : "pos_db";
 
             String pgDump = resolvePgToolPath("pg_dump");
+            // Exclude license_info table data from logical backups to avoid overwriting active license keys on restore
             ProcessBuilder pb = new ProcessBuilder(
                     pgDump,
                     "-h", host,
                     "-p", port,
                     "-U", dbUser,
                     "-F", "c", "-b", "-v", "-f", backupFile,
+                    "--exclude-table-data=license_info",
                     database
             );
 
@@ -285,8 +287,9 @@ public class BackupManager {
             return new ProcessBuilder(psql,
                     "-h", host, "-p", port, "-U", dbUser, "-d", database, "-f", backupFilePath);
         }
+        // When restoring, skip license_info table data to avoid overwriting the current activation/license state
         return new ProcessBuilder(pgRestore,
-                "-h", host, "-p", port, "-U", dbUser, "-d", database, "-c", "-v", backupFilePath);
+                "-h", host, "-p", port, "-U", dbUser, "-d", database, "-c", "-v", "--exclude-table-data=license_info", backupFilePath);
     }
 
     /**
