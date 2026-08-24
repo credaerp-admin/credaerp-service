@@ -69,7 +69,7 @@ public class CompanySettings {
     private String footerMessage;
     private boolean showGstOnBill;
     private boolean showLicenseOnBill;
-    private boolean loyaltyEnabled = true;
+    private boolean loyaltyEnabled = false;
     private int loyaltyPointsPer100 = 1;
     private int loyaltyMinimumRedeemPoints = 100;
     private java.math.BigDecimal loyaltyValuePerPoint = java.math.BigDecimal.ONE;
@@ -88,7 +88,7 @@ public class CompanySettings {
 
     // Gemini API Key for OCR
     private String geminiApiKey;
-    private String geminiModel;
+    private String geminiModel = "gemini-3.6-flash";
 
     /**
      * Get formatted full address for invoice printing

@@ -98,7 +98,7 @@ public class AdvanceOrderFormController implements Initializable {
         setupPaymentModeCombo();
         if (gstRegTypeCombo != null) {
             gstRegTypeCombo.getItems().addAll("Unregistered", "Consumer", "Regular", "Composition");
-            gstRegTypeCombo.setValue("Unregistered");
+            gstRegTypeCombo.setValue("Consumer");
         }
         requiredByDatePicker.setValue(LocalDate.now().plusDays(3));
         addMedicineRow(); // start with one row

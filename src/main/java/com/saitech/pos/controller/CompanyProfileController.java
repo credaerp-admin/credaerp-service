@@ -217,7 +217,9 @@ public class CompanyProfileController implements Initializable {
         setTextSafely(phonepeMerchantIdField, settings.getPhonepeMerchantId());
         setTextSafely(phonepeSaltKeyField, settings.getPhonepeSaltKey());
         setTextSafely(geminiApiKeyField, settings.getGeminiApiKey());
-        setTextSafely(geminiModelField, settings.getGeminiModel());
+        String savedModel = settings.getGeminiModel();
+        setTextSafely(geminiModelField,
+                (savedModel != null && !savedModel.isBlank()) ? savedModel : "gemini-3.6-flash");
         if (phonepeSaltIndexSpinner != null) {
             int saltIndex = settings.getPhonepeSaltIndex() > 0 ? settings.getPhonepeSaltIndex() : 1;
             phonepeSaltIndexSpinner.getValueFactory().setValue(saltIndex);

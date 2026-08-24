@@ -1555,10 +1555,16 @@ public class TaxReportDAO {
                 "FROM item WHERE tenant_id = ? AND current_stock < 0 AND is_active = true";
 
         // 5. Business Health: Low Margin Sales (< 5%)
+        // COGS = purchase_rate (per piece) × total pieces
+        // total pieces = (quantity × unit_ratio + loose_qty) — then divide by unit_ratio to get pack equivalents
+        // Simplified: purchase_rate × quantity + purchase_rate × loose_qty / unit_ratio
         String lowMarginSql = "SELECT sinv.invoice_no, sinv.invoice_date, 'WARNING' as severity, 'Low margin sale detected' as message " +
                 "FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id " +
                 "WHERE si.tenant_id = ? AND sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
-                "AND si.taxable_value > 0 AND (si.taxable_value - (COALESCE(si.purchase_rate, 0) * (si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0)))) / si.taxable_value < 0.05";
+                "AND si.taxable_value > 0 " +
+                "AND (si.taxable_value - (COALESCE(si.purchase_rate, 0) * " +
+                "  ((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))::numeric " +
+                "   / NULLIF(COALESCE(si.unit_ratio, 1), 0)))) / si.taxable_value < 0.05";
 
         try (Connection conn = DatabaseUtil.getConnection()) {
             runDiagnostic(conn, igstSql, tenantId, start, end, true, issues);

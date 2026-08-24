@@ -1168,13 +1168,14 @@ public class AnalyticsDAO {
                     map.put("type", rs.getString("type"));
                     map.put("date", rs.getTimestamp("date").toLocalDateTime());
                     map.put("party", rs.getString("party"));
-                    BigDecimal revenue = JdbcUtil.safeGetBigDecimal(rs, "revenue");
+                    BigDecimal totalTaxable = JdbcUtil.safeGetBigDecimal(rs, "total_taxable");
                     BigDecimal cost = JdbcUtil.safeGetBigDecimal(rs, "cost");
-                    map.put("total_taxable", JdbcUtil.safeGetBigDecimal(rs, "total_taxable"));
+                    map.put("total_taxable", totalTaxable);
                     map.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
-                    map.put("total_net", revenue);
+                    map.put("total_net", JdbcUtil.safeGetBigDecimal(rs, "revenue")); // net incl. GST (kept for reference)
                     map.put("cost", cost);
-                    map.put("profit", revenue.subtract(cost));
+                    // Profit = Revenue (ex-GST) − COGS (ex-GST) — both on same basis
+                    map.put("profit", totalTaxable.subtract(cost));
                     results.add(map);
                 }
             }

@@ -493,7 +493,7 @@ public class ReportGenerationService {
             case "GSTR1" -> mapGstr1ToData(taxReportDAO.getGSTR1ReportPage(sD, eD, offset, limit));
             case "HSN_SUMMARY" -> mapHsnToData(taxReportDAO.getHSNSummaryPage(sD, eD, offset, limit));
             case "HSN_INWARD" -> mapHsnInwardToData(taxReportDAO.getHsnInwardSummaryPage(sD, eD, offset, limit));
-            case "PROFIT_LOSS" -> generalLedgerService.getProfitLossReport(sD, eD).data;
+            case "PROFIT_LOSS" -> mapProfitLossToData(analyticsDAO.getProfitLossPage(sDT, eDT, offset, limit));
             default -> Collections.emptyList();
         };
         return new ReportResult(data, new HashMap<>());
@@ -654,6 +654,24 @@ public class ReportGenerationService {
             return row;
         }).collect(Collectors.toList());
     }
+
+    /**
+     * Maps P&L page rows (from AnalyticsDAO) to the 6-column table layout:
+     * col 0 = Ref, col 1 = Type, col 2 = Date (DATETIME),
+     * col 3 = Rev (taxable ex-GST, AMOUNT), col 4 = Cost (COGS ex-GST, AMOUNT), col 5 = Profit (AMOUNT)
+     * Both Rev and Cost are ex-GST so the margin/profit figure is correct.
+     */
+    private List<List<String>> mapProfitLossToData(List<Map<String, Object>> rows) {
+        return rows.stream().map(r -> Arrays.asList(
+                Objects.toString(r.get("ref"), "-"),
+                Objects.toString(r.get("type"), "-"),
+                formatDT(r.get("date")),
+                formatAmount(r.get("total_taxable")),  // Rev = taxable value ex-GST
+                formatAmount(r.get("cost")),            // Cost = COGS ex-GST
+                formatAmount(r.get("profit"))           // Profit = Rev - Cost (both ex-GST)
+        )).collect(Collectors.toList());
+    }
+
 
     private List<List<String>> mapGstImportHistoryToData(List<Map<String, Object>> list) {
         return list.stream().map(r -> Arrays.asList(Objects.toString(r.get("batch_id"), "-"), formatDT(r.get("created_at")), Objects.toString(r.get("return_type"), "-"), Objects.toString(r.get("tax_period"), "-"), Objects.toString(r.get("source"), "-"), Objects.toString(r.get("doc_count"), "0"), Objects.toString(r.get("status"), "-"))).collect(Collectors.toList());
