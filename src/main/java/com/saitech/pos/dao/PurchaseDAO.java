@@ -449,9 +449,11 @@ public class PurchaseDAO {
                     BigDecimal totalDiscount = rs.getBigDecimal("total_discount") != null ? rs.getBigDecimal("total_discount") : BigDecimal.ZERO;
                     totals.put("total_gross", totalGross);
                     totals.put("total_discount", totalDiscount);
-                    totals.put("total_taxable", totalGross.subtract(totalDiscount));
-                    totals.put("total_tax", rs.getBigDecimal("total_tax") != null ? rs.getBigDecimal("total_tax") : BigDecimal.ZERO);
-                    totals.put("total_net", rs.getBigDecimal("total_net") != null ? rs.getBigDecimal("total_net") : BigDecimal.ZERO);
+                    BigDecimal totalTax = rs.getBigDecimal("total_tax") != null ? rs.getBigDecimal("total_tax") : BigDecimal.ZERO;
+                    BigDecimal totalNet = rs.getBigDecimal("total_net") != null ? rs.getBigDecimal("total_net") : BigDecimal.ZERO;
+                    totals.put("total_taxable", totalNet.subtract(totalTax));  // net_amount - tax_amount = true taxable
+                    totals.put("total_tax", totalTax);
+                    totals.put("total_net", totalNet);
                 }
             }
         } catch (SQLException e) {
@@ -715,8 +717,21 @@ public class PurchaseDAO {
     }
 
     private BigDecimal effectiveBatchRate(PurchaseItem item) {
+        // Prefer landed cost if explicitly set (e.g. import duties added)
         BigDecimal landedCost = zero(item.getLandedCost());
-        return landedCost.compareTo(BigDecimal.ZERO) > 0 ? landedCost : zero(item.getPurchaseRate());
+        if (landedCost.compareTo(BigDecimal.ZERO) > 0) return landedCost;
+
+        // Derive purchase rate from item taxable value (net_amount - tax_amount) per pack.
+        // This ensures COGS matches what the supplier filed (invoice-level taxable) rather than
+        // the typed purchase_rate which can diverge by rounding when computed from per-unit price.
+        BigDecimal taxableValue = zero(item.getNetAmount()).subtract(zero(item.getTaxAmount()));
+        int qty = item.getQuantity() > 0 ? item.getQuantity() : 1;
+        if (taxableValue.compareTo(BigDecimal.ZERO) > 0 && qty > 0) {
+            return taxableValue.divide(BigDecimal.valueOf(qty), 4, java.math.RoundingMode.HALF_UP);
+        }
+
+        // Final fallback to raw purchase rate
+        return zero(item.getPurchaseRate());
     }
 
     private String resolveEffectiveBatchNo(PurchaseItem item) {

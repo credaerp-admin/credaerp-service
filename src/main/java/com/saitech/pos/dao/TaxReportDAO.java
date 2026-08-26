@@ -308,7 +308,7 @@ public class TaxReportDAO {
                 "    pinv.itc_eligibility as stored_itc_eligibility, " +
                 "    pinv.is_reverse_charge, " +
                 "    NULL as recon_status, " +
-                "    (pitem.net_amount - pitem.tax_amount) as taxable_value, " +
+                "    (pinv.net_amount - COALESCE(pinv.tax_amount, 0)) as taxable_value, " +
                 "    pitem.cgst_amount, " +
                 "    pitem.sgst_amount, " +
                 "    pitem.igst_amount, " +

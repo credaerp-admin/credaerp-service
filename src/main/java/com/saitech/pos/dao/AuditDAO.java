@@ -194,8 +194,9 @@ public class AuditDAO {
                     ps.executeUpdate();
                 }
             } catch (SQLException e) {
-                logger.error("Login audit error: {}", e.getMessage());
-                throw new RuntimeException("Mandatory login audit write failed for " + username, e);
+                // Non-fatal: login audit failure (e.g. transient DB state during restore)
+                // should never prevent a user from logging in.
+                logger.warn("Login audit write failed for '{}' (non-fatal): {}", username, e.getMessage());
             }
         });
     }

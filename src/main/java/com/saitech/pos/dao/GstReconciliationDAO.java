@@ -152,7 +152,7 @@ public class GstReconciliationDAO {
      public List<Map<String, Object>> getGstr2bReconciliation(String taxPeriod) throws SQLException {
          String sql = "WITH books AS (" +
                  "  SELECT pi.id as book_id, COALESCE(v.gst_no, '') as supplier_gstin, pi.invoice_no, pi.invoice_date, " +
-                 "         (pi.total_amount - COALESCE(pi.discount_amount, 0)) as taxable_value, " +
+                 "         (pi.net_amount - COALESCE(pi.cgst_amount,0) - COALESCE(pi.sgst_amount,0) - COALESCE(pi.igst_amount,0)) as taxable_value, " +
                  "         COALESCE(pi.discount_amount, 0) as discount_amount, " +
                  "         pi.cgst_amount as cgst, pi.sgst_amount as sgst, pi.igst_amount as igst " +
                  "  FROM purchase_invoice pi " +

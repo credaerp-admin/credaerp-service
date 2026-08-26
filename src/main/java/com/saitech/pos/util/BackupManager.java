@@ -190,26 +190,136 @@ public class BackupManager {
             String port     = urlParts.length > 1 ? urlParts[1] : "5432";
             String database = urlParts.length > 2 ? urlParts[2].replaceAll("\\?.*", "") : "pos_db";
 
-            ProcessBuilder pb = createRestoreProcessBuilder(host, port, dbUser, database, backupFilePath);
+            // ── STEP 1: Save current license rows before restore.
+            // pg_restore will overwrite license_info with the backup's (old) license data,
+            // which causes the app to fail after restore if the license key changed.
+            // We save the current rows and re-insert them after restore completes.
+            java.util.List<java.util.Map<String, Object>> savedLicense = saveLicenseRows();
+            logger.info("[Restore] Saved {} license_info row(s) for post-restore reinsertion.", savedLicense.size());
 
+            // ── STEP 2: Run pg_restore
+            ProcessBuilder pb = createRestoreProcessBuilder(host, port, dbUser, database, backupFilePath);
             pb.environment().put("PGPASSWORD", dbPassword);
             pb.redirectErrorStream(true);
 
             Process process = pb.start();
-            int exitCode = process.waitFor();
 
-            if (exitCode == 0) {
-                logger.info("Database restored successfully from: {}", backupFilePath);
-                return true;
-            } else {
-                logger.error("Database restore failed. Exit code: {}", exitCode);
+            // CRITICAL: Must drain stdout on a background thread to avoid pipe-buffer deadlock.
+            // If nobody reads the pipe and it fills, pg_restore blocks — mutual deadlock with waitFor().
+            StringBuilder outputCapture = new StringBuilder();
+            Thread outputDrainer = new Thread(() -> {
+                try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(process.getInputStream()))) {
+                    String line;
+                    int lineCount = 0;
+                    while ((line = reader.readLine()) != null) {
+                        if (lineCount++ < 200) {
+                            outputCapture.append(line).append("\n");
+                        }
+                    }
+                } catch (java.io.IOException ignored) {}
+            });
+            outputDrainer.setDaemon(true);
+            outputDrainer.start();
+
+            int exitCode = process.waitFor();
+            outputDrainer.join(5000);
+
+            if (exitCode != 0) {
+                String output = outputCapture.toString();
+                logger.error("Database restore failed. Exit code: {}. pg_restore output:\n{}", exitCode, output);
                 return false;
             }
+
+            logger.info("Database restored successfully from: {}", backupFilePath);
+
+            // ── STEP 3: Re-apply the saved license so the current activation is preserved.
+            if (!savedLicense.isEmpty()) {
+                reinsertLicenseRows(savedLicense);
+                logger.info("[Restore] Re-inserted {} license_info row(s) — current license preserved.", savedLicense.size());
+            } else {
+                logger.warn("[Restore] No pre-restore license found. App will require re-activation after restart.");
+            }
+
+            return true;
+
         } catch (Exception e) {
             logger.error("Database restore failed", e);
             return false;
         }
     }
+
+    /** Reads all license_info rows as raw maps before restore wipes them. */
+    private static java.util.List<java.util.Map<String, Object>> saveLicenseRows() {
+        java.util.List<java.util.Map<String, Object>> rows = new java.util.ArrayList<>();
+        String sql = "SELECT license_key, pharmacy_name, activation_date, expiry_date, hardware_fingerprint, " +
+                     "license_type, max_users, last_validated_at, tenant_id, last_notified_milestone FROM license_info";
+        try (java.sql.Connection conn = DatabaseUtil.getConnection();
+             java.sql.PreparedStatement ps = conn.prepareStatement(sql);
+             java.sql.ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+                row.put("license_key",             rs.getString("license_key"));
+                row.put("pharmacy_name",            rs.getString("pharmacy_name"));
+                row.put("activation_date",          rs.getDate("activation_date"));
+                row.put("expiry_date",              rs.getDate("expiry_date"));
+                row.put("hardware_fingerprint",     rs.getString("hardware_fingerprint"));
+                row.put("license_type",             rs.getString("license_type"));
+                row.put("max_users",                rs.getInt("max_users"));
+                row.put("last_validated_at",        rs.getTimestamp("last_validated_at"));
+                row.put("tenant_id",                rs.getInt("tenant_id"));
+                row.put("last_notified_milestone",  rs.getInt("last_notified_milestone"));
+                rows.add(row);
+            }
+        } catch (Exception e) {
+            logger.warn("[Restore] Could not save license_info before restore: {}", e.getMessage());
+        }
+        return rows;
+    }
+
+    /** Re-inserts the saved license rows after restore, replacing whatever the backup had. */
+    private static void reinsertLicenseRows(java.util.List<java.util.Map<String, Object>> rows) {
+        String deleteSql = "DELETE FROM license_info";
+        String insertSql = "INSERT INTO license_info (license_key, pharmacy_name, activation_date, expiry_date, " +
+                           "hardware_fingerprint, license_type, max_users, last_validated_at, tenant_id, last_notified_milestone) " +
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        try (java.sql.Connection conn = DatabaseUtil.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                // Bypass RLS for this maintenance operation using the first row's tenant_id
+                int tenantId = rows.isEmpty() ? 1 : (int) rows.get(0).get("tenant_id");
+                try (java.sql.PreparedStatement ps = conn.prepareStatement("SET LOCAL app.tenant_id = '" + tenantId + "'")) {
+                    ps.execute();
+                }
+                try (java.sql.PreparedStatement ps = conn.prepareStatement(deleteSql)) {
+                    ps.executeUpdate();
+                }
+                try (java.sql.PreparedStatement ps = conn.prepareStatement(insertSql)) {
+                    for (java.util.Map<String, Object> row : rows) {
+                        ps.setString(1, (String) row.get("license_key"));
+                        ps.setString(2, (String) row.get("pharmacy_name"));
+                        ps.setDate(3, (java.sql.Date) row.get("activation_date"));
+                        ps.setDate(4, (java.sql.Date) row.get("expiry_date"));
+                        ps.setString(5, (String) row.get("hardware_fingerprint"));
+                        ps.setString(6, (String) row.get("license_type"));
+                        ps.setObject(7, row.get("max_users"));
+                        ps.setTimestamp(8, (java.sql.Timestamp) row.get("last_validated_at"));
+                        ps.setInt(9, (int) row.get("tenant_id"));
+                        ps.setObject(10, row.get("last_notified_milestone"));
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
+                conn.commit();
+            } catch (Exception e) {
+                conn.rollback();
+                logger.error("[Restore] Failed to re-insert license_info after restore", e);
+            }
+        } catch (Exception e) {
+            logger.error("[Restore] Could not connect to re-insert license_info after restore", e);
+        }
+    }
+
 
     /**
      * Log backup operation to the backup_history table.
@@ -287,9 +397,10 @@ public class BackupManager {
             return new ProcessBuilder(psql,
                     "-h", host, "-p", port, "-U", dbUser, "-d", database, "-f", backupFilePath);
         }
-        // When restoring, skip license_info table data to avoid overwriting the current activation/license state
+        // Note: --exclude-table-data is a pg_dump flag, NOT a pg_restore flag.
+        // pg_restore restores the full backup including license_info.
         return new ProcessBuilder(pgRestore,
-                "-h", host, "-p", port, "-U", dbUser, "-d", database, "-c", "-v", "--exclude-table-data=license_info", backupFilePath);
+                "-h", host, "-p", port, "-U", dbUser, "-d", database, "-c", "--if-exists", backupFilePath);
     }
 
     /**

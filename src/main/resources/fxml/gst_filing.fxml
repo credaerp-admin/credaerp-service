@@ -155,7 +155,7 @@
                         <VBox styleClass="report-workspace-card" style="-fx-padding: 10;" HBox.hgrow="ALWAYS">
                             <Label text="Portal (2B ITC)" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
                             <Label fx:id="reconPortalItcLabel" text="Not Imported" style="-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #888888;" />
-                            <Label text="↑ Import GSTR-2B JSON" style="-fx-text-fill: -t-text-muted; -fx-font-size: 10px;" />
+                            <Label fx:id="reconPortalItcHintLabel" text="↑ Import GSTR-2B JSON" style="-fx-text-fill: -t-text-muted; -fx-font-size: 10px;" />
                         </VBox>
                         <VBox styleClass="report-workspace-card" style="-fx-padding: 10;" HBox.hgrow="ALWAYS">
                             <Label text="Sales Diff" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
@@ -202,7 +202,6 @@
                     <HBox alignment="CENTER_LEFT" spacing="10">
                         <Label text="Direct Portal Upload Logs" style="-fx-font-weight: bold;" />
                         <Region HBox.hgrow="ALWAYS" />
-                        <Button text="Check All Statuses" onAction="#handleCheckUploadStatus" styleClass="btn-secondary" />
                     </HBox>
                     <TableView fx:id="uploadLogTable" VBox.vgrow="ALWAYS" styleClass="reports-table">
                         <columns>

@@ -445,7 +445,7 @@ public class ExtendedReportDAO {
                 "('PUR-' || pi.id) AS invoice_no, " +
                 "COALESCE(pi.total_amount, 0) AS gross_amount, " +
                 "COALESCE(pi.discount_amount, 0) AS discount_amount, " +
-                "(COALESCE(pi.total_amount, 0) - COALESCE(pi.discount_amount, 0)) AS total_taxable, " +
+                "(COALESCE(pi.net_amount, 0) - COALESCE(pi.tax_amount, 0)) AS total_taxable, " +
                 "COALESCE(pi.tax_amount, 0) AS total_tax, " +
                 "COALESCE(pi.net_amount, 0) AS total_net " +
                 "FROM purchase_invoice pi " +

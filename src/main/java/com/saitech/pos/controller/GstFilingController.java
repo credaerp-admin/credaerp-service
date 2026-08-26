@@ -8,6 +8,9 @@ import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.GstReconciliationDAO;
 import com.saitech.pos.dao.GstUploadDAO;
 import com.saitech.pos.dao.Gst2bImportDAO;
+import com.saitech.pos.dao.GstPortalImportDAO;
+import com.saitech.pos.model.GstPortalPurchaseDoc;
+import com.saitech.pos.util.TenantContext;
 import com.saitech.pos.model.GstUploadLog;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.GstReturnSnapshot;
@@ -160,6 +163,8 @@ public class GstFilingController implements Initializable {
     private Label reconBooksPurchaseLabel;
     @FXML
     private Label reconPortalItcLabel;
+    @FXML
+    private Label reconPortalItcHintLabel;
     @FXML
     private Label reconPurchaseDiffLabel;
 
@@ -343,12 +348,14 @@ public class GstFilingController implements Initializable {
         uploadRefCol.setText("ARN / REFERENCE");
 
         uploadActionCol.setCellFactory(column -> new TableCell<>() {
-            private final Button retryBtn = new Button("🔄 Retry");
+            private final Button actionBtn = new Button("✔ Mark Success");
             {
-                retryBtn.getStyleClass().add("btn-secondary");
-                retryBtn.setOnAction(e -> {
+                actionBtn.getStyleClass().setAll("button", "btn-success");
+                actionBtn.setOnAction(e -> {
                     GstUploadLog log = getTableView().getItems().get(getIndex());
-                    handleRetryUpload(log);
+                    if ("PENDING".equals(log.getStatus())) {
+                        handleMarkUploadSuccess(log);
+                    }
                 });
             }
 
@@ -359,9 +366,12 @@ public class GstFilingController implements Initializable {
                     setGraphic(null);
                 else {
                     GstUploadLog log = getTableView().getItems().get(getIndex());
-                    retryBtn.setVisible("FAILED".equals(log.getStatus()));
-                    setGraphic(retryBtn);
-                    setAlignment(javafx.geometry.Pos.CENTER);
+                    if ("PENDING".equals(log.getStatus())) {
+                        setGraphic(actionBtn);
+                        setAlignment(javafx.geometry.Pos.CENTER);
+                    } else {
+                        setGraphic(null);
+                    }
                 }
             }
         });
@@ -392,10 +402,39 @@ public class GstFilingController implements Initializable {
         });
     }
 
-    private void handleRetryUpload(GstUploadLog log) {
-        uploadQueueService.processUpload(log);
-        AlertUtil.showInfo("Retry Initiated", "Upload retry has been queued for background processing.");
-        loadUploadLogs();
+    private void handleMarkUploadSuccess(GstUploadLog log) {
+        boolean confirm = AlertUtil.showConfirm("Confirm Upload Success", 
+            "Mark this upload as SUCCESS and permanently close the tax period?", 
+            "This will lock all transactions for the period.");
+        
+        if (!confirm) return;
+
+        AppExecutor.execute(() -> {
+            try {
+                // Update log status
+                gstUploadDAO.updateStatus(log.getId(), "SUCCESS", log.getReferenceId(), null);
+
+                // Lock period and transactions
+                String period = periodSelector.getValue();
+                String fp = period.replace("-", "");
+                
+                gstFilingPeriodDAO.updateStatuses(period, "FILED", "FILED");
+                if (log.getReferenceId() != null && !log.getReferenceId().isEmpty()) {
+                    gstFilingPeriodDAO.updateArn(period, log.getReferenceId());
+                }
+                snapshotService.updateStatus(fp, "FILED");
+                gstFilingPeriodDAO.lockTransactions(periodStart, periodEnd);
+
+                Platform.runLater(() -> {
+                    AlertUtil.showInfo("Success", "Tax period successfully closed and locked.");
+                    loadUploadLogs();
+                    loadPeriodData(period);
+                });
+            } catch (Exception e) {
+                logger.error("Failed to mark upload as success", e);
+                Platform.runLater(() -> AlertUtil.showError("Error", "Could not update status: " + e.getMessage()));
+            }
+        });
     }
 
     private void updateStatusBadge() {
@@ -845,35 +884,49 @@ public class GstFilingController implements Initializable {
 
     @FXML
     private void handleUploadToGst() {
-        if (periodStart == null)
-            return;
+        if (periodStart == null) return;
         String period = periodSelector.getValue();
         String fp = period.replace("-", "");
 
+        TextInputDialog dialog = new TextInputDialog();
+        dialog.setTitle("Log GST Upload");
+        dialog.setHeaderText("Manual GST Portal Upload");
+        dialog.setContentText("Please enter the Reference Number (ARN) obtained from the GST Portal:");
+
+        Optional<String> result = dialog.showAndWait();
+        if (result.isEmpty()) return;
+        
+        String refNo = result.get().trim();
+        if (refNo.isEmpty()) {
+            AlertUtil.showWarning("Input Required", "Reference Number cannot be empty.");
+            return;
+        }
+
         AppExecutor.execute(() -> {
             try {
-                // 1. Get GSTR-1 Snapshot
                 Optional<GstReturnSnapshot> gstr1Snap = snapshotService.getLatestSnapshot(fp, "GSTR1");
                 if (gstr1Snap.isEmpty()) {
                     Platform.runLater(() -> AlertUtil.showWarning("Missing Data", "Please generate returns first."));
                     return;
                 }
 
-                // 2. Create Upload Log
-                GstUploadLog log = uploadService.initiateUpload(gstr1Snap.get());
-
-                // 3. Process Upload
-                uploadQueueService.processUpload(log);
+                GstUploadLog log = GstUploadLog.builder()
+                        .gstin(gstr1Snap.get().gstin())
+                        .period(fp)
+                        .type(gstr1Snap.get().type())
+                        .status("PENDING")
+                        .referenceId(refNo)
+                        .build();
+                gstUploadDAO.saveLog(log);
 
                 Platform.runLater(() -> {
-                    AlertUtil.showInfo("Upload Initiated",
-                            "GSTR-1 upload initiated. You can track progress in the 'Upload History' tab.");
+                    AlertUtil.showInfo("Upload Logged",
+                            "Upload reference saved. Please verify the status on the GST portal later and update it in the 'Upload History' tab.");
                     loadUploadLogs();
                 });
             } catch (Exception e) {
-                logger.error("Failed to initiate GST upload", e);
-                Platform.runLater(
-                        () -> AlertUtil.showError("Upload Failed", "Could not initiate upload: " + e.getMessage()));
+                logger.error("Failed to log manual GST upload", e);
+                Platform.runLater(() -> AlertUtil.showError("Upload Failed", "Could not save upload log: " + e.getMessage()));
             }
         });
     }
@@ -1125,6 +1178,7 @@ public class GstFilingController implements Initializable {
                     // GSTR-2B JSON has been imported — show real portal value and diff
                     reconPortalItcLabel.setText(String.format("%,.2f", fPortalItc));
                     reconPortalItcLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+                    if (reconPortalItcHintLabel != null) reconPortalItcHintLabel.setVisible(false);
                     BigDecimal pDiff = fBooksPurchase.subtract(fPortalItc);
                     reconPurchaseDiffLabel.setText(String.format("%,.2f", pDiff));
                     if (pDiff.compareTo(BigDecimal.ZERO) != 0)
@@ -1135,6 +1189,7 @@ public class GstFilingController implements Initializable {
                     // GSTR-2B JSON not yet imported — show placeholder so the user knows comparison isn't available
                     reconPortalItcLabel.setText("Not Imported");
                     reconPortalItcLabel.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #888888;");
+                    if (reconPortalItcHintLabel != null) reconPortalItcHintLabel.setVisible(true);
                     reconPurchaseDiffLabel.setText("N/A");
                     reconPurchaseDiffLabel.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #888888;");
                 }
@@ -1242,6 +1297,44 @@ public class GstFilingController implements Initializable {
                         Gst2bImportDAO importDAO = new Gst2bImportDAO();
                         importDAO.deleteByPeriod(periodSelector.getValue());
                         importDAO.saveImportBatch(itms);
+
+                        // Also write into gst_portal_purchase_doc so the reconciliation detail
+                        // table (which reads ONLY from gst_portal_purchase_doc, source_type='GSTR2B')
+                        // can match portal records against books and show PORTAL VAL correctly.
+                        GstPortalImportDAO portalDAO = new GstPortalImportDAO();
+                        String taxPeriod = periodSelector.getValue();
+                        List<com.saitech.pos.model.GstPortalPurchaseDoc> portalDocs = new java.util.ArrayList<>();
+                        for (Map<String, Object> rec : itms) {
+                            com.saitech.pos.model.GstPortalPurchaseDoc doc = new com.saitech.pos.model.GstPortalPurchaseDoc();
+                            doc.setTenantId(TenantContext.getCurrentTenantId());
+                            doc.setTaxPeriod(taxPeriod);
+                            doc.setSourceType("GSTR2B");
+                            doc.setPortalSection("B2B");
+                            doc.setSupplierGstin((String) rec.get("supplier_gstin"));
+                            doc.setDocumentType("INV");
+                            doc.setDocumentNumber((String) rec.get("invoice_no"));
+                            doc.setDocumentDate((java.time.LocalDate) rec.get("invoice_date"));
+                            java.math.BigDecimal txval = (java.math.BigDecimal) rec.get("taxable_value");
+                            java.math.BigDecimal cgst  = (java.math.BigDecimal) rec.get("cgst");
+                            java.math.BigDecimal sgst  = (java.math.BigDecimal) rec.get("sgst");
+                            java.math.BigDecimal igst  = (java.math.BigDecimal) rec.get("igst");
+                            doc.setTaxableValue(txval);
+                            doc.setCgstAmount(cgst);
+                            doc.setSgstAmount(sgst);
+                            doc.setIgstAmount(igst);
+                            doc.setCessAmount(java.math.BigDecimal.ZERO);
+                            doc.setTotalTax(cgst.add(sgst).add(igst));
+                            doc.setTotalValue(txval.add(cgst).add(sgst).add(igst));
+                            doc.setItcAvailability("Y");
+                            doc.setRawPayload((String) rec.get("source_json"));
+                            portalDocs.add(doc);
+                        }
+                        try (java.sql.Connection conn2 = com.saitech.pos.util.DatabaseUtil.getConnection()) {
+                            portalDAO.deletePortalPurchaseDocsForPeriod(conn2, taxPeriod, "GSTR2B");
+                            portalDAO.insertPortalPurchaseDocs(conn2, portalDocs);
+                        } catch (Exception ex) {
+                            logger.warn("Failed to mirror GSTR-2B import to gst_portal_purchase_doc — reconciliation detail may be incomplete: {}", ex.getMessage());
+                        }
                     }
 
                     Platform.runLater(() -> {

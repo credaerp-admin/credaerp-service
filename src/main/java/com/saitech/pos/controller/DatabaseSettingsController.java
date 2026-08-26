@@ -289,9 +289,9 @@ public class DatabaseSettingsController implements Initializable {
                 setOperationBusy(false);
                 if (Boolean.TRUE.equals(getValue())) {
                     updateDatabaseInfo();
-                    showAlert("Success", "Database restored successfully.");
+                    showAlert("Success", "Database restored successfully.\n\n⚠ IMPORTANT: Please restart the application now.\n\nThe app must restart to apply any schema migrations from the backup. Using the app without restarting may cause errors in GST returns, reports, and other features.");
                 } else {
-                    showAlert("Error", "Restore failed. Please check the selected backup file and PostgreSQL configuration.");
+                    showAlert("Error", "Restore failed. Check application logs for the exact pg_restore error.\n\nCommon causes:\n• Backup file created by a newer PostgreSQL version\n• Backup file is corrupt or incomplete\n• Database is currently in use by other connections");
                 }
             }
 
