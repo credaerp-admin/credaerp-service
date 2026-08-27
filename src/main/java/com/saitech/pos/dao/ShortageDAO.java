@@ -208,6 +208,20 @@ public class ShortageDAO {
             return null;
         }
     }
+    
+    public boolean revertShortageToPending(int shortageId) {
+        String sql = "UPDATE shortage SET status = 'Pending', vendor_id = NULL, order_ref = NULL, ordered_at = NULL " +
+                "WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, shortageId);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            logger.error("Error reverting shortage to pending", e);
+            return false;
+        }
+    }
 
     public void updateStatus(int id, String status) {
         updateStatus(id, status, null);

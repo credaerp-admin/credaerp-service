@@ -377,6 +377,18 @@ public class InvoiceReviewController {
                 }
             }
         });
+        
+        vendorSearchComboBox.setConverter(new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(Vendor v) {
+                return v == null ? "" : v.getName() + " (GSTIN: " + (v.getGstNo() != null ? v.getGstNo() : "N/A") + ")";
+            }
+
+            @Override
+            public Vendor fromString(String string) {
+                return null;
+            }
+        });
 
         // Custom string converter to search/select
         vendorSearchComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {

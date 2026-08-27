@@ -1,0 +1,64 @@
+--- src/main/java/com/saitech/pos/dao/AdvanceOrderDAO.java
++++ src/main/java/com/saitech/pos/dao/AdvanceOrderDAO.java
+@@ -744,6 +744,61 @@
+         }
+     }
+ 
++    public UnblockResult tryUnblockItem(int itemId) {
++        int tenantId = TenantContext.getCurrentTenantId();
++        String findSql = "SELECT ao.id as ao_id, ao.order_no, ao.customer_name, aoi.id as aoi_id, aoi.reserved_quantity " +
++                "FROM advance_order ao " +
++                "JOIN advance_order_item aoi ON ao.id = aoi.advance_order_id " +
++                "WHERE aoi.item_id = ? AND aoi.reserved_quantity > 0 " +
++                "AND ao.status NOT IN ('CANCELLED','EXPIRED','CONVERTED') " +
++                "AND ao.advance_amount_paid <= 0 " +
++                "AND ao.tenant_id = ? AND aoi.tenant_id = ? " +
++                "ORDER BY ao.created_at DESC LIMIT 1";
++                
++        try (Connection conn = DatabaseUtil.getConnection()) {
++            int aoId = 0, aoiId = 0, reservedQty = 0;
++            String orderNo = null, customerName = null;
++            try (PreparedStatement ps = conn.prepareStatement(findSql)) {
++                ps.setInt(1, itemId);
++                ps.setInt(2, tenantId);
++                ps.setInt(3, tenantId);
++                try (ResultSet rs = ps.executeQuery()) {
++                    if (rs.next()) {
++                        aoId = rs.getInt("ao_id");
++                        orderNo = rs.getString("order_no");
++                        customerName = rs.getString("customer_name");
++                        aoiId = rs.getInt("aoi_id");
++                        reservedQty = rs.getInt("reserved_quantity");
++                    } else {
++                        return new UnblockResult(false, null, null, 0);
++                    }
++                }
++            }
++            
++            boolean prev = conn.getAutoCommit();
++            conn.setAutoCommit(false);
++            try {
++                Integer shortageId = createShortageTicket(conn, itemId, reservedQty, tenantId);
++                String updateAoi = "UPDATE advance_order_item SET reserved_quantity = 0, item_status = ?, shortage_id = ? WHERE id = ?";
++                try (PreparedStatement ps = conn.prepareStatement(updateAoi)) {
++                    ps.setString(1, ITEM_STATUS_AWAITING_PROCUREMENT);
++                    ps.setObject(2, shortageId);
++                    ps.setInt(3, aoiId);
++                    ps.executeUpdate();
++                }
++                updateOrderHeaderStatus(conn, aoId, tenantId);
++                conn.commit();
++                return new UnblockResult(true, orderNo, customerName, reservedQty);
++            } catch (Exception e) {
++                conn.rollback();
++                logger.error("Failed to unblock item", e);
++            } finally {
++                conn.setAutoCommit(prev);
++            }
++        } catch (SQLException e) {
++            logger.error("DB Error in tryUnblockItem", e);
++        }
++        return new UnblockResult(false, null, null, 0);
++    }
++
+     private Set<String> autoCreateProcurementOrders(Connection conn,

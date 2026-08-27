@@ -3,6 +3,7 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.Customer;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.GstComplianceUtil;
+import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 
@@ -171,7 +172,7 @@ public class CustomerDAO {
             return false;
         }
         String normalizedGstin = GstComplianceUtil.normalizeGstin(customer.getGstNo());
-        String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(customer.getStateCode(), normalizedGstin, "");
+        String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(customer.getStateCode(), normalizedGstin, CompanySettingsDAO.getCachedSettings().getStateCode());
         String registrationType = GstComplianceUtil.resolveRegistrationType(customer.getGstRegistrationType(), normalizedGstin);
         
         String sql = "INSERT INTO customer (name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, tenant_id) " +
@@ -213,7 +214,7 @@ public class CustomerDAO {
             return false;
         }
         String normalizedGstin = GstComplianceUtil.normalizeGstin(customer.getGstNo());
-        String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(customer.getStateCode(), normalizedGstin, "");
+        String stateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(customer.getStateCode(), normalizedGstin, CompanySettingsDAO.getCachedSettings().getStateCode());
         String registrationType = GstComplianceUtil.resolveRegistrationType(customer.getGstRegistrationType(), normalizedGstin);
 
         String sql = "UPDATE customer SET name=?, legal_name=?, phone=?, email=?, address=?, pincode=?, doctor_name=?, gst_no=?, state_code=?, gst_registration_type=?, credit_limit=? " +

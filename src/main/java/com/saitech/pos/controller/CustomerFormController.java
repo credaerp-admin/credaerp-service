@@ -162,7 +162,7 @@ public class CustomerFormController {
         String resolvedStateCode = GstComplianceUtil.resolvePlaceOfSupplyStateCode(
                 trimmedText(stateCodeField),
                 normalizedGstin,
-                ""
+                com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings().getStateCode()
         );
         String resolvedRegistrationType = GstComplianceUtil.resolveRegistrationType(
                 gstRegistrationTypeComboBox != null ? gstRegistrationTypeComboBox.getValue() : "",
@@ -253,10 +253,10 @@ public class CustomerFormController {
         }
         
         String inputStateCode = GstComplianceUtil.normalizeStateCode(trimmedText(stateCodeField));
-        if (inputStateCode.isEmpty()) {
-            errmsg.append("State Code is required for GST compliance.\n");
-        } else if (!GstComplianceUtil.isValidOptionalStateCode(inputStateCode)) {
+        if (!inputStateCode.isEmpty() && !GstComplianceUtil.isValidOptionalStateCode(inputStateCode)) {
             errmsg.append("State Code should be a 2-digit GST state code.\n");
+        } else if (isB2B && inputStateCode.isEmpty() && normalizedGstin.isEmpty()) {
+            errmsg.append("State Code is required for B2B customers.\n");
         }
         
         String gstinStatePrefix = GstComplianceUtil.extractStateCodeFromGstin(normalizedGstin);

@@ -742,6 +742,85 @@ public class AdvanceOrderDAO {
             }
         }
     }
+    
+    private String evaluateHeaderStatusFromItems(Connection conn, int orderId, int tenantId) throws SQLException {
+        List<String> statuses = new ArrayList<>();
+        String sql = "SELECT item_status FROM advance_order_item WHERE advance_order_id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, orderId);
+            ps.setInt(2, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    statuses.add(rs.getString("item_status"));
+                }
+            }
+        }
+        String newStatus = deriveOrderStatus(statuses);
+        return newStatus != null ? newStatus : STATUS_PENDING;
+    }
+
+    public UnblockResult findBlockingOrder(int itemId) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String findSql = "SELECT ao.id as ao_id, ao.order_no, ao.customer_name, aoi.id as aoi_id, aoi.reserved_quantity " +
+                "FROM advance_order ao " +
+                "JOIN advance_order_item aoi ON ao.id = aoi.advance_order_id " +
+                "WHERE aoi.item_id = ? AND aoi.reserved_quantity > 0 " +
+                "AND ao.status NOT IN ('CANCELLED','EXPIRED','CONVERTED') " +
+                "AND ao.advance_amount_paid <= 0 " +
+                "AND ao.tenant_id = ? AND aoi.tenant_id = ? " +
+                "ORDER BY ao.created_at DESC LIMIT 1";
+                
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(findSql)) {
+            ps.setInt(1, itemId);
+            ps.setInt(2, tenantId);
+            ps.setInt(3, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    UnblockResult result = new UnblockResult(true, rs.getString("order_no"), rs.getString("customer_name"), rs.getInt("reserved_quantity"));
+                    result.aoId = rs.getInt("ao_id");
+                    result.aoiId = rs.getInt("aoi_id");
+                    return result;
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("DB Error in findBlockingOrder", e);
+        }
+        return new UnblockResult(false, null, null, 0);
+    }
+
+    public boolean unblockOrder(int itemId, int aoId, int aoiId, int reservedQty) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean prev = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                Integer shortageId = createShortageTicket(conn, itemId, reservedQty, tenantId);
+                String updateAoi = "UPDATE advance_order_item SET reserved_quantity = 0, item_status = ?, shortage_id = ? WHERE id = ?";
+                try (PreparedStatement ps = conn.prepareStatement(updateAoi)) {
+                    ps.setString(1, ITEM_STATUS_AWAITING_PROCUREMENT);
+                    ps.setObject(2, shortageId);
+                    ps.setInt(3, aoiId);
+                    ps.executeUpdate();
+                }
+                
+                String headerStatus = evaluateHeaderStatusFromItems(conn, aoId, tenantId);
+                updateOrderStatus(conn, aoId, headerStatus, tenantId);
+                
+                conn.commit();
+                return true;
+            } catch (Exception e) {
+                conn.rollback();
+                logger.error("Failed to unblock item", e);
+            } finally {
+                conn.setAutoCommit(prev);
+            }
+        } catch (SQLException e) {
+            logger.error("DB Error in unblockOrder", e);
+        }
+        return false;
+    }
+
 
     private Set<String> autoCreateProcurementOrders(Connection conn,
                                                     List<ProcurementRequest> procurementRequests,

@@ -293,6 +293,15 @@ public class DashboardController implements Initializable {
         grid.add(stockTitle, 0, row);
         grid.add(stockValue, 1, row++);
 
+        // Pack Size Row
+        Label packTitle = new Label("Pack Size");
+        packTitle.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 700;");
+        String packDisplay = item.getPackSize() != null ? item.getPackSize().toString() : "N/A";
+        Label packValue = new Label(packDisplay);
+        packValue.setStyle("-fx-font-size: 14px; -fx-font-weight: 700; -fx-text-fill: -t-text-primary;");
+        grid.add(packTitle, 0, row);
+        grid.add(packValue, 1, row++);
+
         // Rack Row
         Label rackTitle = new Label("Location (Rack)");
         rackTitle.setStyle("-fx-text-fill: -t-text-muted; -fx-font-size: 12px; -fx-font-weight: 700;");
