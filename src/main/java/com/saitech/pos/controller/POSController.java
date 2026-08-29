@@ -2398,6 +2398,7 @@ public class POSController implements Initializable {
                         showAlert("Bill saved successfully!", Alert.AlertType.INFORMATION);
                     }
                     printBillAsync(savedInvoice);
+                    com.saitech.pos.util.WhatsAppUtil.sendInvoiceViaWhatsApp(savedInvoice);
                     if ("PENDING".equals(savedInvoice.getIrnStatus())) {
                         new com.saitech.pos.service.IRNQueueService().processInvoice(savedInvoice);
                     }

@@ -79,10 +79,13 @@ public class CustomerFormController {
                             GstComplianceUtil.REGISTRATION_CONSUMER
                     )
             );
-            gstRegistrationTypeComboBox.setValue(GstComplianceUtil.REGISTRATION_UNREGISTERED);
+            gstRegistrationTypeComboBox.setValue(GstComplianceUtil.REGISTRATION_CONSUMER);
         }
         if (gstNoField != null) {
             gstNoField.textProperty().addListener((obs, oldValue, newValue) -> applyDerivedComplianceFields());
+        }
+        if (stateCodeField != null) {
+            stateCodeField.setText(com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings().getStateCode());
         }
         applyTerminology();
     }
@@ -131,7 +134,7 @@ public class CustomerFormController {
             if (gstRegistrationTypeComboBox != null) {
                 String registrationType = GstComplianceUtil.trimToEmpty(customer.getGstRegistrationType());
                 gstRegistrationTypeComboBox.setValue(
-                        registrationType.isEmpty() ? GstComplianceUtil.REGISTRATION_UNREGISTERED : registrationType
+                        registrationType.isEmpty() ? GstComplianceUtil.REGISTRATION_CONSUMER : registrationType
                 );
             }
         }

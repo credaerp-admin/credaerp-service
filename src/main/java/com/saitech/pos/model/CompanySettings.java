@@ -89,6 +89,7 @@ public class CompanySettings {
     // Gemini API Key for OCR
     private String geminiApiKey;
     private String geminiModel = "gemini-3.6-flash";
+    private boolean whatsappEnabled = true;
 
     /**
      * Get formatted full address for invoice printing
@@ -219,6 +220,7 @@ public class CompanySettings {
         copy.setValuationMethod(valuationMethod);
         copy.setGeminiApiKey(geminiApiKey);
         copy.setGeminiModel(geminiModel);
+        copy.setWhatsappEnabled(whatsappEnabled);
         return copy;
     }
 }

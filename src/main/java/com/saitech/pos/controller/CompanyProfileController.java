@@ -71,6 +71,8 @@ public class CompanyProfileController implements Initializable {
     @FXML
     private CheckBox showLicenseOnBillCheck;
     @FXML
+    private CheckBox whatsappEnabledCheck;
+    @FXML
     private Button saveBtn;
     @FXML
     private Button closeBtn;
@@ -199,6 +201,9 @@ public class CompanyProfileController implements Initializable {
         if (showLicenseOnBillCheck != null) {
             showLicenseOnBillCheck.setSelected(settings.isPrintLicense());
         }
+        if (whatsappEnabledCheck != null) {
+            whatsappEnabledCheck.setSelected(settings.isWhatsappEnabled());
+        }
 
         if (pedEnabledCheck != null) pedEnabledCheck.setSelected(settings.isPedEnabled());
         if (pedProviderCombo != null) pedProviderCombo.setValue(settings.getPedProvider());
@@ -247,6 +252,7 @@ public class CompanyProfileController implements Initializable {
         if (footerMessageField != null) footerMessageField.setDisable(busy);
         if (showGstOnBillCheck != null) showGstOnBillCheck.setDisable(busy);
         if (showLicenseOnBillCheck != null) showLicenseOnBillCheck.setDisable(busy);
+        if (whatsappEnabledCheck != null) whatsappEnabledCheck.setDisable(busy);
         boolean pedBusy = busy || !FeatureFlags.isIntegratedPaymentEnabled();
         if (pedEnabledCheck != null) pedEnabledCheck.setDisable(pedBusy);
         if (pedProviderCombo != null) pedProviderCombo.setDisable(pedBusy);
@@ -376,6 +382,7 @@ public class CompanyProfileController implements Initializable {
         snapshot.setShowGstOnBill(showGstOnBillCheck != null && showGstOnBillCheck.isSelected());
         snapshot.setPrintLicense(showLicenseOnBillCheck != null && showLicenseOnBillCheck.isSelected());
         snapshot.setShowLicenseOnBill(showLicenseOnBillCheck != null && showLicenseOnBillCheck.isSelected());
+        snapshot.setWhatsappEnabled(whatsappEnabledCheck != null && whatsappEnabledCheck.isSelected());
 
         applyPedSettingsToSnapshot(snapshot);
         snapshot.setGeminiApiKey(getTextSafely(geminiApiKeyField));

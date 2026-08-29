@@ -1,0 +1,54 @@
+***************
+*** 127,133 ****
+              ps.setBoolean(51, s.isCompositionScheme());
+              ps.setString(52, s.getGeminiApiKey());
+              ps.setString(53, s.getGeminiModel());
+-             ps.setInt(54, TenantContext.getCurrentTenantId());
+  
+              int affectedRows = ps.executeUpdate();
+              if (affectedRows == 0) {
+--- 127,134 ----
+              ps.setBoolean(51, s.isCompositionScheme());
+              ps.setString(52, s.getGeminiApiKey());
+              ps.setString(53, s.getGeminiModel());
++             ps.setBoolean(54, s.isWhatsappEnabled());
++             ps.setInt(55, TenantContext.getCurrentTenantId());
+  
+              int affectedRows = ps.executeUpdate();
+              if (affectedRows == 0) {
+***************
+*** 153,168 ****
+                  "ped_enabled=?, ped_provider=?, ped_connection_mode=?, ped_ip_address=?, ped_config=?, " +
+                  "phonepe_merchant_id=?, phonepe_terminal_id=?, phonepe_salt_key=?, phonepe_salt_index=?, " +
+                  "address_line_2=?, cin_no=?, footer_message=?, gst_no=?, drug_license_no=?, fssai_no=?, " +
+-                 "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, e_invoice_enabled=?, valuation_method=?, is_composition_scheme=?, gemini_api_key=?, gemini_model=?, " +
+                  "updated_at=CURRENT_TIMESTAMP " +
+                  "WHERE id=? AND tenant_id=?";
+  
+          try (Connection conn = DatabaseUtil.getConnection();
+               PreparedStatement ps = conn.prepareStatement(sql)) {
+              setParameters(ps, s);
+              ps.setString(50, s.getValuationMethod());
+              ps.setBoolean(51, s.isCompositionScheme());
+              ps.setString(52, s.getGeminiApiKey());
+              ps.setString(53, s.getGeminiModel());
+-             ps.setInt(54, s.getId());
+-             ps.setInt(55, TenantContext.getCurrentTenantId());
+--- 154,170 ----
+                  "ped_enabled=?, ped_provider=?, ped_connection_mode=?, ped_ip_address=?, ped_config=?, " +
+                  "phonepe_merchant_id=?, phonepe_terminal_id=?, phonepe_salt_key=?, phonepe_salt_index=?, " +
+                  "address_line_2=?, cin_no=?, footer_message=?, gst_no=?, drug_license_no=?, fssai_no=?, " +
++                 "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, e_invoice_enabled=?, valuation_method=?, is_composition_scheme=?, gemini_api_key=?, gemini_model=?, whatsapp_enabled=?, " +
+                  "updated_at=CURRENT_TIMESTAMP " +
+                  "WHERE id=? AND tenant_id=?";
+  
+          try (Connection conn = DatabaseUtil.getConnection();
+               PreparedStatement ps = conn.prepareStatement(sql)) {
+              setParameters(ps, s);
+              ps.setString(50, s.getValuationMethod());
+              ps.setBoolean(51, s.isCompositionScheme());
+              ps.setString(52, s.getGeminiApiKey());
+              ps.setString(53, s.getGeminiModel());
++             ps.setBoolean(54, s.isWhatsappEnabled());
++             ps.setInt(55, s.getId());
++             ps.setInt(56, TenantContext.getCurrentTenantId());

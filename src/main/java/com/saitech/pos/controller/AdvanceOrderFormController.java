@@ -101,6 +101,9 @@ public class AdvanceOrderFormController implements Initializable {
             gstRegTypeCombo.setValue("Consumer");
         }
         requiredByDatePicker.setValue(LocalDate.now().plusDays(3));
+        if (stateCodeField != null) {
+            stateCodeField.setText(com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings().getStateCode());
+        }
         addMedicineRow(); // start with one row
     }
 
@@ -143,7 +146,7 @@ public class AdvanceOrderFormController implements Initializable {
             if (n != null) {
                 customerNameField.setText(n.getName());
                 customerPhoneField.setText(n.getPhone() != null ? n.getPhone() : "");
-                if (gstRegTypeCombo != null) gstRegTypeCombo.setValue(n.getGstRegistrationType() != null ? n.getGstRegistrationType() : "Unregistered");
+                if (gstRegTypeCombo != null) gstRegTypeCombo.setValue(n.getGstRegistrationType() != null ? n.getGstRegistrationType() : "Consumer");
                 if (gstinField != null) gstinField.setText(n.getGstNo() != null ? n.getGstNo() : "");
                 if (stateCodeField != null) stateCodeField.setText(n.getStateCode() != null ? n.getStateCode() : "");
             }
@@ -516,7 +519,7 @@ public class AdvanceOrderFormController implements Initializable {
         saveBtn.setDisable(true);
         showStatus("⏳ Saving advance order...", "info");
 
-        String gstRegType = gstRegTypeCombo != null ? gstRegTypeCombo.getValue() : "Unregistered";
+        String gstRegType = gstRegTypeCombo != null ? gstRegTypeCombo.getValue() : "Consumer";
         String gstin = gstinField != null ? gstinField.getText().trim() : "";
         String stateCode = stateCodeField != null ? stateCodeField.getText().trim() : "";
 

@@ -101,6 +101,10 @@ public class GstFilingController implements Initializable {
     @FXML
     private Button markFiledBtn;
     @FXML
+    private Label openingItcLabel;
+    @FXML
+    private Button adjustItcBtn;
+    @FXML
     private Button fixIssuesBtn;
 
     @FXML
@@ -256,20 +260,115 @@ public class GstFilingController implements Initializable {
     private void setupPeriodSelector() {
         List<String> periods = new ArrayList<>();
         YearMonth current = YearMonth.now();
+        
+        // 1. Monthly (last 12 months)
         for (int i = 0; i < 12; i++) {
             periods.add(current.minusMonths(i).toString());
         }
+        
+        // 2. Quarterly (last 4 quarters)
+        int year = current.getYear();
+        for (int i = 0; i < 4; i++) {
+            periods.add(year + "-Q1");
+            periods.add(year + "-Q2");
+            periods.add(year + "-Q3");
+            periods.add(year + "-Q4");
+            year--;
+        }
+        
+        // 3. Yearly (last 2 FY)
+        year = current.getYear();
+        periods.add(year + "-FY");
+        periods.add((year - 1) + "-FY");
+
         periodSelector.setItems(FXCollections.observableArrayList(periods));
+        
+        periodSelector.setConverter(new javafx.util.StringConverter<String>() {
+            @Override
+            public String toString(String object) {
+                if (object == null) return null;
+                if (object.endsWith("-Q1")) return object + " (Apr-Jun)";
+                if (object.endsWith("-Q2")) return object + " (Jul-Sep)";
+                if (object.endsWith("-Q3")) return object + " (Oct-Dec)";
+                if (object.endsWith("-Q4")) return object.substring(0,4) + "-Q4 (Jan-Mar)";
+                if (object.endsWith("-FY")) return "FY " + object.substring(0,4) + "-" + (Integer.parseInt(object.substring(0,4))+1);
+                return object;
+            }
+            @Override
+            public String fromString(String string) {
+                return string;
+            }
+        });
+
         periodSelector.valueProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
-                YearMonth ym = YearMonth.parse(newVal);
-                periodStart = ym.atDay(1);
-                periodEnd = ym.atEndOfMonth();
-                loadPeriodData(newVal);
+                updatePeriodDates(newVal);
+                if (periodStart != null && periodEnd != null) {
+                    loadPeriodData(newVal);
+                }
             }
         });
         // Select current month by default
         periodSelector.setValue(periods.get(0));
+    }
+
+    private void updatePeriodDates(String newVal) {
+        if (newVal.endsWith("-Q1")) {
+            int y = Integer.parseInt(newVal.substring(0,4));
+            periodStart = LocalDate.of(y, 4, 1);
+            periodEnd = LocalDate.of(y, 6, 30);
+        } else if (newVal.endsWith("-Q2")) {
+            int y = Integer.parseInt(newVal.substring(0,4));
+            periodStart = LocalDate.of(y, 7, 1);
+            periodEnd = LocalDate.of(y, 9, 30);
+        } else if (newVal.endsWith("-Q3")) {
+            int y = Integer.parseInt(newVal.substring(0,4));
+            periodStart = LocalDate.of(y, 10, 1);
+            periodEnd = LocalDate.of(y, 12, 31);
+        } else if (newVal.endsWith("-Q4")) {
+            int y = Integer.parseInt(newVal.substring(0,4));
+            periodStart = LocalDate.of(y+1, 1, 1);
+            periodEnd = LocalDate.of(y+1, 3, 31);
+        } else if (newVal.endsWith("-FY")) {
+            int y = Integer.parseInt(newVal.substring(0,4));
+            periodStart = LocalDate.of(y, 4, 1);
+            periodEnd = LocalDate.of(y+1, 3, 31);
+        } else {
+            YearMonth ym = YearMonth.parse(newVal);
+            periodStart = ym.atDay(1);
+            periodEnd = ym.atEndOfMonth();
+        }
+    }
+
+    private String getFp() {
+        if (periodEnd != null) {
+            return periodEnd.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMM"));
+        }
+        return periodSelector.getValue().replace("-", "");
+    }
+
+    private String getFpLegacy() {
+        if (periodEnd != null) {
+            return periodEnd.format(java.time.format.DateTimeFormatter.ofPattern("MMyyyy"));
+        }
+        String p = periodSelector.getValue();
+        if (p.length() >= 7) return p.substring(5, 7) + p.substring(0, 4);
+        return p;
+    }
+
+    private String getNextPeriod(String current) {
+        if (current.endsWith("-Q1")) return current.substring(0,4) + "-Q2";
+        if (current.endsWith("-Q2")) return current.substring(0,4) + "-Q3";
+        if (current.endsWith("-Q3")) return current.substring(0,4) + "-Q4";
+        if (current.endsWith("-Q4")) return (Integer.parseInt(current.substring(0,4)) + 1) + "-Q1";
+        if (current.endsWith("-FY")) return (Integer.parseInt(current.substring(0,4)) + 1) + "-FY";
+        try {
+            java.time.YearMonth ym = java.time.YearMonth.parse(current);
+            return ym.plusMonths(1).toString();
+        } catch (Exception e) {
+            if (periodStart != null) return periodStart.plusMonths(1).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM"));
+            return current;
+        }
     }
 
     private void setupValidationTable() {
@@ -384,8 +483,8 @@ public class GstFilingController implements Initializable {
             return;
         }
         // Support both YYYYMM and MMYYYY formats for backward compatibility
-        String fp = period.replace("-", ""); // YYYYMM (e.g., 202605)
-        String fpLegacy = period.substring(5, 7) + period.substring(0, 4); // MMYYYY (e.g., 052026)
+        String fp = getFp(); // YYYYMM (e.g., 202605)
+        String fpLegacy = getFpLegacy(); // MMYYYY (e.g., 052026)
 
         AppExecutor.execute(() -> {
             List<GstUploadLog> logs = gstUploadDAO.getLogsByPeriod(fp);
@@ -416,7 +515,7 @@ public class GstFilingController implements Initializable {
 
                 // Lock period and transactions
                 String period = periodSelector.getValue();
-                String fp = period.replace("-", "");
+                String fp = getFp();
                 
                 gstFilingPeriodDAO.updateStatuses(period, "FILED", "FILED");
                 if (log.getReferenceId() != null && !log.getReferenceId().isEmpty()) {
@@ -494,6 +593,9 @@ public class GstFilingController implements Initializable {
                     inwardTaxableLabel.setText(String.format("₹ %,.2f", summary.getTotalPurchase()));
                     inwardTaxLabel.setText(String.format("Tax: %,.2f", summary.getItcAvailable()));
                     netLiabilityLabel.setText(String.format("₹ %,.2f", summary.getNetPayable()));
+                    if (openingItcLabel != null) {
+                        openingItcLabel.setText(String.format("Opening ITC: ₹ %,.2f", summary.getOpeningItc()));
+                    }
 
                     if (summary.getArn() != null && !summary.getArn().isEmpty()) {
                         updateStatusBadge();
@@ -809,6 +911,27 @@ public class GstFilingController implements Initializable {
     }
 
     @FXML
+    private void handleAdjustItc() {
+        String period = periodSelector.getValue();
+        if (period == null || period.isEmpty()) return;
+        
+        TextInputDialog dialog = new TextInputDialog("0.00");
+        dialog.setTitle("Set Opening ITC");
+        dialog.setHeaderText("Opening ITC Balance for " + period);
+        dialog.setContentText("Enter opening ITC amount:");
+        
+        dialog.showAndWait().ifPresent(amountStr -> {
+            try {
+                java.math.BigDecimal amount = new java.math.BigDecimal(amountStr);
+                gstFilingPeriodDAO.setOpeningItc(period, amount);
+                loadPeriodData(period);
+            } catch (Exception e) {
+                AlertUtil.showError("Invalid Amount", "Please enter a valid number.");
+            }
+        });
+    }
+
+    @FXML
     private void handleRunValidations() {
         AppExecutor.execute(() -> {
             List<ValidationIssue> issues = validationService.runValidations(periodStart, periodEnd);
@@ -851,7 +974,7 @@ public class GstFilingController implements Initializable {
             return;
 
         String period = periodSelector.getValue();
-        String fp = period.replace("-", "");
+        String fp = getFp();
 
         AppExecutor.execute(() -> {
             try {
@@ -886,7 +1009,7 @@ public class GstFilingController implements Initializable {
     private void handleUploadToGst() {
         if (periodStart == null) return;
         String period = periodSelector.getValue();
-        String fp = period.replace("-", "");
+        String fp = getFp();
 
         TextInputDialog dialog = new TextInputDialog();
         dialog.setTitle("Log GST Upload");
@@ -954,7 +1077,7 @@ public class GstFilingController implements Initializable {
             return;
 
         String period = periodSelector.getValue();
-        String fp = period.replace("-", "");
+        String fp = getFp();
 
         AppExecutor.execute(() -> {
             try {
@@ -1001,7 +1124,7 @@ public class GstFilingController implements Initializable {
     @FXML
     private void handleMarkFiled() {
         String period = periodSelector.getValue();
-        String fp = period.replace("-", "");
+        String fp = getFp();
 
         // 1. Prompt for ARN (Application Reference Number) - Audit Requirement
         TextInputDialog dialog = new TextInputDialog();
@@ -1035,7 +1158,7 @@ public class GstFilingController implements Initializable {
                 BigDecimal excessItc = netLiability.compareTo(BigDecimal.ZERO) < 0 ? netLiability.abs()
                         : BigDecimal.ZERO;
 
-                String nextPeriod = periodStart.plusMonths(1).format(DateTimeFormatter.ofPattern("yyyy-MM"));
+                String nextPeriod = getNextPeriod(period);
 
                 // 3. Update Database Status & Save ARN
                 gstFilingPeriodDAO.updateStatuses(period, "FILED", "FILED");

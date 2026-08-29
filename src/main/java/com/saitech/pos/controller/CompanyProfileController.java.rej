@@ -1,0 +1,33 @@
+***************
+*** 70,75 ****
+      private CheckBox showGstOnBillCheck;
+      @FXML
+      private CheckBox showLicenseOnBillCheck;
+  
+      @FXML
+      private TitledPane pedSettingsPane;
+--- 70,77 ----
+      private CheckBox showGstOnBillCheck;
+      @FXML
+      private CheckBox showLicenseOnBillCheck;
++     @FXML
++     private CheckBox whatsappEnabledCheck;
+  
+      @FXML
+      private TitledPane pedSettingsPane;
+***************
+*** 249,254 ****
+          if (footerMessageField != null) footerMessageField.setDisable(busy);
+          if (showGstOnBillCheck != null) showGstOnBillCheck.setDisable(busy);
+          if (showLicenseOnBillCheck != null) showLicenseOnBillCheck.setDisable(busy);
+          if (pedEnabledCheck != null) pedEnabledCheck.setDisable(busy);
+          if (pedProviderCombo != null) pedProviderCombo.setDisable(busy);
+          if (pedModeCombo != null) pedModeCombo.setDisable(busy);
+--- 254,260 ----
+          if (footerMessageField != null) footerMessageField.setDisable(busy);
+          if (showGstOnBillCheck != null) showGstOnBillCheck.setDisable(busy);
+          if (showLicenseOnBillCheck != null) showLicenseOnBillCheck.setDisable(busy);
++         if (whatsappEnabledCheck != null) whatsappEnabledCheck.setDisable(busy);
+          if (pedEnabledCheck != null) pedEnabledCheck.setDisable(busy);
+          if (pedProviderCombo != null) pedProviderCombo.setDisable(busy);
+          if (pedModeCombo != null) pedModeCombo.setDisable(busy);

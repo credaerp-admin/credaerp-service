@@ -42,6 +42,7 @@
             <HBox alignment="CENTER_LEFT" spacing="15">
                 <Label text="Pending Procurement Orders" style="-fx-font-weight: 800;" HBox.hgrow="ALWAYS"/>
                 <Button text="🖨 Print PO" onAction="#handlePrintPO" styleClass="action-button, secondary"/>
+                <Button text="💬 Order via WhatsApp" onAction="#handleWhatsAppPO" styleClass="action-button" style="-fx-background-color: #25D366; -fx-text-fill: white;"/>
                 <Button text="↩ Revert to Shortage (Edit)" onAction="#handleRevertItem" styleClass="action-button, danger"/>
                 <Button text="📥 Receive Against PO" onAction="#handleReceiveAgainstPO" styleClass="action-button, success" style="-fx-font-weight: bold;"/>
             </HBox>

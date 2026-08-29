@@ -713,7 +713,7 @@ public class AnalyticsDAO {
         // This is the original logic moved to a private method for cache population
         List<Map<String, Object>> data = new ArrayList<>();
         int tenantId = TenantContext.getCurrentTenantId();
-        String sql = "SELECT i.id, i.name, COALESCE(i.current_stock, 0) as current_stock, COALESCE(i.reorder_level, 0) as reorder_level, " +
+        String sql = "SELECT i.id, i.name, i.net_content, COALESCE(i.current_stock, 0) as current_stock, COALESCE(i.reorder_level, 0) as reorder_level, " +
                      "COALESCE(i.ratio, 1) as ratio, COALESCE(s.ads_pieces, 0) as ads_pieces " +
                      "FROM item i " +
                      "LEFT JOIN (" +

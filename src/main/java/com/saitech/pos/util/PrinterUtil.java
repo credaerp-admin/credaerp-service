@@ -132,6 +132,18 @@ public class PrinterUtil {
                 () -> SaleInvoicePrintLayout.buildPages(invoice, cs),
                 onComplete);
     }
+    
+    public static File generateInvoicePdfTempFile(SaleInvoice invoice) {
+        CompanySettings cs = getSettings();
+        try {
+            File tmpFile = File.createTempFile("Invoice_" + invoice.getInvoiceNo() + "_", ".pdf");
+            generateTransactionPdf(SaleInvoicePrintLayout.document(invoice, cs), cs, tmpFile, () -> SaleInvoicePrintLayout.buildPages(invoice, cs));
+            return tmpFile;
+        } catch (Exception e) {
+            log.error("Failed to generate temp PDF for WhatsApp", e);
+            return null;
+        }
+    }
 
     // ═══════════════════════════════════════════════════════════════════════
     //  Credit Note
@@ -284,6 +296,18 @@ public class PrinterUtil {
                 ? document.title() + "_Report" : "Operational_Report";
         printReportDoc(document, cs, jobName,
                 () -> ReportPrintLayout.buildPages(document, cs), onComplete);
+    }
+    
+    public static File generateReportPdfTempFile(ReportPrintDocument document) {
+        CompanySettings cs = getSettings();
+        try {
+            File tmpFile = File.createTempFile("Report_" + (document.title() != null ? document.title().replaceAll("[^a-zA-Z0-9_-]", "") : "Doc") + "_", ".pdf");
+            exportPreviewPagesToPdf(() -> ReportPrintLayout.buildPages(document, cs), tmpFile);
+            return tmpFile;
+        } catch (Exception e) {
+            log.error("Failed to generate temp PDF for Report", e);
+            return null;
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════════════

@@ -116,6 +116,9 @@
                         <CheckBox fx:id="showGstOnBillCheck" text="Show GST on Bill" selected="true" />
                         <CheckBox fx:id="showLicenseOnBillCheck" text="Show License on Bill" selected="true" />
                     </HBox>
+                    <HBox spacing="20">
+                        <CheckBox fx:id="whatsappEnabledCheck" text="Enable Free WhatsApp Invoicing" selected="true" />
+                    </HBox>
                 </VBox>
             </TitledPane>
 

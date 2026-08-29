@@ -222,7 +222,7 @@ public class PurchaseController implements Initializable {
         
         if (paymentStatusComboBox != null) {
             paymentStatusComboBox.setItems(FXCollections.observableArrayList("Pending", "Paid", "Partially Paid"));
-            paymentStatusComboBox.setValue("Pending");
+            paymentStatusComboBox.setValue("Paid");
         }
         
         if (itcEligibilityComboBox != null) {
