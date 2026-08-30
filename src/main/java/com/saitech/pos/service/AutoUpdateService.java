@@ -21,7 +21,7 @@ import java.time.Duration;
 
 public class AutoUpdateService {
     private static final Logger logger = LoggerFactory.getLogger(AutoUpdateService.class);
-    private static final String GITHUB_API_URL = "https://api.github.com/repos/SAdhikari2/medicines-catalog/releases/latest";
+    private static final String UPDATE_URL = "https://credaerp.netlify.app/version.json";
     
     private final ObjectProperty<File> downloadedUpdateProperty = new SimpleObjectProperty<>(null);
     private final HttpClient httpClient;
@@ -51,8 +51,7 @@ public class AutoUpdateService {
         AppExecutor.execute(() -> {
             try {
                 HttpRequest request = HttpRequest.newBuilder()
-                        .uri(URI.create(GITHUB_API_URL))
-                        .header("Accept", "application/vnd.github.v3+json")
+                        .uri(URI.create(UPDATE_URL))
                         .timeout(Duration.ofSeconds(10))
                         .GET()
                         .build();
@@ -60,18 +59,8 @@ public class AutoUpdateService {
                 HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
                 if (response.statusCode() == 200) {
                     JsonNode root = mapper.readTree(response.body());
-                    String latestVersion = root.path("tag_name").asText().replace("v", "");
-                    
-                    String downloadUrl = null;
-                    JsonNode assets = root.path("assets");
-                    if (assets.isArray()) {
-                        for (JsonNode asset : assets) {
-                            if (asset.path("name").asText().endsWith(".exe")) {
-                                downloadUrl = asset.path("browser_download_url").asText();
-                                break;
-                            }
-                        }
-                    }
+                    String latestVersion = root.path("version").asText();
+                    String downloadUrl = root.path("downloadUrl").asText();
 
                     if (downloadUrl != null && isNewerVersion(Constants.APP_VERSION, latestVersion)) {
                         logger.info("New version {} found. Downloading from {}", latestVersion, downloadUrl);
