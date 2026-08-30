@@ -21,7 +21,7 @@ import java.time.Duration;
 
 public class AutoUpdateService {
     private static final Logger logger = LoggerFactory.getLogger(AutoUpdateService.class);
-    private static final String UPDATE_URL = "https://credaerp.netlify.app/version.json";
+    private static final String GITHUB_API_URL = "https://api.github.com/repos/SAdhikari2/medicines-catalog/releases/latest";
     
     private final ObjectProperty<File> downloadedUpdateProperty = new SimpleObjectProperty<>(null);
     private final HttpClient httpClient;
@@ -51,7 +51,8 @@ public class AutoUpdateService {
         AppExecutor.execute(() -> {
             try {
                 HttpRequest request = HttpRequest.newBuilder()
-                        .uri(URI.create(UPDATE_URL))
+                        .uri(URI.create(GITHUB_API_URL))
+                        .header("Accept", "application/vnd.github.v3+json")
                         .timeout(Duration.ofSeconds(10))
                         .GET()
                         .build();
@@ -59,10 +60,31 @@ public class AutoUpdateService {
                 HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
                 if (response.statusCode() == 200) {
                     JsonNode root = mapper.readTree(response.body());
-                    String latestVersion = root.path("version").asText();
-                    String downloadUrl = root.path("downloadUrl").asText();
+                    String latestVersion = root.path("tag_name").asText().replace("v", "");
+                    String osName = System.getProperty("os.name").toLowerCase();
+                    String osArch = System.getProperty("os.arch").toLowerCase();
+                    String downloadUrl = null;
+                    
+                    JsonNode assets = root.path("assets");
+                    if (assets.isArray()) {
+                        for (JsonNode asset : assets) {
+                            String assetName = asset.path("name").asText().toLowerCase();
+                            if (osName.contains("win") && assetName.endsWith(".exe")) {
+                                downloadUrl = asset.path("browser_download_url").asText();
+                                break;
+                            } else if (osName.contains("mac")) {
+                                if ((osArch.contains("aarch64") || osArch.contains("arm")) && assetName.contains("silicon")) {
+                                    downloadUrl = asset.path("browser_download_url").asText();
+                                    break;
+                                } else if (!osArch.contains("aarch64") && !osArch.contains("arm") && assetName.contains("intel")) {
+                                    downloadUrl = asset.path("browser_download_url").asText();
+                                    break;
+                                }
+                            }
+                        }
+                    }
 
-                    if (downloadUrl != null && isNewerVersion(Constants.APP_VERSION, latestVersion)) {
+                    if (downloadUrl != null && !downloadUrl.isEmpty() && isNewerVersion(Constants.APP_VERSION, latestVersion)) {
                         logger.info("New version {} found. Downloading from {}", latestVersion, downloadUrl);
                         if (manual) Platform.runLater(() -> com.saitech.pos.util.AlertUtil.showInfo("Update Found", "Downloading version " + latestVersion + " in the background."));
                         downloadUpdate(latestVersion, downloadUrl);
@@ -93,7 +115,8 @@ public class AutoUpdateService {
 
             HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
             if (response.statusCode() == 200) {
-                File tempFile = new File(System.getProperty("java.io.tmpdir"), "CredaERP-Setup-" + version + ".exe");
+                String extension = urlStr.toLowerCase().endsWith(".dmg") ? ".dmg" : ".exe";
+                File tempFile = new File(System.getProperty("java.io.tmpdir"), "CredaERP-Setup-" + version + extension);
                 try (InputStream is = response.body(); FileOutputStream fos = new FileOutputStream(tempFile)) {
                     is.transferTo(fos);
                 }
@@ -111,7 +134,12 @@ public class AutoUpdateService {
         if (installer != null && installer.exists()) {
             try {
                 logger.info("Launching installer: {}", installer.getAbsolutePath());
-                new ProcessBuilder("cmd", "/c", installer.getAbsolutePath()).start();
+                String osName = System.getProperty("os.name").toLowerCase();
+                if (osName.contains("win")) {
+                    new ProcessBuilder("cmd", "/c", installer.getAbsolutePath()).start();
+                } else {
+                    new ProcessBuilder("open", installer.getAbsolutePath()).start();
+                }
                 System.exit(0);
             } catch (Exception e) {
                 logger.error("Failed to launch installer", e);
@@ -121,8 +149,10 @@ public class AutoUpdateService {
 
     private boolean isNewerVersion(String current, String remote) {
         try {
-            String[] currParts = current.split("\\.");
-            String[] remParts = remote.split("\\.");
+            String cleanCurrent = current.replaceAll("[^0-9.]", "");
+            String cleanRemote = remote.replaceAll("[^0-9.]", "");
+            String[] currParts = cleanCurrent.split("\\.");
+            String[] remParts = cleanRemote.split("\\.");
             int length = Math.max(currParts.length, remParts.length);
             for (int i = 0; i < length; i++) {
                 int currVal = i < currParts.length ? Integer.parseInt(currParts[i]) : 0;

@@ -1,15 +1,35 @@
---- src/main/java/com/saitech/pos/controller/MastersController.java
-+++ src/main/java/com/saitech/pos/controller/MastersController.java
-@@ -87,6 +87,13 @@
-     }
+--- .github/workflows/release.yml
++++ .github/workflows/release.yml
+@@ -151,7 +151,7 @@
+           test -n "$(find dist -maxdepth 1 -name '*Intel.dmg' -print -quit)"
+         
+-      - name: Create GitHub Release
++      - name: Create Release in ArogyaPOS (Private)
+         uses: softprops/action-gh-release@v2
+         with:
+-          repository: SAdhikari2/medicines-catalog
+           tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
+           name: CredaERP Release ${{ github.event.inputs.tag_name || github.ref_name }}
+           draft: false
+@@ -161,5 +161,19 @@
+             dist/CredaERP*.dmg
+             dist/CredaERP*.exe
+         env:
+-          GITHUB_TOKEN: ${{ secrets.MEDICINES_CATALOG_PAT }}
++          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
  
-     @FXML
-+    private void handleCheckForUpdates() {
-+        AlertUtil.showInfo("Checking for Updates", "ArogyaPOS is connecting to GitHub to find the latest release. Please wait...");
-+        com.saitech.pos.service.AutoUpdateService.getInstance().checkForUpdates(true, null);
-+    }
-+
-+    @FXML
-     private void handleMedicineMaster() {
-         if (!SessionManager.hasPermission("MASTER_MEDICINE")) {
-             AlertUtil.showError("Access Denied", "You do not have permission to access Medicine Master.");
++      - name: Create Release in medicines-catalog (Public)
++        uses: softprops/action-gh-release@v2
++        with:
++          repository: SAdhikari2/medicines-catalog
++          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
++          name: CredaERP Release ${{ github.event.inputs.tag_name || github.ref_name }}
++          draft: false
++          prerelease: false
++          generate_release_notes: false
++          fail_on_unmatched_files: true
++          files: |
++            dist/CredaERP*.dmg
++            dist/CredaERP*.exe
++        env:
++          GITHUB_TOKEN: ${{ secrets.MEDICINES_CATALOG_PAT }}

@@ -150,7 +150,7 @@ jobs:
           test -n "$(find dist -maxdepth 1 -name '*AppleSilicon.dmg' -print -quit)"
           test -n "$(find dist -maxdepth 1 -name '*Intel.dmg' -print -quit)"
         
-      - name: Create GitHub Release
+      - name: Create Release in ArogyaPOS (Private)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
@@ -164,3 +164,19 @@ jobs:
             dist/CredaERP*.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create Release in medicines-catalog (Public)
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: SAdhikari2/medicines-catalog
+          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
+          name: CredaERP Release ${{ github.event.inputs.tag_name || github.ref_name }}
+          draft: false
+          prerelease: false
+          generate_release_notes: false
+          fail_on_unmatched_files: true
+          files: |
+            dist/CredaERP*.dmg
+            dist/CredaERP*.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.MEDICINES_CATALOG_PAT }}
