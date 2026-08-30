@@ -66,6 +66,7 @@ public class MainController implements Initializable {
     @FXML private Label versionLabel;
     @FXML private Label environmentLabel;
     @FXML private Label trainingModeBadge;
+    @FXML private Button updateBtn;
     @FXML private StackPane contentArea;
     @FXML private VBox navMenu;
     @FXML private ToggleButton trainingModeToggle;
@@ -98,6 +99,15 @@ public class MainController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (updateBtn != null) {
+            com.saitech.pos.service.AutoUpdateService.getInstance().downloadedUpdateProperty().addListener((obs, oldV, newV) -> {
+                if (newV != null) {
+                    updateBtn.setVisible(true);
+                    updateBtn.setManaged(true);
+                }
+            });
+        }
+        
         updateDateTime();
         updateQuickStats();
         loadUserInfo();
@@ -819,5 +829,10 @@ public class MainController implements Initializable {
             }
         });
         logger.info("SYSTEM STARTUP action=register_shortcuts status=completed");
+    }
+
+    @FXML
+    private void handleApplyUpdate() {
+        com.saitech.pos.service.AutoUpdateService.getInstance().applyUpdateAndRestart();
     }
 }

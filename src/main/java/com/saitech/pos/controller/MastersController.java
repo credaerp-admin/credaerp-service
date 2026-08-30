@@ -43,6 +43,12 @@ public class MastersController implements Initializable {
     }
 
     @FXML
+    private void handleCheckForUpdates() {
+        AlertUtil.showInfo("Checking for Updates", "CredaERP is checking for the latest release. Please wait...");
+        com.saitech.pos.service.AutoUpdateService.getInstance().checkForUpdates(true, null);
+    }
+
+    @FXML
     private void handleCompanySetup() {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/company_profile.fxml"));
