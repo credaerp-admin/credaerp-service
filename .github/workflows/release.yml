@@ -179,4 +179,4 @@ jobs:
             dist/CredaERP*.dmg
             dist/CredaERP*.exe
         env:
-          GITHUB_TOKEN: ${{ secrets.MEDICINES_CATALOG_PAT }}
+          GITHUB_TOKEN: ${{ secrets.CATALOG_PUSH_TOKEN }}
