@@ -123,6 +123,10 @@ public class PostgresManager {
                     "Check logs at: " + logFile);
             }
 
+            if (firstBoot) {
+                createPosDb(port);
+            }
+
             started.set(true);
             logger.info("PostgresManager: PostgreSQL is ready on port {}.", port);
 
@@ -362,5 +366,17 @@ public class PostgresManager {
 
     private static boolean isWindows() {
         return System.getProperty("os.name", "").toLowerCase().contains("win");
+    }
+
+    private static void createPosDb(int port) {
+        logger.info("PostgresManager: Creating 'pos_db' database on first boot...");
+        String url = "jdbc:postgresql://127.0.0.1:" + port + "/postgres";
+        try (java.sql.Connection conn = java.sql.DriverManager.getConnection(url, "postgres", "");
+             java.sql.Statement stmt = conn.createStatement()) {
+            stmt.executeUpdate("CREATE DATABASE pos_db");
+            logger.info("PostgresManager: 'pos_db' created successfully.");
+        } catch (Exception e) {
+            logger.warn("PostgresManager: Could not create 'pos_db' (might already exist): {}", e.getMessage());
+        }
     }
 }
