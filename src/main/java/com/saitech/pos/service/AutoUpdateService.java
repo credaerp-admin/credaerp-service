@@ -26,6 +26,7 @@ public class AutoUpdateService {
     private final ObjectProperty<File> downloadedUpdateProperty = new SimpleObjectProperty<>(null);
     private final HttpClient httpClient;
     private final ObjectMapper mapper;
+    private volatile boolean isDownloading = false;
 
     private static AutoUpdateService instance;
 
@@ -39,6 +40,7 @@ public class AutoUpdateService {
     private AutoUpdateService() {
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
+                .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
         this.mapper = new ObjectMapper();
     }
@@ -106,6 +108,11 @@ public class AutoUpdateService {
     }
 
     private void downloadUpdate(String version, String urlStr) {
+        if (isDownloading) {
+            logger.info("Download already in progress, skipping duplicate request.");
+            return;
+        }
+        isDownloading = true;
         try {
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(urlStr))
@@ -117,15 +124,24 @@ public class AutoUpdateService {
             if (response.statusCode() == 200) {
                 String extension = urlStr.toLowerCase().endsWith(".dmg") ? ".dmg" : ".exe";
                 File tempFile = new File(System.getProperty("java.io.tmpdir"), "CredaERP-Setup-" + version + extension);
+                logger.info("Downloading update to: {}", tempFile.getAbsolutePath());
                 try (InputStream is = response.body(); FileOutputStream fos = new FileOutputStream(tempFile)) {
-                    is.transferTo(fos);
+                    byte[] buffer = new byte[8192];
+                    int bytesRead;
+                    long totalBytes = 0;
+                    while ((bytesRead = is.read(buffer)) != -1) {
+                        fos.write(buffer, 0, bytesRead);
+                        totalBytes += bytesRead;
+                    }
+                    logger.info("Download complete. Total size: {} MB", totalBytes / (1024 * 1024));
                 }
-                logger.info("Update downloaded successfully to {}", tempFile.getAbsolutePath());
-                
+                logger.info("Update saved to: {}", tempFile.getAbsolutePath());
                 Platform.runLater(() -> downloadedUpdateProperty.set(tempFile));
             }
         } catch (Exception e) {
-            logger.error("Failed to download update", e);
+            logger.error("Failed to download update: {}", e.getMessage());
+        } finally {
+            isDownloading = false;
         }
     }
 

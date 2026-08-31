@@ -42,8 +42,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.ResourceBundle;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import javafx.scene.control.ComboBox;
@@ -679,16 +681,25 @@ public class SupportDiagnosticsController implements Initializable {
             return;
         }
 
+        Set<String> usedEntryNames = new HashSet<>();
         for (File file : logFiles) {
+            // Ensure unique zip entry name
+            String entryName = "logs/" + file.getName();
+            if (!usedEntryNames.add(entryName)) {
+                // Name collision — prefix with parent folder name to differentiate
+                entryName = "logs/" + file.getParentFile().getName() + "_" + file.getName();
+            }
+            usedEntryNames.add(entryName);
+
             // Filter lines according to the selected range before zipping
             try {
                 List<String> allLines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
                 List<String> filtered = filterLogLines(allLines, logRange);
                 String content = String.join(System.lineSeparator(), filtered);
-                writeTextEntry(zos, "logs/" + file.getName(), content);
+                writeTextEntry(zos, entryName, content);
             } catch (Exception e) {
                 // Fall back to raw copy if filtering fails
-                ZipEntry zipEntry = new ZipEntry("logs/" + file.getName());
+                ZipEntry zipEntry = new ZipEntry(entryName);
                 zos.putNextEntry(zipEntry);
                 byte[] buf = new byte[ZIP_BUFFER_SIZE];
                 try (FileInputStream fis = new FileInputStream(file)) {

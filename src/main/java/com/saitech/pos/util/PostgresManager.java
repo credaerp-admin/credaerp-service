@@ -77,6 +77,8 @@ public class PostgresManager {
         Path pgCtl = findPgCtl();
         if (pgCtl == null) {
             logger.info("PostgresManager: No bundled pg_ctl found — running in dev mode (system PostgreSQL).");
+            // Still ensure pos_db exists on the system PostgreSQL (same behaviour as production)
+            ensurePosDbExists(5432);
             return;
         }
 
@@ -366,6 +368,25 @@ public class PostgresManager {
 
     private static boolean isWindows() {
         return System.getProperty("os.name", "").toLowerCase().contains("win");
+    }
+
+    private static void ensurePosDbExists(int port) {
+        String url = "jdbc:postgresql://127.0.0.1:" + port + "/postgres";
+        try (java.sql.Connection conn = java.sql.DriverManager.getConnection(url, "postgres", "");
+             java.sql.Statement stmt = conn.createStatement()) {
+            // Check if pos_db already exists before trying to create it
+            try (java.sql.ResultSet rs = stmt.executeQuery(
+                    "SELECT 1 FROM pg_database WHERE datname='pos_db'")) {
+                if (rs.next()) {
+                    logger.info("PostgresManager: 'pos_db' already exists — skipping creation.");
+                    return;
+                }
+            }
+            stmt.executeUpdate("CREATE DATABASE pos_db");
+            logger.info("PostgresManager: 'pos_db' created successfully.");
+        } catch (Exception e) {
+            logger.warn("PostgresManager: Could not ensure 'pos_db' exists: {}", e.getMessage());
+        }
     }
 
     private static void createPosDb(int port) {
