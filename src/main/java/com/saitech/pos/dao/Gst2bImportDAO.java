@@ -1,6 +1,7 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.GstPeriodUtil;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,6 +60,13 @@ public class Gst2bImportDAO {
         }
     }
     public java.util.Map<String, BigDecimal> getImportTotals(String taxPeriod) {
+        if (taxPeriod != null && (GstPeriodUtil.isQuarter(taxPeriod) || GstPeriodUtil.isFinancialYear(taxPeriod))) {
+            GstPeriodUtil.DateRange range = GstPeriodUtil.parseRange(taxPeriod);
+            return getImportTotals(range.start(), range.end());
+        }
+        if (taxPeriod != null && taxPeriod.length() == 6 && taxPeriod.startsWith("20")) {
+            taxPeriod = taxPeriod.substring(0, 4) + "-" + taxPeriod.substring(4, 6);
+        }
         java.util.Map<String, BigDecimal> totals = new java.util.HashMap<>();
         totals.put("taxable_value", BigDecimal.ZERO);
         totals.put("total_tax", BigDecimal.ZERO);
@@ -87,6 +95,39 @@ public class Gst2bImportDAO {
             }
         } catch (SQLException e) {
             logger.error("Failed to fetch GSTR-2B import totals", e);
+        }
+        return totals;
+    }
+
+    public java.util.Map<String, BigDecimal> getImportTotals(LocalDate start, LocalDate end) {
+        java.util.Map<String, BigDecimal> totals = new java.util.HashMap<>();
+        totals.put("taxable_value", BigDecimal.ZERO);
+        totals.put("total_tax", BigDecimal.ZERO);
+
+        String sql = "SELECT SUM(txval) as txval, SUM(tax) as tax FROM (" +
+                "  SELECT DISTINCT ON (supplier_gstin, invoice_no) " +
+                "         taxable_value as txval, (COALESCE(cgst,0) + COALESCE(sgst,0) + COALESCE(igst,0)) as tax " +
+                "  FROM gst_2b_import " +
+                "  WHERE tenant_id = ? AND invoice_date >= ? AND invoice_date <= ? " +
+                "  ORDER BY supplier_gstin, invoice_no, id DESC" +
+                ") t";
+
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setDate(2, Date.valueOf(start));
+            ps.setDate(3, Date.valueOf(end));
+
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    BigDecimal txval = rs.getBigDecimal("txval");
+                    BigDecimal tax = rs.getBigDecimal("tax");
+                    if (txval != null) totals.put("taxable_value", txval);
+                    if (tax != null) totals.put("total_tax", tax);
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Failed to fetch GSTR-2B import totals for range {} to {}", start, end, e);
         }
         return totals;
     }

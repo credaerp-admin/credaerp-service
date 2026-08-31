@@ -2584,7 +2584,7 @@ public class ReportsController implements Initializable {
     private void exportGstPortalUploadPack() {
         ReportRange range = captureSelectedRange();
         if (range.startDate() == null || range.endDate() == null || range.startDate().isAfter(range.endDate())) {
-            showAlert("Date Range Required", "Select a valid GST period before exporting the portal upload pack.");
+            showAlert("Date Range Required", "Select a valid GST period before exporting the GST offline-tool mapping pack.");
             return;
         }
         if (!YearMonth.from(range.startDate()).equals(YearMonth.from(range.endDate()))) {
@@ -2595,8 +2595,8 @@ public class ReportsController implements Initializable {
         final Integer userId = SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : null;
 
         FileChooser fc = new FileChooser();
-        fc.setTitle("Export GST Portal Upload Pack");
-        fc.setInitialFileName("gst_portal_upload_pack_" + YearMonth.from(range.startDate()) + ".zip");
+        fc.setTitle("Export GST Offline-Tool Mapping Pack");
+        fc.setInitialFileName("gst_offline_tool_mapping_pack_" + YearMonth.from(range.startDate()) + ".zip");
         fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("ZIP Files", "*.zip"));
         File file = fc.showSaveDialog(reportsTable.getScene().getWindow());
         if (file == null) {
@@ -2612,7 +2612,7 @@ public class ReportsController implements Initializable {
 
                 ObjectNode payload = JSON_MAPPER.createObjectNode();
                 payload.put("tax_period", taxPeriod);
-                payload.put("snapshot_type", "PORTAL_UPLOAD_PACK");
+                payload.put("snapshot_type", "OFFLINE_TOOL_MAPPING_PACK");
                 payload.put("period_start", range.startDate().toString());
                 payload.put("period_end", range.endDate().toString());
                 payload.put("generated_at", LocalDateTime.now().toString());
@@ -2622,20 +2622,20 @@ public class ReportsController implements Initializable {
                 payload.put("total_rows", totalRows);
 
                 // Snapshot + period status are the audit markers accountants expect.
-                gstComplianceDAO.createFilingSnapshot(taxPeriod, "PORTAL_UPLOAD_PACK", payload.toString(), userId);
+                gstComplianceDAO.createFilingSnapshot(taxPeriod, "OFFLINE_TOOL_MAPPING_PACK", payload.toString(), userId);
                 gstFilingPeriodDAO.touchPortalPackExported(taxPeriod);
                 return null;
             }
 
             @Override
             protected void succeeded() {
-                showAlert("Success", "GST portal upload pack exported successfully.");
+                showAlert("Success", "GST offline-tool mapping pack exported successfully.");
             }
 
             @Override
             protected void failed() {
-                logger.error("Failed to export GST portal upload pack", getException());
-                showAlert("Export Failed", "Could not export portal upload pack: " + (getException() != null ? getException().getMessage() : "Unknown error"));
+                logger.error("Failed to export GST offline-tool mapping pack", getException());
+                showAlert("Export Failed", "Could not export GST offline-tool mapping pack: " + (getException() != null ? getException().getMessage() : "Unknown error"));
             }
         });
     }
@@ -2846,8 +2846,8 @@ public class ReportsController implements Initializable {
     }
 
     private List<GstCompliancePackExporter.CsvExport> buildGstPortalUploadPack(ReportRange range) {
-        // "Portal upload pack" aims for plain numbers + the extra GST columns (RCM, doc type, original invoice)
-        // so an accountant can map these sheets into their offline-tool / portal upload workflow.
+        // Mapping pack aims for plain numbers + the extra GST columns (RCM, doc type, original invoice)
+        // so an accountant can map these sheets into their offline-tool / portal workflow.
         List<GstCompliancePackExporter.CsvExport> exports = new ArrayList<>();
         String taxPeriod = YearMonth.from(range.startDate()).toString();
 
@@ -2970,7 +2970,7 @@ public class ReportsController implements Initializable {
         String generatedBy = SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getUsername() : "System";
         String period = YearMonth.from(range.startDate()).toString();
         StringBuilder manifest = new StringBuilder();
-        manifest.append(com.saitech.pos.util.FeatureFlags.getBrandName()).append(" GST Portal Upload Pack").append(System.lineSeparator());
+        manifest.append(com.saitech.pos.util.FeatureFlags.getBrandName()).append(" GST Offline-Tool Mapping Pack").append(System.lineSeparator());
         manifest.append("Tax Period: ").append(period).append(System.lineSeparator());
         manifest.append("Period: ").append(range.startDate()).append(" to ").append(range.endDate()).append(System.lineSeparator());
         manifest.append("Generated At: ").append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss"))).append(System.lineSeparator());
@@ -2984,8 +2984,9 @@ public class ReportsController implements Initializable {
         manifest.append("Notes").append(System.lineSeparator());
         manifest.append("1) Amounts are exported as plain numbers (no currency symbols).").append(System.lineSeparator());
         manifest.append("2) POS is exported as State Name (State Code) where available.").append(System.lineSeparator());
-        manifest.append("3) Validate GSTIN, POS, and HSN before uploading / sharing with accountant.").append(System.lineSeparator());
-        manifest.append("4) Credit Notes include Original Invoice reference columns for CDNR/CDNUR.").append(System.lineSeparator());
+        manifest.append("3) This ZIP is not a direct GST portal JSON upload. Use it as offline-tool/accountant mapping input.").append(System.lineSeparator());
+        manifest.append("4) Validate GSTIN, POS, and HSN before filing.").append(System.lineSeparator());
+        manifest.append("5) Credit Notes include Original Invoice reference columns for CDNR/CDNUR.").append(System.lineSeparator());
         return manifest.toString();
     }
 

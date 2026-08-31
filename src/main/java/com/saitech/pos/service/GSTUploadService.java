@@ -3,10 +3,9 @@ package com.saitech.pos.service;
 import com.saitech.pos.dao.GstUploadDAO;
 import com.saitech.pos.model.GstReturnSnapshot;
 import com.saitech.pos.model.GstUploadLog;
+import com.saitech.pos.util.GstPortalJsonValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import java.util.UUID;
 
 public class GSTUploadService {
     private static final Logger logger = LoggerFactory.getLogger(GSTUploadService.class);
@@ -24,31 +23,36 @@ public class GSTUploadService {
     }
 
     /**
-     * Mock GSP API Upload Call
+     * Direct GSTN/GSP filing is intentionally disabled until a production GST
+     * Suvidha Provider integration, credentials, signing flow, and GSTN sandbox
+     * certification are configured. The application currently supports validated
+     * JSON export plus manual GST portal upload/ARN logging.
      */
     public UploadResponse uploadToGsp(GstUploadLog log, String jsonData) {
-        logger.info("Mocking GSP Upload for period: {}, type: {}", log.getPeriod(), log.getType());
-        
-        // Simulate network delay
-        try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
-
-        // Simulation Logic: 90% success, 10% failure
-        if (Math.random() > 0.1) {
-            String referenceId = "GSP-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-            return new UploadResponse(true, "PROCESSING", referenceId, null);
-        } else {
-            return new UploadResponse(false, "FAILED", null, "{\"error\": \"GSP_AUTH_FAILED\", \"message\": \"Invalid GSP Credentials\"}");
+        try {
+            GstPortalJsonValidator.requireUploadReady(log.getType(), jsonData);
+        } catch (RuntimeException e) {
+            return new UploadResponse(false, "FAILED", null,
+                    "{\"error\":\"GST_JSON_NOT_UPLOAD_READY\",\"message\":\"" + escapeJson(e.getMessage()) + "\"}");
         }
+        logger.warn("Direct GSTN/GSP upload requested for {} {}, but no production GSP integration is configured.",
+                log.getType(), log.getPeriod());
+        return new UploadResponse(false, "FAILED", null,
+                "{\"error\":\"GSP_NOT_CONFIGURED\",\"message\":\"Direct GST portal filing is not configured. Export validated JSON and upload manually on the GST portal, then log ARN.\"}");
     }
 
     /**
-     * Mock GSP API Status Check
+     * Direct status polling is unavailable without a production GSP integration.
      */
     public UploadResponse checkPortalStatus(String referenceId) {
-        logger.info("Mocking GSP Status Check for Reference: {}", referenceId);
-        
-        // Simulation Logic: Always SUCCESS for mock after PROCESSING
-        return new UploadResponse(true, "SUCCESS", referenceId, null);
+        logger.warn("Direct GSTN/GSP status check requested for {}, but no production GSP integration is configured.", referenceId);
+        return new UploadResponse(false, "FAILED", referenceId,
+                "{\"error\":\"GSP_NOT_CONFIGURED\",\"message\":\"Check filing status directly on the GST portal.\"}");
+    }
+
+    private String escapeJson(String raw) {
+        if (raw == null) return "";
+        return raw.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     public record UploadResponse(boolean success, String status, String referenceId, String errorJson) {}

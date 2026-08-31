@@ -11,6 +11,7 @@ import com.saitech.pos.util.ApplicationHealthMonitor;
 import com.saitech.pos.util.CacheStats;
 import com.saitech.pos.util.QueryResultCache;
 import com.saitech.pos.util.ResourceAuditor;
+import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.geometry.Insets;
@@ -68,6 +69,7 @@ public class SupportDiagnosticsController implements Initializable {
     @FXML private VBox healthDetailsContainer;
     @FXML private Button refreshHealthBtn;
     @FXML private Button exportReportBtn;
+    @FXML private Button rehashCheckpointsBtn;
 
     private ApplicationHealthMonitor healthMonitor;
     private DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -92,6 +94,9 @@ public class SupportDiagnosticsController implements Initializable {
         }
         if (exportReportBtn != null) {
             exportReportBtn.setOnAction(e -> exportHealthReport());
+        }
+        if (rehashCheckpointsBtn != null) {
+            rehashCheckpointsBtn.setOnAction(e -> handleRehashCheckpoints());
         }
 
         loadSystemDiagnostics();
@@ -265,6 +270,39 @@ public class SupportDiagnosticsController implements Initializable {
 
         row.getChildren().addAll(iconLabel, detailsBox, spacer);
         healthDetailsContainer.getChildren().add(row);
+    }
+
+    private void handleRehashCheckpoints() {
+        if (!com.saitech.pos.util.SessionManager.isAdmin()) {
+            AlertUtil.showError("Access Denied", "Administrator privileges are required to rehash DR checkpoints.");
+            return;
+        }
+        if (rehashCheckpointsBtn != null) {
+            rehashCheckpointsBtn.setDisable(true);
+            rehashCheckpointsBtn.setText("Rehashing...");
+        }
+        AppExecutor.execute(() -> {
+            int count = com.saitech.pos.util.DrCheckpointService.rehashAllCheckpoints(
+                    com.saitech.pos.util.SessionManager.getCurrentUser() != null
+                    ? com.saitech.pos.util.SessionManager.getCurrentUser().getUsername()
+                    : "ADMIN");
+            int remaining = com.saitech.pos.util.DrCheckpointService.verifyRecentCheckpoints(30);
+            Platform.runLater(() -> {
+                if (rehashCheckpointsBtn != null) {
+                    rehashCheckpointsBtn.setDisable(false);
+                    rehashCheckpointsBtn.setText("🔐 Rehash DR Checkpoints");
+                }
+                if (remaining == 0) {
+                    AlertUtil.showInfo("Rehash Complete",
+                            count + " checkpoint(s) re-signed successfully.\nAll DR checkpoint hashes are now clean.");
+                } else {
+                    AlertUtil.showError("Rehash Warning",
+                            count + " checkpoint(s) rehashed, but " + remaining
+                            + " mismatch(es) remain.\nThis may indicate actual financial data tampering — investigate immediately.");
+                }
+                refreshHealthStatus(); // Refresh health panel to show updated state
+            });
+        });
     }
 
     private void exportHealthReport() {

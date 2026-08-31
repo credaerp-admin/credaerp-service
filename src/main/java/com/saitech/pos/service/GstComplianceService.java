@@ -239,13 +239,11 @@ public class GstComplianceService {
         if (settings == null) {
             return true; // Default to enabled
         }
-        // GST is active if mode is explicitly enabled, OR if the company is registered,
-        // OR if the company has a GSTIN configured. The previous AND logic silently
-        // killed ITC when only one flag was set (common misconfiguration).
-        boolean hasGstin = settings.getGstin() != null && !settings.getGstin().trim().isEmpty();
-        boolean enabled = settings.isGstModeEnabled() || settings.isGstRegistered() || hasGstin;
-        logger.debug("[GST DEBUG] GST Mode: registered={}, mode_enabled={}, hasGstin={}, result={}",
-                settings.isGstRegistered(), settings.isGstModeEnabled(), hasGstin, enabled);
+        // Explicit operator setting wins. A GSTIN/registration flag should not silently
+        // re-enable GST after the business has deliberately disabled GST mode.
+        boolean enabled = settings.isGstModeEnabled();
+        logger.debug("[GST DEBUG] GST Mode: registered={}, mode_enabled={}, result={}",
+                settings.isGstRegistered(), settings.isGstModeEnabled(), enabled);
         return enabled;
     }
 

@@ -117,18 +117,20 @@ public class CompanySettingsDAO {
                 "ped_enabled, ped_provider, ped_connection_mode, ped_ip_address, ped_config, " +
                 "phonepe_merchant_id, phonepe_terminal_id, phonepe_salt_key, phonepe_salt_index, " +
                 "address_line_2, cin_no, footer_message, gst_no, drug_license_no, fssai_no, " +
-                "loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, e_invoice_enabled, valuation_method, is_composition_scheme, gemini_api_key, gemini_model, whatsapp_enabled, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, e_invoice_enabled, valuation_method, is_composition_scheme, gst_filing_scheme, annual_aggregate_turnover, gemini_api_key, gemini_model, whatsapp_enabled, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             setParameters(ps, s);
             ps.setString(50, s.getValuationMethod());
             ps.setBoolean(51, s.isCompositionScheme());
-            ps.setString(52, s.getGeminiApiKey());
-            ps.setString(53, s.getGeminiModel());
-            ps.setBoolean(54, s.isWhatsappEnabled());
-            ps.setInt(55, TenantContext.getCurrentTenantId());
+            ps.setString(52, s.getGstFilingScheme() != null ? s.getGstFilingScheme() : "MONTHLY");
+            ps.setBigDecimal(53, s.getAnnualAggregateTurnover() != null ? s.getAnnualAggregateTurnover() : java.math.BigDecimal.ZERO);
+            ps.setString(54, s.getGeminiApiKey());
+            ps.setString(55, s.getGeminiModel());
+            ps.setBoolean(56, s.isWhatsappEnabled());
+            ps.setInt(57, TenantContext.getCurrentTenantId());
             int affected = ps.executeUpdate();
             if (affected > 0) {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -154,7 +156,7 @@ public class CompanySettingsDAO {
                 "ped_enabled=?, ped_provider=?, ped_connection_mode=?, ped_ip_address=?, ped_config=?, " +
                 "phonepe_merchant_id=?, phonepe_terminal_id=?, phonepe_salt_key=?, phonepe_salt_index=?, " +
                 "address_line_2=?, cin_no=?, footer_message=?, gst_no=?, drug_license_no=?, fssai_no=?, " +
-                "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, e_invoice_enabled=?, valuation_method=?, is_composition_scheme=?, gemini_api_key=?, gemini_model=?, whatsapp_enabled=?, " +
+                "loyalty_enabled=?, loyalty_points_per_100=?, loyalty_min_redeem_points=?, loyalty_value_per_point=?, e_invoice_enabled=?, valuation_method=?, is_composition_scheme=?, gst_filing_scheme=?, annual_aggregate_turnover=?, gemini_api_key=?, gemini_model=?, whatsapp_enabled=?, " +
                 "updated_at=CURRENT_TIMESTAMP " +
                 "WHERE id=? AND tenant_id=?";
 
@@ -163,11 +165,13 @@ public class CompanySettingsDAO {
             setParameters(ps, s);
             ps.setString(50, s.getValuationMethod());
             ps.setBoolean(51, s.isCompositionScheme());
-            ps.setString(52, s.getGeminiApiKey());
-            ps.setString(53, s.getGeminiModel());
-            ps.setBoolean(54, s.isWhatsappEnabled());
-            ps.setInt(55, s.getId());
-            ps.setInt(56, TenantContext.getCurrentTenantId());
+            ps.setString(52, s.getGstFilingScheme() != null ? s.getGstFilingScheme() : "MONTHLY");
+            ps.setBigDecimal(53, s.getAnnualAggregateTurnover() != null ? s.getAnnualAggregateTurnover() : java.math.BigDecimal.ZERO);
+            ps.setString(54, s.getGeminiApiKey());
+            ps.setString(55, s.getGeminiModel());
+            ps.setBoolean(56, s.isWhatsappEnabled());
+            ps.setInt(57, s.getId());
+            ps.setInt(58, TenantContext.getCurrentTenantId());
             boolean result = ps.executeUpdate() > 0;
             if (result) {
                 tenantCache.put(TenantContext.getCurrentTenantId(), s);
@@ -296,6 +300,10 @@ public class CompanySettingsDAO {
         s.setEInvoiceEnabled(JdbcUtil.safeGetBoolean(rs, "e_invoice_enabled"));
         s.setValuationMethod(JdbcUtil.safeGetString(rs, "valuation_method"));
         s.setCompositionScheme(JdbcUtil.safeGetBoolean(rs, "is_composition_scheme"));
+        s.setGstFilingScheme(JdbcUtil.safeGetString(rs, "gst_filing_scheme") != null
+                ? JdbcUtil.safeGetString(rs, "gst_filing_scheme") : "MONTHLY");
+        s.setAnnualAggregateTurnover(rs.getBigDecimal("annual_aggregate_turnover") != null
+                ? rs.getBigDecimal("annual_aggregate_turnover") : java.math.BigDecimal.ZERO);
         s.setGeminiApiKey(JdbcUtil.safeGetString(rs, "gemini_api_key"));
         s.setGeminiModel(JdbcUtil.safeGetString(rs, "gemini_model"));
         try {

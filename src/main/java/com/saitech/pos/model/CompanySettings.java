@@ -82,6 +82,10 @@ public class CompanySettings {
     private boolean rcmEnabled = false;
     private boolean autoBlockCompositionItc = true;
     private boolean compositionScheme = false;
+    /** GST filing scheme: MONTHLY | QRMP | COMPOSITION */
+    private String gstFilingScheme = "MONTHLY";
+    /** Previous FY aggregate turnover in INR — drives eligible scheme UI */
+    private java.math.BigDecimal annualAggregateTurnover = java.math.BigDecimal.ZERO;
     
     // Inventory Valuation
     private String valuationMethod = "WEIGHTED_AVERAGE";
@@ -217,10 +221,25 @@ public class CompanySettings {
         copy.setRcmEnabled(rcmEnabled);
         copy.setAutoBlockCompositionItc(autoBlockCompositionItc);
         copy.setCompositionScheme(compositionScheme);
+        copy.setGstFilingScheme(gstFilingScheme);
+        copy.setAnnualAggregateTurnover(annualAggregateTurnover);
         copy.setValuationMethod(valuationMethod);
         copy.setGeminiApiKey(geminiApiKey);
         copy.setGeminiModel(geminiModel);
         copy.setWhatsappEnabled(whatsappEnabled);
         return copy;
     }
+
+    public String getGstFilingScheme() { return gstFilingScheme; }
+    public void setGstFilingScheme(String gstFilingScheme) {
+        this.gstFilingScheme = (gstFilingScheme != null) ? gstFilingScheme : "MONTHLY";
+    }
+
+    public java.math.BigDecimal getAnnualAggregateTurnover() { return annualAggregateTurnover; }
+    public void setAnnualAggregateTurnover(java.math.BigDecimal annualAggregateTurnover) {
+        this.annualAggregateTurnover = (annualAggregateTurnover != null) ? annualAggregateTurnover : java.math.BigDecimal.ZERO;
+    }
+
+    public boolean isCompositionScheme() { return compositionScheme; }
+    public void setCompositionScheme(boolean compositionScheme) { this.compositionScheme = compositionScheme; }
 }

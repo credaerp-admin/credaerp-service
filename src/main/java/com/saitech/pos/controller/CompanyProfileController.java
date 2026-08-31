@@ -67,11 +67,15 @@ public class CompanyProfileController implements Initializable {
     @FXML
     private TextArea footerMessageField;
     @FXML
+    private CheckBox whatsappEnabledCheck;
+    @FXML
     private CheckBox showGstOnBillCheck;
     @FXML
     private CheckBox showLicenseOnBillCheck;
     @FXML
-    private CheckBox whatsappEnabledCheck;
+    private ComboBox<String> gstFilingSchemeCombo;
+    @FXML
+    private TextField annualTurnoverField;
     @FXML
     private Button saveBtn;
     @FXML
@@ -125,6 +129,13 @@ public class CompanyProfileController implements Initializable {
         }
         if (phonepeSaltIndexSpinner != null) {
             phonepeSaltIndexSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(1, 10, 1));
+        }
+        if (gstFilingSchemeCombo != null) {
+            gstFilingSchemeCombo.getItems().addAll(
+                "MONTHLY — Regular (Turnover > ₹5 Crore)",
+                "QRMP — Quarterly Return Monthly Payment (Turnover ≤ ₹5 Crore)",
+                "COMPOSITION — Composition Scheme (Turnover ≤ ₹1.5 Crore)"
+            );
         }
         applyPedFeatureAvailability();
         loadSettings();
@@ -203,6 +214,17 @@ public class CompanyProfileController implements Initializable {
         }
         if (whatsappEnabledCheck != null) {
             whatsappEnabledCheck.setSelected(settings.isWhatsappEnabled());
+        }
+        if (gstFilingSchemeCombo != null) {
+            String scheme = settings.getGstFilingScheme() != null ? settings.getGstFilingScheme().toUpperCase() : "MONTHLY";
+            String target = gstFilingSchemeCombo.getItems().stream()
+                    .filter(i -> i.startsWith(scheme))
+                    .findFirst().orElse(gstFilingSchemeCombo.getItems().get(0));
+            gstFilingSchemeCombo.setValue(target);
+        }
+        if (annualTurnoverField != null) {
+            java.math.BigDecimal t = settings.getAnnualAggregateTurnover();
+            annualTurnoverField.setText(t != null && t.compareTo(java.math.BigDecimal.ZERO) > 0 ? t.toPlainString() : "");
         }
 
         if (pedEnabledCheck != null) pedEnabledCheck.setSelected(settings.isPedEnabled());
@@ -383,6 +405,23 @@ public class CompanyProfileController implements Initializable {
         snapshot.setPrintLicense(showLicenseOnBillCheck != null && showLicenseOnBillCheck.isSelected());
         snapshot.setShowLicenseOnBill(showLicenseOnBillCheck != null && showLicenseOnBillCheck.isSelected());
         snapshot.setWhatsappEnabled(whatsappEnabledCheck != null && whatsappEnabledCheck.isSelected());
+
+        // GST Filing Scheme — extract the code prefix (MONTHLY / QRMP / COMPOSITION)
+        if (gstFilingSchemeCombo != null && gstFilingSchemeCombo.getValue() != null) {
+            String raw = gstFilingSchemeCombo.getValue();
+            String code = raw.contains("—") ? raw.substring(0, raw.indexOf("—")).trim() : raw.trim();
+            snapshot.setGstFilingScheme(code);
+            // Sync compositionScheme flag for backward compatibility
+            snapshot.setCompositionScheme("COMPOSITION".equalsIgnoreCase(code));
+        }
+        if (annualTurnoverField != null) {
+            String txt = getTextSafely(annualTurnoverField).replaceAll("[^0-9.]", "");
+            try {
+                snapshot.setAnnualAggregateTurnover(txt.isEmpty() ? java.math.BigDecimal.ZERO : new java.math.BigDecimal(txt));
+            } catch (NumberFormatException ignored) {
+                snapshot.setAnnualAggregateTurnover(java.math.BigDecimal.ZERO);
+            }
+        }
 
         applyPedSettingsToSnapshot(snapshot);
         snapshot.setGeminiApiKey(getTextSafely(geminiApiKeyField));

@@ -30,6 +30,23 @@ public class GSTExportService {
         return filePath.toFile();
     }
 
+    public File exportText(String period, String fileName, String contents) throws IOException {
+        if (!isFromGstFilingModule()) {
+            throw new IllegalStateException("GST Export allowed only from GST Filing module");
+        }
+
+        Path dirPath = Paths.get(BASE_DIR, period);
+        if (!Files.exists(dirPath)) {
+            Files.createDirectories(dirPath);
+        }
+
+        Path filePath = dirPath.resolve(fileName);
+        Files.writeString(filePath, contents);
+
+        logger.info("Exported GST filing text artifact for period {} to {}", period, filePath);
+        return filePath.toFile();
+    }
+
     private boolean isFromGstFilingModule() {
         StackTraceElement[] stackTrace = Thread.currentThread().getStackTrace();
         for (StackTraceElement element : stackTrace) {

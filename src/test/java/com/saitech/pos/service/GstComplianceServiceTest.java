@@ -429,6 +429,7 @@ class GstComplianceServiceTest {
         @DisplayName("GST disabled but vendor is registered → still bypass")
         void testGstDisabledRegisteredVendor() {
             settings.setGstRegistered(false);
+            settings.setGstModeEnabled(false);
 
             PurchaseInvoice invoice = createPurchaseInvoice("PUR-006", new BigDecimal("10000"),
                     new BigDecimal("0"), false);

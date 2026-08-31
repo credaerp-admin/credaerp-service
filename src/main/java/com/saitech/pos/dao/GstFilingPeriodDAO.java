@@ -1,15 +1,13 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.GstPeriodUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
-import java.time.LocalDateTime;
-import java.time.YearMonth;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -132,10 +130,7 @@ public class GstFilingPeriodDAO {
     }
 
     private String deriveFinancialYear(String taxPeriod) {
-        YearMonth ym = YearMonth.parse(taxPeriod);
-        int startYear = ym.getMonthValue() >= 4 ? ym.getYear() : ym.getYear() - 1;
-        int endYear = startYear + 1;
-        return startYear + "-" + endYear;
+        return GstPeriodUtil.financialYear(taxPeriod);
     }
 
     public boolean isPeriodLocked(java.time.LocalDate date) {
@@ -230,4 +225,3 @@ public class GstFilingPeriodDAO {
         }
     }
 }
-

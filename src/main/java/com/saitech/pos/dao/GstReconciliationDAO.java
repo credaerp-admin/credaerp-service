@@ -1,6 +1,7 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.GstPeriodUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import java.sql.Connection;
@@ -10,6 +11,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -150,6 +152,10 @@ public class GstReconciliationDAO {
     }
 
      public List<Map<String, Object>> getGstr2bReconciliation(String taxPeriod) throws SQLException {
+         if (GstPeriodUtil.isQuarter(taxPeriod) || GstPeriodUtil.isFinancialYear(taxPeriod)) {
+             GstPeriodUtil.DateRange range = GstPeriodUtil.parseRange(taxPeriod);
+             return getGstr2bReconciliation(taxPeriod, range.start(), range.end());
+         }
          String sql = "WITH books AS (" +
                  "  SELECT pi.id as book_id, COALESCE(v.gst_no, '') as supplier_gstin, pi.invoice_no, pi.invoice_date, " +
                  "         (pi.net_amount - COALESCE(pi.cgst_amount,0) - COALESCE(pi.sgst_amount,0) - COALESCE(pi.igst_amount,0)) as taxable_value, " +
@@ -238,6 +244,109 @@ public class GstReconciliationDAO {
                 }
             }
         }
-        return results;
-    }
+         return results;
+     }
+
+     public List<Map<String, Object>> getGstr2bReconciliation(String periodKey, LocalDate start, LocalDate end) throws SQLException {
+         List<String> portalPeriods = GstPeriodUtil.monthKeys(periodKey);
+         String portalPeriodPlaceholders = String.join(",", java.util.Collections.nCopies(portalPeriods.size(), "?"));
+         String sql = "WITH books AS (" +
+                 "  SELECT pi.id as book_id, COALESCE(v.gst_no, '') as supplier_gstin, pi.invoice_no, pi.invoice_date, " +
+                 "         (pi.net_amount - COALESCE(pi.cgst_amount,0) - COALESCE(pi.sgst_amount,0) - COALESCE(pi.igst_amount,0)) as taxable_value, " +
+                 "         COALESCE(pi.discount_amount, 0) as discount_amount, " +
+                 "         pi.cgst_amount as cgst, pi.sgst_amount as sgst, pi.igst_amount as igst " +
+                 "  FROM purchase_invoice pi " +
+                 "  LEFT JOIN vendor v ON pi.vendor_id = v.id AND v.tenant_id = pi.tenant_id " +
+                 "  WHERE pi.tenant_id = ? AND pi.invoice_date >= ? AND pi.invoice_date <= ? " +
+                 "), portal AS (" +
+                 "  SELECT DISTINCT ON (g2b.supplier_gstin, g2b.document_number) " +
+                 "         g2b.id as portal_id, g2b.supplier_gstin, g2b.document_number as invoice_no, g2b.document_date as invoice_date, " +
+                 "         g2b.taxable_value, g2b.cgst_amount as cgst, g2b.sgst_amount as sgst, g2b.igst_amount as igst " +
+                 "  FROM gst_portal_purchase_doc g2b " +
+                 "  WHERE g2b.tenant_id = ? AND g2b.tax_period IN (" + portalPeriodPlaceholders + ") AND g2b.source_type = 'GSTR2B'" +
+                 "  ORDER BY g2b.supplier_gstin, g2b.document_number, g2b.id DESC" +
+                 ") " +
+                 baseReconSelect();
+
+         List<Map<String, Object>> results = new java.util.ArrayList<>();
+         try (Connection conn = DatabaseUtil.getConnection();
+              PreparedStatement ps = conn.prepareStatement(sql)) {
+             int tenantId = TenantContext.getCurrentTenantId();
+             ps.setInt(1, tenantId);
+             ps.setTimestamp(2, Timestamp.valueOf(start.atStartOfDay()));
+             ps.setTimestamp(3, Timestamp.valueOf(end.atTime(23, 59, 59)));
+             ps.setInt(4, tenantId);
+             int idx = 5;
+             for (String portalPeriod : portalPeriods) {
+                 ps.setString(idx++, portalPeriod);
+             }
+
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+                     results.add(mapReconRow(rs));
+                 }
+             }
+         }
+         logger.info("Loaded {} GSTR-2B reconciliation rows for {} ({} to {})", results.size(), periodKey, start, end);
+         return results;
+     }
+
+     private String baseReconSelect() {
+         return "SELECT " +
+                 "  b.book_id, " +
+                 "  COALESCE(b.supplier_gstin, p.supplier_gstin) as gstin, " +
+                 "  COALESCE(b.invoice_no, p.invoice_no) as inv_no, " +
+                 "  b.invoice_date as book_date, p.invoice_date as portal_date, " +
+                 "  b.taxable_value as book_txval, p.taxable_value as portal_txval, " +
+                 "  b.igst as book_igst, p.igst as portal_igst, " +
+                 "  COALESCE(b.taxable_value, 0) - COALESCE(p.taxable_value, 0) AS difference, " +
+                 "  CASE WHEN COALESCE(p.taxable_value, 0) = 0 THEN NULL " +
+                 "       ELSE ROUND(((COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) / COALESCE(p.taxable_value,1)) * 100, 2) END AS difference_pct, " +
+                 "  CASE " +
+                 "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) < 0.01 THEN 'Fully Matched' " +
+                 "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL AND b.discount_amount > 0 " +
+                 "         AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) BETWEEN 0.01 AND b.discount_amount + 0.01 " +
+                 "         THEN 'Trade Discount Applied in Books' " +
+                 "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL " +
+                 "         AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) < 1.0 " +
+                 "         THEN 'Rounding Difference' " +
+                 "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NULL THEN 'Supplier not filed in GSTR-2B' " +
+                 "    WHEN b.book_id IS NULL AND p.portal_id IS NOT NULL THEN 'Invoice not in Books' " +
+                 "    ELSE 'Genuine Value Discrepancy - Verify with Supplier' " +
+                 "  END as mismatch_reason, " +
+                 "  CASE " +
+                 "    WHEN b.book_id IS NOT NULL AND p.portal_id IS NOT NULL THEN " +
+                 "      CASE " +
+                 "        WHEN ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) < 1.0 THEN 'MATCHED' " +
+                 "        WHEN b.discount_amount > 0 " +
+                 "             AND ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) <= b.discount_amount + 0.01 " +
+                 "             THEN 'TOLERABLE_MISMATCH' " +
+                 "        WHEN ABS(COALESCE(b.taxable_value,0) - COALESCE(p.taxable_value,0)) / NULLIF(COALESCE(p.taxable_value,b.taxable_value), 0) <= 0.02 " +
+                 "             THEN 'TOLERABLE_MISMATCH' " +
+                 "        ELSE 'VALUE_MISMATCH' " +
+                 "      END " +
+                 "    WHEN b.book_id IS NOT NULL THEN 'MISSING_IN_2B' " +
+                 "    ELSE 'MISSING_IN_BOOKS' " +
+                 "  END as status " +
+                 "FROM books b " +
+                 "FULL OUTER JOIN portal p ON b.supplier_gstin = p.supplier_gstin AND b.invoice_no = p.invoice_no";
+     }
+
+     private Map<String, Object> mapReconRow(ResultSet rs) throws SQLException {
+         Map<String, Object> row = new java.util.HashMap<>();
+         row.put("purchase_id", rs.getObject("book_id") != null ? rs.getInt("book_id") : null);
+         row.put("gstin", rs.getString("gstin"));
+         row.put("inv_no", rs.getString("inv_no"));
+         row.put("book_date", rs.getDate("book_date") != null ? rs.getDate("book_date").toLocalDate() : null);
+         row.put("portal_date", rs.getDate("portal_date") != null ? rs.getDate("portal_date").toLocalDate() : null);
+         row.put("book_txval", rs.getBigDecimal("book_txval"));
+         row.put("portal_txval", rs.getBigDecimal("portal_txval"));
+         row.put("book_igst", rs.getBigDecimal("book_igst"));
+         row.put("portal_igst", rs.getBigDecimal("portal_igst"));
+         row.put("difference", rs.getBigDecimal("difference"));
+         row.put("difference_pct", rs.getBigDecimal("difference_pct"));
+         row.put("mismatch_reason", rs.getString("mismatch_reason"));
+         row.put("status", rs.getString("status"));
+         return row;
+     }
 }

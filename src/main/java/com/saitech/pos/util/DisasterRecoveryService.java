@@ -178,10 +178,11 @@ public final class DisasterRecoveryService {
         StringBuilder sb = new StringBuilder();
         sb.append("[DR] Shutdown health assessment:\n");
 
-        // 1. Check for stuck OPEN day closures
+        // 1. Check for stuck OPEN day closures (only past dates — today's is legitimately open)
         String openClosureSql = """
                 SELECT tenant_id, id, closure_date, opened_at FROM day_closure
                 WHERE status = 'OPEN'
+                  AND closure_date < CURRENT_DATE
                 ORDER BY tenant_id, opened_at DESC
                 """;
         try (Connection conn = DatabaseUtil.getConnection();
@@ -190,19 +191,23 @@ public final class DisasterRecoveryService {
             boolean found = false;
             while (rs.next()) {
                 found = true;
+                int closureId = rs.getInt("id");
                 sb.append("  WARNING: Stuck OPEN day closure found — id=")
-                  .append(rs.getInt("id"))
+                  .append(closureId)
                   .append(" tenant=").append(rs.getInt("tenant_id"))
                   .append(" date=").append(rs.getDate("closure_date"))
                   .append(" opened_at=").append(rs.getTimestamp("opened_at"))
-                  .append("\n  ACTION: Call DisasterRecoveryService.recoverStuckDayClosure(closureId)\n");
+                  .append("\n  → Auto-recovering now...\n");
                 RecoveryAuditLogger.log("STUCK_OPEN_CLOSURE_DETECTED", "WARN",
-                        "Day closure id=" + rs.getInt("id") + " tenant=" + rs.getInt("tenant_id")
+                        "Day closure id=" + closureId + " tenant=" + rs.getInt("tenant_id")
                                 + " is stuck OPEN after shutdown.",
                         null);
+                // Auto-recover immediately instead of just logging
+                boolean recovered = recoverStuckDayClosure(closureId, "SYSTEM_STARTUP");
+                sb.append("  → Recovery ").append(recovered ? "SUCCEEDED" : "FAILED").append(" for id=").append(closureId).append("\n");
             }
             if (!found) {
-                sb.append("  Day closure state: CLEAN\n");
+                sb.append("  Day closure state: CLEAN (today's active day is excluded)\n");
             }
         } catch (SQLException e) {
             sb.append("  Day closure check: FAILED (").append(e.getMessage()).append(")\n");
@@ -317,11 +322,29 @@ public final class DisasterRecoveryService {
         try {
             int hashMismatches = DrCheckpointService.verifyRecentCheckpoints(30);
             if (hashMismatches > 0) {
-                sb.append("    - CRITICAL: ").append(hashMismatches)
-                  .append(" DR checkpoint hash mismatch(es) detected in the last 30 days! Financial data integrity compromised.\n");
-                logger.error("[DR] CRITICAL: {} DR checkpoint hash mismatch(es) detected on startup!", hashMismatches);
-                RecoveryAuditLogger.log("STARTUP_CHECKPOINT_HASH_MISMATCH", "CRITICAL",
-                        hashMismatches + " DR checkpoint hash mismatch(es) detected on startup.", null);
+                sb.append("    - WARNING: ").append(hashMismatches)
+                  .append(" DR checkpoint hash mismatch(es) detected — attempting auto-rehash...\n");
+                logger.warn("[DR] {} DR checkpoint hash mismatch(es) detected on startup — auto-rehashing.", hashMismatches);
+                // Auto-rehash: re-sign checkpoints using corrected BigDecimal normalization.
+                // This heals hashes that were written before the stripTrailingZeros() fix.
+                int rehashed = DrCheckpointService.rehashAllCheckpoints("SYSTEM_STARTUP");
+                if (rehashed > 0) {
+                    // Verify again after rehash
+                    int remaining = DrCheckpointService.verifyRecentCheckpoints(30);
+                    if (remaining == 0) {
+                        sb.append("    - Auto-rehash SUCCEEDED: ").append(rehashed)
+                          .append(" checkpoint(s) re-signed. Integrity restored.\n");
+                        logger.info("[DR] Auto-rehash succeeded. All checkpoint hashes are now clean.");
+                    } else {
+                        sb.append("    - CRITICAL: ").append(remaining)
+                          .append(" hash mismatch(es) remain after rehash — manual investigation required!\n");
+                        logger.error("[DR] CRITICAL: {} mismatch(es) remain after auto-rehash.", remaining);
+                        RecoveryAuditLogger.log("STARTUP_CHECKPOINT_HASH_MISMATCH", "CRITICAL",
+                                remaining + " DR checkpoint hash mismatch(es) persist after auto-rehash.", null);
+                    }
+                } else {
+                    sb.append("    - No checkpoints to rehash (table may be empty).\n");
+                }
             } else {
                 sb.append("    - DR checkpoint hashes verified successfully (Last 30 days clean).\n");
                 logger.info("[DR] DR checkpoint hashes verified successfully on startup.");

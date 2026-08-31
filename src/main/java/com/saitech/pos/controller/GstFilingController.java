@@ -11,6 +11,8 @@ import com.saitech.pos.dao.Gst2bImportDAO;
 import com.saitech.pos.dao.GstPortalImportDAO;
 import com.saitech.pos.model.GstPortalPurchaseDoc;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.util.GstPeriodUtil;
+import com.saitech.pos.util.GstPortalJsonValidator;
 import com.saitech.pos.model.GstUploadLog;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.GstReturnSnapshot;
@@ -37,6 +39,7 @@ import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
@@ -60,16 +63,19 @@ import org.slf4j.LoggerFactory;
 import java.io.File;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URL;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.ResourceBundle;
+import java.util.Set;
 
 public class GstFilingController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(GstFilingController.class);
@@ -107,8 +113,33 @@ public class GstFilingController implements Initializable {
     @FXML
     private Button fixIssuesBtn;
 
-    @FXML
-    private Tab correctionTab;
+    // Tab references — used by applySchemeTabVisibility()
+    @FXML private Tab dashboardTab;
+    @FXML private Tab correctionTab;
+    @FXML private Tab gstr1Tab;
+    @FXML private Tab iffTab;
+    @FXML private Tab pmt06Tab;
+    @FXML private Tab gstr3bTab;
+    @FXML private Tab cmp08Tab;
+    @FXML private Tab gstr4Tab;
+    @FXML private Tab reconTab;
+    @FXML private Tab validationTab;
+    @FXML private Tab uploadHistoryTab;
+
+    // Dashboard card labels — relabeled per scheme
+    @FXML private Label dashCard1Title;
+    @FXML private Label dashCard1Sub;
+    @FXML private Label dashCard2Title;
+    @FXML private Label dashCard2Sub;
+    @FXML private Label dashCard3Title;
+    @FXML private Label dashCard3Sub;
+    @FXML private Label dashActionHint;
+
+    // New tab tables
+    @FXML private TableView<Map<String, Object>> iffTable;
+    @FXML private TableView<Map<String, Object>> pmt06Table;
+    @FXML private TableView<Map<String, Object>> cmp08Table;
+    @FXML private TableView<Map<String, Object>> gstr4Table;
 
     // GSTR-1
     @FXML
@@ -208,6 +239,8 @@ public class GstFilingController implements Initializable {
         setupUploadLogTable();
         setupGstr1TableSelector();
         setupDrillDowns();
+        applySchemeTabVisibility();
+        Platform.runLater(this::setupDueDateBanner);
 
         // Handle targeted navigation from other modules
         Platform.runLater(() -> {
@@ -258,31 +291,17 @@ public class GstFilingController implements Initializable {
     }
 
     private void setupPeriodSelector() {
-        List<String> periods = new ArrayList<>();
-        YearMonth current = YearMonth.now();
-        
-        // 1. Monthly (last 12 months)
-        for (int i = 0; i < 12; i++) {
-            periods.add(current.minusMonths(i).toString());
-        }
-        
-        // 2. Quarterly (last 4 quarters)
-        int year = current.getYear();
-        for (int i = 0; i < 4; i++) {
-            periods.add(year + "-Q1");
-            periods.add(year + "-Q2");
-            periods.add(year + "-Q3");
-            periods.add(year + "-Q4");
-            year--;
-        }
-        
-        // 3. Yearly (last 2 FY)
-        year = current.getYear();
-        periods.add(year + "-FY");
-        periods.add((year - 1) + "-FY");
+        // Load scheme from company settings — drives which periods are shown
+        String scheme = "MONTHLY";
+        try {
+            com.saitech.pos.model.CompanySettings cs = new com.saitech.pos.dao.CompanySettingsDAO().getSettings();
+            if (cs != null && cs.getGstFilingScheme() != null) scheme = cs.getGstFilingScheme();
+        } catch (Exception ignored) {}
+
+        List<String> periods = com.saitech.pos.service.GstDueDateService.allowedPeriods(scheme);
 
         periodSelector.setItems(FXCollections.observableArrayList(periods));
-        
+
         periodSelector.setConverter(new javafx.util.StringConverter<String>() {
             @Override
             public String toString(String object) {
@@ -290,14 +309,12 @@ public class GstFilingController implements Initializable {
                 if (object.endsWith("-Q1")) return object + " (Apr-Jun)";
                 if (object.endsWith("-Q2")) return object + " (Jul-Sep)";
                 if (object.endsWith("-Q3")) return object + " (Oct-Dec)";
-                if (object.endsWith("-Q4")) return object.substring(0,4) + "-Q4 (Jan-Mar)";
-                if (object.endsWith("-FY")) return "FY " + object.substring(0,4) + "-" + (Integer.parseInt(object.substring(0,4))+1);
+                if (object.endsWith("-Q4")) return object.substring(0, 4) + "-Q4 (Jan-Mar)";
+                if (object.endsWith("-FY")) return "FY " + object.substring(0, 4) + "-" + (Integer.parseInt(object.substring(0, 4)) + 1);
                 return object;
             }
             @Override
-            public String fromString(String string) {
-                return string;
-            }
+            public String fromString(String string) { return string; }
         });
 
         periodSelector.valueProperty().addListener((obs, oldVal, newVal) -> {
@@ -308,67 +325,457 @@ public class GstFilingController implements Initializable {
                 }
             }
         });
-        // Select current month by default
         periodSelector.setValue(periods.get(0));
     }
 
-    private void updatePeriodDates(String newVal) {
-        if (newVal.endsWith("-Q1")) {
-            int y = Integer.parseInt(newVal.substring(0,4));
-            periodStart = LocalDate.of(y, 4, 1);
-            periodEnd = LocalDate.of(y, 6, 30);
-        } else if (newVal.endsWith("-Q2")) {
-            int y = Integer.parseInt(newVal.substring(0,4));
-            periodStart = LocalDate.of(y, 7, 1);
-            periodEnd = LocalDate.of(y, 9, 30);
-        } else if (newVal.endsWith("-Q3")) {
-            int y = Integer.parseInt(newVal.substring(0,4));
-            periodStart = LocalDate.of(y, 10, 1);
-            periodEnd = LocalDate.of(y, 12, 31);
-        } else if (newVal.endsWith("-Q4")) {
-            int y = Integer.parseInt(newVal.substring(0,4));
-            periodStart = LocalDate.of(y+1, 1, 1);
-            periodEnd = LocalDate.of(y+1, 3, 31);
-        } else if (newVal.endsWith("-FY")) {
-            int y = Integer.parseInt(newVal.substring(0,4));
-            periodStart = LocalDate.of(y, 4, 1);
-            periodEnd = LocalDate.of(y+1, 3, 31);
-        } else {
-            YearMonth ym = YearMonth.parse(newVal);
-            periodStart = ym.atDay(1);
-            periodEnd = ym.atEndOfMonth();
+    /**
+     * Shows/hides tabs and relabels dashboard cards based on the company's GST filing scheme.
+     * MONTHLY  → GSTR-1, GSTR-3B, Reconciliation visible; IFF/PMT-06/CMP-08/GSTR-4 hidden
+     * QRMP     → GSTR-1(renamed), IFF, PMT-06, GSTR-3B visible; CMP-08/GSTR-4/Recon-partial hidden
+     * COMPOSITION → CMP-08, GSTR-4 visible; GSTR-1/GSTR-3B/Reconciliation/IFF/PMT-06 hidden
+     */
+    private void applySchemeTabVisibility() {
+        String scheme = "MONTHLY";
+        try {
+            com.saitech.pos.model.CompanySettings cs = new com.saitech.pos.dao.CompanySettingsDAO().getSettings();
+            if (cs != null && cs.getGstFilingScheme() != null) scheme = cs.getGstFilingScheme().toUpperCase();
+        } catch (Exception ignored) {}
+
+        boolean isMonthly     = "MONTHLY".equals(scheme);
+        boolean isQrmp        = "QRMP".equals(scheme);
+        boolean isComposition = "COMPOSITION".equals(scheme);
+
+        // Tabs visible for each scheme
+        setTabVisible(gstr1Tab,         isMonthly || isQrmp);
+        setTabVisible(iffTab,           isQrmp);
+        setTabVisible(pmt06Tab,         isQrmp);
+        setTabVisible(gstr3bTab,        isMonthly || isQrmp);
+        setTabVisible(cmp08Tab,         isComposition);
+        setTabVisible(gstr4Tab,         isComposition);
+        setTabVisible(reconTab,         isMonthly || isQrmp);   // Composition has no ITC
+
+        // Rename GSTR-1 tab for QRMP (also covers IFF quarterly)
+        if (gstr1Tab != null) {
+            gstr1Tab.setText(isQrmp ? "GSTR-1 / IFF (Quarterly)" : "GSTR-1 Details");
         }
+
+        // Relabel dashboard cards per scheme
+        if (isComposition) {
+            setLabel(dashCard1Title, "Quarterly Turnover (CMP-08)");
+            setLabel(dashCard1Sub,   "Total Sales");
+            setLabel(dashCard2Title, "Tax Payable @ Composition Rate");
+            setLabel(dashCard2Sub,   "Self-Assessed Tax");
+            setLabel(dashCard3Title, "GSTR-4 Status (Annual)");
+            setLabel(dashCard3Sub,   "Annual Return");
+            setLabel(dashActionHint, "* Composition dealers pay tax from own funds. Cannot collect GST from customers.");
+            if (adjustItcBtn != null) adjustItcBtn.setVisible(false); // No ITC for Composition
+        } else if (isQrmp) {
+            setLabel(dashCard1Title, "Quarterly Outward Supplies (GSTR-1/IFF)");
+            setLabel(dashCard1Sub,   "Taxable");
+            setLabel(dashCard2Title, "Monthly PMT-06 / ITC Available");
+            setLabel(dashCard2Sub,   "ITC (GSTR-2B)");
+            setLabel(dashCard3Title, "Quarterly Net Tax Payable (GSTR-3B)");
+            setLabel(dashCard3Sub,   "Payable");
+            setLabel(dashActionHint, "* File IFF by 13th for M1/M2. Pay PMT-06 by 25th. File GSTR-3B quarterly.");
+        }
+        // MONTHLY: defaults already set in FXML
+    }
+
+    /** Safely show or hide a tab from the tab pane. */
+    private void setTabVisible(Tab tab, boolean visible) {
+        if (tab == null || mainTabPane == null) return;
+        if (visible && !mainTabPane.getTabs().contains(tab)) {
+            mainTabPane.getTabs().add(tab);
+        } else if (!visible) {
+            mainTabPane.getTabs().remove(tab);
+        }
+    }
+
+    /** Safely set a label's text if the label is not null. */
+    private void setLabel(Label lbl, String text) {
+        if (lbl != null) lbl.setText(text);
+    }
+
+    private List<Map<String, Object>> filterRows(List<Map<String, Object>> rows, String... sections) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (rows == null) return out;
+        java.util.Set<String> allowed = new java.util.HashSet<>(java.util.Arrays.asList(sections));
+        for (Map<String, Object> row : rows) {
+            if (allowed.contains(String.valueOf(row.get("section")))) out.add(row);
+        }
+        return out;
+    }
+
+    private Map<String, Object> buildReturnPayload(String gstin, String snapshotPeriod, String returnType,
+                                                   LocalDate start, LocalDate end, List<Map<String, Object>> rows) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("gstin", gstin);
+        payload.put("return_type", returnType);
+        payload.put("internal_period", periodSelector != null ? periodSelector.getValue() : snapshotPeriod);
+        payload.put("snapshot_period", snapshotPeriod);
+        payload.put("portal_period", GstPeriodUtil.toPortalPeriod(end));
+        payload.put("period_start", start.toString());
+        payload.put("period_end", end.toString());
+        payload.put("generated_at", LocalDateTime.now().toString());
+        payload.put("basis", "Books-derived CA review summary. Validate against GST portal/offline utility before statutory filing.");
+        payload.put("rows", rows != null ? rows : List.of());
+        return payload;
+    }
+
+    private Map<String, Object> buildGstr3bWorkpaperPayload(String gstin, String snapshotPeriod,
+                                                            LocalDate start, LocalDate end) {
+        List<Map<String, Object>> rows = taxReportDAO.getGstr3bReport(start, end,
+                periodSelector != null ? periodSelector.getValue() : snapshotPeriod);
+        Map<String, Object> payload = buildReturnPayload(gstin, snapshotPeriod, "GSTR3B_WORKPAPER", start, end, rows);
+        payload.put("portal_action", "Open GST Portal > Services > Returns > Returns Dashboard > GSTR-3B, verify system-generated values, enter/confirm the table values from rows, make payment, then file with EVC/DSC.");
+        payload.put("upload_file", "No direct upload file generated by ArogyaPOS for GSTR-3B; GST portal filing is dashboard-based/system-assisted.");
+        return payload;
+    }
+
+    private Set<String> iffFurnishedMonthKeysForSelectedQuarter() {
+        Set<String> furnished = new HashSet<>();
+        String selected = periodSelector != null ? periodSelector.getValue() : null;
+        if (!GstPeriodUtil.isQuarter(selected)) return furnished;
+        List<String> months = GstPeriodUtil.monthKeys(selected);
+        for (int i = 0; i < Math.min(2, months.size()); i++) {
+            YearMonth ym = YearMonth.parse(months.get(i));
+            String snapshotPeriod = GstPeriodUtil.toSnapshotPeriod(ym.atEndOfMonth());
+            if (snapshotService.getLatestSnapshot(snapshotPeriod, "IFF").isPresent()) {
+                furnished.add(months.get(i));
+            }
+        }
+        return furnished;
+    }
+
+    private String buildFilingInstructions(String scheme, String period, String gstin, File gstr1File,
+                                           File gstr3bFile, File pmt06File) {
+        boolean qrmp = "QRMP".equalsIgnoreCase(scheme);
+        StringBuilder sb = new StringBuilder();
+        sb.append("ArogyaPOS GST Filing Pack").append(System.lineSeparator());
+        sb.append("GSTIN: ").append(gstin).append(System.lineSeparator());
+        sb.append("Scheme: ").append(qrmp ? "QRMP (Quarterly Return, Monthly Payment)" : "Monthly Regular").append(System.lineSeparator());
+        sb.append("Period: ").append(period).append(System.lineSeparator());
+        sb.append("Generated At: ").append(LocalDateTime.now()).append(System.lineSeparator());
+        sb.append(System.lineSeparator());
+        sb.append("Files in this folder").append(System.lineSeparator());
+        sb.append("1) ").append(gstr1File.getName()).append(" — GST portal upload JSON for ")
+                .append(qrmp ? "quarterly GSTR-1" : "monthly GSTR-1").append(".").append(System.lineSeparator());
+        sb.append("2) ").append(gstr3bFile.getName()).append(" — GSTR-3B portal-entry workpaper. This is NOT an upload JSON.").append(System.lineSeparator());
+        if (pmt06File != null) {
+            sb.append("3) ").append(pmt06File.getName()).append(" — PMT-06 self-assessment challan workpaper for QRMP Month 1/2.").append(System.lineSeparator());
+        }
+        sb.append(System.lineSeparator());
+        sb.append("GST portal steps").append(System.lineSeparator());
+        if (qrmp) {
+            sb.append("A) If using IFF for Month 1/2, upload the generated IFF JSON files before filing quarterly GSTR-1. ArogyaPOS excludes IFF-furnished B2B months from quarterly GSTR-1 to avoid duplication.").append(System.lineSeparator());
+            sb.append("B) Pay PMT-06 for Month 1 and Month 2 on the GST portal using the PMT-06 workpaper.").append(System.lineSeparator());
+            sb.append("C) Upload ").append(gstr1File.getName()).append(" in quarterly GSTR-1/IFF/GSTR-1 upload flow and file GSTR-1.").append(System.lineSeparator());
+            sb.append("D) Download/import GSTR-2B from GST portal into ArogyaPOS and review reconciliation.").append(System.lineSeparator());
+            sb.append("E) Open GSTR-3B for the quarter on GST portal, verify auto-populated values, use ")
+                    .append(gstr3bFile.getName()).append(" to confirm/edit values, make payment, then file with EVC/DSC.").append(System.lineSeparator());
+        } else {
+            sb.append("A) Upload ").append(gstr1File.getName()).append(" in monthly GSTR-1 upload flow and file GSTR-1.").append(System.lineSeparator());
+            sb.append("B) Download/import GSTR-2B from GST portal into ArogyaPOS and review reconciliation.").append(System.lineSeparator());
+            sb.append("C) Open GSTR-3B for the month on GST portal, verify auto-populated values, use ")
+                    .append(gstr3bFile.getName()).append(" to confirm/edit values, make payment, then file with EVC/DSC.").append(System.lineSeparator());
+        }
+        sb.append("F) Copy ARN/reference from GST portal back into ArogyaPOS using 'Log GST ARN', then Mark as Filed to lock the period.").append(System.lineSeparator());
+        sb.append(System.lineSeparator());
+        sb.append("Important: GSTR-3B is portal-dashboard filing/system-assisted. ArogyaPOS intentionally does not label its 3B workpaper as direct upload JSON.").append(System.lineSeparator());
+        return sb.toString();
+    }
+
+    private List<Map<String, Object>> buildPmt06Rows() {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        List<String> months = GstPeriodUtil.isQuarter(periodSelector.getValue())
+                ? GstPeriodUtil.monthKeys(periodSelector.getValue()).subList(0, 2)
+                : List.of(YearMonth.from(periodStart).toString());
+
+        for (String month : months) {
+            YearMonth ym = YearMonth.parse(month);
+            com.saitech.pos.dto.DashboardSummary summary = dashboardService.getSummary(ym.atDay(1), ym.atEndOfMonth());
+            BigDecimal eligibleItc = summary.getItcAvailable().add(summary.getOpeningItc()).subtract(summary.getItcReversed());
+            BigDecimal cashPayable = summary.getOutputTax().subtract(eligibleItc).max(BigDecimal.ZERO);
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("tax_period", month);
+            row.put("method", "SAM");
+            row.put("outward_taxable", summary.getTotalSales());
+            row.put("output_tax", summary.getOutputTax());
+            row.put("eligible_itc_net", eligibleItc);
+            row.put("cash_payable_pmt06", cashPayable);
+            row.put("due_date", ym.plusMonths(1).atDay(25).toString());
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private List<Map<String, Object>> buildCmp08Rows(LocalDate start, LocalDate end) {
+        com.saitech.pos.dto.DashboardSummary summary = dashboardService.getSummary(start, end);
+        BigDecimal rate = resolveCompositionRate();
+        BigDecimal taxPayable = summary.getTotalSales().multiply(rate).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("period_start", start.toString());
+        row.put("period_end", end.toString());
+        row.put("outward_turnover", summary.getTotalSales());
+        row.put("composition_rate_percent", rate);
+        row.put("tax_payable_from_own_funds", taxPayable);
+        row.put("itc_claim_allowed", "NO");
+        row.put("customer_gst_collection_allowed", "NO");
+        row.put("due_date", end.plusMonths(1).withDayOfMonth(18).toString());
+        return List.of(row);
+    }
+
+    private List<Map<String, Object>> buildGstr4Rows() {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (String quarter : annualQuarterKeys(periodSelector.getValue())) {
+            GstPeriodUtil.DateRange range = GstPeriodUtil.parseRange(quarter);
+            Map<String, Object> row = new LinkedHashMap<>(buildCmp08Rows(range.start(), range.end()).get(0));
+            row.put("quarter", quarter);
+            rows.add(row);
+        }
+        BigDecimal totalTurnover = BigDecimal.ZERO;
+        BigDecimal totalTax = BigDecimal.ZERO;
+        for (Map<String, Object> row : rows) {
+            totalTurnover = totalTurnover.add((BigDecimal) row.getOrDefault("outward_turnover", BigDecimal.ZERO));
+            totalTax = totalTax.add((BigDecimal) row.getOrDefault("tax_payable_from_own_funds", BigDecimal.ZERO));
+        }
+        Map<String, Object> total = new LinkedHashMap<>();
+        total.put("quarter", "ANNUAL_TOTAL");
+        total.put("period_start", periodStart.toString());
+        total.put("period_end", periodEnd.toString());
+        total.put("outward_turnover", totalTurnover);
+        total.put("composition_rate_percent", resolveCompositionRate());
+        total.put("tax_payable_from_own_funds", totalTax);
+        total.put("due_date", LocalDate.of(periodEnd.getYear(), 6, 30).toString());
+        rows.add(total);
+        return rows;
+    }
+
+    private List<String> annualQuarterKeys(String selectedPeriod) {
+        int fyStart = periodStart != null ? periodStart.getYear() : LocalDate.now().getYear();
+        if (selectedPeriod != null && selectedPeriod.endsWith("-FY")) {
+            fyStart = Integer.parseInt(selectedPeriod.substring(0, 4));
+        }
+        return List.of(fyStart + "-Q1", fyStart + "-Q2", fyStart + "-Q3", fyStart + "-Q4");
+    }
+
+    private BigDecimal resolveCompositionRate() {
+        try {
+            CompanySettings settings = companySettingsDAO.getSettings();
+            String vertical = settings != null && settings.getBusinessVertical() != null
+                    ? settings.getBusinessVertical().toUpperCase() : "";
+            if (vertical.contains("RESTAURANT")) return new BigDecimal("5.00");
+            if (vertical.contains("SERVICE")) return new BigDecimal("6.00");
+        } catch (Exception ignored) {}
+        return new BigDecimal("1.00");
+    }
+
+    // -------------------------------------------------------------------------
+    // Scheme-specific filing handlers
+    // -------------------------------------------------------------------------
+
+    @FXML
+    private void handleGenerateIff() {
+        if (!GstPeriodUtil.isQuarter(periodSelector.getValue())) {
+            AlertUtil.showWarning("IFF", "Select a QRMP quarterly period. IFF applies only to Month 1 and Month 2 of a quarter.");
+            return;
+        }
+        AppExecutor.execute(() -> {
+            try {
+                CompanySettings settings = companySettingsDAO.getSettings();
+                String gstin = settings != null && settings.getGstin() != null ? settings.getGstin() : "YOUR_GSTIN";
+                List<Map<String, Object>> generated = new ArrayList<>();
+                List<String> months = GstPeriodUtil.monthKeys(periodSelector.getValue());
+                for (int i = 0; i < Math.min(2, months.size()); i++) {
+                    YearMonth ym = YearMonth.parse(months.get(i));
+                    List<Map<String, Object>> rows = taxReportDAO.getGSTR1Report(ym.atDay(1), ym.atEndOfMonth());
+                    List<Map<String, Object>> b2bRows = filterRows(rows, "B2B");
+                    String snapshotPeriod = GstPeriodUtil.toSnapshotPeriod(ym.atEndOfMonth());
+                    String json = gstr1JsonBuilder.buildIffJson(gstin, snapshotPeriod, ym.atDay(1), ym.atEndOfMonth());
+                    GstPortalJsonValidator.requireUploadReady("IFF", json);
+                    exportService.exportJson(snapshotPeriod, "IFF", json);
+                    snapshotService.saveSnapshot(new GstReturnSnapshot(0, 0, gstin,
+                            snapshotPeriod, "IFF", json, "DRAFT", LocalDateTime.now()));
+                    Map<String, Object> displayPayload = buildReturnPayload(gstin, snapshotPeriod,
+                            "IFF", ym.atDay(1), ym.atEndOfMonth(), b2bRows);
+                    generated.add(displayPayload);
+                }
+                Platform.runLater(() -> {
+                    setupDynamicTable(iffTable, generated);
+                    AlertUtil.showInfo("IFF Generated", "IFF B2B summaries generated/exported for Month 1 and Month 2 of the selected quarter.");
+                });
+            } catch (Exception e) {
+                logger.error("Failed to generate IFF", e);
+                Platform.runLater(() -> AlertUtil.showError("IFF Failed", e.getMessage()));
+            }
+        });
+    }
+
+    @FXML
+    private void handleViewIffInvoices() {
+        if (!GstPeriodUtil.isQuarter(periodSelector.getValue())) {
+                AlertUtil.showWarning("IFF", "Select a QRMP quarterly period to view Month 1 and Month 2 B2B invoices.");
+            return;
+        }
+        AppExecutor.execute(() -> {
+            List<Map<String, Object>> data = new ArrayList<>();
+            List<String> months = GstPeriodUtil.monthKeys(periodSelector.getValue());
+            for (int i = 0; i < Math.min(2, months.size()); i++) {
+                YearMonth ym = YearMonth.parse(months.get(i));
+                data.addAll(filterRows(taxReportDAO.getGSTR1Report(ym.atDay(1), ym.atEndOfMonth()), "B2B", "B2BA"));
+            }
+            Platform.runLater(() -> setupDynamicTable(iffTable, data));
+        });
+    }
+
+    @FXML
+    private void handleCalculatePmt06() {
+        if (periodStart == null || periodEnd == null) return;
+        AppExecutor.execute(() -> Platform.runLater(() -> setupDynamicTable(pmt06Table, buildPmt06Rows())));
+    }
+
+    @FXML
+    private void handleGeneratePmt06() {
+        AppExecutor.execute(() -> {
+            try {
+                CompanySettings settings = companySettingsDAO.getSettings();
+                String gstin = settings != null && settings.getGstin() != null ? settings.getGstin() : "YOUR_GSTIN";
+                List<Map<String, Object>> rows = buildPmt06Rows();
+                Map<String, Object> payload = buildReturnPayload(gstin, getFp(), "PMT06_WORKPAPER", periodStart, periodEnd, rows);
+                String json = new ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(payload);
+                File file = exportService.exportJson(getFp(), "PMT06_WORKPAPER", json);
+                snapshotService.saveSnapshot(new GstReturnSnapshot(0, 0, gstin, getFp(), "PMT06_WORKPAPER", json, "DRAFT", LocalDateTime.now()));
+                Platform.runLater(() -> {
+                    setupDynamicTable(pmt06Table, rows);
+                    AlertUtil.showInfo("PMT-06 Workpaper Generated", "PMT-06 self-assessment workpaper exported to:\n" + file.getAbsolutePath()
+                            + "\n\nPortal action: create/pay PMT-06 challan on the GST portal for the displayed month(s).");
+                });
+            } catch (Exception e) {
+                logger.error("Failed to generate PMT-06", e);
+                Platform.runLater(() -> AlertUtil.showError("PMT-06 Failed", e.getMessage()));
+            }
+        });
+    }
+
+    @FXML
+    private void handleCalculateCmp08() {
+        if (periodStart == null || periodEnd == null) return;
+        AppExecutor.execute(() -> Platform.runLater(() -> setupDynamicTable(cmp08Table, buildCmp08Rows(periodStart, periodEnd))));
+    }
+
+    @FXML
+    private void handleGenerateCmp08() {
+        AppExecutor.execute(() -> {
+            try {
+                CompanySettings settings = companySettingsDAO.getSettings();
+                String gstin = settings != null && settings.getGstin() != null ? settings.getGstin() : "YOUR_GSTIN";
+                List<Map<String, Object>> rows = buildCmp08Rows(periodStart, periodEnd);
+                Map<String, Object> payload = buildReturnPayload(gstin, getFp(), "CMP08_WORKPAPER", periodStart, periodEnd, rows);
+                String json = new ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(payload);
+                File file = exportService.exportJson(getFp(), "CMP08_WORKPAPER", json);
+                snapshotService.saveSnapshot(new GstReturnSnapshot(0, 0, gstin, getFp(), "CMP08_WORKPAPER", json, "DRAFT", LocalDateTime.now()));
+                Platform.runLater(() -> {
+                    setupDynamicTable(cmp08Table, rows);
+                    AlertUtil.showInfo("CMP-08 Workpaper Generated", "CMP-08 quarterly self-assessed workpaper exported to:\n" + file.getAbsolutePath());
+                });
+            } catch (Exception e) {
+                logger.error("Failed to generate CMP-08", e);
+                Platform.runLater(() -> AlertUtil.showError("CMP-08 Failed", e.getMessage()));
+            }
+        });
+    }
+
+    @FXML
+    private void handleGenerateGstr4() {
+        AppExecutor.execute(() -> Platform.runLater(() -> setupDynamicTable(gstr4Table, buildGstr4Rows())));
+    }
+
+    @FXML
+    private void handleExportGstr4() {
+        AppExecutor.execute(() -> {
+            try {
+                CompanySettings settings = companySettingsDAO.getSettings();
+                String gstin = settings != null && settings.getGstin() != null ? settings.getGstin() : "YOUR_GSTIN";
+                List<Map<String, Object>> rows = buildGstr4Rows();
+                Map<String, Object> payload = buildReturnPayload(gstin, getFp(), "GSTR4_WORKPAPER", periodStart, periodEnd, rows);
+                String json = new ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(payload);
+                File file = exportService.exportJson(getFp(), "GSTR4_WORKPAPER", json);
+                snapshotService.saveSnapshot(new GstReturnSnapshot(0, 0, gstin, getFp(), "GSTR4_WORKPAPER", json, "DRAFT", LocalDateTime.now()));
+                Platform.runLater(() -> {
+                    setupDynamicTable(gstr4Table, rows);
+                    AlertUtil.showInfo("GSTR-4 Workpaper Exported", "GSTR-4 annual composition workpaper exported to:\n" + file.getAbsolutePath());
+                });
+            } catch (Exception e) {
+                logger.error("Failed to export GSTR-4", e);
+                Platform.runLater(() -> AlertUtil.showError("GSTR-4 Failed", e.getMessage()));
+            }
+        });
+    }
+
+    /** Shows an informational banner in the GST Filing screen listing upcoming due dates. */
+    private void setupDueDateBanner() {
+        try {
+            com.saitech.pos.service.GstDueDateService svc = com.saitech.pos.service.GstDueDateService.getInstance();
+            java.util.List<com.saitech.pos.service.GstDueDateService.DueDateAlert> alerts = svc.getUpcomingDueDates();
+            if (alerts.isEmpty()) return;
+
+            com.saitech.pos.service.GstDueDateService.FilingScheme scheme = svc.getCurrentScheme();
+            javafx.scene.layout.VBox banner = new javafx.scene.layout.VBox(4);
+            banner.setStyle("-fx-background-color: #fff8e1; -fx-padding: 10 14 10 14; -fx-background-radius: 8; -fx-border-color: #f9a825; -fx-border-radius: 8; -fx-border-width: 1;");
+
+            javafx.scene.control.Label title = new javafx.scene.control.Label(
+                "📅  GST Filing Due Dates — " + com.saitech.pos.service.GstDueDateService.schemeLabel(scheme.name()));
+            title.setStyle("-fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: #e65100;");
+            banner.getChildren().add(title);
+
+            java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy");
+            for (com.saitech.pos.service.GstDueDateService.DueDateAlert a : alerts) {
+                String icon = a.isOverdue() ? "🔴" : a.isDueSoon() ? "🟡" : "🟢";
+                String overdueNote = a.isOverdue() ? " ⚠️ OVERDUE" : a.isDueSoon() ? " — DUE SOON" : "";
+                javafx.scene.control.Label row = new javafx.scene.control.Label(
+                    icon + "  " + a.returnType() + " — Due: " + a.dueDate().format(fmt)
+                    + "  |  " + a.description() + overdueNote);
+                row.setStyle("-fx-font-size: 12px; -fx-text-fill: " + (a.isOverdue() ? "#c62828" : "#333") + ";");
+                banner.getChildren().add(row);
+            }
+
+            if (rootPane != null) rootPane.getChildren().add(0, banner);
+        } catch (Exception e) {
+            logger.warn("Could not load GST due date banner: {}", e.getMessage());
+        }
+    }
+
+    private void updatePeriodDates(String newVal) {
+        GstPeriodUtil.DateRange range = GstPeriodUtil.parseRange(newVal);
+        periodStart = range.start();
+        periodEnd = range.end();
     }
 
     private String getFp() {
         if (periodEnd != null) {
-            return periodEnd.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMM"));
+            return GstPeriodUtil.toSnapshotPeriod(periodEnd);
         }
         return periodSelector.getValue().replace("-", "");
     }
 
     private String getFpLegacy() {
         if (periodEnd != null) {
-            return periodEnd.format(java.time.format.DateTimeFormatter.ofPattern("MMyyyy"));
+            return GstPeriodUtil.toPortalPeriod(periodEnd);
         }
         String p = periodSelector.getValue();
-        if (p.length() >= 7) return p.substring(5, 7) + p.substring(0, 4);
+        try {
+            return GstPeriodUtil.toPortalPeriod(GstPeriodUtil.parseRange(p).end());
+        } catch (RuntimeException ignored) {
+            // Legacy monthly fallback for older stored values.
+        }
+        if (p != null && p.length() >= 7 && p.charAt(4) == '-') return p.substring(5, 7) + p.substring(0, 4);
         return p;
     }
 
     private String getNextPeriod(String current) {
-        if (current.endsWith("-Q1")) return current.substring(0,4) + "-Q2";
-        if (current.endsWith("-Q2")) return current.substring(0,4) + "-Q3";
-        if (current.endsWith("-Q3")) return current.substring(0,4) + "-Q4";
-        if (current.endsWith("-Q4")) return (Integer.parseInt(current.substring(0,4)) + 1) + "-Q1";
-        if (current.endsWith("-FY")) return (Integer.parseInt(current.substring(0,4)) + 1) + "-FY";
-        try {
-            java.time.YearMonth ym = java.time.YearMonth.parse(current);
-            return ym.plusMonths(1).toString();
-        } catch (Exception e) {
-            if (periodStart != null) return periodStart.plusMonths(1).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM"));
-            return current;
-        }
+        return GstPeriodUtil.nextPeriod(current);
     }
 
     private void setupValidationTable() {
@@ -545,33 +952,42 @@ public class GstFilingController implements Initializable {
 
         if (isLocked) {
             statusBadge.setText("LOCKED");
-            statusBadge.setStyle("-fx-background-color: #fee2e2; -fx-text-fill: #991b1b;");
+            statusBadge.setStyle(statusBadgeStyle("#fee2e2", "#991b1b"));
             markFiledBtn.setDisable(true);
             exportJsonBtn.setDisable(true);
         } else if ("FILED".equals(gstr1Status)) {
             statusBadge.setText("FILED");
-            statusBadge.setStyle("-fx-background-color: #dcfce7; -fx-text-fill: #166534;");
+            statusBadge.setStyle(statusBadgeStyle("#dcfce7", "#166534"));
             markFiledBtn.setDisable(true);
             exportJsonBtn.setDisable(false);
         } else if ("EXPORTED".equals(gstr1Status)) {
             statusBadge.setText("READY");
-            statusBadge.setStyle("-fx-background-color: #e0f2fe; -fx-text-fill: #075985;");
+            statusBadge.setStyle(statusBadgeStyle("#e0f2fe", "#075985"));
             markFiledBtn.setDisable(false);
             exportJsonBtn.setDisable(false);
             uploadToGstBtn.setDisable(false);
         } else if ("GENERATED".equals(gstr1Status)) {
             statusBadge.setText("GENERATED");
-            statusBadge.setStyle("-fx-background-color: #fef9c3; -fx-text-fill: #854d0e;");
+            statusBadge.setStyle(statusBadgeStyle("#fef9c3", "#854d0e"));
             markFiledBtn.setDisable(true);
             exportJsonBtn.setDisable(false);
             uploadToGstBtn.setDisable(false);
         } else {
             statusBadge.setText("DRAFT");
-            statusBadge.setStyle("-fx-background-color: #f1f5f9; -fx-text-fill: #475569;");
+            statusBadge.setStyle(statusBadgeStyle("#f1f5f9", "#475569"));
             markFiledBtn.setDisable(true);
             exportJsonBtn.setDisable(true);
             uploadToGstBtn.setDisable(true);
         }
+    }
+
+    private String statusBadgeStyle(String background, String text) {
+        return "-fx-padding: 5 11; "
+                + "-fx-background-color: " + background + "; "
+                + "-fx-text-fill: " + text + "; "
+                + "-fx-background-radius: 999; "
+                + "-fx-font-weight: 900; "
+                + "-fx-font-size: 11.5px;";
     }
 
     private void loadDashboardSummary() {
@@ -581,9 +997,9 @@ public class GstFilingController implements Initializable {
 
         AppExecutor.execute(() -> {
             try {
-                java.time.YearMonth ym = java.time.YearMonth.parse(period);
-                java.time.LocalDate start = ym.atDay(1);
-                java.time.LocalDate end = ym.atEndOfMonth();
+                GstPeriodUtil.DateRange range = GstPeriodUtil.parseRange(period);
+                java.time.LocalDate start = range.start();
+                java.time.LocalDate end = range.end();
 
                 com.saitech.pos.dto.DashboardSummary summary = dashboardService.getSummary(start, end);
 
@@ -934,7 +1350,7 @@ public class GstFilingController implements Initializable {
     @FXML
     private void handleRunValidations() {
         AppExecutor.execute(() -> {
-            List<ValidationIssue> issues = validationService.runValidations(periodStart, periodEnd);
+            List<ValidationIssue> issues = validationService.runValidations(periodSelector.getValue(), periodStart, periodEnd);
             Platform.runLater(() -> {
                 validationTable.setItems(FXCollections.observableArrayList(issues));
                 validationCountLabel.setText(issues.size() + " Issues Found");
@@ -980,22 +1396,58 @@ public class GstFilingController implements Initializable {
             try {
                 CompanySettings settings = companySettingsDAO.getSettings();
                 String gstin = settings != null && settings.getGstin() != null ? settings.getGstin() : "YOUR_GSTIN";
+                String scheme = settings != null && settings.getGstFilingScheme() != null
+                        ? settings.getGstFilingScheme().toUpperCase() : "MONTHLY";
 
-                // Generate GSTR-1 JSON
-                String gstr1Json = gstr1JsonBuilder.buildGstr1Json(gstin, fp, periodStart, periodEnd);
+                if ("COMPOSITION".equals(scheme)) {
+                    List<Map<String, Object>> rows = GstPeriodUtil.isFinancialYear(period)
+                            ? buildGstr4Rows()
+                            : buildCmp08Rows(periodStart, periodEnd);
+                    String returnType = GstPeriodUtil.isFinancialYear(period) ? "GSTR4_WORKPAPER" : "CMP08_WORKPAPER";
+                    Map<String, Object> payload = buildReturnPayload(gstin, fp, returnType, periodStart, periodEnd, rows);
+                    String json = new ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(payload);
+                    snapshotService.saveSnapshot(
+                            new GstReturnSnapshot(0, 0, gstin, fp, returnType, json, "DRAFT", LocalDateTime.now()));
+                    Platform.runLater(() -> {
+                        gstFilingPeriodDAO.updateStatuses(period, "GENERATED", "GENERATED");
+                        loadPeriodData(period);
+                        if ("GSTR4_WORKPAPER".equals(returnType)) setupDynamicTable(gstr4Table, rows);
+                        else setupDynamicTable(cmp08Table, rows);
+                        AlertUtil.showInfo("Generated", returnType + " generated as a CA workpaper. It is not a GST portal upload JSON.");
+                    });
+                    return;
+                }
+
+                // Generate GSTR-1 JSON. Under QRMP, exclude Month 1/2 B2B invoices
+                // already furnished through IFF to avoid duplicate quarterly upload.
+                Set<String> iffFurnishedMonths = "QRMP".equals(scheme) ? iffFurnishedMonthKeysForSelectedQuarter() : Set.of();
+                String gstr1Json = gstr1JsonBuilder.buildGstr1Json(gstin, fp, periodStart, periodEnd, iffFurnishedMonths);
+                GstPortalJsonValidator.requireUploadReady("GSTR1", gstr1Json);
                 snapshotService.saveSnapshot(
                         new GstReturnSnapshot(0, 0, gstin, fp, "GSTR1", gstr1Json, "DRAFT", LocalDateTime.now()));
 
-                // Generate GSTR-3B JSON
-                String gstr3bJson = gstr3bJsonBuilder.buildGstr3bJson(gstin, fp, periodStart, periodEnd, period);
+                // Generate GSTR-3B portal-entry workpaper. GSTR-3B is filed from the
+                // GST portal dashboard; do not present this as an upload JSON.
+                String gstr3bJson = new ObjectMapper().writerWithDefaultPrettyPrinter()
+                        .writeValueAsString(buildGstr3bWorkpaperPayload(gstin, fp, periodStart, periodEnd));
                 snapshotService.saveSnapshot(
-                        new GstReturnSnapshot(0, 0, gstin, fp, "GSTR3B", gstr3bJson, "DRAFT", LocalDateTime.now()));
+                        new GstReturnSnapshot(0, 0, gstin, fp, "GSTR3B_WORKPAPER", gstr3bJson, "DRAFT", LocalDateTime.now()));
+
+                if ("QRMP".equals(scheme)) {
+                    List<Map<String, Object>> pmt06Rows = buildPmt06Rows();
+                    String pmt06Json = new ObjectMapper().writerWithDefaultPrettyPrinter()
+                            .writeValueAsString(buildReturnPayload(gstin, fp, "PMT06_WORKPAPER", periodStart, periodEnd, pmt06Rows));
+                    snapshotService.saveSnapshot(
+                            new GstReturnSnapshot(0, 0, gstin, fp, "PMT06_WORKPAPER", pmt06Json, "DRAFT", LocalDateTime.now()));
+                }
 
                 Platform.runLater(() -> {
                     gstFilingPeriodDAO.updateStatuses(period, "GENERATED", "GENERATED");
                     loadPeriodData(period);
                     AlertUtil.showInfo("Generated",
-                            "GSTR-1 and GSTR-3B JSON returns generated and snapshotted to database.");
+                            ("QRMP".equals(scheme)
+                                    ? "QRMP filing artifacts generated: GSTR-1 upload JSON, GSTR-3B workpaper, and PMT-06 workpaper. IFF-furnished Month 1/2 B2B invoices are excluded from quarterly GSTR-1."
+                                    : "Monthly filing artifacts generated: GSTR-1 upload JSON and GSTR-3B portal-entry workpaper."));
                 });
             } catch (Exception e) {
                 logger.error("Failed to generate GST returns", e);
@@ -1081,21 +1533,57 @@ public class GstFilingController implements Initializable {
 
         AppExecutor.execute(() -> {
             try {
+                CompanySettings settings = companySettingsDAO.getSettings();
+                String gstin = settings != null && settings.getGstin() != null ? settings.getGstin() : "YOUR_GSTIN";
+                String scheme = settings != null && settings.getGstFilingScheme() != null
+                        ? settings.getGstFilingScheme().toUpperCase() : "MONTHLY";
+
+                if ("COMPOSITION".equals(scheme)) {
+                    String type = GstPeriodUtil.isFinancialYear(period) ? "GSTR4_WORKPAPER" : "CMP08_WORKPAPER";
+                    Optional<GstReturnSnapshot> snap = snapshotService.getLatestSnapshot(fp, type);
+                    if (snap.isEmpty()) {
+                        Platform.runLater(() -> AlertUtil.showWarning("Missing Data", "Please generate " + type + " first."));
+                        return;
+                    }
+                    File file = exportService.exportJson(fp, type, snap.get().jsonData());
+                    gstUploadDAO.saveLog(GstUploadLog.builder()
+                            .gstin(gstin)
+                            .period(fp)
+                            .type(type + "_EXPORT")
+                            .status("SUCCESS")
+                            .referenceId("MANUAL EXPORT")
+                            .createdAt(LocalDateTime.now())
+                            .build());
+                    Platform.runLater(() -> {
+                        gstFilingPeriodDAO.touchPortalPackExported(period);
+                        loadPeriodData(period);
+                        AlertUtil.showInfo("Exported", type + " exported to:\n" + file.getAbsolutePath()
+                                + "\n\nThis is a CA workpaper, not a GST portal upload JSON.");
+                    });
+                    return;
+                }
+
                 // Get snapshots
                 Optional<GstReturnSnapshot> gstr1Snap = snapshotService.getLatestSnapshot(fp, "GSTR1");
-                Optional<GstReturnSnapshot> gstr3bSnap = snapshotService.getLatestSnapshot(fp, "GSTR3B");
+                Optional<GstReturnSnapshot> gstr3bSnap = snapshotService.getLatestSnapshot(fp, "GSTR3B_WORKPAPER");
 
                 if (gstr1Snap.isEmpty() || gstr3bSnap.isEmpty()) {
                     Platform.runLater(() -> AlertUtil.showWarning("Missing Data", "Please generate returns first."));
                     return;
                 }
 
-                CompanySettings settings = companySettingsDAO.getSettings();
-                String gstin = settings != null && settings.getGstin() != null ? settings.getGstin() : "YOUR_GSTIN";
-
-                // Export to structured local folders
+                // Export to structured local folders. Only GSTR-1 is a portal upload JSON.
+                // GSTR-3B is a portal-entry workpaper.
+                GstPortalJsonValidator.requireUploadReady("GSTR1", gstr1Snap.get().jsonData());
                 File gstr1File = exportService.exportJson(fp, "GSTR1", gstr1Snap.get().jsonData());
-                File gstr3bFile = exportService.exportJson(fp, "GSTR3B", gstr3bSnap.get().jsonData());
+                File gstr3bFile = exportService.exportJson(fp, "GSTR3B_WORKPAPER", gstr3bSnap.get().jsonData());
+
+                Optional<GstReturnSnapshot> pmt06Snap = snapshotService.getLatestSnapshot(fp, "PMT06_WORKPAPER");
+                File pmt06File = pmt06Snap.isPresent()
+                        ? exportService.exportJson(fp, "PMT06_WORKPAPER", pmt06Snap.get().jsonData())
+                        : null;
+                File instructionsFile = exportService.exportText(fp, "filing_instructions.txt",
+                        buildFilingInstructions(scheme, period, gstin, gstr1File, gstr3bFile, pmt06File));
 
                 // Log manual export event
                 gstUploadDAO.saveLog(GstUploadLog.builder()
@@ -1111,7 +1599,11 @@ public class GstFilingController implements Initializable {
                     gstFilingPeriodDAO.touchPortalPackExported(period);
                     loadPeriodData(period);
                     AlertUtil.showInfo("Exported",
-                            "GSTR-1 and GSTR-3B JSON exported to:\n" + gstr1File.getParentFile().getAbsolutePath());
+                            "GST filing pack exported to:\n" + gstr1File.getParentFile().getAbsolutePath()
+                                    + "\n\nUpload file: " + gstr1File.getName()
+                                    + "\nPortal-entry sheet: " + gstr3bFile.getName()
+                                    + (pmt06File != null ? "\nQRMP challan sheet: " + pmt06File.getName() : "")
+                                    + "\nInstructions: " + instructionsFile.getName());
                 });
             } catch (IOException e) {
                 logger.error("Failed to export GST JSON files", e);

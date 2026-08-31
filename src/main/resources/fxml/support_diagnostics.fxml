@@ -43,10 +43,11 @@
                         <Label text="Loading health data..." style="-fx-text-fill: -t-text-muted; -fx-padding: 20;" />
                     </VBox>
 
-                    <!-- Export Health Report Button -->
+                    <!-- Export Health Report + DR Rehash Buttons -->
                     <HBox alignment="CENTER_LEFT" spacing="15">
                         <Button fx:id="exportReportBtn" text="Export Health Report" style="-fx-padding: 8 16; -fx-font-size: 13px; -fx-background-color: -t-secondary; -fx-text-fill: white; -fx-cursor: hand;" />
-                        <Label text="Download comprehensive health report as text file" style="-fx-text-fill: -t-text-muted;" />
+                        <Button fx:id="rehashCheckpointsBtn" text="🔐 Rehash DR Checkpoints" style="-fx-padding: 8 16; -fx-font-size: 13px; -fx-background-color: #e65100; -fx-text-fill: white; -fx-cursor: hand;" />
+                        <Label text="Rehash re-signs all checkpoint hashes (Admin only — use after authorized DB changes)" style="-fx-text-fill: -t-text-muted;" />
                     </HBox>
                 </VBox>
             </ScrollPane>

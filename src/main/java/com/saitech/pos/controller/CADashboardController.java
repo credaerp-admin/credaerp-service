@@ -8,6 +8,7 @@ import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.ExportStatusPopup;
 import com.saitech.pos.util.TableFormatUtil;
+import com.saitech.pos.util.GstPeriodUtil;
 import com.saitech.pos.model.ColumnType;
 import com.saitech.pos.util.UiUtil;
 import javafx.application.Platform;
@@ -49,8 +50,7 @@ public class CADashboardController implements Initializable {
     private String currentPeriod;
 
 
-    @FXML private ComboBox<String> monthSelector;
-    @FXML private ComboBox<Integer> yearSelector;
+    @FXML private ComboBox<String> periodSelector;
     
     @FXML private Label lblTotalSales;
     @FXML private Label lblTotalPurchase;
@@ -119,20 +119,36 @@ public class CADashboardController implements Initializable {
     }
 
     private void setupSelectors() {
-        for (Month month : Month.values()) {
-            monthSelector.getItems().add(month.name());
-        }
-        int currentYear = LocalDate.now().getYear();
-        // Range: 5 years back → 1 year ahead, so the upcoming year always shows
-        // without any manual intervention (auto-advances on Jan 1 of the new year).
-        for (int i = currentYear - 5; i <= currentYear + 1; i++) {
-            yearSelector.getItems().add(i);
-        }
-        monthSelector.setValue(LocalDate.now().getMonth().name());
-        yearSelector.setValue(currentYear);
+        // Load filing scheme from company settings — same as GstFilingController
+        String scheme = "MONTHLY";
+        try {
+            com.saitech.pos.model.CompanySettings cs = new com.saitech.pos.dao.CompanySettingsDAO().getSettings();
+            if (cs != null && cs.getGstFilingScheme() != null) scheme = cs.getGstFilingScheme();
+        } catch (Exception ignored) {}
 
-        monthSelector.setOnAction(e -> loadData());
-        yearSelector.setOnAction(e -> loadData());
+        java.util.List<String> periods = com.saitech.pos.service.GstDueDateService.allowedPeriods(scheme);
+        periodSelector.getItems().setAll(periods);
+
+        periodSelector.setConverter(new javafx.util.StringConverter<String>() {
+            @Override
+            public String toString(String p) {
+                if (p == null) return null;
+                if (p.endsWith("-Q1")) return p.substring(0, 4) + " Apr-Jun (Q1)";
+                if (p.endsWith("-Q2")) return p.substring(0, 4) + " Jul-Sep (Q2)";
+                if (p.endsWith("-Q3")) return p.substring(0, 4) + " Oct-Dec (Q3)";
+                if (p.endsWith("-Q4")) return p.substring(0, 4) + " Jan-Mar (Q4)";
+                if (p.endsWith("-FY")) return "FY " + p.substring(0, 4) + "-" + (Integer.parseInt(p.substring(0, 4)) + 1);
+                // Monthly: 2026-08 → "Aug 2026"
+                try {
+                    YearMonth ym = YearMonth.parse(p);
+                    return ym.getMonth().getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) + " " + ym.getYear();
+                } catch (Exception e) { return p; }
+            }
+            @Override public String fromString(String s) { return s; }
+        });
+
+        periodSelector.setValue(periods.get(0));
+        periodSelector.setOnAction(e -> loadData());
     }
 
     @FXML
@@ -200,11 +216,12 @@ public class CADashboardController implements Initializable {
     }
 
     private void loadData() {
-        Month month = Month.valueOf(monthSelector.getValue());
-        Integer year = yearSelector.getValue();
-        YearMonth ym = YearMonth.of(year, month);
-        LocalDate start = ym.atDay(1);
-        LocalDate end = ym.atEndOfMonth();
+        String period = periodSelector.getValue();
+        if (period == null) return;
+
+        GstPeriodUtil.DateRange range = GstPeriodUtil.parseRange(period);
+        LocalDate start = range.start();
+        LocalDate end = range.end();
 
         Task<Void> task = new Task<>() {
             @Override
@@ -217,7 +234,7 @@ public class CADashboardController implements Initializable {
                 Platform.runLater(() -> {
                     currentSummary = summary;
                     currentGstSummary = gstSummary;
-                    currentPeriod = monthSelector.getValue() + " " + yearSelector.getValue();
+                    currentPeriod = periodSelector.getValue();
                     
                     updateKpis(summary);
                     updateCharts(summary, trendData);

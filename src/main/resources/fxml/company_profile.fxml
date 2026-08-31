@@ -79,10 +79,35 @@
 
                     <Separator />
 
+                    <Label text="GST Filing Scheme" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
+                    <Label text="As per CBIC rules — select your scheme based on previous year's annual aggregate turnover" style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" />
+
+                    <GridPane hgap="10" vgap="10">
+                        <columnConstraints>
+                            <ColumnConstraints prefWidth="180" />
+                            <ColumnConstraints hgrow="ALWAYS" />
+                        </columnConstraints>
+
+                        <Label text="Filing Scheme" GridPane.rowIndex="0" GridPane.columnIndex="0" style="-fx-font-weight: bold;" />
+                        <ComboBox fx:id="gstFilingSchemeCombo" prefWidth="350" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+
+                        <Label text="Annual Aggregate\nTurnover (₹)" GridPane.rowIndex="1" GridPane.columnIndex="0" style="-fx-font-weight: bold;" />
+                        <TextField fx:id="annualTurnoverField" promptText="Previous FY aggregate turnover in ₹ (e.g., 45000000)" GridPane.rowIndex="1" GridPane.columnIndex="1" />
+                    </GridPane>
+
+                    <VBox spacing="4" style="-fx-background-color: #eaf4fb; -fx-padding: 10; -fx-background-radius: 6;">
+                        <Label text="📋 Scheme Eligibility (CBIC Rules):" style="-fx-font-weight: bold; -fx-font-size: 12px;" />
+                        <Label text="• Regular (Monthly) — Turnover &gt; ₹5 Crore: GSTR-1 by 11th, GSTR-3B by 20th of next month" style="-fx-font-size: 11px;" />
+                        <Label text="• QRMP Scheme — Turnover ≤ ₹5 Crore: GSTR-1/IFF quarterly by 13th, GSTR-3B by 22nd, PMT-06 monthly by 25th" style="-fx-font-size: 11px;" />
+                        <Label text="• Composition Scheme — Turnover ≤ ₹1.5 Crore: CMP-08 quarterly by 18th, GSTR-4 annually by 30th April" style="-fx-font-size: 11px;" />
+                    </VBox>
+
+                    <Separator />
+
                     <Label text="E-Invoice (IRN) Settings" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
                     <CheckBox fx:id="eInvoiceEnabledCheck" text="Enable E-Invoice (IRN Generation for B2B invoices)" />
                     <Label text="When enabled, B2B invoices will generate IRN via NIC portal" style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" />
-                    <Label text="Requires valid GSTIN and internet connection" style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" />
+                    <Label text="Mandatory for turnover &gt; ₹5 Crore (as per CBIC notification)" style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" />
                 </VBox>
             </TitledPane>
 

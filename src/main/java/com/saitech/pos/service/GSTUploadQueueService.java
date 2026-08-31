@@ -42,7 +42,9 @@ public class GSTUploadQueueService {
                     return;
                 }
 
-                // 2. Call GSP API
+                // 2. Call GSP API only if a production integration is configured.
+                // Current default service returns a controlled failure instead of
+                // simulating a fake GSTN upload.
                 GSTUploadService.UploadResponse response = uploadService.uploadToGsp(log, snap.get().jsonData());
 
                 // 3. Update Status
@@ -66,6 +68,8 @@ public class GSTUploadQueueService {
             GSTUploadService.UploadResponse response = uploadService.checkPortalStatus(log.getReferenceId());
             if (response.success() && "SUCCESS".equals(response.status())) {
                 gstUploadDAO.updateStatus(log.getId(), "SUCCESS", log.getReferenceId(), null);
+            } else if (!response.success()) {
+                gstUploadDAO.updateStatus(log.getId(), "FAILED", log.getReferenceId(), response.errorJson());
             }
         });
     }

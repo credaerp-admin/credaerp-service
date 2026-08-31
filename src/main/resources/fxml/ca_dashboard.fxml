@@ -31,8 +31,7 @@
                 </font>
             </Label>
             <HBox HBox.hgrow="ALWAYS" />
-            <ComboBox fx:id="monthSelector" prefWidth="150.0" promptText="Select Month" />
-            <ComboBox fx:id="yearSelector" prefWidth="100.0" promptText="Year" />
+            <ComboBox fx:id="periodSelector" prefWidth="260.0" promptText="Select Period" />
             <Button mnemonicParsing="false" onAction="#handleRefresh" styleClass="btn-primary" text="Refresh" />
             <Button mnemonicParsing="false" onAction="#handleExport" styleClass="btn-secondary" text="Export" />
         </HBox>

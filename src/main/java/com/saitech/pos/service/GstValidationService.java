@@ -1,6 +1,7 @@
 package com.saitech.pos.service;
 
 import com.saitech.pos.dao.TaxReportDAO;
+import com.saitech.pos.util.GstPeriodUtil;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -26,18 +27,15 @@ public class GstValidationService {
     public List<ValidationIssue> runFullFilingValidation(String taxPeriod) {
         logger.info("Running full GST filing validation for period: {}", taxPeriod);
         
-        // Derive dates from YYYY-MM
-        String[] parts = taxPeriod.split("-");
-        int year = Integer.parseInt(parts[0]);
-        int month = Integer.parseInt(parts[1]);
-        LocalDate startDate = LocalDate.of(year, month, 1);
-        LocalDate endDate = startDate.withDayOfMonth(startDate.lengthOfMonth());
+        GstPeriodUtil.DateRange range = GstPeriodUtil.parseRange(taxPeriod);
+        LocalDate startDate = range.start();
+        LocalDate endDate = range.end();
 
         // Clear existing open issues for this period to avoid duplicates
         validationDAO.clearOpenIssues(taxPeriod);
 
         // Run all validations
-        List<ValidationIssue> issues = runValidations(startDate, endDate);
+        List<ValidationIssue> issues = runValidations(taxPeriod, startDate, endDate);
 
         // Persist issues to database for the Correction Center
         for (ValidationIssue issue : issues) {
@@ -78,11 +76,15 @@ public class GstValidationService {
     }
 
     public List<ValidationIssue> runValidations(LocalDate startDate, LocalDate endDate) {
+        return runValidations(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM").format(startDate), startDate, endDate);
+    }
+
+    public List<ValidationIssue> runValidations(String taxPeriod, LocalDate startDate, LocalDate endDate) {
         List<ValidationIssue> issues = new ArrayList<>();
         logger.info("Running GST Validations for period {} to {}", startDate, endDate);
 
         validateOutwardSupplies(startDate, endDate, issues);
-        runReconValidations(startDate, endDate, issues);
+        runReconValidations(taxPeriod, issues);
         compareGstr1And3b(startDate, endDate, issues);
         validateGstr1InternalConsistency(startDate, endDate, issues);
         reconcileGstr1WithSalesRegister(startDate, endDate, issues);
@@ -167,8 +169,7 @@ public class GstValidationService {
         }
     }
 
-    private void runReconValidations(LocalDate startDate, LocalDate endDate, List<ValidationIssue> issues) {
-        String taxPeriod = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM").format(startDate);
+    private void runReconValidations(String taxPeriod, List<ValidationIssue> issues) {
         try {
             com.saitech.pos.dao.GstReconciliationDAO reconDao = new com.saitech.pos.dao.GstReconciliationDAO();
             List<Map<String, Object>> reconResults = reconDao.getGstr2bReconciliation(taxPeriod);

@@ -109,29 +109,39 @@ class TaxCalculationTest {
 
     @Test
     void testGetGstr3bReport_ItcBlocking() throws SQLException {
-        ResultSet mockRs = mock(ResultSet.class);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockRs);
+        ResultSet outwardRs = mock(ResultSet.class);
+        ResultSet purchaseRs = mock(ResultSet.class);
+        when(mockPreparedStatement.executeQuery()).thenReturn(outwardRs, purchaseRs);
 
-        // Mock 3 rows returned by the UNION ALL query for GSTR-3B
-        when(mockRs.next()).thenReturn(true, true, true, false);
-        when(mockRs.getString("table_code")).thenReturn("4(A)(5)", "4(B)", "4(D)");
-        when(mockRs.getString("metric")).thenReturn("ITC Available", "ITC Reversed", "Ineligible ITC");
-        when(mockRs.getBigDecimal("taxable_value")).thenReturn(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
-        when(mockRs.getBigDecimal("igst")).thenReturn(new BigDecimal("100.00"), new BigDecimal("50.00"), new BigDecimal("25.00"));
-        when(mockRs.getBigDecimal("cgst")).thenReturn(new BigDecimal("100.00"), new BigDecimal("50.00"), new BigDecimal("25.00"));
-        when(mockRs.getBigDecimal("sgst")).thenReturn(new BigDecimal("100.00"), new BigDecimal("50.00"), new BigDecimal("25.00"));
-        when(mockRs.getBigDecimal("total_tax")).thenReturn(new BigDecimal("300.00"), new BigDecimal("150.00"), new BigDecimal("75.00"));
-        when(mockRs.getString("note")).thenReturn("Books: Eligible ITC", "Books: Reversed ITC", "Books: Blocked/Ineligible ITC");
+        // Mock 3 purchase rows; DAO returns the full statutory GSTR-3B layout
+        // (3.1(a-e), 4(A)(3), 4(A)(5), 4(B), 4(D)).
+        when(outwardRs.next()).thenReturn(false);
+        when(purchaseRs.next()).thenReturn(true, true, true, false);
+        when(purchaseRs.getBigDecimal("taxable_value")).thenReturn(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        when(purchaseRs.getBigDecimal("igst_amount")).thenReturn(new BigDecimal("100.00"), new BigDecimal("50.00"), new BigDecimal("25.00"));
+        when(purchaseRs.getBigDecimal("cgst_amount")).thenReturn(new BigDecimal("100.00"), new BigDecimal("50.00"), new BigDecimal("25.00"));
+        when(purchaseRs.getBigDecimal("sgst_amount")).thenReturn(new BigDecimal("100.00"), new BigDecimal("50.00"), new BigDecimal("25.00"));
+        when(purchaseRs.getBigDecimal("cess_amount")).thenReturn(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        when(purchaseRs.getString("itc_claim_status")).thenReturn("CLAIMED", "CLAIMED", "CLAIMED");
+        when(purchaseRs.getString("stored_itc_eligibility")).thenReturn("ELIGIBLE", "REVERSED", "INELIGIBLE");
+        when(purchaseRs.getBoolean("is_reverse_charge")).thenReturn(false, false, false);
+        when(purchaseRs.getString("recon_status")).thenReturn("", "", "");
 
         List<Map<String, Object>> records = taxReportDAO.getGstr3bReport(LocalDate.now(), LocalDate.now(), "052026");
 
-        assertEquals(3, records.size());
+        assertEquals(9, records.size());
         
-        Map<String, Object> eligibleItc = records.get(0);
+        Map<String, Object> eligibleItc = records.stream()
+                .filter(r -> "4(A)(5)".equals(r.get("table_code")))
+                .findFirst()
+                .orElseThrow();
         assertEquals("4(A)(5)", eligibleItc.get("table_code"));
         assertEquals(new BigDecimal("300.00"), eligibleItc.get("total_tax"));
 
-        Map<String, Object> blockedItc = records.get(2);
+        Map<String, Object> blockedItc = records.stream()
+                .filter(r -> "4(D)".equals(r.get("table_code")))
+                .findFirst()
+                .orElseThrow();
         assertEquals("4(D)", blockedItc.get("table_code"));
         assertEquals(new BigDecimal("75.00"), blockedItc.get("total_tax"));
     }

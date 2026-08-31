@@ -7,25 +7,31 @@
 
 <VBox spacing="0" styleClass="root" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.GstFilingController">
     <!-- Header -->
-    <HBox alignment="CENTER_LEFT" spacing="15" style="-fx-background-color: -t-surface; -fx-padding: 15 20; -fx-border-width: 0 0 1 0; -fx-border-color: -t-border;">
-        <VBox spacing="2">
-            <Label text="GST Filing Workspace" style="-fx-font-size: 18px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
-            <Label text="Manage your end-to-end GST compliance and filing workflow" style="-fx-font-size: 12px; -fx-text-fill: -t-text-muted;" />
+    <HBox alignment="CENTER_LEFT" spacing="16" styleClass="gst-filing-header">
+        <StackPane styleClass="gst-header-icon">
+            <Label text="🧾" styleClass="gst-header-icon-label" />
+        </StackPane>
+        <VBox spacing="4">
+            <HBox alignment="CENTER_LEFT" spacing="8">
+                <Label text="GST Filing Workspace" styleClass="gst-header-title" />
+                <Label text="Compliance Ready" styleClass="gst-header-pill" />
+            </HBox>
+            <Label text="Prepare filing packs, reconcile GSTR-2B, and close GST periods with confidence" styleClass="gst-header-subtitle" />
         </VBox>
         <Region HBox.hgrow="ALWAYS" />
-        <HBox alignment="CENTER" spacing="10">
-            <Label text="Tax Period:" style="-fx-font-weight: bold; -fx-text-fill: -t-text-muted; -fx-font-size: 13px;" />
-            <ComboBox fx:id="periodSelector" prefWidth="150" styleClass="premium-combo" />
-            <Label fx:id="statusBadge" text="DRAFT" style="-fx-padding: 4 10; -fx-background-color: #f1f5f9; -fx-text-fill: #475569; -fx-background-radius: 4; -fx-font-weight: bold; -fx-font-size: 12px;" />
+        <HBox alignment="CENTER" spacing="10" styleClass="gst-period-card">
+            <Label text="Tax Period" styleClass="gst-period-label" />
+            <ComboBox fx:id="periodSelector" prefWidth="280" styleClass="premium-combo" />
+            <Label fx:id="statusBadge" text="DRAFT" styleClass="gst-status-badge" />
         </HBox>
     </HBox>
 
     <HBox spacing="0" VBox.vgrow="ALWAYS">
         <!-- Main Content Area -->
-        <TabPane fx:id="mainTabPane" tabClosingPolicy="UNAVAILABLE" styleClass="premium-tab-pane" HBox.hgrow="ALWAYS">
+        <TabPane fx:id="mainTabPane" tabClosingPolicy="UNAVAILABLE" styleClass="premium-tab-pane, gst-fixed-tab-pane" HBox.hgrow="ALWAYS">
             
             <!-- Dashboard Tab -->
-            <Tab text="Dashboard">
+            <Tab fx:id="dashboardTab" text="Dashboard">
                 <VBox spacing="20" style="-fx-padding: 20;">
                     <GridPane hgap="15" vgap="15">
                         <columnConstraints>
@@ -33,52 +39,52 @@
                             <ColumnConstraints percentWidth="33" />
                             <ColumnConstraints percentWidth="34" />
                         </columnConstraints>
-                        
-                        <!-- GSTR-1 Summary Card -->
+
+                        <!-- Card 1: Outward Supplies -->
                         <VBox GridPane.columnIndex="0" styleClass="report-workspace-card" style="-fx-padding: 15;">
-                            <Label text="Outward Supplies (GSTR-1)" style="-fx-font-weight: bold; -fx-text-fill: -t-text-muted;" />
+                            <Label fx:id="dashCard1Title" text="Outward Supplies (GSTR-1)" style="-fx-font-weight: bold; -fx-text-fill: -t-text-muted;" />
                             <HBox alignment="BOTTOM_LEFT" spacing="10">
                                 <Label fx:id="outwardTaxableLabel" text="0.00" style="-fx-font-size: 24px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
-                                <Label text="Taxable" style="-fx-font-size: 11px; -fx-padding: 0 0 5 0; -fx-text-fill: -t-text-muted;" />
+                                <Label fx:id="dashCard1Sub" text="Taxable" style="-fx-font-size: 11px; -fx-padding: 0 0 5 0; -fx-text-fill: -t-text-muted;" />
                             </HBox>
                             <Label fx:id="outwardTaxLabel" text="Tax: 0.00" style="-fx-font-size: 13px; -fx-text-fill: -t-warning;" />
                         </VBox>
 
-                        <!-- GSTR-2B Summary Card -->
+                        <!-- Card 2: ITC / PMT-06 -->
                         <VBox GridPane.columnIndex="1" styleClass="report-workspace-card" style="-fx-padding: 15;">
-                            <Label text="Inward Supplies (ITC)" style="-fx-font-weight: bold; -fx-text-fill: -t-text-muted;" />
+                            <Label fx:id="dashCard2Title" text="Inward Supplies (ITC)" style="-fx-font-weight: bold; -fx-text-fill: -t-text-muted;" />
                             <HBox alignment="BOTTOM_LEFT" spacing="10">
                                 <Label fx:id="inwardTaxableLabel" text="0.00" style="-fx-font-size: 24px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
-                                <Label text="Taxable" style="-fx-font-size: 11px; -fx-padding: 0 0 5 0; -fx-text-fill: -t-text-muted;" />
+                                <Label fx:id="dashCard2Sub" text="Taxable" style="-fx-font-size: 11px; -fx-padding: 0 0 5 0; -fx-text-fill: -t-text-muted;" />
                             </HBox>
                             <Label fx:id="inwardTaxLabel" text="Tax: 0.00" style="-fx-font-size: 13px; -fx-text-fill: -t-warning;" />
                         </VBox>
 
-                        <!-- GSTR-3B Net Liability Card -->
+                        <!-- Card 3: Net Liability / CMP-08 -->
                         <VBox GridPane.columnIndex="2" styleClass="report-workspace-card" style="-fx-padding: 15; -fx-background-color: rgba(15, 118, 110, 0.05);">
                             <HBox alignment="CENTER_LEFT" spacing="10">
-                                <Label text="Net Tax Liability (3B)" style="-fx-font-weight: bold; -fx-text-fill: -t-text-muted;" HBox.hgrow="ALWAYS" />
+                                <Label fx:id="dashCard3Title" text="Net Tax Liability (3B)" style="-fx-font-weight: bold; -fx-text-fill: -t-text-muted;" HBox.hgrow="ALWAYS" />
                                 <Region HBox.hgrow="ALWAYS"/>
                                 <Button fx:id="adjustItcBtn" text="✎ Set Opening ITC" onAction="#handleAdjustItc" style="-fx-background-color: transparent; -fx-text-fill: -color-primary; -fx-padding: 0; -fx-font-size: 11px; -fx-underline: true;" />
                             </HBox>
                             <HBox alignment="BOTTOM_LEFT" spacing="10">
                                 <Label fx:id="netLiabilityLabel" text="0.00" style="-fx-font-size: 24px; -fx-font-weight: 800; -fx-text-fill: -color-primary;" />
-                                <Label text="Payable" style="-fx-font-size: 11px; -fx-padding: 0 0 5 0; -fx-text-fill: -t-text-muted;" />
+                                <Label fx:id="dashCard3Sub" text="Payable" style="-fx-font-size: 11px; -fx-padding: 0 0 5 0; -fx-text-fill: -t-text-muted;" />
                             </HBox>
                             <Label fx:id="openingItcLabel" text="Opening ITC: 0.00" style="-fx-font-size: 12px; -fx-text-fill: -t-text-muted; -fx-padding: 5 0 0 0;" />
                         </VBox>
                     </GridPane>
-                    
+
                     <VBox spacing="5">
                         <Label text="Filing Action Center" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
-                        <Label text="* Verify all data before exporting JSON for GST portal upload" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
+                        <Label fx:id="dashActionHint" text="* Verify all data before exporting JSON for GST portal upload" style="-fx-text-fill: -t-text-muted; -fx-font-size: 11px;" />
                     </VBox>
                     <HBox spacing="15">
                         <Button text="1. Run Validations" onAction="#handleRunValidations" styleClass="btn-primary" prefWidth="180" prefHeight="40" />
                         <Button fx:id="fixIssuesBtn" text="🛠 Fix Issues" onAction="#handleFixIssues" styleClass="btn-warning" prefWidth="180" prefHeight="40" disable="true" />
                         <Button text="2. Review Return Data" onAction="#handleGenerateReturns" styleClass="btn-secondary" prefWidth="180" prefHeight="40" />
-                        <Button fx:id="exportJsonBtn" text="3. Export JSON" onAction="#handleExportJson" styleClass="btn-secondary" prefWidth="180" prefHeight="40" disable="true" />
-                        <Button fx:id="uploadToGstBtn" text="4. Upload to GST" onAction="#handleUploadToGst" styleClass="btn-secondary" prefWidth="180" prefHeight="40" disable="true" />
+                        <Button fx:id="exportJsonBtn" text="3. Export Filing Pack" onAction="#handleExportJson" styleClass="btn-secondary" prefWidth="180" prefHeight="40" disable="true" />
+                        <Button fx:id="uploadToGstBtn" text="4. Log GST ARN" onAction="#handleUploadToGst" styleClass="btn-secondary" prefWidth="180" prefHeight="40" disable="true" />
                         <Button fx:id="markFiledBtn" text="5. Mark as Filed" onAction="#handleMarkFiled" styleClass="btn-success" prefWidth="180" prefHeight="40" disable="true" />
                         <Region HBox.hgrow="ALWAYS" />
                     </HBox>
@@ -110,21 +116,62 @@
                 </VBox>
             </Tab>
 
-            <!-- GSTR-1 Tab -->
-            <Tab text="GSTR-1 Details">
+            <!-- GSTR-1 Tab (Monthly/QRMP) -->
+            <Tab fx:id="gstr1Tab" text="GSTR-1 Details">
                 <VBox spacing="10" style="-fx-padding: 10;">
-                    <HBox spacing="10">
+                    <HBox alignment="CENTER_LEFT" spacing="10">
                         <ComboBox fx:id="gstr1TableSelector" prefWidth="200" styleClass="premium-combo" />
                         <Region HBox.hgrow="ALWAYS" />
                         <TextField fx:id="gstr1SearchField" promptText="Search..." prefWidth="200" styleClass="premium-text-field" />
-                        <Button text="Export Excel" onAction="#handleExportGstr1" styleClass="btn-secondary" />
                     </HBox>
                     <TableView fx:id="gstr1Table" VBox.vgrow="ALWAYS" styleClass="reports-table" />
                 </VBox>
             </Tab>
 
-            <!-- GSTR-3B Tab -->
-            <Tab text="GSTR-3B Summary">
+            <!-- IFF Tab (QRMP only — optional monthly invoice upload for M1/M2) -->
+            <Tab fx:id="iffTab" text="IFF (Monthly Upload)">
+                <VBox spacing="15" style="-fx-padding: 20;">
+                    <Label text="📋 Invoice Furnishing Facility (IFF)" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+                    <Label text="IFF allows QRMP taxpayers to upload B2B invoices for Month 1 and Month 2 of the quarter, so your buyers can claim ITC without waiting for quarterly GSTR-1." style="-fx-text-fill: -t-text-muted; -fx-wrap-text: true;" />
+                    <VBox style="-fx-background-color: #fff8e1; -fx-padding: 12; -fx-background-radius: 8; -fx-border-color: #f9a825; -fx-border-radius: 8;" spacing="4">
+                        <Label text="⚠️  IFF is optional. If not filed, all invoices will be reported in the quarterly GSTR-1." style="-fx-font-weight: bold; -fx-text-fill: #e65100;" />
+                        <Label text="• Due Date: 13th of the next month (M1 and M2 only)" style="-fx-text-fill: #333;" />
+                        <Label text="• Only B2B invoices (not B2C) can be uploaded via IFF" style="-fx-text-fill: #333;" />
+                        <Label text="• IFF-uploaded invoices should NOT be re-entered in quarterly GSTR-1" style="-fx-text-fill: #333;" />
+                    </VBox>
+                    <HBox spacing="10">
+                        <Button text="📤 Generate IFF JSON" styleClass="btn-primary" prefHeight="36" onAction="#handleGenerateIff" />
+                        <Button text="📥 View Pending B2B Invoices" styleClass="btn-secondary" prefHeight="36" onAction="#handleViewIffInvoices" />
+                    </HBox>
+                    <TableView fx:id="iffTable" VBox.vgrow="ALWAYS" styleClass="reports-table">
+                        <placeholder><Label text="Select a QRMP quarter; IFF applies only to Month 1 and Month 2 B2B invoices." /></placeholder>
+                    </TableView>
+                </VBox>
+            </Tab>
+
+            <!-- PMT-06 Tab (QRMP only — monthly tax payment challan) -->
+            <Tab fx:id="pmt06Tab" text="PMT-06 Challan">
+                <VBox spacing="15" style="-fx-padding: 20;">
+                    <Label text="💳 PMT-06 — Monthly Tax Payment" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+                    <Label text="QRMP taxpayers must pay tax for Month 1 and Month 2 of each quarter via PMT-06 by the 25th of the following month. Month 3 tax is paid via GSTR-3B." style="-fx-text-fill: -t-text-muted; -fx-wrap-text: true;" />
+                    <VBox style="-fx-background-color: #e8f5e9; -fx-padding: 12; -fx-background-radius: 8; -fx-border-color: #43a047; -fx-border-radius: 8;" spacing="4">
+                        <Label text="✅ Two payment methods available:" style="-fx-font-weight: bold; -fx-text-fill: #1b5e20;" />
+                        <Label text="• Fixed Sum Method (FSM): 35% of last quarter's cash tax payment (pre-filled by portal)" style="-fx-text-fill: #333;" />
+                        <Label text="• Self-Assessment Method (SAM): Actual liability based on this month's supplies minus ITC" style="-fx-text-fill: #333;" />
+                        <Label text="Due Date: 25th of the following month (M1 and M2 of each quarter only)" style="-fx-text-fill: #555;" />
+                    </VBox>
+                    <HBox spacing="10">
+                        <Button text="🧮 Calculate SAM Liability" styleClass="btn-primary" prefHeight="36" onAction="#handleCalculatePmt06" />
+                        <Button text="📄 Generate PMT-06 Summary" styleClass="btn-secondary" prefHeight="36" onAction="#handleGeneratePmt06" />
+                    </HBox>
+                    <TableView fx:id="pmt06Table" VBox.vgrow="ALWAYS" styleClass="reports-table">
+                        <placeholder><Label text="Select a monthly period (M1 or M2 of a quarter) to compute PMT-06 liability." /></placeholder>
+                    </TableView>
+                </VBox>
+            </Tab>
+
+            <!-- GSTR-3B Tab (Monthly and QRMP) -->
+            <Tab fx:id="gstr3bTab" text="GSTR-3B Summary">
                 <VBox spacing="15" style="-fx-padding: 15;">
                     <Label text="Table 3.1: Details of Outward Supplies" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
                     <TableView fx:id="gstr3bOutwardTable" prefHeight="280" styleClass="reports-table" />
@@ -134,8 +181,51 @@
                 </VBox>
             </Tab>
 
-            <!-- Reconciliation Tab -->
-            <Tab text="Reconciliation">
+            <!-- CMP-08 Tab (Composition only) -->
+            <Tab fx:id="cmp08Tab" text="CMP-08 Challan">
+                <VBox spacing="15" style="-fx-padding: 20;">
+                    <Label text="📋 CMP-08 — Quarterly Statement-cum-Challan" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+                    <Label text="Composition taxpayers must file CMP-08 every quarter to declare and pay self-assessed tax. This replaces GSTR-3B for composition dealers." style="-fx-text-fill: -t-text-muted; -fx-wrap-text: true;" />
+                    <VBox style="-fx-background-color: #e3f2fd; -fx-padding: 12; -fx-background-radius: 8; -fx-border-color: #1976d2; -fx-border-radius: 8;" spacing="4">
+                        <Label text="ℹ️  Composition Scheme Filing Rules:" style="-fx-font-weight: bold; -fx-text-fill: #0d47a1;" />
+                        <Label text="• Tax Rate: 1% for traders, 5% for restaurants, 6% for service providers" style="-fx-text-fill: #333;" />
+                        <Label text="• Due Date: 18th of the month following the quarter end" style="-fx-text-fill: #333;" />
+                        <Label text="• You CANNOT collect GST from customers. Tax is paid from your own pocket." style="-fx-text-fill: #c62828; -fx-font-weight: bold;" />
+                        <Label text="• Filing is mandatory even for nil tax quarters" style="-fx-text-fill: #333;" />
+                    </VBox>
+                    <HBox spacing="10">
+                        <Button text="🧮 Calculate CMP-08 Tax" styleClass="btn-primary" prefHeight="36" onAction="#handleCalculateCmp08" />
+                        <Button text="📄 Generate CMP-08 Summary" styleClass="btn-secondary" prefHeight="36" onAction="#handleGenerateCmp08" />
+                    </HBox>
+                    <TableView fx:id="cmp08Table" VBox.vgrow="ALWAYS" styleClass="reports-table">
+                        <placeholder><Label text="Select a quarterly period to compute CMP-08 tax liability." /></placeholder>
+                    </TableView>
+                </VBox>
+            </Tab>
+
+            <!-- GSTR-4 Tab (Composition only — Annual) -->
+            <Tab fx:id="gstr4Tab" text="GSTR-4 Annual">
+                <VBox spacing="15" style="-fx-padding: 20;">
+                    <Label text="📋 GSTR-4 — Annual Return (Composition Taxpayers)" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+                    <Label text="GSTR-4 is the annual return filed by composition dealers consolidating all quarterly CMP-08 payments and inward supply details for the full financial year." style="-fx-text-fill: -t-text-muted; -fx-wrap-text: true;" />
+                    <VBox style="-fx-background-color: #f3e5f5; -fx-padding: 12; -fx-background-radius: 8; -fx-border-color: #7b1fa2; -fx-border-radius: 8;" spacing="4">
+                        <Label text="📅 GSTR-4 Key Facts:" style="-fx-font-weight: bold; -fx-text-fill: #4a148c;" />
+                        <Label text="• Due Date: 30th June of the following financial year" style="-fx-text-fill: #333;" />
+                        <Label text="• Covers: Full FY (April to March)" style="-fx-text-fill: #333;" />
+                        <Label text="• Includes: Outward supplies + inward supplies (RCM) + tax payments via CMP-08" style="-fx-text-fill: #333;" />
+                        <Label text="• Note: GSTR-9A is discontinued since FY 2019-20. Only GSTR-4 is required." style="-fx-text-fill: #555;" />
+                    </VBox>
+                    <HBox spacing="10">
+                        <Button text="📊 Generate GSTR-4 Preview" styleClass="btn-primary" prefHeight="36" onAction="#handleGenerateGstr4" />
+                        <Button text="📤 Export GSTR-4 Workpaper" styleClass="btn-secondary" prefHeight="36" onAction="#handleExportGstr4" />
+                    </HBox>
+                    <TableView fx:id="gstr4Table" VBox.vgrow="ALWAYS" styleClass="reports-table">
+                        <placeholder><Label text="Select a Financial Year period (e.g. 2025-FY) to generate GSTR-4 annual return data." /></placeholder>
+                    </TableView>
+                </VBox>
+            </Tab>
+            <!-- Reconciliation Tab (Monthly/QRMP — Composition has no ITC so hidden) -->
+            <Tab fx:id="reconTab" text="Reconciliation">
                 <VBox spacing="15" style="-fx-padding: 15;">
                     <HBox spacing="10" alignment="CENTER_LEFT">
                         <Label text="Books vs Portal Summary" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
@@ -182,7 +272,7 @@
             </Tab>
 
             <!-- Validations Tab -->
-            <Tab text="Validation Warnings">
+            <Tab fx:id="validationTab" text="Validation Warnings">
                 <VBox spacing="10" style="-fx-padding: 10;">
                     <HBox alignment="CENTER_LEFT" spacing="10">
                         <Label fx:id="validationCountLabel" text="0 Issues Found" style="-fx-font-weight: bold;" />
@@ -202,7 +292,7 @@
             </Tab>
 
             <!-- Upload History Tab -->
-            <Tab text="Upload History">
+            <Tab fx:id="uploadHistoryTab" text="Upload History">
                 <VBox spacing="10" style="-fx-padding: 10;">
                     <HBox alignment="CENTER_LEFT" spacing="10">
                         <Label text="Direct Portal Upload Logs" style="-fx-font-weight: bold;" />

@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 public class Gstr1JsonBuilder {
@@ -27,6 +28,15 @@ public class Gstr1JsonBuilder {
     }
 
     public String buildGstr1Json(String gstin, String periodMmYyyy, LocalDate start, LocalDate end) throws Exception {
+        return buildGstr1Json(gstin, periodMmYyyy, start, end, Set.of());
+    }
+
+    /**
+     * Builds a GSTR-1 upload JSON while excluding B2B invoices for months already
+     * furnished through IFF under QRMP. Month keys use yyyy-MM.
+     */
+    public String buildGstr1Json(String gstin, String periodMmYyyy, LocalDate start, LocalDate end,
+                                 Set<String> iffFurnishedMonthKeys) throws Exception {
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("gstin", gstin);
         
@@ -39,6 +49,7 @@ public class Gstr1JsonBuilder {
         
         List<Map<String, Object>> allRows = taxReportDAO.getGSTR1Report(start, end);
         if (allRows == null) allRows = new ArrayList<>();
+        allRows = excludeIffFurnishedB2bRows(allRows, iffFurnishedMonthKeys);
 
         // Rule 9 aggregate turnover: net outward taxable (sales sections add; CDNR/CDNUR subtract) — same basis as filing recon.
         BigDecimal curGt = GstGstr1TurnoverUtil.netOutwardTaxableFromGstr1Rows(allRows);
@@ -58,6 +69,34 @@ public class Gstr1JsonBuilder {
         root.put("cdnur", buildCdnur(allRows));
         root.put("hsn", buildHsn(hsnRows));
         root.put("nil", buildNil(allRows));
+
+        ObjectMapper mapper = new ObjectMapper();
+        mapper.enable(SerializationFeature.INDENT_OUTPUT);
+        return mapper.writeValueAsString(root);
+    }
+
+    public String buildIffJson(String gstin, String periodMmYyyy, LocalDate start, LocalDate end) throws Exception {
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("gstin", gstin);
+
+        String portalFp = periodMmYyyy;
+        if (periodMmYyyy.length() == 6 && periodMmYyyy.startsWith("20")) {
+            portalFp = periodMmYyyy.substring(4) + periodMmYyyy.substring(0, 4);
+        }
+        root.put("fp", portalFp);
+
+        List<Map<String, Object>> allRows = taxReportDAO.getGSTR1Report(start, end);
+        if (allRows == null) allRows = new ArrayList<>();
+
+        List<Map<String, Object>> b2bRows = allRows.stream()
+                .filter(r -> "B2B".equalsIgnoreCase((String) r.get("section")))
+                .collect(Collectors.toList());
+        BigDecimal curGt = GstGstr1TurnoverUtil.netOutwardTaxableFromGstr1Rows(b2bRows);
+        BigDecimal gt = taxReportDAO.getPreviousFinancialYearTurnover(start);
+
+        root.put("gt", scale(gt));
+        root.put("cur_gt", scale(curGt));
+        root.put("b2b", buildB2b(b2bRows));
 
         ObjectMapper mapper = new ObjectMapper();
         mapper.enable(SerializationFeature.INDENT_OUTPUT);
@@ -99,8 +138,7 @@ public class Gstr1JsonBuilder {
                 
                 invNode.put("pos", firstRow.get("pos_state"));
                 
-                Boolean isRc = (Boolean) firstRow.get("reverse_charge");
-                invNode.put("rchrg", (isRc != null && isRc) ? "Y" : "N");
+                invNode.put("rchrg", normalizeReverseCharge(firstRow.get("reverse_charge")));
                 invNode.put("inv_typ", "R");
 
                 List<Map<String, Object>> itmsList = new ArrayList<>();
@@ -353,7 +391,7 @@ public class Gstr1JsonBuilder {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("num", num++);
             item.put("hsn_sc", row.get("hsn"));
-            item.put("desc", row.get("item_name") != null ? row.get("item_name") : "Medicines");
+            item.put("desc", firstNonBlank(row.get("hsn_description"), row.get("item_name"), "Medicines"));
             item.put("uqc", normalizeUqc((String) row.get("uqc")));
             item.put("qty", scale(getBigDecimal(row.get("unit_qty"))));
             item.put("val", scale(getBigDecimal(row.get("total"))));
@@ -406,6 +444,28 @@ public class Gstr1JsonBuilder {
                 .collect(Collectors.toList());
     }
 
+    private List<Map<String, Object>> excludeIffFurnishedB2bRows(List<Map<String, Object>> allRows,
+                                                                 Set<String> iffFurnishedMonthKeys) {
+        if (iffFurnishedMonthKeys == null || iffFurnishedMonthKeys.isEmpty()) {
+            return allRows;
+        }
+        return allRows.stream()
+                .filter(row -> {
+                    String section = row.get("section") != null ? row.get("section").toString() : "";
+                    if (!"B2B".equalsIgnoreCase(section)) return true;
+                    String monthKey = monthKey(row.get("invoice_date"));
+                    return monthKey.isBlank() || !iffFurnishedMonthKeys.contains(monthKey);
+                })
+                .collect(Collectors.toList());
+    }
+
+    private String monthKey(Object dateObj) {
+        if (dateObj instanceof LocalDate d) return d.toString().substring(0, 7);
+        if (dateObj instanceof java.sql.Date d) return d.toLocalDate().toString().substring(0, 7);
+        if (dateObj != null && dateObj.toString().length() >= 7) return dateObj.toString().substring(0, 7);
+        return "";
+    }
+
     private BigDecimal getBigDecimal(Object value) {
         if (value == null) return BigDecimal.ZERO;
         if (value instanceof BigDecimal) return (BigDecimal) value;
@@ -448,5 +508,21 @@ public class Gstr1JsonBuilder {
         if (normalized.contains("ML")) return "MLT";
         if (normalized.contains("LTR")) return "LTR";
         return "OTH";
+    }
+
+    private String normalizeReverseCharge(Object raw) {
+        if (raw instanceof Boolean b) return b ? "Y" : "N";
+        if (raw == null) return "N";
+        String v = raw.toString().trim();
+        return "Y".equalsIgnoreCase(v) || "TRUE".equalsIgnoreCase(v) || "1".equals(v) ? "Y" : "N";
+    }
+
+    private String firstNonBlank(Object... values) {
+        for (Object value : values) {
+            if (value == null) continue;
+            String text = value.toString().trim();
+            if (!text.isEmpty()) return text;
+        }
+        return "";
     }
 }

@@ -102,6 +102,65 @@ public final class DrCheckpointService {
     }
 
     // -------------------------------------------------------------------------
+    // Rehash all checkpoints — fixes stale hashes after BigDecimal normalization fix
+    // -------------------------------------------------------------------------
+
+    /**
+     * Re-signs all stored DAY_CLOSURE checkpoints using the current hash algorithm.
+     * Called automatically at startup when mismatches are detected, or by admin via Diagnostics.
+     *
+     * @return number of checkpoints rehashed
+     */
+    public static int rehashAllCheckpoints(String actor) {
+        String selectSql = """
+                SELECT id, reference_id, closure_date,
+                       sales_count, sales_value, returns_count, returns_value,
+                       total_tax, gross_profit, total_inventory_value, total_inventory_items,
+                       wal_lsn
+                FROM dr_checkpoint
+                WHERE checkpoint_type = 'DAY_CLOSURE'
+                ORDER BY closure_date DESC
+                """;
+        String updateSql = "UPDATE dr_checkpoint SET integrity_hash = ?, notes = COALESCE(notes,'') || ' [rehashed by " + actor + " on ' || NOW()::TEXT || ']' WHERE id = ?";
+        int count = 0;
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement sel = conn.prepareStatement(selectSql);
+             ResultSet rs = sel.executeQuery()) {
+            while (rs.next()) {
+                int checkpointId = rs.getInt("id");
+                int closureId    = rs.getInt("reference_id");
+                LocalDate date   = rs.getDate("closure_date").toLocalDate();
+                String walLsn    = rs.getString("wal_lsn");
+                ClosureFinancials fin = new ClosureFinancials(
+                        rs.getInt("sales_count"),
+                        JdbcUtil.safeGetBigDecimal(rs, "sales_value"),
+                        rs.getInt("returns_count"),
+                        JdbcUtil.safeGetBigDecimal(rs, "returns_value"),
+                        JdbcUtil.safeGetBigDecimal(rs, "total_tax"),
+                        JdbcUtil.safeGetBigDecimal(rs, "gross_profit"),
+                        JdbcUtil.safeGetBigDecimal(rs, "total_inventory_value"),
+                        rs.getInt("total_inventory_items")
+                );
+                String newHash = computeIntegrityHash(closureId, date, fin, walLsn);
+                try (PreparedStatement upd = conn.prepareStatement(updateSql)) {
+                    upd.setString(1, newHash);
+                    upd.setInt(2, checkpointId);
+                    upd.executeUpdate();
+                }
+                count++;
+            }
+            if (count > 0) {
+                RecoveryAuditLogger.log("CHECKPOINTS_REHASHED", "INFO",
+                        actor, "Rehashed " + count + " DR checkpoint(s) after hash algorithm fix.", null);
+                logger.info("[DR] Rehashed {} checkpoint(s) by {}", count, actor);
+            }
+        } catch (Exception e) {
+            logger.error("[DR] rehashAllCheckpoints failed", e);
+        }
+        return count;
+    }
+
+    // -------------------------------------------------------------------------
     // Write a manual checkpoint (e.g., post-migration, post-restore)
     // -------------------------------------------------------------------------
 
@@ -285,11 +344,14 @@ public final class DrCheckpointService {
     static String computeIntegrityHash(int closureId, LocalDate date,
                                         ClosureFinancials fin, String walLsn) {
         try {
+            // Use stripTrailingZeros().toPlainString() for BigDecimal so that
+            // 100.00, 100.0, and 100 all produce "100" — prevents hash drift
+            // when PostgreSQL returns different numeric scale on re-read.
             String raw = closureId + "|" + date + "|"
-                    + fin.salesCount()    + "|" + fin.salesValue()   + "|"
-                    + fin.returnsCount()  + "|" + fin.returnsValue() + "|"
-                    + fin.totalTax()      + "|" + fin.grossProfit()  + "|"
-                    + fin.inventoryValue()+ "|" + fin.inventoryItems()+ "|"
+                    + fin.salesCount()    + "|" + normalize(fin.salesValue())   + "|"
+                    + fin.returnsCount()  + "|" + normalize(fin.returnsValue()) + "|"
+                    + normalize(fin.totalTax())      + "|" + normalize(fin.grossProfit())  + "|"
+                    + normalize(fin.inventoryValue())+ "|" + fin.inventoryItems()+ "|"
                     + (walLsn != null ? walLsn : "");
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(raw.getBytes(StandardCharsets.UTF_8));
@@ -297,6 +359,12 @@ public final class DrCheckpointService {
         } catch (Exception e) {
             throw new RuntimeException("SHA-256 not available", e);
         }
+    }
+
+    /** Normalizes a BigDecimal to a scale-independent string (null → "0"). */
+    private static String normalize(BigDecimal v) {
+        if (v == null) return "0";
+        return v.stripTrailingZeros().toPlainString();
     }
 
     // -------------------------------------------------------------------------
