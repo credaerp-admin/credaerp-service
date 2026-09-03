@@ -6,9 +6,10 @@ cd /d "%~dp0\.."
 echo === Building CredaERP for Windows ===
 
 set APP_NAME=CredaERP
-if "%APP_VERSION%"=="" set APP_VERSION=2.1.0
 set MAIN_CLASS=com.saitech.pos.Launcher
-if "%FAT_JAR%"=="" set FAT_JAR=pos-2.1.0.jar
+for /f "usebackq delims=" %%v in (`mvn help:evaluate -Dexpression=project.version -q -DforceStdout`) do set PROJECT_VERSION=%%v
+if "%APP_VERSION%"=="" set APP_VERSION=%PROJECT_VERSION%
+if "%FAT_JAR%"=="" set FAT_JAR=pos-%PROJECT_VERSION%.jar
 set MODULES=java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml
 set OUTPUT_DIR=packaging\output\win
 

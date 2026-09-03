@@ -25,7 +25,8 @@ public class BackupManager {
         MANUAL("Manual"),
         SCHEDULED("Scheduled"),
         STARTUP_CATCH_UP("Startup Catch-up"),
-        EXIT("Exit");
+        EXIT("Exit"),
+        UPDATE_PRE_INSTALL("Software Update Pre-Install");
 
         private final String label;
 

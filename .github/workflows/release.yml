@@ -26,6 +26,15 @@ jobs:
           java-version: '25'
           distribution: 'temurin'
           cache: 'maven'
+
+      - name: Stamp release version
+        shell: bash
+        run: |
+          RELEASE_TAG="${{ github.event.inputs.tag_name || github.ref_name }}"
+          RELEASE_VERSION="${RELEASE_TAG#v}"
+          RELEASE_VERSION="${RELEASE_VERSION#V}"
+          echo "APP_VERSION=${RELEASE_VERSION}" >> "$GITHUB_ENV"
+          sed -i '' -E "s/^app\.version=.*/app.version=${RELEASE_VERSION}-PRO/" src/main/resources/config.properties
           
       - name: Make Script Executable
         run: chmod +x packaging/build-mac.sh
@@ -62,6 +71,15 @@ jobs:
           java-version: '25'
           distribution: 'temurin'
           cache: 'maven'
+
+      - name: Stamp release version
+        shell: bash
+        run: |
+          RELEASE_TAG="${{ github.event.inputs.tag_name || github.ref_name }}"
+          RELEASE_VERSION="${RELEASE_TAG#v}"
+          RELEASE_VERSION="${RELEASE_VERSION#V}"
+          echo "APP_VERSION=${RELEASE_VERSION}" >> "$GITHUB_ENV"
+          sed -i '' -E "s/^app\.version=.*/app.version=${RELEASE_VERSION}-PRO/" src/main/resources/config.properties
           
       - name: Make Script Executable
         run: chmod +x packaging/build-mac.sh
@@ -97,6 +115,16 @@ jobs:
           java-version: '25'
           distribution: 'temurin'
           cache: 'maven'
+
+      - name: Stamp release version
+        shell: pwsh
+        run: |
+          $releaseTag = "${{ github.event.inputs.tag_name || github.ref_name }}"
+          $releaseVersion = $releaseTag -replace '^[vV]', ''
+          "APP_VERSION=$releaseVersion" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          (Get-Content src/main/resources/config.properties) `
+            -replace '^app\.version=.*', "app.version=$releaseVersion-PRO" `
+            | Set-Content src/main/resources/config.properties
 
       - name: Install WiX Toolset
         shell: powershell
@@ -171,29 +199,54 @@ jobs:
           TAG: ${{ github.event.inputs.tag_name || github.ref_name }}
         shell: bash
         run: |
-          echo "Creating release in medicines-catalog for tag $TAG..."
+          set -euo pipefail
+          API_ROOT="https://api.github.com/repos/SAdhikari2/medicines-catalog"
+          AUTH_HEADER="Authorization: token $CATALOG_TOKEN"
+          ACCEPT_HEADER="Accept: application/vnd.github.v3+json"
+          echo "Publishing mirrored release in medicines-catalog for tag $TAG..."
           
-          RELEASE_RESPONSE=$(curl -s -X POST \
-            -H "Authorization: token $CATALOG_TOKEN" \
-            -H "Accept: application/vnd.github.v3+json" \
-            https://api.github.com/repos/SAdhikari2/medicines-catalog/releases \
-            -d "{
-              \"tag_name\": \"$TAG\",
-              \"name\": \"CredaERP Release $TAG\",
-              \"draft\": false,
-              \"prerelease\": false
-            }")
+          RELEASE_RESPONSE=$(curl -fsS \
+            -H "$AUTH_HEADER" \
+            -H "$ACCEPT_HEADER" \
+            "$API_ROOT/releases/tags/$TAG" || true)
+
+          if [ -z "$RELEASE_RESPONSE" ]; then
+            RELEASE_RESPONSE=$(curl -fsS -X POST \
+              -H "$AUTH_HEADER" \
+              -H "$ACCEPT_HEADER" \
+              "$API_ROOT/releases" \
+              -d "{
+                \"tag_name\": \"$TAG\",
+                \"name\": \"CredaERP Release $TAG\",
+                \"draft\": false,
+                \"prerelease\": false
+              }")
+          fi
           
           RELEASE_ID=$(echo "$RELEASE_RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
-          echo "Release created with ID: $RELEASE_ID"
+          echo "Using medicines-catalog release ID: $RELEASE_ID"
           
           for FILE in dist/CredaERP-Windows.exe dist/CredaERP-macOS-Intel.dmg dist/CredaERP-macOS-AppleSilicon.dmg; do
             FILENAME=$(basename "$FILE")
+            EXISTING_ASSET_ID=$(curl -fsS \
+              -H "$AUTH_HEADER" \
+              -H "$ACCEPT_HEADER" \
+              "$API_ROOT/releases/$RELEASE_ID/assets" \
+              | python3 -c "import sys,json; name='$FILENAME'; print(next((str(a['id']) for a in json.load(sys.stdin) if a.get('name') == name), ''))")
+
+            if [ -n "$EXISTING_ASSET_ID" ]; then
+              echo "Deleting existing mirrored asset $FILENAME..."
+              curl -fsS -X DELETE \
+                -H "$AUTH_HEADER" \
+                -H "$ACCEPT_HEADER" \
+                "$API_ROOT/releases/assets/$EXISTING_ASSET_ID"
+            fi
+
             echo "Uploading $FILENAME..."
-            curl -s -X POST \
-              -H "Authorization: token $CATALOG_TOKEN" \
+            curl -fsS -X POST \
+              -H "$AUTH_HEADER" \
               -H "Content-Type: application/octet-stream" \
               "https://uploads.github.com/repos/SAdhikari2/medicines-catalog/releases/$RELEASE_ID/assets?name=$FILENAME" \
-              --data-binary @"$FILE"
+              --data-binary @"$FILE" > /dev/null
             echo "✅ Uploaded $FILENAME"
           done

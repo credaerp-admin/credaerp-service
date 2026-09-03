@@ -1,12 +1,18 @@
 package com.saitech.pos.service;
 
+import com.saitech.pos.dao.CompanySettingsDAO;
+import com.saitech.pos.dao.GstQrmpActionDAO;
 import com.saitech.pos.dao.TaxReportDAO;
+import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.GstPeriodUtil;
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +21,9 @@ public class GstValidationService {
     private static final Logger logger = LoggerFactory.getLogger(GstValidationService.class);
     private final TaxReportDAO taxReportDAO;
     private final com.saitech.pos.dao.GstValidationDAO validationDAO;
+    private final CompanySettingsDAO companySettingsDAO;
+    private final GstQrmpActionDAO qrmpActionDAO;
+    private final CADashboardService dashboardService;
 
     // Standard GSTIN format regex (e.g., 27AAAAA0000A1Z5)
     private static final Pattern GSTIN_PATTERN = Pattern.compile("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$");
@@ -22,6 +31,9 @@ public class GstValidationService {
     public GstValidationService() {
         this.taxReportDAO = new TaxReportDAO();
         this.validationDAO = new com.saitech.pos.dao.GstValidationDAO();
+        this.companySettingsDAO = new CompanySettingsDAO();
+        this.qrmpActionDAO = new GstQrmpActionDAO();
+        this.dashboardService = new CADashboardService();
     }
 
     public List<ValidationIssue> runFullFilingValidation(String taxPeriod) {
@@ -85,12 +97,113 @@ public class GstValidationService {
 
         validateOutwardSupplies(startDate, endDate, issues);
         runReconValidations(taxPeriod, issues);
+        validateQrmpActionTraceability(taxPeriod, issues);
         compareGstr1And3b(startDate, endDate, issues);
         validateGstr1InternalConsistency(startDate, endDate, issues);
         reconcileGstr1WithSalesRegister(startDate, endDate, issues);
         reconcileGstr3bWithSalesRegister(startDate, endDate, issues);
         
         return issues;
+    }
+
+    private void validateQrmpActionTraceability(String taxPeriod, List<ValidationIssue> issues) {
+        if (!GstPeriodUtil.isQuarter(taxPeriod)) return;
+        try {
+            CompanySettings settings = companySettingsDAO.getSettings();
+            String scheme = settings != null && settings.getGstFilingScheme() != null
+                    ? settings.getGstFilingScheme().toUpperCase() : "MONTHLY";
+            if (!"QRMP".equals(scheme)) return;
+
+            String gstin = settings != null && settings.getGstin() != null ? settings.getGstin() : "YOUR_GSTIN";
+            List<String> months = GstPeriodUtil.monthKeys(taxPeriod);
+            for (int i = 0; i < Math.min(2, months.size()); i++) {
+                String month = months.get(i);
+                validateIffTrace(taxPeriod, month, gstin, issues);
+                validatePmt06Trace(taxPeriod, month, gstin, issues);
+            }
+        } catch (Exception e) {
+            logger.error("Error validating QRMP action traceability", e);
+        }
+    }
+
+    private void validateIffTrace(String quarterPeriod, String month, String gstin, List<ValidationIssue> issues) {
+        Optional<Map<String, Object>> action = qrmpActionDAO.getAction(gstin, quarterPeriod, month, "IFF");
+        YearMonth ym = YearMonth.parse(month);
+        boolean hasB2b = false;
+        for (Map<String, Object> row : taxReportDAO.getGSTR1Report(ym.atDay(1), ym.atEndOfMonth())) {
+            String section = String.valueOf(row.get("section"));
+            if ("B2B".equals(section) || "B2BA".equals(section)) {
+                hasB2b = true;
+                break;
+            }
+        }
+
+        if (hasB2b && action.isEmpty()) {
+            issues.add(new ValidationIssue(ValidationIssue.Severity.WARNING,
+                    "QRMP IFF decision not logged for " + month + ". Mark it FILED with ARN if uploaded, or SKIPPED if intentionally included in quarterly GSTR-1.",
+                    month, "QRMP IFF Traceability"));
+        }
+    }
+
+    private void validatePmt06Trace(String quarterPeriod, String month, String gstin, List<ValidationIssue> issues) {
+        BigDecimal calculated = expectedPmt06Amount(month);
+        Optional<Map<String, Object>> action = qrmpActionDAO.getAction(gstin, quarterPeriod, month, "PMT06");
+        if (action.isEmpty()) {
+            issues.add(new ValidationIssue(calculated.compareTo(BigDecimal.ZERO) > 0
+                            ? ValidationIssue.Severity.ERROR : ValidationIssue.Severity.WARNING,
+                    "QRMP PMT-06 payment/no-payment decision not logged for " + month
+                            + ". Calculated cash payable from books: ₹" + calculated + ".",
+                    month, "QRMP PMT-06 Traceability"));
+            return;
+        }
+
+        String status = String.valueOf(action.get().get("status"));
+        BigDecimal portal = (BigDecimal) action.get().get("portal_amount");
+        BigDecimal paid = (BigDecimal) action.get().getOrDefault("paid_amount", BigDecimal.ZERO);
+        if (paid == null) paid = BigDecimal.ZERO;
+        if ("RECONCILED".equals(status)) {
+            return;
+        }
+        if ("NO_PAYMENT".equals(status) && calculated.compareTo(BigDecimal.ZERO) > 0) {
+            issues.add(new ValidationIssue(ValidationIssue.Severity.WARNING,
+                    "PMT-06 marked NO_PAYMENT for " + month + " but ArogyaPOS calculated ₹" + calculated
+                            + " payable. Confirm ledger balance/portal reason in notes.",
+                    month, "QRMP PMT-06 Traceability"));
+        } else if ("PARTIAL_PAID".equals(status)) {
+            BigDecimal basis = portal != null ? portal : calculated;
+            issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR,
+                    "PMT-06 is partially paid for " + month + ". ArogyaPOS calculated ₹" + calculated
+                            + (portal != null ? ", GST portal expected ₹" + portal : "")
+                            + ", paid ₹" + paid + ". Balance on logged basis: ₹" + basis.subtract(paid).max(BigDecimal.ZERO)
+                            + ". Resolve by paying another PMT-06 challan, confirming cash ledger adjustment, or settling while filing quarterly GSTR-3B.",
+                    month, "QRMP PMT-06 Traceability"));
+        } else if ("EXCESS_PAID".equals(status)) {
+            issues.add(new ValidationIssue(ValidationIssue.Severity.WARNING,
+                    "PMT-06 paid amount for " + month + " is higher than the logged portal expected basis. ArogyaPOS calculated ₹"
+                            + calculated + (portal != null ? ", GST portal expected ₹" + portal : "")
+                            + ", paid ₹" + paid + ". Confirm cash ledger treatment before GSTR-3B.",
+                    month, "QRMP PMT-06 Traceability"));
+        } else if ("PAID".equals(status) && paid.compareTo(calculated) != 0) {
+            issues.add(new ValidationIssue(ValidationIssue.Severity.WARNING,
+                    "PMT-06 paid amount for " + month + " differs from ArogyaPOS calculated amount. Calculated ₹"
+                            + calculated + ", paid ₹" + paid + ". Verify GST portal cash/ITC ledger before GSTR-3B.",
+                    month, "QRMP PMT-06 Traceability"));
+        }
+
+        if (portal != null && portal.compareTo(calculated) != 0) {
+            issues.add(new ValidationIssue(ValidationIssue.Severity.WARNING,
+                    "GST portal expected PMT-06 amount for " + month + " differs from ArogyaPOS books. ArogyaPOS ₹"
+                            + calculated + ", portal expected ₹" + portal
+                            + ". Reconcile FSM vs SAM method, electronic cash/credit ledger, imported GSTR-2B, and missing sales/purchase entries before filing.",
+                    month, "QRMP PMT-06 Traceability"));
+        }
+    }
+
+    private BigDecimal expectedPmt06Amount(String month) {
+        YearMonth ym = YearMonth.parse(month);
+        com.saitech.pos.dto.DashboardSummary summary = dashboardService.getSummary(ym.atDay(1), ym.atEndOfMonth());
+        BigDecimal eligibleItc = summary.getItcAvailable().add(summary.getOpeningItc()).subtract(summary.getItcReversed());
+        return summary.getOutputTax().subtract(eligibleItc).max(BigDecimal.ZERO);
     }
 
     private void validateOutwardSupplies(LocalDate startDate, LocalDate endDate, List<ValidationIssue> issues) {

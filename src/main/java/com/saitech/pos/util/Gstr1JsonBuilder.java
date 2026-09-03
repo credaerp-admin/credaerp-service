@@ -88,15 +88,24 @@ public class Gstr1JsonBuilder {
         List<Map<String, Object>> allRows = taxReportDAO.getGSTR1Report(start, end);
         if (allRows == null) allRows = new ArrayList<>();
 
-        List<Map<String, Object>> b2bRows = allRows.stream()
-                .filter(r -> "B2B".equalsIgnoreCase((String) r.get("section")))
+        List<Map<String, Object>> iffRows = allRows.stream()
+                .filter(r -> "B2B".equalsIgnoreCase((String) r.get("section")) || "CDNR".equalsIgnoreCase((String) r.get("section")))
                 .collect(Collectors.toList());
-        BigDecimal curGt = GstGstr1TurnoverUtil.netOutwardTaxableFromGstr1Rows(b2bRows);
+        BigDecimal curGt = GstGstr1TurnoverUtil.netOutwardTaxableFromGstr1Rows(iffRows);
         BigDecimal gt = taxReportDAO.getPreviousFinancialYearTurnover(start);
 
         root.put("gt", scale(gt));
         root.put("cur_gt", scale(curGt));
-        root.put("b2b", buildB2b(b2bRows));
+        
+        List<Map<String, Object>> b2bList = buildB2b(iffRows);
+        if (!b2bList.isEmpty()) {
+            root.put("b2b", b2bList);
+        }
+        
+        List<Map<String, Object>> cdnrList = buildCdnr(iffRows);
+        if (!cdnrList.isEmpty()) {
+            root.put("cdnr", cdnrList);
+        }
 
         ObjectMapper mapper = new ObjectMapper();
         mapper.enable(SerializationFeature.INDENT_OUTPUT);

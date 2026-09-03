@@ -315,7 +315,7 @@ public class TaxReportDAO {
                 "    COALESCE(pitem.cess_amount, 0) as cess_amount " +
                 "  FROM purchase_invoice pinv " +
                 "  JOIN purchase_item pitem ON pinv.id = pitem.purchase_id AND pinv.tenant_id = pitem.tenant_id " +
-                "  WHERE pinv.invoice_date >= ? AND pinv.invoice_date <= ? AND pinv.tenant_id = ? " +
+                "  WHERE pinv.tenant_id = ? AND (pinv.itc_claim_status = 'CLAIMED' OR EXISTS (SELECT 1 FROM gst_portal_purchase_doc g WHERE g.tenant_id = pinv.tenant_id AND g.supplier_gstin = COALESCE(v.gst_no, '') AND g.document_number = pinv.invoice_no AND g.tax_period = ?)) " +
                 "  UNION ALL " +
                 "  SELECT " +
                 "    pr.purchase_id as purchase_invoice_id, " +
@@ -860,10 +860,10 @@ public class TaxReportDAO {
                 " SELECT sales_invoice_id, invoice_no, invoice_date, gstin, recipient_name, pos_state_code, gst_supply_category, " +
                 "   CASE WHEN COALESCE(pos_state_code, '') = ? THEN 'INTRA' ELSE 'INTER' END AS supply_nature, " +
                 "   bool_or(reverse_charge) AS reverse_charge, MAX(document_type) AS document_type, MAX(invoice_type) AS invoice_type, " +
-                "   rate, COALESCE(SUM(taxable_value), 0) AS taxable_value, COALESCE(SUM(cgst_amount), 0) AS total_cgst, " +
-                "   COALESCE(SUM(sgst_amount), 0) AS total_sgst, COALESCE(SUM(igst_amount), 0) AS total_igst, COALESCE(SUM(tax_amount), 0) AS total_tax, " +
-                "   COALESCE(SUM(line_cess), 0) AS cess_amount, " +
-                "   COALESCE(SUM(taxable_value + tax_amount + line_cess), 0) AS row_total_value, COALESCE(MAX(net_amount), 0) AS total_invoice_value, " +
+                "   rate, ROUND(COALESCE(SUM(taxable_value), 0), 2) AS taxable_value, ROUND(COALESCE(SUM(cgst_amount), 0), 2) AS total_cgst, " +
+                "   ROUND(COALESCE(SUM(sgst_amount), 0), 2) AS total_sgst, ROUND(COALESCE(SUM(igst_amount), 0), 2) AS total_igst, ROUND(COALESCE(SUM(tax_amount), 0), 2) AS total_tax, " +
+                "   ROUND(COALESCE(SUM(line_cess), 0), 2) AS cess_amount, " +
+                "   ROUND(COALESCE(SUM(taxable_value + tax_amount + line_cess), 0), 2) AS row_total_value, ROUND(COALESCE(MAX(net_amount), 0), 2) AS total_invoice_value, " +
                 "   bool_or(is_amendment) AS is_amendment, MAX(original_invoice_no) AS original_invoice_no, MAX(original_invoice_date) AS original_invoice_date " +
                 " FROM invoice_source " +
                 " GROUP BY sales_invoice_id, invoice_no, invoice_date, gstin, recipient_name, pos_state_code, gst_supply_category, rate" +
@@ -1060,13 +1060,13 @@ public class TaxReportDAO {
                 "  COUNT(DISTINCT item_id) AS item_count," +
                 "  COALESCE(SUM(unit_qty), 0) AS unit_qty," +
                 "  COALESCE(SUM(total_pieces), 0) AS total_pieces," +
-                "  COALESCE(SUM(taxable_value), 0) AS total_taxable," +
-                "  COALESCE(SUM(cgst_amount), 0) AS total_cgst," +
-                "  COALESCE(SUM(sgst_amount), 0) AS total_sgst," +
-                "  COALESCE(SUM(igst_amount), 0) AS total_igst," +
-                "  COALESCE(SUM(tax_amount), 0) AS total_tax," +
-                "  COALESCE(SUM(cess_amount), 0) AS total_cess," +
-                "  COALESCE(SUM(net_amount), 0) AS total_value" +
+                "  ROUND(COALESCE(SUM(taxable_value), 0), 2) AS total_taxable," +
+                "  ROUND(COALESCE(SUM(cgst_amount), 0), 2) AS total_cgst," +
+                "  ROUND(COALESCE(SUM(sgst_amount), 0), 2) AS total_sgst," +
+                "  ROUND(COALESCE(SUM(igst_amount), 0), 2) AS total_igst," +
+                "  ROUND(COALESCE(SUM(tax_amount), 0), 2) AS total_tax," +
+                "  ROUND(COALESCE(SUM(cess_amount), 0), 2) AS total_cess," +
+                "  ROUND(COALESCE(SUM(net_amount), 0), 2) AS total_value" +
                 " FROM hsn_base" +
                 " GROUP BY classification, hsn_code, item_name, uqc";
     }
@@ -1193,13 +1193,13 @@ public class TaxReportDAO {
                 "  COUNT(DISTINCT item_id) AS item_count, " +
                 "  COALESCE(SUM(unit_qty), 0) AS unit_qty, " +
                 "  COALESCE(SUM(total_pieces), 0) AS total_pieces, " +
-                "  COALESCE(SUM(taxable_value), 0) AS total_taxable, " +
-                "  COALESCE(SUM(cgst_amount), 0) AS total_cgst, " +
-                "  COALESCE(SUM(sgst_amount), 0) AS total_sgst, " +
-                "  COALESCE(SUM(igst_amount), 0) AS total_igst, " +
-                "  COALESCE(SUM(tax_amount), 0) AS total_tax, " +
-                "  COALESCE(SUM(cess_amount), 0) AS total_cess, " +
-                "  COALESCE(SUM(net_amount), 0) AS total_value " +
+                "  ROUND(COALESCE(SUM(taxable_value), 0), 2) AS total_taxable, " +
+                "  ROUND(COALESCE(SUM(cgst_amount), 0), 2) AS total_cgst, " +
+                "  ROUND(COALESCE(SUM(sgst_amount), 0), 2) AS total_sgst, " +
+                "  ROUND(COALESCE(SUM(igst_amount), 0), 2) AS total_igst, " +
+                "  ROUND(COALESCE(SUM(tax_amount), 0), 2) AS total_tax, " +
+                "  ROUND(COALESCE(SUM(cess_amount), 0), 2) AS total_cess, " +
+                "  ROUND(COALESCE(SUM(net_amount), 0), 2) AS total_value " +
                 "FROM hsn_inward_base " +
                 "GROUP BY hsn_code, uqc, item_name";
     }
@@ -1315,7 +1315,7 @@ public class TaxReportDAO {
                 " JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                 " JOIN sales_invoice sinv ON sr.sales_id = sinv.id AND sinv.tenant_id = sr.tenant_id " +
                 " WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ? " +
-                ") SELECT cat, SUM(taxable_value) as taxable, SUM(cgst_amount) as cgst, SUM(sgst_amount) as sgst, SUM(igst_amount) as igst, SUM(cess_amount) as cess FROM outward_base GROUP BY cat";
+                ") SELECT cat, ROUND(SUM(taxable_value), 2) as taxable, ROUND(SUM(cgst_amount), 2) as cgst, ROUND(SUM(sgst_amount), 2) as sgst, ROUND(SUM(igst_amount), 2) as igst, ROUND(SUM(cess_amount), 2) as cess FROM outward_base GROUP BY cat";
 
         String purchaseSql = "WITH purchase_rows AS (" +
                 "  SELECT " +
@@ -1340,7 +1340,7 @@ public class TaxReportDAO {
                 "  FROM purchase_invoice pinv " +
                 "  JOIN purchase_item pitem ON pinv.id = pitem.purchase_id AND pinv.tenant_id = pitem.tenant_id " +
                 "  LEFT JOIN vendor v ON pinv.vendor_id = v.id AND v.tenant_id = pinv.tenant_id " +
-                "  WHERE pinv.invoice_date >= ? AND pinv.invoice_date <= ? AND pinv.tenant_id = ? " +
+                "  WHERE pinv.tenant_id = ? AND (pinv.itc_claim_status = 'CLAIMED' OR EXISTS (SELECT 1 FROM gst_portal_purchase_doc g WHERE g.tenant_id = pinv.tenant_id AND g.supplier_gstin = COALESCE(v.gst_no, '') AND g.document_number = pinv.invoice_no AND g.tax_period = ?)) " +
                 "  UNION ALL " +
                 "  SELECT " +
                 "    pr.purchase_id as purchase_invoice_id, " +
@@ -1394,9 +1394,8 @@ public class TaxReportDAO {
 
             try (PreparedStatement ps = conn.prepareStatement(purchaseSql)) {
                 int idx = 1;
-                ps.setTimestamp(idx++, Timestamp.valueOf(start.atStartOfDay()));
-                ps.setTimestamp(idx++, Timestamp.valueOf(end.atTime(23, 59, 59)));
                 ps.setInt(idx++, tenantId);
+                ps.setString(idx++, filingPeriod);
                 ps.setTimestamp(idx++, Timestamp.valueOf(start.atStartOfDay()));
                 ps.setTimestamp(idx++, Timestamp.valueOf(end.atTime(23, 59, 59)));
                 ps.setInt(idx, tenantId);
