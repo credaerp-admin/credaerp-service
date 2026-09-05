@@ -101,6 +101,30 @@ public class SaleDAO {
         invoice.setPaymentStatus(SalePaymentUtil.determinePaymentStatus(normalizedPayments, headerNet));
         invoice.setPaidAmount(paidAmount);
         invoice.setBalanceAmount(balanceAmount);
+
+        // Gap Fix: Unregistered Retail Shop GST Suppression
+        // If the tenant is not GST registered, they cannot collect tax (must issue Bill of Supply).
+        // The tax components are zeroed out, and the base taxable amount absorbs the entire net amount.
+        com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+        if (cs != null && !cs.isGstRegistered()) {
+            invoice.setTaxAmount(BigDecimal.ZERO);
+            invoice.setCgstAmount(BigDecimal.ZERO);
+            invoice.setSgstAmount(BigDecimal.ZERO);
+            invoice.setIgstAmount(BigDecimal.ZERO);
+            invoice.setTaxableAmount(invoice.getNetAmount());
+            if (invoice.getItems() != null) {
+                for (SaleItem item : invoice.getItems()) {
+                    item.setTaxAmount(BigDecimal.ZERO);
+                    item.setCgstAmount(BigDecimal.ZERO);
+                    item.setSgstAmount(BigDecimal.ZERO);
+                    item.setIgstAmount(BigDecimal.ZERO);
+                    item.setCessAmount(BigDecimal.ZERO);
+                    item.setTaxableValue(item.getNetAmount());
+                    item.setTaxPercent(BigDecimal.ZERO);
+                }
+            }
+        }
+
         applyComplianceDefaults(invoice);
 
         int invoiceId = 0;
@@ -1359,6 +1383,28 @@ public class SaleDAO {
         try (Connection conn = DatabaseUtil.getConnection()) {
             conn.setAutoCommit(false);
 
+            // Gap Fix: Unregistered Retail Shop GST Suppression
+            // If the tenant is not GST registered, they cannot issue tax credit notes.
+            com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+            if (cs != null && !cs.isGstRegistered()) {
+                sr.setTaxAmount(BigDecimal.ZERO);
+                sr.setCgstAmount(BigDecimal.ZERO);
+                sr.setSgstAmount(BigDecimal.ZERO);
+                sr.setIgstAmount(BigDecimal.ZERO);
+                sr.setTotalAmount(sr.getNetAmount());
+                if (sr.getItems() != null) {
+                    for (SaleReturnItem item : sr.getItems()) {
+                        item.setTaxAmount(BigDecimal.ZERO);
+                        item.setCgstAmount(BigDecimal.ZERO);
+                        item.setSgstAmount(BigDecimal.ZERO);
+                        item.setIgstAmount(BigDecimal.ZERO);
+                        item.setCessAmount(BigDecimal.ZERO);
+                        item.setTaxableValue(item.getNetAmount());
+                        item.setTaxPercent(BigDecimal.ZERO);
+                    }
+                }
+            }
+
             if (sr.getReturnDate() != null && filingPeriodDAO.isPeriodLocked(conn, sr.getReturnDate().toLocalDate())) {
                 throw new IllegalStateException("GST Period is locked. No sales returns allowed for this date.");
             }
@@ -1367,6 +1413,21 @@ public class SaleDAO {
             }
             if (sr.getReturnDate() != null && yearEndDAO.isYearClosed(conn, sr.getReturnDate().toLocalDate())) {
                 throw new IllegalStateException("The financial year for this date is already closed. No sales returns allowed.");
+            }
+
+            // Statutory time limit for GST Credit Note: Nov 30th of the following Financial Year
+            SaleInvoice originalInvoice = getInvoiceById(conn, sr.getSalesId());
+            if (originalInvoice != null && originalInvoice.getInvoiceDate() != null) {
+                LocalDate invoiceDate = originalInvoice.getInvoiceDate().toLocalDate();
+                int invoiceYear = invoiceDate.getYear();
+                int invoiceMonth = invoiceDate.getMonthValue();
+                int endOfFyYear = (invoiceMonth >= 4) ? invoiceYear + 1 : invoiceYear;
+                LocalDate limitDate = LocalDate.of(endOfFyYear, 11, 30);
+                
+                LocalDate returnDate = sr.getReturnDate() != null ? sr.getReturnDate().toLocalDate() : LocalDate.now();
+                if (returnDate.isAfter(limitDate)) {
+                    throw new IllegalStateException("Statutory time limit exceeded: Cannot issue a GST Credit Note after Nov 30th of the following Financial Year (Limit: " + limitDate + ").");
+                }
             }
 
             SaleFinancialContext saleContext = getSaleFinancialContext(conn, sr.getSalesId());

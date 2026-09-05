@@ -907,9 +907,9 @@ public class TaxReportDAO {
                 "       CASE WHEN COALESCE(c.gst_no, '') ~ '^[0-9]{2}' THEN substring(c.gst_no from 1 for 2) ELSE ? END) AS pos_state_code, " +
                 "   COALESCE(sri.tax_percent, 0) AS rate, " +
                 "   COALESCE(NULLIF(sri.gst_supply_category, ''), NULLIF(t.tax_type, ''), 'TAXABLE') AS gst_supply_category, " +
-                "   COALESCE(SUM(sri.taxable_value), 0) AS taxable_value, " +
-                "   COALESCE(SUM(sri.cgst_amount), 0) AS total_cgst, COALESCE(SUM(sri.sgst_amount), 0) AS total_sgst, COALESCE(SUM(sri.igst_amount), 0) AS total_igst, " +
-                "   COALESCE(SUM(sri.tax_amount), 0) AS total_tax, COALESCE(SUM(sri.cess_amount), 0) AS cess_amount, COALESCE(SUM(sri.net_amount), 0) AS total_value, " +
+                "   ROUND(COALESCE(SUM(sri.taxable_value), 0), 2) AS taxable_value, " +
+                "   ROUND(COALESCE(SUM(sri.cgst_amount), 0), 2) AS total_cgst, ROUND(COALESCE(SUM(sri.sgst_amount), 0), 2) AS total_sgst, ROUND(COALESCE(SUM(sri.igst_amount), 0), 2) AS total_igst, " +
+                "   ROUND(COALESCE(SUM(sri.tax_amount), 0), 2) AS total_tax, ROUND(COALESCE(SUM(sri.cess_amount), 0), 2) AS cess_amount, ROUND(COALESCE(SUM(sri.net_amount), 0), 2) AS total_value, " +
                 "   CASE " +
                 "     WHEN UPPER(COALESCE(sinv.supply_type, '')) IN ('SEZ_WP','SEZWP','SEZ_WITH_PAYMENT','SEZ WITH PAYMENT') THEN 'SEZWP' " +
                 "     WHEN UPPER(COALESCE(sinv.supply_type, '')) IN ('SEZ_WOP','SEZWOP','SEZ_WITHOUT_PAYMENT','SEZ WITHOUT PAYMENT') THEN 'SEZWOP' " +

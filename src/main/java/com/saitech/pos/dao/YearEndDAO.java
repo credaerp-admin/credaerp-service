@@ -874,6 +874,26 @@ public class YearEndDAO {
             BigDecimal annualTurnover, BigDecimal itcAvailable, BigDecimal itcClaimed,
             int invoiceCount, int returnCount) {}
 
+    public GstAnnualSummary calculateAnnualGstSummary(java.time.LocalDate fyStart, java.time.LocalDate fyEnd) {
+        String sql = "SELECT id FROM financial_year_closure WHERE fy_start_date = ? AND fy_end_date = ? AND tenant_id = ? ORDER BY id DESC LIMIT 1";
+        try (java.sql.Connection conn = connectionProvider.getConnection();
+             java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDate(1, java.sql.Date.valueOf(fyStart));
+            ps.setDate(2, java.sql.Date.valueOf(fyEnd));
+            ps.setInt(3, tenantIdSupplier.getAsInt());
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return getGstAnnualSummary(rs.getInt("id"));
+                }
+            }
+        } catch (java.sql.SQLException e) {
+            logger.error("Failed to calculate annual GST summary", e);
+        }
+        return new GstAnnualSummary(java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
+                                    java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
+                                    java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, 0, 0);
+    }
+
     public GstAnnualSummary getGstAnnualSummary(int closureId) {
         String sql = "SELECT total_sales_taxable, total_sales_cgst, total_sales_sgst, total_sales_igst, total_sales_net, " +
                 "total_purchase_taxable, total_purchase_cgst, total_purchase_sgst, total_purchase_igst, total_purchase_net, " +

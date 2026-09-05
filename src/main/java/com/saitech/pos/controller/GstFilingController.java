@@ -124,6 +124,7 @@ public class GstFilingController implements Initializable {
     @FXML private Tab gstr3bTab;
     @FXML private Tab cmp08Tab;
     @FXML private Tab gstr4Tab;
+    @FXML private Tab gstr9Tab;
     @FXML private Tab reconTab;
     @FXML private Tab validationTab;
     @FXML private Tab uploadHistoryTab;
@@ -142,6 +143,7 @@ public class GstFilingController implements Initializable {
     @FXML private TableView<Map<String, Object>> pmt06Table;
     @FXML private TableView<Map<String, Object>> cmp08Table;
     @FXML private TableView<Map<String, Object>> gstr4Table;
+    @FXML private TableView<Map<String, Object>> gstr9Table;
 
     // GSTR-1
     @FXML
@@ -355,6 +357,7 @@ public class GstFilingController implements Initializable {
         setTabVisible(gstr3bTab,        isMonthly || isQrmp);
         setTabVisible(cmp08Tab,         isComposition);
         setTabVisible(gstr4Tab,         isComposition);
+        setTabVisible(gstr9Tab,         isMonthly || isQrmp);
         setTabVisible(reconTab,         isMonthly || isQrmp);   // Composition has no ITC
 
         // Rename GSTR-1 tab for QRMP (also covers IFF quarterly)
@@ -827,6 +830,75 @@ public class GstFilingController implements Initializable {
             } catch (Exception e) {
                 logger.error("Failed to generate CMP-08", e);
                 Platform.runLater(() -> AlertUtil.showError("CMP-08 Failed", e.getMessage()));
+            }
+        });
+    }
+
+    private List<Map<String, Object>> buildGstr9Rows() {
+        List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        try {
+            com.saitech.pos.dao.YearEndDAO yearEndDAO = new com.saitech.pos.dao.YearEndDAO();
+            com.saitech.pos.dao.YearEndDAO.GstAnnualSummary summary = yearEndDAO.calculateAnnualGstSummary(periodStart, periodEnd);
+            
+            Map<String, Object> m1 = new java.util.LinkedHashMap<>();
+            m1.put("Category", "Total Taxable Sales (Table 4)");
+            m1.put("Amount", String.format("₹ %.2f", summary.salesTaxable()));
+            rows.add(m1);
+            
+            Map<String, Object> m2 = new java.util.LinkedHashMap<>();
+            m2.put("Category", "Total Sales IGST");
+            m2.put("Amount", String.format("₹ %.2f", summary.salesIgst()));
+            rows.add(m2);
+            
+            Map<String, Object> m3 = new java.util.LinkedHashMap<>();
+            m3.put("Category", "Total Sales CGST");
+            m3.put("Amount", String.format("₹ %.2f", summary.salesCgst()));
+            rows.add(m3);
+            
+            Map<String, Object> m4 = new java.util.LinkedHashMap<>();
+            m4.put("Category", "Total Sales SGST");
+            m4.put("Amount", String.format("₹ %.2f", summary.salesSgst()));
+            rows.add(m4);
+            
+            Map<String, Object> m5 = new java.util.LinkedHashMap<>();
+            m5.put("Category", "Total ITC Available (Table 8A)");
+            m5.put("Amount", String.format("₹ %.2f", summary.itcAvailable()));
+            rows.add(m5);
+            
+            Map<String, Object> m6 = new java.util.LinkedHashMap<>();
+            m6.put("Category", "Total ITC Claimed (Table 6)");
+            m6.put("Amount", String.format("₹ %.2f", summary.itcClaimed()));
+            rows.add(m6);
+            
+        } catch (Exception e) {
+            logger.error("Failed to build GSTR-9 rows", e);
+        }
+        return rows;
+    }
+
+    @FXML
+    private void handleGenerateGstr9() {
+        AppExecutor.execute(() -> Platform.runLater(() -> setupDynamicTable(gstr9Table, buildGstr9Rows())));
+    }
+
+    @FXML
+    private void handleExportGstr9() {
+        AppExecutor.execute(() -> {
+            try {
+                CompanySettings settings = companySettingsDAO.getSettings();
+                String gstin = settings != null && settings.getGstin() != null ? settings.getGstin() : "YOUR_GSTIN";
+                com.saitech.pos.dao.YearEndDAO yearEndDAO = new com.saitech.pos.dao.YearEndDAO();
+                com.saitech.pos.dao.YearEndDAO.GstAnnualSummary summary = yearEndDAO.calculateAnnualGstSummary(periodStart, periodEnd);
+                String json = new com.saitech.pos.util.Gstr9JsonBuilder().buildGstr9Json(gstin, getFp(), summary);
+                File file = exportService.exportJson(getFp(), "GSTR9", json);
+                snapshotService.saveSnapshot(new GstReturnSnapshot(0, 0, gstin, getFp(), "GSTR9", json, "DRAFT", LocalDateTime.now()));
+                Platform.runLater(() -> {
+                    setupDynamicTable(gstr9Table, buildGstr9Rows());
+                    AlertUtil.showInfo("GSTR-9 Exported", "GSTR-9 Annual Return JSON exported successfully to:\n" + file.getAbsolutePath());
+                });
+            } catch (Exception e) {
+                logger.error("Failed to export GSTR-9", e);
+                Platform.runLater(() -> AlertUtil.showError("GSTR-9 Failed", e.getMessage()));
             }
         });
     }

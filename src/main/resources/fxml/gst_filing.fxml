@@ -7,22 +7,22 @@
 
 <VBox spacing="0" styleClass="root" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.GstFilingController">
     <!-- Header -->
-    <HBox alignment="CENTER_LEFT" spacing="16" styleClass="gst-filing-header">
-        <StackPane styleClass="gst-header-icon">
-            <Label text="🧾" styleClass="gst-header-icon-label" />
-        </StackPane>
-        <VBox spacing="4">
+    <padding><Insets top="15" right="15" bottom="0" left="15"/></padding>
+
+    <!-- Header Section -->
+    <HBox alignment="CENTER_LEFT" spacing="15">
+        <VBox>
             <HBox alignment="CENTER_LEFT" spacing="8">
-                <Label text="GST Filing Workspace" styleClass="gst-header-title" />
-                <Label text="Compliance Ready" styleClass="gst-header-pill" />
+                <Label text="GST Filing Workspace" style="-fx-font-size: 20px; -fx-font-weight: 800; -fx-text-fill: -t-text-primary;" />
+                <Label text="Compliance Ready" style="-fx-background-color: #E8F5E9; -fx-text-fill: #2E7D32; -fx-padding: 3 8; -fx-background-radius: 12; -fx-font-size: 11px; -fx-font-weight: bold;" />
             </HBox>
-            <Label text="Prepare filing packs, reconcile GSTR-2B, and close GST periods with confidence" styleClass="gst-header-subtitle" />
+            <Label text="Prepare filing packs, reconcile GSTR-2B, and close GST periods with confidence" style="-fx-text-fill: -t-text-muted; -fx-font-size: 13px;" />
         </VBox>
         <Region HBox.hgrow="ALWAYS" />
-        <HBox alignment="CENTER" spacing="10" styleClass="gst-period-card">
-            <Label text="Tax Period" styleClass="gst-period-label" />
-            <ComboBox fx:id="periodSelector" prefWidth="280" styleClass="premium-combo" />
-            <Label fx:id="statusBadge" text="DRAFT" styleClass="gst-status-badge" />
+        <HBox alignment="CENTER" spacing="10">
+            <Label text="Tax Period:" style="-fx-text-fill: -t-text-muted; -fx-font-size: 13px; -fx-font-weight: bold;" />
+            <ComboBox fx:id="periodSelector" prefWidth="250" style="-fx-background-color: -t-surface; -fx-border-color: -t-border; -fx-border-radius: 4; -fx-background-radius: 4;" />
+            <Label fx:id="statusBadge" text="DRAFT" style="-fx-background-color: #FFF3E0; -fx-text-fill: #E65100; -fx-padding: 6 12; -fx-background-radius: 16; -fx-font-weight: bold;" />
         </HBox>
     </HBox>
 
@@ -199,6 +199,27 @@
                     </HBox>
                     <TableView fx:id="cmp08Table" VBox.vgrow="ALWAYS" styleClass="reports-table">
                         <placeholder><Label text="Select a quarterly period to compute CMP-08 tax liability." /></placeholder>
+                    </TableView>
+                </VBox>
+            </Tab>
+
+            <!-- GSTR-9 Tab (Regular only — Annual) -->
+            <Tab fx:id="gstr9Tab" text="GSTR-9 Annual">
+                <VBox spacing="15" style="-fx-padding: 20;">
+                    <Label text="📋 GSTR-9 — Annual Return (Regular Taxpayers)" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+                    <Label text="GSTR-9 is the annual return required for regular taxpayers, consolidating all monthly/quarterly GSTR-1 and GSTR-3B filings for the financial year." style="-fx-text-fill: -t-text-muted; -fx-wrap-text: true;" />
+                    <VBox style="-fx-background-color: #e3f2fd; -fx-padding: 12; -fx-background-radius: 8; -fx-border-color: #1976d2; -fx-border-radius: 8;" spacing="4">
+                        <Label text="📅 GSTR-9 Key Facts:" style="-fx-font-weight: bold; -fx-text-fill: #0d47a1;" />
+                        <Label text="• Due Date: 31st December of the following financial year" style="-fx-text-fill: #333;" />
+                        <Label text="• Covers: Full FY (April to March)" style="-fx-text-fill: #333;" />
+                        <Label text="• Requirements: Mandatory if turnover exceeds ₹2 Crore (subject to Govt notifications)" style="-fx-text-fill: #333;" />
+                    </VBox>
+                    <HBox spacing="10">
+                        <Button text="📊 Generate GSTR-9 Preview" styleClass="btn-primary" prefHeight="36" onAction="#handleGenerateGstr9" />
+                        <Button text="📤 Export GSTR-9 Offline JSON" styleClass="btn-secondary" prefHeight="36" onAction="#handleExportGstr9" />
+                    </HBox>
+                    <TableView fx:id="gstr9Table" VBox.vgrow="ALWAYS" styleClass="reports-table">
+                        <placeholder><Label text="Select a Financial Year period (e.g. 2025-FY) to generate GSTR-9 annual return data." /></placeholder>
                     </TableView>
                 </VBox>
             </Tab>

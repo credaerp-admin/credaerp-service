@@ -51,6 +51,24 @@ public class PurchaseReturnDAO {
                 throw new IllegalStateException("The financial year for this date is already closed. No returns allowed.");
             }
 
+            // Statutory time limit for GST Debit Note: Nov 30th of the following Financial Year
+            if (pReturn.getPurchaseId() > 0) {
+                PurchaseDAO purchaseDAO = new PurchaseDAO();
+                com.saitech.pos.model.PurchaseInvoice originalInvoice = purchaseDAO.getInvoiceById(pReturn.getPurchaseId());
+                if (originalInvoice != null && originalInvoice.getInvoiceDate() != null) {
+                    java.time.LocalDate invoiceDate = originalInvoice.getInvoiceDate();
+                    int invoiceYear = invoiceDate.getYear();
+                    int invoiceMonth = invoiceDate.getMonthValue();
+                    int endOfFyYear = (invoiceMonth >= 4) ? invoiceYear + 1 : invoiceYear;
+                    java.time.LocalDate limitDate = java.time.LocalDate.of(endOfFyYear, 11, 30);
+                    
+                    java.time.LocalDate returnDate = pReturn.getReturnDate() != null ? pReturn.getReturnDate().toLocalDate() : java.time.LocalDate.now();
+                    if (returnDate.isAfter(limitDate)) {
+                        throw new IllegalStateException("Statutory time limit exceeded: Cannot issue a GST Debit Note after Nov 30th of the following Financial Year (Limit: " + limitDate + ").");
+                    }
+                }
+            }
+
             try {
                 String documentType = resolveDocumentType(pReturn);
                 String issueType = resolveIssueType(pReturn);

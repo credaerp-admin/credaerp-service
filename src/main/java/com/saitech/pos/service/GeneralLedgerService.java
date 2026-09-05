@@ -507,9 +507,17 @@ public final class GeneralLedgerService {
                 return;
             }
             LocalDate d = inv.getInvoiceDate();
+            com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+            boolean isRegistered = cs != null && cs.isGstRegistered();
+
             BigDecimal net = z(inv.getNetAmount());
-            BigDecimal tax = z(inv.getTaxAmount());
             BigDecimal other = z(inv.getOtherCharges());
+            
+            // Gap Fix: Unregistered Retail Shop ITC Suppression
+            // If the tenant is not GST registered, they cannot claim Input Tax Credit.
+            // The tax paid to the vendor is absorbed into the inventory cost (PURCHASES).
+            BigDecimal tax = isRegistered ? z(inv.getTaxAmount()) : BigDecimal.ZERO;
+            
             BigDecimal base = net.subtract(tax).subtract(other);
             if (base.compareTo(BigDecimal.ZERO) < 0) {
                 base = BigDecimal.ZERO;
@@ -519,6 +527,10 @@ public final class GeneralLedgerService {
             if (pur > 0 && base.compareTo(BigDecimal.ZERO) > 0) {
                 lines.add(new GlVoucherDAO.GlLine(pur, base, BigDecimal.ZERO, "Purchase " + inv.getInvoiceNo()));
             }
+
+            boolean isRcm = inv.isRcmApplicable();
+            // Only post GST lines if the company is registered
+            if (isRegistered) {
             // ─────────────────────────────────────────────────────────────────
             // GST TAX LINES: branch on Reverse Charge Mechanism (RCM) flag.
             //
@@ -531,7 +543,6 @@ public final class GeneralLedgerService {
             //   Cr RCM_OUT_CGST/SGST/IGST  (output tax liability to government)
             //   AP_TRADE credit = base only (tax excluded from vendor payable).
             // ─────────────────────────────────────────────────────────────────
-            boolean isRcm = inv.isRcmApplicable();
 
             // Collect CESS from line items (applies to both RCM and non-RCM)
             BigDecimal cessIn = BigDecimal.ZERO;
@@ -597,6 +608,7 @@ public final class GeneralLedgerService {
                 logger.info("GL RCM posting: invoice={} CGST={} SGST={} IGST={} Cess={}",
                         inv.getInvoiceNo(), rcmCgst, rcmSgst, rcmIgst, rcmCess);
             }
+            } // Close if (isRegistered)
 
             if (other.compareTo(BigDecimal.ZERO) > 0) {
                 int a = aid(acc, "OTHER_PURCHASE_CHARGES");
@@ -670,10 +682,13 @@ public final class GeneralLedgerService {
             }
             LocalDate d = pr.getReturnDate() != null ? pr.getReturnDate().toLocalDate() : LocalDate.now();
             BigDecimal net = z(pr.getNetAmount());
-            BigDecimal tax = z(pr.getTaxAmount());
+            com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+            boolean isRegistered = cs != null && cs.isGstRegistered();
+
+            BigDecimal tax = isRegistered ? z(pr.getTaxAmount()) : BigDecimal.ZERO;
 
             BigDecimal cessRev = BigDecimal.ZERO;
-            if (pr.getItems() != null) {
+            if (isRegistered && pr.getItems() != null) {
                 for (var it : pr.getItems()) {
                     if (it.getCessAmount() != null) {
                         cessRev = cessRev.add(z(it.getCessAmount()));
@@ -694,24 +709,26 @@ public final class GeneralLedgerService {
             if (pur > 0) {
                 lines.add(new GlVoucherDAO.GlLine(pur, BigDecimal.ZERO, base, "Purchase reversal"));
             }
-            if (z(pr.getCgstAmount()).compareTo(BigDecimal.ZERO) > 0) {
-                int a = aid(acc, "GST_IN_CGST");
-                if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, BigDecimal.ZERO, z(pr.getCgstAmount()), "ITC reversal"));
-            }
-            if (z(pr.getSgstAmount()).compareTo(BigDecimal.ZERO) > 0) {
-                int a = aid(acc, "GST_IN_SGST");
-                if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, BigDecimal.ZERO, z(pr.getSgstAmount()), "ITC reversal"));
-            }
-            if (z(pr.getIgstAmount()).compareTo(BigDecimal.ZERO) > 0) {
-                int a = aid(acc, "GST_IN_IGST");
-                if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, BigDecimal.ZERO, z(pr.getIgstAmount()), "ITC reversal"));
-            }
-            if (cessRev.compareTo(BigDecimal.ZERO) > 0) {
-                int a = aid(acc, "GST_IN_CESS");
-                if (a > 0) {
-                    lines.add(new GlVoucherDAO.GlLine(a, BigDecimal.ZERO, cessRev, "ITC CESS reversal"));
+            if (isRegistered) {
+                if (z(pr.getCgstAmount()).compareTo(BigDecimal.ZERO) > 0) {
+                    int a = aid(acc, "GST_IN_CGST");
+                    if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, BigDecimal.ZERO, z(pr.getCgstAmount()), "ITC reversal"));
                 }
-            }
+                if (z(pr.getSgstAmount()).compareTo(BigDecimal.ZERO) > 0) {
+                    int a = aid(acc, "GST_IN_SGST");
+                    if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, BigDecimal.ZERO, z(pr.getSgstAmount()), "ITC reversal"));
+                }
+                if (z(pr.getIgstAmount()).compareTo(BigDecimal.ZERO) > 0) {
+                    int a = aid(acc, "GST_IN_IGST");
+                    if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, BigDecimal.ZERO, z(pr.getIgstAmount()), "ITC reversal"));
+                }
+                if (cessRev.compareTo(BigDecimal.ZERO) > 0) {
+                    int a = aid(acc, "GST_IN_CESS");
+                    if (a > 0) {
+                        lines.add(new GlVoucherDAO.GlLine(a, BigDecimal.ZERO, cessRev, "ITC CESS reversal"));
+                    }
+                }
+            } // Close if (isRegistered)
 
             // Explicit Round-Off posting from pr.getRoundOff()
             BigDecimal roundOff = z(pr.getRoundOff());
