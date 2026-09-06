@@ -334,7 +334,7 @@ public final class ThermalPdfExporter {
 
     private static float tw(PDFont font, float sz, String t) throws IOException {
         try { return font.getStringWidth(san(nul(t, ""))) / 1000f * sz; }
-        catch (Exception _) { return t.length() * sz * 0.45f; }
+        catch (Exception ignored) { return t.length() * sz * 0.45f; }
     }
 
     private static float lh(float sz) { return sz + LINE_GAP; }

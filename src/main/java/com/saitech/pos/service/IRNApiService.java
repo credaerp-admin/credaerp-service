@@ -28,7 +28,7 @@ public class IRNApiService {
         ensureAuth();
         logger.info("Sending IRN Request for Invoice: {} to NIC API", request.getDocDtls().getNo());
         
-        try { Thread.sleep(1000); } catch (InterruptedException _) {}
+        try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
 
         EInvoiceResponse response = new EInvoiceResponse();
         // Simulation logic
