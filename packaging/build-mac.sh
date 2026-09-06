@@ -18,9 +18,11 @@ echo "=== Building CredaERP for macOS ==="
 
 # Ensure JAVA_HOME is set
 if [ -z "$JAVA_HOME" ]; then
-    # Auto-detect on macOS; falls back gracefully
+    # Auto-detect on macOS; prefers Java 21 LTS
     if /usr/libexec/java_home -v 21 &>/dev/null; then
         export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+    elif /usr/libexec/java_home -v 17 &>/dev/null; then
+        export JAVA_HOME=$(/usr/libexec/java_home -v 17)
     elif /usr/libexec/java_home &>/dev/null; then
         export JAVA_HOME=$(/usr/libexec/java_home)
     else

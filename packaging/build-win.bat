@@ -7,11 +7,33 @@ echo === Building CredaERP for Windows ===
 
 set APP_NAME=CredaERP
 set MAIN_CLASS=com.saitech.pos.Launcher
-for /f "usebackq delims=" %%v in (`mvn help:evaluate -Dexpression=project.version -q -DforceStdout`) do set PROJECT_VERSION=%%v
-if "%APP_VERSION%"=="" set APP_VERSION=%PROJECT_VERSION%
-if "%FAT_JAR%"=="" set FAT_JAR=pos-%PROJECT_VERSION%.jar
 set MODULES=java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml
 set OUTPUT_DIR=packaging\output\win
+
+echo Resolving project version...
+for /f "usebackq delims=" %%v in (`mvn help:evaluate -Dexpression^=project.version -q -DforceStdout 2^>nul`) do set PROJECT_VERSION=%%v
+
+rem Validate that the version looks like X.Y.Z and not a Maven error message
+echo %PROJECT_VERSION% | findstr /r "^[0-9][0-9]*\.[0-9]" >nul 2>&1
+if errorlevel 1 (
+    echo ERROR: Could not resolve project version. Got: %PROJECT_VERSION%
+    echo Falling back to reading pom.xml directly...
+    for /f "tokens=2 delims=<>" %%v in ('findstr /r "<version>" pom.xml') do (
+        echo %%v | findstr /r "^[0-9]" >nul 2>&1
+        if not errorlevel 1 (
+            set PROJECT_VERSION=%%v
+            goto :version_ok
+        )
+    )
+    echo ERROR: Could not determine project version from pom.xml either.
+    exit /b 1
+)
+:version_ok
+echo Detected project version: %PROJECT_VERSION%
+
+if "%APP_VERSION%"=="" set APP_VERSION=%PROJECT_VERSION%
+if "%FAT_JAR%"=="" set FAT_JAR=pos-%PROJECT_VERSION%.jar
+echo Main JAR: %FAT_JAR%
 
 if "%JAVA_HOME%"=="" (
     echo JAVA_HOME is not set. Please set it to your JDK 25 directory.
