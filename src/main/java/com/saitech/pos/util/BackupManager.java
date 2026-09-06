@@ -419,6 +419,26 @@ public class BackupManager {
                 return candidate.toString();
             }
         }
+
+        // GUI apps on macOS don't inherit PATH, so check common install locations
+        if (!System.getProperty("os.name", "").toLowerCase().contains("win")) {
+            String[] commonPaths = {
+                "/opt/homebrew/bin/" + exe,
+                "/usr/local/bin/" + exe,
+                "/Library/PostgreSQL/17/bin/" + exe,
+                "/Library/PostgreSQL/16/bin/" + exe,
+                "/Library/PostgreSQL/15/bin/" + exe,
+                "/Library/PostgreSQL/14/bin/" + exe,
+                "/Applications/Postgres.app/Contents/Versions/latest/bin/" + exe,
+                "/usr/bin/" + exe
+            };
+            for (String path : commonPaths) {
+                if (new java.io.File(path).canExecute()) {
+                    return path;
+                }
+            }
+        }
+
         return toolName; // fall back to system PATH
     }
 
