@@ -4,9 +4,8 @@ import com.saitech.pos.model.BusinessProfile;
 
 /**
  * Scoped tenant context for multi-tenant data isolation.
- * Uses Java 25 ScopedValue for superior performance and memory efficiency
- * in background tasks. Enterprise/SaaS mode is fail-closed: code must bind a
- * tenant through ScopedValue, SessionManager, or an explicit session tenant.
+ * Uses ThreadLocal for background tasks. Enterprise/SaaS mode is fail-closed: 
+ * code must bind a tenant through ThreadLocal, SessionManager, or an explicit session tenant.
  */
 public class TenantContext {
     private static volatile Integer sessionTenantId;
@@ -14,11 +13,11 @@ public class TenantContext {
     /**
      * The scoped value for the current tenant ID (used primarily by background threads).
      */
-    public static final ScopedValue<Integer> TENANT_ID = ScopedValue.newInstance();
+    public static final InheritableThreadLocal<Integer> TENANT_ID = new InheritableThreadLocal<>();
 
     /**
      * Get the current tenant ID.
-     * Priorities: ScopedValue > authenticated session > explicit test/bootstrap binding.
+     * Priorities: ThreadLocal > authenticated session > explicit test/bootstrap binding.
      * Missing tenant is a production isolation failure, so it throws instead of
      * silently falling back to tenant 1.
      */
@@ -35,7 +34,7 @@ public class TenantContext {
     }
 
     public static Integer getOptionalTenantId() {
-        if (TENANT_ID.isBound()) {
+        if (TENANT_ID.get() != null) {
             return TENANT_ID.get();
         }
         if (SessionManager.getCurrentUser() != null && SessionManager.getCurrentUser().getTenantId() > 0) {
@@ -95,7 +94,17 @@ public class TenantContext {
         if (tenantId <= 0) {
             throw new IllegalArgumentException("tenantId must be positive");
         }
-        ScopedValue.where(TENANT_ID, tenantId).run(task);
+        Integer previous = TENANT_ID.get();
+        try {
+            TENANT_ID.set(tenantId);
+            task.run();
+        } finally {
+            if (previous == null) {
+                TENANT_ID.remove();
+            } else {
+                TENANT_ID.set(previous);
+            }
+        }
     }
 
     /**
