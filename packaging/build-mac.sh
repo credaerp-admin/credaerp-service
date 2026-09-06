@@ -64,6 +64,7 @@ $JAVA_HOME/bin/jpackage \
   --java-options "-XX:+UseZGC" \
   --java-options "-XX:+ZGenerational" \
   --java-options "-Xmx1G" \
+  --java-options "--enable-preview" \
   --java-options "--enable-native-access=ALL-UNNAMED" \
   --icon assets/arogyapos_icon.icns
 
