@@ -97,6 +97,21 @@ public class ShortageController implements Initializable {
             if (event.getCompletion() != null) {
                 selectedItem = event.getCompletion().item;
                 itemSearchField.setText(selectedItem.getName());
+
+                // Auto-fill qty with item's pack size (e.g. 15 for a strip of 15 tabs)
+                int packQty = 1;
+                java.math.BigDecimal ps = selectedItem.getEffectivePackSize();
+                if (ps != null && ps.compareTo(java.math.BigDecimal.ONE) > 0) {
+                    packQty = ps.intValue();
+                }
+                if (manualQtyField != null) {
+                    manualQtyField.setText(String.valueOf(packQty));
+                    // Focus the qty field so user can quickly edit it (e.g. change 15 to 45)
+                    manualQtyField.requestFocus();
+                    manualQtyField.selectAll();
+                    // Pressing Enter in qty field adds the item directly
+                    manualQtyField.setOnAction(e -> handleAddItem());
+                }
             }
         });
 
@@ -104,10 +119,14 @@ public class ShortageController implements Initializable {
         itemSearchField.textProperty().addListener((obs, old, newVal) -> {
             if (selectedItem != null && !selectedItem.getName().equals(newVal)) {
                 selectedItem = null;
+                if (manualQtyField != null) {
+                    manualQtyField.setText("1");
+                    manualQtyField.setOnAction(null);
+                }
             }
         });
 
-        // Also allow pressing Enter to trigger add
+        // Pressing Enter in the search field adds the item directly
         itemSearchField.setOnAction(e -> handleAddItem());
     }
 
