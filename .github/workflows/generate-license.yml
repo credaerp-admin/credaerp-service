@@ -1,0 +1,67 @@
+name: Generate License Key
+
+on:
+  workflow_dispatch:
+    inputs:
+      business_name:
+        description: 'Business Name (e.g. Arogya Pharmacy)'
+        required: true
+        type: string
+      machine_id:
+        description: 'Machine ID (Hardware Fingerprint provided by client)'
+        required: true
+        type: string
+      plan:
+        description: 'License Plan'
+        required: true
+        type: choice
+        options:
+          - PREMIUM
+          - GROWTH
+          - STARTER
+      users:
+        description: 'Number of Users'
+        required: true
+        type: number
+        default: 1
+      validity_days:
+        description: 'Validity (in days)'
+        required: true
+        type: number
+        default: 365
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Generate License
+        env:
+          PRIVATE_KEY: ${{ secrets.LICENSE_PRIVATE_KEY }}
+        run: |
+          if [ -z "$PRIVATE_KEY" ]; then
+            echo "Error: LICENSE_PRIVATE_KEY secret is not set in GitHub repository settings!"
+            exit 1
+          fi
+          java .github/scripts/GenerateLicense.java \
+            "${{ inputs.business_name }}" \
+            "${{ inputs.machine_id }}" \
+            "${{ inputs.validity_days }}" \
+            "${{ inputs.plan }}" \
+            "${{ inputs.users }}" \
+            "$PRIVATE_KEY"
+
+      - name: Upload License Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: license_key.txt
+          path: license_key.txt
+          retention-days: 7
