@@ -133,8 +133,11 @@ public class PurchaseDAO {
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             String invNo = invoice.getInvoiceNo();
-            if (invNo == null || invNo.trim().isEmpty()) {
-                invNo = generateSequentialInvoiceNo(conn, "PURCHASE", withTrainingPrefix("PUR-"));
+            if (invNo == null || invNo.trim().isEmpty() || invNo.startsWith("PO-")) {
+                com.saitech.pos.model.CompanySettings settings = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+                String prefix = (settings != null && settings.getPurchasePrefix() != null && !settings.getPurchasePrefix().isBlank()) 
+                                ? settings.getPurchasePrefix() : "PUR-";
+                invNo = generateSequentialInvoiceNo(conn, "PURCHASE", withTrainingPrefix(prefix));
             }
             invoice.setInvoiceNo(invNo);
 

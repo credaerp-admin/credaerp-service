@@ -51,6 +51,12 @@ public class CompanyProfileController implements Initializable {
     @FXML
     private TextField websiteField;
     @FXML
+    private TextField invoicePrefixField;
+    @FXML
+    private TextField purchasePrefixField;
+    @FXML
+    private TextField returnPrefixField;
+    @FXML
     private TextField gstNoField;
     @FXML
     private TextField stateCodeField;
@@ -196,6 +202,9 @@ public class CompanyProfileController implements Initializable {
         setTextSafely(mobileField, settings.getMobile());
         setTextSafely(emailField, settings.getEmail());
         setTextSafely(websiteField, settings.getWebsite());
+        setTextSafely(invoicePrefixField, settings.getInvoicePrefix());
+        setTextSafely(purchasePrefixField, settings.getPurchasePrefix());
+        setTextSafely(returnPrefixField, settings.getReturnPrefix());
         setTextSafely(gstNoField, settings.getGstNo());
         setTextSafely(stateCodeField, settings.getStateCode());
         if (eInvoiceEnabledCheck != null) {
@@ -264,6 +273,9 @@ public class CompanyProfileController implements Initializable {
         if (mobileField != null) mobileField.setDisable(busy);
         if (emailField != null) emailField.setDisable(busy);
         if (websiteField != null) websiteField.setDisable(busy);
+        if (invoicePrefixField != null) invoicePrefixField.setDisable(busy);
+        if (purchasePrefixField != null) purchasePrefixField.setDisable(busy);
+        if (returnPrefixField != null) returnPrefixField.setDisable(busy);
         if (gstNoField != null) gstNoField.setDisable(busy);
         if (stateCodeField != null) stateCodeField.setDisable(busy);
         if (eInvoiceEnabledCheck != null) eInvoiceEnabledCheck.setDisable(busy);
@@ -385,6 +397,9 @@ public class CompanyProfileController implements Initializable {
         snapshot.setMobile(getTextSafely(mobileField));
         snapshot.setEmail(getTextSafely(emailField));
         snapshot.setWebsite(getTextSafely(websiteField));
+        snapshot.setInvoicePrefix(getTextSafely(invoicePrefixField));
+        snapshot.setPurchasePrefix(getTextSafely(purchasePrefixField));
+        snapshot.setReturnPrefix(getTextSafely(returnPrefixField));
         snapshot.setGstNo(getTextSafely(gstNoField));
         snapshot.setDrugLicenseNo(getTextSafely(drugLicenseNoField));
         snapshot.setFssaiNo(getTextSafely(fssaiNoField));

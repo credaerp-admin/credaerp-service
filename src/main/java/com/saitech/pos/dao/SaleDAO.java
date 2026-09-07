@@ -645,7 +645,10 @@ public class SaleDAO {
     }
 
     private String generateInvoiceNo(Connection conn) throws SQLException {
-        return generateSequentialInvoiceNo(conn, "SALE", withTrainingPrefix(Constants.INVOICE_PREFIX));
+        com.saitech.pos.model.CompanySettings settings = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+        String prefix = (settings != null && settings.getInvoicePrefix() != null && !settings.getInvoicePrefix().isBlank()) 
+                        ? settings.getInvoicePrefix() : Constants.INVOICE_PREFIX;
+        return generateSequentialInvoiceNo(conn, "SALE", withTrainingPrefix(prefix));
     }
 
     /**
@@ -1451,8 +1454,11 @@ public class SaleDAO {
 
             // Generate professional sequential return number if it's the default format
             String returnNo = sr.getReturnNo();
-            if (returnNo == null || returnNo.trim().isEmpty() || returnNo.startsWith("RTN-1")) {
-                returnNo = generateSequentialInvoiceNo(conn, "SALE_RETURN", withTrainingPrefix("S-RET-"));
+            if (returnNo == null || returnNo.trim().isEmpty()) {
+                com.saitech.pos.model.CompanySettings settings = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+                String prefix = (settings != null && settings.getReturnPrefix() != null && !settings.getReturnPrefix().isBlank()) 
+                                ? settings.getReturnPrefix() : "S-RET-";
+                returnNo = generateSequentialInvoiceNo(conn, "SALE_RETURN", withTrainingPrefix(prefix));
             }
             sr.setReturnNo(returnNo);
 

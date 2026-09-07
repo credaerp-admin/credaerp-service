@@ -62,6 +62,24 @@
                 </GridPane>
             </TitledPane>
 
+            <TitledPane text="Document Prefixes" expanded="true">
+                <GridPane hgap="10" vgap="10" style="-fx-padding: 10;">
+                    <columnConstraints>
+                        <ColumnConstraints prefWidth="120" />
+                        <ColumnConstraints hgrow="ALWAYS" />
+                    </columnConstraints>
+
+                    <Label text="Invoice Prefix" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                    <TextField fx:id="invoicePrefixField" promptText="SALE-" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+
+                    <Label text="Purchase Prefix" GridPane.rowIndex="1" GridPane.columnIndex="0" />
+                    <TextField fx:id="purchasePrefixField" promptText="PUR-" GridPane.rowIndex="1" GridPane.columnIndex="1" />
+
+                    <Label text="Return Prefix" GridPane.rowIndex="2" GridPane.columnIndex="0" />
+                    <TextField fx:id="returnPrefixField" promptText="RET-" GridPane.rowIndex="2" GridPane.columnIndex="1" />
+                </GridPane>
+            </TitledPane>
+
             <TitledPane text="GST &amp; E-Invoice" expanded="true">
                 <VBox spacing="15" style="-fx-padding: 10;">
                     <GridPane hgap="10" vgap="10">
