@@ -79,6 +79,10 @@ final class GstInvoiceFxRenderer {
         wrapper.setPrefHeight(1123);
         wrapper.setStyle("-fx-background-color: white;");
 
+        // Pass a latch to the background thread to await loading before snapshotting
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        wrapper.setUserData(latch);
+
         // Fit content height after page fully loads
         webView.getEngine().getLoadWorker().stateProperty().addListener((obs, old, state) -> {
             if (state == javafx.concurrent.Worker.State.SUCCEEDED) {
@@ -94,6 +98,9 @@ final class GstInvoiceFxRenderer {
                         wrapper.setMaxHeight(h);
                     }
                 } catch (Exception ignored) {}
+                latch.countDown();
+            } else if (state == javafx.concurrent.Worker.State.FAILED || state == javafx.concurrent.Worker.State.CANCELLED) {
+                latch.countDown();
             }
         });
 

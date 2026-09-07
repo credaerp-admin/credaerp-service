@@ -592,6 +592,13 @@ public class PrinterUtil {
 
         try (PDDocument pdf = new PDDocument()) {
             for (Node page : pages) {
+                // If the page contains a WebView, wait for it to load completely before snapshotting
+                if (page.getUserData() instanceof java.util.concurrent.CountDownLatch latch) {
+                    try {
+                        latch.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                        Thread.sleep(300); // Give FX thread a brief moment to render the frame
+                    } catch (InterruptedException ignored) {}
+                }
                 BufferedImage pageImage = capturePageImage(page);
                 addImagePage(pdf, pageImage);
             }
