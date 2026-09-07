@@ -7,193 +7,268 @@
         * { box-sizing: border-box; }
         body {
             margin: 0;
-            padding: 16px;
+            padding: 12px;
             background: #f2f4f7;
             color: #111;
-            font-family: "Courier New", monospace;
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 11px;
         }
         .invoice {
-            max-width: 900px;
+            max-width: 960px;
             margin: 0 auto;
             background: #fff;
-            border: 1px solid #111;
+            border: 1.5px solid #111;
         }
-        .thermal .invoice {
-            max-width: 78mm;
-        }
-        .row {
-            display: grid;
-            border-top: 1px solid #111;
-        }
-        .row:first-child {
-            border-top: 0;
-        }
-        .title-row {
-            text-align: center;
-            font-family: Arial, sans-serif;
-            font-size: 13px;
-            font-weight: 700;
-            padding: 6px 8px;
-            letter-spacing: 0.04em;
-        }
+        .thermal .invoice { max-width: 78mm; }
+
+        /* ── HEADER ── */
         .header-row {
-            grid-template-columns: 1fr 280px;
-        }
-        .party-row {
-            grid-template-columns: 1fr 280px;
-        }
-        .bottom-row {
-            grid-template-columns: 1fr 280px;
-        }
-        .thermal .header-row,
-        .thermal .party-row,
-        .thermal .bottom-row {
-            grid-template-columns: 1fr;
-        }
-        .cell {
-            padding: 6px 8px;
-            min-width: 0;
-        }
-        .cell.right-split {
-            border-left: 1px solid #111;
-        }
-        .pharmacy-name {
-            font-family: Arial, sans-serif;
-            font-size: 16px;
-            font-weight: 700;
-            text-transform: uppercase;
-            line-height: 1.2;
-            margin-bottom: 3px;
-        }
-        .muted {
-            font-size: 11px;
-            line-height: 1.35;
-        }
-        .kv {
             display: grid;
-            grid-template-columns: 92px 1fr;
-            gap: 8px;
-            font-size: 11px;
-            line-height: 1.35;
+            grid-template-columns: 1fr auto;
+            gap: 0;
+            padding: 8px 10px;
+            border-bottom: 1.5px solid #111;
+        }
+        .header-left { display: flex; align-items: flex-start; gap: 8px; }
+        .pharmacy-logo { width: 52px; height: 52px; object-fit: contain; border-radius: 4px; }
+        .pharmacy-info .pharmacy-name {
+            font-size: 20px;
+            font-weight: 900;
+            line-height: 1.1;
+            letter-spacing: 0.01em;
             margin-bottom: 2px;
         }
-        .kv strong {
-            font-weight: 700;
+        .pharmacy-info .addr { font-size: 10.5px; color: #333; line-height: 1.4; }
+        .pharmacy-info .contact { font-size: 10.5px; color: #333; }
+
+        .header-right {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
         }
+        .invoice-meta { text-align: right; }
+        .invoice-meta .inv-title {
+            font-size: 22px;
+            font-weight: 900;
+            letter-spacing: 0.04em;
+            line-height: 1;
+            margin-bottom: 4px;
+        }
+        .invoice-meta .inv-field {
+            font-size: 10.5px;
+            line-height: 1.5;
+        }
+        .invoice-meta .inv-field strong { font-weight: 700; }
+        .qr-block img { width: 80px; height: 80px; }
+
+        /* ── LICENSE BAR ── */
+        .license-bar {
+            border-bottom: 1px solid #111;
+            padding: 3px 10px;
+            font-size: 10px;
+            line-height: 1.5;
+            background: #fafafa;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0 12px;
+        }
+        .license-bar span { white-space: nowrap; }
+        .license-bar strong { font-weight: 700; }
+
+        /* ── PATIENT ROW ── */
+        .patient-row {
+            border-bottom: 1px solid #111;
+            padding: 5px 10px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0 24px;
+            font-size: 11px;
+        }
+        .patient-row .pf { white-space: nowrap; }
+        .patient-row .pf strong { font-weight: 700; margin-right: 4px; }
+
+        /* ── ITEM TABLE ── */
         table {
             width: 100%;
             border-collapse: collapse;
             table-layout: fixed;
-            font-size: 10.5px;
+            font-size: 10px;
         }
         thead th {
-            border-top: 1px solid #111;
-            border-bottom: 1px solid #111;
-            border-right: 1px solid #111;
-            padding: 5px 4px;
+            border-top: 1.5px solid #111;
+            border-bottom: 1.5px solid #111;
+            border-right: 1px solid #888;
+            padding: 4px 4px;
             text-align: left;
             font-weight: 700;
+            font-size: 10px;
+            background: #f8f8f8;
         }
-        thead th:last-child {
-            border-right: 0;
-        }
+        thead th:last-child { border-right: 0; }
+        thead th.num { text-align: right; }
         tbody td {
-            border-top: 1px solid #111;
-            border-right: 1px solid #111;
+            border-top: 1px solid #ddd;
+            border-right: 1px solid #ddd;
             padding: 4px 4px;
             vertical-align: top;
             word-break: break-word;
         }
-        tbody td:last-child {
-            border-right: 0;
-        }
-        .num {
-            text-align: right;
-        }
-        .note-line {
-            font-size: 10.5px;
-            line-height: 1.35;
-            margin-bottom: 4px;
-        }
-        .summary-row {
+        tbody td:last-child { border-right: 0; }
+        tbody tr:nth-child(even) td { background: #fafafa; }
+        .num { text-align: right; }
+
+        /* ── FOOTER (3-panel) ── */
+        .footer-row {
             display: grid;
-            grid-template-columns: 100px 1fr;
-            gap: 8px;
-            font-size: 11px;
-            margin-bottom: 3px;
+            grid-template-columns: 2fr 2fr 2fr;
+            border-top: 1.5px solid #111;
         }
-        .summary-row strong:last-child {
-            text-align: right;
+        .thermal .footer-row { grid-template-columns: 1fr; }
+        .footer-cell {
+            padding: 7px 10px;
+            min-width: 0;
         }
-        .grand {
-            font-family: Arial, sans-serif;
-            font-size: 16px;
+        .footer-cell + .footer-cell {
+            border-left: 1px solid #111;
+        }
+        .footer-title {
+            font-size: 10px;
             font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            margin-bottom: 4px;
+            color: #555;
         }
-        .signature-row {
-            display: grid;
-            grid-template-columns: 1fr auto;
-            gap: 16px;
-            border-top: 1px solid #111;
-            padding: 8px;
-            font-size: 11px;
+        .tax-line {
+            display: flex;
+            justify-content: space-between;
+            font-size: 10.5px;
+            margin-bottom: 2px;
         }
-        .signature-row .right {
+        .tax-line strong { font-weight: 700; }
+        .count-line {
+            display: flex;
+            justify-content: space-between;
+            font-size: 10.5px;
+            margin-bottom: 2px;
+        }
+        .net-payable-cell {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: flex-end;
+            padding: 10px 12px;
+        }
+        .net-label {
+            font-size: 12px;
+            font-weight: 700;
+            color: #444;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        .net-amount {
+            font-size: 26px;
+            font-weight: 900;
+            line-height: 1.1;
+            letter-spacing: 0.02em;
+        }
+        .billed-by {
+            font-size: 10.5px;
+            color: #555;
+            margin-top: 6px;
             text-align: right;
         }
-        @page {
-            size: A4;
-            margin: 8mm;
+        .billed-by strong { font-weight: 700; color: #111; }
+
+        /* ── WEBSITE STRIP ── */
+        .website-strip {
+            border-top: 1px solid #ccc;
+            text-align: center;
+            padding: 3px;
+            font-size: 10px;
+            color: #777;
+            background: #fafafa;
+        }
+
+        /* ── E-INVOICE ROW ── */
+        .einvoice-row {
+            border-bottom: 1px solid #111;
+            display: grid;
+            grid-template-columns: 1fr 90px;
+            font-size: 9.5px;
+            background: #fafafa;
+            padding: 3px 8px;
+        }
+
+        @page { size: A4; margin: 8mm; }
+        @media print {
+            body { background: #fff; padding: 0; }
         }
     </style>
 </head>
 <body class="{{layout_class}}">
-    <div class="invoice">
-        <div class="title-row">{{document_title}}</div>
+<div class="invoice">
 
-        <div class="row header-row">
-            <div class="cell">
+    <!-- HEADER -->
+    <div class="header-row">
+        <div class="header-left">
+            <div class="pharmacy-info">
                 <div class="pharmacy-name">{{pharmacy_name}}</div>
-                <div class="muted">{{pharmacy_address}}</div>
-                <div class="muted">Phone : {{pharmacy_phone}}</div>
-                <div class="muted">Email : {{pharmacy_email}}</div>
-                <div class="muted">GSTIN : {{pharmacy_gstin}}</div>
-                <div class="muted">DL No. : {{drug_licenses}}</div>
+                <div class="addr">{{pharmacy_address}}</div>
+                <div class="contact">{{pharmacy_phone}}{{pharmacy_email}}</div>
             </div>
-            <div class="cell right-split">
+        </div>
+        <div class="header-right">
+            <div class="invoice-meta">
+                <div class="inv-title">Invoice</div>
                 {{metadata_html}}
             </div>
-        </div>
-
-        <div class="row party-row">
-            <div class="cell">
-                {{customer_html}}
-            </div>
-            <div class="cell right-split">
-                <div class="kv"><strong>BILL TYPE</strong><span>GST INVOICE</span></div>
-            </div>
-        </div>
-
-        <table>
-        {{table_header}}
-            <tbody>{{item_rows}}</tbody>
-        </table>
-
-        <div class="row bottom-row">
-            <div class="cell">
-                <div class="note-line"><strong>Amount in Words :</strong> {{amount_in_words}}</div>
-                <div class="note-line"><strong>Terms &amp; Conditions :</strong> {{terms_conditions}}</div>
-                <div class="note-line"><strong>Return Policy :</strong> {{return_policy}}</div>
-            </div>
-            <div class="cell right-split">
-                {{summary_html}}
-            </div>
-        </div>
-
-        <div class="signature-row">
-            <div>For : {{signature_value}}</div>
-            <div class="right">{{signature_label}}</div>
+            {{qr_block}}
         </div>
     </div>
+
+    <!-- LICENSE BAR -->
+    {{license_bar_html}}
+
+    <!-- E-INVOICE ROW (if applicable) -->
+    {{einvoice_html}}
+
+    <!-- PATIENT ROW -->
+    <div class="patient-row">
+        {{customer_html}}
+    </div>
+
+    <!-- ITEM TABLE -->
+    <table>
+        {{table_header}}
+        <tbody>{{item_rows}}</tbody>
+    </table>
+
+    <!-- 3-PANEL FOOTER -->
+    <div class="footer-row">
+        <div class="footer-cell">
+            <div class="footer-title">Terms &amp; Conditions</div>
+            <div style="font-size:10px; line-height:1.5; color:#333;">{{terms_conditions}}</div>
+            <div style="font-size:10px; line-height:1.5; color:#333; margin-top:2px;">{{return_policy}}</div>
+            <div style="margin-top:28px; font-size:10px; color:#777; border-top:1px solid #ccc; padding-top:4px; text-align:center;">
+                Sign &amp; Stamp
+            </div>
+        </div>
+        <div class="footer-cell">
+            <div class="footer-title">Tax Summary</div>
+            {{summary_html}}
+        </div>
+        <div class="footer-cell net-payable-cell">
+            <div class="net-label">Net Payable</div>
+            <div class="net-amount">{{net_payable_html}}</div>
+            <div class="billed-by">Billed By: <strong>{{signature_label}}</strong></div>
+            <div style="font-size:9px;color:#aaa;margin-top:4px;">{{amount_in_words}}</div>
+        </div>
+    </div>
+
+    <!-- WEBSITE STRIP -->
+    <div class="website-strip">{{pharmacy_website}} &nbsp;|&nbsp; Powered by CredaERP</div>
+
+</div>
 </body>
 </html>
