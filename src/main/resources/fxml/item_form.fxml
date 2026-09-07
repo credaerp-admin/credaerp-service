@@ -169,32 +169,24 @@
             <!-- General / Technical Details -->
             <VBox spacing="15" styleClass="card">
                 <Label text="Technical Specifications" styleClass="card-title-small"/>
-                <GridPane hgap="15" vgap="12">
-                    <columnConstraints>
-                        <ColumnConstraints percentWidth="25" />
-                        <ColumnConstraints percentWidth="25" />
-                        <ColumnConstraints percentWidth="25" />
-                        <ColumnConstraints percentWidth="25" />
-                    </columnConstraints>
-
-                    <VBox fx:id="scheduleContainer" spacing="5" GridPane.columnIndex="0">
+                <FlowPane hgap="15" vgap="15">
+                    <VBox fx:id="scheduleContainer" spacing="5" prefWidth="180">
                         <Label text="Drug Schedule" styleClass="details-label"/>
                         <ComboBox fx:id="scheduleComboBox" promptText="Select Schedule" maxWidth="Infinity" styleClass="premium-combo"/>
                     </VBox>
-                    <VBox fx:id="unitContainer" spacing="5" GridPane.columnIndex="1">
+                    <VBox fx:id="unitContainer" spacing="5" prefWidth="180">
                         <Label text="Unit" styleClass="details-label"/>
                         <ComboBox fx:id="unitComboBox" promptText="Auto / Select Unit" maxWidth="Infinity" styleClass="premium-combo"/>
                     </VBox>
-                    <VBox fx:id="ratioContainer" spacing="5" GridPane.columnIndex="2" visible="false" managed="false">
+                    <VBox fx:id="ratioContainer" spacing="5" prefWidth="180" visible="false" managed="false">
                         <Label text="Ratio (Pack Size)" styleClass="details-label"/>
                         <TextField fx:id="ratioField" promptText="e.g. 10" styleClass="premium-text-field"/>
                     </VBox>
-                    <VBox fx:id="netContentContainer" spacing="5" GridPane.columnIndex="2" GridPane.columnSpan="2">
+                    <VBox fx:id="netContentContainer" spacing="5" prefWidth="250">
                         <Label text="Pack Size" styleClass="details-label"/>
                         <TextField fx:id="netContentField" promptText="e.g. 15 TABS, 100 ML, 1x10 CAP" styleClass="premium-text-field"/>
                     </VBox>
-
-                    <VBox fx:id="markupContainer" spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
+                    <VBox fx:id="markupContainer" spacing="5" prefWidth="180">
                         <Label text="Markup %" styleClass="details-label">
                             <tooltip>
                                 <Tooltip text="Markup % is used to auto-calculate Selling Price from Purchase Rate. e.g. PurchaseRate × (1 + Markup%) = SaleRate" />
@@ -202,17 +194,16 @@
                         </Label>
                         <TextField fx:id="markupField" promptText="0.00" styleClass="premium-text-field"/>
                     </VBox>
-                    <VBox fx:id="looseSaleContainer" spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1" GridPane.columnSpan="3">
-                        <HBox spacing="20" alignment="CENTER_LEFT" style="-fx-padding: 18 0 0 0;">
-                            <CheckBox fx:id="looseSaleCheckBox" text="Allow Loose Sale (Individual tablets/capsules)" style="-fx-text-fill: -t-text-primary; -fx-font-weight: 600;"/>
+                    <VBox fx:id="looseSaleContainer" spacing="5" prefWidth="350">
+                        <HBox spacing="20" alignment="CENTER_LEFT" style="-fx-padding: 22 0 0 0;">
+                            <CheckBox fx:id="looseSaleCheckBox" text="Allow Loose Sale (Individual items)" style="-fx-text-fill: -t-text-primary; -fx-font-weight: 600;"/>
                         </HBox>
                     </VBox>
-
-                    <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnSpan="4">
-                        <Label text="Notes / Remarks" styleClass="details-label"/>
-                        <TextArea fx:id="noteField" promptText="Any additional notes about this item..." prefRowCount="2" wrapText="true" styleClass="premium-text-area"/>
-                    </VBox>
-                </GridPane>
+                </FlowPane>
+                <VBox spacing="5">
+                    <Label text="Notes / Remarks" styleClass="details-label"/>
+                    <TextArea fx:id="noteField" promptText="Any additional notes about this item..." prefRowCount="2" wrapText="true" styleClass="premium-text-area"/>
+                </VBox>
             </VBox>
             <!-- Variants & Matrix (Retail Only) -->
             <VBox fx:id="variantSection" spacing="15" styleClass="card">
