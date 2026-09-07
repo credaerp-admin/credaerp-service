@@ -79,8 +79,7 @@ public final class AdvanceOrderPrintLayout {
                 List.of(
                         "1. This is a procurement request, not a tax invoice.",
                         "2. Please bring this slip at the time of pickup.",
-                        "3. Advance amount is non-forfeited but will be adjusted against the final bill.",
-                        "4. Order status can be tracked via phone: " + (settings != null ? settings.getPhone() : "-")
+                        "3. Advance amount is non-forfeited but will be adjusted against the final bill."
                 ),
                 null
         );

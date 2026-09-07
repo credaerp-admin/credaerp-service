@@ -121,6 +121,7 @@ final class GstInvoiceDocumentFactory {
                         firstNonBlank(safeInvoice.getCreatedByUsername(), "System"),
                         firstNonBlank(safeInvoice.getReferenceId(), safeInvoice.getTransactionId(), safeInvoice.getInvoiceNo()),
                         firstNonBlank(safeInvoice.getDocumentType(), "INV"),
+                        safeInvoice.getPaymentMode(),
                         safeInvoice.isReverseCharge() ? "Yes" : "No"),
                 lines,
                 new GstInvoiceDocument.SummarySection(

@@ -33,6 +33,7 @@ import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.stage.Stage;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URL;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -73,7 +74,7 @@ public class InvoiceHistoryController implements Initializable {
     @FXML
     private Label headerTitleLabel, headerSubtitleLabel;
     @FXML
-    private TableColumn<SaleInvoice, Double> amountCol;
+    private TableColumn<SaleInvoice, BigDecimal> amountCol;
     @FXML
     private TableColumn<SaleInvoice, String> statusCol;
     @FXML
@@ -170,13 +171,17 @@ public class InvoiceHistoryController implements Initializable {
         dateCol.setCellValueFactory(new PropertyValueFactory<>("invoiceDate"));
         customerCol.setCellValueFactory(new PropertyValueFactory<>("customerName"));
         amountCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
-        statusCol.setCellValueFactory(cellData -> {
-            SaleInvoice inv = cellData.getValue();
-            if ("Cancelled".equalsIgnoreCase(inv.getStatus())) {
-                return new javafx.beans.property.SimpleStringProperty("Cancelled");
+        amountCol.setCellFactory(column -> new TableCell<SaleInvoice, BigDecimal>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null
+                        ? null
+                        : item.setScale(2, RoundingMode.HALF_UP).toPlainString());
             }
-            String pStatus = inv.getPaymentStatus();
-            return new javafx.beans.property.SimpleStringProperty(pStatus != null && !pStatus.isEmpty() ? pStatus : "Paid");
+        });
+        statusCol.setCellValueFactory(cellData -> {
+            return new javafx.beans.property.SimpleStringProperty(displayInvoiceStatus(cellData.getValue()));
         });
 
         dateCol.setCellFactory(column -> new TableCell<SaleInvoice, LocalDateTime>() {
@@ -228,6 +233,18 @@ public class InvoiceHistoryController implements Initializable {
                 copySelectionToClipboard(invoiceTable);
             }
         });
+    }
+
+    static String displayInvoiceStatus(SaleInvoice invoice) {
+        if (invoice == null) {
+            return "";
+        }
+        String transactionStatus = invoice.getStatus();
+        if (transactionStatus != null && !transactionStatus.isBlank()) {
+            return transactionStatus;
+        }
+        String paymentStatus = invoice.getPaymentStatus();
+        return paymentStatus != null && !paymentStatus.isBlank() ? paymentStatus : "Paid";
     }
 
     private void copySelectionToClipboard(TableView<?> table) {

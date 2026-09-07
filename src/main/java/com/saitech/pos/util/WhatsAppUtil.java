@@ -1,6 +1,8 @@
 package com.saitech.pos.util;
 
 import com.saitech.pos.model.SaleInvoice;
+import com.saitech.pos.model.SaleReturn;
+import com.saitech.pos.model.AdvanceOrder;
 import java.awt.Desktop;
 import java.io.File;
 import java.net.URI;
@@ -52,6 +54,51 @@ public class WhatsAppUtil {
             Platform.runLater(() -> processWhatsAppForward(invoice, phone));
         }).start();
     }
+
+    public static void sendCreditNoteViaWhatsApp(SaleReturn creditNote, String customerName, String phone) {
+        com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+        if (creditNote == null) {
+            logger.warn("Skipping credit note WhatsApp delivery because credit note is missing");
+            return;
+        }
+        if (cs == null || !cs.isWhatsappEnabled()) {
+            logger.info("Skipping credit note WhatsApp delivery because WhatsApp is disabled in settings");
+            return;
+        }
+        if (phone == null || phone.trim().isEmpty()) {
+            logger.warn("Skipping credit note WhatsApp delivery for {} because customer phone is missing",
+                    creditNote.getReturnNo());
+            return;
+        }
+
+        new Thread(() -> {
+            if (!isInternetAvailable()) {
+                logger.info("No internet connection, skipping credit note WhatsApp integration");
+                return;
+            }
+            Platform.runLater(() -> processCreditNoteWhatsAppForward(creditNote, customerName, phone));
+        }, "credit-note-whatsapp").start();
+    }
+
+    public static void sendAdvanceOrderViaWhatsApp(AdvanceOrder order) {
+        com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+        if (order == null || cs == null || !cs.isWhatsappEnabled()) {
+            logger.info("Skipping advance order WhatsApp delivery because WhatsApp is disabled or order is missing");
+            return;
+        }
+        String phone = order.getCustomerPhone();
+        if (phone == null || phone.trim().isEmpty()) {
+            logger.warn("Skipping advance order WhatsApp delivery for {} because customer phone is missing", order.getOrderNo());
+            return;
+        }
+        new Thread(() -> {
+            if (!isInternetAvailable()) {
+                logger.info("No internet connection, skipping advance order WhatsApp integration");
+                return;
+            }
+            Platform.runLater(() -> processAdvanceOrderWhatsAppForward(order, phone));
+        }, "advance-order-whatsapp").start();
+    }
     
     private static void processWhatsAppForward(SaleInvoice invoice, String phone) {
         String cleanPhone = phone.replaceAll("[^0-9]", "");
@@ -82,8 +129,7 @@ public class WhatsAppUtil {
             
             String url = "https://web.whatsapp.com/send?phone=" + cleanPhone + "&text=" + encodedText;
             
-            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                Desktop.getDesktop().browse(new URI(url));
+            if (openWhatsAppUrl(url)) {
                 
                 Alert alert = new Alert(Alert.AlertType.INFORMATION);
                 alert.setTitle("WhatsApp Web Opened");
@@ -93,6 +139,87 @@ public class WhatsAppUtil {
             }
         } catch (Exception e) {
             logger.error("Failed to open WhatsApp web URL", e);
+        }
+    }
+
+    private static void processCreditNoteWhatsAppForward(SaleReturn creditNote, String customerName, String phone) {
+        String cleanPhone = phone.replaceAll("[^0-9]", "");
+        if (cleanPhone.length() == 10) {
+            cleanPhone = "91" + cleanPhone;
+        }
+        if (cleanPhone.length() < 10) {
+            logger.warn("Skipping credit note WhatsApp delivery because customer phone is invalid");
+            return;
+        }
+
+        File pdfFile = PrinterUtil.generateCreditNotePdfTempFile(creditNote, customerName);
+        if (pdfFile == null) {
+            return;
+        }
+
+        Clipboard clipboard = Clipboard.getSystemClipboard();
+        ClipboardContent content = new ClipboardContent();
+        content.putFiles(List.of(pdfFile));
+        clipboard.setContent(content);
+
+        try {
+            com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+            String businessName = cs != null && cs.getPharmacyName() != null && !cs.getPharmacyName().isBlank()
+                    ? cs.getPharmacyName() : "Our Store";
+            String text = "Dear " + (customerName != null && !customerName.isBlank() ? customerName : "Customer")
+                    + ",\n\nPlease find your credit note attached from *" + businessName + "*.\n\n"
+                    + "Credit Note No: " + creditNote.getReturnNo() + "\n"
+                    + "Credit Amount: Rs. " + creditNote.getNetAmount() + "\n\nRegards,\n" + businessName;
+            String encodedText = URLEncoder.encode(text, StandardCharsets.UTF_8.toString()).replace("+", "%20");
+            String url = "https://web.whatsapp.com/send?phone=" + cleanPhone + "&text=" + encodedText;
+
+            if (openWhatsAppUrl(url)) {
+                Alert alert = new Alert(Alert.AlertType.INFORMATION);
+                alert.setTitle("WhatsApp Web Opened");
+                alert.setHeaderText("Credit Note PDF Copied to Clipboard!");
+                alert.setContentText("The credit note PDF has been copied to your clipboard.\n\n"
+                        + "In WhatsApp Web, press Cmd+V (or Ctrl+V) and click Send.");
+                alert.show();
+            }
+        } catch (Exception e) {
+            logger.error("Failed to open WhatsApp web URL for credit note", e);
+        }
+    }
+
+    private static void processAdvanceOrderWhatsAppForward(AdvanceOrder order, String phone) {
+        String cleanPhone = phone.replaceAll("[^0-9]", "");
+        if (cleanPhone.length() == 10) cleanPhone = "91" + cleanPhone;
+        if (cleanPhone.length() < 10) {
+            logger.warn("Skipping advance order WhatsApp delivery because customer phone is invalid");
+            return;
+        }
+
+        File pdfFile = PrinterUtil.generateAdvanceOrderPdfTempFile(order);
+        if (pdfFile == null) return;
+        ClipboardContent content = new ClipboardContent();
+        content.putFiles(List.of(pdfFile));
+        Clipboard.getSystemClipboard().setContent(content);
+
+        try {
+            com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+            String businessName = cs != null && cs.getPharmacyName() != null && !cs.getPharmacyName().isBlank()
+                    ? cs.getPharmacyName() : "Our Store";
+            String text = "Dear " + (order.getCustomerName() != null && !order.getCustomerName().isBlank()
+                    ? order.getCustomerName() : "Customer")
+                    + ",\n\nPlease find your advance order receipt attached from *" + businessName + "*.\n\n"
+                    + "Order No: " + order.getOrderNo() + "\n"
+                    + "Amount Paid: Rs. " + order.getAdvanceAmountPaid() + "\n\nRegards,\n" + businessName;
+            String encodedText = URLEncoder.encode(text, StandardCharsets.UTF_8.toString()).replace("+", "%20");
+            String url = "https://web.whatsapp.com/send?phone=" + cleanPhone + "&text=" + encodedText;
+            if (openWhatsAppUrl(url)) {
+                Alert alert = new Alert(Alert.AlertType.INFORMATION);
+                alert.setTitle("WhatsApp Web Opened");
+                alert.setHeaderText("Advance Order Receipt PDF Copied to Clipboard!");
+                alert.setContentText("In WhatsApp Web, press Cmd+V (or Ctrl+V) and click Send.");
+                alert.show();
+            }
+        } catch (Exception e) {
+            logger.error("Failed to open WhatsApp web URL for advance order", e);
         }
     }
     
@@ -141,8 +268,7 @@ public class WhatsAppUtil {
             
             String url = "https://web.whatsapp.com/send?phone=" + cleanPhone + "&text=" + encodedText;
             
-            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                Desktop.getDesktop().browse(new URI(url));
+            if (openWhatsAppUrl(url)) {
                 
                 Alert alert = new Alert(Alert.AlertType.INFORMATION);
                 alert.setTitle("WhatsApp Web Opened");
@@ -153,5 +279,31 @@ public class WhatsAppUtil {
         } catch (Exception e) {
             logger.error("Failed to open WhatsApp web URL for PO", e);
         }
+    }
+
+    /** Reuses the active WhatsApp Web tab on macOS instead of opening a new tab per document. */
+    private static boolean openWhatsAppUrl(String url) throws Exception {
+        if (System.getProperty("os.name", "").toLowerCase().contains("mac")) {
+            String scriptUrl = url.replace("\\", "\\\\").replace("\"", "\\\"");
+            String chromeScript = "tell application \"Google Chrome\"\n"
+                    + "if (count of windows) = 0 then make new window\n"
+                    + "set URL of active tab of front window to \"" + scriptUrl + "\"\n"
+                    + "activate\nend tell";
+            Process chrome = new ProcessBuilder("osascript", "-e", chromeScript).start();
+            if (chrome.waitFor() == 0) return true;
+
+            String safariScript = "tell application \"Safari\"\n"
+                    + "if (count of windows) = 0 then make new document\n"
+                    + "set URL of front document to \"" + scriptUrl + "\"\n"
+                    + "activate\nend tell";
+            Process safari = new ProcessBuilder("osascript", "-e", safariScript).start();
+            if (safari.waitFor() == 0) return true;
+        }
+
+        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+            Desktop.getDesktop().browse(new URI(url));
+            return true;
+        }
+        return false;
     }
 }

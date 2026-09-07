@@ -62,6 +62,7 @@ public record GstInvoiceDocument(
             String cashierName,
             String referenceId,
             String documentType,
+            String paymentMode,
             String reverseCharge) {
         public MetadataSection {
             invoiceNumber = GstInvoiceSupport.safe(invoiceNumber, "-");
@@ -69,6 +70,7 @@ public record GstInvoiceDocument(
             cashierName = GstInvoiceSupport.safe(cashierName, "System");
             referenceId = GstInvoiceSupport.safe(referenceId, "-");
             documentType = GstInvoiceSupport.safe(documentType, "INV");
+            paymentMode = GstInvoiceSupport.safe(paymentMode, "-");
             reverseCharge = GstInvoiceSupport.safe(reverseCharge, "No");
         }
     }

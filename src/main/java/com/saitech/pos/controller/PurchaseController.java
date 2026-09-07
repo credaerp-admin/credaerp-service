@@ -4,6 +4,7 @@ import com.saitech.pos.dao.DayClosureDAO;
 import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.ItemVariantDAO;
 import com.saitech.pos.dao.PurchaseDAO;
+import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.VendorDAO;
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.service.TaxCalculationService;
@@ -17,6 +18,7 @@ import com.saitech.pos.util.UiUtil;
 import com.saitech.pos.util.TableFormatUtil;
 import com.saitech.pos.model.Item;
 import com.saitech.pos.model.PurchaseItem;
+import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.Shortage;
 import com.saitech.pos.model.Vendor;
 import javafx.collections.FXCollections;
@@ -1691,10 +1693,13 @@ public class PurchaseController implements Initializable {
                 effectivePacks = BigDecimal.valueOf(item.getLooseQuantity()).divide(unitRatio, 8, RoundingMode.HALF_UP);
             }
             if (effectivePacks.compareTo(BigDecimal.ZERO) > 0) {
-                if ("INELIGIBLE".equalsIgnoreCase(item.getItcEligibility()) || "BLOCKED".equalsIgnoreCase(item.getItcEligibility())) {
-                    item.setLandedCost(breakdown.getNetAmount().divide(effectivePacks, 4, RoundingMode.HALF_UP));
-                } else {
+                CompanySettings settings = CompanySettingsDAO.getCachedSettings();
+                boolean buyerGstRegistered = settings != null && settings.isGstRegistered();
+                boolean itcEligible = "ELIGIBLE".equalsIgnoreCase(item.getItcEligibility());
+                if (buyerGstRegistered && itcEligible) {
                     item.setLandedCost(breakdown.getTaxableValue().divide(effectivePacks, 4, RoundingMode.HALF_UP));
+                } else {
+                    item.setLandedCost(breakdown.getNetAmount().divide(effectivePacks, 4, RoundingMode.HALF_UP));
                 }
             } else {
                 item.setLandedCost(BigDecimal.ZERO);

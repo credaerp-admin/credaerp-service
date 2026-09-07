@@ -553,7 +553,10 @@ public class AdvanceOrderFormController implements Initializable {
                             return advanceOrderDAO.getAdvanceOrderByNo(orderNo);
                         }
                         @Override protected void succeeded() {
-                            if (getValue() != null) showPrintPreview(getValue());
+                            if (getValue() != null) {
+                                com.saitech.pos.util.WhatsAppUtil.sendAdvanceOrderViaWhatsApp(getValue());
+                                showPrintPreview(getValue());
+                            }
                         }
                     });
                     

@@ -34,6 +34,8 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.scene.transform.Transform;
+import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -109,7 +111,7 @@ public class PrinterUtil {
     public static void printInvoice(SaleInvoice invoice) {
         CompanySettings cs = getSettings();
         TransactionPrintDocument doc = SaleInvoicePrintLayout.document(invoice, cs);
-        printTransactionDoc(doc, cs, "Sales_Invoice_" + invoice.getInvoiceNo(),
+        printTransactionDoc(doc, cs, invoice.getInvoiceNo(),
                 () -> SaleInvoicePrintLayout.buildPages(invoice, cs), null);
     }
 
@@ -130,14 +132,21 @@ public class PrinterUtil {
         exportTransactionToPdf(
                 SaleInvoicePrintLayout.document(invoice, cs),
                 () -> SaleInvoicePrintLayout.buildPages(invoice, cs),
-                onComplete);
+                onComplete,
+                invoice.getInvoiceNo());
     }
     
     public static File generateInvoicePdfTempFile(SaleInvoice invoice) {
         CompanySettings cs = getSettings();
         try {
-            File tmpFile = File.createTempFile("Invoice_" + invoice.getInvoiceNo() + "_", ".pdf");
-            generateTransactionPdf(SaleInvoicePrintLayout.document(invoice, cs), cs, tmpFile, () -> SaleInvoicePrintLayout.buildPages(invoice, cs));
+            File tmpFile = namedPdfFile(invoice.getInvoiceNo());
+            // Use the same HTML invoice preview as the on-screen document so
+            // WhatsApp receives the exact same layout.
+            generateTransactionPdf(
+                    SaleInvoicePrintLayout.document(invoice, cs),
+                    cs,
+                    tmpFile,
+                    () -> SaleInvoicePrintLayout.buildPages(invoice, cs));
             return tmpFile;
         } catch (Exception e) {
             log.error("Failed to generate temp PDF for WhatsApp", e);
@@ -152,7 +161,7 @@ public class PrinterUtil {
     public static void printCreditNote(SaleReturn sr, String customerName) {
         CompanySettings cs = getSettings();
         TransactionPrintDocument doc = SaleCreditNotePrintLayout.document(sr, customerName, cs);
-        printTransactionDoc(doc, cs, "Credit_Note_" + sr.getReturnNo(),
+        printTransactionDoc(doc, cs, sr.getReturnNo(),
                 () -> SaleCreditNotePrintLayout.buildPages(sr, customerName, cs), null);
     }
 
@@ -166,7 +175,24 @@ public class PrinterUtil {
         exportTransactionToPdf(
                 SaleCreditNotePrintLayout.document(sr, customerName, cs),
                 () -> SaleCreditNotePrintLayout.buildPages(sr, customerName, cs),
-                onComplete);
+                onComplete,
+                sr.getReturnNo());
+    }
+
+    public static File generateCreditNotePdfTempFile(SaleReturn sr, String customerName) {
+        CompanySettings cs = getSettings();
+        try {
+            File tmpFile = namedPdfFile(sr.getReturnNo());
+            generateTransactionPdf(
+                    SaleCreditNotePrintLayout.document(sr, customerName, cs),
+                    cs,
+                    tmpFile,
+                    () -> SaleCreditNotePrintLayout.buildPages(sr, customerName, cs));
+            return tmpFile;
+        } catch (Exception e) {
+            log.error("Failed to generate temp PDF for credit note WhatsApp", e);
+            return null;
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -176,7 +202,7 @@ public class PrinterUtil {
     public static void printPurchaseInvoice(PurchaseInvoice invoice) {
         CompanySettings cs = getSettings();
         TransactionPrintDocument doc = PurchaseInvoicePrintLayout.document(invoice, cs);
-        printTransactionDoc(doc, cs, "Purchase_Invoice_" + invoice.getInvoiceNo(),
+        printTransactionDoc(doc, cs, invoice.getInvoiceNo(),
                 () -> PurchaseInvoicePrintLayout.buildPages(invoice, cs), null);
     }
 
@@ -190,7 +216,8 @@ public class PrinterUtil {
         exportTransactionToPdf(
                 PurchaseInvoicePrintLayout.document(invoice, cs),
                 () -> PurchaseInvoicePrintLayout.buildPages(invoice, cs),
-                onComplete);
+                onComplete,
+                invoice.getInvoiceNo());
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -200,9 +227,7 @@ public class PrinterUtil {
     public static void printPurchaseReturn(PurchaseReturn returnNote) {
         CompanySettings cs = getSettings();
         TransactionPrintDocument doc = PurchaseReturnPrintLayout.document(returnNote, cs);
-        String jobName = (returnNote != null && returnNote.isDebitNote())
-                ? "Debit_Note" : "Purchase_Return";
-        if (returnNote != null) jobName += "_" + returnNote.getReturnNo();
+        String jobName = returnNote != null ? returnNote.getReturnNo() : "Purchase_Return";
         printTransactionDoc(doc, cs, jobName,
                 () -> PurchaseReturnPrintLayout.buildPages(returnNote, cs), null);
     }
@@ -217,7 +242,8 @@ public class PrinterUtil {
         exportTransactionToPdf(
                 PurchaseReturnPrintLayout.document(sr, cs),
                 () -> PurchaseReturnPrintLayout.buildPages(sr, cs),
-                onComplete);
+                onComplete,
+                sr.getReturnNo());
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -229,8 +255,7 @@ public class PrinterUtil {
         CompanySettings cs = getSettings();
         TransactionPrintDocument doc =
                 CustomerPaymentPrintLayout.document(payment, customer, invoice, cs);
-        String jobName = "Payment_Receipt" +
-                (payment != null ? "_" + payment.getReceiptNo() : "");
+        String jobName = payment != null ? payment.getReceiptNo() : "Payment_Receipt";
         printTransactionDoc(doc, cs, jobName,
                 () -> CustomerPaymentPrintLayout.buildPages(payment, customer, invoice, cs), null);
     }
@@ -249,7 +274,8 @@ public class PrinterUtil {
         exportTransactionToPdf(
                 CustomerPaymentPrintLayout.document(payment, customer, invoice, cs),
                 () -> CustomerPaymentPrintLayout.buildPages(payment, customer, invoice, cs),
-                onComplete);
+                onComplete,
+                payment.getReceiptNo());
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -259,7 +285,7 @@ public class PrinterUtil {
     public static void printAdvanceOrder(AdvanceOrder order) {
         CompanySettings cs = getSettings();
         TransactionPrintDocument doc = AdvanceOrderPrintLayout.document(order, cs);
-        String jobName = "Advance_Order" + (order != null ? "_" + order.getOrderNo() : "");
+        String jobName = order != null ? order.getOrderNo() : "Advance_Order";
         printTransactionDoc(doc, cs, jobName,
                 () -> AdvanceOrderPrintLayout.buildPages(order, cs), null);
     }
@@ -274,7 +300,24 @@ public class PrinterUtil {
         exportTransactionToPdf(
                 AdvanceOrderPrintLayout.document(order, cs),
                 () -> AdvanceOrderPrintLayout.buildPages(order, cs),
-                onComplete);
+                onComplete,
+                order.getOrderNo());
+    }
+
+    public static File generateAdvanceOrderPdfTempFile(AdvanceOrder order) {
+        CompanySettings cs = getSettings();
+        try {
+            File tmpFile = namedPdfFile(order.getOrderNo());
+            generateTransactionPdf(
+                    AdvanceOrderPrintLayout.document(order, cs),
+                    cs,
+                    tmpFile,
+                    () -> AdvanceOrderPrintLayout.buildPages(order, cs));
+            return tmpFile;
+        } catch (Exception e) {
+            log.error("Failed to generate temp PDF for advance order WhatsApp", e);
+            return null;
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -317,9 +360,18 @@ public class PrinterUtil {
     public static void exportTransactionToPdf(TransactionPrintDocument document,
                                               PreviewPagesSupplier previewPagesSupplier,
                                               Consumer<Boolean> onComplete) {
+        exportTransactionToPdf(document, previewPagesSupplier, onComplete,
+                document != null ? document.title() : "Document");
+    }
+
+    private static void exportTransactionToPdf(TransactionPrintDocument document,
+                                               PreviewPagesSupplier previewPagesSupplier,
+                                               Consumer<Boolean> onComplete,
+                                               String suggestedFileName) {
         CompanySettings cs = getSettings();
         javafx.application.Platform.runLater(() -> {
-            File file = choosePdfFile(document.title());
+            String fileName = safeFileName(suggestedFileName, document.title());
+            File file = choosePdfFile(fileName);
             if (file == null) { complete(onComplete, false); return; }
             ExportStatusPopup.Handle status = ExportStatusPopup.showProgress(
                     "Preparing PDF", "Saving " + document.title() + " as PDF…");
@@ -642,8 +694,19 @@ public class PrinterUtil {
             } catch (Exception e) {
                 log.warn("Could not load application CSS for snapshot: {}", APP_CSS_PATH);
             }
-            root.applyCss();
-            root.layout();
+
+            // WebView content may remain unpainted when it is only attached to
+            // an unattached Scene. A hidden stage gives JavaFX a real render
+            // target while keeping the export invisible to the user.
+            Stage renderStage = new Stage(StageStyle.UTILITY);
+            renderStage.setOpacity(0.0);
+            renderStage.setX(-10000);
+            renderStage.setY(-10000);
+            renderStage.setScene(scene);
+            renderStage.show();
+            try {
+                root.applyCss();
+                root.layout();
 
             double measuredContentWidth = Math.max(
                     contentWidth,
@@ -669,14 +732,17 @@ public class PrinterUtil {
                 scene.getRoot().layout();
             }
 
-            WritableImage image = new WritableImage(
-                    Math.max(1, (int) Math.ceil(snapshotWidth * PREVIEW_PDF_SCALE)),
-                    Math.max(1, (int) Math.ceil(snapshotHeight * PREVIEW_PDF_SCALE)));
-            SnapshotParameters params = new SnapshotParameters();
-            params.setFill(Color.WHITE);
-            params.setTransform(Transform.scale(PREVIEW_PDF_SCALE, PREVIEW_PDF_SCALE));
-            root.snapshot(params, image);
-            return SwingFXUtils.fromFXImage(image, null);
+                WritableImage image = new WritableImage(
+                        Math.max(1, (int) Math.ceil(snapshotWidth * PREVIEW_PDF_SCALE)),
+                        Math.max(1, (int) Math.ceil(snapshotHeight * PREVIEW_PDF_SCALE)));
+                SnapshotParameters params = new SnapshotParameters();
+                params.setFill(Color.WHITE);
+                params.setTransform(Transform.scale(PREVIEW_PDF_SCALE, PREVIEW_PDF_SCALE));
+                root.snapshot(params, image);
+                return SwingFXUtils.fromFXImage(image, null);
+            } finally {
+                renderStage.close();
+            }
         });
     }
 
@@ -790,15 +856,26 @@ public class PrinterUtil {
         javafx.stage.FileChooser fc = new javafx.stage.FileChooser();
         fc.setTitle("Save " + jobName + " as PDF");
         fc.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("PDF Files", "*.pdf"));
-        fc.setInitialFileName(jobName.replaceAll("[^a-zA-Z0-9._-]", "_")
-                + "_" + System.currentTimeMillis() + ".pdf");
+        fc.setInitialFileName(safeFileName(jobName, "Document") + ".pdf");
         return fc.showSaveDialog(null);
     }
 
     private static File buildTempPdfFallback(String jobName) {
         String sanitizedName = jobName.replaceAll("[^a-zA-Z0-9._-]", "_");
-        return new File(System.getProperty("java.io.tmpdir"),
-                sanitizedName + "_" + System.currentTimeMillis() + ".pdf");
+        return new File(System.getProperty("java.io.tmpdir"), sanitizedName + ".pdf");
+    }
+
+    private static File namedPdfFile(String documentNumber) {
+        File file = new File(System.getProperty("java.io.tmpdir"), safeFileName(documentNumber, "Document") + ".pdf");
+        if (file.exists() && !file.delete()) {
+            log.warn("Could not replace existing PDF attachment {}", file);
+        }
+        return file;
+    }
+
+    private static String safeFileName(String value, String fallback) {
+        String safe = value == null ? "" : value.trim().replaceAll("[^a-zA-Z0-9._-]", "_");
+        return safe.isBlank() ? fallback : safe;
     }
 
     private static void complete(Consumer<Boolean> cb, boolean success) {

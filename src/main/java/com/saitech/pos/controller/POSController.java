@@ -3084,7 +3084,7 @@ public class POSController implements Initializable {
                 .subtract(SalePaymentUtil.zero(appliedCredit))
                 .subtract(SalePaymentUtil.zero(appliedLoyalty))
                 .max(BigDecimal.ZERO);
-        return rawNet.setScale(0, RoundingMode.HALF_UP);
+        return rawNet.setScale(2, RoundingMode.HALF_UP);
     }
 
     private void restorePaymentMode(String mode) {

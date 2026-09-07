@@ -12,9 +12,9 @@ class POSControllerPaymentLogicTest {
 
     @Test
     void computeInvoiceNetAmountIgnoresAdvanceOrderPrepayment() {
-        assertEquals(new BigDecimal("80"), POSController.computeInvoiceNetAmount(
+        assertEquals(new BigDecimal("80.00"), POSController.computeInvoiceNetAmount(
                 new BigDecimal("80.00"), BigDecimal.ZERO, BigDecimal.ZERO));
-        assertEquals(new BigDecimal("75"), POSController.computeInvoiceNetAmount(
+        assertEquals(new BigDecimal("75.00"), POSController.computeInvoiceNetAmount(
                 new BigDecimal("80.00"), new BigDecimal("5.00"), BigDecimal.ZERO));
     }
 

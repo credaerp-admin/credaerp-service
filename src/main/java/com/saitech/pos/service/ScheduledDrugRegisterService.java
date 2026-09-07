@@ -469,10 +469,13 @@ public class ScheduledDrugRegisterService {
 
     /** Fetches prescription metadata from the original sales_invoice for return processing. */
     private static SaleInvoice fetchPrescriptionMetadata(Connection conn, int invoiceId, int tenantId) throws SQLException {
-        String sql = "SELECT customer_id, customer_name, customer_phone, customer_address, " +
-                "doctor_name, doctor_registration_no, rx_number, prescription_date, " +
-                "patient_name, patient_age, patient_gender, created_by " +
-                "FROM sales_invoice WHERE id = ? AND tenant_id = ?";
+        String sql = "SELECT s.customer_id, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, " +
+                "s.doctor_name, d.registration_no as doctor_registration_no, s.rx_number, s.prescription_date, " +
+                "s.patient_name, s.patient_age, s.patient_gender, s.created_by " +
+                "FROM sales_invoice s " +
+                "LEFT JOIN customer c ON s.customer_id = c.id AND s.tenant_id = c.tenant_id " +
+                "LEFT JOIN doctor d ON s.doctor_id = d.id " +
+                "WHERE s.id = ? AND s.tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, invoiceId);
             ps.setInt(2, tenantId);

@@ -115,27 +115,43 @@ monthly_trends AS (
     ) m
     GROUP BY tenant_id
 ),
--- FIX: Payment modes now reflect NET distribution (sales minus returns)
+-- FIX: Payment modes reflect actual tender collection. Credit-note redemption
+-- and customer credit are settlement instruments, not cash collected.
 payment_modes AS (
     SELECT
         tenant_id,
         jsonb_object_agg(payment_mode, total) as payment_modes_json
     FROM (
-        SELECT
-            tenant_id,
-            payment_mode,
-            SUM(amount) as total
+        SELECT tenant_id, payment_mode, SUM(amount) as total
         FROM (
-            SELECT tenant_id, COALESCE(payment_mode, 'Cash') as payment_mode, net_amount as amount
-            FROM sales_invoice
-            WHERE invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
-            AND (status IS NULL OR status != 'Cancelled')
-            
+            SELECT si.tenant_id, COALESCE(sip.payment_mode, 'Cash') as payment_mode, sip.amount
+            FROM sales_invoice_payment sip
+            JOIN sales_invoice si ON si.id = sip.sales_invoice_id AND si.tenant_id = sip.tenant_id
+            WHERE si.invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
+              AND (si.status IS NULL OR si.status != 'Cancelled')
+              AND UPPER(COALESCE(sip.payment_mode, 'Cash')) NOT IN ('CREDIT', 'CREDIT_NOTE')
+
             UNION ALL
-            
-            SELECT tenant_id, COALESCE(refund_mode, 'Cash') as payment_mode, -net_amount as amount
+
+            -- Legacy invoices may not have payment-line rows.
+            SELECT si.tenant_id, COALESCE(si.payment_mode, 'Cash') as payment_mode, si.net_amount
+            FROM sales_invoice si
+            WHERE si.invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
+              AND (si.status IS NULL OR si.status != 'Cancelled')
+              AND UPPER(COALESCE(si.payment_mode, 'Cash')) NOT IN ('CREDIT', 'CREDIT_NOTE')
+              AND NOT EXISTS (
+                  SELECT 1 FROM sales_invoice_payment sip
+                  WHERE sip.sales_invoice_id = si.id AND sip.tenant_id = si.tenant_id
+              )
+
+            UNION ALL
+
+            -- A credit note does not return money to the till/card account.
+            SELECT tenant_id, COALESCE(refund_mode, 'Cash') as payment_mode, -refund_amount as amount
             FROM sales_return
             WHERE return_date >= (CURRENT_DATE - INTERVAL '30 days')
+              AND UPPER(COALESCE(refund_mode, 'Cash')) NOT IN ('CREDIT_NOTE', 'CREDIT')
+              AND refund_amount > 0
         ) p_base
         GROUP BY tenant_id, payment_mode
     ) p

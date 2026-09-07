@@ -478,6 +478,7 @@ public class SalesReturnController implements Initializable {
         returnItem.setBatchNo(template.getBatchNo());
         returnItem.setQuantity(quantity);
         returnItem.setFreeQuantity(freeQuantity);
+        returnItem.setUnitRatio(template.getUnitRatio());
         
         returnItem.setMrp(zero(template.getMrp()));
         returnItem.setTaxPercent(zero(template.getTaxPercent()));
@@ -697,10 +698,13 @@ public class SalesReturnController implements Initializable {
         SaleReturn sr = new SaleReturn();
         sr.setSalesId(currentInvoice.getId());
         sr.setSalesInvoiceNo(currentInvoice.getInvoiceNo());
+        sr.setReturnDate(java.time.LocalDateTime.now());
         String returnNo = "RET-" + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         sr.setReturnNo(returnNo);
         sr.setReason(reasonField.getText().trim());
-        sr.setRefundMode(refundModeCombo != null ? refundModeCombo.getValue() : "CREDIT_NOTE");
+        String selectedRefundMode = refundModeCombo != null ? refundModeCombo.getValue() : null;
+        sr.setRefundMode(selectedRefundMode != null && !selectedRefundMode.isBlank()
+                ? selectedRefundMode : "CREDIT_NOTE");
         sr.setItems(new ArrayList<>(returnItems));
         
         BigDecimal totalAmount = returnItems.stream()
@@ -751,15 +755,25 @@ public class SalesReturnController implements Initializable {
                 if (getValue()) {
                     // Store a local copy to print
                     SaleReturn printedReturn = sr;
-                    printedReturn.setReturnDate(java.time.LocalDateTime.now());
                     String customerName = currentInvoice != null ? currentInvoice.getCustomerName() : "Walk-in Customer";
+                    String customerPhone = currentInvoice != null ? currentInvoice.getCustomerPhone() : null;
                     
                     handleClear();
                     invoiceSearchField.clear();
-                    showAlert("Success", "Sales return processed successfully.");
+                    showAlert("Success", "Sales return processed successfully.\n\n"
+                            + "Credit Note No: " + printedReturn.getReturnNo()
+                            + "\nAmount: Rs. " + printedReturn.getNetAmount());
+
+                    // WhatsApp delivery is the primary customer handoff; printing remains optional.
+                    com.saitech.pos.util.WhatsAppUtil.sendCreditNoteViaWhatsApp(
+                            printedReturn, customerName, customerPhone);
                     
-                    if (printedReturn.getRedeemableAmount() != null
-                            && printedReturn.getRedeemableAmount().compareTo(BigDecimal.ZERO) > 0) {
+                    // Always produce the credit-note document. A return can be
+                    // fully adjusted against an outstanding customer balance,
+                    // in which case redeemableAmount is zero but the return
+                    // document is still required for the customer and audit.
+                    if (printedReturn.getNetAmount() != null
+                            && printedReturn.getNetAmount().compareTo(BigDecimal.ZERO) > 0) {
                         printCreditNote(printedReturn, customerName);
                     }
                 } else {

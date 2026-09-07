@@ -54,7 +54,8 @@ final class GstInvoiceFxRenderer {
             return List.of(buildThermalPage(safeDocument));
         }
 
-        // A4: render using the HTML template in a WebView
+        // A4: use the invoice HTML template so the preview and PDF share one layout.
+        // The WebView wrapper exposes a load latch for the PDF snapshot pipeline.
         return List.of(buildHtmlPage(safeDocument, settings));
     }
 

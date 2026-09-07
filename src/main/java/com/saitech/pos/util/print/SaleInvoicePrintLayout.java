@@ -13,11 +13,11 @@ public final class SaleInvoicePrintLayout {
     }
 
     public static Node build(SaleInvoice invoice, CompanySettings settings) {
-        return GstInvoiceFxRenderer.buildPreview(gstDocument(invoice, settings), settings);
+        return TransactionPrintLayout.buildPreview(document(invoice, settings), settings);
     }
 
     public static List<Node> buildPages(SaleInvoice invoice, CompanySettings settings) {
-        return GstInvoiceFxRenderer.buildPages(gstDocument(invoice, settings), settings);
+        return TransactionPrintLayout.buildPages(document(invoice, settings), settings);
     }
 
     public static String html(SaleInvoice invoice, CompanySettings settings) {
@@ -34,43 +34,41 @@ public final class SaleInvoicePrintLayout {
         info.add(field("Doctor", gstDocument.customer().doctorName()));
         info.add(field("POS", gstDocument.customer().placeOfSupply()));
         info.add(field("Doc Type", gstDocument.metadata().documentType()));
+        info.add(field("Payment", gstDocument.metadata().paymentMode()));
         info.add(field("Reverse Charge", gstDocument.metadata().reverseCharge()));
         info.add(field("Reference ID", gstDocument.metadata().referenceId()));
         info.add(field("GSTIN", gstDocument.header().gstin()));
         info.add(field("Cashier", gstDocument.metadata().cashierName()));
 
         List<TransactionPrintDocument.Column> columns = List.of(
-                new TransactionPrintDocument.Column("Sr", 42, false),
-                new TransactionPrintDocument.Column("Description", 220, false),
-                new TransactionPrintDocument.Column("HSN", 78, false),
-                new TransactionPrintDocument.Column("Mfg", 100, false),
-                new TransactionPrintDocument.Column("Qty", 56, true),
-                new TransactionPrintDocument.Column("Pack Size", 80, false),
+                new TransactionPrintDocument.Column("Sr.", 28, false),
+                new TransactionPrintDocument.Column("Item Name", 180, false),
+                new TransactionPrintDocument.Column("Manuf.", 78, false),
+                new TransactionPrintDocument.Column("Packing", 82, false),
                 new TransactionPrintDocument.Column("Batch", 84, false),
-                new TransactionPrintDocument.Column("Expdt", 70, false),
-                new TransactionPrintDocument.Column("MRP", 80, true),
-                new TransactionPrintDocument.Column("Disc%", 62, true),
-                new TransactionPrintDocument.Column("CGST%", 62, true),
-                new TransactionPrintDocument.Column("SGST%", 62, true),
-                new TransactionPrintDocument.Column("IGST%", 62, true),
-                new TransactionPrintDocument.Column("Amount", 84, true));
+                new TransactionPrintDocument.Column("Exp", 52, false),
+                new TransactionPrintDocument.Column("MRP", 68, true),
+                new TransactionPrintDocument.Column("QTY.", 42, true),
+                new TransactionPrintDocument.Column("Disc.", 48, true),
+                new TransactionPrintDocument.Column("D.Price", 70, true),
+                new TransactionPrintDocument.Column("GST", 48, true),
+                new TransactionPrintDocument.Column("Amount", 78, true));
 
         List<List<String>> rows = new ArrayList<>();
         for (GstInvoiceDocument.ItemLine item : gstDocument.items()) {
             rows.add(List.of(
                     String.valueOf(item.serialNo()),
                     item.itemName(),
-                    item.hsnCode(),
                     item.manufacturerName(),
-                    item.quantityText(),
                     item.unitText(),
                     item.batchNumber(),
                     item.expiryDate(),
                     GstInvoiceSupport.currency(item.mrp()),
+                    item.quantityText(),
                     item.discountDisplay(),
-                    item.cgstRate().stripTrailingZeros().toPlainString(),
-                    item.sgstRate().stripTrailingZeros().toPlainString(),
-                    item.igstRate().stripTrailingZeros().toPlainString(),
+                    GstInvoiceSupport.currency(item.finalAmount()),
+                    item.cgstRate().add(item.sgstRate()).add(item.igstRate())
+                            .stripTrailingZeros().toPlainString() + "%",
                     GstInvoiceSupport.currency(item.finalAmount())));
         }
 
@@ -88,6 +86,7 @@ public final class SaleInvoicePrintLayout {
         notes.add(gstDocument.summary().amountInWords());
         notes.add("Terms: " + gstDocument.footer().termsAndConditions());
         notes.add("Return Policy: " + gstDocument.footer().returnPolicy());
+        notes.add("Powered by CredaERP");
 
         return new TransactionPrintDocument(
                 gstDocument.title(),

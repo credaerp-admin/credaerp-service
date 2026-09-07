@@ -55,8 +55,8 @@ final class GstInvoiceHtmlRenderer {
         String phone = doc.header().phone();
         String email = doc.header().email();
         String contactLine = "";
-        if (!"-".equals(phone)) contactLine += "📞 " + phone;
-        if (!"-".equals(email)) contactLine += (contactLine.isEmpty() ? "" : " &nbsp;|&nbsp; ") + "✉ " + email;
+        if (!"-".equals(phone)) contactLine += "Phone: " + phone;
+        if (!"-".equals(email)) contactLine += (contactLine.isEmpty() ? "" : " &nbsp;|&nbsp; ") + "Email: " + email;
 
         // ── net payable display ───────────────────────────────────────────────
         String netPayable = "Rs.&nbsp;" + GstInvoiceSupport.currencyHtml(doc.summary().grandTotal());
@@ -68,7 +68,6 @@ final class GstInvoiceHtmlRenderer {
                 .replace("{{pharmacy_address}}", GstInvoiceSupport.html(doc.header().address()))
                 .replace("{{pharmacy_phone}}", contactLine)
                 .replace("{{pharmacy_email}}", "")
-                .replace("{{pharmacy_website}}", websiteHtml(settings))
                 .replace("{{pharmacy_gstin}}", GstInvoiceSupport.html(doc.header().gstin()))
                 .replace("{{drug_licenses}}", GstInvoiceSupport.html(joinLicenses(doc)))
                 .replace("{{license_bar_html}}", licenseBarHtml(doc, settings))
@@ -161,13 +160,21 @@ final class GstInvoiceHtmlRenderer {
     private static String metadataHtml(GstInvoiceDocument doc) {
         StringBuilder sb = new StringBuilder();
         sb.append(invField("Bill No", doc.metadata().invoiceNumber()));
-        sb.append(invField("Payment", doc.metadata().documentType()));
+        sb.append(invField("Payment", doc.metadata().paymentMode()));
+        sb.append(invField("Bill Type", billType(doc.metadata().documentType())));
         sb.append(invField("Date", doc.metadata().issuedAt()));
-        if (!"-".equals(doc.metadata().referenceId()))
-            sb.append(invField("Ref ID", doc.metadata().referenceId()));
         if (!"-".equals(doc.metadata().cashierName()))
             sb.append(invField("Cashier", doc.metadata().cashierName()));
         return sb.toString();
+    }
+
+    private static String billType(String documentType) {
+        return switch (documentType == null ? "" : documentType.trim().toUpperCase()) {
+            case "INV", "B2B", "B2C" -> "Tax Invoice";
+            case "CN", "CREDIT_NOTE" -> "Credit Note";
+            case "DN", "DEBIT_NOTE" -> "Debit Note";
+            default -> GstInvoiceSupport.safe(documentType, "Tax Invoice");
+        };
     }
 
     private static String invField(String label, String value) {
@@ -271,12 +278,6 @@ final class GstInvoiceHtmlRenderer {
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
-
-    private static String websiteHtml(CompanySettings settings) {
-        if (settings == null) return "www.credaerp.in";
-        String w = settings.getWebsite();
-        return (w != null && !w.isBlank()) ? GstInvoiceSupport.html(w) : "www.credaerp.in";
-    }
 
     private static String joinLicenses(GstInvoiceDocument doc) {
         return doc.header().drugLicenses().isEmpty() ? "-" : String.join(" | ", doc.header().drugLicenses());

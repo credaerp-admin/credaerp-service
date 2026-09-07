@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.function.Function;
 
 final class PrintDesignSupport {
-    private static final String FONT_FAMILY = "Courier New";
+    private static final String FONT_FAMILY = "Arial";
     private static final String HEAD_FONT_FAMILY = "Arial";
     private static final String COLOR_TEXT = "#111111";
     private static final String COLOR_MUTED = "#333333";
@@ -48,35 +48,35 @@ final class PrintDesignSupport {
     }
 
     static VBox createDocumentRoot(double prefWidth) {
-        VBox root = new VBox(10);
+        VBox root = new VBox(8);
         root.setStyle("-fx-background-color: " + COLOR_PAGE + ";" +
                 "-fx-border-color: " + COLOR_BORDER + ";" +
                 "-fx-font-family: '" + FONT_FAMILY + "';");
-        root.setPadding(new Insets(12));
+        root.setPadding(new Insets(10));
         root.setPrefWidth(prefWidth);
         return root;
     }
 
     static VBox createHeader(CompanySettings settings, String documentTitle, String accentColor) {
-        VBox header = new VBox(4);
+        VBox header = new VBox(5);
 
         Label pharmacyName = new Label(safe(settings != null ? settings.getPharmacyName() : null, FeatureFlags.getBrandName()));
-        pharmacyName.setFont(Font.font(HEAD_FONT_FAMILY, FontWeight.BOLD, 16));
+        pharmacyName.setFont(Font.font(HEAD_FONT_FAMILY, FontWeight.BOLD, 20));
         pharmacyName.setTextFill(Color.web(COLOR_TEXT));
         pharmacyName.setWrapText(true);
 
         Label address = new Label(safe(settings != null ? settings.getFullAddress() : null, ""));
-        address.setFont(Font.font(FONT_FAMILY, 8.6));
+        address.setFont(Font.font(FONT_FAMILY, 10));
         address.setTextFill(Color.web(COLOR_MUTED));
         address.setWrapText(true);
 
         Label contact = new Label(buildContactLine(settings));
-        contact.setFont(Font.font(FONT_FAMILY, 8.4));
+        contact.setFont(Font.font(FONT_FAMILY, 10));
         contact.setTextFill(Color.web(COLOR_MUTED));
         contact.setWrapText(true);
 
         Label compliance = new Label(buildComplianceLine(settings));
-        compliance.setFont(Font.font(FONT_FAMILY, 8.2));
+        compliance.setFont(Font.font(FONT_FAMILY, 9));
         compliance.setTextFill(Color.web(COLOR_MUTED));
         compliance.setWrapText(true);
 
@@ -86,8 +86,8 @@ final class PrintDesignSupport {
         VBox brandBox = new VBox(4, pharmacyName, address, contact, compliance);
         HBox.setHgrow(brandBox, Priority.ALWAYS);
 
-        Label documentChip = new Label(safe(documentTitle, "Document").toUpperCase());
-        documentChip.setFont(Font.font(HEAD_FONT_FAMILY, FontWeight.BOLD, 12));
+        Label documentChip = new Label(safe(documentTitle, "Document"));
+        documentChip.setFont(Font.font(HEAD_FONT_FAMILY, FontWeight.BOLD, 22));
         documentChip.setTextFill(Color.web(COLOR_TEXT));
         documentChip.setAlignment(Pos.TOP_RIGHT);
         documentChip.setMaxWidth(Double.MAX_VALUE);
@@ -109,8 +109,8 @@ final class PrintDesignSupport {
 
     static GridPane createInfoGrid(List<InfoRow> rows) {
         GridPane grid = new GridPane();
-        grid.setHgap(14);
-        grid.setVgap(10);
+        grid.setHgap(12);
+        grid.setVgap(6);
         ColumnConstraints labelCol1 = new ColumnConstraints();
         labelCol1.setPrefWidth(115);
         ColumnConstraints valueCol1 = new ColumnConstraints();
@@ -124,7 +124,8 @@ final class PrintDesignSupport {
         grid.getColumnConstraints().addAll(labelCol1, valueCol1, labelCol2, valueCol2);
         grid.setStyle("-fx-background-color: white;" +
                 "-fx-border-color: " + COLOR_BORDER + ";" +
-                "-fx-padding: 6 8;");
+                "-fx-border-width: 1 0 1 0;" +
+                "-fx-padding: 5 8;");
 
         int rowIndex = 0;
         for (int i = 0; i < rows.size(); i += 2) {
@@ -306,6 +307,18 @@ final class PrintDesignSupport {
             row.getChildren().add(right);
         }
         return row;
+    }
+
+    static Label createBrandFooter() {
+        Label footer = new Label("Powered by CredaERP");
+        footer.setMaxWidth(Double.MAX_VALUE);
+        footer.setAlignment(Pos.CENTER);
+        footer.setPadding(new Insets(5, 0, 0, 0));
+        footer.setStyle("-fx-border-color: " + COLOR_BORDER + ";" +
+                "-fx-border-width: 1 0 0 0;");
+        footer.setFont(Font.font(FONT_FAMILY, 9));
+        footer.setTextFill(Color.web(COLOR_MUTED));
+        return footer;
     }
 
     static Separator createDivider() {

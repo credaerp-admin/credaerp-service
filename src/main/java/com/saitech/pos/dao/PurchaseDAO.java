@@ -720,17 +720,34 @@ public class PurchaseDAO {
     }
 
     private BigDecimal effectiveBatchRate(PurchaseItem item) {
-        // Prefer landed cost if explicitly set (e.g. import duties added)
-        BigDecimal landedCost = zero(item.getLandedCost());
-        if (landedCost.compareTo(BigDecimal.ZERO) > 0) return landedCost;
+        // For non-GST registered buyers, GST paid on purchase is irrecoverable (no ITC).
+        // The full GST-inclusive amount is the true cost of goods.
+        com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+        boolean buyerGstRegistered = cs != null && cs.isGstRegistered();
 
-        // Derive purchase rate from item taxable value (net_amount - tax_amount) per pack.
-        // This ensures COGS matches what the supplier filed (invoice-level taxable) rather than
-        // the typed purchase_rate which can diverge by rounding when computed from per-unit price.
-        BigDecimal taxableValue = zero(item.getNetAmount()).subtract(zero(item.getTaxAmount()));
+        // A landed cost is only a valid ex-GST inventory cost when ITC can be
+        // recovered. For non-GST buyers the invoice total, including GST, is
+        // the cost even when an older record contains a taxable landed_cost.
+        BigDecimal landedCost = zero(item.getLandedCost());
+        if (buyerGstRegistered && landedCost.compareTo(BigDecimal.ZERO) > 0
+                && "ELIGIBLE".equalsIgnoreCase(item.getItcEligibility())) {
+            return landedCost;
+        }
+
         int qty = item.getQuantity() > 0 ? item.getQuantity() : 1;
-        if (taxableValue.compareTo(BigDecimal.ZERO) > 0 && qty > 0) {
-            return taxableValue.divide(BigDecimal.valueOf(qty), 4, java.math.RoundingMode.HALF_UP);
+
+        if (buyerGstRegistered) {
+            // GST-registered: cost = taxable value (GST recovered via ITC)
+            BigDecimal taxableValue = zero(item.getNetAmount()).subtract(zero(item.getTaxAmount()));
+            if (taxableValue.compareTo(BigDecimal.ZERO) > 0 && qty > 0) {
+                return taxableValue.divide(BigDecimal.valueOf(qty), 4, java.math.RoundingMode.HALF_UP);
+            }
+        } else {
+            // Non-GST registered: cost = full GST-inclusive price (no ITC)
+            BigDecimal netAmount = zero(item.getNetAmount());
+            if (netAmount.compareTo(BigDecimal.ZERO) > 0 && qty > 0) {
+                return netAmount.divide(BigDecimal.valueOf(qty), 4, java.math.RoundingMode.HALF_UP);
+            }
         }
 
         // Final fallback to raw purchase rate

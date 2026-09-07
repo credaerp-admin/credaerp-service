@@ -131,6 +131,7 @@ public final class ReportPrintLayout {
                         "Validation",
                         "Reviewed By",
                         settings != null ? settings.getPharmacyName() : "Reviewed By")));
+        root.getChildren().add(PrintDesignSupport.createBrandFooter());
         return root;
     }
 
