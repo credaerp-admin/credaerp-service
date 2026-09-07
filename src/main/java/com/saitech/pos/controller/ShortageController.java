@@ -7,6 +7,7 @@ import com.saitech.pos.model.Item;
 import com.saitech.pos.model.Shortage;
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.AppExecutor;
+import org.controlsfx.control.textfield.TextFields;
 import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -62,12 +63,62 @@ public class ShortageController implements Initializable {
     private final ItemDAO itemDAO = new ItemDAO();
     private final ObservableList<Shortage> shortages = FXCollections.observableArrayList();
     private int busyDepth;
+    private Item selectedItem; // tracks the item chosen from autocomplete
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupTable();
+        setupItemSearchAutocomplete();
         loadInitialVendorOptions();
         loadShortages();
+    }
+
+    private void setupItemSearchAutocomplete() {
+        if (itemSearchField == null) return;
+
+        var binding = TextFields.bindAutoCompletion(itemSearchField, param -> {
+            String query = param.getUserText();
+            if (query == null || query.trim().length() < 2) return java.util.Collections.emptyList();
+            return itemDAO.searchItems(query.trim()).stream()
+                    .map(item -> {
+                        StringBuilder sb = new StringBuilder(item.getName());
+                        if (item.getGenericName() != null && !item.getGenericName().isBlank()) {
+                            sb.append(" [").append(item.getGenericName().trim()).append("]");
+                        }
+                        if (item.getBarcode() != null && !item.getBarcode().isBlank()) {
+                            sb.append(" (").append(item.getBarcode().trim()).append(")");
+                        }
+                        return new ItemSuggestion(item, sb.toString());
+                    })
+                    .collect(java.util.stream.Collectors.toList());
+        });
+
+        binding.setOnAutoCompleted(event -> {
+            if (event.getCompletion() != null) {
+                selectedItem = event.getCompletion().item;
+                itemSearchField.setText(selectedItem.getName());
+            }
+        });
+
+        // Clear selection if user edits the text manually
+        itemSearchField.textProperty().addListener((obs, old, newVal) -> {
+            if (selectedItem != null && !selectedItem.getName().equals(newVal)) {
+                selectedItem = null;
+            }
+        });
+
+        // Also allow pressing Enter to trigger add
+        itemSearchField.setOnAction(e -> handleAddItem());
+    }
+
+    private static class ItemSuggestion {
+        final Item item;
+        final String displayText;
+        ItemSuggestion(Item item, String displayText) {
+            this.item = item;
+            this.displayText = displayText;
+        }
+        @Override public String toString() { return displayText; }
     }
 
     private void setupTable() {
@@ -542,6 +593,14 @@ public class ShortageController implements Initializable {
         }
 
         final int finalQty = qty;
+
+        // Fast path: user picked from autocomplete — item already resolved
+        if (selectedItem != null) {
+            addItemToShortage(selectedItem, finalQty);
+            return;
+        }
+
+        // Fallback: user typed without picking from dropdown — do a DB search
         setBusy(true);
         Task<List<Item>> searchTask = new Task<>() {
             @Override
@@ -566,8 +625,6 @@ public class ShortageController implements Initializable {
                         dialog.setTitle("Select Product");
                         dialog.setHeaderText("Multiple products matched. Select the one you want to order:");
                         dialog.setContentText("Product:");
-                        dialog.getItems();
-                        // Customize how items display
                         javafx.scene.control.ComboBox<Item> combo = (javafx.scene.control.ComboBox<Item>)
                                 dialog.getDialogPane().lookup(".combo-box");
                         if (combo != null) {
