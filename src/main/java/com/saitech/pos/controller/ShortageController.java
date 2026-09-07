@@ -1,7 +1,9 @@
 package com.saitech.pos.controller;
 
+import com.saitech.pos.dao.ItemDAO;
 import com.saitech.pos.dao.ShortageDAO;
 import com.saitech.pos.dao.VendorDAO;
+import com.saitech.pos.model.Item;
 import com.saitech.pos.model.Shortage;
 import com.saitech.pos.model.Vendor;
 import com.saitech.pos.util.AppExecutor;
@@ -22,6 +24,7 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.TextField;
 import javafx.stage.Stage;
 import javafx.util.Duration;
 import javafx.util.StringConverter;
@@ -48,12 +51,15 @@ public class ShortageController implements Initializable {
     @FXML private TableColumn<Shortage, Void> actionCol;
     @FXML private TableColumn<Shortage, Vendor> vendorSelectCol;
     @FXML private Button processBtn;
+    @FXML private TextField itemSearchField;
+    @FXML private TextField manualQtyField;
 
     private java.util.Map<Shortage, Vendor> shortageVendorMap = new java.util.HashMap<>();
     private final ObservableList<Vendor> initialVendorOptions = FXCollections.observableArrayList();
 
     private final ShortageDAO shortageDAO = new ShortageDAO();
     private final VendorDAO vendorDAO = new VendorDAO();
+    private final ItemDAO itemDAO = new ItemDAO();
     private final ObservableList<Shortage> shortages = FXCollections.observableArrayList();
     private int busyDepth;
 
@@ -511,6 +517,105 @@ public class ShortageController implements Initializable {
             alert.setContentText(message);
             alert.showAndWait();
         });
+    }
+
+    @FXML
+    private void handleAddItem() {
+        String query = itemSearchField == null ? "" : itemSearchField.getText().trim();
+        if (query.isEmpty()) {
+            showAlert("Please enter a product name to search.", Alert.AlertType.WARNING);
+            return;
+        }
+
+        int qty = 1;
+        if (manualQtyField != null && !manualQtyField.getText().trim().isEmpty()) {
+            try {
+                qty = Integer.parseInt(manualQtyField.getText().trim());
+                if (qty <= 0) {
+                    showAlert("Quantity must be greater than zero.", Alert.AlertType.WARNING);
+                    return;
+                }
+            } catch (NumberFormatException e) {
+                showAlert("Invalid quantity. Please enter a whole number.", Alert.AlertType.WARNING);
+                return;
+            }
+        }
+
+        final int finalQty = qty;
+        setBusy(true);
+        Task<List<Item>> searchTask = new Task<>() {
+            @Override
+            protected List<Item> call() {
+                return itemDAO.searchItems(query);
+            }
+
+            @Override
+            protected void succeeded() {
+                setBusy(false);
+                List<Item> results = getValue();
+                if (results == null || results.isEmpty()) {
+                    showAlert("No product found matching: " + query, Alert.AlertType.WARNING);
+                    return;
+                }
+                if (results.size() == 1) {
+                    addItemToShortage(results.get(0), finalQty);
+                } else {
+                    // Multiple matches — show a choice dialog
+                    javafx.application.Platform.runLater(() -> {
+                        javafx.scene.control.ChoiceDialog<Item> dialog = new javafx.scene.control.ChoiceDialog<>(results.get(0), results);
+                        dialog.setTitle("Select Product");
+                        dialog.setHeaderText("Multiple products matched. Select the one you want to order:");
+                        dialog.setContentText("Product:");
+                        dialog.getItems();
+                        // Customize how items display
+                        javafx.scene.control.ComboBox<Item> combo = (javafx.scene.control.ComboBox<Item>)
+                                dialog.getDialogPane().lookup(".combo-box");
+                        if (combo != null) {
+                            combo.setConverter(new javafx.util.StringConverter<>() {
+                                @Override public String toString(Item i) { return i == null ? "" : i.getName(); }
+                                @Override public Item fromString(String s) { return null; }
+                            });
+                        }
+                        dialog.showAndWait().ifPresent(selected -> addItemToShortage(selected, finalQty));
+                    });
+                }
+            }
+
+            @Override
+            protected void failed() {
+                logger.error("Failed to search items", getException());
+                showAlert("Could not search products. Please try again.", Alert.AlertType.ERROR);
+                setBusy(false);
+            }
+        };
+        AppExecutor.runTask(searchTask);
+    }
+
+    private void addItemToShortage(Item item, int qty) {
+        setBusy(true);
+        Task<Void> addTask = new Task<>() {
+            @Override
+            protected Void call() {
+                shortageDAO.addToShortage(item.getId(), qty);
+                return null;
+            }
+
+            @Override
+            protected void succeeded() {
+                if (itemSearchField != null) itemSearchField.clear();
+                if (manualQtyField != null) manualQtyField.clear();
+                loadShortages();
+                setBusy(false);
+            }
+
+            @Override
+            protected void failed() {
+                logger.error("Failed to add item to shortage", getException());
+                showAlert("Could not add item to order list.", Alert.AlertType.ERROR);
+                setBusy(false);
+            }
+        };
+        AppExecutor.runTask(addTask);
     }
 
     @FXML
