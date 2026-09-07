@@ -48,23 +48,60 @@ final class GstInvoiceFxRenderer {
 
     static List<Node> buildPages(GstInvoiceDocument document, CompanySettings settings) {
         GstInvoiceDocument safeDocument = document != null ? document : GstInvoiceDocumentFactory.from(null, settings);
+
+        // Thermal: keep JavaFX native layout
         if (isThermal(settings)) {
             return List.of(buildThermalPage(safeDocument));
         }
 
-        List<ItemSlice> slices = paginate(safeDocument.items());
-        List<Node> pages = new ArrayList<>();
-        for (int index = 0; index < slices.size(); index++) {
-            pages.add(buildA4Page(
-                    safeDocument,
-                    slices.get(index),
-                    index + 1,
-                    slices.size(),
-                    index == 0,
-                    index == slices.size() - 1));
-        }
-        return pages;
+        // A4: render using the HTML template in a WebView
+        return List.of(buildHtmlPage(safeDocument, settings));
     }
+
+    /**
+     * Renders the invoice as a JavaFX WebView containing the styled HTML template.
+     * This is used for A4 print, preview, and PDF export.
+     */
+    private static Node buildHtmlPage(GstInvoiceDocument document, CompanySettings settings) {
+        String html = GstInvoiceHtmlRenderer.render(document, settings);
+
+        javafx.scene.web.WebView webView = new javafx.scene.web.WebView();
+        webView.setPrefWidth(A4_PAGE_WIDTH);
+        webView.setPrefHeight(1123); // A4 height at 96dpi
+        webView.setMaxWidth(A4_PAGE_WIDTH);
+        webView.setMaxHeight(Double.MAX_VALUE);
+        webView.getEngine().setJavaScriptEnabled(true);
+
+        // Create wrapper first so it can be referenced inside the load listener
+        final double[] computedHeight = {1123};
+        javafx.scene.layout.StackPane wrapper = new javafx.scene.layout.StackPane(webView);
+        wrapper.setPrefWidth(A4_PAGE_WIDTH);
+        wrapper.setPrefHeight(1123);
+        wrapper.setStyle("-fx-background-color: white;");
+
+        // Fit content height after page fully loads
+        webView.getEngine().getLoadWorker().stateProperty().addListener((obs, old, state) -> {
+            if (state == javafx.concurrent.Worker.State.SUCCEEDED) {
+                try {
+                    Object heightObj = webView.getEngine().executeScript(
+                            "Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)");
+                    if (heightObj instanceof Number num) {
+                        double h = num.doubleValue() + 32;
+                        computedHeight[0] = h;
+                        webView.setPrefHeight(h);
+                        webView.setMaxHeight(h);
+                        wrapper.setPrefHeight(h);
+                        wrapper.setMaxHeight(h);
+                    }
+                } catch (Exception ignored) {}
+            }
+        });
+
+        webView.getEngine().loadContent(html, "text/html");
+        return wrapper;
+    }
+
+
 
     private static boolean isThermal(CompanySettings settings) {
         String paperSize = settings != null ? settings.getPaperSize() : null;
