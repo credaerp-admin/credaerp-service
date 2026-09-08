@@ -74,6 +74,8 @@ public class DayClosureController implements Initializable {
     @FXML private TableColumn<DayClosure, String> colHistOpenedAt;
     @FXML private TableColumn<DayClosure, String> colHistClosedAt;
     @FXML private TableColumn<DayClosure, String> colHistExpected;
+    @FXML private TableColumn<DayClosure, String> colHistCard;
+    @FXML private TableColumn<DayClosure, String> colHistUpi;
     @FXML private TableColumn<DayClosure, String> colHistActual;
     @FXML private TableColumn<DayClosure, String> colHistDiff;
     @FXML private TableColumn<DayClosure, String> colHistStatus;
@@ -96,6 +98,8 @@ public class DayClosureController implements Initializable {
         colHistOpenedAt.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getOpenedAt() != null ? cellData.getValue().getOpenedAt().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")) : ""));
         colHistClosedAt.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getClosedAt() != null ? cellData.getValue().getClosedAt().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")) : ""));
         colHistExpected.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty("₹" + cellData.getValue().getSystemTotalExpected().setScale(2, java.math.RoundingMode.HALF_UP).toString()));
+        colHistCard.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty("₹" + cellData.getValue().getSystemCard().setScale(2, java.math.RoundingMode.HALF_UP).toString()));
+        colHistUpi.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty("₹" + cellData.getValue().getSystemUpi().setScale(2, java.math.RoundingMode.HALF_UP).toString()));
         colHistActual.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty("₹" + cellData.getValue().getActualCashCounted().setScale(2, java.math.RoundingMode.HALF_UP).toString()));
         colHistDiff.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty("₹" + cellData.getValue().getCashShortExcess().setScale(2, java.math.RoundingMode.HALF_UP).toString()));
         colHistStatus.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getStatus()));

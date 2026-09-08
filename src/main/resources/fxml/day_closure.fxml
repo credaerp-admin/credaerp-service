@@ -171,6 +171,8 @@
                     <TableColumn fx:id="colHistOpenedAt" text="Started At" prefWidth="150" />
                     <TableColumn fx:id="colHistClosedAt" text="Closed At" prefWidth="150" />
                     <TableColumn fx:id="colHistExpected" text="Expected Total" prefWidth="130" />
+                    <TableColumn fx:id="colHistCard" text="System Card" prefWidth="120" />
+                    <TableColumn fx:id="colHistUpi" text="System UPI" prefWidth="120" />
                     <TableColumn fx:id="colHistActual" text="Actual Cash" prefWidth="130" />
                     <TableColumn fx:id="colHistDiff" text="Short/Excess" prefWidth="120" />
                     <TableColumn fx:id="colHistStatus" text="Status" prefWidth="120" />

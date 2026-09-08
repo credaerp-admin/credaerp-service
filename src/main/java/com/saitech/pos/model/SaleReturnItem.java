@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 @Data
 @NoArgsConstructor
@@ -17,7 +18,10 @@ public class SaleReturnItem {
     private Integer variantId;
     private String variantName;
     private String itemName;
+    private String manufacturerName;
+    private String netContent;
     private String batchNo;
+    private LocalDate expiryDate;
     private int quantity;
     private int looseQuantity;
     private int freeQuantity;

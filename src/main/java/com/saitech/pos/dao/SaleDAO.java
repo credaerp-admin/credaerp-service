@@ -91,13 +91,19 @@ public class SaleDAO {
         invoice.setNetAmount(headerNet);
         invoice.setRoundOff(roundOff);
 
-        BigDecimal creditAmount = normalizedPayments.isEmpty()
+        BigDecimal appliedCreditAmount = SalePaymentUtil.zero(invoice.getAppliedCreditAmount());
+        BigDecimal accountCreditAmount = normalizedPayments.isEmpty()
                 ? ("Credit".equalsIgnoreCase(invoice.getPaymentMode()) ? headerNet : BigDecimal.ZERO)
                 : SalePaymentUtil.amountForMode(normalizedPayments, "Credit");
-        BigDecimal paidAmount = headerNet.subtract(creditAmount).max(BigDecimal.ZERO);
-        BigDecimal balanceAmount = creditAmount.max(BigDecimal.ZERO);
+        BigDecimal totalSettledByCredit = appliedCreditAmount.add(accountCreditAmount);
+        BigDecimal paidAmount = headerNet.subtract(totalSettledByCredit).max(BigDecimal.ZERO);
+        // Credit-note redemption is already settled. Only an explicit CREDIT
+        // tender remains outstanding on the customer account.
+        BigDecimal balanceAmount = accountCreditAmount.max(BigDecimal.ZERO);
         invoice.setPayments(normalizedPayments);
-        invoice.setPaymentMode(SalePaymentUtil.summaryMode(normalizedPayments, invoice.getPaymentMode()));
+        invoice.setPaymentMode(normalizedPayments.isEmpty() && appliedCreditAmount.compareTo(BigDecimal.ZERO) > 0
+                ? "CREDIT_NOTE"
+                : SalePaymentUtil.summaryMode(normalizedPayments, invoice.getPaymentMode()));
         invoice.setPaymentStatus(SalePaymentUtil.determinePaymentStatus(normalizedPayments, headerNet));
         invoice.setPaidAmount(paidAmount);
         invoice.setBalanceAmount(balanceAmount);
@@ -1625,9 +1631,12 @@ public class SaleDAO {
 
     public List<SaleReturnItem> getReturnItems(int returnId) {
         List<SaleReturnItem> items = new ArrayList<>();
-        String sql = "SELECT sri.*, i.name as item_name, iv.variant_name " +
+        String sql = "SELECT sri.*, i.name as item_name, i.net_content, m.name as manufacturer_name, " +
+                "si.expiry_date as sold_expiry_date, iv.variant_name " +
                 "FROM sales_return_item sri " +
                 "JOIN item i ON sri.item_id = i.id AND i.tenant_id = sri.tenant_id " +
+                "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id AND m.tenant_id = sri.tenant_id " +
+                "LEFT JOIN sales_item si ON sri.sales_item_id = si.id AND si.tenant_id = sri.tenant_id " +
                 "LEFT JOIN item_variant iv ON sri.variant_id = iv.id AND iv.tenant_id = sri.tenant_id " +
                 "WHERE sri.return_id = ? AND sri.tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
@@ -1645,7 +1654,10 @@ public class SaleDAO {
                     item.setVariantId(JdbcUtil.safeGetInteger(rs, "variant_id"));
                     item.setVariantName(JdbcUtil.safeGetString(rs, "variant_name"));
                     item.setItemName(rs.getString("item_name"));
+                    item.setManufacturerName(JdbcUtil.safeGetString(rs, "manufacturer_name"));
+                    item.setNetContent(JdbcUtil.safeGetString(rs, "net_content"));
                     item.setBatchNo(rs.getString("batch_no"));
+                    item.setExpiryDate(JdbcUtil.safeGetLocalDate(rs, "sold_expiry_date"));
                     item.setQuantity(rs.getInt("quantity"));
                     item.setLooseQuantity(rs.getInt("loose_quantity"));
                     item.setFreeQuantity(rs.getInt("free_quantity"));
@@ -1672,8 +1684,9 @@ public class SaleDAO {
 
     public List<SaleReturn> getAllReturns() {
         List<SaleReturn> returns = new ArrayList<>();
-        String sql = "SELECT sr.*, si.invoice_no as sales_invoice_no FROM sales_return sr " +
-                "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+        String sql = "SELECT sr.*, si.invoice_no as sales_invoice_no, u.username as created_by_username FROM sales_return sr " +
+                        "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                        "LEFT JOIN app_user u ON sr.created_by = u.id AND u.tenant_id = sr.tenant_id " +
                 "WHERE sr.tenant_id = ? " +
                 "ORDER BY sr.return_date DESC";
         try (Connection conn = DatabaseUtil.getConnection();
@@ -1710,8 +1723,9 @@ public class SaleDAO {
     public List<SaleReturn> getReturnsPage(String query, int offset, int limit) {
         List<SaleReturn> returns = new ArrayList<>();
         StringBuilder sql = new StringBuilder(
-                "SELECT sr.*, si.invoice_no as sales_invoice_no FROM sales_return sr " +
+                "SELECT sr.*, si.invoice_no as sales_invoice_no, u.username as created_by_username FROM sales_return sr " +
                         "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                        "LEFT JOIN app_user u ON sr.created_by = u.id AND u.tenant_id = sr.tenant_id " +
                         "WHERE sr.tenant_id = ? ");
 
         if (query != null && !query.trim().isEmpty()) {
@@ -1775,8 +1789,9 @@ public class SaleDAO {
     }
 
     public SaleReturn getCreditNoteByNo(String returnNo) {
-        String sql = "SELECT sr.*, si.invoice_no AS sales_invoice_no, si.customer_id AS customer_id FROM sales_return sr " +
+        String sql = "SELECT sr.*, si.invoice_no AS sales_invoice_no, si.customer_id AS customer_id, u.username AS created_by_username FROM sales_return sr " +
                 "LEFT JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                "LEFT JOIN app_user u ON sr.created_by = u.id AND u.tenant_id = sr.tenant_id " +
                 "WHERE sr.return_no = ? AND sr.credit_status = 'Available' AND sr.redeemable_amount > 0 AND sr.tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -1800,6 +1815,8 @@ public class SaleDAO {
                     r.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
                     r.setRedeemableAmount(JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount"));
                     r.setCreditStatus(rs.getString("credit_status"));
+                    r.setCreatedBy(rs.getInt("created_by"));
+                    r.setCreatedByUsername(JdbcUtil.safeGetString(rs, "created_by_username"));
                     return r;
                 }
             }
@@ -1827,6 +1844,7 @@ public class SaleDAO {
         r.setCreditStatus(rs.getString("credit_status"));
         r.setReason(rs.getString("reason"));
         r.setCreatedBy(rs.getInt("created_by"));
+        r.setCreatedByUsername(JdbcUtil.safeGetString(rs, "created_by_username"));
         return r;
     }
     public int getAlreadyReturnedQuantity(int salesItemId) {

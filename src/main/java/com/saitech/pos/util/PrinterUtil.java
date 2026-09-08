@@ -9,6 +9,8 @@ import com.saitech.pos.model.PurchaseInvoice;
 import com.saitech.pos.model.PurchaseReturn;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleReturn;
+import com.saitech.pos.model.Shortage;
+import com.saitech.pos.model.Vendor;
 import java.math.BigDecimal;
 
 import com.saitech.pos.util.print.AdvanceOrderPrintLayout;
@@ -16,6 +18,7 @@ import com.saitech.pos.util.print.CustomerPaymentPrintLayout;
 import com.saitech.pos.util.print.PdfExportRuntime;
 import com.saitech.pos.util.print.PurchaseInvoicePrintLayout;
 import com.saitech.pos.util.print.PurchaseReturnPrintLayout;
+import com.saitech.pos.util.print.PurchaseOrderPrintLayout;
 import com.saitech.pos.util.print.ReportPrintDocument;
 import com.saitech.pos.util.print.ReportPrintLayout;
 import com.saitech.pos.util.print.SaleCreditNotePrintLayout;
@@ -349,6 +352,27 @@ public class PrinterUtil {
             return tmpFile;
         } catch (Exception e) {
             log.error("Failed to generate temp PDF for Report", e);
+            return null;
+        }
+    }
+
+    public static void printPurchaseOrder(String orderRef, List<Shortage> items, Vendor vendor,
+                                          String createdBy, Consumer<Boolean> onComplete) {
+        CompanySettings cs = getSettings();
+        TransactionPrintDocument doc = PurchaseOrderPrintLayout.document(orderRef, items, vendor, createdBy, cs);
+        printTransactionDoc(doc, cs, orderRef,
+                () -> PurchaseOrderPrintLayout.buildPages(orderRef, items, vendor, createdBy, cs), onComplete);
+    }
+
+    public static File generatePurchaseOrderPdfTempFile(String orderRef, List<Shortage> items,
+                                                        Vendor vendor, String createdBy) {
+        CompanySettings cs = getSettings();
+        try {
+            File tmpFile = File.createTempFile("PO_" + orderRef.replaceAll("[^a-zA-Z0-9_-]", "") + "_", ".pdf");
+            exportPreviewPagesToPdf(() -> PurchaseOrderPrintLayout.buildPages(orderRef, items, vendor, createdBy, cs), tmpFile);
+            return tmpFile;
+        } catch (Exception e) {
+            log.error("Failed to generate temp PDF for purchase order", e);
             return null;
         }
     }

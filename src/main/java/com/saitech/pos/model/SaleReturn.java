@@ -30,5 +30,6 @@ public class SaleReturn {
     private String creditStatus;
     private String reason;
     private int createdBy;
+    private String createdByUsername;
     private List<SaleReturnItem> items;
 }

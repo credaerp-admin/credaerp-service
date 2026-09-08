@@ -554,7 +554,6 @@ public class AdvanceOrderFormController implements Initializable {
                         }
                         @Override protected void succeeded() {
                             if (getValue() != null) {
-                                com.saitech.pos.util.WhatsAppUtil.sendAdvanceOrderViaWhatsApp(getValue());
                                 showPrintPreview(getValue());
                             }
                         }
@@ -675,12 +674,17 @@ public class AdvanceOrderFormController implements Initializable {
                 PrinterUtil.exportAdvanceOrderToPdf(order, exported -> savePdfButton.setDisable(false));
             });
 
+            javafx.scene.control.Button whatsappButton = new javafx.scene.control.Button("Send to WhatsApp");
+            whatsappButton.setStyle(
+                    "-fx-background-color: #25D366; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            whatsappButton.setOnAction(e -> com.saitech.pos.util.WhatsAppUtil.sendAdvanceOrderViaWhatsApp(order));
+
             javafx.scene.control.Button closeButton = new javafx.scene.control.Button("Close");
             closeButton.setStyle(
                     "-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
             closeButton.setOnAction(e -> previewStage.close());
 
-            javafx.scene.layout.HBox buttonBar = new javafx.scene.layout.HBox(20, printButton, savePdfButton, closeButton);
+            javafx.scene.layout.HBox buttonBar = new javafx.scene.layout.HBox(20, printButton, savePdfButton, whatsappButton, closeButton);
             buttonBar.setAlignment(Pos.CENTER);
             buttonBar.setPadding(new Insets(15));
             buttonBar.setStyle("-fx-background-color: #f5f5f5;");

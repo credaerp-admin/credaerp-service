@@ -4,6 +4,7 @@ import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.SaleInvoice;
 import com.saitech.pos.model.SaleItem;
 import com.saitech.pos.util.GstComplianceUtil;
+import com.saitech.pos.util.SalePaymentUtil;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -121,7 +122,7 @@ final class GstInvoiceDocumentFactory {
                         firstNonBlank(safeInvoice.getCreatedByUsername(), "System"),
                         firstNonBlank(safeInvoice.getReferenceId(), safeInvoice.getTransactionId(), safeInvoice.getInvoiceNo()),
                         firstNonBlank(safeInvoice.getDocumentType(), "INV"),
-                        safeInvoice.getPaymentMode(),
+                        paymentDisplay(safeInvoice),
                         safeInvoice.isReverseCharge() ? "Yes" : "No"),
                 lines,
                 new GstInvoiceDocument.SummarySection(
@@ -158,6 +159,28 @@ final class GstInvoiceDocumentFactory {
         BigDecimal packQty = BigDecimal.valueOf(item != null ? item.getQuantity() : 0);
         BigDecimal looseQty = BigDecimal.valueOf(item != null ? item.getLooseQuantity() : 0);
         return packQty.add(looseQty.divide(unitRatio, 4, RoundingMode.HALF_UP));
+    }
+
+    private static String paymentDisplay(SaleInvoice invoice) {
+        List<String> tenders = new ArrayList<>();
+        if (invoice.getAppliedCreditAmount() != null
+                && invoice.getAppliedCreditAmount().compareTo(BigDecimal.ZERO) > 0) {
+            tenders.add("Credit Note");
+        }
+        for (com.saitech.pos.model.SalePayment payment : SalePaymentUtil.normalize(invoice.getPayments())) {
+            if (payment.getPaymentMode() != null && !payment.getPaymentMode().isBlank()
+                    && !"CREDIT_NOTE".equalsIgnoreCase(payment.getPaymentMode())
+                    && !"CREDIT NOTE".equalsIgnoreCase(payment.getPaymentMode())
+                    && tenders.stream().noneMatch(existing -> existing.equalsIgnoreCase(payment.getPaymentMode()))) {
+                tenders.add(payment.getPaymentMode());
+            }
+        }
+        if (tenders.isEmpty() && invoice.getAppliedCreditAmount().compareTo(BigDecimal.ZERO) <= 0
+                && invoice.getPaymentMode() != null && !invoice.getPaymentMode().isBlank()
+                && !"CREDIT_NOTE".equalsIgnoreCase(invoice.getPaymentMode())) {
+            tenders.add(invoice.getPaymentMode());
+        }
+        return tenders.isEmpty() ? "-" : String.join(" + ", tenders);
     }
 
     private static BigDecimal resolveDiscount(SaleItem item, BigDecimal itemTotal) {

@@ -2398,7 +2398,6 @@ public class POSController implements Initializable {
                         showAlert("Bill saved successfully!", Alert.AlertType.INFORMATION);
                     }
                     printBillAsync(savedInvoice);
-                    com.saitech.pos.util.WhatsAppUtil.sendInvoiceViaWhatsApp(savedInvoice);
                     if ("PENDING".equals(savedInvoice.getIrnStatus())) {
                         new com.saitech.pos.service.IRNQueueService().processInvoice(savedInvoice);
                     }
@@ -2710,7 +2709,7 @@ public class POSController implements Initializable {
         if (invoice != null) {
             showPrintPreview(invoice);
             if (invoice.getReissuedCreditNote() != null) {
-                showCreditNotePreview(invoice.getReissuedCreditNote());
+                showCreditNotePreview(invoice.getReissuedCreditNote(), invoice.getCustomerName(), invoice.getCustomerPhone());
             }
         }
     }
@@ -2746,12 +2745,17 @@ public class POSController implements Initializable {
                 PrinterUtil.exportInvoiceToPdf(invoice, exported -> savePdfButton.setDisable(false));
             });
 
+            Button whatsappButton = new Button("Send to WhatsApp");
+            whatsappButton.setStyle(
+                    "-fx-background-color: #25D366; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            whatsappButton.setOnAction(e -> com.saitech.pos.util.WhatsAppUtil.sendInvoiceViaWhatsApp(invoice));
+
             Button closeButton = new Button("Close");
             closeButton.setStyle(
                     "-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
             closeButton.setOnAction(e -> previewStage.close());
 
-            HBox buttonBar = new HBox(20, printButton, savePdfButton, closeButton);
+            HBox buttonBar = new HBox(20, printButton, savePdfButton, whatsappButton, closeButton);
             buttonBar.setAlignment(Pos.CENTER);
             buttonBar.setPadding(new Insets(15));
             buttonBar.setStyle("-fx-background-color: #f5f5f5;");
@@ -2768,7 +2772,7 @@ public class POSController implements Initializable {
         }
     }
 
-    private void showCreditNotePreview(SaleReturn creditNote) {
+    private void showCreditNotePreview(SaleReturn creditNote, String customerName, String customerPhone) {
         try {
             Stage previewStage = new Stage();
             previewStage.setTitle("Print Preview - Credit Note " + creditNote.getReturnNo());
@@ -2799,12 +2803,20 @@ public class POSController implements Initializable {
                 PrinterUtil.exportCreditNoteToPdf(creditNote, null, exported -> savePdfButton.setDisable(false));
             });
 
+            Button whatsappButton = new Button("Send to WhatsApp");
+            whatsappButton.setStyle(
+                    "-fx-background-color: #25D366; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            whatsappButton.setOnAction(e -> com.saitech.pos.util.WhatsAppUtil.sendCreditNoteViaWhatsApp(
+                    creditNote,
+                    customerName,
+                    customerPhone));
+
             Button closeButton = new Button("Close");
             closeButton.setStyle(
                     "-fx-background-color: #34495e; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
             closeButton.setOnAction(e -> previewStage.close());
 
-            HBox buttonBar = new HBox(20, printButton, savePdfButton, closeButton);
+            HBox buttonBar = new HBox(20, printButton, savePdfButton, whatsappButton, closeButton);
             buttonBar.setAlignment(Pos.CENTER);
             buttonBar.setPadding(new Insets(15));
             buttonBar.setStyle("-fx-background-color: #f5f5f5;");
@@ -3136,14 +3148,26 @@ public class POSController implements Initializable {
             return;
         }
         BigDecimal currentTotal = calculateCurrentNetTotal();
+        String appliedCreditSummary = appliedCreditAmountVal != null
+                && appliedCreditAmountVal.compareTo(BigDecimal.ZERO) > 0
+                ? "Credit Note Rs. " + String.format("%,.2f", appliedCreditAmountVal)
+                : "";
         if (!configuredPayments.isEmpty()) {
             BigDecimal configuredTotal = SalePaymentUtil.total(configuredPayments);
             String suffix = configuredTotal.compareTo(currentTotal) == 0
                     ? ""
                     : String.format(" | Reconfigure for Rs. %,.2f", currentTotal);
-            paymentSummaryLabel.setText(SalePaymentUtil.summarize(configuredPayments, paymentMode) + suffix);
+            String tenderSummary = SalePaymentUtil.summarize(configuredPayments, paymentMode);
+            paymentSummaryLabel.setText(appliedCreditSummary.isBlank()
+                    ? tenderSummary + suffix
+                    : appliedCreditSummary + " + " + tenderSummary + suffix);
         } else if (currentTotal.compareTo(BigDecimal.ZERO) > 0) {
-            paymentSummaryLabel.setText(paymentMode + " Rs. " + String.format("%,.2f", currentTotal));
+            String tenderSummary = paymentMode + " Rs. " + String.format("%,.2f", currentTotal);
+            paymentSummaryLabel.setText(appliedCreditSummary.isBlank()
+                    ? tenderSummary
+                    : appliedCreditSummary + " + " + tenderSummary);
+        } else if (!appliedCreditSummary.isBlank()) {
+            paymentSummaryLabel.setText(appliedCreditSummary);
         } else {
             paymentSummaryLabel.setText("Select payment mode");
         }

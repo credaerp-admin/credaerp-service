@@ -113,7 +113,7 @@ public class DashboardController implements Initializable {
             setupTables();
             setupCharts();
             setupQuickProductSearch();
-            
+
             // Subscribe to real-time events for incremental updates
             EventBus.subscribe(SaleCompletedEvent.class, this::handleSaleCompleted);
             
@@ -140,15 +140,25 @@ public class DashboardController implements Initializable {
         if (cachedData != null && cachedData.stats != null && cachedData.todaySales != null) {
             // Update stats in-memory
             BigDecimal newNet = event.getNetAmount() != null ? event.getNetAmount() : BigDecimal.ZERO;
+            // The dashboard cards show GST-inclusive net sales, while the
+            // taxable values are kept separately for margin calculations.
+            SaleInvoice completedInvoice = event.getSaleInvoice();
+            BigDecimal newTaxable = completedInvoice != null && completedInvoice.getTaxableAmount() != null
+                    ? completedInvoice.getTaxableAmount()
+                    : newNet;
             
             BigDecimal currentToday = cachedData.stats.getTodaySale() != null ? cachedData.stats.getTodaySale() : BigDecimal.ZERO;
-            cachedData.stats.setTodaySale(currentToday.add(newNet));
+            cachedData.stats.setTodaySale(currentToday.add(newTaxable));
+            BigDecimal currentTodayNet = cachedData.stats.getTodaySaleNet() != null ? cachedData.stats.getTodaySaleNet() : BigDecimal.ZERO;
+            cachedData.stats.setTodaySaleNet(currentTodayNet.add(newNet));
             
             BigDecimal currentMonth = cachedData.stats.getMonthSale() != null ? cachedData.stats.getMonthSale() : BigDecimal.ZERO;
-            cachedData.stats.setMonthSale(currentMonth.add(newNet));
-
+            cachedData.stats.setMonthSale(currentMonth.add(newTaxable));
+            BigDecimal currentMonthNet = cachedData.stats.getMonthSaleNet() != null ? cachedData.stats.getMonthSaleNet() : BigDecimal.ZERO;
+            cachedData.stats.setMonthSaleNet(currentMonthNet.add(newNet));
+            
             // Update recent sales list in-memory
-            SaleInvoice invoice = event.getSaleInvoice();
+            SaleInvoice invoice = completedInvoice;
             if (invoice != null) {
                 // Create a mutable list if it's currently immutable or backed by Arrays.asList
                 List<SaleInvoice> mutableSales = new ArrayList<>(cachedData.todaySales);

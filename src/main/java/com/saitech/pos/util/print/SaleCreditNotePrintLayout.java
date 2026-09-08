@@ -29,28 +29,44 @@ public final class SaleCreditNotePrintLayout {
         info.add(field("Customer", PrintDesignSupport.safe(customerName, "Walk-in Customer")));
         info.add(field("Credit Status", PrintDesignSupport.safe(creditNote.getCreditStatus(), "Available")));
         info.add(field("Redeemable", PrintDesignSupport.formatCurrency(creditNote.getRedeemableAmount())));
+        String cashier = creditNote.getCreatedByUsername();
+        if ((cashier == null || cashier.isBlank()) && com.saitech.pos.util.SessionManager.getCurrentUser() != null) {
+            cashier = com.saitech.pos.util.SessionManager.getCurrentUser().getUsername();
+        }
+        info.add(field("Cashier", PrintDesignSupport.safe(cashier, "System")));
 
+        // Keep credit-note line items aligned with the invoice so documents
+        // remain easy to compare during a return or audit.
         List<TransactionPrintDocument.Column> columns = List.of(
-                new TransactionPrintDocument.Column("Returned Item / Details", 292, false),
-                new TransactionPrintDocument.Column("Batch", 104, false),
-                new TransactionPrintDocument.Column("Qty / Free", 110, false),
-                new TransactionPrintDocument.Column("MRP / Rate", 92, false),
-                new TransactionPrintDocument.Column("GST / Disc", 92, false),
-                new TransactionPrintDocument.Column("Taxable", 84, true),
-                new TransactionPrintDocument.Column("Credit", 82, true));
+                new TransactionPrintDocument.Column("Sr.", 28, false),
+                new TransactionPrintDocument.Column("Item Name", 180, false),
+                new TransactionPrintDocument.Column("Manuf.", 78, false),
+                new TransactionPrintDocument.Column("Packing", 82, false),
+                new TransactionPrintDocument.Column("Batch", 84, false),
+                new TransactionPrintDocument.Column("Exp", 52, false),
+                new TransactionPrintDocument.Column("MRP", 68, true),
+                new TransactionPrintDocument.Column("QTY.", 42, true),
+                new TransactionPrintDocument.Column("Disc.", 48, true),
+                new TransactionPrintDocument.Column("D.Price", 70, true),
+                new TransactionPrintDocument.Column("GST", 48, true),
+                new TransactionPrintDocument.Column("Amount", 78, true));
 
         List<List<String>> rows = new ArrayList<>();
         if (creditNote.getItems() != null) {
+            int serial = 1;
             for (SaleReturnItem item : creditNote.getItems()) {
                 rows.add(List.of(
+                        String.valueOf(serial++),
                         PrintDesignSupport.safe(item.getItemName(), "Item"),
+                        PrintDesignSupport.safe(item.getManufacturerName(), "-"),
+                        packing(item),
                         PrintDesignSupport.safe(item.getBatchNo(), "-"),
-                        quantityDetails(item),
-                        "MRP: " + PrintDesignSupport.formatCurrency(item.getMrp()) +
-                                "\nRate: " + PrintDesignSupport.formatCurrency(item.getPrice()),
-                        "GST: " + percent(item.getTaxPercent()) +
-                                "\nDisc: " + PrintDesignSupport.formatCurrency(item.getDiscountAmount()),
-                        PrintDesignSupport.formatCurrency(item.getTaxableValue()),
+                        PrintDesignSupport.formatDate(item.getExpiryDate()),
+                        PrintDesignSupport.formatCurrency(item.getMrp()),
+                        quantityDisplay(item),
+                        discountDisplay(item),
+                        PrintDesignSupport.formatCurrency(displayPrice(item)),
+                        percent(item.getTaxPercent()),
                         PrintDesignSupport.formatCurrency(item.getNetAmount())));
             }
         }
@@ -111,6 +127,30 @@ public final class SaleCreditNotePrintLayout {
             return "Returned: " + returned + "\nFree: " + item.getFreeQuantity() + "\nTotal: " + totalPieces + " pcs";
         }
         return returned + "\nTotal: " + totalPieces + " pcs";
+    }
+
+    private static String quantityDisplay(SaleReturnItem item) {
+        return item.getTotalPieces() + " pcs";
+    }
+
+    private static String packing(SaleReturnItem item) {
+        if (item.getNetContent() != null && !item.getNetContent().isBlank()) {
+            return item.getNetContent();
+        }
+        return item.getUnitRatio().stripTrailingZeros().toPlainString() + " unit";
+    }
+
+    private static String discountDisplay(SaleReturnItem item) {
+        BigDecimal discount = item.getDiscountAmount() != null ? item.getDiscountAmount() : BigDecimal.ZERO;
+        return discount.stripTrailingZeros().toPlainString();
+    }
+
+    private static BigDecimal displayPrice(SaleReturnItem item) {
+        BigDecimal discount = item.getDiscountAmount() != null ? item.getDiscountAmount() : BigDecimal.ZERO;
+        if (discount.compareTo(BigDecimal.ZERO) == 0 && item.getMrp() != null) {
+            return item.getMrp();
+        }
+        return item.getPrice();
     }
 
     private static String percent(BigDecimal value) {

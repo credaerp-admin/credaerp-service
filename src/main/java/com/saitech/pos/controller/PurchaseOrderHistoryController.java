@@ -223,26 +223,11 @@ public class PurchaseOrderHistoryController implements Initializable {
         }
         
         String vendorName = vendor != null ? vendor.getName() : "Unknown Vendor";
-        String title = "Purchase Order: " + orderRef;
-        String desc = "Vendor: " + vendorName + "\nDate: " + selected.getOrderedAt();
-        
-        List<String> headers = List.of("Item Name", "Requested Qty", "Status");
-        List<List<String>> rows = new java.util.ArrayList<>();
-        for (Shortage s : poItems) {
-            rows.add(List.of(s.getItemName(), String.valueOf(Math.max(0, s.getRequestedQty() - s.getFulfilledQty())), s.getStatus()));
-        }
-        
         String currentUser = "System";
         if (com.saitech.pos.util.SessionManager.getCurrentUser() != null) {
             currentUser = com.saitech.pos.util.SessionManager.getCurrentUser().getUsername();
         }
-        com.saitech.pos.util.print.ReportPrintDocument reportDoc = new com.saitech.pos.util.print.ReportPrintDocument(
-            title, desc, "Procurement", "STANDARD", "", "", 
-            "Total Items: " + poItems.size(), 
-            currentUser, java.time.LocalDateTime.now(), "", headers, rows
-        );
-        
-        com.saitech.pos.util.PrinterUtil.printReport(reportDoc, success -> {});
+        com.saitech.pos.util.PrinterUtil.printPurchaseOrder(orderRef, poItems, vendor, currentUser, success -> {});
     }
 
     @FXML
@@ -268,23 +253,8 @@ public class PurchaseOrderHistoryController implements Initializable {
             return;
         }
         
-        String title = "Purchase Order: " + orderRef;
-        String desc = "Vendor: " + vendor.getName() + "\nDate: " + selected.getOrderedAt();
-        
-        List<String> headers = List.of("Item Name", "Requested Qty", "Status");
-        List<List<String>> rows = new java.util.ArrayList<>();
-        for (Shortage s : poItems) {
-            rows.add(List.of(s.getItemName(), String.valueOf(Math.max(0, s.getRequestedQty() - s.getFulfilledQty())), s.getStatus()));
-        }
-        
         String currentUser = com.saitech.pos.util.SessionManager.getCurrentUser() != null ? com.saitech.pos.util.SessionManager.getCurrentUser().getUsername() : "System";
-        com.saitech.pos.util.print.ReportPrintDocument reportDoc = new com.saitech.pos.util.print.ReportPrintDocument(
-            title, desc, "Procurement", "STANDARD", "", "", 
-            "Total Items: " + poItems.size(), 
-            currentUser, java.time.LocalDateTime.now(), "", headers, rows
-        );
-        
-        com.saitech.pos.util.WhatsAppUtil.sendPOViaWhatsApp(reportDoc, vendor, orderRef);
+        com.saitech.pos.util.WhatsAppUtil.sendPOViaWhatsApp(poItems, vendor, orderRef, currentUser);
     }
 
     @FXML

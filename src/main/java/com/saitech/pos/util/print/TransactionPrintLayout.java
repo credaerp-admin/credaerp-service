@@ -22,6 +22,7 @@ import java.util.Map;
 
 public final class TransactionPrintLayout {
     private static final double PAGE_WIDTH = 794;
+    private static final double PHARMACY_INVOICE_PAGE_HEIGHT = 560;
     private static final double CONTENT_WIDTH = PAGE_WIDTH - 24;
     private static final double FIRST_PAGE_ROW_BUDGET = 520;
     private static final double CONTINUATION_ROW_BUDGET = 680;
@@ -52,8 +53,14 @@ public final class TransactionPrintLayout {
             pages.add(isAdvanceOrder(document)
                     ? buildAdvanceOrderPage(document, settings, widths, slice.rows(),
                     i + 1, slices.size(), slice.startRow(), slice.endRow(), firstPage, lastPage)
+                    : isPurchaseOrder(document)
+                    ? buildPurchaseOrderPage(document, settings, widths, slice.rows(),
+                    i + 1, slices.size(), slice.startRow(), slice.endRow(), firstPage, lastPage)
                     : isInvoice(document)
                     ? buildInvoicePage(document, settings, widths, slice.rows(),
+                    i + 1, slices.size(), slice.startRow(), slice.endRow(), firstPage, lastPage)
+                    : isCreditNote(document)
+                    ? buildCreditNotePage(document, settings, widths, slice.rows(),
                     i + 1, slices.size(), slice.startRow(), slice.endRow(), firstPage, lastPage)
                     : buildPage(document, settings, widths, slice.rows(), i + 1, slices.size(),
                     slice.startRow(), slice.endRow(), firstPage, lastPage));
@@ -65,8 +72,16 @@ public final class TransactionPrintLayout {
         return document != null && "ADVANCE ORDER RECEIPT".equalsIgnoreCase(document.title());
     }
 
+    private static boolean isPurchaseOrder(TransactionPrintDocument document) {
+        return document != null && "PURCHASE ORDER RECEIPT".equalsIgnoreCase(document.title());
+    }
+
     private static boolean isInvoice(TransactionPrintDocument document) {
         return document != null && "GST Invoice".equalsIgnoreCase(document.title());
+    }
+
+    private static boolean isCreditNote(TransactionPrintDocument document) {
+        return document != null && "Credit Note".equalsIgnoreCase(document.title());
     }
 
     private static Node buildInvoicePage(TransactionPrintDocument document,
@@ -80,12 +95,14 @@ public final class TransactionPrintLayout {
                                          boolean firstPage,
                                          boolean lastPage) {
         VBox root = PrintDesignSupport.createDocumentRoot(PAGE_WIDTH);
-        root.setMinHeight(780);
-        root.setPrefHeight(780);
+        // Pharmacy invoices use the upper half of an A4 sheet, matching the
+        // compact reference format and leaving the lower half available.
+        root.setMinHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
+        root.setPrefHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
 
         Map<String, String> fields = new HashMap<>();
         document.infoFields().forEach(field -> fields.put(field.label(), field.value()));
-        root.getChildren().add(createInvoiceHeader(settings, fields, document.signedQrCode()));
+        root.getChildren().add(createInvoiceHeader(settings, fields, document.signedQrCode(), invoiceTitle(fields)));
         root.getChildren().add(createInvoicePatientRow(fields));
 
         String caption = startRow > 0
@@ -109,9 +126,67 @@ public final class TransactionPrintLayout {
         return root;
     }
 
+    private static Node buildCreditNotePage(TransactionPrintDocument document,
+                                            CompanySettings settings,
+                                            List<Double> widths,
+                                            List<List<String>> rows,
+                                            int pageNumber,
+                                            int totalPages,
+                                            int startRow,
+                                            int endRow,
+                                            boolean firstPage,
+                                            boolean lastPage) {
+        VBox root = PrintDesignSupport.createDocumentRoot(PAGE_WIDTH);
+        root.setMinHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
+        root.setPrefHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
+
+        Map<String, String> fields = new HashMap<>();
+        document.infoFields().forEach(field -> fields.put(field.label(), field.value()));
+        root.getChildren().add(createInvoiceHeader(settings, fields, document.signedQrCode(), "Credit Note"));
+
+        HBox referenceRow = new HBox(12);
+        referenceRow.setPadding(new Insets(4, 6, 4, 6));
+        referenceRow.setStyle("-fx-border-color: " + COLOR_BORDER + "; -fx-border-width: 0 0 1 0;");
+        referenceRow.getChildren().addAll(
+                invoiceMetaLine("REFERENCE INVOICE", fields.get("Reference Invoice")),
+                invoiceMetaLine("CUSTOMER", fields.get("Customer")),
+                invoiceMetaLine("CREDIT STATUS", fields.get("Credit Status")),
+                invoiceMetaLine("REDEEMABLE", fields.get("Redeemable")));
+        root.getChildren().add(referenceRow);
+
+        String caption = startRow > 0
+                ? String.format("Returned Items  |  Rows %d-%d of %d", startRow, endRow, document.rows().size())
+                : "Returned Items";
+        root.getChildren().add(PrintDesignSupport.createItemsSection(
+                caption, createWrappedTable(document.columns(), rows, widths)));
+
+        Region spacer = new Region();
+        VBox.setVgrow(spacer, Priority.ALWAYS);
+        root.getChildren().add(spacer);
+
+        if (lastPage) {
+            VBox compliance = PrintDesignSupport.createFooterPanel("Compliance", List.of(document.noticeBody()));
+            VBox notes = PrintDesignSupport.createFooterPanel(document.notesTitle(), document.noteLines());
+            VBox credited = PrintDesignSupport.createTotalsCard(List.of(), "Total Credited",
+                    document.emphasisValue(), document.accentColor());
+            compliance.setPrefWidth(270);
+            notes.setPrefWidth(270);
+            credited.setPrefWidth(230);
+            HBox summary = new HBox(0, compliance, notes, credited);
+            root.getChildren().add(summary);
+        } else {
+            root.getChildren().add(PrintDesignSupport.createFooterPanel(
+                    "Continuation", List.of("This document continues on the next page.",
+                            "Page " + pageNumber + " of " + totalPages)));
+        }
+        root.getChildren().add(PrintDesignSupport.createBrandFooter());
+        return root;
+    }
+
     private static Node createInvoiceHeader(CompanySettings settings,
                                              Map<String, String> fields,
-                                             String signedQrCode) {
+                                             String signedQrCode,
+                                             String documentTitle) {
         HBox header = new HBox(12);
         header.setPadding(new Insets(4, 6, 6, 6));
         header.setStyle("-fx-border-color: " + COLOR_BORDER + "; -fx-border-width: 0 0 1 0;");
@@ -124,15 +199,22 @@ public final class TransactionPrintLayout {
         Label compliance = invoiceText(PrintDesignSupport.safe(settings != null ? settings.getRegulatoryLine() : null, ""), 7.5, false);
         brand.getChildren().addAll(name, address, phone);
         if (!compliance.getText().isBlank()) brand.getChildren().add(compliance);
+        if (hasValue(fields.get("GSTIN"))) {
+            brand.getChildren().add(invoiceText("GSTIN: " + fields.get("GSTIN"), 7.5, false));
+        }
 
         VBox meta = new VBox(2);
         meta.setAlignment(Pos.TOP_RIGHT);
-        Label title = invoiceText("Invoice", 20, true);
+        Label title = invoiceText(documentTitle, 20, true);
         title.setAlignment(Pos.TOP_RIGHT);
         title.setMaxWidth(Double.MAX_VALUE);
         meta.getChildren().add(title);
-        meta.getChildren().add(invoiceMetaLine("Bill No", fields.get("Invoice No")));
-        meta.getChildren().add(invoiceMetaLine("Payment", fields.get("Payment")));
+        boolean creditNote = "Credit Note".equals(documentTitle);
+        boolean advanceOrder = "Advance Order Receipt".equals(documentTitle);
+        meta.getChildren().add(invoiceMetaLine(creditNote ? "Credit Note No" : advanceOrder ? "Order No" : "Bill No",
+                creditNote ? fields.get("Credit Note No") : fields.get("Invoice No")));
+        meta.getChildren().add(invoiceMetaLine(creditNote ? "Reference" : advanceOrder ? "Payment" : "Payment",
+                creditNote ? fields.get("Reference Invoice") : fields.get("Payment")));
         meta.getChildren().add(invoiceMetaLine("Date", fields.get("Issued On")));
         meta.getChildren().add(invoiceMetaLine("Cashier", fields.get("Cashier")));
 
@@ -152,8 +234,18 @@ public final class TransactionPrintLayout {
                 invoiceMetaLine("PATIENT NAME", fields.get("Customer")),
                 invoiceMetaLine("MOBILE", fields.get("Mobile")),
                 invoiceMetaLine("REF. BY", fields.get("Doctor")),
-                invoiceMetaLine("POS", fields.get("POS")));
+                invoiceMetaLine("POS", fields.get("POS")),
+                invoiceMetaLine("GSTIN", fields.get("Customer GSTIN")));
         return row;
+    }
+
+    private static String invoiceTitle(Map<String, String> fields) {
+        return hasValue(fields.get("GSTIN")) || hasValue(fields.get("Customer GSTIN"))
+                ? "Tax Invoice" : "Invoice";
+    }
+
+    private static boolean hasValue(String value) {
+        return value != null && !value.isBlank() && !"-".equals(value.trim());
     }
 
     private static Node createInvoiceSummary(TransactionPrintDocument document, CompanySettings settings) {
@@ -200,16 +292,23 @@ public final class TransactionPrintLayout {
                                               boolean firstPage,
                                               boolean lastPage) {
         VBox root = PrintDesignSupport.createDocumentRoot(PAGE_WIDTH);
-        root.getChildren().add(PrintDesignSupport.createHeader(settings, "Advance Receipt", document.accentColor()));
-        root.getChildren().add(PrintDesignSupport.createInfoGrid(
-                firstPage ? toInfoRows(document.infoFields())
-                        : continuationInfoRows(document.infoFields(), pageNumber, totalPages)));
+        root.setMinHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
+        root.setPrefHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
+
+        Map<String, String> fields = new HashMap<>();
+        document.infoFields().forEach(field -> fields.put(field.label(), field.value()));
+        root.getChildren().add(createInvoiceHeader(settings, fields, document.signedQrCode(), "Advance Order Receipt"));
+        root.getChildren().add(createAdvanceOrderRow(fields));
 
         String caption = startRow > 0
                 ? String.format("Ordered Medicines  |  Rows %d-%d of %d", startRow, endRow, document.rows().size())
                 : "Ordered Medicines";
         root.getChildren().add(PrintDesignSupport.createItemsSection(
                 caption, createWrappedTable(document.columns(), rows, widths)));
+
+        Region spacer = new Region();
+        VBox.setVgrow(spacer, Priority.ALWAYS);
+        root.getChildren().add(spacer);
 
         if (lastPage) {
             HBox footer = new HBox(0);
@@ -231,6 +330,76 @@ public final class TransactionPrintLayout {
         }
         root.getChildren().add(PrintDesignSupport.createBrandFooter());
         return root;
+    }
+
+    private static Node buildPurchaseOrderPage(TransactionPrintDocument document,
+                                               CompanySettings settings,
+                                               List<Double> widths,
+                                               List<List<String>> rows,
+                                               int pageNumber,
+                                               int totalPages,
+                                               int startRow,
+                                               int endRow,
+                                               boolean firstPage,
+                                               boolean lastPage) {
+        VBox root = PrintDesignSupport.createDocumentRoot(PAGE_WIDTH);
+        root.setMinHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
+        root.setPrefHeight(PHARMACY_INVOICE_PAGE_HEIGHT);
+
+        Map<String, String> fields = new HashMap<>();
+        document.infoFields().forEach(field -> fields.put(field.label(), field.value()));
+        root.getChildren().add(createInvoiceHeader(settings, fields, document.signedQrCode(), "Purchase Order Receipt"));
+
+        HBox vendorRow = new HBox(12);
+        vendorRow.setPadding(new Insets(4, 6, 4, 6));
+        vendorRow.setStyle("-fx-border-color: " + COLOR_BORDER + "; -fx-border-width: 0 0 1 0;");
+        vendorRow.getChildren().addAll(
+                invoiceMetaLine("VENDOR", fields.get("Vendor")),
+                invoiceMetaLine("MOBILE", fields.get("Mobile")),
+                invoiceMetaLine("PAYMENT", fields.get("Payment")),
+                invoiceMetaLine("POS", fields.get("POS")));
+        root.getChildren().add(vendorRow);
+
+        String caption = startRow > 0
+                ? String.format("Ordered Items  |  Rows %d-%d of %d", startRow, endRow, document.rows().size())
+                : "Ordered Items";
+        root.getChildren().add(PrintDesignSupport.createItemsSection(
+                caption, createWrappedTable(document.columns(), rows, widths)));
+
+        Region spacer = new Region();
+        VBox.setVgrow(spacer, Priority.ALWAYS);
+        root.getChildren().add(spacer);
+
+        if (lastPage) {
+            HBox footer = new HBox(0);
+            VBox note = PrintDesignSupport.createFooterPanel(document.noticeTitle(), List.of(document.noticeBody()));
+            VBox terms = PrintDesignSupport.createFooterPanel(document.notesTitle(), document.noteLines());
+            VBox total = PrintDesignSupport.createTotalsCard(List.of(), document.emphasisLabel(),
+                    document.emphasisValue(), document.accentColor());
+            note.setPrefWidth(270);
+            terms.setPrefWidth(270);
+            total.setPrefWidth(230);
+            footer.getChildren().addAll(note, terms, total);
+            root.getChildren().add(footer);
+        } else {
+            root.getChildren().add(PrintDesignSupport.createFooterPanel(
+                    "Continuation", List.of("This document continues on the next page.",
+                            "Page " + pageNumber + " of " + totalPages)));
+        }
+        root.getChildren().add(PrintDesignSupport.createBrandFooter());
+        return root;
+    }
+
+    private static Node createAdvanceOrderRow(Map<String, String> fields) {
+        HBox row = new HBox(12);
+        row.setPadding(new Insets(4, 6, 4, 6));
+        row.setStyle("-fx-border-color: " + COLOR_BORDER + "; -fx-border-width: 0 0 1 0;");
+        row.getChildren().addAll(
+                invoiceMetaLine("CUSTOMER", fields.get("Customer")),
+                invoiceMetaLine("MOBILE", fields.get("Mobile")),
+                invoiceMetaLine("REF. BY", fields.get("Doctor")),
+                invoiceMetaLine("STATUS", fields.get("Status")));
+        return row;
     }
 
     public static VBox buildPreview(TransactionPrintDocument document, CompanySettings settings) {
@@ -416,7 +585,7 @@ public final class TransactionPrintLayout {
         List<PageSlice> pages = new ArrayList<>();
         List<List<String>> currentRows = new ArrayList<>();
         double usedHeight = 0d;
-        double firstPageBudget = Math.max(300d,
+        double firstPageBudget = (isInvoice(document) || isCreditNote(document)) ? 250d : Math.max(300d,
                 FIRST_PAGE_ROW_BUDGET - Math.max(0, document.infoFields().size() - 8) * 18d);
         double currentBudget = firstPageBudget;
         int startRow = 1;
@@ -428,7 +597,7 @@ public final class TransactionPrintLayout {
                 startRow += currentRows.size();
                 currentRows = new ArrayList<>();
                 usedHeight = 0d;
-                currentBudget = CONTINUATION_ROW_BUDGET;
+                currentBudget = (isInvoice(document) || isCreditNote(document)) ? 350d : CONTINUATION_ROW_BUDGET;
             }
             currentRows.add(row);
             usedHeight += rowHeight;

@@ -348,6 +348,8 @@ public class SalesReturnController implements Initializable {
         copy.setVariantId(si.getVariantId());
         copy.setVariantName(si.getVariantName());
         copy.setItemName(si.getItemName());
+        copy.setManufacturerName(si.getManufacturerName());
+        copy.setNetContent(si.getNetContent());
         copy.setBatchNo(si.getBatchNo());
         copy.setExpiryDate(si.getExpiryDate());
         copy.setQuantity(si.getQuantity());
@@ -475,7 +477,10 @@ public class SalesReturnController implements Initializable {
         returnItem.setVariantId(template.getVariantId());
         returnItem.setVariantName(template.getVariantName());
         returnItem.setItemName(template.getItemName());
+        returnItem.setManufacturerName(template.getManufacturerName());
+        returnItem.setNetContent(template.getNetContent());
         returnItem.setBatchNo(template.getBatchNo());
+        returnItem.setExpiryDate(template.getExpiryDate());
         returnItem.setQuantity(quantity);
         returnItem.setFreeQuantity(freeQuantity);
         returnItem.setUnitRatio(template.getUnitRatio());
@@ -764,17 +769,13 @@ public class SalesReturnController implements Initializable {
                             + "Credit Note No: " + printedReturn.getReturnNo()
                             + "\nAmount: Rs. " + printedReturn.getNetAmount());
 
-                    // WhatsApp delivery is the primary customer handoff; printing remains optional.
-                    com.saitech.pos.util.WhatsAppUtil.sendCreditNoteViaWhatsApp(
-                            printedReturn, customerName, customerPhone);
-                    
                     // Always produce the credit-note document. A return can be
                     // fully adjusted against an outstanding customer balance,
                     // in which case redeemableAmount is zero but the return
                     // document is still required for the customer and audit.
                     if (printedReturn.getNetAmount() != null
                             && printedReturn.getNetAmount().compareTo(BigDecimal.ZERO) > 0) {
-                        printCreditNote(printedReturn, customerName);
+                        printCreditNote(printedReturn, customerName, customerPhone);
                     }
                 } else {
                     showAlert("Error", "Could not process return.");
@@ -790,7 +791,7 @@ public class SalesReturnController implements Initializable {
         AppExecutor.runTask(saveTask);
     }
 
-    private void printCreditNote(SaleReturn sr, String customerName) {
+    private void printCreditNote(SaleReturn sr, String customerName, String customerPhone) {
         try {
             javafx.stage.Stage previewStage = new javafx.stage.Stage();
             previewStage.setTitle("Print Preview - Credit Note");
@@ -823,11 +824,16 @@ public class SalesReturnController implements Initializable {
                         exported -> savePdfButton.setDisable(false));
             });
 
+            Button whatsappButton = new Button("Send to WhatsApp");
+            whatsappButton.setStyle("-fx-background-color: #25D366; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
+            whatsappButton.setOnAction(e -> com.saitech.pos.util.WhatsAppUtil.sendCreditNoteViaWhatsApp(
+                    sr, customerName, customerPhone));
+
             Button closeButton = new Button("Close");
             closeButton.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 20; -fx-cursor: hand;");
             closeButton.setOnAction(e -> previewStage.close());
 
-            HBox buttonBar = new HBox(15, printButton, savePdfButton, closeButton);
+            HBox buttonBar = new HBox(15, printButton, savePdfButton, whatsappButton, closeButton);
             buttonBar.setAlignment(javafx.geometry.Pos.CENTER);
             buttonBar.setPadding(new Insets(10));
             buttonBar.setStyle("-fx-background-color: #f5f5f5;");

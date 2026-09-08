@@ -211,11 +211,13 @@ public class DayClosureDAO {
                 "JOIN sales_invoice si ON si.id = sip.sales_invoice_id AND si.tenant_id = sip.tenant_id " +
                 "WHERE si.invoice_date >= ? AND si.invoice_date <= ? " +
                 "AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled') " +
+                "AND UPPER(REPLACE(COALESCE(sip.payment_mode, ''), ' ', '_')) != 'CREDIT_NOTE' " +
                 "UNION ALL " +
                 "SELECT si.payment_mode, si.net_amount AS amount " +
                 "FROM sales_invoice si " +
                 "WHERE si.invoice_date >= ? AND si.invoice_date <= ? " +
                 "AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled') " +
+                "AND UPPER(REPLACE(COALESCE(si.payment_mode, ''), ' ', '_')) != 'CREDIT_NOTE' " +
                 "AND NOT EXISTS (SELECT 1 FROM sales_invoice_payment sip WHERE sip.sales_invoice_id = si.id AND sip.tenant_id = si.tenant_id) " +
                 "UNION ALL " +
                 "SELECT payment_mode, advance_amount_paid AS amount " +

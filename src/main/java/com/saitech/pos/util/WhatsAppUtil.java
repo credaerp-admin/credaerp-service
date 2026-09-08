@@ -243,6 +243,45 @@ public class WhatsAppUtil {
             Platform.runLater(() -> processPOWhatsAppForward(poDoc, vendor, orderRef, phone));
         }).start();
     }
+
+    public static void sendPOViaWhatsApp(List<com.saitech.pos.model.Shortage> items,
+                                         com.saitech.pos.model.Vendor vendor,
+                                         String orderRef,
+                                         String createdBy) {
+        com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+        if (cs == null || !cs.isWhatsappEnabled() || vendor == null || vendor.getPhone() == null
+                || vendor.getPhone().trim().isEmpty()) return;
+
+        new Thread(() -> {
+            if (!isInternetAvailable()) return;
+            Platform.runLater(() -> {
+                String cleanPhone = vendor.getPhone().replaceAll("[^0-9]", "");
+                if (cleanPhone.length() == 10) cleanPhone = "91" + cleanPhone;
+                File pdfFile = PrinterUtil.generatePurchaseOrderPdfTempFile(orderRef, items, vendor, createdBy);
+                if (pdfFile == null) return;
+                ClipboardContent content = new ClipboardContent();
+                content.putFiles(List.of(pdfFile));
+                Clipboard.getSystemClipboard().setContent(content);
+                try {
+                    String businessName = cs.getPharmacyName() != null && !cs.getPharmacyName().isBlank()
+                            ? cs.getPharmacyName() : "Our Store";
+                    String text = "Dear " + (vendor.getName() != null ? vendor.getName() : "Vendor")
+                            + ",\n\nPlease find attached our Purchase Order (" + orderRef + ").\n\nRegards,\n" + businessName;
+                    String url = "https://web.whatsapp.com/send?phone=" + cleanPhone + "&text="
+                            + URLEncoder.encode(text, StandardCharsets.UTF_8.toString()).replace("+", "%20");
+                    if (openWhatsAppUrl(url)) {
+                        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+                        alert.setTitle("WhatsApp Web Opened");
+                        alert.setHeaderText("PO PDF Copied to Clipboard!");
+                        alert.setContentText("The updated PO PDF is ready to paste in WhatsApp.");
+                        alert.show();
+                    }
+                } catch (Exception e) {
+                    logger.error("Failed to open WhatsApp web URL for purchase order", e);
+                }
+            });
+        }).start();
+    }
     
     private static void processPOWhatsAppForward(com.saitech.pos.util.print.ReportPrintDocument poDoc, com.saitech.pos.model.Vendor vendor, String orderRef, String phone) {
         String cleanPhone = phone.replaceAll("[^0-9]", "");

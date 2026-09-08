@@ -38,6 +38,7 @@ public final class SaleInvoicePrintLayout {
         info.add(field("Reverse Charge", gstDocument.metadata().reverseCharge()));
         info.add(field("Reference ID", gstDocument.metadata().referenceId()));
         info.add(field("GSTIN", gstDocument.header().gstin()));
+        info.add(field("Customer GSTIN", gstDocument.customer().gstin()));
         info.add(field("Cashier", gstDocument.metadata().cashierName()));
 
         List<TransactionPrintDocument.Column> columns = List.of(
