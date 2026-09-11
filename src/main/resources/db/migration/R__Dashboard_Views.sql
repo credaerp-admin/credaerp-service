@@ -81,6 +81,7 @@ doctor_stats AS (
                RANK() OVER (PARTITION BY tenant_id ORDER BY COUNT(*) DESC) as rnk
         FROM sales_invoice
         WHERE doctor_name IS NOT NULL AND doctor_name != ''
+        AND LOWER(TRIM(doctor_name)) != 'self'
         AND invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
         AND (status IS NULL OR status != 'Cancelled')
         GROUP BY tenant_id, doctor_name

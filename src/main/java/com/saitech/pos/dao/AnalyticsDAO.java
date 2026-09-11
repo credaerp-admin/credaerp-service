@@ -835,6 +835,7 @@ public class AnalyticsDAO {
                      "FROM sales_invoice " +
                      "WHERE invoice_date >= ? AND invoice_date <= ? " +
                      "AND TRIM(COALESCE(doctor_name, '')) != '' " +
+                     "AND LOWER(TRIM(doctor_name)) != 'self' " +
                      "AND tenant_id = ? " +
                      "AND (status IS NULL OR status != 'Cancelled') " +
                      "GROUP BY LOWER(TRIM(doctor_name)) " +

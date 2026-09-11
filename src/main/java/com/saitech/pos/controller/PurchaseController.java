@@ -2022,7 +2022,7 @@ public class PurchaseController implements Initializable {
         vendorComboBox.getSelectionModel().clearSelection();
         syncVendorEditorText("");
         if (paymentModeComboBox != null) paymentModeComboBox.getSelectionModel().selectFirst();
-        if (paymentStatusComboBox != null) paymentStatusComboBox.getSelectionModel().selectFirst();
+        if (paymentStatusComboBox != null) paymentStatusComboBox.setValue("Paid");
         if (paidAmountField != null) paidAmountField.setText("");
         if (balanceAmountLabel != null) balanceAmountLabel.setText("Rs. 0.00");
         invoiceDatePicker.setValue(LocalDate.now());
