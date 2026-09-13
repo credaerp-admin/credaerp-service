@@ -261,10 +261,16 @@ public class StockEntryController {
         purchaseItem.setItemName(selectedItem.getName());
         purchaseItem.setBatchNo(batchNoField.getText().trim());
         purchaseItem.setExpiryDate(expiryDatePicker.getValue());
-        purchaseItem.setQuantity(quantity);
+        
+        // The user entered the number of strips/packs. 
+        // MigrationDAO now expects the absolute Base Units, so we multiply by pack_size.
+        BigDecimal packSize = selectedItem.getPackSize() != null && selectedItem.getPackSize().compareTo(BigDecimal.ZERO) > 0 ? selectedItem.getPackSize() : BigDecimal.ONE;
+        int baseUnits = new BigDecimal(quantity).multiply(packSize).intValue();
+        purchaseItem.setQuantity(baseUnits);
+        
         purchaseItem.setPurchaseRate(purchaseRate);
         purchaseItem.setMrp(mrp);
-        purchaseItem.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
+        purchaseItem.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity))); // Financials are per-pack
         
         List<PurchaseItem> items = new ArrayList<>();
         items.add(purchaseItem);
@@ -280,8 +286,14 @@ public class StockEntryController {
                         com.saitech.pos.dao.MigrationDAO migrationDAO = new com.saitech.pos.dao.MigrationDAO();
                         migrationDAO.importOpeningStock(conn, "OPEN-" + System.currentTimeMillis(), items);
                         if (sellingRate.compareTo(BigDecimal.ZERO) > 0) {
-                            selectedItem.setSellingRate(sellingRate);
-                            itemDAO.saveItem(conn, selectedItem);
+                            // Targeted SQL update to avoid wiping out the freshly imported stock!
+                            try (java.sql.PreparedStatement ps = conn.prepareStatement(
+                                    "UPDATE item SET selling_rate = ? WHERE id = ? AND tenant_id = ?")) {
+                                ps.setBigDecimal(1, sellingRate);
+                                ps.setInt(2, selectedItem.getId());
+                                ps.setInt(3, com.saitech.pos.util.TenantContext.getCurrentTenantId());
+                                ps.executeUpdate();
+                            }
                         }
                         conn.commit();
                         return 1;
