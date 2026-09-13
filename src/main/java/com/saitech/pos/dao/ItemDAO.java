@@ -286,6 +286,113 @@ public class ItemDAO {
         return getInventoryItemsByCriteria(searchText, categoryName, stockStatus, 0, Integer.MAX_VALUE);
     }
 
+    /**
+     * Finds or creates a manufacturer by name (case-insensitive). Used during migration CSV import.
+     * Returns the manufacturer id, or 0 on failure.
+     */
+    public int findOrCreateManufacturer(Connection conn, String name) {
+        if (name == null || name.trim().isEmpty()) return 0;
+        name = name.trim();
+        int tenantId = TenantContext.getCurrentTenantId();
+        try {
+            // Try find first
+            try (java.sql.PreparedStatement ps = conn.prepareStatement(
+                    "SELECT id FROM manufacturer WHERE LOWER(name) = LOWER(?) AND tenant_id = ? LIMIT 1")) {
+                ps.setString(1, name);
+                ps.setInt(2, tenantId);
+                try (java.sql.ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) return rs.getInt(1);
+                }
+            }
+            // Not found — create it
+            try (java.sql.PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO manufacturer (name, tenant_id) VALUES (?, ?) RETURNING id")) {
+                ps.setString(1, name);
+                ps.setInt(2, tenantId);
+                try (java.sql.ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) return rs.getInt(1);
+                }
+            }
+        } catch (java.sql.SQLException e) {
+            logger.warn("findOrCreateManufacturer failed for '{}': {}", name, e.getMessage());
+        }
+        return 0;
+    }
+
+    /**
+     * Finds or creates a category by name (case-insensitive). Used during migration CSV import.
+     * Returns the category id, or 0 on failure.
+     */
+    public int findOrCreateCategory(Connection conn, String name) {
+        if (name == null || name.trim().isEmpty()) return 0;
+        name = name.trim();
+        int tenantId = TenantContext.getCurrentTenantId();
+        try {
+            try (java.sql.PreparedStatement ps = conn.prepareStatement(
+                    "SELECT id FROM category WHERE LOWER(name) = LOWER(?) AND tenant_id = ? LIMIT 1")) {
+                ps.setString(1, name);
+                ps.setInt(2, tenantId);
+                try (java.sql.ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) return rs.getInt(1);
+                }
+            }
+            try (java.sql.PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO category (name, tenant_id) VALUES (?, ?) RETURNING id")) {
+                ps.setString(1, name);
+                ps.setInt(2, tenantId);
+                try (java.sql.ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) return rs.getInt(1);
+                }
+            }
+        } catch (java.sql.SQLException e) {
+            logger.warn("findOrCreateCategory failed for '{}': {}", name, e.getMessage());
+        }
+        return 0;
+    }
+
+    /**
+     * Finds a drug schedule id by schedule name (H, H1, X, G, etc.). Used during migration CSV import.
+     * Returns the schedule id, or 0 if not found.
+     */
+    public int findDrugScheduleId(Connection conn, String scheduleName) {
+        if (scheduleName == null || scheduleName.trim().isEmpty()) return 0;
+        scheduleName = scheduleName.trim();
+        int tenantId = TenantContext.getCurrentTenantId();
+        try (java.sql.PreparedStatement ps = conn.prepareStatement(
+                "SELECT id FROM drug_schedule WHERE LOWER(name) = LOWER(?) AND (tenant_id = ? OR tenant_id IS NULL) LIMIT 1")) {
+            ps.setString(1, scheduleName);
+            ps.setInt(2, tenantId);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (java.sql.SQLException e) {
+            logger.warn("findDrugScheduleId failed for '{}': {}", scheduleName, e.getMessage());
+        }
+        return 0;
+    }
+
+
+    /**
+     * Looks up a tax record by its GST percentage (e.g. 5, 12, 18, 28).
+     * Used during CSV migration auto-create to resolve tax_id from the CSV column.
+     * Returns 0 if no matching tax rate is found.
+     */
+    public int findTaxIdByPercent(java.math.BigDecimal percent) {
+        if (percent == null) return 0;
+        String sql = "SELECT id FROM tax WHERE percentage = ? AND is_active = true AND tenant_id = ? ORDER BY id LIMIT 1";
+        try (Connection conn = DatabaseUtil.getConnection();
+             java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setBigDecimal(1, percent);
+            ps.setInt(2, TenantContext.getCurrentTenantId());
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1);
+            }
+        } catch (java.sql.SQLException e) {
+            logger.warn("Could not resolve tax_id for {}%: {}", percent, e.getMessage());
+        }
+        return 0;
+    }
+
     public boolean saveItem(Item item) {
         try (Connection conn = DatabaseUtil.getConnection()) {
             return saveItem(conn, item);

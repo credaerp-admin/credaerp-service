@@ -105,7 +105,7 @@ public class DayClosureController implements Initializable {
         colHistStatus.setCellValueFactory(cellData -> new javafx.beans.property.SimpleStringProperty(cellData.getValue().getStatus()));
         
         handleLoadHistory();
-        closureDatePicker.setValue(LocalDate.now());
+        closureDatePicker.setValue(DayClosureDAO.getBusinessDate());
         
         // Auto-calculate difference on actual cash input
         actualCashField.textProperty().addListener((obs, oldVal, newVal) -> calculateDifference());
@@ -130,7 +130,7 @@ public class DayClosureController implements Initializable {
         
         LocalDate targetDate = closureDatePicker != null && closureDatePicker.getValue() != null
                 ? closureDatePicker.getValue()
-                : LocalDate.now();
+                : DayClosureDAO.getBusinessDate();
         javafx.concurrent.Task<BigDecimal> task = new javafx.concurrent.Task<>() {
             @Override
             protected BigDecimal call() {
@@ -167,12 +167,12 @@ public class DayClosureController implements Initializable {
                 }
                 
                 // Second: Normal today summary
-                return dao.generateClosureSummary(LocalDate.now());
+                return dao.generateClosureSummary(DayClosureDAO.getBusinessDate());
             }
         };
         task.setOnSucceeded(e -> {
             this.currentClosure = task.getValue();
-            if (currentClosure != null && currentClosure.getClosureDate().isBefore(LocalDate.now()) && "OPEN".equals(currentClosure.getStatus())) {
+            if (currentClosure != null && currentClosure.getClosureDate().isBefore(DayClosureDAO.getBusinessDate()) && "OPEN".equals(currentClosure.getStatus())) {
                 javafx.application.Platform.runLater(() -> {
                     closureDatePicker.setValue(currentClosure.getClosureDate());
                     AlertUtil.showWarning("Stale Shift Detected", 
@@ -335,7 +335,7 @@ public class DayClosureController implements Initializable {
                     ? currentClosure.getActualCashCounted()
                     : BigDecimal.ZERO;
             currentClosure = new DayClosure();
-            currentClosure.setClosureDate(LocalDate.now());
+            currentClosure.setClosureDate(DayClosureDAO.getBusinessDate());
             currentClosure.setOpeningBalance(carryForwardCash);
             updateUI();
             return;
@@ -407,7 +407,7 @@ public class DayClosureController implements Initializable {
             currentClosure.setDenominationJson(finalJson);
 
             String notes = notesArea.getText() == null ? "" : notesArea.getText().trim();
-            if (currentClosure.getClosureDate().isBefore(LocalDate.now())) {
+            if (currentClosure.getClosureDate().isBefore(DayClosureDAO.getBusinessDate())) {
                 String auditNote = "[LATE CLOSURE recorded on " + LocalDateTime.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME) + "]";
                 notes = notes.isEmpty() ? auditNote : notes + " " + auditNote;
             }

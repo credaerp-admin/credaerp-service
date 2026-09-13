@@ -58,10 +58,64 @@ public class StockEntryController {
     private PurchaseDAO purchaseDAO = new PurchaseDAO();
     private Item selectedItem;
     private File selectedFile;
+    private boolean itemSearchInternalUpdate = false;
 
     @FXML
     public void initialize() {
         expiryDatePicker.setValue(LocalDate.now().plusYears(1));
+        setupAutoCompletion();
+    }
+
+    private static class ItemSuggestion {
+        Item item;
+        String displayText;
+        ItemSuggestion(Item item, String displayText) {
+            this.item = item;
+            this.displayText = displayText;
+        }
+        @Override
+        public String toString() {
+            return displayText;
+        }
+    }
+
+    private void setupAutoCompletion() {
+        itemSearchField.textProperty().addListener((obs, oldText, newText) -> {
+            if (itemSearchInternalUpdate || selectedItem == null) return;
+            if (!itemSearchField.isFocused()) return;
+            if (newText == null || !newText.trim().equals(selectedItem.getName())) {
+                selectedItem = null;
+                clearSelectedItemDisplay();
+            }
+        });
+
+        org.controlsfx.control.textfield.AutoCompletionBinding<ItemSuggestion> binding = org.controlsfx.control.textfield.TextFields
+                .bindAutoCompletion(itemSearchField, param -> {
+                    return itemDAO.searchItems(param.getUserText()).stream()
+                            .map(item -> {
+                                StringBuilder sb = new StringBuilder(item.getName());
+                                if (item.getGenericName() != null && !item.getGenericName().trim().isEmpty()) {
+                                    sb.append(" [").append(item.getGenericName().trim()).append("]");
+                                }
+                                return new ItemSuggestion(item, sb.toString());
+                            })
+                            .collect(java.util.stream.Collectors.toList());
+                });
+
+        binding.setOnAutoCompleted(event -> {
+            ItemSuggestion suggestion = event.getCompletion();
+            selectedItem = suggestion.item;
+            itemSearchInternalUpdate = true;
+            itemSearchField.setText(selectedItem.getName());
+            itemSearchInternalUpdate = false;
+            
+            itemNameField.setText(selectedItem.getName());
+            currentStockField.setText(String.valueOf(selectedItem.getCurrentStock()));
+            purchaseRateField.setText(selectedItem.getPurchaseRate() != null ? selectedItem.getPurchaseRate().toString() : "0.00");
+            mrpField.setText(selectedItem.getMrp() != null ? selectedItem.getMrp().toString() : "0.00");
+            sellingRateField.setText(selectedItem.getSellingRate() != null ? selectedItem.getSellingRate().toString() : "0.00");
+            batchNoField.requestFocus();
+        });
     }
 
     @FXML
@@ -202,18 +256,6 @@ public class StockEntryController {
             return;
         }
 
-        // Record opening/manual inward via the same batch/stock pipeline, but keep it distinct from vendor procurement.
-        PurchaseInvoice invoice = new PurchaseInvoice();
-        invoice.setInvoiceNo("OPEN-" + System.currentTimeMillis());
-        invoice.setVendorId(0);
-        invoice.setVendorName(null);
-        invoice.setInvoiceDate(LocalDate.now());
-        invoice.setPaymentMode("Opening Stock");
-        invoice.setPaymentStatus("Paid");
-        invoice.setNotes("Opening stock entry / manual inward without vendor invoice");
-        invoice.setCreatedBy(SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0);
-
-        List<PurchaseItem> items = new ArrayList<>();
         PurchaseItem purchaseItem = new PurchaseItem();
         purchaseItem.setItemId(selectedItem.getId());
         purchaseItem.setItemName(selectedItem.getName());
@@ -223,30 +265,38 @@ public class StockEntryController {
         purchaseItem.setPurchaseRate(purchaseRate);
         purchaseItem.setMrp(mrp);
         purchaseItem.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
+        
+        List<PurchaseItem> items = new ArrayList<>();
         items.add(purchaseItem);
-
-        invoice.setItems(items);
-        invoice.setTotalAmount(purchaseRate.multiply(new BigDecimal(quantity)));
-        invoice.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
 
         // Save to database
         setUIBusy(true);
         javafx.concurrent.Task<Integer> saveTask = new javafx.concurrent.Task<>() {
             @Override
             protected Integer call() throws Exception {
-                int invoiceId = purchaseDAO.savePurchase(invoice);
-                if (invoiceId > 0 && sellingRate.compareTo(BigDecimal.ZERO) > 0) {
-                    selectedItem.setSellingRate(sellingRate);
-                    itemDAO.saveItem(selectedItem);
+                try (java.sql.Connection conn = com.saitech.pos.util.DatabaseUtil.getConnection()) {
+                    conn.setAutoCommit(false);
+                    try {
+                        com.saitech.pos.dao.MigrationDAO migrationDAO = new com.saitech.pos.dao.MigrationDAO();
+                        migrationDAO.importOpeningStock(conn, "OPEN-" + System.currentTimeMillis(), items);
+                        if (sellingRate.compareTo(BigDecimal.ZERO) > 0) {
+                            selectedItem.setSellingRate(sellingRate);
+                            itemDAO.saveItem(conn, selectedItem);
+                        }
+                        conn.commit();
+                        return 1;
+                    } catch (Exception ex) {
+                        conn.rollback();
+                        throw ex;
+                    }
                 }
-                return invoiceId;
             }
 
             @Override
             protected void succeeded() {
                 setUIBusy(false);
                 if (getValue() > 0) {
-                    showAlert("Success", "Opening stock saved successfully.\nReference No: " + invoice.getInvoiceNo());
+                    showAlert("Success", "Opening stock saved successfully.\n" );
                     clearForm();
                 } else {
                     showAlert("Error", "Failed to add stock. Please try again.");
@@ -311,76 +361,127 @@ public class StockEntryController {
                                 try {
                                     String[] data = splitCsvLine(line);
                                     if (data.length >= 6) {
-                                        // Parse CSV: ItemCode/Barcode, BatchNo, ExpiryDate, Quantity, PurchaseRate, MRP, SellingRate
-                                        String itemCode = data[0].trim();
-                                        String batchNo = data[1].trim();
+                                        // CSV Column Layout (all after col 6 are optional):
+                                        // 0:ItemCode  1:BatchNo  2:ExpiryDate  3:NetQty
+                                        // 4:PurchaseRate  5:MRP  6:SellingRate
+                                        // 7:ItemName  8:GenericName  9:HSNCode  10:GSTPercent
+                                        // 11:PackSize  12:NetContent  13:Manufacturer
+                                        // 14:Category  15:DrugSchedule  16:ReorderLevel  17:LooseSale
+                                        String itemCode    = data[0].trim();
+                                        String batchNo     = data[1].trim();
                                         LocalDate expiryDate = LocalDate.parse(data[2].trim(), DateTimeFormatter.ofPattern("dd-MM-yyyy"));
-                                        int quantity = Integer.parseInt(data[3].trim());
+                                        int quantity       = Integer.parseInt(data[3].trim());
                                         BigDecimal purchaseRate = new BigDecimal(data[4].trim());
-                                        BigDecimal mrp = new BigDecimal(data[5].trim());
-                                        BigDecimal sellingRate = data.length > 6 ? new BigDecimal(data[6].trim()) : BigDecimal.ZERO;
+                                        BigDecimal mrp     = new BigDecimal(data[5].trim());
+                                        BigDecimal sellingRate  = data.length > 6 && !data[6].trim().isEmpty() ? new BigDecimal(data[6].trim()) : mrp;
+                                        // Auto-create fields (all optional)
+                                        String itemName    = data.length > 7  && !data[7].trim().isEmpty()  ? data[7].trim()  : null;
+                                        String genericName = data.length > 8  && !data[8].trim().isEmpty()  ? data[8].trim()  : null;
+                                        String hsnCode     = data.length > 9  && !data[9].trim().isEmpty()  ? data[9].trim()  : null;
+                                        BigDecimal gstPct  = data.length > 10 && !data[10].trim().isEmpty() ? new BigDecimal(data[10].trim()) : null;
+                                        BigDecimal packSize= data.length > 11 && !data[11].trim().isEmpty() ? new BigDecimal(data[11].trim()) : BigDecimal.ONE;
+                                        String netContent  = data.length > 12 && !data[12].trim().isEmpty() ? data[12].trim() : null;
+                                        String manufacturer= data.length > 13 && !data[13].trim().isEmpty() ? data[13].trim() : null;
+                                        String category    = data.length > 14 && !data[14].trim().isEmpty() ? data[14].trim() : null;
+                                        String schedule    = data.length > 15 && !data[15].trim().isEmpty() ? data[15].trim() : null;
+                                        int reorderLevel   = data.length > 16 && !data[16].trim().isEmpty() ? Integer.parseInt(data[16].trim()) : 0;
+                                        boolean looseSale  = data.length > 17 && data[17].trim().equalsIgnoreCase("true");
 
-                                        // Find item
+                                        // Find existing item first
                                         Item item = resolveBulkImportItem(
                                                 itemCode,
                                                 itemDAO.findByBarcode(itemCode),
                                                 itemDAO.searchItems(itemCode)
                                         );
 
-                                        if (item != null) {
-                                            if (expiryDate.isBefore(LocalDate.now())) {
-                                                throw new IllegalArgumentException("Expiry date cannot be in the past.");
+                                        // ── AUTO-CREATE during migration ──────────────────────────────
+                                        // If not found but ItemName column is provided, create a minimal
+                                        // item master record on-the-fly so migration can proceed without
+                                        // requiring 1000 items to be entered manually first.
+                                        if (item == null && itemName != null && !itemName.isEmpty()) {
+                                            Item newItem = new Item();
+                                            newItem.setName(itemName);
+                                            newItem.setBarcode(itemCode.length() > 3 ? itemCode : null);
+                                            newItem.setGenericName(genericName);
+                                            newItem.setMrp(mrp);
+                                            newItem.setPurchaseRate(purchaseRate);
+                                            newItem.setSellingRate(sellingRate.compareTo(BigDecimal.ZERO) > 0 ? sellingRate : mrp);
+                                            newItem.setHsnCode(hsnCode);
+                                            newItem.setPackSize(packSize);
+                                            newItem.setRatio(packSize);         // ratio = packSize (tablets per strip)
+                                            newItem.setNetContent(netContent);
+                                            newItem.setCurrentStock(0);         // MigrationDAO will update this
+                                            newItem.setReorderLevel(reorderLevel);
+                                            newItem.setLooseSale(looseSale);
+                                            if (gstPct != null) {
+                                                int taxId = itemDAO.findTaxIdByPercent(gstPct);
+                                                newItem.setTaxId(taxId);
                                             }
+                                            if (manufacturer != null) {
+                                                int mId = itemDAO.findOrCreateManufacturer(conn, manufacturer);
+                                                newItem.setManufacturerId(mId);
+                                            }
+                                            if (category != null) {
+                                                int cId = itemDAO.findOrCreateCategory(conn, category);
+                                                newItem.setCategoryId(cId);
+                                            }
+                                            if (schedule != null) {
+                                                int sId = itemDAO.findDrugScheduleId(conn, schedule);
+                                                newItem.setDrugScheduleId(sId);
+                                                newItem.setPrescriptionRequired(sId > 0);
+                                            }
+                                            if (itemDAO.saveItem(conn, newItem) && newItem.getId() > 0) {
+                                                item = newItem;
+                                                logger.info("Migration auto-created item '{}' (id={}, mfr={}, cat={}, schedule={})",
+                                                        itemName, newItem.getId(), manufacturer, category, schedule);
+                                            } else {
+                                                errorCount++;
+                                                errors.append("Could not auto-create item '").append(itemName).append("'\n");
+                                                line = br.readLine();
+                                                continue;
+                                            }
+                                        }
+                                        // ─────────────────────────────────────────────────────────────
+
+                                        if (item != null) {
                                             if (purchaseRate.compareTo(BigDecimal.ZERO) <= 0) {
                                                 throw new IllegalArgumentException("Purchase Rate must be greater than zero.");
                                             }
                                             if (mrp.compareTo(BigDecimal.ZERO) <= 0) {
                                                 throw new IllegalArgumentException("MRP must be greater than zero.");
                                             }
-                                            if (sellingRate.compareTo(BigDecimal.ZERO) <= 0) {
-                                                throw new IllegalArgumentException("Selling Rate must be greater than zero.");
-                                            }
-                                            if (sellingRate.compareTo(mrp) > 0) {
-                                                throw new IllegalArgumentException("Selling Rate cannot exceed MRP.");
-                                            }
-
-                                            // Create purchase invoice
-                                            com.saitech.pos.model.PurchaseInvoice invoice = new com.saitech.pos.model.PurchaseInvoice();
-                                            invoice.setInvoiceNo("OPEN-IMP-" + System.currentTimeMillis());
-                                            invoice.setVendorId(0);
-                                            invoice.setVendorName(null);
-                                            invoice.setInvoiceDate(LocalDate.now());
-                                            invoice.setPaymentMode("Opening Stock");
-                                            invoice.setPaymentStatus("Paid");
-                                            invoice.setNotes("Opening stock bulk import / manual inward without vendor invoice");
 
                                             com.saitech.pos.model.PurchaseItem pItem = new com.saitech.pos.model.PurchaseItem();
                                             pItem.setItemId(item.getId());
                                             pItem.setItemName(item.getName());
                                             pItem.setBatchNo(batchNo);
                                             pItem.setExpiryDate(expiryDate);
-                                            pItem.setQuantity(quantity);
+                                            pItem.setQuantity(quantity); // Number of strips/packs from CSV
+                                            pItem.setUnitRatio(item.getEffectivePackSize()); // e.g. 15 tablets/strip
+                                            pItem.setPackSize(item.getEffectivePackSize());
                                             pItem.setPurchaseRate(purchaseRate);
                                             pItem.setMrp(mrp);
                                             pItem.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
-                                            invoice.setItems(java.util.List.of(pItem));
 
-                                            invoice.setTotalAmount(purchaseRate.multiply(new BigDecimal(quantity)));
-                                            invoice.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity)));
-
-                                            if (purchaseDAO.savePurchase(conn, invoice) > 0) {
-                                                if (sellingRate.compareTo(BigDecimal.ZERO) > 0) {
-                                                    item.setSellingRate(sellingRate);
-                                                    itemDAO.saveItem(conn, item);
+                                            com.saitech.pos.dao.MigrationDAO migrationDAO = new com.saitech.pos.dao.MigrationDAO();
+                                            String uuid = "OPEN-IMP-" + System.currentTimeMillis() + "-" + successCount;
+                                            if (migrationDAO.importOpeningStock(conn, uuid, java.util.List.of(pItem))) {
+                                                if (sellingRate.compareTo(BigDecimal.ZERO) > 0 && sellingRate.compareTo(item.getSellingRate() != null ? item.getSellingRate() : BigDecimal.ZERO) != 0) {
+                                                    try (java.sql.PreparedStatement psUpdateSelling = conn.prepareStatement("UPDATE item SET selling_rate = ? WHERE id = ?")) {
+                                                        psUpdateSelling.setBigDecimal(1, sellingRate);
+                                                        psUpdateSelling.setInt(2, item.getId());
+                                                        psUpdateSelling.executeUpdate();
+                                                    }
                                                 }
                                                 successCount++;
                                             } else {
                                                 errorCount++;
-                                                errors.append("Failed to save item: ").append(itemCode).append("\n");
+                                                errors.append("Failed to save stock for: ").append(item.getName()).append("\n");
                                             }
                                         } else {
                                             errorCount++;
-                                            errors.append("Item not found with an exact barcode/name match: ").append(itemCode).append("\n");
+                                            errors.append("Item not found and ItemName column missing for: ").append(itemCode)
+                                                  .append(" — add column 8 (ItemName) to auto-create during migration.\n");
                                         }
                                     }
                                 } catch (Exception e) {

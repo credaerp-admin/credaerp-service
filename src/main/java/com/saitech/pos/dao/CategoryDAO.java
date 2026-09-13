@@ -100,6 +100,26 @@ public class CategoryDAO extends BaseDAO<Category> {
         return JdbcTemplate.query(sql, this::mapResultSetToEntity, tenantId);
     }
 
+    public List<Category> getSubCategories() {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String sql = "SELECT * FROM category WHERE parent_id IS NOT NULL AND tenant_id = ? ORDER BY name";
+        return JdbcTemplate.query(sql, this::mapResultSetToEntity, tenantId);
+    }
+
+    public List<Category> searchParentCategories(String query) {
+        if (query == null || query.trim().isEmpty()) return getParentCategories();
+        int tenantId = TenantContext.getCurrentTenantId();
+        String sql = "SELECT * FROM category WHERE parent_id IS NULL AND tenant_id = ? AND name ILIKE ? ORDER BY name";
+        return JdbcTemplate.query(sql, this::mapResultSetToEntity, tenantId, "%" + query.trim() + "%");
+    }
+
+    public List<Category> searchSubCategories(String query) {
+        if (query == null || query.trim().isEmpty()) return getSubCategories();
+        int tenantId = TenantContext.getCurrentTenantId();
+        String sql = "SELECT * FROM category WHERE parent_id IS NOT NULL AND tenant_id = ? AND name ILIKE ? ORDER BY name";
+        return JdbcTemplate.query(sql, this::mapResultSetToEntity, tenantId, "%" + query.trim() + "%");
+    }
+
     // Obsolete methods from BaseDAO that we are overriding with JdbcTemplate
     @Override protected int getId(Category c) { return c.getId(); }
     @Override protected void setId(Category c, int id) { c.setId(id); }

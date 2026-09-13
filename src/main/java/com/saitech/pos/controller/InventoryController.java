@@ -1092,8 +1092,8 @@ public class InventoryController implements Initializable {
     @FXML
     private void handleCategorySetup() {
         showMasterSetup("Category",
-                () -> categoryDAO.getAll(),
-                (query) -> categoryDAO.search(query),
+                () -> categoryDAO.getParentCategories(),
+                (query) -> categoryDAO.searchParentCategories(query),
                 (category) -> categoryDAO.save((Category) category),
                 (id) -> categoryDAO.delete(id),
                 "/fxml/category_form.fxml",
@@ -1102,10 +1102,9 @@ public class InventoryController implements Initializable {
 
     @FXML
     private void handleSubCategorySetup() {
-        // SubCategory is just Category with parent_id set
         showMasterSetup("Sub Category",
-                () -> categoryDAO.getAll(),
-                (query) -> categoryDAO.search(query),
+                () -> categoryDAO.getSubCategories(),
+                (query) -> categoryDAO.searchSubCategories(query),
                 (category) -> categoryDAO.save((Category) category),
                 (id) -> categoryDAO.delete(id),
                 "/fxml/subcategory_form.fxml",

@@ -765,7 +765,7 @@ public class PurchaseDAO {
         return "OPEN-" + item.getItemId();
     }
 
-    private int upsertItemBatch(Connection conn, PurchaseItem item, Integer vendorId, int tenantId,
+    public int upsertItemBatch(Connection conn, PurchaseItem item, Integer vendorId, int tenantId,
                                 int quantityToAdd, BigDecimal purchaseRate) throws SQLException {
         String selectSql = "SELECT id, quantity, purchase_rate FROM item_batch " +
                 "WHERE item_id = ? AND batch_no = ? AND tenant_id = ? " +
