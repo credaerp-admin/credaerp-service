@@ -42,11 +42,29 @@ public class CADashboardService {
         summary.setItcReversed(itcSummary.getOrDefault("itc_reversed", BigDecimal.ZERO));
 
         String taxPeriod = start.format(DateTimeFormatter.ofPattern("yyyy-MM"));
+        // Try to handle QRMP quarters if the date range covers a full 3 months
+        if (start.getDayOfMonth() == 1 && end.getDayOfMonth() == end.lengthOfMonth() 
+            && (end.getMonthValue() - start.getMonthValue() == 2 || end.getMonthValue() - start.getMonthValue() == -10)) {
+            
+            if (start.getMonthValue() == 4) {
+                taxPeriod = start.getYear() + "-Q1";
+            } else if (start.getMonthValue() == 7) {
+                taxPeriod = start.getYear() + "-Q2";
+            } else if (start.getMonthValue() == 10) {
+                taxPeriod = start.getYear() + "-Q3";
+            } else if (start.getMonthValue() == 1) {
+                taxPeriod = (start.getYear() - 1) + "-Q4";
+            }
+        }
+        
         Map<String, Object> periodInfo = gstFilingPeriodDAO.getPeriod(taxPeriod);
         BigDecimal openingItc = BigDecimal.ZERO;
         String arn = null;
         if (periodInfo != null) {
-            openingItc = (BigDecimal) periodInfo.getOrDefault("opening_itc_balance", BigDecimal.ZERO);
+            BigDecimal itc = (BigDecimal) periodInfo.get("opening_itc_balance");
+            if (itc != null) {
+                openingItc = itc;
+            }
             arn = (String) periodInfo.get("arn");
         }
         summary.setOpeningItc(openingItc);

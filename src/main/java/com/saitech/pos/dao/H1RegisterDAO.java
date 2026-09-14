@@ -34,7 +34,7 @@ public class H1RegisterDAO {
     }
 
     public int getH1RecordsCount(LocalDateTime startDate, LocalDateTime endDate) {
-        String sql = "SELECT COUNT(*) FROM h1_dispensing_register WHERE dispensed_at BETWEEN ? AND ? AND record_status = 'Active' AND tenant_id = ?";
+        String sql = "SELECT COUNT(*) FROM h1_dispensing_register WHERE dispensed_at BETWEEN ? AND ? AND record_status = 'Active' AND drug_schedule_name = 'H1' AND tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setTimestamp(1, Timestamp.valueOf(startDate));
@@ -56,7 +56,7 @@ public class H1RegisterDAO {
                 "    h1.dispensed_at AS invoice_date, " +
                 "    si.invoice_no, " +
                 "    h1.item_name, " +
-                "    'H1' AS schedule_name, " +
+                "    h1.drug_schedule_name AS schedule_name, " +
                 "    h1.batch_no, " +
                 "    h1.quantity, " +
                 "    h1.customer_name, " +
@@ -71,6 +71,7 @@ public class H1RegisterDAO {
                 "LEFT JOIN app_user u ON h1.dispensed_by = u.id AND u.tenant_id = h1.tenant_id " +
                 "WHERE h1.dispensed_at BETWEEN ? AND ? " +
                 "  AND h1.record_status = 'Active' " +
+                "  AND h1.drug_schedule_name = 'H1' " +
                 "  AND h1.tenant_id = ? " +
                 "ORDER BY h1.dispensed_at DESC LIMIT ? OFFSET ?";
 

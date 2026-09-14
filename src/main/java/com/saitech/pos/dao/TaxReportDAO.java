@@ -315,7 +315,7 @@ public class TaxReportDAO {
                 "    COALESCE(pitem.cess_amount, 0) as cess_amount " +
                 "  FROM purchase_invoice pinv " +
                 "  JOIN purchase_item pitem ON pinv.id = pitem.purchase_id AND pinv.tenant_id = pitem.tenant_id " +
-                "  WHERE pinv.tenant_id = ? AND (pinv.itc_claim_status = 'CLAIMED' OR EXISTS (SELECT 1 FROM gst_portal_purchase_doc g WHERE g.tenant_id = pinv.tenant_id AND g.supplier_gstin = COALESCE(v.gst_no, '') AND g.document_number = pinv.invoice_no AND g.tax_period = ?)) " +
+                "  WHERE pinv.invoice_date >= ? AND pinv.invoice_date <= ? AND pinv.tenant_id = ? AND (pinv.status IS NULL OR UPPER(pinv.status) != 'CANCELLED') " +
                 "  UNION ALL " +
                 "  SELECT " +
                 "    pr.purchase_id as purchase_invoice_id, " +

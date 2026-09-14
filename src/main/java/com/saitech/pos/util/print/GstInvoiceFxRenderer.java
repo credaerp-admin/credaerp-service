@@ -186,9 +186,21 @@ final class GstInvoiceFxRenderer {
         if (!"-".equals(document.header().email())) {
             supplier.getChildren().add(small("Email : " + document.header().email()));
         }
-        supplier.getChildren().add(small("GSTIN : " + document.header().gstin()));
+        String gstin = document.header().gstin();
+        if (!"-".equals(gstin)) {
+            if (gstin.toUpperCase().startsWith("GST")) {
+                supplier.getChildren().add(small(gstin));
+            } else {
+                supplier.getChildren().add(small("GSTIN : " + gstin));
+            }
+        }
         if (!document.header().drugLicenses().isEmpty()) {
-            supplier.getChildren().add(small("DL No. : " + String.join(" / ", document.header().drugLicenses())));
+            String dl = String.join(" / ", document.header().drugLicenses());
+            if (dl.toUpperCase().startsWith("DL")) {
+                supplier.getChildren().add(small(dl));
+            } else {
+                supplier.getChildren().add(small("DL No. : " + dl));
+            }
         }
 
         VBox meta = keyValuePanel(
@@ -217,13 +229,15 @@ final class GstInvoiceFxRenderer {
         customer.getChildren().add(small("Address  : " + document.customer().address()));
         customer.getChildren().add(small("Mobile   : " + document.customer().mobile()));
 
-        VBox secondary = keyValuePanel(
-                248,
-                List.of(
-                        rowPair("CUSTOMER GST", document.customer().gstin()),
-                        rowPair("DOCTOR", document.customer().doctorName()),
-                        rowPair("POS", document.customer().placeOfSupply()),
-                        rowPair("BILL TYPE", firstPage ? "GST INVOICE" : "CONTINUATION")));
+        List<RowPair> metaPairs = new java.util.ArrayList<>();
+        if (!"-".equals(document.customer().gstin()) && !document.customer().gstin().isBlank()) {
+            metaPairs.add(rowPair("CUSTOMER GST", document.customer().gstin()));
+        }
+        metaPairs.add(rowPair("DOCTOR", document.customer().doctorName()));
+        metaPairs.add(rowPair("POS", document.customer().placeOfSupply()));
+        metaPairs.add(rowPair("BILL TYPE", firstPage ? "GST INVOICE" : "CONTINUATION"));
+
+        VBox secondary = keyValuePanel(248, metaPairs);
 
         row.getChildren().addAll(customer, secondary);
         return row;
@@ -402,9 +416,23 @@ final class GstInvoiceFxRenderer {
         box.setStyle(separatorTop(true));
         box.getChildren().add(text(header.pharmacyName().toUpperCase(), FONT_HEAD, 11, true, Pos.CENTER, COLOR_TEXT));
         box.getChildren().add(thermalLine(header.address()));
-        box.getChildren().add(thermalLine("GSTIN : " + header.gstin()));
+        
+        String gstin = header.gstin();
+        if (!"-".equals(gstin)) {
+            if (gstin.toUpperCase().startsWith("GST")) {
+                box.getChildren().add(thermalLine(gstin));
+            } else {
+                box.getChildren().add(thermalLine("GSTIN : " + gstin));
+            }
+        }
+        
         if (!header.drugLicenses().isEmpty()) {
-            box.getChildren().add(thermalLine("DL : " + String.join(" / ", header.drugLicenses())));
+            String dl = String.join(" / ", header.drugLicenses());
+            if (dl.toUpperCase().startsWith("DL")) {
+                box.getChildren().add(thermalLine(dl));
+            } else {
+                box.getChildren().add(thermalLine("DL : " + dl));
+            }
         }
         return box;
     }
