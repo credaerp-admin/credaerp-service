@@ -965,6 +965,9 @@ public class InventoryController implements Initializable {
             syncTask.setOnSucceeded(e -> {
                 loadingIndicator.setVisible(false);
                 itemTable.setOpacity(1.0);
+                // Invalidate category cache so alias categories (ALLOPATHY etc.)
+                // are purged and canonical ones show immediately in Add Item form.
+                categoryDAO.invalidateCategoryCache();
                 showInfo("Sync Complete", "Medicine catalog has been successfully updated with the latest cloud data.");
                 refreshList();
             });

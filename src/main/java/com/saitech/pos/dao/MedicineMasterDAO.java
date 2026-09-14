@@ -240,7 +240,7 @@ public class MedicineMasterDAO {
                         ps.setString(1, brandName);
                         ps.setString(2, normalize(parts, resolveIndex(headerIndexes, "generic_name1"), 500));
                         ps.setString(3, normalize(parts, resolveIndex(headerIndexes, "hsn_code"), 50));
-                        ps.setString(4, normalize(parts, resolveIndex(headerIndexes, "category_name"), 100));
+                        ps.setString(4, com.saitech.pos.util.DataPortabilityUtil.normalizeCategoryName(normalize(parts, resolveIndex(headerIndexes, "category_name"), 100)));
                         ps.setString(5, normalize(parts, resolveIndex(headerIndexes, "manufacturer_name"), 255));
                         ps.setString(6, "H");
                         ps.setString(7, normalize(parts, resolveIndex(headerIndexes, "pack_size_label"), 100));

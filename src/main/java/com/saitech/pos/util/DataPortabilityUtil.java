@@ -52,7 +52,7 @@ public final class DataPortabilityUtil {
     );
 
     /** Normalizes a raw category name from external source to the canonical system name. */
-    private static String normalizeCategoryName(String raw) {
+    public static String normalizeCategoryName(String raw) {
         if (raw == null || raw.isBlank()) return raw;
         String upper = raw.trim().toUpperCase();
         return CATEGORY_CANONICAL.getOrDefault(upper, raw.trim());
