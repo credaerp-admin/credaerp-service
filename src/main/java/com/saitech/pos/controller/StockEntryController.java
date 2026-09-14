@@ -308,6 +308,8 @@ public class StockEntryController {
             protected void succeeded() {
                 setUIBusy(false);
                 if (getValue() > 0) {
+                    com.saitech.pos.util.CacheManager.removeByPrefix("item_search_" + com.saitech.pos.util.TenantContext.getCurrentTenantId() + "_");
+                    com.saitech.pos.util.CacheManager.remove("item_all_" + com.saitech.pos.util.TenantContext.getCurrentTenantId());
                     showAlert("Success", "Opening stock saved successfully.\n" );
                     clearForm();
                 } else {
