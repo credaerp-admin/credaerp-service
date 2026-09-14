@@ -27,8 +27,7 @@
         <VBox spacing="15" prefWidth="300" styleClass="card">
             <Label text="Search Items" styleClass="card-title"/>
             <HBox spacing="10">
-                <TextField fx:id="searchField" promptText="Name or Batch..." HBox.hgrow="ALWAYS" onAction="#handleSearch"/>
-                <Button text="🔍" onAction="#handleSearch" styleClass="icon-button"/>
+                <TextField fx:id="searchField" promptText="Type item name to search and filter..." HBox.hgrow="ALWAYS"/>
             </HBox>
             
             <Separator/>

@@ -17,6 +17,10 @@ public class ExpiryItem {
     private BigDecimal mrp;
     private boolean selected;
 
+    /** Vendor who supplied this batch (from purchase invoice). 0 = opening stock / unknown. */
+    private int vendorId;
+    private String vendorName;
+
     // Getters and Setters
     public int getBatchId() { return batchId; }
     public void setBatchId(int batchId) { this.batchId = batchId; }
@@ -41,4 +45,14 @@ public class ExpiryItem {
 
     public boolean isSelected() { return selected; }
     public void setSelected(boolean selected) { this.selected = selected; }
+
+    public int getVendorId() { return vendorId; }
+    public void setVendorId(int vendorId) { this.vendorId = vendorId; }
+
+    public String getVendorName() { return vendorName; }
+    public void setVendorName(String vendorName) { this.vendorName = vendorName; }
+
+    /** True when batch was entered as opening stock (no purchase vendor linked). */
+    public boolean isOpeningStock() { return vendorId <= 0; }
+
 }

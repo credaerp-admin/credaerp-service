@@ -90,6 +90,8 @@ public class ItemFormController {
     @FXML
     private ComboBox<Category> categoryComboBox;
     @FXML
+    private ComboBox<Category> subCategoryComboBox;
+    @FXML
     private ComboBox<Unit> unitComboBox;
     @FXML
     private TextField manufacturerField;
@@ -833,7 +835,7 @@ public class ItemFormController {
             @Override
             protected Void call() {
                 CompletableFuture<List<Category>> categoriesFuture =
-                        CompletableFuture.supplyAsync(categoryDAO::getAll, BACKGROUND_EXECUTOR);
+                        CompletableFuture.supplyAsync(categoryDAO::getParentCategories, BACKGROUND_EXECUTOR);
                 CompletableFuture<List<Tax>> taxesFuture =
                         CompletableFuture.supplyAsync(taxDAO::getAll, BACKGROUND_EXECUTOR);
                 CompletableFuture<List<Schedule>> schedulesFuture =
@@ -934,6 +936,32 @@ public class ItemFormController {
             @Override public Category fromString(String string) { return null; }
         });
 
+        subCategoryComboBox.setConverter(new StringConverter<Category>() {
+            @Override public String toString(Category c) { return c == null ? "" : c.getName(); }
+            @Override public Category fromString(String string) { return null; }
+        });
+
+        // Cascade: when parent category changes, load its sub-categories
+        categoryComboBox.valueProperty().addListener((obs, oldVal, newVal) -> {
+            subCategoryComboBox.getItems().clear();
+            subCategoryComboBox.setValue(null);
+            if (newVal != null) {
+                java.util.List<com.saitech.pos.model.Category> subs =
+                        categoryDAO.getSubCategoriesByParent(newVal.getId());
+                if (subs.isEmpty()) {
+                    subCategoryComboBox.setDisable(true);
+                    subCategoryComboBox.setPromptText("(No sub-categories)");
+                } else {
+                    subCategoryComboBox.getItems().addAll(subs);
+                    subCategoryComboBox.setDisable(false);
+                    subCategoryComboBox.setPromptText("Select Sub-Category");
+                }
+            } else {
+                subCategoryComboBox.setDisable(true);
+                subCategoryComboBox.setPromptText("(Select Category first)");
+            }
+        });
+
         taxComboBox.setConverter(new StringConverter<Tax>() {
             @Override public String toString(Tax t) { return t == null ? "" : t.getName() + " (" + t.getPercentage() + "%)"; }
             @Override public Tax fromString(String string) { return null; }
@@ -994,10 +1022,36 @@ public class ItemFormController {
     private void selectCurrentItemValues() {
         if (currentItem == null) return;
         
+        // First, try to match as a parent category
+        boolean matchedAsParent = false;
         for (Category c : categoryComboBox.getItems()) {
             if (c.getId() == currentItem.getCategoryId()) {
                 categoryComboBox.getSelectionModel().select(c);
+                matchedAsParent = true;
                 break;
+            }
+        }
+        // If not found as a parent, it might be a sub-category — find its parent
+        if (!matchedAsParent && currentItem.getCategoryId() > 0) {
+            java.util.List<com.saitech.pos.model.Category> allSubs = categoryDAO.getSubCategories();
+            for (com.saitech.pos.model.Category sub : allSubs) {
+                if (sub.getId() == currentItem.getCategoryId() && sub.getParentId() != null) {
+                    // Select the parent category first (which triggers the listener to populate sub-combos)
+                    for (Category parent : categoryComboBox.getItems()) {
+                        if (parent.getId() == sub.getParentId()) {
+                            categoryComboBox.getSelectionModel().select(parent);
+                            break;
+                        }
+                    }
+                    // Now select this sub-category
+                    for (Category s2 : subCategoryComboBox.getItems()) {
+                        if (s2.getId() == sub.getId()) {
+                            subCategoryComboBox.getSelectionModel().select(s2);
+                            break;
+                        }
+                    }
+                    break;
+                }
             }
         }
         for (Tax t : taxComboBox.getItems()) {
@@ -1424,9 +1478,12 @@ public class ItemFormController {
             currentItem.setActive(true);
 
             Category category = categoryComboBox.getValue();
-            if (category != null) {
-                currentItem.setCategoryId(category.getId());
-                currentItem.setCategoryName(category.getName());
+            Category subCategory = subCategoryComboBox != null ? subCategoryComboBox.getValue() : null;
+            // If a sub-category is selected, save that as the item's category (more specific)
+            Category effectiveCategory = subCategory != null ? subCategory : category;
+            if (effectiveCategory != null) {
+                currentItem.setCategoryId(effectiveCategory.getId());
+                currentItem.setCategoryName(effectiveCategory.getName());
             }
             Unit unit = unitComboBox.getValue();
             if (unit != null) {

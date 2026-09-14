@@ -26,6 +26,39 @@ public final class DataPortabilityUtil {
     private static final Logger logger = LoggerFactory.getLogger(DataPortabilityUtil.class);
     private static final String DEFAULT_EXPORT_FILE = "medicine_data_export.csv";
 
+    /**
+     * Canonical category name mapping — normalizes aliases from cloud/external
+     * medicine databases to the official category names seeded in the system.
+     * Key: upper-case alias; Value: canonical system category name.
+     */
+    private static final java.util.Map<String, String> CATEGORY_CANONICAL = java.util.Map.ofEntries(
+        java.util.Map.entry("ALLOPATHY",            "Allopathic"),
+        java.util.Map.entry("ALLOPATHIC",           "Allopathic"),
+        java.util.Map.entry("ALLOPATHIC MEDICINE",  "Allopathic"),
+        java.util.Map.entry("AYURVEDA",             "Ayurvedic"),
+        java.util.Map.entry("AYURVEDIC",            "Ayurvedic"),
+        java.util.Map.entry("AYURVEDIC MEDICINE",   "Ayurvedic"),
+        java.util.Map.entry("UNANI",                "Ayurvedic"),
+        java.util.Map.entry("HOMEOPATHY",           "Ayurvedic"),
+        java.util.Map.entry("FMCG",                 "FMCG / Cosmetics"),
+        java.util.Map.entry("COSMETICS",            "FMCG / Cosmetics"),
+        java.util.Map.entry("FMCG/COSMETICS",       "FMCG / Cosmetics"),
+        java.util.Map.entry("OTC",                  "FMCG / Cosmetics"),
+        java.util.Map.entry("SURGICAL",             "Surgicals & Disposables"),
+        java.util.Map.entry("SURGICALS",            "Surgicals & Disposables"),
+        java.util.Map.entry("SURGICAL & DISPOSABLES","Surgicals & Disposables"),
+        java.util.Map.entry("VETERINARY",           "Veterinary"),
+        java.util.Map.entry("VETERINARY MEDICINE",  "Veterinary")
+    );
+
+    /** Normalizes a raw category name from external source to the canonical system name. */
+    private static String normalizeCategoryName(String raw) {
+        if (raw == null || raw.isBlank()) return raw;
+        String upper = raw.trim().toUpperCase();
+        return CATEGORY_CANONICAL.getOrDefault(upper, raw.trim());
+    }
+
+
     private DataPortabilityUtil() {
     }
 
@@ -138,7 +171,7 @@ public final class DataPortabilityUtil {
                         String brandName = normalize(readField(fields, 0));
                         String genericName = normalize(readField(fields, 1));
                         String importedHsn = HsnMasterDAO.normalizeHsnCode(readField(fields, 2));
-                        String categoryName = normalize(readField(fields, 3));
+                        String categoryName = normalizeCategoryName(normalize(readField(fields, 3)));
                         String manufacturerName = normalize(readField(fields, 4));
                         if (importedHsn.length() < 8) {
                             importedHsn = MedicineHsnAutoFillUtil.suggestHsn(importedHsn, categoryName, genericName, brandName);
@@ -212,16 +245,21 @@ public final class DataPortabilityUtil {
     }
 
     private static int insertDistinctCategory(Connection conn, int tenantId) throws SQLException {
+        // Insert only categories that do NOT already exist (case-insensitive check).
+        // We use TRIM(mm.category_name) as-is (not UPPER) because the cloud sync
+        // normalizes it first via normalizeCategoryName(); ILIKE ensures we don't
+        // create "ALLOPATHIC" when "Allopathic" is already seeded.
         String sql = "INSERT INTO category (name, description, tenant_id) " +
-                "SELECT DISTINCT UPPER(TRIM(mm.category_name)), 'Auto-imported from Reference', ? " +
+                "SELECT DISTINCT TRIM(mm.category_name), 'Auto-imported from Reference', ? " +
                 "FROM medicine_master mm " +
                 "WHERE mm.category_name IS NOT NULL AND TRIM(mm.category_name) <> '' " +
                 "AND NOT EXISTS (" +
                 "  SELECT 1 FROM category c " +
-                "  WHERE c.tenant_id = ? AND c.name = UPPER(TRIM(mm.category_name))" +
+                "  WHERE c.tenant_id = ? AND c.name ILIKE TRIM(mm.category_name)" +
                 ")";
         return executeDistinctInsert(conn, sql, tenantId);
     }
+
 
     private static int insertDistinctManufacturer(Connection conn, int tenantId) throws SQLException {
         String sql = "INSERT INTO manufacturer (name, description, tenant_id) " +

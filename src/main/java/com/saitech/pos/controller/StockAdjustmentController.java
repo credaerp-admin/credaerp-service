@@ -26,6 +26,7 @@ import javafx.util.Duration;
 import javafx.util.converter.IntegerStringConverter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.controlsfx.control.textfield.TextFields;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -150,9 +151,51 @@ public class StockAdjustmentController {
     }
 
     private void setupSearch() {
+        // Live table filter via debounce — fires 300ms after last keystroke
         searchDebounce.setOnFinished(event -> loadBatches());
         searchField.textProperty().addListener((obs, oldVal, newVal) -> searchDebounce.playFromStart());
+
+        // ── Autocomplete dropdown (ControlsFX) ──────────────────────────────
+        // Suggestion objects carry the real Item so we can set just the name
+        // in the field without the [generic] suffix confusing the DB query.
+        TextFields.bindAutoCompletion(searchField, param -> {
+            String query = param.getUserText();
+            if (query == null || query.trim().length() < 2) return java.util.Collections.emptyList();
+            return itemDAO.searchItems(query.trim()).stream()
+                    .map(item -> new ItemNameSuggestion(
+                            item.getName(),
+                            item.getGenericName()))
+                    .collect(java.util.stream.Collectors.toList());
+        }).setOnAutoCompleted(event -> {
+            if (event.getCompletion() instanceof ItemNameSuggestion suggestion) {
+                // Put only the plain item name in the field so loadBatches can match it
+                searchField.setText(suggestion.name);
+                searchDebounce.stop();
+                loadBatches();
+            }
+        });
+        // NOTE: do NOT set searchField.setOnAction — ControlsFX fires it
+        // internally when completing a suggestion, which caused 1-letter
+        // enter-simulation. The debounce listener above handles live search;
+        // Enter key is handled naturally by the debounce firing.
     }
+
+    /** Lightweight suggestion holder for the autocomplete popup. */
+    private static final class ItemNameSuggestion {
+        final String name;
+        final String generic;
+        ItemNameSuggestion(String name, String generic) {
+            this.name = name != null ? name : "";
+            this.generic = generic;
+        }
+        @Override public String toString() {
+            if (generic != null && !generic.isBlank()) {
+                return name + " [" + generic.trim() + "]";
+            }
+            return name;
+        }
+    }
+
 
     private void loadBatches() {
         String query = searchField.getText() != null ? searchField.getText().trim() : "";
@@ -294,7 +337,9 @@ public class StockAdjustmentController {
     private void setUIBusy(boolean busy) {
         if (adjustmentProgress != null) adjustmentProgress.setVisible(busy);
         if (saveBtn != null) saveBtn.setDisable(busy);
-        if (searchField != null) searchField.setDisable(busy);
+        // searchField intentionally NOT disabled during busy — disabling it
+        // causes JavaFX to drop keyboard focus after every debounced search,
+        // making the user re-click the field after each keystroke.
         if (stockTable != null) stockTable.setDisable(busy);
         reasonField.setDisable(busy);
         referenceField.setDisable(busy);

@@ -106,6 +106,12 @@ public class CategoryDAO extends BaseDAO<Category> {
         return JdbcTemplate.query(sql, this::mapResultSetToEntity, tenantId);
     }
 
+    public List<Category> getSubCategoriesByParent(int parentId) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String sql = "SELECT * FROM category WHERE parent_id = ? AND tenant_id = ? ORDER BY name";
+        return JdbcTemplate.query(sql, this::mapResultSetToEntity, parentId, tenantId);
+    }
+
     public List<Category> searchParentCategories(String query) {
         if (query == null || query.trim().isEmpty()) return getParentCategories();
         int tenantId = TenantContext.getCurrentTenantId();

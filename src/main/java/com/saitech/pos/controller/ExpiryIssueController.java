@@ -365,6 +365,47 @@ public class ExpiryIssueController {
                     } else {
                         selectedItems.remove(item);
                     }
+                    // ── Auto-select vendor based on batch procurement source ──
+                    // Collect distinct vendorIds from all checked items
+                    java.util.Set<Integer> vendorIds = selectedItems.stream()
+                            .filter(i -> !i.isOpeningStock())
+                            .map(com.saitech.pos.model.ExpiryItem::getVendorId)
+                            .collect(java.util.stream.Collectors.toSet());
+
+                    if (vendorIds.size() == 1) {
+                        // All selected items from same vendor — auto-select it
+                        int vid = vendorIds.iterator().next();
+                        com.saitech.pos.model.ExpiryItem first = selectedItems.stream()
+                                .filter(i -> i.getVendorId() == vid).findFirst().orElse(null);
+                        if (first != null) {
+                            // Try to find matching vendor in combo list
+                            Vendor match = vendorCombo.getItems().stream()
+                                    .filter(v -> v.getId() == vid).findFirst().orElse(null);
+                            if (match != null) {
+                                vendorEditorInternalUpdate = true;
+                                vendorCombo.getSelectionModel().select(match);
+                                syncVendorEditorText(match.getName());
+                                vendorEditorInternalUpdate = false;
+                            } else {
+                                // Vendor not in current combo list — load it by name search
+                                loadVendorOptions(first.getVendorName() != null ? first.getVendorName() : "");
+                            }
+                        }
+                    } else if (vendorIds.size() > 1) {
+                        // Multiple vendors — clear auto-selection, let user decide
+                        vendorCombo.getSelectionModel().clearSelection();
+                        vendorEditorInternalUpdate = true;
+                        vendorCombo.getEditor().setText("");
+                        vendorCombo.getEditor().setPromptText("Multiple vendors — select manually");
+                        vendorEditorInternalUpdate = false;
+                    } else if (vendorIds.isEmpty() && !selectedItems.isEmpty()) {
+                        // All selected items are opening stock — no vendor tagged
+                        vendorCombo.getSelectionModel().clearSelection();
+                        vendorEditorInternalUpdate = true;
+                        vendorCombo.getEditor().setText("");
+                        vendorCombo.getEditor().setPromptText("Opening stock — select vendor if returning");
+                        vendorEditorInternalUpdate = false;
+                    }
                 });
             }
 
@@ -407,6 +448,8 @@ public class ExpiryIssueController {
                     item.setExpiryDate(batch.getExpiryDate());
                     item.setQuantity(batch.getQuantity());
                     item.setMrp(batch.getMrp());
+                    item.setVendorId(batch.getVendorId());
+                    item.setVendorName(batch.getVendorName());
                     item.setSelected(false);
                     expiryList.add(item);
                 }

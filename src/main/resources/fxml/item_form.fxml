@@ -61,15 +61,19 @@
                         <ComboBox fx:id="categoryComboBox" promptText="Select Category" maxWidth="Infinity" styleClass="premium-combo"/>
                     </VBox>
                     <VBox spacing="5" GridPane.columnIndex="1">
+                        <Label text="Sub-Category" styleClass="details-label"/>
+                        <ComboBox fx:id="subCategoryComboBox" promptText="(Select Category first)" maxWidth="Infinity" styleClass="premium-combo" disable="true"/>
+                    </VBox>
+
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="0">
                         <Label text="Manufacturer *" styleClass="details-label"/>
                         <TextField fx:id="manufacturerField" promptText="Enter Manufacturer" maxWidth="Infinity" styleClass="premium-text-field"/>
                     </VBox>
-                    
-                    <VBox spacing="5" GridPane.rowIndex="1">
+                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
                         <Label text="Brand" styleClass="details-label"/>
                         <TextField fx:id="brandField" promptText="Enter Brand" maxWidth="Infinity" styleClass="premium-text-field"/>
                     </VBox>
-                    <VBox spacing="5" GridPane.rowIndex="1" GridPane.columnIndex="1">
+                    <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnIndex="0">
                          <Label text="Rack / Storage Location" styleClass="details-label"/>
                          <ComboBox fx:id="rackComboBox" promptText="Select Rack" maxWidth="Infinity" styleClass="premium-combo"/>
                     </VBox>
