@@ -1590,10 +1590,17 @@ public class POSController implements Initializable {
         if (customerPhoneLabel != null) {
             customerPhoneLabel.setText(customer.getPhone() != null ? customer.getPhone() : "N/A");
         }
-        String location = (customer.getAddress() != null ? customer.getAddress() : "Local") +
-                ", " + (customer.getPincode() != null ? customer.getPincode() : "000000");
+        String addrPart   = (customer.getAddress() != null && !customer.getAddress().isBlank()) ? customer.getAddress().trim() : null;
+        String pinPart    = (customer.getPincode() != null && !customer.getPincode().isBlank()) ? customer.getPincode().trim() : null;
+        String location;
+        if (addrPart != null && pinPart != null)       location = addrPart + ", " + pinPart;
+        else if (addrPart != null)                      location = addrPart;
+        else if (pinPart != null)                       location = pinPart;
+        else                                            location = "";
         if (customerLocationLabel != null) {
             customerLocationLabel.setText(location);
+            customerLocationLabel.setVisible(!location.isBlank());
+            customerLocationLabel.setManaged(!location.isBlank());
         }
         if (customer.getDoctorName() != null && !customer.getDoctorName().isEmpty()) {
             doctorNameField.setText(customer.getDoctorName());
