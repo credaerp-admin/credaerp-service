@@ -107,7 +107,7 @@ final class GstInvoiceDocumentFactory {
                         safeSettings.getFullAddress(),
                         firstNonBlank(safeSettings.getPhone(), safeSettings.getMobile()),
                         safeSettings.getEmail(),
-                        firstNonBlank(safeSettings.getGstin(), safeSettings.getGstNo()),
+                        safeSettings.getEffectiveGstin(),
                         drugLicenses),
                 new GstInvoiceDocument.CustomerSection(
                         safeInvoice.getCustomerName(),

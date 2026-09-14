@@ -35,6 +35,13 @@ public final class SaleCreditNotePrintLayout {
         }
         info.add(field("Cashier", PrintDesignSupport.safe(cashier, "System")));
 
+        if (settings != null) {
+            String gstin = settings.getEffectiveGstin();
+            if (gstin != null && !gstin.isBlank()) {
+                info.add(field("GSTIN", gstin));
+            }
+        }
+        
         // Keep credit-note line items aligned with the invoice so documents
         // remain easy to compare during a return or audit.
         List<TransactionPrintDocument.Column> columns = List.of(
@@ -61,7 +68,7 @@ public final class SaleCreditNotePrintLayout {
                         PrintDesignSupport.safe(item.getManufacturerName(), "-"),
                         packing(item),
                         PrintDesignSupport.safe(item.getBatchNo(), "-"),
-                        PrintDesignSupport.formatDate(item.getExpiryDate()),
+                        item.getExpiryDate() != null ? item.getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "-",
                         PrintDesignSupport.formatCurrency(item.getMrp()),
                         quantityDisplay(item),
                         discountDisplay(item),

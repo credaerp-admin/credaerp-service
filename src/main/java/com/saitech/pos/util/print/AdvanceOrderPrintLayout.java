@@ -35,6 +35,17 @@ public final class AdvanceOrderPrintLayout {
         info.add(new TransactionPrintDocument.InfoField("Cashier", order.getCreatedByUsername()));
         info.add(new TransactionPrintDocument.InfoField("POS", "-"));
 
+        // Populate GSTIN so the header renders "GSTIN: <number>" in the top-left business block
+        if (settings != null) {
+            String gstin = settings.getGstin() != null ? settings.getGstin()
+                    : settings.getGstNo() != null ? settings.getGstNo() : null;
+            if (gstin != null && !gstin.isBlank()) {
+                // Strip any pre-existing "GSTIN:" prefix to avoid doubling
+                String cleaned = gstin.replaceAll("(?i)^GSTIN\\s*:\\s*", "").trim();
+                info.add(new TransactionPrintDocument.InfoField("GSTIN", cleaned));
+            }
+        }
+
         List<TransactionPrintDocument.Column> columns = List.of(
                 new TransactionPrintDocument.Column("Sr.", 28, false),
                 new TransactionPrintDocument.Column("Item Name", 180, false),

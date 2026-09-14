@@ -196,12 +196,29 @@ public final class TransactionPrintLayout {
         Label name = invoiceText(PrintDesignSupport.safe(settings != null ? settings.getPharmacyName() : null, "Pharmacy"), 19, true);
         Label address = invoiceText(PrintDesignSupport.safe(settings != null ? settings.getFullAddress() : null, ""), 8.5, false);
         Label phone = invoiceText("Phone: " + PrintDesignSupport.safe(settings != null ? settings.getPhone() : null, "-"), 8.5, false);
-        Label compliance = invoiceText(PrintDesignSupport.safe(settings != null ? settings.getRegulatoryLine() : null, ""), 7.5, false);
         brand.getChildren().addAll(name, address, phone);
-        if (!compliance.getText().isBlank()) brand.getChildren().add(compliance);
-        if (hasValue(fields.get("GSTIN"))) {
+
+        // ── Compliance IDs — rendered centrally from CompanySettings for every receipt type ──
+        if (settings != null) {
+            String dl1 = settings.getEffectiveDl();
+            String dl2 = settings.getEffectiveDl2();
+            String gstin = settings.getEffectiveGstin();
+            // Also check the fields map in case a specific layout passed it (e.g. SaleInvoicePrintLayout)
+            if (gstin == null || gstin.isBlank()) gstin = fields.get("GSTIN");
+            String fssai = settings.getEffectiveFssai();
+            String cin   = settings.getEffectiveCin();
+            String pan   = settings.getEffectivePan();
+
+            if (hasValue(dl1))    brand.getChildren().add(invoiceText("DL No.: " + dl1, 7.5, false));
+            if (hasValue(dl2))    brand.getChildren().add(invoiceText("DL No.2: " + dl2, 7.5, false));
+            if (hasValue(gstin))  brand.getChildren().add(invoiceText("GSTIN: " + gstin, 7.5, false));
+            if (hasValue(fssai))  brand.getChildren().add(invoiceText("FSSAI: " + fssai, 7.5, false));
+            if (hasValue(cin))    brand.getChildren().add(invoiceText("CIN: " + cin, 7.5, false));
+            if (hasValue(pan))    brand.getChildren().add(invoiceText("PAN: " + pan, 7.5, false));
+        } else if (hasValue(fields.get("GSTIN"))) {
             brand.getChildren().add(invoiceText("GSTIN: " + fields.get("GSTIN"), 7.5, false));
         }
+
 
         VBox meta = new VBox(2);
         meta.setAlignment(Pos.TOP_RIGHT);

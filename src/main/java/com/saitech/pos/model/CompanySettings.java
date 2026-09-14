@@ -117,23 +117,49 @@ public class CompanySettings {
      * Get regulatory line for receipt
      */
     public String getRegulatoryLine() {
-        StringBuilder sb = new StringBuilder();
-        // Prefer dlNo1, fallback to drugLicenseNo
-        String dl = dlNo1 != null ? dlNo1 : (drugLicenseNo != null ? "DL No: " + drugLicenseNo : null);
-        String gst = gstin != null ? gstin : (gstNo != null ? "GSTIN: " + gstNo : null);
-        if (dl != null) sb.append(dl);
-        if (gst != null) {
-            if (sb.length() > 0) sb.append("   ");
-            sb.append(gst);
-        }
-        return sb.toString();
+        // This is now intentionally empty — all compliance IDs are rendered
+        // individually by createInvoiceHeader() so nothing is duplicated.
+        return "";
     }
 
-    /**
-     * Get FSSAI — prefers fssai field, falls back to fssaiNo
-     */
+    /** GSTIN — strips any accidental "GSTIN:" prefix from the stored value. */
+    public String getEffectiveGstin() {
+        String raw = gstin != null ? gstin : gstNo;
+        if (raw == null || raw.isBlank()) return null;
+        return raw.replaceAll("(?i)^GSTIN\\s*:\\s*", "").trim();
+    }
+
+    /** Drug License — prefers dlNo1, then dlNo2, then legacy drugLicenseNo. Strips existing "DL" prefixes. */
+    public String getEffectiveDl() {
+        String raw = dlNo1 != null ? dlNo1 : (dlNo2 != null ? dlNo2 : drugLicenseNo);
+        if (raw == null || raw.isBlank()) return null;
+        return raw.replaceAll("(?i)^(DL\\s*(No\\.?)?\\s*:\\s*)", "").trim();
+    }
+
+    /** DL No. 2 for dual-license pharmacies. */
+    public String getEffectiveDl2() {
+        if (dlNo1 == null && dlNo2 == null) return null; // only relevant when dlNo1 exists
+        if (dlNo2 == null || dlNo2.isBlank()) return null;
+        return dlNo2.replaceAll("(?i)^(DL\\s*(No\\.?)?\\s*[2]?\\s*:\\s*)", "").trim();
+    }
+
+    /** FSSAI — strips any accidental "FSSAI:" prefix. */
     public String getEffectiveFssai() {
-        return fssai != null ? fssai : (fssaiNo != null ? "FSSAI: " + fssaiNo : null);
+        String raw = fssai != null ? fssai : fssaiNo;
+        if (raw == null || raw.isBlank()) return null;
+        return raw.replaceAll("(?i)^FSSAI\\s*:\\s*", "").trim();
+    }
+
+    /** CIN — strips any accidental "CIN:" prefix. */
+    public String getEffectiveCin() {
+        if (cinNo == null || cinNo.isBlank()) return null;
+        return cinNo.replaceAll("(?i)^CIN\\s*:\\s*", "").trim();
+    }
+
+    /** PAN — strips any accidental "PAN:" prefix. */
+    public String getEffectivePan() {
+        if (panNo == null || panNo.isBlank()) return null;
+        return panNo.replaceAll("(?i)^PAN\\s*:\\s*", "").trim();
     }
 
     /**
