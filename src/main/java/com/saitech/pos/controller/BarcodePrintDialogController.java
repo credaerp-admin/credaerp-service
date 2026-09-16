@@ -5,6 +5,7 @@ import com.saitech.pos.model.Item;
 import com.saitech.pos.model.ItemBatch;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.Capabilities;
+import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.PrinterUtil;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
@@ -47,6 +48,7 @@ public class BarcodePrintDialogController implements Initializable {
 
     // Preview
     @FXML private VBox previewContainer;
+    @FXML private Label prevShopLabel;
     @FXML private Label prevNameLabel;
     @FXML private Label prevDetailsLabel;
     @FXML private ImageView prevBarcodeImage;
@@ -203,6 +205,14 @@ public class BarcodePrintDialogController implements Initializable {
         if (item == null) return;
 
         // Name
+        // Business name on preview label
+        CompanySettings cs = new com.saitech.pos.dao.CompanySettingsDAO().getSettings();
+        String shopName = (cs != null && cs.getBusinessName() != null) ? cs.getBusinessName().trim() : "";
+        if (prevShopLabel != null) {
+            prevShopLabel.setText(shopName.isBlank() ? "" : shopName);
+            prevShopLabel.setVisible(!shopName.isBlank());
+            prevShopLabel.setManaged(!shopName.isBlank());
+        }
         prevNameLabel.setText(item.getName());
         prevNameLabel.setVisible(includeNameCheck.isSelected());
         prevNameLabel.setManaged(includeNameCheck.isSelected());

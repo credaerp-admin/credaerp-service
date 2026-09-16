@@ -116,6 +116,9 @@
                              -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.1), 8, 0, 0, 3);
                              -fx-border-color: #cbd5e1; -fx-border-width: 1; -fx-border-radius: 6;">
                     
+                    <Label fx:id="prevShopLabel" text="SHOP NAME"
+                           style="-fx-font-size: 7px; -fx-font-weight: bold; -fx-text-fill: #1e3a5f; -fx-alignment: center; -fx-text-alignment: center;"/>
+
                     <Label fx:id="prevNameLabel" text="Product Name" wrapText="true"
                            style="-fx-font-size: 8px; -fx-font-weight: bold; -fx-text-fill: black; -fx-alignment: center; -fx-text-alignment: center;"/>
                     

@@ -170,10 +170,10 @@ final class GstInvoiceHtmlRenderer {
 
     private static String billType(String documentType) {
         return switch (documentType == null ? "" : documentType.trim().toUpperCase()) {
-            case "INV", "B2B", "B2C" -> "Tax Invoice";
+            case "INV", "B2B", "B2C" -> "GST Invoice";
             case "CN", "CREDIT_NOTE" -> "Credit Note";
             case "DN", "DEBIT_NOTE" -> "Debit Note";
-            default -> GstInvoiceSupport.safe(documentType, "Tax Invoice");
+            default -> GstInvoiceSupport.safe(documentType, "GST Invoice");
         };
     }
 

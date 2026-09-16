@@ -258,7 +258,7 @@ public final class TransactionPrintLayout {
 
     private static String invoiceTitle(Map<String, String> fields) {
         return hasValue(fields.get("GSTIN")) || hasValue(fields.get("Customer GSTIN"))
-                ? "Tax Invoice" : "Invoice";
+                ? "GST Invoice" : "Invoice";
     }
 
     private static boolean hasValue(String value) {

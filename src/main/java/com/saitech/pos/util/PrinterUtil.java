@@ -938,6 +938,9 @@ public class PrinterUtil {
     }
 
     private static void generateBarcodePdf(com.saitech.pos.model.Item item, String barcodeText, String name, String priceStr, String batchNo, String expiryStr, String sizeColorStr, int copies, String labelSize, File outFile) throws IOException {
+        CompanySettings cs = getSettings();
+        String shopName = (cs != null && cs.getBusinessName() != null) ? cs.getBusinessName().trim() : "";
+
         try (PDDocument doc = new PDDocument()) {
             float widthPoints = 141.73f; // 50mm
             float heightPoints = 70.86f; // 25mm
@@ -945,7 +948,7 @@ public class PrinterUtil {
                 widthPoints = 107.71f;
             }
 
-            BufferedImage barcodeImage = generateBarcodeImage(barcodeText, 180, 40);
+            BufferedImage barcodeImage = generateBarcodeImage(barcodeText, 180, 36);
             org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject pdBarcodeImage = null;
             if (barcodeImage != null) {
                 pdBarcodeImage = LosslessFactory.createFromImage(doc, barcodeImage);
@@ -956,19 +959,34 @@ public class PrinterUtil {
                 doc.addPage(page);
 
                 try (PDPageContentStream content = new PDPageContentStream(doc, page)) {
-                    // Draw Product Name (centered)
-                    content.beginText();
-                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 7f);
+                    float cursorY = heightPoints - 7f;
+
+                    // 1. Business Name (top, small, centered)
+                    if (!shopName.isBlank()) {
+                        String sn = shopName.length() > 26 ? shopName.substring(0, 24) + ".." : shopName;
+                        content.beginText();
+                        content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 5.5f);
+                        float snW = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(sn) / 1000f * 5.5f;
+                        content.newLineAtOffset((widthPoints - snW) / 2f, cursorY);
+                        content.showText(sn);
+                        content.endText();
+                        cursorY -= 8f;
+                    }
+
+                    // 2. Product Name (bold, centered)
                     String displayName = name != null ? name : "";
-                    if (displayName.length() > 22) displayName = displayName.substring(0, 20) + "..";
-                    float nameWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(displayName) / 1000f * 7f;
-                    content.newLineAtOffset((widthPoints - nameWidth) / 2f, heightPoints - 9f);
-                    content.showText(displayName);
-                    content.endText();
+                    if (!displayName.isBlank()) {
+                        if (displayName.length() > 22) displayName = displayName.substring(0, 20) + "..";
+                        content.beginText();
+                        content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 7f);
+                        float nameWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(displayName) / 1000f * 7f;
+                        content.newLineAtOffset((widthPoints - nameWidth) / 2f, cursorY);
+                        content.showText(displayName);
+                        content.endText();
+                        cursorY -= 8f;
+                    }
 
-                    float nextY = heightPoints - 17f;
-
-                    // Draw Details Line (Batch/Expiry or Size/Color) (centered)
+                    // 3. Details (Batch/Expiry or Size/Color)
                     String details = "";
                     if (batchNo != null && !batchNo.isBlank()) {
                         details += "B: " + batchNo;
@@ -978,33 +996,33 @@ public class PrinterUtil {
                     } else if (sizeColorStr != null && !sizeColorStr.isBlank()) {
                         details = sizeColorStr;
                     }
-
-                    if (!details.isEmpty()) {
+                    if (!details.isBlank()) {
                         content.beginText();
                         content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 6f);
-                        float detailsWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(details) / 1000f * 6f;
-                        content.newLineAtOffset((widthPoints - detailsWidth) / 2f, nextY);
+                        float dw = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(details) / 1000f * 6f;
+                        content.newLineAtOffset((widthPoints - dw) / 2f, cursorY);
                         content.showText(details);
                         content.endText();
-                        nextY -= 7f;
+                        cursorY -= 7f;
                     }
 
-                    // Draw Barcode Image (centered)
+                    // 4. Barcode Image (centered, max height = space above bottom text)
                     if (pdBarcodeImage != null) {
+                        float imgHeight = 18f;
                         float imgWidth = widthPoints * 0.82f;
-                        float imgHeight = 22f;
-                        content.drawImage(pdBarcodeImage, (widthPoints - imgWidth) / 2f, 15f, imgWidth, imgHeight);
+                        float imgY = 12f;
+                        content.drawImage(pdBarcodeImage, (widthPoints - imgWidth) / 2f, imgY, imgWidth, imgHeight);
                     }
 
-                    // Draw Barcode Text & Price (centered)
+                    // 5. Barcode digits + MRP (bottom)
                     content.beginText();
-                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 6f);
+                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 5.5f);
                     String bottomText = barcodeText != null ? barcodeText : "";
                     if (priceStr != null && !priceStr.isBlank()) {
-                        bottomText += "   MRP: " + priceStr;
+                        bottomText += "   MRP: Rs." + priceStr;
                     }
-                    float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(bottomText) / 1000f * 6f;
-                    content.newLineAtOffset((widthPoints - bottomWidth) / 2f, 5f);
+                    float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(bottomText) / 1000f * 5.5f;
+                    content.newLineAtOffset((widthPoints - bottomWidth) / 2f, 4f);
                     content.showText(bottomText);
                     content.endText();
                 }
@@ -1071,10 +1089,11 @@ public class PrinterUtil {
                         widthPoints = 107.71f;
                     }
 
+                    String shopName = (cs != null && cs.getBusinessName() != null) ? cs.getBusinessName().trim() : "";
                     for (BulkPrintItem pi : items) {
                         if (pi.getCopies() <= 0) continue;
 
-                        BufferedImage barcodeImage = generateBarcodeImage(pi.getBarcode(), 180, 40);
+                        BufferedImage barcodeImage = generateBarcodeImage(pi.getBarcode(), 180, 36);
                         org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject pdBarcodeImage = null;
                         if (barcodeImage != null) {
                             pdBarcodeImage = LosslessFactory.createFromImage(doc, barcodeImage);
@@ -1085,19 +1104,34 @@ public class PrinterUtil {
                             doc.addPage(page);
 
                             try (PDPageContentStream content = new PDPageContentStream(doc, page)) {
-                                // Draw Product Name (centered)
-                                String displayName = pi.getName();
-                                if (displayName != null && !displayName.isBlank()) {
+                                float cursorY = heightPoints - 7f;
+
+                                // 1. Business Name (top, small, centered)
+                                if (!shopName.isBlank()) {
+                                    String sn = shopName.length() > 26 ? shopName.substring(0, 24) + ".." : shopName;
                                     content.beginText();
-                                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 7f);
-                                    if (displayName.length() > 22) displayName = displayName.substring(0, 20) + "..";
-                                    float nameWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(displayName) / 1000f * 7f;
-                                    content.newLineAtOffset((widthPoints - nameWidth) / 2f, heightPoints - 9f);
-                                    content.showText(displayName);
+                                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 5.5f);
+                                    float snW = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(sn) / 1000f * 5.5f;
+                                    content.newLineAtOffset((widthPoints - snW) / 2f, cursorY);
+                                    content.showText(sn);
                                     content.endText();
+                                    cursorY -= 8f;
                                 }
 
-                                // Draw Details Line (Batch/Expiry or Size/Color) (centered)
+                                // 2. Product Name (bold, centered)
+                                String displayName = pi.getName() != null ? pi.getName() : "";
+                                if (!displayName.isBlank()) {
+                                    if (displayName.length() > 22) displayName = displayName.substring(0, 20) + "..";
+                                    content.beginText();
+                                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 7f);
+                                    float nameWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(displayName) / 1000f * 7f;
+                                    content.newLineAtOffset((widthPoints - nameWidth) / 2f, cursorY);
+                                    content.showText(displayName);
+                                    content.endText();
+                                    cursorY -= 8f;
+                                }
+
+                                // 3. Details (Batch/Expiry or Size/Color)
                                 String details = "";
                                 if (pi.getBatchNo() != null && !pi.getBatchNo().isBlank()) {
                                     details += "B: " + pi.getBatchNo();
@@ -1107,33 +1141,32 @@ public class PrinterUtil {
                                 } else if (pi.getSizeColorStr() != null && !pi.getSizeColorStr().isBlank()) {
                                     details = pi.getSizeColorStr();
                                 }
-
-                                if (!details.isEmpty()) {
+                                if (!details.isBlank()) {
                                     content.beginText();
                                     content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 6f);
                                     if (details.length() > 26) details = details.substring(0, 24) + "..";
-                                    float detailsWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(details) / 1000f * 6f;
-                                    content.newLineAtOffset((widthPoints - detailsWidth) / 2f, heightPoints - 16f);
+                                    float dw = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(details) / 1000f * 6f;
+                                    content.newLineAtOffset((widthPoints - dw) / 2f, cursorY);
                                     content.showText(details);
                                     content.endText();
                                 }
 
-                                // Draw Barcode Image (centered)
+                                // 4. Barcode Image (centered)
                                 if (pdBarcodeImage != null) {
                                     float imgWidth = widthPoints * 0.82f;
-                                    float imgHeight = 22f;
-                                    content.drawImage(pdBarcodeImage, (widthPoints - imgWidth) / 2f, 15f, imgWidth, imgHeight);
+                                    float imgHeight = 18f;
+                                    content.drawImage(pdBarcodeImage, (widthPoints - imgWidth) / 2f, 12f, imgWidth, imgHeight);
                                 }
 
-                                // Draw Barcode Text & Price (centered)
+                                // 5. Barcode digits + MRP (bottom)
                                 content.beginText();
-                                content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 6f);
+                                content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 5.5f);
                                 String bottomText = pi.getBarcode() != null ? pi.getBarcode() : "";
                                 if (pi.getPriceStr() != null && !pi.getPriceStr().isBlank()) {
-                                    bottomText += "   MRP: " + pi.getPriceStr();
+                                    bottomText += "   MRP: Rs." + pi.getPriceStr();
                                 }
-                                float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(bottomText) / 1000f * 6f;
-                                content.newLineAtOffset((widthPoints - bottomWidth) / 2f, 5f);
+                                float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(bottomText) / 1000f * 5.5f;
+                                content.newLineAtOffset((widthPoints - bottomWidth) / 2f, 4f);
                                 content.showText(bottomText);
                                 content.endText();
                             }
@@ -1179,6 +1212,9 @@ public class PrinterUtil {
         float usableHeight = pageHeight - topMargin - bottomMargin;
         float colWidth = usableWidth / cols;
         float rowHeight = usableHeight / rows;
+
+        CompanySettings csA4 = getSettings();
+        String shopName = (csA4 != null && csA4.getBusinessName() != null) ? csA4.getBusinessName().trim() : "";
 
         try (PDDocument doc = new PDDocument()) {
             PDPage page = null;
@@ -1228,21 +1264,36 @@ public class PrinterUtil {
                     float padRight = 5f;
                     float labelUsableWidth = colWidth - padLeft - padRight;
 
+                    float labelCursorY = cellY + rowHeight - 9f;
+
+                    // 0. Business Name (top of each label, small bold, centered)
+                    if (!shopName.isBlank()) {
+                        String sn = shopName;
+                        float snMaxChars = labelUsableWidth / 3.3f;
+                        if (sn.length() > snMaxChars) sn = sn.substring(0, Math.max(5, (int) snMaxChars - 2)) + "..";
+                        content.beginText();
+                        content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 5.5f);
+                        float snW = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(sn) / 1000f * 5.5f;
+                        content.newLineAtOffset(cellX + (colWidth - snW) / 2f, labelCursorY);
+                        content.showText(sn);
+                        content.endText();
+                        labelCursorY -= 7f;
+                    }
+
                     // 1. Draw Name (Centered)
                     String name = pi.getName() != null ? pi.getName() : "";
                     if (!name.isBlank()) {
-                        content.beginText();
-                        content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 7f);
-                        
-                        // Simple text wrapping / truncation to fit label
                         float maxChars = labelUsableWidth / 4.2f;
                         if (name.length() > maxChars) {
                             name = name.substring(0, Math.max(5, (int) maxChars - 3)) + "...";
                         }
+                        content.beginText();
+                        content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 7f);
                         float nameWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD.getStringWidth(name) / 1000f * 7f;
-                        content.newLineAtOffset(cellX + (colWidth - nameWidth) / 2f, cellY + rowHeight - 11f);
+                        content.newLineAtOffset(cellX + (colWidth - nameWidth) / 2f, labelCursorY);
                         content.showText(name);
                         content.endText();
+                        labelCursorY -= 8f;
                     }
 
                     // 2. Draw Details (Centered)
@@ -1257,14 +1308,14 @@ public class PrinterUtil {
                     }
 
                     if (!details.isEmpty()) {
+                        float maxCharsD = labelUsableWidth / 3.6f;
+                        if (details.length() > maxCharsD) {
+                            details = details.substring(0, Math.max(5, (int) maxCharsD - 3)) + "...";
+                        }
                         content.beginText();
                         content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 6f);
-                        float maxChars = labelUsableWidth / 3.6f;
-                        if (details.length() > maxChars) {
-                            details = details.substring(0, Math.max(5, (int) maxChars - 3)) + "...";
-                        }
                         float detailsWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(details) / 1000f * 6f;
-                        content.newLineAtOffset(cellX + (colWidth - detailsWidth) / 2f, cellY + rowHeight - 19f);
+                        content.newLineAtOffset(cellX + (colWidth - detailsWidth) / 2f, labelCursorY);
                         content.showText(details);
                         content.endText();
                     }
@@ -1277,18 +1328,18 @@ public class PrinterUtil {
                         content.drawImage(pdBarcodeImage, cellX + (colWidth - imgWidth) / 2f, imgY, imgWidth, imgHeight);
                     }
 
-                    // 4. Draw Barcode text & Price (Centered)
+                    // 4. Draw Barcode text & Price (Centered, bottom of cell)
                     content.beginText();
-                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 6f);
+                    content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 5.5f);
                     String bottomText = barcodeText;
                     if (pi.getPriceStr() != null && !pi.getPriceStr().isBlank()) {
-                        bottomText += "   MRP: " + pi.getPriceStr();
+                        bottomText += "   MRP: Rs." + pi.getPriceStr();
                     }
-                    float maxChars = labelUsableWidth / 3.6f;
-                    if (bottomText.length() > maxChars) {
-                        bottomText = bottomText.substring(0, Math.max(5, (int) maxChars - 3)) + "...";
+                    float maxCharsB = labelUsableWidth / 3.3f;
+                    if (bottomText.length() > maxCharsB) {
+                        bottomText = bottomText.substring(0, Math.max(5, (int) maxCharsB - 3)) + "...";
                     }
-                    float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(bottomText) / 1000f * 6f;
+                    float bottomWidth = org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA.getStringWidth(bottomText) / 1000f * 5.5f;
                     content.newLineAtOffset(cellX + (colWidth - bottomWidth) / 2f, cellY + 5f);
                     content.showText(bottomText);
                     content.endText();
