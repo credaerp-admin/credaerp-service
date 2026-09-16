@@ -45,6 +45,10 @@ public class SaleReturnItem {
 
     public int getTotalPieces() {
         BigDecimal ratio = getUnitRatio();
-        return (int) ((quantity + freeQuantity) * ratio.doubleValue() + looseQuantity);
+        return java.math.BigDecimal.valueOf(quantity + freeQuantity)
+                .multiply(ratio)
+                .add(java.math.BigDecimal.valueOf(looseQuantity))
+                .setScale(0, java.math.RoundingMode.HALF_UP)
+                .intValue();
     }
 }

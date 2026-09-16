@@ -1169,12 +1169,12 @@ public class PurchaseController implements Initializable {
             }
             // Use getStockMultiplier() instead of getUnitRatio() to correctly reflect Net Content (e.g. 15 for a strip of 15)
             BigDecimal ratio = selectedItem.getStockMultiplier();
-            double val = Double.parseDouble(qtyText.trim());
-            int strips = (int) val;
-            double fractionalPart = val - strips;
-            int pieces = (int) Math.round(fractionalPart * ratio.doubleValue());
+            BigDecimal val = new java.math.BigDecimal(qtyText.trim());
+            int strips = val.intValue();
+            BigDecimal fractionalPart = val.subtract(java.math.BigDecimal.valueOf(strips));
+            int pieces = fractionalPart.multiply(ratio).setScale(0, java.math.RoundingMode.HALF_UP).intValue();
             
-            int packedPcs = (int) (strips * ratio.doubleValue());
+            int packedPcs = java.math.BigDecimal.valueOf(strips).multiply(ratio).setScale(0, java.math.RoundingMode.HALF_UP).intValue();
             looseQtyField.setText(String.valueOf(packedPcs + pieces));
         } catch (NumberFormatException e) {
             // User is still typing — do not interrupt

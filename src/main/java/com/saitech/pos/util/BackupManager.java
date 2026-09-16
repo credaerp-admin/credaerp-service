@@ -203,6 +203,11 @@ public class BackupManager {
             pb.environment().put("PGPASSWORD", dbPassword);
             pb.redirectErrorStream(true);
 
+            // CRITICAL: Close the database connection pool before restore.
+            // pg_restore drops and recreates tables. Active connections will lock the database,
+            // causing the restore to fail and corrupting the state.
+            DatabaseUtil.closePool();
+
             Process process = pb.start();
 
             // CRITICAL: Must drain stdout on a background thread to avoid pipe-buffer deadlock.
