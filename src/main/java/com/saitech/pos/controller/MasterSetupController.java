@@ -553,7 +553,7 @@ public class MasterSetupController<T> implements Initializable {
     private void setUIBusy(boolean busy) {
         if (masterProgress != null) masterProgress.setVisible(busy);
         masterTable.setDisable(busy);
-        searchField.setDisable(busy);
+        // Do NOT disable searchField — it causes focus to jump away mid-typing
     }
 
     private void showAlert(String title, String content) {

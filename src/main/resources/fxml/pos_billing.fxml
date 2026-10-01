@@ -25,6 +25,14 @@
             </VBox>
             <Separator orientation="VERTICAL" prefHeight="25" />
             <Button onAction="#addItemManually" styleClass="action-button, success" text="➕ Add Item Mode" style="-fx-padding: 6 12;" />
+            <Separator orientation="VERTICAL" prefHeight="25" />
+            <!-- Mobile Scanner Status — click to open pairing dialog -->
+            <HBox fx:id="scannerStatusBarBox" spacing="6" alignment="CENTER"
+                  onMouseClicked="#openScannerPairingDialog"
+                  style="-fx-padding: 5 12; -fx-background-color: #f0fdf4; -fx-background-radius: 8; -fx-cursor: hand; -fx-border-color: #bbf7d0; -fx-border-radius: 8; -fx-border-width: 1;">
+                <Label fx:id="scannerStatusIcon" text="📱" style="-fx-font-size: 14px;"/>
+                <Label fx:id="scannerStatusLabel" text="No scanner" style="-fx-font-size: 11px; -fx-text-fill: #9ca3af;"/>
+            </HBox>
         </HBox>
     </HBox>
 
@@ -203,6 +211,13 @@
                         </HBox>
 
                         <Label fx:id="paymentSummaryLabel" id="posPaymentSummaryLabel" text="Select payment mode" styleClass="text-muted" wrapText="true" />
+                        <VBox fx:id="cashTenderBox" spacing="3">
+                            <HBox alignment="CENTER_LEFT" spacing="8">
+                                <Label text="Cash received" styleClass="pos-kpi-label" />
+                                <TextField fx:id="cashReceivedField" promptText="0.00" prefWidth="110" alignment="CENTER_RIGHT" />
+                            </HBox>
+                            <Label fx:id="changeDueLabel" text="Change due: Rs. 0.00" style="-fx-font-weight: 800; -fx-text-fill: -t-success;" />
+                        </VBox>
                     </VBox>
 
                     <VBox alignment="CENTER" styleClass="net-total-display" VBox.vgrow="ALWAYS">

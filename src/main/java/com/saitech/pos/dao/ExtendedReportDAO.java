@@ -2047,14 +2047,22 @@ public class ExtendedReportDAO {
 
     private Map<Integer, BigDecimal> loadCustomerOpeningBalances(LocalDate startDate) {
         Map<Integer, BigDecimal> balances = new HashMap<>();
+        // Opening balance = opening_balance on customer record
+        //   + sum of sale invoices before startDate
+        //   - sum of cash/card/UPI collected at billing (from sales_invoice_payment, excluding 'Credit' mode)
+        //   - sum of stand-alone customer receipts before startDate
+        //   - sum of sales return credits before startDate
         String sql = "SELECT c.id AS customer_id, " +
                 "COALESCE(c.opening_balance, 0) " +
                 "+ COALESCE((SELECT SUM(si.net_amount) FROM sales_invoice si " +
                 "          WHERE si.customer_id = c.id AND si.invoice_date < ? " +
                 "            AND (si.status IS NULL OR si.status != 'Cancelled') AND si.tenant_id = c.tenant_id), 0) " +
-                "- COALESCE((SELECT SUM(si.paid_amount) FROM sales_invoice si " +
+                "- COALESCE((SELECT SUM(sip.amount) FROM sales_invoice_payment sip " +
+                "            JOIN sales_invoice si ON sip.sales_invoice_id = si.id AND si.tenant_id = sip.tenant_id " +
                 "            WHERE si.customer_id = c.id AND si.invoice_date < ? " +
-                "              AND (si.status IS NULL OR si.status != 'Cancelled') AND si.tenant_id = c.tenant_id), 0) " +
+                "              AND LOWER(sip.payment_mode) != 'credit' " +
+                "              AND (si.status IS NULL OR si.status != 'Cancelled') " +
+                "              AND sip.tenant_id = c.tenant_id), 0) " +
                 "- COALESCE((SELECT SUM(cp.amount) FROM customer_payment cp " +
                 "            WHERE cp.customer_id = c.id AND cp.payment_date < ? AND cp.tenant_id = c.tenant_id), 0) " +
                 "- COALESCE((SELECT SUM(COALESCE(sr.redeemable_amount, sr.net_amount)) FROM sales_return sr " +
@@ -2084,6 +2092,11 @@ public class ExtendedReportDAO {
 
     private List<Map<String, Object>> loadCustomerLedgerTransactions(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> rows = new ArrayList<>();
+        // UNION 1: Sale Invoices (Debit)
+        // UNION 2: Customer Receipts from customer_payment (stand-alone receipts, Cr)
+        // UNION 3: Sales Return Credits (Cr)
+        // UNION 4: Cash/Card/UPI payments collected at sale time from sales_invoice_payment table
+        //          (NOT si.paid_amount which can be NULL for older invoices)
         String sql = "SELECT customer_id, customer_name, txn_date, entry_type, reference_no, debit, credit, sort_order FROM (" +
                 "SELECT c.id AS customer_id, c.name AS customer_name, si.invoice_date AS txn_date, " +
                 "  'Sale Invoice' AS entry_type, si.invoice_no AS reference_no, " +
@@ -2111,13 +2124,18 @@ public class ExtendedReportDAO {
                 "WHERE sr.return_date BETWEEN ? AND ? " +
                 "  AND sr.tenant_id = ? " +
                 "UNION ALL " +
+                // Use sales_invoice_payment (reliable SSOT for actual cash collected at billing)
+                // Filter out 'Credit' mode payments — those are udhar/credit sales, not cash received
                 "SELECT c.id AS customer_id, c.name AS customer_name, si.invoice_date AS txn_date, " +
                 "  'Invoice Payment' AS entry_type, si.invoice_no AS reference_no, " +
-                "  0::numeric AS debit, COALESCE(si.paid_amount, 0) AS credit, 4 AS sort_order " +
+                "  0::numeric AS debit, COALESCE(sip.cash_collected, 0) AS credit, 4 AS sort_order " +
                 "FROM sales_invoice si " +
                 "JOIN customer c ON si.customer_id = c.id AND c.tenant_id = si.tenant_id " +
+                "JOIN (SELECT sales_invoice_id, SUM(amount) AS cash_collected " +
+                "      FROM sales_invoice_payment " +
+                "      WHERE LOWER(payment_mode) != 'credit' AND tenant_id = ? " +
+                "      GROUP BY sales_invoice_id) sip ON sip.sales_invoice_id = si.id " +
                 "WHERE si.invoice_date BETWEEN ? AND ? " +
-                "  AND COALESCE(si.paid_amount, 0) > 0 " +
                 "  AND (si.status IS NULL OR si.status != 'Cancelled') " +
                 "  AND si.tenant_id = ? " +
                 ") ledger_txn ORDER BY customer_name ASC, txn_date ASC, sort_order ASC, reference_no ASC";
@@ -2126,15 +2144,20 @@ public class ExtendedReportDAO {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();
             int idx = 1;
+            // UNION 1 - Sale Invoice date range
             ps.setTimestamp(idx++, Timestamp.valueOf(startDate.atStartOfDay()));
             ps.setTimestamp(idx++, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
             ps.setInt(idx++, tenantId);
+            // UNION 2 - Customer Payment date range
             ps.setObject(idx++, startDate);
             ps.setObject(idx++, endDate);
             ps.setInt(idx++, tenantId);
+            // UNION 3 - Sales Return date range
             ps.setTimestamp(idx++, Timestamp.valueOf(startDate.atStartOfDay()));
             ps.setTimestamp(idx++, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
             ps.setInt(idx++, tenantId);
+            // UNION 4 - Invoice Payment via sales_invoice_payment
+            ps.setInt(idx++, tenantId);  // for the sub-query tenant filter
             ps.setTimestamp(idx++, Timestamp.valueOf(startDate.atStartOfDay()));
             ps.setTimestamp(idx++, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
             ps.setInt(idx++, tenantId);

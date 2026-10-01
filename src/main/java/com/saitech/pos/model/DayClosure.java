@@ -76,7 +76,9 @@ public class DayClosure {
     public LocalDateTime getOpenedAt() { return openedAt; }
     public void setOpenedAt(LocalDateTime openedAt) { this.openedAt = openedAt; }
     public String getStatus() { return status; }
-    public void setStatus(String status) { this.status = status; }
+    public void setStatus(String status) {
+        this.status = status == null ? null : status.trim().toUpperCase(java.util.Locale.ROOT);
+    }
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
 

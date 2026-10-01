@@ -733,7 +733,7 @@ public class InvoiceHistoryController implements Initializable {
     private void setUIBusy(boolean busy) {
         if (historyProgress != null) historyProgress.setVisible(busy);
         invoiceTable.setDisable(busy);
-        searchField.setDisable(busy);
+        // Do NOT disable searchField — it causes focus to jump away mid-typing
         if (startDate != null) startDate.setDisable(busy);
         if (endDate != null) endDate.setDisable(busy);
         

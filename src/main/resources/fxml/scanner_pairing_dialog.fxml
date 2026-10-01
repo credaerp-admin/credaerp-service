@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="20"
+      style="-fx-padding: 28; -fx-background-color: white; -fx-min-width: 420; -fx-max-width: 460;"
+      stylesheets="@../css/style.css"
+      xmlns="http://javafx.com/javafx/17"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="com.saitech.pos.controller.ScannerPairingController">
+
+    <!-- Header -->
+    <VBox spacing="4">
+        <Label text="📱 Mobile Scanner Pairing"
+               style="-fx-font-size: 20px; -fx-font-weight: 900; -fx-text-fill: #0f766e;"/>
+        <Label text="Connect your phone to scan barcodes wirelessly over LAN"
+               style="-fx-font-size: 12px; -fx-text-fill: #6b7280;"/>
+    </VBox>
+
+    <Separator/>
+
+    <!-- QR Code + Connection Info side-by-side -->
+    <HBox spacing="20" alignment="CENTER_LEFT">
+        <ImageView fx:id="qrCodeImageView" fitWidth="180" fitHeight="180" preserveRatio="true"
+                   style="-fx-border-color: #e5e7eb; -fx-border-width: 1; -fx-border-radius: 8;"/>
+        <VBox spacing="14" HBox.hgrow="ALWAYS">
+            <VBox spacing="3">
+                <Label text="PAIRING PIN"
+                       style="-fx-font-size: 10px; -fx-text-fill: #6b7280; -fx-font-weight: bold;"/>
+                <Label fx:id="pinLabel" text="------"
+                       style="-fx-font-size: 38px; -fx-font-weight: 900; -fx-text-fill: #0f766e; -fx-letter-spacing: 4;"/>
+            </VBox>
+            <VBox spacing="3">
+                <Label text="DESKTOP IP : PORT"
+                       style="-fx-font-size: 10px; -fx-text-fill: #6b7280; -fx-font-weight: bold;"/>
+                <Label fx:id="ipLabel" text="Detecting..."
+                       style="-fx-font-size: 14px; -fx-font-weight: 700; -fx-text-fill: #374151;"/>
+            </VBox>
+            <Label fx:id="deviceCountLabel" text="No devices connected"
+                   style="-fx-font-size: 12px; -fx-text-fill: #6b7280;"/>
+        </VBox>
+    </HBox>
+
+    <!-- Instructions -->
+    <VBox spacing="5" style="-fx-background-color: #f0fdf4; -fx-background-radius: 8; -fx-padding: 14;">
+        <Label text="How to connect your phone:" style="-fx-font-weight: bold; -fx-font-size: 12px; -fx-text-fill: #065f46;"/>
+        <Label text="1. Install the Arogya Scanner app on your Android/iOS phone"
+               style="-fx-font-size: 11px; -fx-text-fill: #374151;"/>
+        <Label text="2. Both devices must be on the SAME Wi-Fi network"
+               style="-fx-font-size: 11px; -fx-text-fill: #374151;"/>
+        <Label text="3. Tap 'Auto Discover' in the app — finds desktop automatically"
+               style="-fx-font-size: 11px; -fx-text-fill: #374151;"/>
+        <Label text="4. Or scan the QR code above to pair instantly"
+               style="-fx-font-size: 11px; -fx-text-fill: #374151;"/>
+        <Label text="5. Enter the PIN above if prompted"
+               style="-fx-font-size: 11px; -fx-text-fill: #374151;"/>
+    </VBox>
+
+    <!-- Actions -->
+    <HBox spacing="10">
+        <Button text="🔄 New PIN" onAction="#regeneratePin"
+                style="-fx-background-color: #f59e0b; -fx-text-fill: white; -fx-background-radius: 6; -fx-font-weight: bold; -fx-padding: 8 18; -fx-cursor: hand;"/>
+        <Button text="📋 Copy Info" onAction="#copyConnectionInfo"
+                style="-fx-background-color: #6b7280; -fx-text-fill: white; -fx-background-radius: 6; -fx-padding: 8 18; -fx-cursor: hand;"/>
+        <Region HBox.hgrow="ALWAYS"/>
+    </HBox>
+
+</VBox>

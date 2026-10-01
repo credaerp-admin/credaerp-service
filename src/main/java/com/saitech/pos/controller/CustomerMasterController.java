@@ -501,7 +501,7 @@ public class CustomerMasterController implements Initializable {
             customerTable.setDisable(busy);
             customerTable.setOpacity(busy ? 0.5 : 1.0);
         }
-        if (searchField != null) searchField.setDisable(busy);
+        // Do NOT disable searchField — it causes focus to jump away mid-typing
         if (prevPageBtn != null) prevPageBtn.setDisable(busy || currentPage == 0);
         if (nextPageBtn != null) nextPageBtn.setDisable(busy || (currentPage + 1) * ITEMS_PER_PAGE >= totalCustomers);
         if (newCustomerBtn != null) newCustomerBtn.setDisable(busy);

@@ -197,7 +197,7 @@ public final class DisasterRecoveryService {
                   .append(" tenant=").append(rs.getInt("tenant_id"))
                   .append(" date=").append(rs.getDate("closure_date"))
                   .append(" opened_at=").append(rs.getTimestamp("opened_at"))
-                  .append("\n  → Auto-recovering now...\n");
+                  .append("\n  → Marking for cashier reconciliation; shift remains OPEN...\n");
                 RecoveryAuditLogger.log("STUCK_OPEN_CLOSURE_DETECTED", "WARN",
                         "Day closure id=" + closureId + " tenant=" + rs.getInt("tenant_id")
                                 + " is stuck OPEN after shutdown.",
@@ -366,54 +366,30 @@ public final class DisasterRecoveryService {
     /**
      * Recovers a stuck OPEN day closure left by a power failure or JVM crash.
      *
-     * <p>Strategy: recompute financial totals from the transactional tables
-     * (sales_invoice, sales_return) and mark the closure CLOSED with the
-     * system-derived values. This is safe because PostgreSQL WAL guarantees
-     * all committed rows are durable.</p>
+     * <p>An interrupted application must not be silently converted into a
+     * finalized day closure. The cashier must reconcile the drawer in the
+     * normal Day Closure screen, so this method now leaves the shift OPEN and
+     * only records the recovery finding.</p>
      */
     public static boolean recoverStuckDayClosure(int closureId, String actor) {
         logger.warn("[DR] Recovering stuck day closure id={} by actor={}", closureId, actor);
         RecoveryAuditLogger.log("DAY_CLOSURE_RECOVERY_STARTED", "WARN", actor,
                 "Recovering stuck OPEN day closure id=" + closureId, null);
 
-        String recomputeSql = """
-                UPDATE day_closure dc
-                SET
-                    status        = 'Closed',
-                    closed_at     = CURRENT_TIMESTAMP,
-                    sales_count   = (SELECT COUNT(*) FROM sales_invoice
-                                     WHERE DATE(invoice_date) = dc.closure_date
-                                       AND tenant_id = dc.tenant_id
-                                       AND status IS DISTINCT FROM 'Cancelled'),
-                    sales_value   = (SELECT COALESCE(SUM(net_amount),0) FROM sales_invoice
-                                     WHERE DATE(invoice_date) = dc.closure_date
-                                       AND tenant_id = dc.tenant_id
-                                       AND status IS DISTINCT FROM 'Cancelled'),
-                    returns_count = (SELECT COUNT(*) FROM sales_return
-                                     WHERE DATE(return_date) = dc.closure_date
-                                       AND tenant_id = dc.tenant_id),
-                    returns_value = (SELECT COALESCE(SUM(net_amount),0) FROM sales_return
-                                     WHERE DATE(return_date) = dc.closure_date
-                                       AND tenant_id = dc.tenant_id),
-                    total_cgst    = (SELECT COALESCE(SUM(cgst_amount),0) FROM sales_invoice
-                                     WHERE DATE(invoice_date) = dc.closure_date
-                                       AND tenant_id = dc.tenant_id
-                                       AND status IS DISTINCT FROM 'Cancelled'),
-                    total_sgst    = (SELECT COALESCE(SUM(sgst_amount),0) FROM sales_invoice
-                                     WHERE DATE(invoice_date) = dc.closure_date
-                                       AND tenant_id = dc.tenant_id
-                                       AND status IS DISTINCT FROM 'Cancelled'),
-                    notes         = COALESCE(notes,'') || ' [RECOVERED by DR service on ' || NOW()::TEXT || ']'
-                WHERE id = ? AND status = 'OPEN'
+        String recoverySql = """
+                UPDATE day_closure
+                SET notes = COALESCE(notes, '') ||
+                    ' [APPLICATION INTERRUPTION DETECTED by DR service on ' || NOW()::TEXT || '] '
+                WHERE id = ? AND UPPER(status) = 'OPEN'
                 """;
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(recomputeSql)) {
+             PreparedStatement ps = conn.prepareStatement(recoverySql)) {
             ps.setInt(1, closureId);
             int rows = ps.executeUpdate();
             if (rows == 1) {
-                RecoveryAuditLogger.log("DAY_CLOSURE_RECOVERED", "INFO", actor,
-                        "Day closure id=" + closureId + " recovered successfully.", null);
-                logger.info("[DR] Day closure id={} recovered successfully.", closureId);
+                RecoveryAuditLogger.log("DAY_CLOSURE_LEFT_OPEN_FOR_RECONCILIATION", "WARN", actor,
+                        "Day closure id=" + closureId + " left OPEN for cashier reconciliation.", null);
+                logger.warn("[DR] Day closure id={} left OPEN for cashier reconciliation.", closureId);
                 return true;
             } else {
                 logger.warn("[DR] Day closure id={} was not in OPEN state — no update applied.", closureId);

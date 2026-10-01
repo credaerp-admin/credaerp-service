@@ -29,7 +29,7 @@ public class DayClosureDAO {
     }
 
     public boolean hasActiveShift() {
-        String sql = "SELECT 1 FROM day_closure WHERE status = 'OPEN' AND closure_date = (CURRENT_TIMESTAMP - INTERVAL '6 hours')::DATE AND tenant_id = ? LIMIT 1";
+        String sql = "SELECT 1 FROM day_closure WHERE UPPER(status) = 'OPEN' AND closure_date = (CURRENT_TIMESTAMP - INTERVAL '6 hours')::DATE AND tenant_id = ? LIMIT 1";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
@@ -69,7 +69,7 @@ public class DayClosureDAO {
     public DayClosure findStaleShift() {
         // A shift is stale if it was started on a previous business day and is still OPEN.
         // This is used for reconciliation guidance in the management UI.
-        String sql = "SELECT * FROM day_closure WHERE closure_date < (CURRENT_TIMESTAMP - INTERVAL '6 hours')::DATE AND status = 'OPEN' AND tenant_id = ? ORDER BY closure_date ASC LIMIT 1";
+        String sql = "SELECT * FROM day_closure WHERE closure_date < (CURRENT_TIMESTAMP - INTERVAL '6 hours')::DATE AND UPPER(status) = 'OPEN' AND tenant_id = ? ORDER BY closure_date ASC LIMIT 1";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
@@ -148,7 +148,7 @@ public class DayClosureDAO {
      */
     public boolean isDateClosed(Connection conn, LocalDate date) throws SQLException {
         // First check if there is an OPEN shift for this date
-        String openSql = "SELECT 1 FROM day_closure WHERE closure_date = ? AND status = 'OPEN' AND tenant_id = ? LIMIT 1";
+        String openSql = "SELECT 1 FROM day_closure WHERE closure_date = ? AND UPPER(status) = 'OPEN' AND tenant_id = ? LIMIT 1";
         try (PreparedStatement ps = conn.prepareStatement(openSql)) {
             ps.setDate(1, Date.valueOf(date));
             ps.setInt(2, TenantContext.getCurrentTenantId());
@@ -160,7 +160,7 @@ public class DayClosureDAO {
         }
 
         // If no open shift exists, check if a CLOSED shift exists
-        String closedSql = "SELECT 1 FROM day_closure WHERE closure_date = ? AND status = 'CLOSED' AND tenant_id = ? LIMIT 1";
+        String closedSql = "SELECT 1 FROM day_closure WHERE closure_date = ? AND UPPER(status) = 'CLOSED' AND tenant_id = ? LIMIT 1";
         try (PreparedStatement ps = conn.prepareStatement(closedSql)) {
             ps.setDate(1, Date.valueOf(date));
             ps.setInt(2, TenantContext.getCurrentTenantId());
@@ -203,7 +203,7 @@ public class DayClosureDAO {
 
     public DayClosure generateClosureSummary(LocalDate date) {
         // 1. Check if there is an active (OPEN) shift for today
-        String activeSql = "SELECT * FROM day_closure WHERE closure_date = ? AND status = 'OPEN' AND tenant_id = ? ORDER BY opened_at DESC LIMIT 1";
+        String activeSql = "SELECT * FROM day_closure WHERE closure_date = ? AND UPPER(status) = 'OPEN' AND tenant_id = ? ORDER BY opened_at DESC LIMIT 1";
         DayClosure closure = new DayClosure();
         LocalDate effectiveDate = date != null ? date : getBusinessDate();
         closure.setClosureDate(effectiveDate);

@@ -171,6 +171,12 @@ public class App extends Application {
         if (!testMode) {
             PdfExportRuntime.warmUpAsync();
             com.saitech.pos.service.GlRetryService.start();
+            // ===== MOBILE SCANNER COMPANION =====
+            try {
+                com.saitech.pos.service.ScannerManager.getInstance().start();
+            } catch (Throwable t) {
+                logger.error("ScannerManager failed to start — mobile scanning unavailable", t);
+            }
         }
     }
 
@@ -232,6 +238,12 @@ public class App extends Application {
         com.saitech.pos.util.AppExecutor.shutdown();
 
         // Step 3: Close DB pool — after all threads that use it are stopped.
+        // Stop mobile scanner servers before pool close
+        try {
+            com.saitech.pos.service.ScannerManager.getInstance().stop();
+        } catch (Throwable t) {
+            logger.warn("Error stopping ScannerManager", t);
+        }
         DatabaseUtil.closePool();
 
         // Step 4: Stop bundled PostgreSQL LAST — after pool is closed so no

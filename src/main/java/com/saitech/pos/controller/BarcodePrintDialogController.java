@@ -76,7 +76,9 @@ public class BarcodePrintDialogController implements Initializable {
             "A4 Sheet (3x10 Grid - 30 Labels)",
             "A4 Sheet (4x10 Grid - 40 Labels)"
         ));
-        sizeComboBox.setValue("50mm x 25mm");
+        // A4 is the safest first-run choice because it works with ordinary
+        // office printers. Thermal customers can still select a roll size.
+        sizeComboBox.setValue("A4 Sheet (3x8 Grid - 24 Labels)");
     }
 
     private void setupInputListeners() {
@@ -329,39 +331,18 @@ public class BarcodePrintDialogController implements Initializable {
         final String labelSize = sizeComboBox.getValue();
 
         if (labelSize != null && labelSize.startsWith("A4 Sheet")) {
-            javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
-            fileChooser.setTitle("Save Barcode Labels PDF");
-            fileChooser.setInitialFileName(item.getName().replaceAll("[^a-zA-Z0-9]", "_") + "_labels.pdf");
-            fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("PDF Files (*.pdf)", "*.pdf"));
-            java.io.File file = fileChooser.showSaveDialog(printBtn.getScene().getWindow());
-            if (file != null) {
-                showStatus("⏳ Generating A4 Grid PDF...", "info");
-                printBtn.setDisable(true);
-                AppExecutor.execute(() -> {
-                    try {
-                        PrinterUtil.BulkPrintItem bpi = new PrinterUtil.BulkPrintItem(item, finalBarcode, pName, finalPrice, finalBNo, finalExp, finalScDetails, finalCopies);
-                        PrinterUtil.generateA4GridPdf(java.util.List.of(bpi), labelSize, file);
-                        Platform.runLater(() -> {
-                            showStatus("✅ PDF Saved Successfully!", "success");
-                            try {
-                                if (java.awt.Desktop.isDesktopSupported()) {
-                                    java.awt.Desktop.getDesktop().open(file);
-                                }
-                            } catch (Exception ignored) {}
-                            new Thread(() -> {
-                                try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
-                                Platform.runLater(this::closeDialog);
-                            }).start();
-                        });
-                    } catch (Exception e) {
-                        logger.error("Failed to generate A4 PDF", e);
-                        Platform.runLater(() -> {
-                            showStatus("❌ PDF generation failed: " + e.getMessage(), "error");
-                            printBtn.setDisable(false);
-                        });
-                    }
-                });
-            }
+            showStatus("⏳ Sending A4 sheet to printer...", "info");
+            printBtn.setDisable(true);
+            AppExecutor.execute(() -> {
+                try {
+                    PrinterUtil.printA4Grid(java.util.List.of(new PrinterUtil.BulkPrintItem(
+                            item, finalBarcode, pName, finalPrice, finalBNo, finalExp, finalScDetails, finalCopies)), labelSize);
+                    Platform.runLater(() -> { showStatus("✅ Print job sent successfully!", "success"); printBtn.setDisable(false); });
+                } catch (Exception e) {
+                    logger.error("Failed to print A4 barcode labels", e);
+                    Platform.runLater(() -> { showStatus("❌ Printing failed: " + e.getMessage(), "error"); printBtn.setDisable(false); });
+                }
+            });
             return;
         }
 
@@ -394,6 +375,63 @@ public class BarcodePrintDialogController implements Initializable {
     @FXML
     private void handleCancel() {
         closeDialog();
+    }
+
+    @FXML
+    private void handleSavePdf() {
+        if (item == null) return;
+
+        int copies = 1;
+        try {
+            copies = Math.max(1, Integer.parseInt(copiesField.getText().trim()));
+        } catch (NumberFormatException ignored) { }
+
+        String barcodeVal = item.getBarcode() != null && !item.getBarcode().isBlank()
+                ? item.getBarcode() : "890000000000";
+        String name = includeNameCheck.isSelected() ? item.getName() : "";
+        BigDecimal price = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
+        if (Capabilities.requiresBatchTracking() && batchComboBox.getValue() != null) {
+            price = batchComboBox.getValue().getMrp();
+        }
+        String batch = "", expiry = "", sizeColor = "";
+        if (includeDetailsCheck.isSelected()) {
+            if (Capabilities.requiresBatchTracking()) {
+                batch = batchNoField.getText();
+                expiry = expiryField.getText();
+            } else if (sizeColorBox.isVisible()) {
+                sizeColor = sizeColorField.getText();
+            }
+        }
+
+        javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
+        chooser.setTitle("Save Barcode Labels PDF");
+        chooser.setInitialFileName(item.getName().replaceAll("[^a-zA-Z0-9]", "_") + "_labels.pdf");
+        chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("PDF Files (*.pdf)", "*.pdf"));
+        java.io.File file = chooser.showSaveDialog(printBtn.getScene().getWindow());
+        if (file == null) return;
+
+        final PrinterUtil.BulkPrintItem printItem = new PrinterUtil.BulkPrintItem(
+                item, barcodeVal, name,
+                includePriceCheck.isSelected() ? String.format("%.2f", price) : "",
+                batch, expiry, sizeColor, copies);
+        final String labelSize = sizeComboBox.getValue();
+        showStatus("⏳ Generating PDF...", "info");
+        printBtn.setDisable(true);
+        AppExecutor.execute(() -> {
+            try {
+                PrinterUtil.generateBarcodeLabelsPdf(printItem, labelSize, file);
+                Platform.runLater(() -> {
+                    showStatus("✅ PDF saved: " + file.getName(), "success");
+                    printBtn.setDisable(false);
+                });
+            } catch (Exception e) {
+                logger.error("Failed to save barcode PDF", e);
+                Platform.runLater(() -> {
+                    showStatus("❌ PDF save failed: " + e.getMessage(), "error");
+                    printBtn.setDisable(false);
+                });
+            }
+        });
     }
 
     private void closeDialog() {

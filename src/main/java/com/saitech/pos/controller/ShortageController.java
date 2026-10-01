@@ -142,8 +142,24 @@ public class ShortageController implements Initializable {
 
     private void setupTable() {
         shortageTable.setPlaceholder(new Label("No shortage items found."));
+        shortageTable.setEditable(true);
+
         itemNameCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getItemName()));
+        
         qtyCol.setCellValueFactory(cell -> new SimpleIntegerProperty(cell.getValue().getRequestedQty()).asObject());
+        qtyCol.setCellFactory(javafx.scene.control.cell.TextFieldTableCell.forTableColumn(new javafx.util.converter.IntegerStringConverter()));
+        qtyCol.setOnEditCommit(event -> {
+            Shortage shortage = event.getRowValue();
+            Integer newQty = event.getNewValue();
+            if (newQty != null && newQty > 0) {
+                shortage.setRequestedQty(newQty);
+                shortageDAO.updateRequestedQty(shortage.getId(), newQty);
+            } else {
+                shortageTable.refresh();
+                showAlert("Quantity must be greater than 0.", Alert.AlertType.WARNING);
+            }
+        });
+
         dateCol.setCellValueFactory(cell -> new SimpleStringProperty(
                 cell.getValue().getCreatedAt().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"))));
 

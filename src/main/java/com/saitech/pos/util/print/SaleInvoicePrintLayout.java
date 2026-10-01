@@ -35,6 +35,10 @@ public final class SaleInvoicePrintLayout {
         info.add(field("POS", gstDocument.customer().placeOfSupply()));
         info.add(field("Doc Type", gstDocument.metadata().documentType()));
         info.add(field("Payment", gstDocument.metadata().paymentMode()));
+        if (invoice.getCashReceived() != null && invoice.getCashReceived().compareTo(BigDecimal.ZERO) > 0) {
+            info.add(field("Cash Received", "Rs. " + invoice.getCashReceived().setScale(2, java.math.RoundingMode.HALF_UP)));
+            info.add(field("Change Due", "Rs. " + invoice.getChangeDue().setScale(2, java.math.RoundingMode.HALF_UP)));
+        }
         info.add(field("Reverse Charge", gstDocument.metadata().reverseCharge()));
         info.add(field("Reference ID", gstDocument.metadata().referenceId()));
         info.add(field("GSTIN", gstDocument.header().gstin()));

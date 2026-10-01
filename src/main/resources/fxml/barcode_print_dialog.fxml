@@ -151,6 +151,8 @@
         <Region HBox.hgrow="ALWAYS"/>
         <Button text="Cancel" onAction="#handleCancel"
                 styleClass="secondary-button"/>
+        <Button text="💾 Save PDF" onAction="#handleSavePdf"
+                styleClass="secondary-button"/>
         <Button fx:id="printBtn" text="🖨️ Print Labels" onAction="#handlePrint"
                 styleClass="primary-button"/>
     </HBox>

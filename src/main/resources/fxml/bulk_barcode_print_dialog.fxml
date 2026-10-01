@@ -97,6 +97,7 @@
                 <Label fx:id="statusLabel" text="Ready to print" style="-fx-font-size: 11px; -fx-text-fill: -t-text-muted;" wrapText="true" alignment="CENTER"/>
                 <HBox spacing="10" alignment="CENTER" maxWidth="Infinity">
                     <Button fx:id="cancelBtn" onAction="#handleCancel" text="Cancel" styleClass="action-button" style="-fx-pref-width: 100px; -fx-background-color: -t-surface; -fx-text-fill: -t-text-muted; -fx-border-color: -t-border; -fx-border-width: 1; -fx-border-radius: 6;" />
+                    <Button fx:id="savePdfBtn" onAction="#handleSavePdf" text="💾 Save PDF" styleClass="action-button" style="-fx-pref-width: 110px;" />
                     <Button fx:id="printBtn" onAction="#handlePrint" text="🏷️ Print All" styleClass="action-button, success" style="-fx-pref-width: 120px;" />
                 </HBox>
             </VBox>

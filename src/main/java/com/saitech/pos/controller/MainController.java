@@ -36,6 +36,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import javafx.stage.Modality;
 import javafx.util.Duration;
 import java.io.IOException;
 import java.net.URL;
@@ -47,6 +48,7 @@ import org.slf4j.LoggerFactory;
 
 public class MainController implements Initializable {
     private static final Logger logger = LoggerFactory.getLogger(MainController.class);
+    private static volatile MainController activeController;
 
     @FXML private Label dateLabel;
     @FXML private Label userLabel;
@@ -86,6 +88,7 @@ public class MainController implements Initializable {
     @FXML private Button journalVoucherNavBtn;
     @FXML private Button customersNavBtn;
     @FXML private Button vendorsNavBtn;
+    @FXML private Button mobileAppNavBtn;
 
     private DashboardDAO dashboardDAO = new DashboardDAO();
     private AuditDAO auditDAO = new AuditDAO();
@@ -99,6 +102,7 @@ public class MainController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        activeController = this;
         if (updateBtn != null) {
             com.saitech.pos.service.AutoUpdateService svc = com.saitech.pos.service.AutoUpdateService.getInstance();
             // Check if download already completed before this listener was registered
@@ -124,6 +128,7 @@ public class MainController implements Initializable {
         applyFeatureGuards();
         showDashboard();
         checkShiftStatusOnStartup();
+        javafx.application.Platform.runLater(this::installOpenShiftCloseGuard);
 
         // Background cleanup tasks (Held sales, uncollected Advance Orders, and Archive rotations)
         AppExecutor.runTask(new javafx.concurrent.Task<Void>() {
@@ -160,6 +165,56 @@ public class MainController implements Initializable {
 
         // Register global keyboard shortcuts after scene is ready
         javafx.application.Platform.runLater(this::registerGlobalShortcuts);
+    }
+
+    /** Navigates the current workspace to Day Closure after a blocked operation. */
+    public static void openDayClosureFromShiftGuard() {
+        MainController controller = activeController;
+        if (controller != null) {
+            javafx.application.Platform.runLater(controller::showDayClosure);
+        }
+    }
+
+    @FXML
+    private void showMobileAppDownload() {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/mobile_app_download.fxml"));
+            Parent view = loader.load();
+            Stage owner = contentArea != null && contentArea.getScene() != null
+                    ? (Stage) contentArea.getScene().getWindow()
+                    : null;
+            Stage dialog = new Stage();
+            if (owner != null) {
+                dialog.initOwner(owner);
+                dialog.initModality(Modality.WINDOW_MODAL);
+            }
+            dialog.setTitle("Install CredaERP Mobile App");
+            dialog.setScene(new Scene(view));
+            dialog.setResizable(false);
+            dialog.showAndWait();
+        } catch (IOException | ClassCastException e) {
+            logger.error("Unable to open mobile app download dialog", e);
+            AlertUtil.showError("Mobile App", "The mobile app download screen could not be opened.");
+        }
+    }
+
+    private void installOpenShiftCloseGuard() {
+        if (contentArea == null || contentArea.getScene() == null
+                || !(contentArea.getScene().getWindow() instanceof Stage stage)) {
+            return;
+        }
+        stage.setOnCloseRequest(event -> {
+            DayClosureDAO dao = new DayClosureDAO();
+            if (dao.hasActiveShift() || dao.findStaleShift() != null) {
+                event.consume();
+                Alert alert = new Alert(Alert.AlertType.WARNING);
+                alert.setTitle("Open Shift");
+                alert.setHeaderText("Please close the shift before exiting");
+                alert.setContentText("The till is still open. Complete Day Closure first so sales, payments, and cash reconciliation are captured correctly.");
+                alert.showAndWait();
+                showDayClosure();
+            }
+        });
     }
 
     private void checkShiftStatusOnStartup() {

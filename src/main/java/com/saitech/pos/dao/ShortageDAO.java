@@ -55,6 +55,19 @@ public class ShortageDAO {
         return list;
     }
 
+    public void updateRequestedQty(int id, int newQty) {
+        String sql = "UPDATE shortage SET requested_qty = ? WHERE id = ? AND tenant_id = ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, newQty);
+            ps.setInt(2, id);
+            ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            logger.error("Error updating shortage qty", e);
+        }
+    }
+
     public List<Shortage> getPendingShortages() {
         return getShortagesByStatus("Pending");
     }
@@ -210,16 +223,90 @@ public class ShortageDAO {
     }
     
     public boolean revertShortageToPending(int shortageId) {
-        String sql = "UPDATE shortage SET status = 'Pending', vendor_id = NULL, order_ref = NULL, ordered_at = NULL " +
-                "WHERE id = ? AND tenant_id = ?";
+        // Fetch current shortage state
+        int requestedQty = 0;
+        int fulfilledQty = 0;
+        String currentStatus = null;
+        int itemId = 0;
+
+        String fetchSql = "SELECT item_id, requested_qty, fulfilled_qty, status FROM shortage WHERE id = ? AND tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+             PreparedStatement ps = conn.prepareStatement(fetchSql)) {
             ps.setInt(1, shortageId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
-            return ps.executeUpdate() > 0;
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    itemId = rs.getInt("item_id");
+                    requestedQty = rs.getInt("requested_qty");
+                    fulfilledQty = rs.getInt("fulfilled_qty");
+                    currentStatus = rs.getString("status");
+                } else {
+                    return false;
+                }
+            }
         } catch (SQLException e) {
-            logger.error("Error reverting shortage to pending", e);
+            logger.error("Error fetching shortage to revert", e);
             return false;
+        }
+
+        if ("Fulfilled".equalsIgnoreCase(currentStatus)) {
+            logger.warn("Cannot revert an already fulfilled shortage order.");
+            return false; // UI should also block this
+        }
+
+        if ("Partially Fulfilled".equalsIgnoreCase(currentStatus) || fulfilledQty > 0) {
+            // Split the shortage:
+            // 1. Mark the current one as Fulfilled with requested_qty = fulfilled_qty
+            // 2. Create a new Pending shortage ticket for the remainder
+            int remainingQty = requestedQty - fulfilledQty;
+            if (remainingQty <= 0) return false;
+
+            try (Connection conn = DatabaseUtil.getConnection()) {
+                boolean prev = conn.getAutoCommit();
+                conn.setAutoCommit(false);
+                try {
+                    String updateSql = "UPDATE shortage SET status = 'Fulfilled', requested_qty = ? WHERE id = ? AND tenant_id = ?";
+                    try (PreparedStatement ps1 = conn.prepareStatement(updateSql)) {
+                        ps1.setInt(1, fulfilledQty);
+                        ps1.setInt(2, shortageId);
+                        ps1.setInt(3, TenantContext.getCurrentTenantId());
+                        ps1.executeUpdate();
+                    }
+
+                    String insertSql = "INSERT INTO shortage (item_id, requested_qty, status, tenant_id) VALUES (?, ?, 'Pending', ?)";
+                    try (PreparedStatement ps2 = conn.prepareStatement(insertSql)) {
+                        ps2.setInt(1, itemId);
+                        ps2.setInt(2, remainingQty);
+                        ps2.setInt(3, TenantContext.getCurrentTenantId());
+                        ps2.executeUpdate();
+                    }
+
+                    conn.commit();
+                    return true;
+                } catch (Exception e) {
+                    conn.rollback();
+                    logger.error("Error splitting shortage during revert", e);
+                    return false;
+                } finally {
+                    conn.setAutoCommit(prev);
+                }
+            } catch (SQLException e) {
+                logger.error("Database connection error during revert split", e);
+                return false;
+            }
+        } else {
+            // Normal revert (e.g. from Ordered to Pending)
+            String sql = "UPDATE shortage SET status = 'Pending', vendor_id = NULL, order_ref = NULL, ordered_at = NULL " +
+                    "WHERE id = ? AND tenant_id = ?";
+            try (Connection conn = DatabaseUtil.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, shortageId);
+                ps.setInt(2, TenantContext.getCurrentTenantId());
+                return ps.executeUpdate() > 0;
+            } catch (SQLException e) {
+                logger.error("Error reverting shortage to pending", e);
+                return false;
+            }
         }
     }
 
@@ -270,7 +357,11 @@ public class ShortageDAO {
         try (PreparedStatement selectPs = conn.prepareStatement(selectSql);
              PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
             for (PurchaseItem purchaseItem : purchaseItems) {
-                int receivedQty = purchaseItem.getQuantity() + purchaseItem.getFreeQuantity();
+                // Use net quantity units (pieces/tablets) — same unit the shortage ticket was
+                // created with (advance_order_item.quantity = net pieces, not strips).
+                // getTotalPieces() = (quantity + freeQuantity) × unitRatio + looseQuantity
+                // e.g. Januvia 100: 1 strip × 7 tablets/strip = 7 net pieces ✅
+                int receivedQty = purchaseItem.getTotalPieces();
                 if (purchaseItem.getItemId() <= 0 || receivedQty <= 0) {
                     continue;
                 }

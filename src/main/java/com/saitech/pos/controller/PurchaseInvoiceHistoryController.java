@@ -391,9 +391,7 @@ public class PurchaseInvoiceHistoryController implements Initializable {
     }
 
     private void setSearchBusy(boolean busy) {
-        if (searchField != null) {
-            searchField.setDisable(busy);
-        }
+        // Do NOT disable searchField — it causes focus to jump away mid-typing
         if (startDate != null) {
             startDate.setDisable(busy);
         }

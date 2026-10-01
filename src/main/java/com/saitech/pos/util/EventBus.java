@@ -41,6 +41,14 @@ public class EventBus {
     }
 
     /**
+     * Clears all subscribers for a specific event type.
+     * Useful for preventing duplicate subscriptions when controllers are re-initialized.
+     */
+    public static void clear(Class<?> eventType) {
+        listeners.remove(eventType);
+    }
+
+    /**
      * Publish an event to all subscribers.
      * The listener execution occurs on the JavaFX Application Thread
      * so that UI elements can be updated safely.

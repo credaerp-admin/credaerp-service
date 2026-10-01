@@ -52,6 +52,7 @@ public class POSMainController implements Initializable {
         scheduleInitialTabLoad();
 
         posTabPane.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> {
+            updateScannerManagerState();
             ensureTabLoaded(newTab);
             refreshTabLayout(newTab);
             if (newTab == modifyInvoiceTab && modifyInvoiceTabPageController != null) {
@@ -62,6 +63,15 @@ public class POSMainController implements Initializable {
                 customerTabPageController.handleSearch();
             }
         });
+
+        // Track when this entire POS view is shown/hidden by the main dashboard
+        posTabPane.sceneProperty().addListener((obs, oldScene, newScene) -> updateScannerManagerState());
+    }
+
+    private void updateScannerManagerState() {
+        boolean isPosVisible = posTabPane.getScene() != null;
+        boolean isBillingTab = posTabPane.getSelectionModel().getSelectedItem() == billingTab;
+        com.saitech.pos.service.ScannerManager.getInstance().setBillingScreenActive(isPosVisible && isBillingTab);
     }
 
     public void switchToReturnTab(String invoiceNo) {

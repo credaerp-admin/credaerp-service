@@ -57,6 +57,7 @@ public class BulkBarcodePrintDialogController implements Initializable {
     @FXML private Label statusLabel;
     @FXML private Button printBtn;
     @FXML private Button cancelBtn;
+    @FXML private Button savePdfBtn;
  
     private final ItemDAO itemDAO = new ItemDAO();
  
@@ -91,7 +92,9 @@ public class BulkBarcodePrintDialogController implements Initializable {
             "A4 Sheet (3x10 Grid - 30 Labels)",
             "A4 Sheet (4x10 Grid - 40 Labels)"
         ));
-        sizeComboBox.setValue("50mm x 25mm");
+        // Ordinary printers are the most common setup; thermal users can
+        // select a roll size without changing the rest of the workflow.
+        sizeComboBox.setValue("A4 Sheet (3x8 Grid - 24 Labels)");
     }
  
     private void setupInputListeners() {
@@ -301,40 +304,26 @@ public class BulkBarcodePrintDialogController implements Initializable {
  
         final String labelSize = sizeComboBox.getValue();
         if (labelSize != null && labelSize.startsWith("A4 Sheet")) {
-            javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
-            fileChooser.setTitle("Save Bulk Barcode Labels PDF");
-            fileChooser.setInitialFileName("bulk_barcode_labels.pdf");
-            fileChooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("PDF Files (*.pdf)", "*.pdf"));
-            java.io.File file = fileChooser.showSaveDialog(printBtn.getScene().getWindow());
-            if (file != null) {
-                showStatus("⏳ Generating A4 Grid PDF...", "info");
-                printBtn.setDisable(true);
-                cancelBtn.setDisable(true);
-                AppExecutor.execute(() -> {
-                    try {
-                        PrinterUtil.generateA4GridPdf(printItems, labelSize, file);
-                        Platform.runLater(() -> {
-                            showStatus("✅ PDF Saved Successfully!", "success");
-                            try {
-                                if (java.awt.Desktop.isDesktopSupported()) {
-                                    java.awt.Desktop.getDesktop().open(file);
-                                }
-                            } catch (Exception ignored) {}
-                            new Thread(() -> {
-                                try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
-                                Platform.runLater(this::closeDialog);
-                            }).start();
-                        });
-                    } catch (Exception e) {
-                        logger.error("Failed to generate A4 PDF in bulk", e);
-                        Platform.runLater(() -> {
-                            showStatus("❌ PDF generation failed: " + e.getMessage(), "error");
-                            printBtn.setDisable(false);
-                            cancelBtn.setDisable(false);
-                        });
-                    }
-                });
-            }
+            showStatus("⏳ Sending A4 sheet to printer...", "info");
+            printBtn.setDisable(true);
+            cancelBtn.setDisable(true);
+            AppExecutor.execute(() -> {
+                try {
+                    PrinterUtil.printA4Grid(printItems, labelSize);
+                    Platform.runLater(() -> {
+                        showStatus("✅ Print job sent successfully!", "success");
+                        printBtn.setDisable(false);
+                        cancelBtn.setDisable(false);
+                    });
+                } catch (Exception e) {
+                    logger.error("Failed to print A4 barcode labels in bulk", e);
+                    Platform.runLater(() -> {
+                        showStatus("❌ Printing failed: " + e.getMessage(), "error");
+                        printBtn.setDisable(false);
+                        cancelBtn.setDisable(false);
+                    });
+                }
+            });
             return;
         }
 
@@ -366,6 +355,84 @@ public class BulkBarcodePrintDialogController implements Initializable {
     @FXML
     private void handleCancel() {
         closeDialog();
+    }
+
+    @FXML
+    private void handleSavePdf() {
+        List<PrinterUtil.BulkPrintItem> printItems = buildPrintItems();
+        if (printItems.isEmpty()) {
+            showStatus("⚠️ No items to save (all copies set to 0)", "warning");
+            return;
+        }
+
+        javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
+        chooser.setTitle("Save Barcode Labels PDF");
+        chooser.setInitialFileName("barcode_labels.pdf");
+        chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("PDF Files (*.pdf)", "*.pdf"));
+        java.io.File file = chooser.showSaveDialog(savePdfBtn.getScene().getWindow());
+        if (file == null) return;
+
+        final String labelSize = sizeComboBox.getValue();
+        showStatus("⏳ Generating PDF...", "info");
+        printBtn.setDisable(true);
+        savePdfBtn.setDisable(true);
+        AppExecutor.execute(() -> {
+            try {
+                if (labelSize != null && labelSize.startsWith("A4 Sheet")) {
+                    PrinterUtil.generateA4GridPdf(printItems, labelSize, file);
+                } else {
+                    // A label-size PDF contains one physical label per page.
+                    // This is useful for customers who use a normal printer
+                    // with pre-cut label stock as well as thermal printers.
+                    PrinterUtil.generateLabelSizePdf(printItems, labelSize, file);
+                }
+                Platform.runLater(() -> {
+                    showStatus("✅ PDF saved: " + file.getName(), "success");
+                    printBtn.setDisable(false);
+                    savePdfBtn.setDisable(false);
+                });
+            } catch (Exception e) {
+                logger.error("Failed to save bulk barcode PDF", e);
+                Platform.runLater(() -> {
+                    showStatus("❌ PDF save failed: " + e.getMessage(), "error");
+                    printBtn.setDisable(false);
+                    savePdfBtn.setDisable(false);
+                });
+            }
+        });
+    }
+
+    private List<PrinterUtil.BulkPrintItem> buildPrintItems() {
+        List<PrinterUtil.BulkPrintItem> printItems = new ArrayList<>();
+        for (PrintRow row : selectedItemsTable.getItems()) {
+            if (row.getCopies() <= 0) continue;
+            Item item = row.getItem();
+            String barcodeVal = item.getBarcode() != null && !item.getBarcode().isBlank()
+                    ? item.getBarcode() : "890000000000";
+            String name = includeNameCheck.isSelected() ? item.getName() : "";
+            BigDecimal price = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
+            if (Capabilities.requiresBatchTracking() && row.getActiveBatch() != null) {
+                price = row.getActiveBatch().getMrp();
+            }
+            String batch = "", expiry = "", sizeColor = "";
+            if (includeDetailsCheck.isSelected()) {
+                if (Capabilities.requiresBatchTracking() && row.getActiveBatch() != null) {
+                    batch = row.getActiveBatch().getBatchNo();
+                    expiry = row.getActiveBatch().getExpiryDate() != null
+                            ? row.getActiveBatch().getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "";
+                } else {
+                    if (item.getSize() != null && !item.getSize().isBlank()) sizeColor = "Size: " + item.getSize();
+                    if (item.getColor() != null && !item.getColor().isBlank()) {
+                        if (!sizeColor.isEmpty()) sizeColor += " | ";
+                        sizeColor += "Color: " + item.getColor();
+                    }
+                }
+            }
+            printItems.add(new PrinterUtil.BulkPrintItem(item, barcodeVal, name,
+                    includePriceCheck.isSelected() ? String.format("%.2f", price) : "",
+                    batch, expiry, sizeColor, row.getCopies()));
+        }
+        return printItems;
     }
  
     private void showStatus(String msg, String type) {

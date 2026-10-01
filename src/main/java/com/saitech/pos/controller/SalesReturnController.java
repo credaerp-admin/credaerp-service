@@ -681,6 +681,7 @@ public class SalesReturnController implements Initializable {
             alert.setHeaderText("Till is Closed / No Active Shift");
             alert.setContentText(dayClosureDAO.getTransactionBlockMessage());
             alert.showAndWait();
+            MainController.openDayClosureFromShiftGuard();
             return;
         }
 

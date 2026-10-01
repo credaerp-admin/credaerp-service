@@ -62,11 +62,29 @@ public class PurchaseOrderHistoryController implements Initializable {
     }
 
     private void setupTable() {
+        orderTable.setEditable(true);
         orderRefCol.setCellValueFactory(cell -> new SimpleStringProperty(
                 cell.getValue().getOrderRef() != null ? cell.getValue().getOrderRef() : "Direct"));
         itemNameCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getItemName()));
+        
         qtyCol.setCellValueFactory(cell -> new SimpleIntegerProperty(
                 Math.max(0, cell.getValue().getRequestedQty() - cell.getValue().getFulfilledQty())).asObject());
+        qtyCol.setCellFactory(javafx.scene.control.cell.TextFieldTableCell.forTableColumn(new javafx.util.converter.IntegerStringConverter()));
+        qtyCol.setOnEditCommit(event -> {
+            Shortage shortage = event.getRowValue();
+            Integer newOpenQty = event.getNewValue();
+            if (newOpenQty != null && newOpenQty >= 0) {
+                int newRequestedQty = shortage.getFulfilledQty() + newOpenQty;
+                shortage.setRequestedQty(newRequestedQty);
+                shortageDAO.updateRequestedQty(shortage.getId(), newRequestedQty);
+                
+                // Refresh table if needed so it displays the correct math
+                orderTable.refresh();
+            } else {
+                orderTable.refresh();
+                showAlert("Quantity must be greater than or equal to 0.", Alert.AlertType.WARNING);
+            }
+        });
         vendorCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getVendorName() != null ? cell.getValue().getVendorName() : "No Vendor Assigned"));
         dateCol.setCellValueFactory(cell -> new SimpleStringProperty(
                 (cell.getValue().getOrderedAt() != null ? cell.getValue().getOrderedAt() : cell.getValue().getCreatedAt())
@@ -343,9 +361,7 @@ public class PurchaseOrderHistoryController implements Initializable {
     }
 
     private void setBusy(boolean busy) {
-        if (searchField != null) {
-            searchField.setDisable(busy);
-        }
+        // Do NOT disable searchField — it causes focus to jump away mid-typing
         if (orderTable != null) {
             orderTable.setDisable(busy);
         }

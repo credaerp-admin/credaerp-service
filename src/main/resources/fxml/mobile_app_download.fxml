@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="14" alignment="CENTER"
+      style="-fx-padding: 24; -fx-background-color: white; -fx-min-width: 430; -fx-max-width: 430;"
+      stylesheets="@../css/style.css"
+      xmlns="http://javafx.com/javafx/17"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="com.saitech.pos.controller.MobileAppDownloadController">
+
+    <Label text="📲 Install CredaERP Mobile App"
+           style="-fx-font-size: 20px; -fx-font-weight: 900; -fx-text-fill: #0f766e;" />
+    <Label text="Scan this QR code with the Android phone camera"
+           style="-fx-font-size: 12px; -fx-text-fill: #6b7280;" />
+
+    <ImageView fx:id="qrCodeImageView" fitWidth="260" fitHeight="260" preserveRatio="true"
+               style="-fx-border-color: #e5e7eb; -fx-border-width: 1;" />
+
+    <VBox spacing="4" alignment="CENTER" style="-fx-background-color: #f0fdf4; -fx-background-radius: 8; -fx-padding: 12;">
+        <Label text="Installation steps" style="-fx-font-weight: bold; -fx-text-fill: #065f46;" />
+        <Label text="1. Scan and download the APK" style="-fx-font-size: 11px;" />
+        <Label text="2. Open the downloaded file" style="-fx-font-size: 11px;" />
+        <Label text="3. Allow installation from this source if Android asks" style="-fx-font-size: 11px;" />
+    </VBox>
+
+    <Label fx:id="downloadUrlLabel" wrapText="true" maxWidth="380"
+           style="-fx-font-size: 10px; -fx-text-fill: #6b7280;" />
+
+    <HBox spacing="8" alignment="CENTER">
+        <Button text="Open Download Link" onAction="#openDownloadPage" />
+        <Button text="Copy Link" onAction="#copyDownloadLink" />
+        <Button text="Close" onAction="#close" />
+    </HBox>
+</VBox>

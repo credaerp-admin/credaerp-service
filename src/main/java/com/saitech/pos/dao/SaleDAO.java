@@ -12,6 +12,7 @@ import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SalePaymentUtil;
+import com.saitech.pos.util.CashTenderUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import com.saitech.pos.util.GstEInvoiceUtil;
@@ -90,6 +91,26 @@ public class SaleDAO {
 
         invoice.setNetAmount(headerNet);
         invoice.setRoundOff(roundOff);
+
+        BigDecimal recordedCashReceived = CashTenderUtil.money(invoice.getCashReceived());
+        BigDecimal recordedChangeDue = CashTenderUtil.money(invoice.getChangeDue());
+        // Preserve compatibility for non-POS sale paths created before cash
+        // tender audit fields existed: an unapplied cash tender means exact cash.
+        if (SalePaymentUtil.amountForMode(normalizedPayments, "Cash").compareTo(BigDecimal.ZERO) > 0
+                && recordedCashReceived.compareTo(BigDecimal.ZERO) == 0
+                && recordedChangeDue.compareTo(BigDecimal.ZERO) == 0) {
+            recordedCashReceived = SalePaymentUtil.amountForMode(normalizedPayments, "Cash");
+        }
+        CashTenderUtil.Result cashTender = CashTenderUtil.calculate(normalizedPayments, recordedCashReceived);
+        String cashTenderError = CashTenderUtil.validationMessage(cashTender);
+        if (cashTenderError != null) {
+            throw new IllegalStateException("Invalid cash tender: " + cashTenderError);
+        }
+        if (recordedChangeDue.compareTo(cashTender.changeDue()) != 0) {
+            throw new IllegalStateException("Invalid cash tender: change due does not match cash received and cash due.");
+        }
+        invoice.setCashReceived(cashTender.cashReceived());
+        invoice.setChangeDue(cashTender.changeDue());
 
         BigDecimal appliedCreditAmount = SalePaymentUtil.zero(invoice.getAppliedCreditAmount());
         BigDecimal accountCreditAmount = normalizedPayments.isEmpty()
@@ -231,6 +252,17 @@ public class SaleDAO {
                     try (ResultSet generatedKeys = psInvoice.getGeneratedKeys()) {
                         if (generatedKeys.next()) {
                             invoiceId = generatedKeys.getInt(1);
+                        }
+                    }
+
+                    try (PreparedStatement cashPs = conn.prepareStatement(
+                            "UPDATE sales_invoice SET cash_received = ?, change_due = ? WHERE id = ? AND tenant_id = ?")) {
+                        cashPs.setBigDecimal(1, invoice.getCashReceived());
+                        cashPs.setBigDecimal(2, invoice.getChangeDue());
+                        cashPs.setInt(3, invoiceId);
+                        cashPs.setInt(4, TenantContext.getCurrentTenantId());
+                        if (cashPs.executeUpdate() != 1) {
+                            throw new SQLException("Unable to persist cash tender details for invoice " + invoiceId);
                         }
                     }
                 }
@@ -928,6 +960,8 @@ public class SaleDAO {
         invoice.setCreatedBy(JdbcUtil.safeGetInt(rs, "created_by"));
         invoice.setPaidAmount(JdbcUtil.safeGetBigDecimal(rs, "paid_amount"));
         invoice.setBalanceAmount(JdbcUtil.safeGetBigDecimal(rs, "balance_amount"));
+        invoice.setCashReceived(JdbcUtil.safeGetBigDecimal(rs, "cash_received"));
+        invoice.setChangeDue(JdbcUtil.safeGetBigDecimal(rs, "change_due"));
         invoice.setItemCount(JdbcUtil.safeGetInt(rs, "item_count"));
         invoice.setCreatedByUsername(JdbcUtil.safeGetString(rs, "created_by_username"));
         invoice.setCreatedAt(JdbcUtil.safeGetString(rs, "created_at"));
@@ -2119,8 +2153,8 @@ public class SaleDAO {
         String reason = "Carry-forward balance reissued from credit note " + originalCreditNoteNo +
                 " after redemption on invoice " + salesInvoiceNo;
         String sql = "INSERT INTO sales_return (return_no, sales_id, return_date, total_amount, tax_amount, " +
-                "cgst_amount, sgst_amount, net_amount, round_off, redeemable_amount, credit_status, reason, created_by, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Available', ?, ?, ?)";
+                "cgst_amount, sgst_amount, igst_amount, net_amount, round_off, redeemable_amount, refund_mode, refund_amount, credit_status, reason, created_by, tenant_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Available', ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             LocalDateTime now = LocalDateTime.now();
             ps.setString(1, returnNo);
@@ -2130,12 +2164,15 @@ public class SaleDAO {
             ps.setBigDecimal(5, BigDecimal.ZERO); // tax_amount
             ps.setBigDecimal(6, BigDecimal.ZERO); // cgst_amount
             ps.setBigDecimal(7, BigDecimal.ZERO); // sgst_amount
-            ps.setBigDecimal(8, remainingAmount);
-            ps.setBigDecimal(9, BigDecimal.ZERO); // round_off
-            ps.setBigDecimal(10, remainingAmount); // redeemable_amount
-            ps.setString(11, reason);
-            ps.setInt(12, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
-            ps.setInt(13, TenantContext.getCurrentTenantId());
+            ps.setBigDecimal(8, BigDecimal.ZERO); // igst_amount
+            ps.setBigDecimal(9, remainingAmount); // net_amount
+            ps.setBigDecimal(10, BigDecimal.ZERO); // round_off
+            ps.setBigDecimal(11, remainingAmount); // redeemable_amount
+            ps.setString(12, "CREDIT_NOTE"); // refund_mode
+            ps.setBigDecimal(13, BigDecimal.ZERO); // refund_amount
+            ps.setString(14, reason);
+            ps.setInt(15, SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 1);
+            ps.setInt(16, TenantContext.getCurrentTenantId());
             if (ps.executeUpdate() == 0) {
                 throw new SQLException("Unable to create carry-forward credit note for " + originalCreditNoteNo);
             }

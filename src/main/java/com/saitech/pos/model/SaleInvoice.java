@@ -56,6 +56,10 @@ public class SaleInvoice {
     private List<SalePayment> payments = new ArrayList<>();
     private BigDecimal paidAmount = BigDecimal.ZERO;
     private BigDecimal balanceAmount = BigDecimal.ZERO;
+    /** Physical cash handed over; excludes the change returned to the customer. */
+    private BigDecimal cashReceived = BigDecimal.ZERO;
+    /** Change returned to the customer; never included in revenue or tender amount. */
+    private BigDecimal changeDue = BigDecimal.ZERO;
     private int itemCount;
 
     // Integrated Payment Details

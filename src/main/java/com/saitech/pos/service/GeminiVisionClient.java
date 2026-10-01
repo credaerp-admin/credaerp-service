@@ -131,13 +131,36 @@ public class GeminiVisionClient {
                 .timeout(Duration.ofSeconds(120))
                 .build();
 
-        // 4. Execute HTTP Request
+        // 4. Execute HTTP Request with Retries
         logger.info("Sending invoice photo to Gemini Vision API: {}", file.getName());
-        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = null;
+        int maxRetries = 3;
+        int attempt = 0;
+        long backoffMillis = 2000;
 
-        if (response.statusCode() != 200) {
-            logger.error("Gemini API call failed with status: {}, response: {}", response.statusCode(), response.body());
-            throw new Exception("Gemini API responded with status " + response.statusCode() + ": " + response.body());
+        while (attempt < maxRetries) {
+            attempt++;
+            response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+            if (response.statusCode() == 200) {
+                break;
+            } else if (response.statusCode() == 503 || response.statusCode() == 429) {
+                logger.warn("Gemini API returned {}. Attempt {} of {}. Retrying in {}ms...", 
+                        response.statusCode(), attempt, maxRetries, backoffMillis);
+                if (attempt == maxRetries) {
+                    throw new Exception("Gemini API responded with status " + response.statusCode() + " after " + maxRetries + " attempts: " + response.body());
+                }
+                try {
+                    Thread.sleep(backoffMillis);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new Exception("Interrupted during retry backoff", ie);
+                }
+                backoffMillis *= 2; // Exponential backoff
+            } else {
+                logger.error("Gemini API call failed with status: {}, response: {}", response.statusCode(), response.body());
+                throw new Exception("Gemini API responded with status " + response.statusCode() + ": " + response.body());
+            }
         }
 
         // 5. Parse Gemini API Response

@@ -276,18 +276,36 @@ public final class GeneralLedgerService {
             }
 
             List<GlVoucherDAO.GlLine> lines = new ArrayList<>();
-            BigDecimal taxable = z(inv.getTaxableAmount());
-            BigDecimal cgst = z(inv.getCgstAmount());
-            BigDecimal sgst = z(inv.getSgstAmount());
-            BigDecimal igst = z(inv.getIgstAmount());
-            BigDecimal bal = z(inv.getBalanceAmount());
 
-            for (SalePayment p : SalePaymentUtil.normalize(inv.getPayments())) {
-                if (p == null || p.getAmount() == null || p.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
-                    continue;
+            // ── Cr side amounts ──────────────────────────────────────────────
+            // Use netAmount as the basis for the revenue side so that credit-note
+            // redemptions and loyalty deductions are already reflected.
+            // netAmount = taxableNet (after credits) + taxes + cess + roundOff
+            BigDecimal cgst   = z(inv.getCgstAmount());
+            BigDecimal sgst   = z(inv.getSgstAmount());
+            BigDecimal igst   = z(inv.getIgstAmount());
+            BigDecimal cess   = BigDecimal.ZERO;
+            if (inv.getItems() != null) {
+                for (var it : inv.getItems()) {
+                    if (it.getCessAmount() != null) cess = cess.add(it.getCessAmount());
                 }
+            }
+            BigDecimal totalTax = cgst.add(sgst).add(igst).add(cess);
+            // net SALES_DOM credit = netAmount - all taxes (what the business earned from goods)
+            BigDecimal netAmt      = z(inv.getNetAmount());
+            BigDecimal salesCredit = netAmt.subtract(totalTax).max(BigDecimal.ZERO);
+
+            // ── Dr side ───────────────────────────────────────────────────────
+            // 1. Non-Credit payments → Cash or Bank Dr
+            for (SalePayment p : SalePaymentUtil.normalize(inv.getPayments())) {
+                if (p == null || p.getAmount() == null || p.getAmount().compareTo(BigDecimal.ZERO) <= 0) continue;
                 String mode = p.getPaymentMode() != null ? p.getPaymentMode() : "";
                 if ("Credit".equalsIgnoreCase(mode)) {
+                    // Credit-mode amount owed by customer goes to AR_TRADE Dr
+                    int ar = aid(acc, "AR_TRADE");
+                    if (ar > 0) {
+                        lines.add(new GlVoucherDAO.GlLine(ar, p.getAmount(), BigDecimal.ZERO, "Sale on credit " + invoiceNo));
+                    }
                     continue;
                 }
                 int cashBank = "Cash".equalsIgnoreCase(mode) ? aid(acc, "CASH") : aid(acc, "BANK");
@@ -295,16 +313,31 @@ public final class GeneralLedgerService {
                     lines.add(new GlVoucherDAO.GlLine(cashBank, p.getAmount(), BigDecimal.ZERO, "Sale " + invoiceNo + " " + mode));
                 }
             }
+
+            // 2. Remaining balance owed by customer (credit sale with no explicit Credit payment entry)
+            BigDecimal bal = z(inv.getBalanceAmount());
             if (bal.compareTo(BigDecimal.ZERO) > 0 && inv.getCustomerId() > 0) {
-                int ar = aid(acc, "AR_TRADE");
-                if (ar > 0) {
-                    lines.add(new GlVoucherDAO.GlLine(ar, bal, BigDecimal.ZERO, "Sale on credit " + invoiceNo));
+                // Only add an AR line if it isn't already covered by a Credit-mode payment entry
+                BigDecimal alreadyArDr = lines.stream()
+                        .filter(l -> {
+                            int arId = aid(acc, "AR_TRADE");
+                            return arId > 0 && l.accountId() == arId;
+                        })
+                        .map(l -> z(l.debit()))
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                BigDecimal remaining = bal.subtract(alreadyArDr);
+                if (remaining.compareTo(BigDecimal.ZERO) > 0) {
+                    int ar = aid(acc, "AR_TRADE");
+                    if (ar > 0) {
+                        lines.add(new GlVoucherDAO.GlLine(ar, remaining, BigDecimal.ZERO, "Balance receivable " + invoiceNo));
+                    }
                 }
             }
 
+            // ── Cr side ───────────────────────────────────────────────────────
             int sales = aid(acc, "SALES_DOM");
-            if (sales > 0 && taxable.compareTo(BigDecimal.ZERO) > 0) {
-                lines.add(new GlVoucherDAO.GlLine(sales, BigDecimal.ZERO, taxable, "Taxable sales " + invoiceNo));
+            if (sales > 0 && salesCredit.compareTo(BigDecimal.ZERO) > 0) {
+                lines.add(new GlVoucherDAO.GlLine(sales, BigDecimal.ZERO, salesCredit, "Net sales revenue " + invoiceNo));
             }
             if (cgst.compareTo(BigDecimal.ZERO) > 0) {
                 int a = aid(acc, "GST_OUT_CGST");
@@ -318,22 +351,12 @@ public final class GeneralLedgerService {
                 int a = aid(acc, "GST_OUT_IGST");
                 if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, BigDecimal.ZERO, igst, "Output IGST"));
             }
-
-            BigDecimal cess = BigDecimal.ZERO;
-            if (inv.getItems() != null) {
-                for (var it : inv.getItems()) {
-                    if (it.getCessAmount() != null) {
-                        cess = cess.add(it.getCessAmount());
-                    }
-                }
-            }
             if (cess.compareTo(BigDecimal.ZERO) > 0) {
                 int a = aid(acc, "GST_OUT_CESS");
-                if (a > 0) {
-                    lines.add(new GlVoucherDAO.GlLine(a, BigDecimal.ZERO, cess, "Output CESS"));
-                }
+                if (a > 0) lines.add(new GlVoucherDAO.GlLine(a, BigDecimal.ZERO, cess, "Output CESS"));
             }
 
+            // ── Round-off balancing (tolerance ≤ 0.50) ───────────────────────
             BigDecimal tdr = BigDecimal.ZERO;
             BigDecimal tcr = BigDecimal.ZERO;
             for (GlVoucherDAO.GlLine l : lines) {
@@ -351,6 +374,8 @@ public final class GeneralLedgerService {
                     }
                 }
             }
+
+            // ── Final balance check ───────────────────────────────────────────
             tdr = BigDecimal.ZERO;
             tcr = BigDecimal.ZERO;
             for (GlVoucherDAO.GlLine l : lines) {
@@ -375,6 +400,7 @@ public final class GeneralLedgerService {
             logger.warn("GL sale posting queued for retry for {}: {}", invoiceNo, e.getMessage());
         }
     }
+
 
     public static void tryPostSaleReturnVoucher(Connection conn, SaleReturn sr, int returnId, String returnNo) {
         int tenantId = TenantContext.getCurrentTenantId();

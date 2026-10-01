@@ -394,6 +394,7 @@ public class PurchaseController implements Initializable {
     private void handlePurchaseReturn() {
         if (!dayClosureDAO.hasActiveShift()) {
             showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
+            MainController.openDayClosureFromShiftGuard();
             return;
         }
         try {
@@ -418,6 +419,7 @@ public class PurchaseController implements Initializable {
     private void handleDebitNote() {
         if (!dayClosureDAO.hasActiveShift()) {
             showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
+            MainController.openDayClosureFromShiftGuard();
             return;
         }
         try {
@@ -479,6 +481,7 @@ public class PurchaseController implements Initializable {
     private void handleVendorPayment() {
         if (!dayClosureDAO.hasActiveShift()) {
             showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
+            MainController.openDayClosureFromShiftGuard();
             return;
         }
         try {
@@ -1218,6 +1221,7 @@ public class PurchaseController implements Initializable {
     public void addPurchaseItem() {
         if (!dayClosureDAO.hasActiveShift()) {
             showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
+            MainController.openDayClosureFromShiftGuard();
             return;
         }
         try {
@@ -1767,6 +1771,7 @@ public class PurchaseController implements Initializable {
     public void savePurchase() {
         if (!dayClosureDAO.hasActiveShift()) {
             showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
+            MainController.openDayClosureFromShiftGuard();
             return;
         }
         if (purchaseItems.isEmpty()) {

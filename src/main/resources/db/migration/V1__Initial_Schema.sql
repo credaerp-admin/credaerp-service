@@ -356,6 +356,8 @@ CREATE TABLE IF NOT EXISTS sales_invoice (
     reissued_credit_amount DECIMAL(12,2) DEFAULT 0,
     paid_amount DECIMAL(12,2) DEFAULT 0,
     balance_amount DECIMAL(12,2) DEFAULT 0,
+    cash_received DECIMAL(18,2) DEFAULT 0,
+    change_due DECIMAL(18,2) DEFAULT 0,
     loyalty_points_redeemed INTEGER DEFAULT 0,
     loyalty_amount_redeemed DECIMAL(12,2) DEFAULT 0,
     transaction_id VARCHAR(100),
@@ -775,7 +777,7 @@ CREATE TABLE IF NOT EXISTS day_closure (
     actual_cash_counted DECIMAL(12,2) DEFAULT 0,
     cash_short_excess DECIMAL(12,2) DEFAULT 0,
     notes TEXT,
-    status VARCHAR(20) DEFAULT 'Closed',
+    status VARCHAR(20) DEFAULT 'CLOSED',
     opened_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     tenant_id INTEGER DEFAULT 1
 );
@@ -1454,7 +1456,7 @@ BEGIN
     ALTER TABLE narcotics_register ADD COLUMN IF NOT EXISTS void_reason TEXT;
 
     -- Day Closure missing status and opened_at
-    ALTER TABLE day_closure ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'Closed';
+    ALTER TABLE day_closure ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'CLOSED';
     ALTER TABLE day_closure ADD COLUMN IF NOT EXISTS opened_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
     IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='h1_dispensing_register') THEN
         CREATE TABLE h1_dispensing_register (

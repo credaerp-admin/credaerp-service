@@ -937,6 +937,65 @@ public class PrinterUtil {
         });
     }
 
+    /**
+     * Saves barcode labels using the same layout that the print action uses.
+     * Thermal/label sizes are exported as one label per PDF page; A4 layouts
+     * use the selected adhesive-sheet grid. Keeping this in the print gateway
+     * prevents the save and print paths from drifting apart.
+     */
+    public static void generateBarcodeLabelsPdf(BulkPrintItem item, String labelSize, File outFile) throws IOException {
+        if (labelSize != null && labelSize.startsWith("A4 Sheet")) {
+            generateA4GridPdf(List.of(item), labelSize, outFile);
+            return;
+        }
+        generateBarcodePdf(item.getItem(), item.getBarcode(), item.getName(), item.getPriceStr(),
+                item.getBatchNo(), item.getExpiryStr(), item.getSizeColorStr(), item.getCopies(), labelSize, outFile);
+    }
+
+    /** Saves multiple thermal/label-size items as one PDF, one label per page. */
+    public static void generateLabelSizePdf(List<BulkPrintItem> items, String labelSize, File outFile) throws IOException {
+        if (items == null || items.isEmpty()) throw new IOException("No barcode labels to export");
+        if (items.size() == 1) {
+            generateBarcodeLabelsPdf(items.get(0), labelSize, outFile);
+            return;
+        }
+
+        java.util.List<File> parts = new java.util.ArrayList<>();
+        try {
+            org.apache.pdfbox.multipdf.PDFMergerUtility merger = new org.apache.pdfbox.multipdf.PDFMergerUtility();
+            for (BulkPrintItem item : items) {
+                File part = File.createTempFile("barcode_labels_part_", ".pdf");
+                parts.add(part);
+                generateBarcodeLabelsPdf(item, labelSize, part);
+                merger.addSource(part);
+            }
+            merger.setDestinationFileName(outFile.getAbsolutePath());
+            merger.mergeDocuments(null);
+        } finally {
+            for (File part : parts) {
+                try { Files.deleteIfExists(part.toPath()); } catch (IOException ignored) { }
+            }
+        }
+    }
+
+    /** Sends an A4 barcode sheet to the configured/selected operating-system printer. */
+    public static void printA4Grid(List<BulkPrintItem> items, String layoutType) {
+        CompanySettings cs = getSettings();
+        com.saitech.pos.util.print.PdfExportRuntime.executeExport("Barcode_Print_A4", () -> {
+            File tmp = null;
+            try {
+                tmp = File.createTempFile("barcode_a4_print_", ".pdf");
+                generateA4GridPdf(items, layoutType, tmp);
+                sendToPrinter(tmp, cs, "Barcode_A4_Labels");
+            } catch (Exception e) {
+                log.error("A4 barcode print failed", e);
+                throw new RuntimeException("Could not print A4 barcode labels", e);
+            } finally {
+                deleteTmp(tmp);
+            }
+        });
+    }
+
     private static void generateBarcodePdf(com.saitech.pos.model.Item item, String barcodeText, String name, String priceStr, String batchNo, String expiryStr, String sizeColorStr, int copies, String labelSize, File outFile) throws IOException {
         CompanySettings cs = getSettings();
         String shopName = (cs != null && cs.getBusinessName() != null) ? cs.getBusinessName().trim() : "";

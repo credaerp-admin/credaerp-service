@@ -152,7 +152,12 @@ public class AdvanceOrderDAO {
                     } else {
                         allInStock = false;
                         itemStatus = ITEM_STATUS_AWAITING_PROCUREMENT;
-                        shortageId = createShortageTicket(conn, item.getItemId(), item.getQuantity(), tenantId);
+                        reservedQty = Math.max(0, available);
+                        if (reservedQty > 0) {
+                            anyInStock = true;
+                        }
+                        int shortageQty = item.getQuantity() - reservedQty;
+                        shortageId = createShortageTicket(conn, item.getItemId(), shortageQty, tenantId);
                         procurementRequests.add(new ProcurementRequest(item.getItemId(), shortageId));
                     }
 

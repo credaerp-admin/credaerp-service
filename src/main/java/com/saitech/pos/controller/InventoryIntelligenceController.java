@@ -165,9 +165,7 @@ public class InventoryIntelligenceController implements Initializable {
         if (runAdsBtn != null) {
             runAdsBtn.setDisable(busy);
         }
-        if (searchField != null) {
-            searchField.setDisable(busy);
-        }
+        // Do NOT disable searchField — it causes focus to jump away mid-typing
         if (intelligenceTable != null) {
             intelligenceTable.setDisable(busy);
         }
