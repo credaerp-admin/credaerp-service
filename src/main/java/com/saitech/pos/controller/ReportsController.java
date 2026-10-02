@@ -1169,6 +1169,10 @@ public class ReportsController implements Initializable {
                 Platform.runLater(() -> {
                     renderCurrentPage();
                     reportsTable.setVisible(true);
+                    if (pagination != null) {
+                        pagination.setVisible(true);
+                        pagination.setManaged(true);
+                    }
                 });
             }
 
@@ -1534,7 +1538,13 @@ public class ReportsController implements Initializable {
         addColumn("Status", 5, 0.087);
     }
     private void setupReorderColumns() {
-        addColumn("Med Name", 0, 0.217); addColumn("Stock", 1, 0.087, ColumnType.QTY); addColumn("Min Level", 2, 0.087, ColumnType.QTY);
+        addColumn("Item", 0, 0.20);
+        addColumn("Category", 1, 0.14);
+        addColumn("Manufacturer", 2, 0.16);
+        addColumn("Stock", 3, 0.09, ColumnType.QTY);
+        addColumn("Min Level", 4, 0.09, ColumnType.QTY);
+        addColumn("Suggested Order", 5, 0.12, ColumnType.QTY);
+        addColumn("Priority", 6, 0.10);
     }
 
     private void setupExtendedReportColumns(ExtendedReportMeta meta) {

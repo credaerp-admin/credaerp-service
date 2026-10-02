@@ -134,6 +134,12 @@ public class TenantContext {
         SessionManager.setCurrentUser(user);
     }
 
+    /** Changes the session fallback without replacing the authenticated user. */
+    public static void setSessionTenantId(int tenantId) {
+        if (tenantId <= 0) throw new IllegalArgumentException("tenantId must be positive");
+        sessionTenantId = tenantId;
+    }
+
     public static void bindConfiguredTenant() {
         setCurrentTenantId(Constants.APP_TENANT_ID);
     }

@@ -201,8 +201,7 @@ public class PurchaseReturnController {
     @FXML
     private void handleSaveReturn() {
         if (!dayClosureDAO.hasActiveShift()) {
-            showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
-            MainController.openDayClosureFromShiftGuard();
+            MainController.showShiftRequiredAndOpenDayClosure(dayClosureDAO.getTransactionBlockMessage());
             return;
         }
         if (currentInvoice == null) {

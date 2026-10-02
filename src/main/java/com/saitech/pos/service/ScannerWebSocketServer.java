@@ -146,6 +146,12 @@ public class ScannerWebSocketServer extends WebSocketServer {
                 case "DISMISS_WARNING":
                     com.saitech.pos.util.EventBus.publish(new com.saitech.pos.event.DismissWarningEvent(session.deviceId()));
                     break;
+                case "BILL_ACK":
+                    handleBillAcknowledgement(session, node);
+                    break;
+                case "BILL_ACTION":
+                    handleBillAction(session, node);
+                    break;
                 case "SCAN":
                 case "REMOVE_ITEM":
                 case "CLEAR_CART":
@@ -198,11 +204,39 @@ public class ScannerWebSocketServer extends WebSocketServer {
 
     // ── Message Handlers ──────────────────────────────────────────────────────
 
+    private void handleBillAcknowledgement(ScannerSession session, JsonNode node) {
+        String invoiceNo = node.path("invoiceNo").asText("").trim();
+        if (!invoiceNo.isEmpty()) {
+            EventBus.publish(new com.saitech.pos.event.MobileBillAcknowledgedEvent(
+                    session.deviceId(), invoiceNo));
+        }
+    }
+
+    private void handleBillAction(ScannerSession session, JsonNode node) {
+        String invoiceNo = node.path("invoiceNo").asText("").trim();
+        String action = node.path("action").asText("").trim().toUpperCase();
+        if (!invoiceNo.isEmpty() && ("PRINT".equals(action) || "SHARE".equals(action)
+                || "CLOSE".equals(action))) {
+            EventBus.publish(new com.saitech.pos.event.MobileBillActionEvent(
+                    session.deviceId(), invoiceNo, action));
+        }
+    }
+
     private void handleDashboardQuery(WebSocket conn) {
         com.saitech.pos.util.AppExecutor.runTask(new javafx.concurrent.Task<com.saitech.pos.model.DayClosure>() {
             @Override
             protected com.saitech.pos.model.DayClosure call() {
-                return new com.saitech.pos.dao.DayClosureDAO().generateClosureSummary(java.time.LocalDate.now());
+                com.saitech.pos.model.DayClosure summary =
+                        new com.saitech.pos.dao.DayClosureDAO().generateClosureSummary(java.time.LocalDate.now());
+                // Keep the mobile dashboard consistent with the desktop
+                // dashboard, which displays the live GST-inclusive today net
+                // sales value rather than a possibly stale closure snapshot.
+                com.saitech.pos.model.DashboardStats dashboardStats =
+                        new com.saitech.pos.dao.DashboardDAO().getDashboardStats();
+                if (dashboardStats.getTodaySaleNet() != null) {
+                    summary.setSalesValue(dashboardStats.getTodaySaleNet());
+                }
+                return summary;
             }
 
             @Override
@@ -294,10 +328,13 @@ public class ScannerWebSocketServer extends WebSocketServer {
 
     private void handleUpdateQty(ScannerSession session, JsonNode node) {
         String barcode = node.path("barcode").asText("").trim();
-        int qty = node.path("qty").asInt(1);
+        boolean totalUnits = node.has("totalUnits");
+        int qty = totalUnits ? node.path("totalUnits").asInt(0) : node.path("qty").asInt(1);
         if (!barcode.isEmpty() && qty > 0) {
-            logger.info("Remote update qty: barcode={}, qty={}, device={}", barcode, qty, session.deviceId());
-            EventBus.publish(new com.saitech.pos.event.UpdateItemQtyEvent(barcode, qty, session.deviceId()));
+            logger.info("Remote update qty: barcode={}, qty={}, totalUnits={}, device={}",
+                    barcode, qty, totalUnits, session.deviceId());
+            EventBus.publish(new com.saitech.pos.event.UpdateItemQtyEvent(
+                    barcode, qty, session.deviceId(), totalUnits));
         }
     }
 
@@ -315,6 +352,13 @@ public class ScannerWebSocketServer extends WebSocketServer {
         String customerPhone = node.has("customerPhone") ? node.path("customerPhone").asText() : null;
         String customerName = node.has("customerName") ? node.path("customerName").asText() : null;
         String doctorName = node.has("doctorName") ? node.path("doctorName").asText() : null;
+        if (doctorName == null || doctorName.isBlank()) {
+            // Mobile checkout treats an unspecified doctor as a self-sale so
+            // the normal POS doctor-name prompt is not shown.
+            doctorName = "Self";
+        } else {
+            doctorName = doctorName.trim();
+        }
         Double discountAmount = node.has("discountAmount") ? node.path("discountAmount").asDouble() : null;
         
         logger.info("Remote checkout requested: device={}, paymentMode={}, customerPhone={}, customerName={}, doctorName={}, discountAmount={}",
@@ -408,6 +452,7 @@ public class ScannerWebSocketServer extends WebSocketServer {
                     if (v instanceof String s)         n.put(k, s);
                     else if (v instanceof Integer i)   n.put(k, i);
                     else if (v instanceof Double d)    n.put(k, d);
+                    else if (v instanceof Boolean b)   n.put(k, b);
                     else if (v instanceof BigDecimal b) n.put(k, b.toPlainString());
                     else                               n.put(k, String.valueOf(v));
                 });
@@ -421,12 +466,23 @@ public class ScannerWebSocketServer extends WebSocketServer {
     /**
      * Broadcasts a BILL_GENERATED message to all connected devices after a successful save.
      */
-    public void broadcastBillGenerated(String invoiceNo, double grandTotal, String receiptText, String pdfBase64) {
+    public void broadcastBillGenerated(String invoiceNo, double grandTotal, String receiptText,
+                                       String pdfBase64, String customerName, String customerPhone,
+                                       String whatsappMessage) {
         broadcast(buildMessage("BILL_GENERATED", m -> {
             m.put("invoiceNo", invoiceNo);
             m.put("grandTotal", grandTotal);
             m.put("generatedAt", Instant.now().toString());
             m.put("receiptText", receiptText);
+            if (customerName != null) {
+                m.put("customerName", customerName);
+            }
+            if (customerPhone != null) {
+                m.put("customerPhone", customerPhone);
+            }
+            if (whatsappMessage != null) {
+                m.put("whatsappMessage", whatsappMessage);
+            }
             if (pdfBase64 != null) {
                 m.put("pdfBase64", pdfBase64);
             }

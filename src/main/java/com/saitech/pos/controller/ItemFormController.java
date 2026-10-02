@@ -403,6 +403,7 @@ public class ItemFormController {
             looseSaleContainer.setVisible(isPharma);
             looseSaleContainer.setManaged(isPharma);
         }
+        applyLooseSaleEligibility();
 
         // Unit — always visible; for retail it becomes a standalone full-width field
         // since Schedule (col 0) is hidden, Unit shifts to the first visible slot.
@@ -481,7 +482,12 @@ public class ItemFormController {
                 if (newUnit != null) {
                     applySmartReorderDefault(null);
                 }
+                applyLooseSaleEligibility();
             });
+        }
+
+        if (netContentField != null) {
+            netContentField.textProperty().addListener((obs, oldVal, newVal) -> applyLooseSaleEligibility());
         }
 
         // Auto-toggle Rx Required when drug schedule is manually changed.
@@ -515,18 +521,21 @@ public class ItemFormController {
         if (reorderLevelField == null) return;
         String currentReorder = reorderLevelField.getText();
         int prevCount = prevNetContent != null ? parseCountFromNetContent(prevNetContent) : -1;
+        String nc = (netContentField != null) ? netContentField.getText() : null;
+        int currentPackCount = parseCountFromNetContent(nc);
         boolean isDefault = currentReorder == null
                 || currentReorder.trim().isEmpty()
                 || "1".equals(currentReorder.trim())
-                || (prevCount > 0 && currentReorder.trim().equals(String.valueOf(prevCount)));
+                || (prevCount > 0 && currentReorder.trim().equals(String.valueOf(prevCount)))
+                // Older liquid items could have inherited the numeric volume
+                // (e.g. 15 from "15 ML") as their minimum. Normalize that
+                // stale auto-derived value back to whole-pack quantity 1.
+                || (!isSolidUnit(unitCodeForCurrentSelection(), nc)
+                        && currentReorder.trim().equals(String.valueOf(currentPackCount)));
         if (!isDefault) return; // user has manually set a value — don't override it
 
-        Unit selectedUnit = (unitComboBox != null) ? unitComboBox.getValue() : null;
-        String unitCode = selectedUnit != null ? selectedUnit.getUnitCode() : null;
-
-        if (isSolidUnit(unitCode)) {
+        if (isSolidUnit(unitCodeForCurrentSelection(), nc)) {
             // Solid dosage form → min = count from Pack Size text
-            String nc = (netContentField != null) ? netContentField.getText() : null;
             int count = parseCountFromNetContent(nc);
             reorderLevelField.setText(String.valueOf(count));
         } else {
@@ -574,13 +583,45 @@ public class ItemFormController {
      * min reorder should default to the pack size.
      */
     private boolean isSolidUnit(String unitCode) {
-        if (unitCode == null || unitCode.isBlank()) return true; // default to solid behaviour
+        if (unitCode == null || unitCode.isBlank()) return false;
         String uc = unitCode.toUpperCase(java.util.Locale.ENGLISH).trim();
         return uc.equals("TAB") || uc.equals("TABLET") || uc.equals("TABS")
                 || uc.equals("CAP") || uc.equals("CAPSULE") || uc.equals("CAPS")
                 || uc.equals("PILL") || uc.equals("PILLS")
                 || uc.equals("SUPP") || uc.equals("SACHET")
                 || uc.equals("NOS") || uc.equals("PCS") || uc.equals("STRIP");
+    }
+
+    private boolean isSolidUnit(String unitCode, String netContent) {
+        if (unitCode != null && !unitCode.isBlank()) {
+            return isSolidUnit(unitCode);
+        }
+        return Item.isLooseSaleEligible(unitCode, netContent);
+    }
+
+    private String unitCodeForCurrentSelection() {
+        Unit selectedUnit = unitComboBox != null ? unitComboBox.getValue() : null;
+        return selectedUnit != null ? selectedUnit.getUnitCode()
+                : (currentItem != null ? currentItem.getUnitCode() : null);
+    }
+
+    private void applyLooseSaleEligibility() {
+        if (looseSaleCheckBox == null || !FeatureFlags.isPharmacy()) return;
+        Unit selectedUnit = unitComboBox != null ? unitComboBox.getValue() : null;
+        String unitCode = selectedUnit != null ? selectedUnit.getUnitCode()
+                : (currentItem != null ? currentItem.getUnitCode() : null);
+        String netContent = netContentField != null ? netContentField.getText()
+                : (currentItem != null ? currentItem.getNetContent() : null);
+        boolean eligible = Item.isLooseSaleEligible(unitCode, netContent);
+        looseSaleCheckBox.setDisable(!eligible);
+        if (!eligible) {
+            looseSaleCheckBox.setSelected(false);
+            looseSaleCheckBox.setTooltip(new Tooltip(
+                    "Loose sale is only available for discrete solid pieces such as tablets or capsules."));
+        } else {
+            looseSaleCheckBox.setTooltip(new Tooltip(
+                    "Allow selling individual tablets/capsules in addition to complete packs."));
+        }
     }
 
     /**
@@ -592,9 +633,9 @@ public class ItemFormController {
     private int computeDefaultReorderLevel() {
         Unit selectedUnit = (unitComboBox != null) ? unitComboBox.getValue() : null;
         String unitCode = selectedUnit != null ? selectedUnit.getUnitCode() : null;
-        if (isSolidUnit(unitCode)) {
-            String nc = (netContentField != null) ? netContentField.getText() : null;
-            return parseCountFromNetContent(nc);
+        String netContent = (netContentField != null) ? netContentField.getText() : null;
+        if (isSolidUnit(unitCode, netContent)) {
+            return parseCountFromNetContent(netContent);
         }
         return 1;
     }
@@ -1098,7 +1139,7 @@ public class ItemFormController {
             reorderLevelField.setText(String.valueOf(item.getReorderLevel()));
             rxRequiredCheckBox.setSelected(item.isPrescriptionRequired());
             ratioField.setText(item.getRatio() != null ? item.getRatio().toString() : "");
-            looseSaleCheckBox.setSelected(item.isLooseSale());
+            looseSaleCheckBox.setSelected(item.isLooseSale() && item.isLooseSaleEligible());
             netContentField.setText(item.getNetContent() != null ? item.getNetContent() : "");
             markupField.setText(item.getMarkupPercentage() != null ? item.getMarkupPercentage().toString() : "");
             noteField.setText(item.getNote() != null ? item.getNote() : "");
@@ -1457,7 +1498,7 @@ public class ItemFormController {
             String reorderText = safeTrim(reorderLevelField.getText());
             currentItem.setReorderLevel(reorderText.isEmpty() ? 0 : Integer.parseInt(reorderText));
             currentItem.setPrescriptionRequired(rxRequiredCheckBox.isSelected());
-            currentItem.setLooseSale(looseSaleCheckBox.isSelected());
+            currentItem.setLooseSale(looseSaleCheckBox.isSelected() && isCurrentLooseSaleEligible());
             currentItem.setNetContent(safeTrim(netContentField.getText()));
             currentItem.setNote(safeTrim(noteField.getText()));
             currentItem.setRatio(BigDecimal.ONE); // ratio is always 1; pack count is derived from netContent
@@ -1598,6 +1639,14 @@ public class ItemFormController {
 
             AppExecutor.runTask(saveTask);
         }
+    }
+
+    private boolean isCurrentLooseSaleEligible() {
+        Unit selectedUnit = unitComboBox != null ? unitComboBox.getValue() : null;
+        String unitCode = selectedUnit != null ? selectedUnit.getUnitCode()
+                : (currentItem != null ? currentItem.getUnitCode() : null);
+        String netContent = netContentField != null ? netContentField.getText() : null;
+        return Item.isLooseSaleEligible(unitCode, netContent);
     }
 
     @FXML

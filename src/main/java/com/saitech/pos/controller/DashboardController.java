@@ -46,9 +46,12 @@ import java.util.ArrayList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Locale;
 import com.saitech.pos.util.EventBus;
 import com.saitech.pos.util.CacheManager;
 import com.saitech.pos.event.SaleCompletedEvent;
@@ -467,9 +470,15 @@ public class DashboardController implements Initializable {
         XYChart.Series<String, Number> salesSeries = new XYChart.Series<>();
         salesSeries.setName("Monthly Revenue");
         if (stats.getMonthlySales() != null) {
-            stats.getMonthlySales().forEach((k, v) -> {
-                salesSeries.getData().add(new XYChart.Data<>(k, v != null ? v : java.math.BigDecimal.ZERO));
-            });
+            // HashMap/JSON object iteration is not chronological. Sort by the
+            // actual month before binding chart points for a readable timeline.
+            List<Map.Entry<String, BigDecimal>> monthlyEntries =
+                    new ArrayList<>(stats.getMonthlySales().entrySet());
+            monthlyEntries.sort((left, right) -> parseChartMonth(left.getKey())
+                    .compareTo(parseChartMonth(right.getKey())));
+            monthlyEntries.forEach(entry -> salesSeries.getData().add(
+                    new XYChart.Data<>(entry.getKey(), entry.getValue() != null
+                            ? entry.getValue() : BigDecimal.ZERO)));
         } else {
             logger.warn("No monthly sales data received for chart.");
         }
@@ -515,6 +524,17 @@ public class DashboardController implements Initializable {
         }
 
         refreshFooterAlerts();
+    }
+
+    private YearMonth parseChartMonth(String label) {
+        YearMonth earliest = YearMonth.of(-999_999_999, 1);
+        if (label == null || label.isBlank()) return earliest;
+        try {
+            return YearMonth.parse(label.trim(),
+                    DateTimeFormatter.ofPattern("MMM yy", Locale.ENGLISH));
+        } catch (DateTimeParseException ignored) {
+            return earliest;
+        }
     }
 
     // Helper class for bundled data

@@ -439,19 +439,10 @@ public class InventoryController implements Initializable {
 
             private BigDecimal computePackMrp(Item item) {
                 if (item == null) return null;
-                BigDecimal mrp = item.getMrp();
-                if (mrp == null) return null;
-                // For loose-sale items the stored MRP is per-unit; multiply by stock multiplier
-                // (parsed from Net Content text, e.g. "15 TABS" → 15) to get pack MRP.
-                // ratio is always 1 — getStockMultiplier() is the correct source of truth.
-                if (item.isLooseSale()) {
-                    BigDecimal multiplier = item.getStockMultiplier();
-                    if (multiplier != null && multiplier.compareTo(BigDecimal.ONE) > 0) {
-                        return mrp.multiply(multiplier).setScale(2, java.math.RoundingMode.HALF_UP);
-                    }
-                }
-                // Non-loose-sale items already store pack MRP
-                return mrp;
+                // MRP is always the printed price of the configured pack. The
+                // loose-sale flag changes quantity eligibility only; it must
+                // never reinterpret or multiply the stored pack MRP.
+                return item.getMrp();
             }
         });
 

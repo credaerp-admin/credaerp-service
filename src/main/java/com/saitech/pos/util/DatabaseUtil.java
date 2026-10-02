@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory;
 public class DatabaseUtil {
     private static final Logger logger = LoggerFactory.getLogger(DatabaseUtil.class);
     private static volatile HikariDataSource dataSource;
+    private static volatile String activeDatabaseUrl = Constants.DB_URL;
     private static final DataSourceFactory DEFAULT_DATA_SOURCE_FACTORY = HikariDataSource::new;
     private static final RetrySleeper DEFAULT_RETRY_SLEEPER = Thread::sleep;
     private static volatile DataSourceFactory dataSourceFactory = DEFAULT_DATA_SOURCE_FACTORY;
@@ -46,7 +47,7 @@ public class DatabaseUtil {
                     HikariConfig config = new HikariConfig();
                     int maxPoolSize = Math.max(2, Constants.DB_POOL_MAX_SIZE);
                     int minIdle = Math.max(0, Math.min(Constants.DB_POOL_MIN_IDLE, maxPoolSize));
-                    config.setJdbcUrl(Constants.DB_URL);
+                    config.setJdbcUrl(activeDatabaseUrl);
                     config.setUsername(Constants.DB_USER);
                     config.setPassword(Constants.DB_PASSWORD);
                     config.setDriverClassName(Constants.DB_DRIVER);
@@ -64,14 +65,14 @@ public class DatabaseUtil {
                         config.setLeakDetectionThreshold(Constants.DB_POOL_LEAK_DETECTION_THRESHOLD);
                     }
 
-                    if (isPostgresUrl(Constants.DB_URL)) {
+                    if (isPostgresUrl(activeDatabaseUrl)) {
                         config.addDataSourceProperty("ApplicationName", Constants.APP_NAME);
                         config.addDataSourceProperty("reWriteBatchedInserts", "true");
                         config.addDataSourceProperty("tcpKeepAlive", "true");
                     }
 
                     logger.info("Initializing HikariCP connection pool for database: {} (driver: {})",
-                            Constants.DB_URL, Constants.DB_DRIVER);
+                            activeDatabaseUrl, Constants.DB_DRIVER);
                     dataSource = createDataSource(config);
 
                     // Schema and index creation is governed exclusively by Flyway.
@@ -112,7 +113,7 @@ public class DatabaseUtil {
     }
 
     private static void applyTenantSessionSettings(Connection conn) throws SQLException {
-        if (!isPostgresUrl(Constants.DB_URL)) {
+        if (!isPostgresUrl(activeDatabaseUrl)) {
             return;
         }
         Integer tenantId = TenantContext.getOptionalTenantId();
@@ -145,7 +146,7 @@ public class DatabaseUtil {
     public static Connection getStandaloneConnection() throws SQLException {
         try {
             Class.forName(Constants.DB_DRIVER);
-            Connection conn = java.sql.DriverManager.getConnection(Constants.DB_URL, Constants.DB_USER, Constants.DB_PASSWORD);
+            Connection conn = java.sql.DriverManager.getConnection(activeDatabaseUrl, Constants.DB_USER, Constants.DB_PASSWORD);
             applyTenantSessionSettings(conn);
             return conn;
         } catch (ClassNotFoundException e) {
@@ -168,6 +169,55 @@ public class DatabaseUtil {
         }
     }
 
+    public static String getActiveDatabaseUrl() {
+        return activeDatabaseUrl;
+    }
+
+    /** Switches all pooled application connections to another configured database. */
+    public static synchronized void switchDatabase(String jdbcUrl) {
+        if (jdbcUrl == null || jdbcUrl.isBlank()) {
+            throw new IllegalArgumentException("Database URL is required");
+        }
+        if (jdbcUrl.equals(activeDatabaseUrl)) return;
+        closePool();
+        activeDatabaseUrl = jdbcUrl;
+        logger.info("Active application database switched to {}", jdbcUrl);
+    }
+
+    public static Connection openDirectConnection(String jdbcUrl) throws SQLException {
+        try {
+            Class.forName(Constants.DB_DRIVER);
+            return java.sql.DriverManager.getConnection(jdbcUrl, Constants.DB_USER, Constants.DB_PASSWORD);
+        } catch (ClassNotFoundException e) {
+            throw new SQLException("Database driver not found", e);
+        }
+    }
+
+    /** Creates a PostgreSQL database when it is missing, using the configured DB user. */
+    public static void ensureDatabaseExists(String jdbcUrl) throws SQLException {
+        if (!isPostgresUrl(jdbcUrl)) return;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("^(jdbc:postgresql://[^/]+/)([^?]+)(\\?.*)?$")
+                .matcher(jdbcUrl);
+        if (!matcher.matches()) throw new SQLException("Unsupported PostgreSQL JDBC URL: " + jdbcUrl);
+        String databaseName = matcher.group(2);
+        if (!databaseName.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+            throw new SQLException("Unsafe database name: " + databaseName);
+        }
+        String maintenanceUrl = matcher.group(1) + "postgres" + (matcher.group(3) == null ? "" : matcher.group(3));
+        try (Connection conn = openDirectConnection(maintenanceUrl);
+             PreparedStatement exists = conn.prepareStatement("SELECT 1 FROM pg_database WHERE datname = ?")) {
+            exists.setString(1, databaseName);
+            try (ResultSet rs = exists.executeQuery()) {
+                if (rs.next()) return;
+            }
+            try (Statement statement = conn.createStatement()) {
+                statement.execute("CREATE DATABASE \"" + databaseName + "\"");
+            }
+            logger.info("Created training database {}", databaseName);
+        }
+    }
+
     /**
      * Check if database connection is healthy
      */
@@ -180,7 +230,7 @@ public class DatabaseUtil {
     }
 
     public static long getDatabaseSize() {
-        if (!isPostgresUrl(Constants.DB_URL)) {
+        if (!isPostgresUrl(activeDatabaseUrl)) {
             return 0;
         }
         String sql = "SELECT pg_database_size(current_database()) as size";
@@ -203,7 +253,7 @@ public class DatabaseUtil {
         
         try (Connection conn = getConnection();
              Statement stmt = conn.createStatement()) {
-            if (isPostgresUrl(Constants.DB_URL)) {
+            if (isPostgresUrl(activeDatabaseUrl)) {
                 try (PreparedStatement ps = conn.prepareStatement("SELECT set_config('app.rls_maintenance', 'true', true)")) {
                     ps.execute();
                 }

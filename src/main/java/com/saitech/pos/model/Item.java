@@ -95,6 +95,44 @@ public class Item {
     }
 
     /**
+     * Loose sale is meaningful only for discrete solid dosage units. Liquids,
+     * weights, bottles, vials and other whole-container products must remain
+     * whole-pack sales even if stale data has the flag enabled.
+     */
+    public boolean isLooseSaleEligible() {
+        return isLooseSaleEligible(unitCode, netContent);
+    }
+
+    public static boolean isLooseSaleEligible(String unitCode, String netContent) {
+        String unit = unitCode == null ? "" : unitCode.trim().toUpperCase(java.util.Locale.ENGLISH);
+        String content = netContent == null ? "" : netContent.trim().toUpperCase(java.util.Locale.ENGLISH);
+        String evidence = unit + " " + content;
+
+        boolean discreteUnit = unit.matches("TAB(?:LET)?S?|CAP(?:SULE)?S?|PILLS?|PCS?|NOS|STRIP|SACHET|SUPP(?:OSITORY)?");
+        if (discreteUnit) {
+            return true;
+        }
+
+        // A known non-discrete unit (for example ML, BOTTLE, VIAL or GM) is
+        // never converted into piece sales. This also prevents a label such
+        // as "1x10 CAP" from overriding a bottle/container unit.
+        if (!unit.isBlank()) {
+            return false;
+        }
+
+        // Volume, weight, concentration and whole-container dosage forms are
+        // not individual-piece sales in a pharmacy counter.
+        if (evidence.matches(".*\\b(ML|L|LITRE|LITER|MG|MCG|G|GM|KG|%|MG/ML|ML/DOSE)\\b.*")
+                || evidence.matches(".*\\b(SYRUP|SOLUTION|SUSPENSION|DROPS?|BOTTLE|VIAL|AMP(?:OULE)?|INJ(?:ECTION)?|TUBE|CREAM|OINTMENT|GEL|LOTION|SPRAY|PUFF|RESPULE|NEBULE)\\b.*")) {
+            return false;
+        }
+
+        // When the unit master is missing, require explicit discrete evidence
+        // in the pack label rather than guessing from an arbitrary number.
+        return content.matches(".*\\b(TAB(?:LET)?S?|CAP(?:SULE)?S?|PILLS?|PCS?|NOS|STRIP|SACHET|SUPP(?:OSITORY)?)\\b.*");
+    }
+
+    /**
      * User-centric Multiplier Logic:
      * Dolo (Ratio 1, Net Content 15 TABS) -> Multiplier 15
      * Syrup (Ratio 1, Net Content 100 ML) -> Multiplier 1

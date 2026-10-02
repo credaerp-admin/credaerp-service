@@ -78,7 +78,7 @@
                          <ComboBox fx:id="rackComboBox" promptText="Select Rack" maxWidth="Infinity" styleClass="premium-combo"/>
                     </VBox>
 
-                    <VBox spacing="5" GridPane.rowIndex="2">
+                    <VBox spacing="5" GridPane.rowIndex="2" GridPane.columnIndex="1">
                         <Label text="Barcode / SKU" styleClass="details-label"/>
                         <TextField fx:id="barcodeField" promptText="Scan barcode — or auto-generated on save" styleClass="premium-text-field"/>
                         <Label text="Auto-generated if left blank" style="-fx-font-size: 10px; -fx-text-fill: #94a3b8;"/>

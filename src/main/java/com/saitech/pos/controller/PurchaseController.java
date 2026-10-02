@@ -393,8 +393,7 @@ public class PurchaseController implements Initializable {
     @FXML
     private void handlePurchaseReturn() {
         if (!dayClosureDAO.hasActiveShift()) {
-            showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
-            MainController.openDayClosureFromShiftGuard();
+            MainController.showShiftRequiredAndOpenDayClosure(dayClosureDAO.getTransactionBlockMessage());
             return;
         }
         try {
@@ -418,8 +417,7 @@ public class PurchaseController implements Initializable {
     @FXML
     private void handleDebitNote() {
         if (!dayClosureDAO.hasActiveShift()) {
-            showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
-            MainController.openDayClosureFromShiftGuard();
+            MainController.showShiftRequiredAndOpenDayClosure(dayClosureDAO.getTransactionBlockMessage());
             return;
         }
         try {
@@ -480,8 +478,7 @@ public class PurchaseController implements Initializable {
     @FXML
     private void handleVendorPayment() {
         if (!dayClosureDAO.hasActiveShift()) {
-            showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
-            MainController.openDayClosureFromShiftGuard();
+            MainController.showShiftRequiredAndOpenDayClosure(dayClosureDAO.getTransactionBlockMessage());
             return;
         }
         try {
@@ -1220,8 +1217,7 @@ public class PurchaseController implements Initializable {
     @FXML
     public void addPurchaseItem() {
         if (!dayClosureDAO.hasActiveShift()) {
-            showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
-            MainController.openDayClosureFromShiftGuard();
+            MainController.showShiftRequiredAndOpenDayClosure(dayClosureDAO.getTransactionBlockMessage());
             return;
         }
         try {
@@ -1770,8 +1766,7 @@ public class PurchaseController implements Initializable {
     @FXML
     public void savePurchase() {
         if (!dayClosureDAO.hasActiveShift()) {
-            showAlert("Shift Required", dayClosureDAO.getTransactionBlockMessage());
-            MainController.openDayClosureFromShiftGuard();
+            MainController.showShiftRequiredAndOpenDayClosure(dayClosureDAO.getTransactionBlockMessage());
             return;
         }
         if (purchaseItems.isEmpty()) {

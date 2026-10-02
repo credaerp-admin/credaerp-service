@@ -935,7 +935,16 @@ public class AnalyticsDAO {
                 while (rs.next()) {
                     Map<String, Object> row = new HashMap<>();
                     row.put("name", JdbcUtil.safeGetString(rs, "name"));
-                    row.put("qty_sold", JdbcUtil.safeGetBigDecimal(rs, "total_qty_sold"));
+                    BigDecimal qtySold = JdbcUtil.safeGetBigDecimal(rs, "total_qty_sold");
+                    BigDecimal avgDailySales = qtySold.divide(
+                            BigDecimal.valueOf(daysInRange), 2, RoundingMode.HALF_UP);
+                    row.put("current_stock", JdbcUtil.safeGetBigDecimal(rs, "current_stock"));
+                    row.put("qty_sold", qtySold);
+                    row.put("avg_daily_sales", avgDailySales);
+                    row.put("status", avgDailySales.compareTo(BigDecimal.ONE) >= 0
+                            ? "FAST MOVING"
+                            : avgDailySales.compareTo(BigDecimal.ZERO) > 0
+                                    ? "SLOW MOVING" : "NON-MOVING");
                     row.put("total_taxable", JdbcUtil.safeGetBigDecimal(rs, "total_taxable"));
                     row.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
                     row.put("total_net", JdbcUtil.safeGetBigDecimal(rs, "total_net"));
@@ -950,9 +959,15 @@ public class AnalyticsDAO {
 
     public List<Map<String, Object>> getReorderList() {
         List<Map<String, Object>> items = new ArrayList<>();
-        String sql = "SELECT i.name, i.current_stock, i.reorder_level, m.name as manufacturer " +
+        String sql = "SELECT i.name, i.current_stock, i.reorder_level, " +
+                     "c.name AS category, m.name AS manufacturer, " +
+                     "GREATEST(i.reorder_level - i.current_stock, 0) AS suggested_order, " +
+                     "CASE WHEN i.current_stock <= 0 THEN 'URGENT' " +
+                     "     WHEN i.current_stock <= (i.reorder_level / 2.0) THEN 'HIGH' " +
+                     "     ELSE 'NORMAL' END AS priority " +
                      "FROM item i " +
-                     "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id " +
+                     "LEFT JOIN category c ON i.category_id = c.id AND c.tenant_id = i.tenant_id " +
+                     "LEFT JOIN manufacturer m ON i.manufacturer_id = m.id AND m.tenant_id = i.tenant_id " +
                      "WHERE i.is_active = true AND i.current_stock <= i.reorder_level " +
                      "AND i.tenant_id = ? " +
                      "ORDER BY i.name ASC";
@@ -966,7 +981,10 @@ public class AnalyticsDAO {
                     map.put("name", JdbcUtil.safeGetString(rs, "name"));
                     map.put("stock", JdbcUtil.safeGetInt(rs, "current_stock"));
                     map.put("reorder_level", JdbcUtil.safeGetInt(rs, "reorder_level"));
+                    map.put("category", JdbcUtil.safeGetString(rs, "category"));
                     map.put("manufacturer", JdbcUtil.safeGetString(rs, "manufacturer"));
+                    map.put("suggested_order", JdbcUtil.safeGetInt(rs, "suggested_order"));
+                    map.put("priority", JdbcUtil.safeGetString(rs, "priority"));
                     items.add(map);
                 }
             }

@@ -524,6 +524,15 @@ public class DayClosureDAO {
      * preventing the system from entering a partial-closure state.
      */
     public boolean saveClosure(DayClosure closure, int userId) {
+        if (closure == null || closure.getClosureDate() == null) {
+            logger.error("Refusing to save day closure without a closure date");
+            return false;
+        }
+        if (!"OPEN".equals(closure.getStatus()) && !"CLOSED".equals(closure.getStatus())) {
+            logger.error("Refusing to save day closure with invalid status: {}", closure.getStatus());
+            return false;
+        }
+
         boolean isUpdate = closure.getId() > 0;
         String sql;
         if (isUpdate) {
@@ -712,6 +721,16 @@ public class DayClosureDAO {
             if (conn != null) {
                 try { conn.rollback(); } catch (SQLException rb) {
                     logger.error("Rollback failed after closure save error", rb);
+                }
+            }
+        } catch (RuntimeException e) {
+            // Database triggers and JSON/accounting validations can surface as
+            // unchecked exceptions. Roll back explicitly and let the controller
+            // report the real cause instead of leaving the button apparently dead.
+            logger.error("Unexpected error saving day closure — rolling back transaction", e);
+            if (conn != null) {
+                try { conn.rollback(); } catch (SQLException rb) {
+                    logger.error("Rollback failed after unexpected closure save error", rb);
                 }
             }
         } finally {

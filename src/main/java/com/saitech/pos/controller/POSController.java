@@ -258,6 +258,10 @@ public class POSController implements Initializable {
     private BigDecimal activeAdvanceAmountPaid = BigDecimal.ZERO;
     private boolean regulatoryWarningShownForCurrentBill = false;
     private javafx.scene.control.Alert activeRegulatoryAlert;
+    private String activeRemoteCheckoutDeviceId;
+    private String activeRemoteInvoiceNo;
+    private Alert activeRemoteBillAlert;
+    private Stage activeRemoteInvoicePreview;
 
     private static class HeldSaleResumeContext {
         final HeldSale heldSale;
@@ -509,6 +513,16 @@ public class POSController implements Initializable {
         com.saitech.pos.util.EventBus.clear(com.saitech.pos.event.DismissWarningEvent.class);
         com.saitech.pos.util.EventBus.subscribe(
                 com.saitech.pos.event.DismissWarningEvent.class, this::handleDismissWarning);
+
+        com.saitech.pos.util.EventBus.clear(com.saitech.pos.event.MobileBillAcknowledgedEvent.class);
+        com.saitech.pos.util.EventBus.subscribe(
+                com.saitech.pos.event.MobileBillAcknowledgedEvent.class,
+                this::handleMobileBillAcknowledged);
+
+        com.saitech.pos.util.EventBus.clear(com.saitech.pos.event.MobileBillActionEvent.class);
+        com.saitech.pos.util.EventBus.subscribe(
+                com.saitech.pos.event.MobileBillActionEvent.class,
+                this::handleMobileBillAction);
                 
         setupScannerStatusRefresh();
     }
@@ -910,6 +924,13 @@ public class POSController implements Initializable {
                 if (strips <= 0 && pieces <= 0) {
                     billItems.remove(item);
                 } else {
+                    if (pieces > 0 && !item.allowsLooseSale()) {
+                        int packSize = Math.max(1, parsePackCount(item));
+                        showAlert("Loose sale is disabled for this item. Quantity must be a multiple of "
+                                        + packSize + " (for example " + packSize + ", " + (packSize * 2) + ").",
+                                Alert.AlertType.WARNING);
+                        return;
+                    }
                     item.setQuantity(Math.max(0, strips));
                     item.setLooseQuantity(Math.max(0, pieces));
                     int totalPieces = item.getTotalPieces();
@@ -926,6 +947,8 @@ public class POSController implements Initializable {
                 showAlert("Invalid quantity format. Use 1, 1.5, or 1+5", Alert.AlertType.ERROR);
             }
             billTable.refresh();
+            // POS edits are authoritative too; keep every paired mobile cart in sync.
+            broadcastCartState();
             // Focus moves to Disc% cell; search field is re-armed after disc commit
             Platform.runLater(() -> focusBillCellForEditing(item, discCol));
         });
@@ -982,6 +1005,8 @@ public class POSController implements Initializable {
                 billTable.refresh();
                 billTable.getSelectionModel().clearSelection();
                 rearmBarcodeScanner(false);
+                // Publish local POS discount edits to the mobile cart.
+                broadcastCartState();
             } catch (Exception e) {
                 billTable.refresh();
             }
@@ -1076,7 +1101,7 @@ public class POSController implements Initializable {
                         "-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-weight: 900; -fx-cursor: hand; -fx-padding: 2 8;");
                 removeBtn.setOnAction(event -> {
                     SaleItem item = getTableView().getItems().get(getIndex());
-                    billItems.remove(item);
+                    removeItemFromBill(item);
                 });
             }
 
@@ -1237,9 +1262,21 @@ public class POSController implements Initializable {
         if (event.getCode() == KeyCode.DELETE) {
             SaleItem selectedItem = billTable.getSelectionModel().getSelectedItem();
             if (selectedItem != null) {
-                billItems.remove(selectedItem);
+                removeItemFromBill(selectedItem);
             }
         }
+    }
+
+    /** Removes an item through the desktop POS and synchronizes paired mobiles. */
+    private void removeItemFromBill(SaleItem item) {
+        if (item == null || !billItems.remove(item)) {
+            return;
+        }
+        updateTotals();
+        if (billTable != null) {
+            billTable.refresh();
+        }
+        broadcastCartState();
     }
 
     @FXML
@@ -1292,12 +1329,8 @@ public class POSController implements Initializable {
     private void addItemToBill(Item item, ItemBatch batch, ItemVariant variant) {
         // Industry Standard: Check if a shift is started
         if (!dayClosureDAO.hasActiveShift()) {
-            Alert alert = new Alert(Alert.AlertType.WARNING);
-            alert.setTitle("Shift Required");
-            alert.setHeaderText("Till is Closed / No Active Shift");
-            alert.setContentText(dayClosureDAO.getTransactionBlockMessage());
-            alert.showAndWait();
-            MainController.openDayClosureFromShiftGuard();
+            MainController.showShiftRequiredAndOpenDayClosure(dayClosureDAO.getTransactionBlockMessage());
+            clearPendingRemoteCheckout();
             return;
         }
 
@@ -1335,6 +1368,8 @@ public class POSController implements Initializable {
             
             SaleItem saleItem = new SaleItem();
             saleItem.setItemId(item.getId());
+            saleItem.setBarcode(variant != null && variant.getBarcode() != null
+                    ? variant.getBarcode() : item.getBarcode());
             saleItem.setVariantId(variant != null ? variant.getId() : null);
             if (variant != null) {
                 saleItem.setItemName(item.getName() + " [" + variant.getDisplayLabel() + "]");
@@ -1359,6 +1394,7 @@ public class POSController implements Initializable {
             saleItem.setExpiryDate(batch != null ? batch.getExpiryDate() : null);
             saleItem.setQuantity(1);
             saleItem.setLooseQuantity(0);
+            saleItem.setLoose(item.isLooseSale() && item.isLooseSaleEligible());
             // Set unit_ratio from the pack count in netContent (e.g. "7 TABS" → 7).
             // Option A locks item.ratio=1, and getStockMultiplier() returns 1 for
             // non-loose-sale items. Parsing from netContent ensures the correct
@@ -2044,29 +2080,36 @@ public class POSController implements Initializable {
         
         // Industry Standard: Check if a shift is started (Secondary Safety Check)
         if (!dayClosureDAO.hasActiveShift()) {
-            Alert alert = new Alert(Alert.AlertType.WARNING);
-            alert.setTitle("Shift Required");
-            alert.setHeaderText("Till is Closed / No Active Shift");
-            alert.setContentText(dayClosureDAO.getTransactionBlockMessage());
-            alert.showAndWait();
-            MainController.openDayClosureFromShiftGuard();
+            MainController.showShiftRequiredAndOpenDayClosure(dayClosureDAO.getTransactionBlockMessage());
             return;
         }
 
         if (billItems.isEmpty()) {
             showAlert("No items in bill", Alert.AlertType.WARNING);
+            clearPendingRemoteCheckout();
+            return;
+        }
+
+        String stockValidationError = validateCurrentBillStock();
+        if (stockValidationError != null) {
+            showAlert(stockValidationError, Alert.AlertType.WARNING);
+            sendRemoteBillingError(stockValidationError);
+            clearPendingRemoteCheckout();
             return;
         }
 
         if (!validateControlledSaleCompliance()) {
+            clearPendingRemoteCheckout();
             return;
         }
 
         if (!validateGstCompliance()) {
+            clearPendingRemoteCheckout();
             return;
         }
 
         if (!ensureCustomerSelectedForSave()) {
+            clearPendingRemoteCheckout();
             return;
         }
 
@@ -2077,6 +2120,7 @@ public class POSController implements Initializable {
             showAlert("Configured payment split no longer matches the bill total. Please reconfigure split tender.",
                     Alert.AlertType.WARNING);
             configureSplitTender();
+            clearPendingRemoteCheckout();
             return;
         }
 
@@ -2089,6 +2133,7 @@ public class POSController implements Initializable {
                 cashReceivedField.requestFocus();
                 cashReceivedField.selectAll();
             }
+            clearPendingRemoteCheckout();
             return;
         }
 
@@ -2104,6 +2149,77 @@ public class POSController implements Initializable {
             executeSaveTask(payments, null, cashTender.cashReceived(), cashTender.changeDue());
         } else {
             processIntegratedPayment(paymentService, payments, cashTender.cashReceived(), cashTender.changeDue());
+        }
+    }
+
+    /**
+     * Rechecks live stock before payment/save starts. The quantity stored on a
+     * SaleItem is only a snapshot from when it was added to the cart; another
+     * terminal, user, or background process may have changed stock since then.
+     */
+    private String validateCurrentBillStock() {
+        Map<String, Integer> requestedByStockKey = new java.util.LinkedHashMap<>();
+        Map<String, String> itemNameByStockKey = new java.util.LinkedHashMap<>();
+        Map<String, Integer> availableByStockKey = new java.util.LinkedHashMap<>();
+
+        for (SaleItem saleItem : billItems) {
+            int requestedPieces = Math.max(0, saleItem.getTotalPieces());
+            String stockKey;
+            int availablePieces;
+
+            if (saleItem.getVariantId() != null && saleItem.getVariantId() > 0) {
+                stockKey = "VARIANT:" + saleItem.getVariantId();
+                ItemVariant variant = variantDAO.getVariantById(saleItem.getVariantId());
+                availablePieces = variant != null ? Math.max(0, variant.getCurrentStock()) : 0;
+            } else if (saleItem.getBatchId() > 0 || (saleItem.getBatchNo() != null && !saleItem.getBatchNo().isBlank())) {
+                stockKey = saleItem.getBatchId() > 0
+                        ? "BATCH:" + saleItem.getBatchId()
+                        : "BATCH:" + saleItem.getItemId() + ":" + saleItem.getBatchNo();
+                availablePieces = resolveCurrentSellableBatchStock(saleItem);
+            } else {
+                stockKey = "ITEM:" + saleItem.getItemId();
+                Item currentItem = itemDAO.getItemById(saleItem.getItemId());
+                availablePieces = currentItem != null ? Math.max(0, currentItem.getCurrentStock()) : 0;
+            }
+
+            requestedByStockKey.merge(stockKey, requestedPieces, Integer::sum);
+            itemNameByStockKey.putIfAbsent(stockKey,
+                    saleItem.getItemName() != null ? saleItem.getItemName() : "Selected item");
+            availableByStockKey.putIfAbsent(stockKey, availablePieces);
+        }
+
+        for (Map.Entry<String, Integer> entry : requestedByStockKey.entrySet()) {
+            int available = availableByStockKey.getOrDefault(entry.getKey(), 0);
+            if (entry.getValue() > available) {
+                return "Cannot complete bill for '" + itemNameByStockKey.get(entry.getKey())
+                        + "'.\n\nRequested: " + entry.getValue()
+                        + " pieces\nAvailable: " + available
+                        + " pieces\n\nPlease reduce the quantity or refresh the stock before billing.";
+            }
+        }
+        return null;
+    }
+
+    private int resolveCurrentSellableBatchStock(SaleItem saleItem) {
+        List<ItemBatch> sellableBatches = filterSellableBatches(
+                itemDAO.getBatchesForSale(saleItem.getItemId(), null), LocalDate.now());
+        return sellableBatches.stream()
+                .filter(batch -> (saleItem.getBatchId() > 0 && batch.getId() == saleItem.getBatchId())
+                        || (saleItem.getBatchId() <= 0 && Objects.equals(batch.getBatchNo(), saleItem.getBatchNo())))
+                .mapToInt(batch -> Math.max(0, batch.getQuantity()))
+                .findFirst()
+                .orElse(0);
+    }
+
+    private void sendRemoteBillingError(String message) {
+        if (activeRemoteCheckoutDeviceId == null) {
+            return;
+        }
+        com.saitech.pos.service.ScannerWebSocketServer ws =
+                com.saitech.pos.service.ScannerManager.getInstance().getWsServer();
+        if (ws != null) {
+            ws.broadcast(com.saitech.pos.service.ScannerWebSocketServer.buildMessage(
+                    "ERROR", m -> m.put("message", message)));
         }
     }
 
@@ -2504,26 +2620,44 @@ public class POSController implements Initializable {
                 SaveBillResult result = getValue();
                 SaleInvoice savedInvoice = result != null ? result.invoice : null;
                 if (savedInvoice != null && savedInvoice.getId() > 0) {
+                    boolean remoteCheckout = activeRemoteCheckoutDeviceId != null;
+                    String confirmationMessage;
+                    Alert.AlertType confirmationType;
                     if (result != null && result.warningMessage != null && !result.warningMessage.isBlank()) {
-                        showAlert(result.warningMessage, Alert.AlertType.WARNING);
+                        confirmationMessage = result.warningMessage;
+                        confirmationType = Alert.AlertType.WARNING;
                     } else if (savedInvoice.getReissuedCreditNoteNo() != null
                             && !savedInvoice.getReissuedCreditNoteNo().isBlank()
                             && savedInvoice.getReissuedCreditAmount() != null
                             && savedInvoice.getReissuedCreditAmount().compareTo(BigDecimal.ZERO) > 0) {
-                        showAlert("Bill saved. Remaining credit of Rs. " + savedInvoice.getReissuedCreditAmount() +
-                                " reissued as credit note " + savedInvoice.getReissuedCreditNoteNo() + ".",
-                                Alert.AlertType.INFORMATION);
+                        confirmationMessage = "Bill saved. Remaining credit of Rs. " + savedInvoice.getReissuedCreditAmount() +
+                                " reissued as credit note " + savedInvoice.getReissuedCreditNoteNo() + ".";
+                        confirmationType = Alert.AlertType.INFORMATION;
                     } else {
-                        showAlert("Bill saved successfully!", Alert.AlertType.INFORMATION);
+                        confirmationMessage = "Bill saved successfully!";
+                        confirmationType = Alert.AlertType.INFORMATION;
                     }
-                    printBillAsync(savedInvoice);
-                    // Notify paired phones with invoice number
-                    notifyScannerBillSaved(savedInvoice);
+                    if (remoteCheckout) {
+                        activeRemoteInvoiceNo = savedInvoice.getInvoiceNo() != null
+                                ? savedInvoice.getInvoiceNo() : String.valueOf(savedInvoice.getId());
+                        showRemoteBillSavedAlert(confirmationMessage, confirmationType);
+                        // Create the desktop preview before notifying mobile so
+                        // a fast mobile print/share action can always close it.
+                        printBillAsync(savedInvoice);
+                        // Register/show the alert before broadcasting so a very
+                        // fast mobile acknowledgement cannot arrive too early.
+                        notifyScannerBillSaved(savedInvoice);
+                    } else {
+                        showAlert(confirmationMessage, confirmationType);
+                        notifyScannerBillSaved(savedInvoice);
+                        printBillAsync(savedInvoice);
+                    }
                     if ("PENDING".equals(savedInvoice.getIrnStatus())) {
                         new com.saitech.pos.service.IRNQueueService().processInvoice(savedInvoice);
                     }
                     newBill();
                 } else {
+                    clearPendingRemoteCheckout();
                     showAlert("Error saving bill", Alert.AlertType.ERROR);
                 }
             }
@@ -2531,6 +2665,7 @@ public class POSController implements Initializable {
             @Override
             protected void failed() {
                 setUIBusy(false);
+                clearPendingRemoteCheckout();
                 Throwable e = getException();
                 logger.error("Error saving bill", e);
 
@@ -2915,6 +3050,16 @@ public class POSController implements Initializable {
 
             Scene scene = new Scene(root, 900, 1000);
             previewStage.setScene(scene);
+            if (activeRemoteCheckoutDeviceId != null
+                    && activeRemoteInvoiceNo != null
+                    && activeRemoteInvoiceNo.equals(invoice.getInvoiceNo())) {
+                activeRemoteInvoicePreview = previewStage;
+                previewStage.setOnHidden(event -> {
+                    if (activeRemoteInvoicePreview == previewStage) {
+                        activeRemoteInvoicePreview = null;
+                    }
+                });
+            }
             previewStage.show();
         } catch (Exception e) {
             logger.error("Error showing print preview", e);
@@ -3182,6 +3327,7 @@ public class POSController implements Initializable {
         clone.setId(item.getId());
         clone.setSalesId(item.getSalesId());
         clone.setItemId(item.getItemId());
+        clone.setBarcode(item.getBarcode());
         clone.setBatchId(item.getBatchId());
         clone.setItemName(item.getItemName());
         clone.setGenericName(item.getGenericName());
@@ -4003,12 +4149,7 @@ public class POSController implements Initializable {
                 if (!dayClosureDAO.hasActiveShift()) {
                     if (ws != null) ws.broadcastShiftClosed();
                     showScannerNotification("⚠️ Till is closed", false);
-                    Alert alert = new Alert(Alert.AlertType.WARNING);
-                    alert.setTitle("Shift Required");
-                    alert.setHeaderText("Till is Closed / No Active Shift");
-                    alert.setContentText(dayClosureDAO.getTransactionBlockMessage());
-                    alert.showAndWait();
-                    MainController.openDayClosureFromShiftGuard();
+                    MainController.showShiftRequiredAndOpenDayClosure(dayClosureDAO.getTransactionBlockMessage());
                     return;
                 }
 
@@ -4031,6 +4172,39 @@ public class POSController implements Initializable {
                 java.util.List<ItemBatch> sellable = filterSellableBatches(batches, java.time.LocalDate.now());
                 ItemBatch batch = sellable.isEmpty() ? null : sellable.get(0);
 
+                // Mobile-only stock guard rail. The normal POS flow below is
+                // intentionally left unchanged; remote scans must never fall
+                // through to the batchless MAX_VALUE fallback when the item
+                // has no stock available for sale.
+                long availableStock = !batches.isEmpty()
+                        ? sellable.stream().mapToLong(b -> Math.max(0, b.getQuantity())).sum()
+                        : Math.max(0, item.getCurrentStock());
+                Optional<SaleItem> existingRemoteItem = billItems.stream()
+                        .filter(si -> si.getItemId() == item.getId()
+                                && (batch == null || sameBatchSelection(si, batch)))
+                        .findFirst();
+                long alreadyInCart = existingRemoteItem
+                        .map(si -> (long) si.getTotalPieces()).orElse(0L);
+                int packCount = Math.max(1, parsePackCountFromText(item.getPackingDisplay()));
+                long requestedStock = alreadyInCart + (long) Math.max(1, qty) * packCount;
+                if (availableStock <= 0 || requestedStock > availableStock) {
+                    String message = availableStock <= 0
+                            ? "Product is out of stock: " + item.getName()
+                            : "Insufficient stock for " + item.getName()
+                                    + ". Available: " + availableStock;
+                    logger.warn("Remote scan rejected by stock guard: barcode={}, item={}, available={}, requested={}, device={}",
+                            barcode, item.getName(), availableStock, requestedStock, event.deviceId());
+                    if (ws != null) {
+                        ws.broadcast(com.saitech.pos.service.ScannerWebSocketServer.buildMessage(
+                                "ERROR", m -> {
+                                    m.put("barcode", barcode);
+                                    m.put("message", message);
+                                }));
+                    }
+                    showScannerNotification("⚠️ " + message, false);
+                    return;
+                }
+
                 // 5. Full SaleItem construction — identical field set to addItemToBill()
                 Optional<SaleItem> existing = billItems.stream()
                         .filter(si -> si.getItemId() == item.getId()
@@ -4049,6 +4223,7 @@ public class POSController implements Initializable {
                     
                     SaleItem saleItem = new SaleItem();
                     saleItem.setItemId(item.getId());
+                    saleItem.setBarcode(barcode);
                     saleItem.setItemName(item.getName());
                     saleItem.setGenericName(item.getGenericName());
                     saleItem.setHsnCode(item.getHsnCode());
@@ -4074,6 +4249,7 @@ public class POSController implements Initializable {
                     saleItem.setUnitRatio(BigDecimal.valueOf(parsePackCountFromText(item.getPackingDisplay())));
                     saleItem.setQuantity(Math.max(1, qty));
                     saleItem.setLooseQuantity(0);
+                    saleItem.setLoose(item.isLooseSale() && item.isLooseSaleEligible());
                     saleItem.setDiscountPercent(BigDecimal.ZERO);
                     saleItem.setTaxPercent(item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO);
                     saleItem.setCessPercent(item.getCessPercent() != null ? item.getCessPercent() : BigDecimal.ZERO);
@@ -4097,10 +4273,18 @@ public class POSController implements Initializable {
                     final String packDisplay = item.getPackingDisplay() != null ? item.getPackingDisplay() : "";
                     ws.broadcast(com.saitech.pos.service.ScannerWebSocketServer.buildMessage(
                             "ITEM_FOUND", m -> {
+                                SaleItem acknowledged = billItems.stream()
+                                        .filter(si -> si.getItemId() == item.getId()
+                                                && (batch == null || sameBatchSelection(si, batch)))
+                                        .findFirst().orElse(null);
                                 m.put("barcode", barcode);
                                 m.put("itemName", itemName);
                                 m.put("packSize", packDisplay);
+                                m.put("packCount", Math.max(1, parsePackCountFromText(packDisplay)));
+                                m.put("allowLooseSale", item.isLooseSale() && item.isLooseSaleEligible());
                                 m.put("mrp", item.getMrp() != null ? item.getMrp().toPlainString() : "0");
+                                m.put("lineTotal", acknowledged != null && acknowledged.getNetAmount() != null
+                                        ? acknowledged.getNetAmount().toPlainString() : "0");
                                 m.put("qty", qty);
                             }));
                     broadcastCartState();
@@ -4115,22 +4299,16 @@ public class POSController implements Initializable {
         });
     }
 
-    /**
-     * Handles a remote remove-item event from a phone.
-     * Finds the cart item by barcode (stored in hsnCode fallback) and removes it.
-     */
+    /** Handles a remote remove-item event from a phone using the catalog barcode. */
     private void handleRemoveCartItemEvent(com.saitech.pos.event.RemoveCartItemEvent event) {
-        billItems.removeIf(si ->
-                event.barcode().equals(si.getBatchNo()) ||
-                event.barcode().equals(si.getHsnCode()));
+        billItems.removeIf(si -> matchesRemoteBarcode(si, event.barcode()));
         updateTotals();
         broadcastCartState();
     }
 
     private void handleUpdateItemDiscountEvent(com.saitech.pos.event.UpdateItemDiscountEvent event) {
         for (SaleItem si : billItems) {
-            if (event.barcode().equals(si.getBatchNo()) || 
-                event.barcode().equals(si.getHsnCode())) {
+            if (matchesRemoteBarcode(si, event.barcode())) {
                 si.setDiscountPercent(event.discountPercent());
                 break;
             }
@@ -4142,28 +4320,50 @@ public class POSController implements Initializable {
 
     private void handleUpdateItemQtyEvent(com.saitech.pos.event.UpdateItemQtyEvent event) {
         for (SaleItem si : billItems) {
-            if (event.barcode().equals(si.getBatchNo()) ||
-                event.barcode().equals(si.getHsnCode())) {
-                si.setQuantity(event.qty());
-                // Recalculate netAmount: qty × mrp × (1 - discount%)
-                if (si.getMrp() != null) {
-                    java.math.BigDecimal base = si.getMrp()
-                            .multiply(java.math.BigDecimal.valueOf(event.qty()));
-                    if (si.getDiscountPercent() != null &&
-                            si.getDiscountPercent().compareTo(java.math.BigDecimal.ZERO) > 0) {
-                        java.math.BigDecimal factor = java.math.BigDecimal.ONE
-                                .subtract(si.getDiscountPercent()
-                                        .divide(java.math.BigDecimal.valueOf(100)));
-                        base = base.multiply(factor).setScale(2, java.math.RoundingMode.HALF_UP);
+            if (matchesRemoteBarcode(si, event.barcode())) {
+                if (event.totalUnits()) {
+                    int packCount = Math.max(1, parsePackCount(si));
+                    int loose = event.qty() % packCount;
+                    if (loose > 0 && !si.allowsLooseSale()) {
+                        int packSize = Math.max(1, parsePackCount(si));
+                        sendRemoteQuantityError(event, "Loose sale is disabled for " + si.getItemName()
+                                + ". Quantity must be a multiple of " + packSize + ".");
+                        return;
                     }
-                    si.setNetAmount(base);
+                    si.setQuantity(event.qty() / packCount);
+                    si.setLooseQuantity(loose);
+                } else {
+                    // Compatibility with older mobile clients that sent package qty.
+                    si.setQuantity(event.qty());
                 }
+                // Recalculate price, tax and net amount using the same logic as
+                // the local POS quantity editor (including loose pieces).
+                recalculateItemTaxes(si);
                 break;
             }
         }
         updateTotals();
         billTable.refresh();
         broadcastCartState();
+    }
+
+    private boolean matchesRemoteBarcode(SaleItem item, String barcode) {
+        if (barcode == null || barcode.isBlank()) return false;
+        return barcode.equals(item.getBarcode())
+                || barcode.equals(item.getBatchNo())
+                || barcode.equals(item.getHsnCode());
+    }
+
+    private void sendRemoteQuantityError(com.saitech.pos.event.UpdateItemQtyEvent event, String message) {
+        com.saitech.pos.service.ScannerWebSocketServer ws =
+                com.saitech.pos.service.ScannerManager.getInstance().getWsServer();
+        if (ws != null) {
+            ws.broadcast(com.saitech.pos.service.ScannerWebSocketServer.buildMessage("ERROR", m -> {
+                m.put("barcode", event.barcode());
+                m.put("message", message);
+            }));
+        }
+        showScannerNotification("⚠️ " + message, false);
     }
 
     /**
@@ -4281,10 +4481,13 @@ public class POSController implements Initializable {
 
         java.util.List<java.util.Map<String, Object>> cartData = billItems.stream().map(si -> {
             java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
-            m.put("barcode", si.getBatchNo() != null ? si.getBatchNo() : "");
+            m.put("barcode", si.getBarcode() != null ? si.getBarcode()
+                    : (si.getBatchNo() != null ? si.getBatchNo() : ""));
             m.put("name",    si.getItemName() != null ? si.getItemName() : "");
             m.put("qty",     si.getQuantity());
             m.put("netQty",  si.getTotalPieces());
+            m.put("packSize", si.getUnitRatio());
+            m.put("allowLooseSale", si.allowsLooseSale());
             m.put("mrp",     si.getMrp());
             m.put("lineTotal", si.getNetAmount());
             m.put("discountPercent", si.getDiscountPercent());
@@ -4370,9 +4573,13 @@ public class POSController implements Initializable {
             }
         }
 
-        // Apply doctor name if provided
-        if (event.doctorName() != null && !event.doctorName().isBlank() && doctorNameField != null) {
-            doctorNameField.setText(event.doctorName().trim());
+        // Mobile checkout defaults an unspecified doctor to Self. Keep the
+        // fallback here as well so older clients cannot trigger the POS prompt.
+        if (doctorNameField != null) {
+            String remoteDoctor = event.doctorName() == null || event.doctorName().isBlank()
+                    ? "Self"
+                    : event.doctorName().trim();
+            doctorNameField.setText(remoteDoctor);
         }
 
         // Apply discount if provided
@@ -4387,7 +4594,76 @@ public class POSController implements Initializable {
         // succeeded() block — instead, we wrap saveBill() and broadcast after it completes.
         // Since broadcastBillGenerated() is called from executeSaveTask.succeeded(), we
         // patch it there. For now we call saveBill() directly; the broadcast is wired below.
+        activeRemoteCheckoutDeviceId = event.deviceId();
         saveBill();
+    }
+
+    private void handleMobileBillAcknowledged(com.saitech.pos.event.MobileBillAcknowledgedEvent event) {
+        if (activeRemoteCheckoutDeviceId == null
+                || activeRemoteInvoiceNo == null
+                || !activeRemoteCheckoutDeviceId.equals(event.deviceId())
+                || !activeRemoteInvoiceNo.equals(event.invoiceNo())) {
+            return;
+        }
+        Platform.runLater(this::closeRemoteBillUi);
+    }
+
+    private void handleMobileBillAction(com.saitech.pos.event.MobileBillActionEvent event) {
+        if (activeRemoteCheckoutDeviceId == null
+                || activeRemoteInvoiceNo == null
+                || !activeRemoteCheckoutDeviceId.equals(event.deviceId())
+                || !activeRemoteInvoiceNo.equals(event.invoiceNo())) {
+            return;
+        }
+        // BILL_ACTION is sent for Print, Share, and Close.  Treat all three
+        // identically from the terminal's perspective: the phone has taken
+        // ownership of the receipt and both desktop popups can be dismissed.
+        Platform.runLater(this::closeRemoteBillUi);
+    }
+
+    private void closeRemoteBillUi() {
+        Alert billAlert = activeRemoteBillAlert;
+        activeRemoteBillAlert = null;
+        if (billAlert != null) {
+            billAlert.close();
+        }
+        if (activeRemoteInvoicePreview != null) {
+            activeRemoteInvoicePreview.close();
+            activeRemoteInvoicePreview = null;
+        }
+        activeRemoteCheckoutDeviceId = null;
+        activeRemoteInvoiceNo = null;
+    }
+
+    private void clearPendingRemoteCheckout() {
+        if (activeRemoteBillAlert == null) {
+            activeRemoteCheckoutDeviceId = null;
+            activeRemoteInvoiceNo = null;
+        }
+    }
+
+    private void showRemoteBillSavedAlert(String message, Alert.AlertType type) {
+        Alert alert = new Alert(type);
+        alert.setTitle("Bill Saved");
+        alert.setHeaderText(null);
+        alert.setContentText(message);
+        activeRemoteBillAlert = alert;
+        alert.setOnHidden(event -> {
+            if (activeRemoteBillAlert == alert) {
+                activeRemoteBillAlert = null;
+                activeRemoteCheckoutDeviceId = null;
+                activeRemoteInvoiceNo = null;
+                closeRemoteInvoicePreview();
+            }
+        });
+        alert.show();
+    }
+
+    private void closeRemoteInvoicePreview() {
+        if (activeRemoteInvoicePreview != null) {
+            activeRemoteInvoicePreview.close();
+            activeRemoteInvoicePreview = null;
+        }
     }
 
     /**
@@ -4415,6 +4691,19 @@ public class POSController implements Initializable {
             sb.append("-----------------------\n");
             sb.append("💰 *Total:* Rs.").append(String.format("%.2f", grandTotal)).append("\n");
             sb.append("\nThank you for your visit! Have a great day.");
+            com.saitech.pos.model.CompanySettings settings =
+                    com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
+            String businessName = settings != null && settings.getPharmacyName() != null
+                    && !settings.getPharmacyName().isBlank()
+                    ? settings.getPharmacyName() : "Our Store";
+            String recipientName = savedInvoice.getCustomerName() != null
+                    && !savedInvoice.getCustomerName().isBlank()
+                    ? savedInvoice.getCustomerName() : "Customer";
+            String whatsappMessage = "Dear " + recipientName
+                    + ",\n\nThank you for your purchase at *" + businessName
+                    + "*. Please find your invoice attached.\n\nTotal Amount: Rs. "
+                    + String.format("%.2f", grandTotal) + "\nInvoice No: " + invoiceNo
+                    + "\n\nRegards,\n" + businessName;
             String pdfBase64 = null;
             try {
                 java.io.File pdfFile = com.saitech.pos.util.PrinterUtil.generateInvoicePdfTempFile(savedInvoice);
@@ -4426,7 +4715,8 @@ public class POSController implements Initializable {
                 logger.error("Failed to generate PDF for mobile share", e);
             }
             
-            ws.broadcastBillGenerated(invoiceNo, grandTotal, sb.toString(), pdfBase64);
+            ws.broadcastBillGenerated(invoiceNo, grandTotal, sb.toString(), pdfBase64,
+                    savedInvoice.getCustomerName(), savedInvoice.getCustomerPhone(), whatsappMessage);
         }
     }
 }

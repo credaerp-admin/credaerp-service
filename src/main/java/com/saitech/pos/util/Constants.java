@@ -109,9 +109,22 @@ public class Constants {
 
     // Database Settings (from config.properties)
     public static final String DB_URL = getProperty("db.url", "jdbc:postgresql://localhost:5432/pos_db");
+    public static final String DB_TRAINING_URL = getProperty("db.training.url", deriveTrainingUrl(DB_URL));
     public static final String DB_USER = getProperty("db.user", "postgres");
     public static final String DB_PASSWORD = getProperty("db.password", "");
     public static final String DB_DRIVER = getProperty("db.driver", inferDriver(DB_URL));
+
+    private static String deriveTrainingUrl(String jdbcUrl) {
+        if (jdbcUrl == null || jdbcUrl.isBlank()) {
+            return "jdbc:postgresql://localhost:5432/pos_db_training";
+        }
+        int queryStart = jdbcUrl.indexOf('?');
+        String base = queryStart >= 0 ? jdbcUrl.substring(0, queryStart) : jdbcUrl;
+        String query = queryStart >= 0 ? jdbcUrl.substring(queryStart) : "";
+        int slash = base.lastIndexOf('/');
+        if (slash < 0) return jdbcUrl;
+        return base.substring(0, slash + 1) + "pos_db_training" + query;
+    }
     public static final String MOBILE_APP_DOWNLOAD_URL = getProperty(
             "mobile.app.download.url",
             "https://github.com/SAdhikari2/credaerp-mobile-releases/releases/latest/download/credaerp-mobile.apk");

@@ -186,6 +186,9 @@ public class DayClosureController implements Initializable {
             logger.error("Failed to load closure summary", task.getException());
             AlertUtil.showError("Till Management", "Failed to load expected totals.");
             btnRefresh.setDisable(false);
+            // Keep the save action disabled when the state could not be read.  A
+            // shift must never be started from an unknown/partially loaded state.
+            btnSaveClosure.setDisable(true);
         });
         AppExecutor.runTask(task);
     }
@@ -337,7 +340,14 @@ public class DayClosureController implements Initializable {
             currentClosure = new DayClosure();
             currentClosure.setClosureDate(DayClosureDAO.getBusinessDate());
             currentClosure.setOpeningBalance(carryForwardCash);
+            // Do not carry final-count values from the closed shift into the new
+            // shift form.  The opening float is the only value that carries over.
+            actualCashField.clear();
+            if (actualCardField != null) actualCardField.clear();
+            if (actualUpiField != null) actualUpiField.clear();
+            notesArea.clear();
             updateUI();
+            openingBalanceField.requestFocus();
             return;
         }
 
@@ -494,14 +504,20 @@ public class DayClosureController implements Initializable {
                 if (isClosingShift) {
                     btnSaveClosure.setDisable(false); // re-enable so they can retry
                 } else {
-                    AlertUtil.showError("Database Error", "Unable to update Shift state in the database.");
+                    AlertUtil.showError("Database Error", isStarting
+                        ? "Unable to start the shift. No OPEN shift was recorded. Please try again."
+                        : "Unable to update the shift state in the database.");
                     btnSaveClosure.setDisable(false);
                 }
             }
         });
         saveTask.setOnFailed(e -> {
             logger.error("Failed to save day closure", saveTask.getException());
-            AlertUtil.showError("System Error", "An error occurred while closing the shift.");
+            Throwable failure = saveTask.getException();
+            Throwable root = failure;
+            while (root != null && root.getCause() != null) root = root.getCause();
+            String detail = root != null && root.getMessage() != null ? root.getMessage() : "Unknown database error";
+            AlertUtil.showError("System Error", (isClosingShift ? "An error occurred while closing the shift. " : "An error occurred while starting the shift. ") + detail);
             btnSaveClosure.setDisable(false);
         });
         AppExecutor.runTask(saveTask);

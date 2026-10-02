@@ -519,7 +519,9 @@ public class ExtendedReportDAO {
                 "    SUM(COALESCE(pi.free_quantity, 0) * COALESCE(pi.unit_ratio, 1)) AS free_qty," +
                 "    AVG(COALESCE(pi.purchase_rate, 0)) AS avg_rate," +
                 "    AVG(COALESCE(pi.tax_percent, 0)) AS avg_tax_percent," +
-                "    SUM(COALESCE(pi.taxable_value, 0)) AS total_taxable," +
+                "    SUM(CASE WHEN COALESCE(pi.taxable_value, 0) = 0 " +
+                "             THEN GREATEST(COALESCE(pi.net_amount, 0) - COALESCE(pi.tax_amount, 0), 0) " +
+                "             ELSE pi.taxable_value END) AS total_taxable," +
                 "    SUM(COALESCE(pi.tax_amount, 0)) AS total_tax," +
                 "    SUM(COALESCE(pi.net_amount, 0)) AS total_net" +
                 "  FROM purchase_item pi" +
@@ -806,7 +808,8 @@ public class ExtendedReportDAO {
 
     public List<Map<String, Object>> getGroupwiseStockValue() {
         List<Map<String, Object>> rows = new ArrayList<>();
-        String sql = "SELECT COALESCE(NULLIF(TRIM(g.name), ''), 'Ungrouped') AS group_name, " +
+        String sql = "SELECT COALESCE(NULLIF(TRIM(g.name), ''), NULLIF(TRIM(c.name), ''), " +
+                "NULLIF(TRIM(b.name), ''), 'Ungrouped') AS group_name, " +
                 "COUNT(DISTINCT i.id) AS item_count, " +
                 "SUM(COALESCE(ib.quantity, 0)) AS stock_qty, " +
                 "SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
@@ -814,8 +817,11 @@ public class ExtendedReportDAO {
                 "FROM item i " +
                 "JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
                 "LEFT JOIN item_group g ON i.item_group_id = g.id AND g.tenant_id = i.tenant_id " +
+                "LEFT JOIN category c ON i.category_id = c.id AND c.tenant_id = i.tenant_id " +
+                "LEFT JOIN brand b ON i.brand_id = b.id AND b.tenant_id = i.tenant_id " +
                 "WHERE i.tenant_id = ? AND COALESCE(ib.quantity, 0) > 0 " +
-                "GROUP BY COALESCE(NULLIF(TRIM(g.name), ''), 'Ungrouped') " +
+                "GROUP BY COALESCE(NULLIF(TRIM(g.name), ''), NULLIF(TRIM(c.name), ''), " +
+                "NULLIF(TRIM(b.name), ''), 'Ungrouped') " +
                 "ORDER BY cost_value DESC, group_name ASC";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -1130,7 +1136,7 @@ public class ExtendedReportDAO {
                 "LEFT JOIN vendor v ON COALESCE(aor.vendor_id, s.vendor_id) = v.id AND v.tenant_id = aoi.tenant_id " +
                 "LEFT JOIN purchase_invoice pi ON aor.purchase_invoice_id = pi.id AND pi.tenant_id = aoi.tenant_id " +
                 "LEFT JOIN sales_invoice si ON ao.converted_sale_id = si.id AND si.tenant_id = ao.tenant_id " +
-                "WHERE ((aor.received_at IS NOT NULL AND aor.received_at BETWEEN ? AND ?) OR (aor.received_at IS NULL AND ao.created_at BETWEEN ? AND ?)) " +
+                "WHERE ((aor.received_at IS NOT NULL AND aor.received_at >= ? AND aor.received_at < ?) OR (aor.received_at IS NULL AND ao.created_at >= ? AND ao.created_at < ?)) " +
                 "AND aoi.tenant_id = ? AND ao.tenant_id = ? " +
                 "ORDER BY report_date DESC, ao.order_no DESC, item_name ASC, batch_no ASC";
 
@@ -1138,7 +1144,7 @@ public class ExtendedReportDAO {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();
             Timestamp startTs = Timestamp.valueOf(startDate.atStartOfDay());
-            Timestamp endTs = Timestamp.valueOf(endDate.atTime(23, 59, 59));
+            Timestamp endTs = Timestamp.valueOf(endDate.plusDays(1).atStartOfDay());
             ps.setTimestamp(1, startTs);
             ps.setTimestamp(2, endTs);
             ps.setTimestamp(3, startTs);
@@ -2103,7 +2109,7 @@ public class ExtendedReportDAO {
                 "  COALESCE(si.net_amount, 0) AS debit, 0::numeric AS credit, 1 AS sort_order " +
                 "FROM sales_invoice si " +
                 "JOIN customer c ON si.customer_id = c.id AND c.tenant_id = si.tenant_id " +
-                "WHERE si.invoice_date BETWEEN ? AND ? " +
+                "WHERE si.invoice_date >= ? AND si.invoice_date < ? " +
                 "  AND (si.status IS NULL OR si.status != 'Cancelled') " +
                 "  AND si.tenant_id = ? " +
                 "UNION ALL " +
@@ -2112,7 +2118,7 @@ public class ExtendedReportDAO {
                 "  0::numeric AS debit, COALESCE(cp.amount, 0) AS credit, 2 AS sort_order " +
                 "FROM customer_payment cp " +
                 "JOIN customer c ON cp.customer_id = c.id AND c.tenant_id = cp.tenant_id " +
-                "WHERE cp.payment_date BETWEEN ? AND ? " +
+                "WHERE cp.payment_date >= ? AND cp.payment_date < ? " +
                 "  AND cp.tenant_id = ? " +
                 "UNION ALL " +
                 "SELECT c.id AS customer_id, c.name AS customer_name, sr.return_date AS txn_date, " +
@@ -2121,7 +2127,7 @@ public class ExtendedReportDAO {
                 "FROM sales_return sr " +
                 "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
                 "JOIN customer c ON si.customer_id = c.id AND c.tenant_id = sr.tenant_id " +
-                "WHERE sr.return_date BETWEEN ? AND ? " +
+                "WHERE sr.return_date >= ? AND sr.return_date < ? " +
                 "  AND sr.tenant_id = ? " +
                 "UNION ALL " +
                 // Use sales_invoice_payment (reliable SSOT for actual cash collected at billing)
@@ -2135,7 +2141,7 @@ public class ExtendedReportDAO {
                 "      FROM sales_invoice_payment " +
                 "      WHERE LOWER(payment_mode) != 'credit' AND tenant_id = ? " +
                 "      GROUP BY sales_invoice_id) sip ON sip.sales_invoice_id = si.id " +
-                "WHERE si.invoice_date BETWEEN ? AND ? " +
+                "WHERE si.invoice_date >= ? AND si.invoice_date < ? " +
                 "  AND (si.status IS NULL OR si.status != 'Cancelled') " +
                 "  AND si.tenant_id = ? " +
                 ") ledger_txn ORDER BY customer_name ASC, txn_date ASC, sort_order ASC, reference_no ASC";
@@ -2146,20 +2152,20 @@ public class ExtendedReportDAO {
             int idx = 1;
             // UNION 1 - Sale Invoice date range
             ps.setTimestamp(idx++, Timestamp.valueOf(startDate.atStartOfDay()));
-            ps.setTimestamp(idx++, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
+            ps.setTimestamp(idx++, Timestamp.valueOf(endDate.plusDays(1).atStartOfDay()));
             ps.setInt(idx++, tenantId);
             // UNION 2 - Customer Payment date range
             ps.setObject(idx++, startDate);
-            ps.setObject(idx++, endDate);
+            ps.setObject(idx++, endDate.plusDays(1));
             ps.setInt(idx++, tenantId);
             // UNION 3 - Sales Return date range
             ps.setTimestamp(idx++, Timestamp.valueOf(startDate.atStartOfDay()));
-            ps.setTimestamp(idx++, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
+            ps.setTimestamp(idx++, Timestamp.valueOf(endDate.plusDays(1).atStartOfDay()));
             ps.setInt(idx++, tenantId);
             // UNION 4 - Invoice Payment via sales_invoice_payment
             ps.setInt(idx++, tenantId);  // for the sub-query tenant filter
             ps.setTimestamp(idx++, Timestamp.valueOf(startDate.atStartOfDay()));
-            ps.setTimestamp(idx++, Timestamp.valueOf(endDate.atTime(23, 59, 59)));
+            ps.setTimestamp(idx++, Timestamp.valueOf(endDate.plusDays(1).atStartOfDay()));
             ps.setInt(idx++, tenantId);
 
             try (ResultSet rs = ps.executeQuery()) {

@@ -842,7 +842,7 @@ public class SaleDAO {
 
     private List<SaleItem> getItemsForInvoice(Connection conn, int invoiceId) throws SQLException {
         List<SaleItem> items = new ArrayList<>();
-        String sql = "SELECT si.*, i.cess_percent AS item_cess_percent, i.name as item_name, i.generic_name, i.net_content, COALESCE(m.name, '') as manufacturer_name, iv.variant_name, u.unit_code " +
+        String sql = "SELECT si.*, i.cess_percent AS item_cess_percent, i.is_loose_sale, i.name as item_name, i.generic_name, i.net_content, COALESCE(m.name, '') as manufacturer_name, iv.variant_name, u.unit_code " +
                 "FROM sales_item si " +
                 "JOIN item i ON si.item_id = i.id " +
                 "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id " +
@@ -876,6 +876,8 @@ public class SaleDAO {
                     item.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
                     item.setLooseQuantity(JdbcUtil.safeGetInt(rs, "loose_quantity"));
                     item.setUnitRatio(JdbcUtil.safeGetBigDecimal(rs, "unit_ratio"));
+                    item.setLoose(JdbcUtil.safeGetBoolean(rs, "is_loose_sale")
+                            && com.saitech.pos.model.Item.isLooseSaleEligible(unitCode, netContent));
 
                     // Rate column maps to selling price
                     item.setItemPrice(JdbcUtil.safeGetBigDecimal(rs, "rate"));
@@ -1409,7 +1411,8 @@ public class SaleDAO {
         for (SaleReturnItem item : sr.getItems()) {
             boolean variantLine = item != null && item.getVariantId() != null && item.getVariantId() > 0;
             boolean hasBatchReference = item != null && item.getBatchNo() != null && !item.getBatchNo().trim().isEmpty();
-            if (item == null || item.getItemId() <= 0 || item.getQuantity() <= 0
+            if (item == null || item.getItemId() <= 0
+                    || (item.getQuantity() <= 0 && item.getLooseQuantity() <= 0)
                     || (!variantLine && !hasBatchReference)) {
                 logger.warn("Validation failed: sale return item payload is incomplete.");
                 return false;

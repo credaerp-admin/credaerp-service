@@ -19,7 +19,7 @@ import com.saitech.pos.util.DatabaseUtil;
 import java.io.File;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -36,7 +36,7 @@ public class StockEntryController {
     @FXML
     private TextField batchNoField;
     @FXML
-    private DatePicker expiryDatePicker;
+    private TextField expiryField;
     @FXML
     private TextField quantityField;
     @FXML
@@ -62,7 +62,9 @@ public class StockEntryController {
 
     @FXML
     public void initialize() {
-        expiryDatePicker.setValue(LocalDate.now().plusYears(1));
+        expiryField.setText(formatExpiry(YearMonth.now().plusYears(1)));
+        expiryField.setTextFormatter(new TextFormatter<>(change ->
+                change.getControlNewText().matches("[0-9/]{0,5}") ? change : null));
         setupAutoCompletion();
     }
 
@@ -217,11 +219,14 @@ public class StockEntryController {
             return;
         }
 
-        if (expiryDatePicker.getValue() == null) {
-            showAlert("Expiry Required", "Please select expiry date.");
+        final LocalDate expiryDate;
+        try {
+            expiryDate = parseExpiryMonthYear(expiryField.getText());
+        } catch (IllegalArgumentException e) {
+            showAlert("Invalid Expiry", e.getMessage());
             return;
         }
-        if (expiryDatePicker.getValue().isBefore(LocalDate.now())) {
+        if (expiryDate.isBefore(LocalDate.now())) {
             showAlert("Invalid Expiry", "Expiry date cannot be earlier than today for opening/manual inward entry.");
             return;
         }
@@ -260,7 +265,7 @@ public class StockEntryController {
         purchaseItem.setItemId(selectedItem.getId());
         purchaseItem.setItemName(selectedItem.getName());
         purchaseItem.setBatchNo(batchNoField.getText().trim());
-        purchaseItem.setExpiryDate(expiryDatePicker.getValue());
+        purchaseItem.setExpiryDate(expiryDate);
         
         // The user entered the number of strips/packs. 
         // MigrationDAO now expects the absolute Base Units, so we multiply by pack_size.
@@ -320,7 +325,9 @@ public class StockEntryController {
             @Override
             protected void failed() {
                 setUIBusy(false);
-                showAlert("Error", "Failed to add stock.");
+                Throwable failure = getException();
+                logger.error("Failed to add stock", failure);
+                showAlert("Stock Entry Blocked", describeStockSaveFailure(failure));
             }
         };
         AppExecutor.runTask(saveTask);
@@ -376,14 +383,14 @@ public class StockEntryController {
                                     String[] data = splitCsvLine(line);
                                     if (data.length >= 6) {
                                         // CSV Column Layout (all after col 6 are optional):
-                                        // 0:ItemCode  1:BatchNo  2:ExpiryDate  3:NetQty
+                                        // 0:ItemCode  1:BatchNo  2:Expiry (MM/YY)  3:NetQty
                                         // 4:PurchaseRate  5:MRP  6:SellingRate
                                         // 7:ItemName  8:GenericName  9:HSNCode  10:GSTPercent
                                         // 11:PackSize  12:NetContent  13:Manufacturer
                                         // 14:Category  15:DrugSchedule  16:ReorderLevel  17:LooseSale
                                         String itemCode    = data[0].trim();
                                         String batchNo     = data[1].trim();
-                                        LocalDate expiryDate = LocalDate.parse(data[2].trim(), DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+                                        LocalDate expiryDate = parseExpiryMonthYear(data[2].trim());
                                         int quantity       = Integer.parseInt(data[3].trim());
                                         BigDecimal purchaseRate = new BigDecimal(data[4].trim());
                                         BigDecimal mrp     = new BigDecimal(data[5].trim());
@@ -554,11 +561,24 @@ public class StockEntryController {
         itemSearchField.clear();
         clearSelectedItemDisplay();
         batchNoField.clear();
-        expiryDatePicker.setValue(LocalDate.now().plusYears(1));
+        expiryField.setText(formatExpiry(YearMonth.now().plusYears(1)));
         quantityField.clear();
         purchaseRateField.clear();
         mrpField.clear();
         sellingRateField.clear();
+    }
+
+    static LocalDate parseExpiryMonthYear(String text) {
+        if (text == null || !text.trim().matches("(?:0[1-9]|1[0-2])/[0-9]{2}")) {
+            throw new IllegalArgumentException(
+                    "Expiry must be entered in MM/YY format, for example 09/27.");
+        }
+        String[] parts = text.trim().split("/");
+        return YearMonth.of(2000 + Integer.parseInt(parts[1]), Integer.parseInt(parts[0])).atEndOfMonth();
+    }
+
+    private static String formatExpiry(YearMonth month) {
+        return String.format("%02d/%02d", month.getMonthValue(), month.getYear() % 100);
     }
 
     @FXML
@@ -584,6 +604,35 @@ public class StockEntryController {
             alert.setContentText(content);
             alert.showAndWait();
         });
+    }
+
+    private String describeStockSaveFailure(Throwable failure) {
+        String message = null;
+        Throwable current = failure;
+        while (current != null) {
+            if (current.getMessage() != null && !current.getMessage().isBlank()) {
+                message = current.getMessage();
+                if (message.contains("CLOSED_PERIOD_VIOLATION")) {
+                    break;
+                }
+            }
+            current = current.getCause();
+        }
+
+        if (message != null && message.contains("CLOSED_PERIOD_VIOLATION")) {
+            java.util.regex.Matcher dayMatcher = java.util.regex.Pattern
+                    .compile("Day\\s+(\\d{4}-\\d{2}-\\d{2})\\s+is already CLOSED")
+                    .matcher(message);
+            if (dayMatcher.find()) {
+                return "Stock cannot be added because business day " + dayMatcher.group(1)
+                        + " is already closed.\n\n"
+                        + "Use an open business date or review the Day Closure screen before adding stock.";
+            }
+            return "Stock cannot be added because the selected transaction period is closed.\n\n"
+                    + "Use an open business date or review the Day Closure screen.";
+        }
+
+        return "Failed to add stock. Please try again or contact an administrator if the problem continues.";
     }
 
     static BigDecimal parseRequiredPositiveAmount(String text, String fieldName) {

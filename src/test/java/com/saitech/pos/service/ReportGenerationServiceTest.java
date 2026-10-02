@@ -29,6 +29,9 @@ public class ReportGenerationServiceTest {
     @Mock
     private ExtendedReportDAO extendedReportDAO;
 
+    @Mock
+    private AnalyticsDAO analyticsDAO;
+
     @InjectMocks
     private ReportGenerationService service;
 
@@ -108,5 +111,122 @@ public class ReportGenerationServiceTest {
                 "balanceSheet", "Balance Sheet", null, null, null, null, null, false, null);
         assertEquals("balanceSheet", meta.key());
         assertEquals("Balance Sheet", meta.title());
+    }
+
+    @Test
+    public void testBrandWiseSalesReportIsLoadedAndMapped() {
+        LocalDate start = LocalDate.of(2026, 1, 1);
+        LocalDate end = LocalDate.of(2026, 1, 31);
+        Map<String, Object> record = new HashMap<>();
+        record.put("brand_name", "Acme");
+        record.put("total_bills", 3L);
+        record.put("total_qty", new BigDecimal("7"));
+        record.put("gross_amount", new BigDecimal("1000"));
+        record.put("discount_amount", new BigDecimal("50"));
+        record.put("total_taxable", new BigDecimal("805"));
+        record.put("total_tax", new BigDecimal("145"));
+        record.put("total_net", new BigDecimal("950"));
+        when(extendedReportDAO.getBrandWiseSales(start, end)).thenReturn(List.of(record));
+
+        ReportGenerationService.ReportResult result = service.generateExtendedReport(
+                salesRollupMeta("brandSales"), start, end);
+
+        assertEquals(1, result.data.size());
+        assertEquals("Acme", result.data.get(0).get(0));
+        org.mockito.Mockito.verify(extendedReportDAO).getBrandWiseSales(start, end);
+    }
+
+    @Test
+    public void testCategoryWiseSalesReportIsLoadedAndMapped() {
+        LocalDate start = LocalDate.of(2026, 1, 1);
+        LocalDate end = LocalDate.of(2026, 1, 31);
+        Map<String, Object> record = new HashMap<>();
+        record.put("category_name", "Allopathic");
+        record.put("total_bills", 2L);
+        record.put("total_qty", new BigDecimal("4"));
+        record.put("gross_amount", new BigDecimal("500"));
+        record.put("discount_amount", new BigDecimal("20"));
+        record.put("total_taxable", new BigDecimal("407"));
+        record.put("total_tax", new BigDecimal("73"));
+        record.put("total_net", new BigDecimal("480"));
+        when(extendedReportDAO.getCategoryWiseSales(start, end)).thenReturn(List.of(record));
+
+        ReportGenerationService.ReportResult result = service.generateExtendedReport(
+                salesRollupMeta("categorySales"), start, end);
+
+        assertEquals(1, result.data.size());
+        assertEquals("Allopathic", result.data.get(0).get(0));
+        org.mockito.Mockito.verify(extendedReportDAO).getCategoryWiseSales(start, end);
+    }
+
+    private com.saitech.pos.model.ExtendedReportMeta salesRollupMeta(String key) {
+        String nameKey = key.equals("brandSales") ? "brand_name" : "category_name";
+        ReportColumn[] columns = new ReportColumn[]{
+                new ReportColumn("Name", nameKey, 0.2, ColumnType.TEXT),
+                new ReportColumn("Bills", "total_bills", 0.1, ColumnType.INTEGER),
+                new ReportColumn("Qty", "total_qty", 0.1, ColumnType.QTY),
+                new ReportColumn("Gross", "gross_amount", 0.1, ColumnType.AMOUNT),
+                new ReportColumn("Discount", "discount_amount", 0.1, ColumnType.AMOUNT),
+                new ReportColumn("Taxable", "total_taxable", 0.1, ColumnType.AMOUNT),
+                new ReportColumn("Tax", "total_tax", 0.1, ColumnType.AMOUNT),
+                new ReportColumn("Net", "total_net", 0.1, ColumnType.AMOUNT)
+        };
+        return new com.saitech.pos.model.ExtendedReportMeta(
+                key, key, null, null, null, null, null, false, columns);
+    }
+
+    @Test
+    public void testDoctorReportMapsAnalyticsColumnNames() {
+        LocalDate start = LocalDate.of(2026, 1, 1);
+        LocalDate end = LocalDate.of(2026, 1, 31);
+        Map<String, Object> record = new HashMap<>();
+        record.put("doctor", "Dr. A");
+        record.put("visit_count", 4);
+        record.put("total_net", new BigDecimal("1200"));
+        record.put("apv", new BigDecimal("300"));
+        when(analyticsDAO.getDoctorPerformance(start, end)).thenReturn(List.of(record));
+
+        ReportGenerationService.ReportResult result = service.generateDoctorReport(start, end);
+
+        assertEquals(List.of("Dr. A", "4", "Rs. 1,200.00", "Rs. 300.00"), result.data.get(0));
+    }
+
+    @Test
+    public void testAdvanceOrderFulfillmentReportIsLoaded() {
+        LocalDate start = LocalDate.of(2026, 1, 1);
+        LocalDate end = LocalDate.of(2026, 1, 31);
+        Map<String, Object> record = new HashMap<>();
+        record.put("order_no", "AO-001");
+        record.put("report_date", start);
+        record.put("customer_name", "Customer");
+        record.put("item_name", "Medicine");
+        when(extendedReportDAO.getAdvanceOrderFulfillmentReport(start, end)).thenReturn(List.of(record));
+
+        ReportGenerationService.ReportResult result = service.generateExtendedReport(
+                new com.saitech.pos.model.ExtendedReportMeta(
+                        "advanceOrderFulfillment", "Advance Order Fulfillment", null, null, null, null, null, false,
+                        new ReportColumn[]{new ReportColumn("Order", "order_no", 0.2, ColumnType.TEXT)}),
+                start, end);
+
+        assertEquals(1, result.data.size());
+        assertEquals("AO-001", result.data.get(0).get(0));
+    }
+
+    @Test
+    public void testMovementAnalysisMapsInventoryFieldsAndStatus() {
+        LocalDate start = LocalDate.of(2026, 1, 1);
+        LocalDate end = LocalDate.of(2026, 1, 10);
+        Map<String, Object> record = new HashMap<>();
+        record.put("name", "Medicine");
+        record.put("current_stock", new BigDecimal("20"));
+        record.put("qty_sold", new BigDecimal("12"));
+        record.put("avg_daily_sales", new BigDecimal("1.20"));
+        record.put("status", "FAST MOVING");
+        when(analyticsDAO.getMovementAnalysisPage(start, end, 0, 25)).thenReturn(List.of(record));
+
+        ReportGenerationService.ReportResult result = service.generatePaginatedReportPage(
+                "MOVEMENT_ANALYSIS", start, end, null, null, 0, 25);
+
+        assertEquals(List.of("Medicine", "20", "12", "1", "FAST MOVING"), result.data.get(0));
     }
 }

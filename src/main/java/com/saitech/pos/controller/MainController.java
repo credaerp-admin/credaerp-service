@@ -18,6 +18,8 @@ import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TrainingModeService;
 import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.DatabaseInitializer;
 import com.saitech.pos.model.BusinessProfile;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
@@ -29,6 +31,7 @@ import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.input.KeyCode;
@@ -98,6 +101,7 @@ public class MainController implements Initializable {
     private Timeline clock;
     private Timeline sessionTimeline;
     private boolean isLoggedOut = false;
+    private boolean sessionExpiryDialogShown = false;
     private boolean updatingTrainingToggle = false;
 
     @Override
@@ -175,6 +179,33 @@ public class MainController implements Initializable {
         }
     }
 
+    /**
+     * Shows the shift-required message and navigates only after the modal alert
+     * has been dismissed. This prevents asynchronous controller alerts from
+     * remaining visible over the Day Closure screen.
+     */
+    public static void showShiftRequiredAndOpenDayClosure(String message) {
+        Runnable action = () -> {
+            Alert alert = new Alert(Alert.AlertType.WARNING);
+            alert.setTitle("Shift Required");
+            alert.setHeaderText("Till is Closed / No Active Shift");
+            alert.setContentText(message);
+            alert.getButtonTypes().setAll(ButtonType.OK);
+            alert.showAndWait();
+
+            MainController controller = activeController;
+            if (controller != null) {
+                controller.showDayClosure();
+            }
+        };
+
+        if (javafx.application.Platform.isFxApplicationThread()) {
+            action.run();
+        } else {
+            javafx.application.Platform.runLater(action);
+        }
+    }
+
     @FXML
     private void showMobileAppDownload() {
         try {
@@ -204,17 +235,26 @@ public class MainController implements Initializable {
             return;
         }
         stage.setOnCloseRequest(event -> {
-            DayClosureDAO dao = new DayClosureDAO();
-            if (dao.hasActiveShift() || dao.findStaleShift() != null) {
+            if (hasOpenShift()) {
                 event.consume();
-                Alert alert = new Alert(Alert.AlertType.WARNING);
-                alert.setTitle("Open Shift");
-                alert.setHeaderText("Please close the shift before exiting");
-                alert.setContentText("The till is still open. Complete Day Closure first so sales, payments, and cash reconciliation are captured correctly.");
-                alert.showAndWait();
-                showDayClosure();
+                showOpenShiftWarningAndDayClosure();
             }
         });
+    }
+
+    private boolean hasOpenShift() {
+        DayClosureDAO dao = new DayClosureDAO();
+        return dao.hasActiveShift() || dao.findStaleShift() != null;
+    }
+
+    /** Blocks both application exit and logout until the till is reconciled. */
+    private void showOpenShiftWarningAndDayClosure() {
+        Alert alert = new Alert(Alert.AlertType.WARNING);
+        alert.setTitle("Open Shift");
+        alert.setHeaderText("Please close the shift before exiting");
+        alert.setContentText("The till is still open. Complete Day Closure first so sales, payments, and cash reconciliation are captured correctly.");
+        alert.showAndWait();
+        showDayClosure();
     }
 
     private void checkShiftStatusOnStartup() {
@@ -443,20 +483,37 @@ public class MainController implements Initializable {
         if (Boolean.getBoolean("pos.test.mode")) {
             return;
         }
-        if (!SessionManager.isLoggedIn() && !isLoggedOut) {
+        // Do not call SessionManager.isLoggedIn() here: it performs the
+        // timeout audit and clears the tenant while this Timeline callback is
+        // still running. That races with dashboard refresh tasks and leaves
+        // the JavaFX thread without a tenant context.
+        if (SessionManager.getCurrentUser() != null
+                && SessionManager.isSessionExpired()
+                && !isLoggedOut
+                && !sessionExpiryDialogShown) {
+            sessionExpiryDialogShown = true;
+            if (sessionTimeline != null) {
+                sessionTimeline.stop();
+            }
             javafx.application.Platform.runLater(() -> {
                 if (isLoggedOut) return;
                 Alert alert = new Alert(Alert.AlertType.WARNING);
                 alert.setTitle("Session Expired");
                 alert.setHeaderText("Your session has expired due to inactivity.");
                 alert.setContentText("Please log in again to continue.");
-                alert.showAndWait();
-                logout();
+                alert.setOnHidden(event -> logout());
+                // A Timeline callback is part of JavaFX pulse/layout
+                // processing; showAndWait() is illegal at that point.
+                alert.show();
             });
         }
     }
 
     private void updateQuickStats() {
+        if (isLoggedOut || SessionManager.getCurrentUser() == null
+                || TenantContext.getOptionalTenantId() == null) {
+            return;
+        }
         javafx.concurrent.Task<DashboardStats> statsTask = new javafx.concurrent.Task<>() {
             @Override
             protected DashboardStats call() throws Exception {
@@ -631,6 +688,12 @@ public class MainController implements Initializable {
     @FXML
     private void logout() {
         if (isLoggedOut) return;
+
+        if (hasOpenShift()) {
+            showOpenShiftWarningAndDayClosure();
+            return;
+        }
+
         isLoggedOut = true;
 
         if (clock != null) clock.stop();
@@ -744,6 +807,7 @@ public class MainController implements Initializable {
             enableTrainingTask.setOnSucceeded(event -> {
                 try {
                     SessionManager.enableTrainingMode(enableTrainingTask.getValue());
+                    TenantContext.setSessionTenantId(enableTrainingTask.getValue().getTenantId());
                     CompanySettingsDAO.invalidateCache();
                     LicenseManager.invalidateCache();
                     reloadMainScene();
@@ -778,6 +842,9 @@ public class MainController implements Initializable {
         try {
             setTrainingModeBusy(true, "Environment: Returning to production...");
             SessionManager.disableTrainingMode();
+            TenantContext.setSessionTenantId(SessionManager.getLiveUser().getTenantId());
+            DatabaseUtil.switchDatabase(Constants.DB_URL);
+            DatabaseInitializer.initialize();
             CompanySettingsDAO.invalidateCache();
             LicenseManager.invalidateCache();
             reloadMainScene();

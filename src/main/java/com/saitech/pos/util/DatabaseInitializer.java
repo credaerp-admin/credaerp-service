@@ -24,6 +24,8 @@ import com.saitech.pos.model.BusinessProfile;
 public class DatabaseInitializer {
     private static final Logger logger = LoggerFactory.getLogger(DatabaseInitializer.class);
     private static final AtomicBoolean initialized = new AtomicBoolean(false);
+    private static final AtomicBoolean maintenanceTasksStarted = new AtomicBoolean(false);
+    private static volatile String initializedDatabaseUrl;
     /** Set true before pool closure so the pg_notify listener can exit silently. */
     private static final AtomicBoolean shuttingDown = new AtomicBoolean(false);
     // Check CredaERP home dir
@@ -44,12 +46,14 @@ public class DatabaseInitializer {
         if (TenantContext.getOptionalTenantId() == null) {
             TenantContext.bindConfiguredTenant();
         }
-        if (initialized.get() && DatabaseUtil.isConnectionHealthy()) {
+        if (initialized.get() && DatabaseUtil.getActiveDatabaseUrl().equals(initializedDatabaseUrl)
+                && DatabaseUtil.isConnectionHealthy()) {
             return;
         }
 
         synchronized (DatabaseInitializer.class) {
-            if (initialized.get() && DatabaseUtil.isConnectionHealthy()) {
+            if (initialized.get() && DatabaseUtil.getActiveDatabaseUrl().equals(initializedDatabaseUrl)
+                    && DatabaseUtil.isConnectionHealthy()) {
                 return;
             }
 
@@ -58,7 +62,7 @@ public class DatabaseInitializer {
                 // PHASE 1: Flyway Migration (Blocking)
                 // Ensures schema is correct before app logic starts.
                 org.flywaydb.core.Flyway flyway = org.flywaydb.core.Flyway.configure()
-                    .dataSource(Constants.DB_URL, Constants.DB_USER, Constants.DB_PASSWORD)
+                    .dataSource(DatabaseUtil.getActiveDatabaseUrl(), Constants.DB_USER, Constants.DB_PASSWORD)
                     .baselineOnMigrate(Constants.FLYWAY_BASELINE_ON_MIGRATE)
                     .baselineVersion("1")
                     .locations("classpath:db/migration")
@@ -148,6 +152,7 @@ public class DatabaseInitializer {
                 });
 
                 initialized.set(true);
+                initializedDatabaseUrl = DatabaseUtil.getActiveDatabaseUrl();
                 logger.info("Critical database initialization completed successfully.");
             } catch (Exception e) {
                 initialized.set(false);
@@ -163,6 +168,10 @@ public class DatabaseInitializer {
      * and weekly query planner maintenance (ANALYZE).
      */
     private static void startDatabaseMaintenanceTasks() {
+        if (!maintenanceTasksStarted.compareAndSet(false, true)) {
+            logger.info("Database maintenance tasks already started; skipping duplicate registration after database switch.");
+            return;
+        }
         // Capture tenant ID from current context (should be set by caller)
         Integer tenantId = TenantContext.getOptionalTenantId();
         if (tenantId == null || tenantId <= 0) {

@@ -16,13 +16,11 @@ public class GlobalExceptionHandler implements Thread.UncaughtExceptionHandler {
     @Override
     public void uncaughtException(Thread t, Throwable e) {
         AppLogger.logCritical("UncaughtException", "Uncaught exception in thread: " + t.getName(), e);
-        
-        if (Platform.isFxApplicationThread()) {
-            showErrorDialog(e);
-        } else {
-            // If not on FX thread, we might not be able to show a dialog immediately
-            Platform.runLater(() -> showErrorDialog(e));
-        }
+
+        // Always defer the dialog until the current JavaFX pulse has finished.
+        // Showing a nested modal dialog from a Timeline/layout callback causes
+        // "showAndWait is not allowed during animation or layout processing".
+        Platform.runLater(() -> showErrorDialog(e));
     }
 
     private void showErrorDialog(Throwable e) {
@@ -57,6 +55,6 @@ public class GlobalExceptionHandler implements Thread.UncaughtExceptionHandler {
         // Set expandable Exception into the dialog pane.
         alert.getDialogPane().setExpandableContent(expContent);
 
-        alert.showAndWait();
+        alert.show();
     }
 }

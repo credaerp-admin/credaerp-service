@@ -110,9 +110,15 @@ public class ReportGenerationService {
             case "purchaseReturnSummary" -> extendedReportDAO.getPurchaseReturnSummary(sDate, eDate);
             case "itemWiseSalesReturn" -> extendedReportDAO.getItemWiseSalesReturn(sDate, eDate);
             case "itemWisePurchaseReturn" -> extendedReportDAO.getItemWisePurchaseReturn(sDate, eDate);
+            case "brandSales" -> extendedReportDAO.getBrandWiseSales(sDate, eDate);
+            case "categorySales" -> extendedReportDAO.getCategoryWiseSales(sDate, eDate);
+            case "advanceOrderFulfillment" -> extendedReportDAO.getAdvanceOrderFulfillmentReport(sDate, eDate);
+            case "purchaseOrderAdjustment" -> extendedReportDAO.getPurchaseOrderAdjustments(sDate, eDate);
             case "freeQty" -> extendedReportDAO.getFreeQuantitySummary(sDate, eDate);
             case "groupwiseStockValue" -> extendedReportDAO.getGroupwiseStockValue();
             case "vendorwiseStock" -> extendedReportDAO.getVendorwiseStock();
+            case "inventoryAging" -> extendedReportDAO.getInventoryAgingReport();
+            case "movementAnalysisExtended" -> extendedReportDAO.getInventoryMovementAnalysis();
             case "stockRegister" -> extendedReportDAO.getStockRegister(sDate, eDate);
             case "customerLedger" -> extendedReportDAO.getCustomerLedger(sDate, eDate);
             case "vendorLedger" -> extendedReportDAO.getVendorLedger(sDate, eDate);
@@ -205,8 +211,8 @@ public class ReportGenerationService {
         List<Map<String, Object>> docs = analyticsDAO.getDoctorPerformance(s, e);
         List<List<String>> data = docs.stream().map(d -> Arrays.asList(
             Objects.toString(d.get("doctor"), "Unknown"),
-            Objects.toString(d.get("visits"), "0"),
-            formatAmount(d.get("revenue")),
+            Objects.toString(d.get("visit_count"), "0"),
+            formatAmount(d.get("total_net")),
             formatAmount(d.get("apv"))
         )).collect(Collectors.toList());
         return new ReportResult(data, new HashMap<>());
@@ -253,9 +259,13 @@ public class ReportGenerationService {
     public ReportResult generateReorderReport() {
         List<Map<String, Object>> items = analyticsDAO.getReorderList();
         List<List<String>> data = items.stream().map(i -> Arrays.asList(
-            (String) i.get("name"),
+            Objects.toString(i.get("name"), "-"),
+            Objects.toString(i.get("category"), "-"),
+            Objects.toString(i.get("manufacturer"), "-"),
             Objects.toString(i.get("stock"), "0"),
-            Objects.toString(i.get("reorder_level"), "0")
+            Objects.toString(i.get("reorder_level"), "0"),
+            Objects.toString(i.get("suggested_order"), "0"),
+            Objects.toString(i.get("priority"), "-" )
         )).collect(Collectors.toList());
         return new ReportResult(data, new HashMap<>());
     }
@@ -487,7 +497,7 @@ public class ReportGenerationService {
             case "SALES_REGISTER" -> mapSalesInvoicesToData(saleDAO.getInvoicesPage("", sDT, eDT, offset, limit));
             case "PURCHASE_REGISTER" -> mapPurchaseInvoicesToData(purchaseDAO.getPurchaseInvoicesPage("", sDT, eDT, offset, limit));
             case "MOVEMENT_ANALYSIS" -> mapMovementToData(analyticsDAO.getMovementAnalysisPage(sD, eD, offset, limit));
-            case "RETURNS_REGISTER" -> mapGenericMapToData(analyticsDAO.getReturnsRegisterPage(sD, eD, offset, limit), new String[]{"no", "ref_invoice", "date", "type", "net", "reason"});
+            case "RETURNS_REGISTER" -> mapGenericMapToData(analyticsDAO.getReturnsRegisterPage(sD, eD, offset, limit), new String[]{"no", "ref_invoice", "date", "type", "total_net", "reason"});
             case "SCHEDULE_H1" -> mapGenericMapToData(h1RegisterDAO.getH1RecordsPage(sDT, eDT, offset, limit), new String[]{"invoice_date", "item_name", "batch_no", "net_content", "customer_name", "doctor_name", "quantity"});
             case "NARCOTICS_REGISTER" -> mapGenericMapToData(h1RegisterDAO.getNarcoticsRecordsPage(sDT, eDT, offset, limit), new String[]{"dispensed_at", "item_name", "net_content", "quantity", "customer_name", "doctor_name", "doctor_registration_no"});
             case "GSTR1" -> mapGstr1ToData(taxReportDAO.getGSTR1ReportPage(sD, eD, offset, limit));
@@ -623,7 +633,13 @@ public class ReportGenerationService {
     }
 
     private List<List<String>> mapMovementToData(List<Map<String, Object>> recs) {
-        return recs.stream().map(r -> Arrays.asList(Objects.toString(r.get("item_name"), ""), formatQuantity(r.get("stock_qty")), formatQuantity(r.get("sold_qty")), formatQuantity(r.get("avg_daily_sales")), Objects.toString(r.get("status"), ""))).collect(Collectors.toList());
+        return recs.stream().map(r -> Arrays.asList(
+                Objects.toString(r.get("name"), ""),
+                formatQuantity(r.get("current_stock")),
+                formatQuantity(r.get("qty_sold")),
+                formatQuantity(r.get("avg_daily_sales")),
+                Objects.toString(r.get("status"), "")
+        )).collect(Collectors.toList());
     }
 
     private List<List<String>> mapGstr1ToData(List<Map<String, Object>> recs) {

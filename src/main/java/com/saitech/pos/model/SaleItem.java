@@ -13,6 +13,8 @@ public class SaleItem {
     private int id;
     private int salesId;
     private int itemId;
+    /** Transient catalog barcode used to synchronize the live POS cart with mobile. */
+    private transient String barcode;
     private int batchId;
     private Integer variantId;
     private String variantName;
@@ -74,6 +76,11 @@ public class SaleItem {
      */
     public BigDecimal getUnitRatio() {
         return unitRatio != null && unitRatio.compareTo(BigDecimal.ZERO) > 0 ? unitRatio : BigDecimal.ONE;
+    }
+
+    /** Item-master guard for selling individual pieces. */
+    public boolean allowsLooseSale() {
+        return isLoose;
     }
 
     public int getTotalPieces() {
