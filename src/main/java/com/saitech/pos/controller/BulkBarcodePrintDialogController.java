@@ -6,6 +6,7 @@ import com.saitech.pos.model.ItemBatch;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.Capabilities;
 import com.saitech.pos.util.PrinterUtil;
+import com.saitech.pos.util.Gs1BarcodeUtil;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -90,7 +91,9 @@ public class BulkBarcodePrintDialogController implements Initializable {
             "38mm x 25mm",
             "A4 Sheet (3x8 Grid - 24 Labels)",
             "A4 Sheet (3x10 Grid - 30 Labels)",
-            "A4 Sheet (4x10 Grid - 40 Labels)"
+            "A4 Sheet (4x10 Grid - 40 Labels)",
+            "A4 Sheet (4x12 Grid - 48 Labels)",
+            "A4 Sheet (5x12 Grid - 60 Labels)"
         ));
         // Ordinary printers are the most common setup; thermal users can
         // select a roll size without changing the rest of the workflow.
@@ -131,7 +134,11 @@ public class BulkBarcodePrintDialogController implements Initializable {
                     packs = 1;
                 }
             }
-            int copies = packs > 0 ? packs : 1;
+            // Zero stock has no current batch to identify. Keep the row
+            // printable as a generic product/shelf barcode, but require the
+            // operator to enter copies explicitly instead of inventing a
+            // batch label with a misleading default copy.
+            int copies = packs > 0 ? packs : 0;
             rows.add(new PrintRow(item, packs, copies));
         }
         selectedItemsTable.setItems(rows);
@@ -150,7 +157,11 @@ public class BulkBarcodePrintDialogController implements Initializable {
                         try {
                             List<ItemBatch> batches = itemDAO.getBatchesForItem(row.getItem().getId());
                             if (batches != null && !batches.isEmpty()) {
-                                row.setActiveBatch(batches.get(0));
+                                row.setActiveBatch(batches.stream()
+                                        .filter(batch -> batch.getQuantity() > 0
+                                                && (batch.getExpiryDate() == null
+                                                || !batch.getExpiryDate().isBefore(java.time.LocalDate.now())))
+                                        .findFirst().orElse(null));
                             }
                         } catch (Exception e) {
                             logger.error("Error loading batches for row: {}", row.getName(), e);
@@ -209,7 +220,13 @@ public class BulkBarcodePrintDialogController implements Initializable {
             item.getBarcode() : "890000000000";
         prevBarcodeText.setText(barcodeVal);
         
-        Image barcodeImg = generateBarcodeFx(barcodeVal);
+        String gs1Payload = Gs1BarcodeUtil.buildDataMatrixPayload(
+                barcodeVal,
+                row.getActiveBatch() != null ? row.getActiveBatch().getBatchNo() : "",
+                row.getActiveBatch() != null && row.getActiveBatch().getExpiryDate() != null
+                        ? row.getActiveBatch().getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy"))
+                        : "").orElse(null);
+        Image barcodeImg = generateBarcodeFx(gs1Payload != null ? gs1Payload : barcodeVal, gs1Payload != null);
         if (barcodeImg != null) {
             prevBarcodeImage.setImage(barcodeImg);
             prevBarcodeImage.setVisible(true);
@@ -242,11 +259,15 @@ public class BulkBarcodePrintDialogController implements Initializable {
         }
     }
  
-    private Image generateBarcodeFx(String data) {
+    private Image generateBarcodeFx(String data, boolean gs1) {
         if (data == null || data.isBlank()) return null;
         try {
+            java.util.Map<com.google.zxing.EncodeHintType, Object> hints = new java.util.HashMap<>();
+            hints.put(com.google.zxing.EncodeHintType.MARGIN, 1);
+            if (gs1) hints.put(com.google.zxing.EncodeHintType.GS1_FORMAT, Boolean.TRUE);
             com.google.zxing.common.BitMatrix matrix = new com.google.zxing.MultiFormatWriter().encode(
-                    data, com.google.zxing.BarcodeFormat.CODE_128, 240, 50);
+                    data, gs1 ? com.google.zxing.BarcodeFormat.DATA_MATRIX : com.google.zxing.BarcodeFormat.CODE_128,
+                    gs1 ? 80 : 240, gs1 ? 80 : 50, hints);
             BufferedImage img = com.google.zxing.client.j2se.MatrixToImageWriter.toBufferedImage(matrix);
             return SwingFXUtils.toFXImage(img, null);
         } catch (Exception e) {

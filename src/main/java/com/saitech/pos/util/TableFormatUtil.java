@@ -144,6 +144,7 @@ public class TableFormatUtil {
             private final Text textNode = new Text();
             private final Tooltip tooltip = new Tooltip();
             private final Label badgeNode = new Label();
+            private String normalBadgeStyle = "";
 
             {
                 setAlignment(Pos.CENTER_LEFT);
@@ -179,7 +180,8 @@ public class TableFormatUtil {
 
                     if (isBadgeColumn(col.getText())) {
                         badgeNode.setText(itemString);
-                        badgeNode.setStyle(resolveBadgeStyle(itemString));
+                        normalBadgeStyle = resolveBadgeStyle(itemString);
+                        badgeNode.setStyle(normalBadgeStyle);
                         setGraphic(badgeNode);
                         setAlignment(Pos.CENTER);
                     } else {
@@ -220,7 +222,24 @@ public class TableFormatUtil {
 
                     tooltip.setText(itemString);
                     setTooltip(tooltip);
+                    applySelectedTextColor();
                 }
+            }
+
+            @Override
+            public void updateSelected(boolean selected) {
+                super.updateSelected(selected);
+                applySelectedTextColor();
+            }
+
+            private void applySelectedTextColor() {
+                if (isEmpty()) return;
+                boolean rowSelected = getTableRow() != null && getTableRow().isSelected();
+                String fill = rowSelected ? "white" : "-t-text-primary";
+                textNode.setStyle("-fx-font-family: 'Inter', 'Segoe UI', sans-serif; -fx-font-size: 13px; -fx-fill: " + fill + ";");
+                badgeNode.setStyle(rowSelected
+                        ? "-fx-background-color: rgba(255,255,255,0.18); -fx-text-fill: white; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;"
+                        : normalBadgeStyle);
             }
         });
     }

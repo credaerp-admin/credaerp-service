@@ -7,5 +7,10 @@ package com.saitech.pos.event;
 public record RemoteScanEvent(
         String barcode,
         int quantity,
-        String deviceId
-) {}
+        String deviceId,
+        String batchNo
+) {
+    public RemoteScanEvent(String barcode, int quantity, String deviceId) {
+        this(barcode, quantity, deviceId, null);
+    }
+}

@@ -7,6 +7,7 @@ import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.Capabilities;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.PrinterUtil;
+import com.saitech.pos.util.Gs1BarcodeUtil;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -74,7 +75,9 @@ public class BarcodePrintDialogController implements Initializable {
             "38mm x 25mm",
             "A4 Sheet (3x8 Grid - 24 Labels)",
             "A4 Sheet (3x10 Grid - 30 Labels)",
-            "A4 Sheet (4x10 Grid - 40 Labels)"
+            "A4 Sheet (4x10 Grid - 40 Labels)",
+            "A4 Sheet (4x12 Grid - 48 Labels)",
+            "A4 Sheet (5x12 Grid - 60 Labels)"
         ));
         // A4 is the safest first-run choice because it works with ordinary
         // office printers. Thermal customers can still select a roll size.
@@ -242,7 +245,9 @@ public class BarcodePrintDialogController implements Initializable {
             item.getBarcode() : "890000000000";
         prevBarcodeText.setText(barcodeVal);
         
-        Image barcodeImg = generateBarcodeFx(barcodeVal);
+        String gs1Payload = Gs1BarcodeUtil.buildDataMatrixPayload(
+                barcodeVal, batchNoField.getText(), expiryField.getText()).orElse(null);
+        Image barcodeImg = generateBarcodeFx(gs1Payload != null ? gs1Payload : barcodeVal, gs1Payload != null);
         if (barcodeImg != null) {
             prevBarcodeImage.setImage(barcodeImg);
             prevBarcodeImage.setVisible(true);
@@ -275,11 +280,15 @@ public class BarcodePrintDialogController implements Initializable {
         }
     }
 
-    private Image generateBarcodeFx(String data) {
+    private Image generateBarcodeFx(String data, boolean gs1) {
         if (data == null || data.isBlank()) return null;
         try {
+            java.util.Map<com.google.zxing.EncodeHintType, Object> hints = new java.util.HashMap<>();
+            hints.put(com.google.zxing.EncodeHintType.MARGIN, 1);
+            if (gs1) hints.put(com.google.zxing.EncodeHintType.GS1_FORMAT, Boolean.TRUE);
             com.google.zxing.common.BitMatrix matrix = new com.google.zxing.MultiFormatWriter().encode(
-                    data, com.google.zxing.BarcodeFormat.CODE_128, 240, 50);
+                    data, gs1 ? com.google.zxing.BarcodeFormat.DATA_MATRIX : com.google.zxing.BarcodeFormat.CODE_128,
+                    gs1 ? 80 : 240, gs1 ? 80 : 50, hints);
             BufferedImage img = com.google.zxing.client.j2se.MatrixToImageWriter.toBufferedImage(matrix);
             return SwingFXUtils.toFXImage(img, null);
         } catch (Exception e) {

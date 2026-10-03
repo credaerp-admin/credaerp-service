@@ -52,6 +52,7 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.SelectionMode;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.ListCell;
+import javafx.application.Platform;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Tooltip;
 import javafx.scene.control.cell.PropertyValueFactory;
@@ -286,6 +287,11 @@ public class InventoryController implements Initializable {
     private void setupTable() {
         TableFormatUtil.configureStandardTable(itemTable);
         itemTable.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
+        // Custom cells render labels/Text nodes and may not receive a cell-level
+        // selection callback when the row selection changes. Refresh once after
+        // the selection settles so every column reapplies its selected contrast.
+        itemTable.getSelectionModel().selectedItemProperty().addListener((obs, oldItem, newItem) ->
+                Platform.runLater(itemTable::refresh));
         
         // Unbind any conflicting column properties
         nameCol.prefWidthProperty().unbind();
@@ -377,7 +383,21 @@ public class InventoryController implements Initializable {
                     }
                     setText(null);
                     setGraphic(vBox);
+                    applySelectedTextColor();
                 }
+            }
+
+            @Override
+            public void updateSelected(boolean selected) {
+                super.updateSelected(selected);
+                applySelectedTextColor();
+            }
+
+            private void applySelectedTextColor() {
+                if (isEmpty()) return;
+                boolean selected = getTableRow() != null && getTableRow().isSelected();
+                nameLbl.setTextFill(javafx.scene.paint.Color.web(selected ? "#FFFFFF" : "#0F172A"));
+                genericLbl.setTextFill(javafx.scene.paint.Color.web(selected ? "#E2E8F0" : "#64748B"));
             }
         });
 
@@ -452,7 +472,7 @@ public class InventoryController implements Initializable {
             Item item = cellData.getValue();
             return new javafx.beans.property.SimpleStringProperty(item != null ? item.getPackingDisplay() : "");
         });
-        netContentCol.setStyle("-fx-alignment: CENTER; -fx-text-fill: -t-text-muted;");
+        netContentCol.setStyle("-fx-alignment: CENTER;");
 
         stockCol.setCellValueFactory(cellData -> new javafx.beans.property.SimpleObjectProperty<>(cellData.getValue()));
         stockCol.setCellFactory(column -> new TableCell<Item, Item>() {

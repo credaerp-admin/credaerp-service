@@ -190,6 +190,29 @@ public class ItemDAO {
         return items;
     }
 
+    /**
+     * Loads the active catalog without the general-purpose item cache. Stock
+     * changes must be visible immediately to connected mobile catalog clients.
+     */
+    public List<Item> getAllItemsFresh() {
+        List<Item> items = new ArrayList<>();
+        String sql = ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS +
+                "WHERE i.is_active = true AND i.tenant_id = ? " +
+                "ORDER BY i.name";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    items.add(mapResultSetToItem(rs));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error retrieving fresh catalog items", e);
+        }
+        return items;
+    }
+
     private Item findSingleTemplate(String whereClause, Object... params) {
         String sql = ITEM_SELECT_FIELDS + ITEM_MASTER_JOINS + whereClause;
 

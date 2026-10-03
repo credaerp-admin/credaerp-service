@@ -34,6 +34,7 @@ import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.PosWorkflowContext;
 import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.PharmacyQuantityUtil;
+import com.saitech.pos.util.Gs1BarcodeUtil;
 import com.saitech.pos.util.TableFormatUtil;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -551,8 +552,12 @@ public class POSController implements Initializable {
     }
 
     private void addSelectedItemToBill(Item item) {
+        addSelectedItemToBill(item, null);
+    }
+
+    private void addSelectedItemToBill(Item item, Gs1BarcodeUtil.Parsed gs1) {
         if (item != null) {
-            if (Capabilities.supportsVariants() || smartBillingToggle.isSelected()) {
+            if (gs1 == null && (Capabilities.supportsVariants() || smartBillingToggle.isSelected())) {
                 // If it's a direct SKU barcode scan, we should resolve variant instantly
                 String input = searchField.getText().trim();
                 ItemVariant skuResolvedVariant = variantDAO.getVariantBySku(input);
@@ -585,7 +590,18 @@ public class POSController implements Initializable {
                 protected void succeeded() {
                     List<ItemBatch> batches = getValue();
                     List<ItemBatch> sellableBatches = filterSellableBatches(batches, LocalDate.now());
-                    if (sellableBatches.isEmpty()) {
+                    if (gs1 != null) {
+                        ItemBatch exactBatch = sellableBatches.stream()
+                                .filter(batch -> gs1.batch().equalsIgnoreCase(batch.getBatchNo()))
+                                .findFirst().orElse(null);
+                        if (exactBatch == null) {
+                            showAlert("Scanned batch " + gs1.batch() + " was not found or is not sellable for "
+                                    + item.getName() + ".", Alert.AlertType.WARNING);
+                            rearmBarcodeScanner(true);
+                        } else {
+                            addItemToBill(item, exactBatch, null);
+                        }
+                    } else if (sellableBatches.isEmpty()) {
                         handleNoSellableBatches(item, true);
                     } else if (sellableBatches.size() == 1) {
                         // Only one sellable batch — add directly (no interruption)
@@ -1307,7 +1323,7 @@ public class POSController implements Initializable {
                     // Direct Resolution: Add to bill skipping variant selector
                     addItemToBill(result.variantResolution.getItem(), null, result.variantResolution.getVariant());
                 } else if (result.item != null) {
-                    addSelectedItemToBill(result.item);
+                    addSelectedItemToBill(result.item, result.gs1);
                 } else if (result.multipleItems != null) {
                     showItemSelectionDialog(result.multipleItems);
                 } else {
@@ -4130,13 +4146,19 @@ public class POSController implements Initializable {
      */
     private void handleRemoteScan(com.saitech.pos.event.RemoteScanEvent event) {
         String barcode = event.barcode();
+        Gs1BarcodeUtil.Parsed gs1 = Gs1BarcodeUtil.parse(barcode).orElse(null);
         int qty = Math.max(1, event.quantity());
         logger.info("Remote scan: barcode={}, qty={}, device={}", barcode, qty, event.deviceId());
 
         AppExecutor.runTask(new Task<Item>() {
             @Override
             protected Item call() {
-                return itemDAO.findByBarcode(barcode);
+                String lookup = gs1 != null ? gs1.gtin() : barcode;
+                Item item = itemDAO.findByBarcode(lookup);
+                if (item == null && gs1 != null) {
+                    item = itemDAO.findByBarcode(lookup.replaceFirst("^0+", ""));
+                }
+                return item;
             }
 
             @Override
@@ -4170,7 +4192,41 @@ public class POSController implements Initializable {
                 // 4. Resolve batch (same as keyboard scan)
                 java.util.List<ItemBatch> batches = itemDAO.getBatchesForSale(item.getId(), null);
                 java.util.List<ItemBatch> sellable = filterSellableBatches(batches, java.time.LocalDate.now());
-                ItemBatch batch = sellable.isEmpty() ? null : sellable.get(0);
+                ItemBatch scannedBatch = gs1 == null ? null : sellable.stream()
+                        .filter(candidate -> gs1.batch().equalsIgnoreCase(candidate.getBatchNo()))
+                        .findFirst().orElse(null);
+                ItemBatch requestedBatch = event.batchNo() == null || event.batchNo().isBlank()
+                        ? null
+                        : sellable.stream()
+                        .filter(candidate -> event.batchNo().equalsIgnoreCase(candidate.getBatchNo()))
+                        .findFirst().orElse(null);
+                if (event.batchNo() != null && !event.batchNo().isBlank() && requestedBatch == null) {
+                    String message = "Batch " + event.batchNo() + " was not found or is not available for " + item.getName();
+                    if (ws != null) {
+                        ws.broadcast(com.saitech.pos.service.ScannerWebSocketServer.buildMessage("ERROR", m -> {
+                            m.put("barcode", barcode);
+                            m.put("message", message);
+                        }));
+                    }
+                    showScannerNotification("⚠️ " + message, false);
+                    return;
+                }
+                if (gs1 != null && scannedBatch == null) {
+                    String message = "Scanned batch " + gs1.batch() + " was not found or is not sellable for "
+                            + item.getName();
+                    if (ws != null) {
+                        ws.broadcast(com.saitech.pos.service.ScannerWebSocketServer.buildMessage(
+                                "ERROR", m -> {
+                                    m.put("barcode", barcode);
+                                    m.put("message", message);
+                                }));
+                    }
+                    showScannerNotification("⚠️ " + message, false);
+                    return;
+                }
+                ItemBatch batch = requestedBatch != null
+                        ? requestedBatch
+                        : (gs1 != null ? scannedBatch : (sellable.isEmpty() ? null : sellable.get(0)));
 
                 // Mobile-only stock guard rail. The normal POS flow below is
                 // intentionally left unchanged; remote scans must never fall
@@ -4378,7 +4434,8 @@ public class POSController implements Initializable {
                 java.util.List<Item> searchResult = itemDAO.searchItems(event.barcode());
                 if (searchResult.isEmpty()) return null;
                 Item matched = searchResult.get(0);
-                java.util.List<com.saitech.pos.model.ItemBatch> batches = itemDAO.getBatchesForItem(matched.getId());
+                java.util.List<com.saitech.pos.model.ItemBatch> batches = filterSellableBatches(
+                        itemDAO.getBatchesForSale(matched.getId(), null), java.time.LocalDate.now());
                 java.util.Map<String, Object> res = new java.util.HashMap<>();
                 res.put("item", matched);
                 res.put("batches", batches);
@@ -4435,7 +4492,7 @@ public class POSController implements Initializable {
             @Override
             protected java.util.List<Item> call() {
                 // Return all active items for the mobile scanner catalog
-                return itemDAO.getAllItems();
+                return itemDAO.getAllItemsFresh();
             }
 
             @Override
@@ -4458,6 +4515,7 @@ public class POSController implements Initializable {
                         n.put("taxPercent", item.getTaxPercentage() != null ? item.getTaxPercentage().toPlainString() : "0");
                         n.put("unitCode",   item.getUnitCode()      != null ? item.getUnitCode()      : "");
                         n.put("category",   item.getCategoryName()  != null ? item.getCategoryName()  : "");
+                        n.put("availableNetQty", Math.max(0, item.getCurrentStock()));
                     }
                     root.put("syncedAt", java.time.Instant.now().toString());
                     ws.send(event.requesterConn(), om.writeValueAsString(root));

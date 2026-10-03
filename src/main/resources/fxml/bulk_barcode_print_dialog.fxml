@@ -5,7 +5,7 @@
 <?import javafx.scene.layout.*?>
 <?import javafx.scene.image.ImageView?>
  
-<VBox spacing="0" prefWidth="800" prefHeight="520"
+<VBox spacing="0" prefWidth="980" prefHeight="700" minWidth="900" minHeight="650"
       styleClass="form-container"
       stylesheets="@../css/style.css"
       xmlns="http://javafx.com/javafx/17"
@@ -26,7 +26,7 @@
     </HBox>
  
     <!-- ══ BODY split-panel ═════════════════════════════════════════ -->
-    <HBox spacing="20" VBox.vgrow="ALWAYS" style="-fx-padding: 20 24;">
+    <HBox spacing="20" VBox.vgrow="ALWAYS" style="-fx-padding: 14 24 18 24;">
         
         <!-- LEFT: Table of selected items -->
         <VBox spacing="10" HBox.hgrow="ALWAYS" prefWidth="480">
@@ -43,7 +43,7 @@
         </VBox>
  
         <!-- RIGHT: Layout Options, Live Preview, Actions -->
-        <VBox spacing="15" prefWidth="260" alignment="TOP_CENTER">
+        <VBox spacing="12" prefWidth="360" minWidth="340" alignment="TOP_CENTER">
             
             <!-- Customization Card -->
             <VBox spacing="10" styleClass="card" style="-fx-padding: 12;">
@@ -93,12 +93,12 @@
             </VBox>
  
             <!-- Status and Action Buttons -->
-            <VBox spacing="8" alignment="CENTER" maxWidth="Infinity">
+            <VBox spacing="6" alignment="CENTER" maxWidth="Infinity">
                 <Label fx:id="statusLabel" text="Ready to print" style="-fx-font-size: 11px; -fx-text-fill: -t-text-muted;" wrapText="true" alignment="CENTER"/>
-                <HBox spacing="10" alignment="CENTER" maxWidth="Infinity">
-                    <Button fx:id="cancelBtn" onAction="#handleCancel" text="Cancel" styleClass="action-button" style="-fx-pref-width: 100px; -fx-background-color: -t-surface; -fx-text-fill: -t-text-muted; -fx-border-color: -t-border; -fx-border-width: 1; -fx-border-radius: 6;" />
-                    <Button fx:id="savePdfBtn" onAction="#handleSavePdf" text="💾 Save PDF" styleClass="action-button" style="-fx-pref-width: 110px;" />
-                    <Button fx:id="printBtn" onAction="#handlePrint" text="🏷️ Print All" styleClass="action-button, success" style="-fx-pref-width: 120px;" />
+                <HBox spacing="6" alignment="CENTER" maxWidth="Infinity">
+                    <Button fx:id="cancelBtn" onAction="#handleCancel" text="Cancel" styleClass="action-button" style="-fx-pref-width: 92px; -fx-background-color: -t-surface; -fx-text-fill: -t-text-muted; -fx-border-color: -t-border; -fx-border-width: 1; -fx-border-radius: 6;" />
+                    <Button fx:id="savePdfBtn" onAction="#handleSavePdf" text="💾 Save PDF" styleClass="action-button" style="-fx-pref-width: 108px;" />
+                    <Button fx:id="printBtn" onAction="#handlePrint" text="🏷️ Print All" styleClass="action-button, success" style="-fx-pref-width: 112px;" />
                 </HBox>
             </VBox>
         </VBox>
