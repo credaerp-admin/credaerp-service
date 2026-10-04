@@ -67,6 +67,10 @@ public final class BusinessChatService {
             if (containsAny(question, "cash sale", "cash sales", "upi sale", "upi sales", "card sale", "card sales", "credit sale", "credit sales", "payment mode", "payment method", "cash upi card")) {
                 return paymentModeResponse(connection, tenantId);
             }
+            if (containsAny(question, "customer payment", "customer collection", "collection received", "cash collected", "payment received", "supplier payment", "vendor payment", "supplier paid", "vendor paid", "payment made", "payment history")) {
+                DateRange paymentPeriod = requestedPeriod != null ? requestedPeriod : new DateRange(LocalDate.now(), LocalDate.now(), "Today’s");
+                return paymentActivityResponse(connection, tenantId, paymentPeriod);
+            }
             if (containsAny(question, "top customer", "best customer", "highest customer", "customer buys most", "which customer buys")) {
                 return topCustomerResponse(connection, tenantId);
             }
@@ -85,6 +89,12 @@ public final class BusinessChatService {
             if (containsAny(question, "vendor due", "vendor balance", "supplier due", "supplier baki", "vendor paona", "supplier paona", "supplier hisab", "vendor baki", "vendor pending", "supplier pending", "pending vendor", "pending supplier", "vendor outstanding", "supplier outstanding", "vendor credit", "supplier credit", "credit to vendor")) {
                 return supplierBalanceResponse(connection, tenantId, rawQuestion);
             }
+            // Keep recommendation questions ahead of broad inventory/stock
+            // matching. “What medicine should I order?” is a procurement
+            // decision, not a request to print the whole inventory.
+            if (isReorderQuestion(question)) {
+                return reorderRecommendationResponse(connection, tenantId);
+            }
             if (isInventorySummaryQuestion(question)) {
                 return inventoryResponse(connection, tenantId, question);
             }
@@ -94,11 +104,43 @@ public final class BusinessChatService {
             if (containsAny(question, "dead stock", "dead inventory", "slow moving", "slow selling", "not sold", "no sale", "non moving", "unsold medicine")) {
                 return deadStockResponse(connection, tenantId);
             }
-            if (containsAny(question, "what medicine should order", "which medicine should order", "what to order", "what should i order", "purchase suggestion", "order suggestion", "reorder suggestion", "restock suggestion", "order kora uchit", "ki order korbo", "koto order", "medicine order")) {
-                return reorderRecommendationResponse(connection, tenantId);
-            }
             if (containsAny(question, "day close", "day closure", "eod", "din bondho", "din sesh", "closing hoyeche", "cash closing")) {
                 return dayClosureResponse(connection, tenantId);
+            }
+            if (containsAny(question, "business overview", "business health", "owner dashboard", "owner summary", "overall business", "complete business", "360 view", "business status", "shop summary", "complete report", "aaj ka complete hisab", "ajker complete hisab", "business kemon", "business kaisa")) {
+                return businessOverviewResponse(connection, tenantId);
+            }
+            if (containsAny(question, "held bill", "held sale", "parked bill", "saved bill", "pending bill", "hold sale")) {
+                return heldSalesResponse(connection, tenantId);
+            }
+            if (containsAny(question, "advance order", "pre order", "pre-order", "customer order", "special order", "advance booking")) {
+                return advanceOrderResponse(connection, tenantId);
+            }
+            if (containsAny(question, "purchase invoice", "purchase bill", "supplier invoice", "vendor invoice")) {
+                return purchaseInvoiceResponse(connection, tenantId, rawQuestion);
+            }
+            if (containsAny(question, "stock adjustment", "inventory adjustment", "stock adjusted", "stock audit", "stock correction")) {
+                return stockAdjustmentResponse(connection, tenantId);
+            }
+            if (containsAny(question, "sales return", "sale return", "customer return", "refund", "credit note", "return received")) {
+                DateRange returnPeriod = requestedPeriod != null ? requestedPeriod : currentMonthPeriod();
+                return returnSummaryResponse(connection, tenantId, returnPeriod, true);
+            }
+            if (containsAny(question, "purchase return", "vendor return", "supplier return", "debit note", "return to vendor", "return to supplier")) {
+                DateRange returnPeriod = requestedPeriod != null ? requestedPeriod : currentMonthPeriod();
+                return returnSummaryResponse(connection, tenantId, returnPeriod, false);
+            }
+            if (containsAny(question, "cash in hand", "cash expected", "cash variance", "till balance", "cash register", "cash reconciliation", "cash milan", "cash koto ache")) {
+                return cashReconciliationResponse(connection, tenantId);
+            }
+            if (containsAny(question, "stock forecast", "forecast stock", "demand forecast", "predict demand", "days of cover", "stockout risk", "stock out risk", "how many days stock", "stock koto din cholbe")) {
+                return forecastResponse(connection, tenantId, rawQuestion);
+            }
+            if (containsAny(question, "data quality", "missing data", "incomplete data", "missing barcode", "missing hsn", "missing rack", "missing purchase rate", "inventory data check", "audit data")) {
+                return dataQualityResponse(connection, tenantId);
+            }
+            if (containsAny(question, "latest sale", "last sale", "recent sale", "last bill", "latest bill", "last invoice", "recent invoice")) {
+                return latestSaleResponse(connection, tenantId);
             }
             if (containsAny(question, "profit", "margin", "munafa", "munapha", "labh", "lab", "gross profit", "net profit", "profit koto")) {
                 YearMonth month = YearMonth.now();
@@ -123,6 +165,13 @@ public final class BusinessChatService {
                 return productResponse(connection, tenantId, rawQuestion);
             }
             if (containsAny(question, "gst", "gstr", "tax", "return", "itc", "2b", "tax koto", "gst koto", "filing")) {
+                if (containsAny(question, "gst summary", "gst total", "tax summary", "tax total", "this month gst", "today gst", "gstr summary")) {
+                    YearMonth taxMonth = YearMonth.now();
+                    DateRange taxPeriod = requestedPeriod != null
+                            ? requestedPeriod
+                            : new DateRange(taxMonth.atDay(1), taxMonth.atEndOfMonth(), "This month’s");
+                    return taxSummaryResponse(connection, tenantId, taxPeriod);
+                }
                 return new ChatResponse("I can help with GST totals, GSTR-1/GSTR-3B summaries, ITC, and filing status. Please ask a specific question such as ‘this month GST’ or open GST Filing for the full return.", "gst_help", false);
             }
             if (containsAny(question, "help", "what can you do", "ki korte paro", "ki korte paren", "kya kar sakte", "what questions", "how can you help")) {
@@ -193,7 +242,7 @@ public final class BusinessChatService {
         List<String> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant);
-            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + rs.getString(1) + " — " + rs.getInt(2) + " left (reorder " + rs.getInt(3) + ")"); }
+            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — " + rs.getInt(2) + " left (reorder " + rs.getInt(3) + ")"); }
         }
         return new ChatResponse(rows.isEmpty() ? "No items are currently at or below their reorder level." : "Low-stock items:\n" + String.join("\n", rows), "low_stock", false);
     }
@@ -203,7 +252,7 @@ public final class BusinessChatService {
         List<String> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant);
-            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + rs.getString(1) + " — batch " + rs.getString(2) + ", " + rs.getDate(3) + ", qty " + rs.getInt(4)); }
+            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — batch " + safe(rs.getString(2)) + ", " + safe(rs.getDate(3)) + ", qty " + rs.getInt(4)); }
         }
         return new ChatResponse(rows.isEmpty() ? "No positive-stock batches expire within the next 90 days." : "Expiry watch (next 90 days):\n" + String.join("\n", rows), "expiry", false);
     }
@@ -222,7 +271,7 @@ public final class BusinessChatService {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     String location = rs.getString(4);
-                    rows.add("• " + rs.getString(1) + " — rack/shelf " + rs.getString(3)
+                    rows.add("• " + safe(rs.getString(1)) + " — rack/shelf " + safe(rs.getString(3))
                             + (location == null || location.isBlank() ? "" : " (" + location + ")")
                             + ", quantity " + rs.getInt(2));
                 }
@@ -249,7 +298,7 @@ public final class BusinessChatService {
             ps.setInt(1, tenant); ps.setInt(2, tenant);
             try (ResultSet rs = ps.executeQuery()) {
                 int rank = 1;
-                while (rs.next()) rows.add(rank++ + ". " + rs.getString(1) + " — sold " + rs.getBigDecimal(2).stripTrailingZeros().toPlainString() + " units in last 30 days, current stock " + rs.getInt(3));
+                while (rs.next()) rows.add(rank++ + ". " + safe(rs.getString(1)) + " — sold " + rs.getBigDecimal(2).stripTrailingZeros().toPlainString() + " units in last 30 days, current stock " + rs.getInt(3));
             }
         }
         return new ChatResponse(rows.isEmpty() ? "No positive medicine movement was recorded in the last 30 days." : "Fast-moving medicines (last 30 days):\n" + String.join("\n", rows), "fast_moving", false);
@@ -263,7 +312,7 @@ public final class BusinessChatService {
         List<String> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant);
-            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + rs.getString(1) + " — stock " + rs.getInt(2) + ", MRP " + money(rs.getBigDecimal(3))); }
+            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — stock " + rs.getInt(2) + ", MRP " + money(rs.getBigDecimal(3))); }
         }
         return new ChatResponse(rows.isEmpty() ? "No positive-stock items were found with zero sales in the last 90 days." : "Slow/dead-stock watch (no sale in last 90 days):\n" + String.join("\n", rows) + "\nReview expiry, return-to-vendor, discount, or purchase decisions before adding more stock.", "dead_stock", false);
     }
@@ -276,7 +325,7 @@ public final class BusinessChatService {
         List<String> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant);
-            try (ResultSet rs = ps.executeQuery()) { int rank = 1; while (rs.next()) rows.add(rank++ + ". " + rs.getString(1) + " — " + money(rs.getBigDecimal(2)) + " across " + rs.getInt(3) + " bills"); }
+            try (ResultSet rs = ps.executeQuery()) { int rank = 1; while (rs.next()) rows.add(rank++ + ". " + safe(rs.getString(1)) + " — " + money(rs.getBigDecimal(2)) + " across " + rs.getInt(3) + " bills"); }
         }
         return new ChatResponse(rows.isEmpty() ? "No customer sales were recorded in the last 30 days." : "Top customers by sales (last 30 days):\n" + String.join("\n", rows), "top_customers", false);
     }
@@ -289,36 +338,43 @@ public final class BusinessChatService {
         List<String> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant);
-            try (ResultSet rs = ps.executeQuery()) { int rank = 1; while (rs.next()) rows.add(rank++ + ". " + rs.getString(1) + " — purchases " + money(rs.getBigDecimal(2)) + " across " + rs.getInt(3) + " invoices"); }
+            try (ResultSet rs = ps.executeQuery()) { int rank = 1; while (rs.next()) rows.add(rank++ + ". " + safe(rs.getString(1)) + " — purchases " + money(rs.getBigDecimal(2)) + " across " + rs.getInt(3) + " invoices"); }
         }
         return new ChatResponse(rows.isEmpty() ? "No supplier purchases were recorded in the last 30 days." : "Top suppliers by purchase value (last 30 days):\n" + String.join("\n", rows), "top_suppliers", false);
     }
 
     private ChatResponse reorderRecommendationResponse(Connection c, int tenant) throws SQLException {
-        String sql = "WITH movement AS ("
-                + " SELECT si.tenant_id, si.item_id, SUM((si.quantity * COALESCE(si.unit_ratio,1)) + COALESCE(si.loose_quantity,0)) AS qty"
-                + " FROM sales_item si JOIN sales_invoice inv ON inv.id=si.sales_id AND inv.tenant_id=si.tenant_id"
-                + " WHERE si.tenant_id=? AND inv.invoice_date::date >= CURRENT_DATE - 30"
-                + " AND UPPER(COALESCE(inv.status,'')) NOT IN ('CANCELLED','VOID') GROUP BY si.tenant_id, si.item_id"
-                + " UNION ALL"
-                + " SELECT sri.tenant_id, sri.item_id, -SUM((sri.quantity * COALESCE(sri.unit_ratio,1)) + COALESCE(sri.loose_quantity,0)) AS qty"
-                + " FROM sales_return_item sri JOIN sales_return ret ON ret.id=sri.return_id AND ret.tenant_id=sri.tenant_id"
-                + " WHERE sri.tenant_id=? AND ret.return_date::date >= CURRENT_DATE - 30 GROUP BY sri.tenant_id, sri.item_id"
-                + "), net AS (SELECT tenant_id, item_id, GREATEST(SUM(qty),0) AS sold_30 FROM movement GROUP BY tenant_id,item_id)"
-                + " SELECT i.name, i.current_stock, i.reorder_level, COALESCE(n.sold_30,0),"
-                + " GREATEST(i.reorder_level, CEIL((COALESCE(n.sold_30,0) / 30.0) * 14)::int) AS target_stock,"
-                + " GREATEST(0, GREATEST(i.reorder_level, CEIL((COALESCE(n.sold_30,0) / 30.0) * 14)::int) - i.current_stock) AS order_qty"
-                + " FROM item i LEFT JOIN net n ON n.item_id=i.id AND n.tenant_id=i.tenant_id"
-                + " WHERE i.tenant_id=? AND i.is_active=true AND (i.current_stock <= i.reorder_level OR i.current_stock < GREATEST(i.reorder_level, CEIL((COALESCE(n.sold_30,0) / 30.0) * 14)::int))"
-                + " ORDER BY order_qty DESC, sold_30 DESC, i.name LIMIT 20";
+        // Keep chat recommendations identical to Stock Forecasting. The
+        // forecasting screen uses the ADS cache and a 21-day target cover;
+        // using a separate 14-day live calculation here produced conflicting
+        // answers for the same medicine.
+        String sql = "SELECT i.name, i.current_stock, i.reorder_level, "
+                + "COALESCE(ia.average_daily_sales,0) AS ads, "
+                + "CASE WHEN COALESCE(ia.average_daily_sales,0)>0 "
+                + "THEN ROUND(COALESCE(i.current_stock,0)::numeric / ia.average_daily_sales,1) ELSE 999 END AS days_cover, "
+                + "GREATEST(0, GREATEST(COALESCE(i.reorder_level,0), "
+                + "CASE WHEN COALESCE(ia.average_daily_sales,0)>0 THEN CEIL(ia.average_daily_sales * 21) ELSE 0 END) "
+                + "- COALESCE(i.current_stock,0)) AS order_qty "
+                + "FROM item i LEFT JOIN item_analytics ia ON ia.item_id=i.id AND ia.tenant_id=i.tenant_id "
+                + "WHERE i.tenant_id=? AND i.is_active=true AND GREATEST(0, GREATEST(COALESCE(i.reorder_level,0), "
+                + "CASE WHEN COALESCE(ia.average_daily_sales,0)>0 THEN CEIL(ia.average_daily_sales * 21) ELSE 0 END) "
+                + "- COALESCE(i.current_stock,0)) > 0 "
+                + "ORDER BY order_qty DESC, ads DESC, i.name LIMIT 20";
         List<String> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setInt(1, tenant); ps.setInt(2, tenant); ps.setInt(3, tenant);
+            ps.setInt(1, tenant);
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) rows.add("• " + rs.getString(1) + " — order " + rs.getInt(6) + " units; stock " + rs.getInt(2) + ", reorder level " + rs.getInt(3) + ", sold " + rs.getBigDecimal(4).stripTrailingZeros().toPlainString() + " in 30 days");
+                while (rs.next()) {
+                    String cover = rs.getBigDecimal(5).compareTo(BigDecimal.valueOf(999)) >= 0
+                            ? "days cover not available"
+                            : rs.getBigDecimal(5).stripTrailingZeros().toPlainString() + " days cover";
+                    rows.add("• " + safe(rs.getString(1)) + " — order " + rs.getInt(6) + " units; stock " + rs.getInt(2)
+                            + ", reorder level " + rs.getInt(3) + ", ADS " + rs.getBigDecimal(4).setScale(2, java.math.RoundingMode.HALF_UP)
+                            + ", " + cover);
+                }
             }
         }
-        return new ChatResponse(rows.isEmpty() ? "No immediate reorder recommendation based on current stock and the last 30 days of sales." : "Suggested reorder list:\n" + String.join("\n", rows) + "\n\nEstimate method: 30-day net movement, 14-day target cover, and the configured reorder level. Confirm supplier lead time before placing the purchase order.", "reorder_recommendation", false);
+        return new ChatResponse(rows.isEmpty() ? "No immediate reorder recommendation based on the current stock, configured reorder level, and Stock Forecasting ADS." : "Suggested reorder list (same basis as Stock Forecasting):\n" + String.join("\n", rows) + "\n\nImportant: an item can be in stock and still appear here when projected 21-day demand is higher than current stock or stock is at/below its reorder level. Confirm supplier lead time before placing the purchase order.", "reorder_recommendation", false);
     }
 
     private ChatResponse productResponse(Connection c, int tenant, String raw) throws SQLException {
@@ -328,7 +384,7 @@ public final class BusinessChatService {
         List<String> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant); ps.setString(2, "%" + term + "%"); ps.setString(3, "%" + term + "%");
-            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + rs.getString(1) + " — stock " + rs.getInt(3) + ", MRP " + money(rs.getBigDecimal(4))); }
+            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — stock " + rs.getInt(3) + ", MRP " + money(rs.getBigDecimal(4))); }
         }
         return new ChatResponse(rows.isEmpty() ? "No matching product was found for ‘" + term + "’." : String.join("\n", rows), "product", false);
     }
@@ -341,7 +397,7 @@ public final class BusinessChatService {
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setInt(1, tenant);
                 try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) rows.add("• " + rs.getString(1) + " — stock " + rs.getInt(2) + ", reorder " + rs.getInt(3) + ", MRP " + money(rs.getBigDecimal(4)));
+                    while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — stock " + rs.getInt(2) + ", reorder " + rs.getInt(3) + ", MRP " + money(rs.getBigDecimal(4)));
                 }
             }
             return new ChatResponse(rows.isEmpty() ? "No active inventory items were found." : "Active inventory items (showing up to 50):\n" + String.join("\n", rows), "inventory_list", false);
@@ -374,6 +430,14 @@ public final class BusinessChatService {
         return extractProductTerm(question).isBlank();
     }
 
+    private boolean isReorderQuestion(String question) {
+        return containsAny(question, "what medicine should order", "which medicine should order",
+                "what to order", "what should i order", "what medicine to order",
+                "which medicine to order", "purchase suggestion", "order suggestion",
+                "reorder suggestion", "restock suggestion", "order kora uchit",
+                "ki order korbo", "koto order", "medicine order", "reorder medicine");
+    }
+
     private ChatResponse customerDirectoryResponse(Connection c, int tenant, String raw) throws SQLException {
         String term = extractEntityTerm(raw, "customer|customers|grahak|client|buyer|details|list|names|phone|mobile|number|show|find|search|all|which|kon|kon kon|ache|available|info|information|data|related");
         String normalized = normalize(raw);
@@ -383,7 +447,7 @@ public final class BusinessChatService {
             List<String> rows = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setInt(1, tenant); ps.setString(2, "%" + term + "%"); ps.setString(3, "%" + term + "%");
-                try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + rs.getString(1) + " — phone " + safe(rs.getString(2)) + ", pending " + money(rs.getBigDecimal(3))); }
+                try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — phone " + safe(rs.getString(2)) + ", pending " + money(rs.getBigDecimal(3))); }
             }
             return new ChatResponse(rows.isEmpty() ? "No active customer matched ‘" + term + "’." : String.join("\n", rows), "customer_search", false);
         }
@@ -393,7 +457,7 @@ public final class BusinessChatService {
             List<String> rows = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setInt(1, tenant);
-                try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + rs.getString(1) + " — phone " + safe(rs.getString(2)) + ", pending " + money(rs.getBigDecimal(3))); }
+                try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — phone " + safe(rs.getString(2)) + ", pending " + money(rs.getBigDecimal(3))); }
             }
             return new ChatResponse(rows.isEmpty() ? "No active customers were found." : "Active customers (showing up to 50):\n" + String.join("\n", rows), "customer_list", false);
         }
@@ -416,12 +480,36 @@ public final class BusinessChatService {
     }
 
     private String safe(String value) { return value == null || value.isBlank() ? "not recorded" : value; }
+    private String safe(Object value) { return value == null ? "not recorded" : String.valueOf(value); }
+    private String safeStatus(String value) {
+        return value == null || value.isBlank() ? "ACTIVE" : value.trim();
+    }
+
+    private BigDecimal salesAmount(Connection c, int tenant, LocalDate start, LocalDate end) throws SQLException {
+        String sql = "SELECT COALESCE((SELECT SUM(net_amount) FROM sales_invoice WHERE tenant_id=? AND invoice_date::date BETWEEN ? AND ? AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID')),0) "
+                + "- COALESCE((SELECT SUM(total_amount) FROM sales_return WHERE tenant_id=? AND return_date::date BETWEEN ? AND ?),0)";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, tenant); ps.setObject(2, start); ps.setObject(3, end);
+            ps.setInt(4, tenant); ps.setObject(5, start); ps.setObject(6, end);
+            try (ResultSet rs = ps.executeQuery()) { rs.next(); return rs.getBigDecimal(1); }
+        }
+    }
+
+    private BigDecimal totalPending(Connection c, int tenant, boolean customer) throws SQLException {
+        String sql = customer
+                ? "SELECT COALESCE(SUM(pending),0) FROM (SELECT c.id, CASE WHEN COUNT(cl.id)>0 THEN GREATEST(COALESCE(SUM(cl.debit_amount-cl.credit_amount),0),0) ELSE GREATEST(COALESCE(c.current_balance,0),0) END AS pending FROM customer c LEFT JOIN customer_ledger cl ON cl.customer_id=c.id AND cl.tenant_id=c.tenant_id WHERE c.tenant_id=? AND c.is_active=true GROUP BY c.id,c.current_balance) balances"
+                : "SELECT COALESCE(SUM(pending),0) FROM (SELECT v.id, CASE WHEN COUNT(vl.id)>0 THEN GREATEST(COALESCE(SUM(vl.credit_amount-vl.debit_amount),0),0) ELSE GREATEST(COALESCE(v.outstanding_balance,0),0) END AS pending FROM vendor v LEFT JOIN vendor_ledger vl ON vl.vendor_id=v.id AND vl.tenant_id=v.tenant_id WHERE v.tenant_id=? AND v.is_active=true GROUP BY v.id,v.outstanding_balance) balances";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, tenant);
+            try (ResultSet rs = ps.executeQuery()) { rs.next(); return rs.getBigDecimal(1); }
+        }
+    }
 
     private String extractProductTerm(String raw) {
         String best = "";
         for (String fragment : raw.split("[/,;|]")) {
             String candidate = fragment
-                    .replaceAll("(?i)(stock|stok|inventory|available|availability|ache|ase|ki ache|kya hai|hai|medicine|item|product|rate|mrp|quantity|please|show|show me|find|search|searching|assistant|chat|query|is|there|in|the|are|summary|report|info|information|valuation|value|worth|total|count|list|items|which|kon|kon kon|all|how much|where|location|rack|shelf|position|medicine|fast|moving|selling|order|reorder|suggestion|should|what|which)", " ")
+                    .replaceAll("(?i)(stock|stok|inventory|available|availability|ache|ase|ki ache|kya hai|hai|medicine|item|product|rate|mrp|quantity|please|show|show me|find|search|searching|assistant|chat|query|is|there|in|the|are|summary|report|info|information|valuation|value|worth|total|count|list|items|which|kon|kon kon|all|how much|where|location|rack|shelf|position|medicine|fast|moving|selling|order|reorder|suggestion|should|what|which|forecast|predict|demand|days|cover|risk|stockout|stock out)", " ")
                     .replaceAll("[?؟]", " ")
                     .replaceAll("\\s+", " ").trim();
             if (candidate.length() > best.length()) best = candidate;
@@ -437,9 +525,94 @@ public final class BusinessChatService {
         List<String> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant); ps.setString(2, "%" + token + "%");
-            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + rs.getString(1) + " — " + rs.getTimestamp(2) + " — " + money(rs.getBigDecimal(3)) + " — " + rs.getString(4)); }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — " + safe(rs.getTimestamp(2)) + " — " + money(rs.getBigDecimal(3)) + " — status " + safeStatus(rs.getString(4)));
+            }
         }
         return new ChatResponse(rows.isEmpty() ? "No invoice was found matching ‘" + token + "’." : String.join("\n", rows), "invoice", false);
+    }
+
+    private ChatResponse purchaseInvoiceResponse(Connection c, int tenant, String raw) throws SQLException {
+        java.util.regex.Matcher matcher = Pattern.compile("(?i)(?:purchase|supplier|vendor|invoice|bill|inv)?\\s*([A-Za-z]+[-/]?\\d+[A-Za-z0-9/_-]*)").matcher(raw);
+        String token = matcher.find() ? matcher.group(1) : "";
+        if (token.isBlank()) return new ChatResponse("Please provide a purchase invoice number, for example: ‘show purchase invoice PUR-102’.", "purchase_invoice_help", false);
+        String sql = "SELECT invoice_no, invoice_date, net_amount, payment_status, balance_amount FROM purchase_invoice WHERE tenant_id=? AND invoice_no ILIKE ? ORDER BY invoice_date DESC LIMIT 5";
+        List<String> rows = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, tenant); ps.setString(2, "%" + token + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — " + safe(rs.getDate(2)) + " — " + money(rs.getBigDecimal(3)) + " — status " + safeStatus(rs.getString(4)) + ", payable " + money(rs.getBigDecimal(5)));
+            }
+        }
+        return new ChatResponse(rows.isEmpty() ? "No purchase invoice was found matching ‘" + token + "’." : String.join("\n", rows), "purchase_invoice", false);
+    }
+
+    private ChatResponse heldSalesResponse(Connection c, int tenant) throws SQLException {
+        String sql = "SELECT COUNT(*), COALESCE(SUM(total_amount),0), MAX(held_at) FROM held_sale WHERE tenant_id=?";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, tenant);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return new ChatResponse("Held/parked sales: " + rs.getInt(1) + "\nValue waiting to be completed: " + money(rs.getBigDecimal(2)) + "\nLatest held sale: " + safe(rs.getTimestamp(3)), "held_sales", false);
+            }
+        }
+    }
+
+    private ChatResponse advanceOrderResponse(Connection c, int tenant) throws SQLException {
+        String sql = "SELECT COUNT(*), COALESCE(SUM(estimated_total_amount),0), COALESCE(SUM(advance_amount_paid),0) "
+                + "FROM advance_order WHERE tenant_id=? AND UPPER(COALESCE(status,'PENDING')) NOT IN ('CANCELLED','EXPIRED','CONVERTED')";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, tenant);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return new ChatResponse("Open advance/customer orders: " + rs.getInt(1)
+                        + "\nEstimated order value: " + money(rs.getBigDecimal(2))
+                        + "\nAdvance collected: " + money(rs.getBigDecimal(3))
+                        + "\nOpen Advance Orders to review readiness, required dates, and pending items.", "advance_orders", false);
+            }
+        }
+    }
+
+    private ChatResponse businessOverviewResponse(Connection c, int tenant) throws SQLException {
+        LocalDate today = LocalDate.now();
+        YearMonth month = YearMonth.now();
+        BigDecimal todaySales = salesAmount(c, tenant, today, today);
+        BigDecimal monthSales = salesAmount(c, tenant, month.atDay(1), month.atEndOfMonth());
+        String inventorySql = "SELECT COUNT(*) FILTER (WHERE is_active=true), "
+                + "COALESCE(SUM(CASE WHEN is_active=true THEN current_stock ELSE 0 END),0), "
+                + "COALESCE(SUM(CASE WHEN is_active=true THEN current_stock * COALESCE(purchase_rate,0) ELSE 0 END),0), "
+                + "COUNT(*) FILTER (WHERE is_active=true AND COALESCE(current_stock,0)<=COALESCE(reorder_level,0)), "
+                + "(SELECT COUNT(*) FROM item_batch b JOIN item bi ON bi.id=b.item_id AND bi.tenant_id=b.tenant_id WHERE b.tenant_id=? AND bi.is_active=true AND b.quantity>0 AND b.expiry_date<=CURRENT_DATE+INTERVAL '90 days') "
+                + "FROM item WHERE tenant_id=?";
+        try (PreparedStatement ps = c.prepareStatement(inventorySql)) {
+            ps.setInt(1, tenant); ps.setInt(2, tenant);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                BigDecimal customerPending = totalPending(c, tenant, true);
+                BigDecimal supplierPending = totalPending(c, tenant, false);
+                String sql = "SELECT (SELECT COUNT(*) FROM held_sale WHERE tenant_id=?), "
+                        + "(SELECT COUNT(*) FROM advance_order WHERE tenant_id=? AND UPPER(COALESCE(status,'PENDING')) NOT IN ('CANCELLED','EXPIRED','CONVERTED'))";
+                int held = 0;
+                int advance = 0;
+                try (PreparedStatement countPs = c.prepareStatement(sql)) {
+                    countPs.setInt(1, tenant); countPs.setInt(2, tenant);
+                    try (ResultSet countRs = countPs.executeQuery()) { if (countRs.next()) { held = countRs.getInt(1); advance = countRs.getInt(2); } }
+                }
+                return new ChatResponse("Business owner overview:\n"
+                        + "Today’s sales: " + money(todaySales)
+                        + "\nThis month’s sales: " + money(monthSales)
+                        + "\nActive inventory items: " + rs.getInt(1)
+                        + "\nTotal stock units: " + rs.getInt(2)
+                        + "\nApproximate stock cost value: " + money(rs.getBigDecimal(3))
+                        + "\nLow-stock items: " + rs.getInt(4)
+                        + "\nBatches expiring within 90 days: " + rs.getInt(5)
+                        + "\nCustomer receivables: " + money(customerPending)
+                        + "\nSupplier payables: " + money(supplierPending)
+                        + "\nHeld sales: " + held
+                        + "\nOpen advance orders: " + advance
+                        + "\nAsk next about profit, collections, dead stock, expiry, reorder, customer dues, supplier dues, or day closing.", "business_overview", false);
+            }
+        }
     }
 
     private ChatResponse purchaseResponse(Connection c, int tenant) throws SQLException {
@@ -480,9 +653,175 @@ public final class BusinessChatService {
         List<String> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant);
-            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + rs.getString(1) + " — " + money(rs.getBigDecimal(2)) + " across " + rs.getInt(3) + " bills"); }
+            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — " + money(rs.getBigDecimal(2)) + " across " + rs.getInt(3) + " bills"); }
         }
         return new ChatResponse(rows.isEmpty() ? "No payment-mode sales were recorded today." : "Today’s sales by payment mode:\n" + String.join("\n", rows), "payment_mode", false);
+    }
+
+    private ChatResponse paymentActivityResponse(Connection c, int tenant, DateRange period) throws SQLException {
+        String sql = "SELECT "
+                + "(SELECT COUNT(*) FROM customer_payment WHERE tenant_id=? AND payment_date BETWEEN ? AND ?), "
+                + "(SELECT COALESCE(SUM(amount),0) FROM customer_payment WHERE tenant_id=? AND payment_date BETWEEN ? AND ?), "
+                + "(SELECT COUNT(*) FROM vendor_payment WHERE tenant_id=? AND payment_date BETWEEN ? AND ?), "
+                + "(SELECT COALESCE(SUM(amount),0) FROM vendor_payment WHERE tenant_id=? AND payment_date BETWEEN ? AND ?)";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            int index = 1;
+            for (int i = 0; i < 4; i++) {
+                ps.setInt(index++, tenant);
+                ps.setObject(index++, period.start());
+                ps.setObject(index++, period.end());
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return new ChatResponse(period.label() + " payment activity:\n"
+                        + "Customer payments received: " + money(rs.getBigDecimal(2)) + " across " + rs.getInt(1) + " receipts"
+                        + "\nSupplier payments made: " + money(rs.getBigDecimal(4)) + " across " + rs.getInt(3) + " payments", "payment_activity", false);
+            }
+        }
+    }
+
+    private ChatResponse returnSummaryResponse(Connection c, int tenant, DateRange period, boolean salesReturn) throws SQLException {
+        String table = salesReturn ? "sales_return" : "purchase_return";
+        String label = salesReturn ? "Sales returns/refunds" : "Purchase returns/debit notes";
+        String sql = "SELECT COUNT(*), COALESCE(SUM(net_amount),0), COALESCE(SUM(tax_amount),0) FROM " + table
+                + " WHERE tenant_id=? AND return_date::date BETWEEN ? AND ?";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, tenant); ps.setObject(2, period.start()); ps.setObject(3, period.end());
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return new ChatResponse(period.label() + " " + label + ": " + rs.getInt(1)
+                        + " documents\nNet value: " + money(rs.getBigDecimal(2))
+                        + "\nTax component: " + money(rs.getBigDecimal(3))
+                        + (salesReturn ? "\nCheck refund mode and credit-note status in Returns Register." : "\nCheck claim status and vendor settlement in Purchase Returns."),
+                        salesReturn ? "sales_returns" : "purchase_returns", false);
+            }
+        }
+    }
+
+    private ChatResponse cashReconciliationResponse(Connection c, int tenant) throws SQLException {
+        String sql = "SELECT status, opening_balance, system_cash, system_upi, system_card, system_total_expected, actual_cash_counted, cash_short_excess, closed_at "
+                + "FROM day_closure WHERE tenant_id=? AND closure_date=CURRENT_DATE ORDER BY id DESC LIMIT 1";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, tenant);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return new ChatResponse("Today’s cash reconciliation is not recorded yet. Open Day Closure to compare expected cash, UPI, card, and counted cash.", "cash_reconciliation", false);
+                }
+                return new ChatResponse("Today’s cash reconciliation:\nStatus: " + safeStatus(rs.getString(1))
+                        + "\nOpening balance: " + money(rs.getBigDecimal(2))
+                        + "\nExpected cash: " + money(rs.getBigDecimal(3))
+                        + "\nExpected UPI: " + money(rs.getBigDecimal(4))
+                        + "\nExpected card: " + money(rs.getBigDecimal(5))
+                        + "\nExpected total: " + money(rs.getBigDecimal(6))
+                        + "\nCash counted: " + money(rs.getBigDecimal(7))
+                        + "\nShort/excess: " + money(rs.getBigDecimal(8))
+                        + "\nClosed at: " + safe(rs.getTimestamp(9)), "cash_reconciliation", false);
+            }
+        }
+    }
+
+    private ChatResponse latestSaleResponse(Connection c, int tenant) throws SQLException {
+        String sql = "SELECT invoice_no, invoice_date, net_amount, payment_mode, status FROM sales_invoice "
+                + "WHERE tenant_id=? ORDER BY invoice_date DESC LIMIT 1";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, tenant);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) return new ChatResponse("No sales invoice has been recorded yet.", "latest_sale", false);
+                return new ChatResponse("Latest sale:\nInvoice: " + safe(rs.getString(1))
+                        + "\nTime: " + safe(rs.getTimestamp(2))
+                        + "\nAmount: " + money(rs.getBigDecimal(3))
+                        + "\nPayment mode: " + safeStatus(rs.getString(4))
+                        + "\nStatus: " + safeStatus(rs.getString(5)), "latest_sale", false);
+            }
+        }
+    }
+
+    private ChatResponse forecastResponse(Connection c, int tenant, String raw) throws SQLException {
+        String term = extractProductTerm(raw);
+        String sql = "SELECT i.name, i.current_stock, COALESCE(ia.average_daily_sales,0), "
+                + "CASE WHEN COALESCE(ia.average_daily_sales,0)>0 THEN ROUND(i.current_stock::numeric/ia.average_daily_sales,1) ELSE 999 END, "
+                + "GREATEST(0, GREATEST(i.reorder_level, CASE WHEN COALESCE(ia.average_daily_sales,0)>0 THEN CEIL(ia.average_daily_sales*21) ELSE 0 END)-i.current_stock), "
+                + "CASE WHEN i.current_stock<=0 THEN 'Out of Stock' WHEN COALESCE(ia.average_daily_sales,0)<=0 THEN 'No Movement' "
+                + "WHEN i.current_stock::numeric/ia.average_daily_sales<3 THEN 'Critical' WHEN i.current_stock::numeric/ia.average_daily_sales<7 THEN 'High' ELSE 'Covered' END "
+                + "FROM item i LEFT JOIN item_analytics ia ON ia.item_id=i.id AND ia.tenant_id=i.tenant_id "
+                + "WHERE i.tenant_id=? AND i.is_active=true "
+                + (term.isBlank() ? "" : "AND (i.name ILIKE ? OR i.generic_name ILIKE ?) ")
+                + "ORDER BY CASE WHEN i.current_stock<=0 THEN 0 WHEN COALESCE(ia.average_daily_sales,0)>0 AND i.current_stock::numeric/ia.average_daily_sales<3 THEN 1 ELSE 2 END, "
+                + "GREATEST(0, GREATEST(i.reorder_level, CASE WHEN COALESCE(ia.average_daily_sales,0)>0 THEN CEIL(ia.average_daily_sales*21) ELSE 0 END)-i.current_stock) DESC, i.name LIMIT 15";
+        List<String> rows = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, tenant);
+            if (!term.isBlank()) { ps.setString(2, "%" + term + "%"); ps.setString(3, "%" + term + "%"); }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String cover = rs.getBigDecimal(4).compareTo(BigDecimal.valueOf(999)) >= 0 ? "NA" : rs.getBigDecimal(4).stripTrailingZeros().toPlainString() + " days";
+                    rows.add("• " + safe(rs.getString(1)) + " — stock " + rs.getInt(2) + ", ADS " + rs.getBigDecimal(3).setScale(2, java.math.RoundingMode.HALF_UP)
+                            + ", cover " + cover + ", suggested order " + rs.getInt(5) + ", risk " + safeStatus(rs.getString(6)));
+                }
+            }
+        }
+        String heading = term.isBlank() ? "Stock forecast (top risk items):" : "Stock forecast for " + term + ":";
+        return new ChatResponse(rows.isEmpty() ? "No stock forecast data is available yet. Run Stock Forecasting to refresh ADS, then try again." : heading + "\n" + String.join("\n", rows) + "\n\nForecast basis: recorded average daily sales, current stock, configured reorder level, and 21-day target cover.", "stock_forecast", false);
+    }
+
+    private ChatResponse dataQualityResponse(Connection c, int tenant) throws SQLException {
+        String sql = "SELECT COUNT(*) FILTER (WHERE is_active=true), "
+                + "COUNT(*) FILTER (WHERE is_active=true AND COALESCE(barcode,'')=''), "
+                + "COUNT(*) FILTER (WHERE is_active=true AND COALESCE(purchase_rate,0)<=0), "
+                + "COUNT(*) FILTER (WHERE is_active=true AND COALESCE(hsn_code,'')=''), "
+                + "COUNT(*) FILTER (WHERE is_active=true AND rack_id IS NULL) "
+                + "FROM item WHERE tenant_id=?";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, tenant);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return new ChatResponse("Inventory data-quality check:\nActive items: " + rs.getInt(1)
+                        + "\nMissing barcode: " + rs.getInt(2)
+                        + "\nMissing purchase rate: " + rs.getInt(3)
+                        + "\nMissing HSN: " + rs.getInt(4)
+                        + "\nMissing rack/location: " + rs.getInt(5)
+                        + "\nThese gaps can affect scanning, profit estimates, GST reports, and medicine-location answers. Open Inventory and correct the master data.", "data_quality", false);
+            }
+        }
+    }
+
+    private ChatResponse stockAdjustmentResponse(Connection c, int tenant) throws SQLException {
+        String sql = "SELECT COUNT(*), COALESCE(SUM(difference),0), MAX(adjustment_date) FROM stock_adjustment_log WHERE tenant_id=? AND adjustment_date::date=CURRENT_DATE";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, tenant);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return new ChatResponse("Today’s stock adjustments: " + rs.getInt(1)
+                        + "\nNet quantity change: " + rs.getInt(2)
+                        + "\nLatest adjustment: " + safe(rs.getTimestamp(3))
+                        + "\nOpen Inventory → Stock Adjustments for item-wise reasons and audit details.", "stock_adjustments", false);
+            }
+        }
+    }
+
+    private ChatResponse taxSummaryResponse(Connection c, int tenant, DateRange period) throws SQLException {
+        String sql = "SELECT "
+                + "(SELECT COALESCE(SUM(taxable_amount),0) FROM sales_invoice WHERE tenant_id=? AND invoice_date::date BETWEEN ? AND ? AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID')), "
+                + "(SELECT COALESCE(SUM(tax_amount),0) FROM sales_invoice WHERE tenant_id=? AND invoice_date::date BETWEEN ? AND ? AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID')), "
+                + "(SELECT COALESCE(SUM(net_amount),0) FROM purchase_invoice WHERE tenant_id=? AND invoice_date BETWEEN ? AND ?), "
+                + "(SELECT COALESCE(SUM(tax_amount),0) FROM purchase_invoice WHERE tenant_id=? AND invoice_date BETWEEN ? AND ?)";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            int index = 1;
+            for (int i = 0; i < 4; i++) {
+                ps.setInt(index++, tenant);
+                ps.setObject(index++, period.start());
+                ps.setObject(index++, period.end());
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return new ChatResponse(period.label() + " GST snapshot:\n"
+                        + "Sales taxable value: " + money(rs.getBigDecimal(1))
+                        + "\nOutput GST recorded: " + money(rs.getBigDecimal(2))
+                        + "\nPurchase value: " + money(rs.getBigDecimal(3))
+                        + "\nInput GST recorded: " + money(rs.getBigDecimal(4))
+                        + "\nThis is an operational summary; use GST Filing for ITC eligibility, reversals, amendments, and filing validation.", "tax_summary", false);
+            }
+        }
     }
 
     private ChatResponse balanceResponse(Connection c, int tenant, boolean customer) throws SQLException {
@@ -528,7 +867,7 @@ public final class BusinessChatService {
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant); ps.setString(2, "%" + term + "%"); ps.setString(3, "%" + term + "%");
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) rows.add("• " + rs.getString(1) + " — phone " + safe(rs.getString(2)) + ", pending " + money(rs.getBigDecimal(3)));
+                while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — phone " + safe(rs.getString(2)) + ", pending " + money(rs.getBigDecimal(3)));
             }
         }
         return new ChatResponse(rows.isEmpty() ? "No active customer matched ‘" + term + "’." : String.join("\n", rows), "customer_balance_detail", false);
@@ -547,7 +886,7 @@ public final class BusinessChatService {
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant); ps.setString(2, "%" + term + "%"); ps.setString(3, "%" + term + "%");
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) rows.add("• " + rs.getString(1) + " — phone " + safe(rs.getString(2)) + ", payable " + money(rs.getBigDecimal(3)));
+                while (rs.next()) rows.add("• " + safe(rs.getString(1)) + " — phone " + safe(rs.getString(2)) + ", payable " + money(rs.getBigDecimal(3)));
             }
         }
         return new ChatResponse(rows.isEmpty() ? "No active supplier matched ‘" + term + "’." : String.join("\n", rows), "supplier_balance_detail", false);
@@ -558,7 +897,7 @@ public final class BusinessChatService {
         List<String> rows = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant);
-            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + rs.getString(1)); }
+            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) rows.add("• " + safe(rs.getString(1))); }
         }
         return new ChatResponse(rows.isEmpty() ? "No active vendors were found." : "Active vendors (" + rows.size() + "):\n" + String.join("\n", rows), "vendor_list", false);
     }
@@ -569,7 +908,7 @@ public final class BusinessChatService {
             ps.setInt(1, tenant);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) return new ChatResponse("Today’s day closure is not completed yet. Open Day Closure (EOD) to review cash, UPI, card, and variance before closing.", "day_closure", false);
-                return new ChatResponse("Today’s day closure: " + rs.getString(1) + "\nExpected total: " + money(rs.getBigDecimal(2)) + "\nCash counted: " + money(rs.getBigDecimal(3)) + "\nCash short/excess: " + money(rs.getBigDecimal(4)), "day_closure", false);
+                return new ChatResponse("Today’s day closure: " + safeStatus(rs.getString(1)) + "\nExpected total: " + money(rs.getBigDecimal(2)) + "\nCash counted: " + money(rs.getBigDecimal(3)) + "\nCash short/excess: " + money(rs.getBigDecimal(4)), "day_closure", false);
             }
         }
     }
@@ -585,6 +924,7 @@ public final class BusinessChatService {
                 "• Accounting: journal vouchers, trial balance, P&L, balance sheet and GL register\n" +
                 "• Reports: sales, purchase, stock, expiry, margin, customer/vendor and compliance reports\n" +
                 "• Pharmacy: prescriptions, clinical analytics, scheduled-drug evidence and narcotics register\n" +
+                "• Owner view: business overview, receivables, payables, held bills, advance orders, payments, stock adjustments and GST snapshot\n" +
                 "• Maintenance: day closure, financial year-end, backups, system settings, diagnostics and mobile scanner\n\n" +
                 "Ask using English letters in English, Hindi pronunciation, Bengali pronunciation, Hinglish or Banglish—for example: 'aaj ka sale', 'vendor baki koto', 'GSTR-3B kaise banega', 'ei masher bikri koto', or 'how do I close the day?'.", "system_guide", false);
     }
@@ -623,6 +963,11 @@ public final class BusinessChatService {
             return new DateRange(thisMonday.minusDays(7), thisMonday.minusDays(1), "Last week’s");
         }
         return null;
+    }
+
+    private static DateRange currentMonthPeriod() {
+        YearMonth month = YearMonth.now();
+        return new DateRange(month.atDay(1), month.atEndOfMonth(), "This month’s");
     }
 
     private static String percentage(BigDecimal numerator, BigDecimal denominator) {
