@@ -115,6 +115,10 @@
     
                 <Label text="INSIGHTS &amp; AI" styleClass="nav-category-header" />
 
+                <Button fx:id="businessChatNavBtn" text="Business Assistant" onAction="#showBusinessChat" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
+                    <graphic><Label text="💬" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
+                </Button>
+
                 <Button fx:id="reportsNavBtn" text="Reports &amp; Analytics" onAction="#showReports" styleClass="nav-button" prefWidth="210" alignment="CENTER_LEFT">
                     <graphic><Label text="📈" style="-fx-font-size: 15px; -fx-padding: 0 10 0 0; -fx-text-fill: inherit;" /></graphic>
                 </Button>
@@ -165,11 +169,26 @@
     
     <!-- Center Content Area -->
     <center>
-        <ScrollPane fitToHeight="false" fitToWidth="true" vbarPolicy="ALWAYS" style="-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0; -fx-border-width: 0;">
-            <StackPane fx:id="contentArea" prefHeight="-1" prefWidth="-1" style="-fx-background-color: -t-bg;">
-                <padding><Insets top="0" right="0" bottom="0" left="0" /></padding>
+        <StackPane style="-fx-background-color: -t-bg;">
+            <ScrollPane fitToHeight="false" fitToWidth="true" vbarPolicy="ALWAYS" style="-fx-background-color: transparent; -fx-background: transparent; -fx-padding: 0; -fx-border-width: 0;">
+                <StackPane fx:id="contentArea" prefHeight="-1" prefWidth="-1" style="-fx-background-color: -t-bg;">
+                    <padding><Insets top="0" right="0" bottom="0" left="0" /></padding>
+                </StackPane>
+            </ScrollPane>
+
+            <!-- Fixed assistant layer: it belongs to the viewport, not the scrolling page content. -->
+            <StackPane fx:id="assistantLayer" pickOnBounds="false">
+                <StackPane fx:id="assistantPanel" visible="false" managed="false" maxWidth="460" maxHeight="680" prefWidth="460" prefHeight="680" styleClass="assistant-panel" StackPane.alignment="BOTTOM_RIGHT">
+                    <fx:include source="business_chat.fxml" />
+                    <StackPane.margin><Insets bottom="96" right="28" /></StackPane.margin>
+                </StackPane>
+                <Button fx:id="assistantFab" onAction="#toggleBusinessChat" styleClass="chat-fab" accessibleText="Open Business Assistant" StackPane.alignment="BOTTOM_RIGHT">
+                    <graphic><Label fx:id="assistantFabIcon" text="💬" style="-fx-font-size: 25px;" /></graphic>
+                    <tooltip><Tooltip text="Open Business Assistant" /></tooltip>
+                    <StackPane.margin><Insets bottom="28" right="32" /></StackPane.margin>
+                </Button>
             </StackPane>
-        </ScrollPane>
+        </StackPane>
     </center>
 
     <!-- Bottom Status Bar -->

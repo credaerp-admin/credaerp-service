@@ -89,9 +89,14 @@ public class MainController implements Initializable {
     @FXML private Button eInvoiceNavBtn;
     @FXML private Button caDashboardNavBtn;
     @FXML private Button journalVoucherNavBtn;
+    @FXML private Button businessChatNavBtn;
     @FXML private Button customersNavBtn;
     @FXML private Button vendorsNavBtn;
     @FXML private Button mobileAppNavBtn;
+    @FXML private StackPane assistantLayer;
+    @FXML private StackPane assistantPanel;
+    @FXML private Button assistantFab;
+    @FXML private Label assistantFabIcon;
 
     private DashboardDAO dashboardDAO = new DashboardDAO();
     private AuditDAO auditDAO = new AuditDAO();
@@ -422,6 +427,7 @@ public class MainController implements Initializable {
         applyPermission(eInvoiceNavBtn, com.saitech.pos.util.Permission.E_INVOICE);
         applyPermission(caDashboardNavBtn, com.saitech.pos.util.Permission.CA_DASHBOARD);
         applyPermission(journalVoucherNavBtn, com.saitech.pos.util.Permission.JOURNAL_VOUCHER);
+        applyPermission(businessChatNavBtn, com.saitech.pos.util.Permission.BUSINESS_ASSISTANT);
         applyPermission(customersNavBtn, com.saitech.pos.util.Permission.MASTER_DATA_EDIT);
         applyPermission(vendorsNavBtn, com.saitech.pos.util.Permission.MASTER_DATA_EDIT);
         applyPermission(intelligenceNavBtn, com.saitech.pos.util.Permission.INVENTORY_VIEW);
@@ -602,6 +608,25 @@ public class MainController implements Initializable {
     }
 
     @FXML
+    private void showBusinessChat() {
+        if (!requireFeature(LicenseFeature.BUSINESS_ASSISTANT)) return;
+        SessionManager.touchSession();
+        toggleBusinessChat();
+    }
+
+    @FXML
+    private void toggleBusinessChat() {
+        if (!requireFeature(LicenseFeature.BUSINESS_ASSISTANT)) return;
+        boolean open = assistantPanel != null && assistantPanel.isVisible();
+        if (assistantPanel != null) {
+            assistantPanel.setVisible(!open);
+            assistantPanel.setManaged(!open);
+        }
+        if (assistantFabIcon != null) assistantFabIcon.setText(open ? "💬" : "×");
+        if (assistantFab != null) assistantFab.setAccessibleText(open ? "Open Business Assistant" : "Close Business Assistant");
+    }
+
+    @FXML
     private void showEInvoice() {
         SessionManager.touchSession();
         loadView("einvoice_dashboard.fxml");
@@ -744,6 +769,24 @@ public class MainController implements Initializable {
         applyFeatureLock(clinicalNavBtn, LicenseFeature.CLINICAL_ANALYTICS);
         applyFeatureLock(intelligenceNavBtn, LicenseFeature.STOCK_FORECASTING);
         applyFeatureLock(eInvoiceNavBtn, LicenseFeature.E_INVOICE);
+        applyFeatureLock(businessChatNavBtn, LicenseFeature.BUSINESS_ASSISTANT);
+        applyBusinessAssistantLock();
+    }
+
+    private void applyBusinessAssistantLock() {
+        boolean enabled = LicenseManager.isLicenseValid()
+                && LicenseManager.hasFeature(LicenseFeature.BUSINESS_ASSISTANT);
+        if (assistantFab != null) {
+            assistantFab.setDisable(!enabled);
+            assistantFab.setVisible(enabled);
+            assistantFab.setManaged(enabled);
+            if (!enabled) assistantFab.setTooltip(new javafx.scene.control.Tooltip(
+                    "Business Assistant is available in Premium plan only."));
+        }
+        if (!enabled && assistantPanel != null) {
+            assistantPanel.setVisible(false);
+            assistantPanel.setManaged(false);
+        }
     }
 
     private void applyFeatureLock(Button button, LicenseFeature feature) {

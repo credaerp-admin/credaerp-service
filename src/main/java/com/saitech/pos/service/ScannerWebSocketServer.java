@@ -10,6 +10,9 @@ import com.saitech.pos.event.CheckoutRequestEvent;
 import com.saitech.pos.event.ClearCartEvent;
 import com.saitech.pos.event.RemoteScanEvent;
 import com.saitech.pos.event.RemoveCartItemEvent;
+import com.saitech.pos.event.ItemUpdatedEvent;
+import com.saitech.pos.model.LicenseFeature;
+import com.saitech.pos.util.LicenseManager;
 import com.saitech.pos.util.EventBus;
 import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
@@ -54,6 +57,9 @@ public class ScannerWebSocketServer extends WebSocketServer {
     private final Map<WebSocket, ScannerSession> sessions = new ConcurrentHashMap<>();
     /** Volatile so regeneratePin() in ScannerManager can update it safely */
     private volatile String pairingPin;
+    private final Consumer<ItemUpdatedEvent> catalogChangeListener = event ->
+            broadcast(buildMessage("CATALOG_INVALIDATED", m ->
+                    m.put("reason", "desktop_inventory_changed")));
 
     // ── Update PIN (live rotation) ────────────────────────────────────────────
 
@@ -85,6 +91,7 @@ public class ScannerWebSocketServer extends WebSocketServer {
         this.pairingPin = pairingPin;
         setReuseAddr(true);
         setDaemon(true);
+        EventBus.subscribe(ItemUpdatedEvent.class, catalogChangeListener);
     }
 
     public ScannerWebSocketServer(int port, String pairingPin) {
@@ -92,6 +99,7 @@ public class ScannerWebSocketServer extends WebSocketServer {
         this.pairingPin = pairingPin;
         setReuseAddr(true);
         setDaemon(true);
+        EventBus.subscribe(ItemUpdatedEvent.class, catalogChangeListener);
     }
 
     // ── WebSocketServer lifecycle ─────────────────────────────────────────────
@@ -182,6 +190,9 @@ public class ScannerWebSocketServer extends WebSocketServer {
                 case "DASHBOARD_QUERY":
                     handleDashboardQuery(conn);
                     break;
+                case "CHAT_QUERY":
+                    handleChatQuery(conn, node);
+                    break;
                 case "PING":
                     send(conn, buildMessage("PONG", m -> m.put("serverTime", Instant.now().toString())));
                     break;
@@ -263,6 +274,49 @@ public class ScannerWebSocketServer extends WebSocketServer {
         });
     }
 
+    /** Read-only assistant bridge for the paired mobile companion. */
+    private void handleChatQuery(WebSocket conn, JsonNode node) {
+        String question = node.path("question").asText("").trim();
+        String requestId = node.path("requestId").asText("");
+        if (!businessAssistantEnabled()) {
+            send(conn, buildMessage("CHAT_RESULT", m -> {
+                m.put("requestId", requestId);
+                m.put("text", "Business Assistant is available in Premium plan only. Please upgrade the desktop POS license to use chat from mobile.");
+                m.put("intent", "premium_required");
+                m.put("error", false);
+            }));
+            return;
+        }
+        if (question.isEmpty()) {
+            send(conn, buildMessage("CHAT_RESULT", m -> {
+                m.put("requestId", requestId);
+                m.put("text", "Please type a business question.");
+                m.put("intent", "empty");
+                m.put("error", false);
+            }));
+            return;
+        }
+        com.saitech.pos.util.AppExecutor.execute(() -> {
+            try {
+                BusinessChatService.ChatResponse response = new BusinessChatService().answer(question);
+                send(conn, buildMessage("CHAT_RESULT", m -> {
+                    m.put("requestId", requestId);
+                    m.put("text", response.text());
+                    m.put("intent", response.intent());
+                    m.put("error", response.error());
+                }));
+            } catch (Exception e) {
+                logger.error("Mobile business chat query failed", e);
+                send(conn, buildMessage("CHAT_RESULT", m -> {
+                    m.put("requestId", requestId);
+                    m.put("text", "The assistant could not read POS data right now. Please try again.");
+                    m.put("intent", "database_error");
+                    m.put("error", true);
+                }));
+            }
+        });
+    }
+
 
     private void handlePair(WebSocket conn, ScannerSession session, JsonNode node) {
         String pin = node.path("pin").asText("");
@@ -305,7 +359,14 @@ public class ScannerWebSocketServer extends WebSocketServer {
             m.put("deviceName", deviceName);
             m.put("serverVersion", "2.1.0");
             m.put("serverTime", Instant.now().toString());
+            m.put("businessAssistantEnabled", businessAssistantEnabled());
+            m.put("plan", LicenseManager.getCurrentPlan().getDisplayName());
         }));
+    }
+
+    private boolean businessAssistantEnabled() {
+        return LicenseManager.isLicenseValid()
+                && LicenseManager.hasFeature(LicenseFeature.BUSINESS_ASSISTANT);
     }
 
     private void handleScan(WebSocket conn, ScannerSession session, JsonNode node) {

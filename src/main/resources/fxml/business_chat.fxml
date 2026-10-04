@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<BorderPane xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.saitech.pos.controller.BusinessChatController" stylesheets="@../css/style.css" styleClass="chat-page">
+    <top>
+        <VBox spacing="5" styleClass="chat-header">
+            <padding><Insets top="22" right="28" bottom="18" left="28"/></padding>
+            <HBox alignment="CENTER_LEFT" spacing="12">
+                <Label text="✦" style="-fx-font-size: 28px; -fx-text-fill: #0f766e;"/>
+                <VBox spacing="3">
+                    <Label text="Business Assistant" styleClass="header-title"/>
+                    <Label text="Sales • Stock • GST • Accounts • Pharmacy" styleClass="text-muted"/>
+                </VBox>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Label fx:id="statusLabel" text="Ready" styleClass="chat-status"/>
+                <Button text="Clear" onAction="#clearChat" styleClass="btn-secondary"/>
+            </HBox>
+        </VBox>
+    </top>
+    <center>
+        <VBox spacing="12" style="-fx-padding: 18 28 10 28;">
+            <FlowPane hgap="8" vgap="8">
+                <Button text="Aaj ka sale koto?" onAction="#useExample" styleClass="chat-chip"/>
+                <Button text="Low stock kaun sa hai?" onAction="#useExample" styleClass="chat-chip"/>
+                <Button text="Paracetamol ache?" onAction="#useExample" styleClass="chat-chip"/>
+                <Button text="Ei masher bikri koto?" onAction="#useExample" styleClass="chat-chip"/>
+            </FlowPane>
+            <ScrollPane fx:id="messagesScroll" fitToWidth="true" VBox.vgrow="ALWAYS" hbarPolicy="NEVER" styleClass="chat-scroll">
+                <content><VBox fx:id="messagesBox" spacing="12" fillWidth="true" style="-fx-padding: 8 4 16 4;"/></content>
+            </ScrollPane>
+        </VBox>
+    </center>
+    <bottom>
+        <HBox spacing="10" alignment="BOTTOM_RIGHT" style="-fx-padding: 12 28 24 28;">
+            <TextField fx:id="questionField" promptText="Ask a business question and press Enter" onAction="#ask" HBox.hgrow="ALWAYS" styleClass="chat-input"/>
+            <Button fx:id="askButton" text="Ask  ➤" onAction="#ask" defaultButton="true" styleClass="btn-primary" prefHeight="54" prefWidth="100"/>
+        </HBox>
+    </bottom>
+</BorderPane>

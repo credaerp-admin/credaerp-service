@@ -59,6 +59,8 @@ public enum Permission {
     // ─── Reports ────────────────────────────────────────────────
     /** Viewing reports */
     REPORTS_VIEW("MANAGER", "ADMIN"),
+    /** Read-only natural-language business assistant */
+    BUSINESS_ASSISTANT("CASHIER", "STAFF", "PHARMACIST", "MANAGER", "ADMIN"),
     /** Exporting reports to PDF / Excel */
     REPORTS_EXPORT("MANAGER", "ADMIN"),
 

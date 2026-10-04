@@ -8,6 +8,7 @@ public enum LicenseFeature {
     SUPPORT_DIAGNOSTICS(LicensePlan.STARTER, "Support & Diagnostics"),
     CLINICAL_ANALYTICS(LicensePlan.PREMIUM, "Clinical Analytics"),
     STOCK_FORECASTING(LicensePlan.PREMIUM, "Stock Forecasting"),
+    BUSINESS_ASSISTANT(LicensePlan.PREMIUM, "Business Assistant"),
     /** E-Invoicing (IRN generation) — only for GST-registered B2B clients above turnover threshold */
     E_INVOICE(LicensePlan.PREMIUM, "E-Invoicing (IRN)");
 

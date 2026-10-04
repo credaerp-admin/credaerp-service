@@ -223,7 +223,7 @@ sales_period_totals AS (
         SELECT tenant_id, invoice_date::date AS txn_date, taxable_amount AS amount_taxable, net_amount AS amount_net
         FROM sales_invoice
         WHERE invoice_date >= DATE_TRUNC('month', CURRENT_DATE)
-          AND status IS DISTINCT FROM 'Cancelled'
+          AND UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'VOID')
         UNION ALL
         SELECT tenant_id, return_date::date AS txn_date, -total_amount AS amount_taxable, -total_amount AS amount_net
         FROM sales_return
