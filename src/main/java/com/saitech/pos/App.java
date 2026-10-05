@@ -397,19 +397,33 @@ public class App extends Application {
         // 2. Check Database for Users and Business Profile
         UserDAO userDAO = new UserDAO();
         com.saitech.pos.dao.BusinessProfileDAO profileDAO = new com.saitech.pos.dao.BusinessProfileDAO();
+        com.saitech.pos.dao.CompanySettingsDAO settingsDAO = new com.saitech.pos.dao.CompanySettingsDAO();
         boolean usersExist = false;
         boolean profileExists = false;
+        boolean settingsExist = false;
         try {
             usersExist = userDAO.hasAnyUsers();
             profileExists = profileDAO.hasProfile();
+            settingsExist = settingsDAO.hasSettings();
         } catch (Exception e) {
             logger.warn("Could not fetch setup state during branding check: {}", e.getMessage());
         }
 
-        // 3. Show Wizard if missing
-        if (!configuredInProps || !usersExist || !profileExists) {
-            String reason = !configuredInProps ? "Branding not in props" : 
-                           (!usersExist ? "No users" : "No business profile");
+        // The database is authoritative. A failed best-effort write of the
+        // local marker must not reopen the wizard after users/profile were
+        // successfully committed during a previous attempt.
+        if (usersExist && profileExists && settingsExist) {
+            if (!configuredInProps) {
+                logger.warn("Database setup is complete but branding.configured marker is missing; continuing without reopening setup wizard.");
+            }
+            return;
+        }
+
+        // 3. Show Wizard if the database setup is incomplete
+        if (!usersExist || !profileExists || !settingsExist || !configuredInProps) {
+            String reason = !usersExist ? "No users" :
+                           (!settingsExist ? "No company settings" :
+                           (!profileExists ? "No business profile" : "Branding marker missing"));
             logger.info("{}. Showing first-setup wizard.", reason);
             try {
                 Parent root = FXMLLoader.load(getClass().getResource("/fxml/first_branding.fxml"));

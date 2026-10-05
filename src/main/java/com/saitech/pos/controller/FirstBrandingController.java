@@ -98,8 +98,9 @@ public class FirstBrandingController {
             return;
         }
 
-        // Create Admin if setup box is visible
-        if (adminSetupBox.isVisible()) {
+        // Create Admin only when the database is still empty. This makes a
+        // partially completed first-run setup safe to resume after restart.
+        if (adminSetupBox.isVisible() && !userDAO.hasAnyUsers()) {
             String fullName = adminFullNameField.getText().trim();
             String username = adminUsernameField.getText().trim();
             String password = adminPasswordField.getText().trim();
@@ -145,17 +146,25 @@ public class FirstBrandingController {
         settings.setBusinessVertical(selectedVertical.name());
         
         if (settingsDAO.saveSettings(settings)) {
-            // Save Business Profile
-            BusinessProfile profile = new BusinessProfile();
+            // Save or update the Business Profile. Reusing an existing row
+            // prevents duplicate-profile errors when setup is resumed.
+            BusinessProfileDAO profileDAO = new BusinessProfileDAO();
+            BusinessProfile profile = profileDAO.getProfile();
+            if (profile == null) {
+                profile = new BusinessProfile();
+            }
             profile.setBusinessName(pharmacyName);
             profile.setVertical(selectedVertical);
             profile.setActive(true);
-            new BusinessProfileDAO().save(profile);
-            
-            // Mark branding as configured in config.properties
-            if (!markBrandingConfigured()) {
-                statusLabel.setText("Branding saved, but local setup flag could not be written. Please check file permissions and retry.");
+            if (!profileDAO.save(profile)) {
+                statusLabel.setText("Branding was saved, but the business profile could not be completed. Please retry.");
                 return;
+            }
+            
+            // The database is authoritative. The local marker is only a
+            // convenience/cache and must not block first-run completion.
+            if (!markBrandingConfigured()) {
+                logger.warn("Branding saved, but local setup marker could not be written. Database setup remains complete.");
             }
             
             // Invalidate cache and update context

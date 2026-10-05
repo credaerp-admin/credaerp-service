@@ -20,7 +20,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.util.Locale;
 
 public class AutoUpdateService {
@@ -106,13 +108,13 @@ public class AutoUpdateService {
             String assetName = asset.path("name").asText("");
             String lower = assetName.toLowerCase(Locale.ROOT);
             if (osName.contains("win") && lower.endsWith(".exe")) {
-                return new ReleaseAsset(assetName, asset.path("browser_download_url").asText(""), asset.path("size").asLong(0));
+                return new ReleaseAsset(assetName, asset.path("browser_download_url").asText(""), asset.path("size").asLong(0), normalizeSha256(asset.path("digest").asText("")));
             }
             if (osName.contains("mac") && lower.endsWith(".dmg")) {
                 boolean siliconAsset = lower.contains("apple") || lower.contains("silicon") || lower.contains("arm64") || lower.contains("aarch64");
                 boolean intelAsset = lower.contains("intel") || lower.contains("x64") || lower.contains("x86_64");
                 if ((appleSilicon && siliconAsset) || (!appleSilicon && intelAsset)) {
-                    return new ReleaseAsset(assetName, asset.path("browser_download_url").asText(""), asset.path("size").asLong(0));
+                    return new ReleaseAsset(assetName, asset.path("browser_download_url").asText(""), asset.path("size").asLong(0), normalizeSha256(asset.path("digest").asText("")));
                 }
             }
         }
@@ -143,13 +145,21 @@ public class AutoUpdateService {
                 logger.info("Downloading update to: {}", tempFile.getAbsolutePath());
                 try (InputStream is = response.body(); FileOutputStream fos = new FileOutputStream(tempFile)) {
                     byte[] buffer = new byte[8192];
+                    MessageDigest digest = MessageDigest.getInstance("SHA-256");
                     int bytesRead;
                     long totalBytes = 0;
                     while ((bytesRead = is.read(buffer)) != -1) {
                         fos.write(buffer, 0, bytesRead);
+                        digest.update(buffer, 0, bytesRead);
                         totalBytes += bytesRead;
                     }
                     logger.info("Download complete. Total size: {} MB", totalBytes / (1024 * 1024));
+
+                    String actualSha256 = HexFormat.of().formatHex(digest.digest());
+                    if (!asset.sha256().isBlank() && !asset.sha256().equalsIgnoreCase(actualSha256)) {
+                        Files.deleteIfExists(tempFile.toPath());
+                        throw new IllegalStateException("Downloaded installer checksum mismatch; refusing to apply update.");
+                    }
                 }
                 long downloadedBytes = Files.size(tempFile.toPath());
                 if (downloadedBytes < MIN_INSTALLER_BYTES) {
@@ -230,5 +240,11 @@ public class AutoUpdateService {
         }
     }
 
-    private record ReleaseAsset(String name, String url, long sizeBytes) {}
+    private static String normalizeSha256(String digest) {
+        if (digest == null || digest.isBlank()) return "";
+        int separator = digest.indexOf(':');
+        return separator >= 0 ? digest.substring(separator + 1).trim() : digest.trim();
+    }
+
+    private record ReleaseAsset(String name, String url, long sizeBytes, String sha256) {}
 }

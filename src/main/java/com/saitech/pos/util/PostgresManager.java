@@ -76,6 +76,11 @@ public class PostgresManager {
 
         Path pgCtl = findPgCtl();
         if (pgCtl == null) {
+            if (isPackagedApplication()) {
+                throw new PostgresStartupException(
+                    "Bundled PostgreSQL is missing from this installation. " +
+                    "Please reinstall CredaERP using a complete installer.");
+            }
             logger.info("PostgresManager: No bundled pg_ctl found — running in dev mode (system PostgreSQL).");
             // Still ensure pos_db exists on the system PostgreSQL (same behaviour as production)
             ensurePosDbExists(5432);
@@ -83,9 +88,6 @@ public class PostgresManager {
         }
 
         logger.info("PostgresManager: Bundled pg_ctl found at: {}", pgCtl);
-        Path pgData  = getDataDirectory();
-        Path logFile = getLogFile();
-
         int port = selectAvailablePort();
         if (port == 0) {
             throw new PostgresStartupException(
@@ -94,11 +96,16 @@ public class PostgresManager {
         }
         activePort.set(port);
 
-        // Propagate the chosen port to Constants before it initialises its static fields.
-        // Constants.getProperty("db.url") checks System.getProperty first.
+        // Propagate the selected port both to system properties and to the
+        // already-loaded DatabaseUtil pool configuration. Constants may have
+        // been loaded earlier by tenant/bootstrap code.
         String jdbcUrl = "jdbc:postgresql://127.0.0.1:" + port + "/pos_db";
         System.setProperty("db.url", jdbcUrl);
+        DatabaseUtil.switchDatabase(jdbcUrl);
         logger.info("PostgresManager: Set db.url system property → {}", jdbcUrl);
+
+        Path pgData  = getDataDirectory();
+        Path logFile = getLogFile();
 
         try {
             Files.createDirectories(pgData.getParent()); // …/data/
@@ -215,12 +222,17 @@ public class PostgresManager {
                     .getCodeSource().getLocation().toURI());
             // JAR sits in {install}/app/ → parent twice = {install}/
             Path installRoot = jarPath.getParent().getParent();
-            Path candidate = installRoot.resolve(RUNTIME_DIR)
-                                        .resolve(PGSQL_DIR)
-                                        .resolve("bin")
-                                        .resolve(exe);
-            if (Files.isExecutable(candidate)) {
-                return candidate;
+            Path[] candidates = {
+                // Current bundled layout: jpackage --app-content .../pgsql
+                installRoot.resolve("app").resolve(PGSQL_DIR).resolve("bin").resolve(exe),
+                // Optional installer/runtime layout retained for compatibility.
+                installRoot.resolve(RUNTIME_DIR).resolve(PGSQL_DIR).resolve("bin").resolve(exe),
+                installRoot.resolve(PGSQL_DIR).resolve("bin").resolve(exe)
+            };
+            for (Path candidate : candidates) {
+                if (Files.isExecutable(candidate)) {
+                    return candidate;
+                }
             }
         } catch (Exception e) {
             logger.trace("PostgresManager: JAR-relative pg_ctl probe failed: {}", e.getMessage());
@@ -368,6 +380,17 @@ public class PostgresManager {
 
     private static boolean isWindows() {
         return System.getProperty("os.name", "").toLowerCase().contains("win");
+    }
+
+    private static boolean isPackagedApplication() {
+        try {
+            Path codeSource = Paths.get(PostgresManager.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI());
+            return codeSource.getParent() != null
+                    && "app".equalsIgnoreCase(codeSource.getParent().getFileName().toString());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static void ensurePosDbExists(int port) {

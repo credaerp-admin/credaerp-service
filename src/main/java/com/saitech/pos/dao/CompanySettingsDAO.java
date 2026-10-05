@@ -83,6 +83,21 @@ public class CompanySettingsDAO {
         return getDefaultSettings();
     }
 
+    /** Return true when persisted company branding exists for the current tenant. */
+    public boolean hasSettings() {
+        String sql = "SELECT 1 FROM company_settings WHERE tenant_id = ? LIMIT 1";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            logger.debug("Could not check company settings existence: {}", e.getMessage());
+            return false;
+        }
+    }
+
     private CompanySettings loadSettingsForTenant(Connection conn, int tenantId) throws SQLException {
         String sql = "SELECT * FROM company_settings WHERE tenant_id = ? ORDER BY id LIMIT 1";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {

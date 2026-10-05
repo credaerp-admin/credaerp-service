@@ -138,6 +138,24 @@ jobs:
             throw "WiX Toolset installation was not found."
           }
           $wixBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Download bundled PostgreSQL 17 binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $postgresRoot = Join-Path $env:GITHUB_WORKSPACE 'packaging\postgres\windows\pgsql'
+          $archive = Join-Path $env:RUNNER_TEMP 'postgresql-windows-binaries.zip'
+          New-Item -ItemType Directory -Force -Path $postgresRoot | Out-Null
+          Invoke-WebRequest -Uri 'https://sbp.enterprisedb.com/getfile.jsp?fileid=1260569' -OutFile $archive
+          $expectedSha256 = 'b9424ee7bc60b52450ff910a3630225df32e633f3cb29c1d126d9299d59aea28'
+          $actualSha256 = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "PostgreSQL archive checksum mismatch. Expected $expectedSha256, got $actualSha256."
+          }
+          Expand-Archive -Path $archive -DestinationPath $postgresRoot -Force
+          if (-not (Test-Path (Join-Path $postgresRoot 'bin\pg_ctl.exe'))) {
+            throw 'The PostgreSQL archive did not contain bin\pg_ctl.exe.'
+          }
           
       - name: Build Windows Application
         shell: cmd
@@ -147,6 +165,39 @@ jobs:
         shell: pwsh
         run: |
           Get-ChildItem packaging/output/win/CredaERP*.exe | Rename-Item -NewName "CredaERP-Windows.exe"
+
+      - name: Sign Windows installer with Authenticode
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}
+          WINDOWS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_BASE64) -or
+              [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD)) {
+            throw 'Windows signing secrets are missing. Refusing to publish an unsigned installer.'
+          }
+
+          $certPath = Join-Path $env:RUNNER_TEMP 'credaerp-signing.pfx'
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERTIFICATE_BASE64))
+          $signtool = Get-ChildItem "$env:ProgramFiles(x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) {
+            throw 'signtool.exe was not found on the Windows runner.'
+          }
+
+          $installer = (Resolve-Path 'packaging/output/win/CredaERP-Windows.exe').Path
+          & $signtool.FullName sign /fd SHA256 /f $certPath /p $env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD /tr 'http://timestamp.digicert.com' /td SHA256 $installer
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Authenticode signing failed.'
+          }
+
+          & $signtool.FullName verify /pa /all /v $installer
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Authenticode verification failed.'
+          }
+
+          Remove-Item $certPath -Force
         
       - name: Upload Windows Artifact
         uses: actions/upload-artifact@v4
@@ -174,9 +225,18 @@ jobs:
         shell: bash
         run: |
           ls -lah dist
-          test -n "$(find dist -maxdepth 1 -name 'CredaERP*.exe' -print -quit)"
-          test -n "$(find dist -maxdepth 1 -name '*AppleSilicon.dmg' -print -quit)"
-          test -n "$(find dist -maxdepth 1 -name '*Intel.dmg' -print -quit)"
+          test -f dist/CredaERP-Windows.exe
+          test -f dist/CredaERP-macOS-AppleSilicon.dmg
+          test -f dist/CredaERP-macOS-Intel.dmg
+          sha256sum dist/CredaERP-Windows.exe dist/CredaERP-macOS-AppleSilicon.dmg dist/CredaERP-macOS-Intel.dmg > dist/SHA256SUMS.txt
+
+      - name: Upload checksums to public release
+        uses: actions/upload-artifact@v4
+        with:
+          name: CredaERP-SHA256SUMS
+          path: dist/SHA256SUMS.txt
+          retention-days: 3
+          overwrite: true
         
       - name: Create Release in ArogyaPOS (Private)
         uses: softprops/action-gh-release@v2
@@ -190,6 +250,7 @@ jobs:
           files: |
             dist/CredaERP*.dmg
             dist/CredaERP*.exe
+            dist/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -226,7 +287,7 @@ jobs:
           RELEASE_ID=$(echo "$RELEASE_RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
           echo "Using medicines-catalog release ID: $RELEASE_ID"
           
-          for FILE in dist/CredaERP-Windows.exe dist/CredaERP-macOS-Intel.dmg dist/CredaERP-macOS-AppleSilicon.dmg; do
+          for FILE in dist/CredaERP-Windows.exe dist/CredaERP-macOS-Intel.dmg dist/CredaERP-macOS-AppleSilicon.dmg dist/SHA256SUMS.txt; do
             FILENAME=$(basename "$FILE")
             EXISTING_ASSET_ID=$(curl -fsS \
               -H "$AUTH_HEADER" \

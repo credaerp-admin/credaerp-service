@@ -111,7 +111,7 @@ public class Constants {
     public static final String DB_URL = getProperty("db.url", "jdbc:postgresql://localhost:5432/pos_db");
     public static final String DB_TRAINING_URL = getProperty("db.training.url", deriveTrainingUrl(DB_URL));
     public static final String DB_USER = getProperty("db.user", "postgres");
-    public static final String DB_PASSWORD = getProperty("db.password", "");
+    public static final String DB_PASSWORD = getProperty("db.password", "postgres");
     public static final String DB_DRIVER = getProperty("db.driver", inferDriver(DB_URL));
 
     private static String deriveTrainingUrl(String jdbcUrl) {

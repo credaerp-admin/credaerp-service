@@ -9,6 +9,19 @@ set APP_NAME=CredaERP
 set MAIN_CLASS=com.saitech.pos.Launcher
 set MODULES=java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml
 set OUTPUT_DIR=packaging\output\win
+set POSTGRES_DIR=packaging\postgres\windows\pgsql
+set APP_ICON=assets\credaerp_icon.ico
+
+if not exist "%APP_ICON%" (
+    echo ERROR: CredaERP Windows icon was not found at %APP_ICON%.
+    exit /b 1
+)
+
+if not exist "%POSTGRES_DIR%\bin\pg_ctl.exe" (
+    echo ERROR: Bundled PostgreSQL was not found at %POSTGRES_DIR%.
+    echo Run the release workflow preparation step or place the PostgreSQL 17 binary ZIP contents there.
+    exit /b 1
+)
 
 echo Resolving project version...
 for /f "usebackq delims=" %%v in (`mvn help:evaluate -Dexpression^=project.version -q -DforceStdout 2^>nul`) do set PROJECT_VERSION=%%v
@@ -59,21 +72,15 @@ if errorlevel 1 (
 )
 
 echo Running jpackage...
-"%JAVA_HOME%\bin\jpackage" --type exe --dest "%OUTPUT_DIR%" --name "%APP_NAME%" --input target --main-jar "%FAT_JAR%" --main-class "%MAIN_CLASS%" --runtime-image "%OUTPUT_DIR%\custom-jre" --app-version "%APP_VERSION%" --java-options "-XX:+UseZGC" --java-options "-XX:+ZGenerational" --java-options "-Xmx1G" --java-options "--enable-native-access=ALL-UNNAMED" --win-dir-chooser --win-shortcut --win-menu
+"%JAVA_HOME%\bin\jpackage" --type exe --dest "%OUTPUT_DIR%" --name "%APP_NAME%" --icon "%APP_ICON%" --input target --main-jar "%FAT_JAR%" --main-class "%MAIN_CLASS%" --runtime-image "%OUTPUT_DIR%\custom-jre" --app-content "%POSTGRES_DIR%" --app-content "reset-admin.bat" --app-content "recover-license.bat" --app-version "%APP_VERSION%" --java-options "-XX:+UseZGC" --java-options "-XX:+ZGenerational" --java-options "-Xmx1G" --java-options "--enable-native-access=ALL-UNNAMED" --win-dir-chooser --win-shortcut --win-menu
 if errorlevel 1 (
     echo jpackage failed!
     exit /b %errorlevel%
 )
 
-echo Copying support tools (reset-admin, recover-license)...
-set APP_INSTALL_DIR="%OUTPUT_DIR%\%APP_NAME%"
-if not exist %APP_INSTALL_DIR% set APP_INSTALL_DIR="%OUTPUT_DIR%"
-copy /Y "reset-admin.bat" "%OUTPUT_DIR%\reset-admin.bat"
-copy /Y "recover-license.bat" "%OUTPUT_DIR%\recover-license.bat"
-echo.
-echo [Support Tools Included]
-echo   reset-admin.bat    - Run this to reset the admin password on client machines.
-echo   recover-license.bat- Run this to re-activate a license on client machines.
+echo [Support Tools Included in Application]
+echo   reset-admin.bat     - Run this to reset the admin password on client machines.
+echo   recover-license.bat - Run this to re-activate a license on client machines.
 echo   Both scripts use the bundled Java runtime. No Java installation required.
 echo.
 
