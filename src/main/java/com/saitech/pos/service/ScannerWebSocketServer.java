@@ -14,6 +14,7 @@ import com.saitech.pos.event.ItemUpdatedEvent;
 import com.saitech.pos.model.LicenseFeature;
 import com.saitech.pos.util.LicenseManager;
 import com.saitech.pos.util.EventBus;
+import com.saitech.pos.util.Constants;
 import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;
@@ -357,7 +358,7 @@ public class ScannerWebSocketServer extends WebSocketServer {
                 conn.getRemoteSocketAddress());
         send(conn, buildMessage("PAIR_OK", m -> {
             m.put("deviceName", deviceName);
-            m.put("serverVersion", "2.1.0");
+            m.put("serverVersion", Constants.APP_VERSION);
             m.put("serverTime", Instant.now().toString());
             m.put("businessAssistantEnabled", businessAssistantEnabled());
             m.put("plan", LicenseManager.getCurrentPlan().getDisplayName());

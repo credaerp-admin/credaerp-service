@@ -7,7 +7,7 @@
 
     <groupId>com.saitech</groupId>
     <artifactId>pos</artifactId>
-    <version>2.1.0</version>
+    <version>3.1.4</version>
 
     <properties>
         <maven.compiler.release>21</maven.compiler.release>

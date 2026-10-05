@@ -233,7 +233,7 @@
                 <!-- Footer: Security &amp; Version -->
                 <VBox styleClass="login-right-footer" alignment="CENTER" spacing="4" VBox.vgrow="NEVER">
                     <Label text="Secured with TLS 1.3  |  SOC 2 Type II Compliant" styleClass="login-footer-security"/>
-                    <Label fx:id="versionLabel" text="CredaERP v2.1.0  ·  © 2026 SAI TECH" styleClass="login-footer-version"/>
+                    <Label fx:id="versionLabel" text="CredaERP v3.1.4  ·  © 2026 SAI TECH" styleClass="login-footer-version"/>
                 </VBox>
 
             </VBox>

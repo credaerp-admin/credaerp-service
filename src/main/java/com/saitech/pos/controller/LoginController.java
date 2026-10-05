@@ -125,6 +125,9 @@ public class LoginController implements Initializable {
         loadBrandingAsync();
         checkDbHealthAsync();
         hideMessage();
+        if (versionLabel != null) {
+            versionLabel.setText("CredaERP v" + Constants.APP_VERSION + "  ·  © 2026 SAI TECH");
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
