@@ -145,16 +145,26 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $postgresRoot = Join-Path $env:GITHUB_WORKSPACE 'packaging\postgres\windows\pgsql'
           $archive = Join-Path $env:RUNNER_TEMP 'postgresql-windows-binaries.zip'
-          New-Item -ItemType Directory -Force -Path $postgresRoot | Out-Null
+          $extractRoot = Join-Path $env:RUNNER_TEMP 'postgresql-windows-extracted'
+          Remove-Item $postgresRoot -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item $extractRoot -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $postgresRoot, $extractRoot | Out-Null
           Invoke-WebRequest -Uri 'https://sbp.enterprisedb.com/getfile.jsp?fileid=1260569' -OutFile $archive
           $expectedSha256 = 'b9424ee7bc60b52450ff910a3630225df32e633f3cb29c1d126d9299d59aea28'
           $actualSha256 = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actualSha256 -ne $expectedSha256) {
             throw "PostgreSQL archive checksum mismatch. Expected $expectedSha256, got $actualSha256."
           }
-          Expand-Archive -Path $archive -DestinationPath $postgresRoot -Force
-          if (-not (Test-Path (Join-Path $postgresRoot 'bin\pg_ctl.exe'))) {
+          Expand-Archive -Path $archive -DestinationPath $extractRoot -Force
+          $pgCtl = Get-ChildItem $extractRoot -Recurse -File -Filter 'pg_ctl.exe' |
+            Select-Object -First 1
+          if (-not $pgCtl) {
             throw 'The PostgreSQL archive did not contain bin\pg_ctl.exe.'
+          }
+          $pgBinaryRoot = $pgCtl.Directory.Parent.FullName
+          Copy-Item (Join-Path $pgBinaryRoot '*') $postgresRoot -Recurse -Force
+          if (-not (Test-Path (Join-Path $postgresRoot 'bin\pg_ctl.exe'))) {
+            throw "PostgreSQL extraction produced an unexpected layout: $pgBinaryRoot"
           }
           
       - name: Build Windows Application
