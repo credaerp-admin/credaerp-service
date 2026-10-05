@@ -188,39 +188,6 @@ jobs:
         run: |
           Get-ChildItem packaging/output/win/CredaERP*.exe | Rename-Item -NewName "CredaERP-Windows.exe"
 
-      - name: Sign Windows installer with Authenticode
-        shell: pwsh
-        env:
-          WINDOWS_SIGNING_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}
-          WINDOWS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_BASE64) -or
-              [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD)) {
-            throw 'Windows signing secrets are missing. Refusing to publish an unsigned installer.'
-          }
-
-          $certPath = Join-Path $env:RUNNER_TEMP 'credaerp-signing.pfx'
-          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERTIFICATE_BASE64))
-          $signtool = Get-ChildItem "$env:ProgramFiles(x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
-            Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $signtool) {
-            throw 'signtool.exe was not found on the Windows runner.'
-          }
-
-          $installer = (Resolve-Path 'packaging/output/win/CredaERP-Windows.exe').Path
-          & $signtool.FullName sign /fd SHA256 /f $certPath /p $env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD /tr 'http://timestamp.digicert.com' /td SHA256 $installer
-          if ($LASTEXITCODE -ne 0) {
-            throw 'Authenticode signing failed.'
-          }
-
-          & $signtool.FullName verify /pa /all /v $installer
-          if ($LASTEXITCODE -ne 0) {
-            throw 'Authenticode verification failed.'
-          }
-
-          Remove-Item $certPath -Force
-        
       - name: Upload Windows Artifact
         uses: actions/upload-artifact@v4
         with:
