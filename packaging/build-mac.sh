@@ -57,65 +57,80 @@ prepare_macos_postgres_bundle() {
     fi
 
     local macho dep dep_name target macho_rel target_rel current_dir new_dep
-    while IFS= read -r -d '' macho; do
-        if ! file -b "$macho" | grep -q 'Mach-O'; then
-            continue
-        fi
-
-        macho_rel="${macho#"$staged_dir/"}"
-        # PostgreSQL's pgxs tree contains regression-test executables and
-        # build helpers. They are not shipped runtime tools and may live in
-        # arbitrary nested directories with different dependency layouts.
-        case "$macho_rel" in
-            lib/postgresql/pgxs/*)
+    local pass copied_external
+    # A PostgreSQL formula can link to Homebrew dependencies such as ICU or
+    # OpenSSL. Copy and rewrite those dependencies too, then rescan so their
+    # own non-system dependencies are included in the bundle.
+    for pass in 1 2 3 4 5; do
+        copied_external=0
+        while IFS= read -r -d '' macho; do
+            if ! file -b "$macho" | grep -q 'Mach-O'; then
                 continue
-                ;;
-        esac
+            fi
 
-        while IFS= read -r dep; do
-            dep="${dep%% (compatibility version*}"
-            [ -n "$dep" ] || continue
-
-            # System libraries and already-relative references are supplied by
-            # macOS or are already portable; only relocate external absolute
-            # dependencies that were copied into this PostgreSQL bundle.
-            case "$dep" in
-                /System/*|/usr/lib/*|@loader_path/*|@rpath/*|@executable_path/*)
+            macho_rel="${macho#"$staged_dir/"}"
+            # PostgreSQL's pgxs tree contains regression-test executables and
+            # build helpers. They are not shipped runtime tools.
+            case "$macho_rel" in
+                lib/postgresql/pgxs/*)
                     continue
                     ;;
             esac
 
-            dep_name="$(basename "$dep")"
-            target="$(find "$staged_dir/lib" -type f -name "$dep_name" -print -quit)"
-            [ -n "$target" ] || continue
+            while IFS= read -r dep; do
+                dep="${dep%% (compatibility version*}"
+                [ -n "$dep" ] || continue
 
-            target_rel="${target#"$staged_dir/"}"
-            current_dir="${macho_rel%/*}"
-            case "$current_dir" in
-                bin)
-                    new_dep="@loader_path/../$target_rel"
-                    ;;
-                lib)
-                    new_dep="@loader_path/${target_rel#lib/}"
-                    ;;
-                lib/postgresql)
-                    if [[ "$target_rel" == lib/postgresql/* ]]; then
-                        new_dep="@loader_path/${target_rel#lib/postgresql/}"
-                    else
-                        new_dep="@loader_path/../../$target_rel"
-                    fi
-                    ;;
-                *)
-                    echo "ERROR: Unsupported PostgreSQL Mach-O location: $macho_rel"
-                    exit 1
-                    ;;
-            esac
+                # System libraries and already-relative references are supplied
+                # by macOS or are already portable.
+                case "$dep" in
+                    /System/*|/usr/lib/*|@loader_path/*|@executable_path/*)
+                        continue
+                        ;;
+                esac
 
-            if [ "$dep" != "$new_dep" ]; then
-                install_name_tool -change "$dep" "$new_dep" "$macho"
-            fi
-        done < <(otool -L "$macho" | tail -n +2 | sed -E 's/^[[:space:]]+([^[:space:]]+).*/\1/')
-    done < <(find "$staged_dir" -type f -print0)
+                dep_name="$(basename "$dep")"
+                # Avoid BSD find -quit here; on some Xcode runner images it
+                # emits a spurious "stdout: Undefined error: 0" while the
+                # bundle is being modified.
+                target="$(find "$staged_dir/lib" -type f -name "$dep_name" -print | sed -n '1p')"
+                if [ -z "$target" ] && [ -f "$dep" ]; then
+                    target="$staged_dir/lib/$dep_name"
+                    cp -f "$dep" "$target"
+                    copied_external=1
+                fi
+                [ -n "$target" ] || continue
+
+                target_rel="${target#"$staged_dir/"}"
+                current_dir="${macho_rel%/*}"
+                case "$current_dir" in
+                    bin)
+                        new_dep="@loader_path/../$target_rel"
+                        ;;
+                    lib)
+                        new_dep="@loader_path/${target_rel#lib/}"
+                        ;;
+                    lib/postgresql)
+                        if [[ "$target_rel" == lib/postgresql/* ]]; then
+                            new_dep="@loader_path/${target_rel#lib/postgresql/}"
+                        else
+                            new_dep="@loader_path/../../$target_rel"
+                        fi
+                        ;;
+                    *)
+                        echo "ERROR: Unsupported PostgreSQL Mach-O location: $macho_rel"
+                        exit 1
+                        ;;
+                esac
+
+                if [ "$dep" != "$new_dep" ]; then
+                    install_name_tool -change "$dep" "$new_dep" "$macho"
+                fi
+            done < <(otool -L "$macho" | tail -n +2 | sed -E 's/^[[:space:]]+([^[:space:]]+).*/\1/')
+        done < <(find "$staged_dir" -type f -print0)
+
+        [ "$copied_external" -eq 0 ] && break
+    done
 
     # Fail the build if a copied executable still points at a build machine's
     # Homebrew Cellar. This catches regressions before a DMG is published.

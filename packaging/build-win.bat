@@ -49,6 +49,11 @@ if errorlevel 1 (
     echo ERROR: Bundled pg_ctl.exe could not load its PostgreSQL DLL dependencies.
     exit /b 1
 )
+"%POSTGRES_BIN%\postgres.exe" --version >nul 2>&1
+if errorlevel 1 (
+    echo ERROR: Bundled postgres.exe could not load its PostgreSQL DLL dependencies.
+    exit /b 1
+)
 
 echo Resolving project version...
 for /f "usebackq delims=" %%v in (`mvn help:evaluate -Dexpression^=project.version -q -DforceStdout 2^>nul`) do set PROJECT_VERSION=%%v

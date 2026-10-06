@@ -211,6 +211,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw 'Bundled pg_ctl.exe could not load its PostgreSQL DLL dependencies.'
           }
+          & (Join-Path $postgresRoot 'bin\postgres.exe') --version
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Bundled postgres.exe could not load its PostgreSQL DLL dependencies.'
+          }
           
       - name: Build Windows Application
         shell: cmd
