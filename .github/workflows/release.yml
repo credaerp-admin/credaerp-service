@@ -196,6 +196,21 @@ jobs:
           if (-not (Test-Path (Join-Path $postgresRoot 'bin\pg_ctl.exe'))) {
             throw "PostgreSQL extraction produced an unexpected layout: $pgBinaryRoot"
           }
+          foreach ($requiredFile in @('bin\initdb.exe', 'bin\pg_ctl.exe', 'bin\postgres.exe', 'bin\libpq.dll')) {
+            $requiredPath = Join-Path $postgresRoot $requiredFile
+            if (-not (Test-Path $requiredPath -PathType Leaf)) {
+              throw "Incomplete PostgreSQL bundle: missing $requiredFile"
+            }
+          }
+          $env:Path = (Join-Path $postgresRoot 'bin') + ';' + $env:Path
+          & (Join-Path $postgresRoot 'bin\initdb.exe') --version
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Bundled initdb.exe could not load its PostgreSQL DLL dependencies.'
+          }
+          & (Join-Path $postgresRoot 'bin\pg_ctl.exe') --version
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Bundled pg_ctl.exe could not load its PostgreSQL DLL dependencies.'
+          }
           
       - name: Build Windows Application
         shell: cmd

@@ -62,6 +62,16 @@ prepare_macos_postgres_bundle() {
             continue
         fi
 
+        macho_rel="${macho#"$staged_dir/"}"
+        # PostgreSQL's pgxs tree contains regression-test executables and
+        # build helpers. They are not shipped runtime tools and may live in
+        # arbitrary nested directories with different dependency layouts.
+        case "$macho_rel" in
+            lib/postgresql/pgxs/*)
+                continue
+                ;;
+        esac
+
         while IFS= read -r dep; do
             dep="${dep%% (compatibility version*}"
             [ -n "$dep" ] || continue
@@ -79,7 +89,6 @@ prepare_macos_postgres_bundle() {
             target="$(find "$staged_dir/lib" -type f -name "$dep_name" -print -quit)"
             [ -n "$target" ] || continue
 
-            macho_rel="${macho#"$staged_dir/"}"
             target_rel="${target#"$staged_dir/"}"
             current_dir="${macho_rel%/*}"
             case "$current_dir" in
