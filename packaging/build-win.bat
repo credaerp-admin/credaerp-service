@@ -23,6 +23,33 @@ if not exist "%POSTGRES_DIR%\bin\pg_ctl.exe" (
     exit /b 1
 )
 
+if not exist "%POSTGRES_DIR%\bin\initdb.exe" (
+    echo ERROR: Bundled PostgreSQL initdb.exe was not found.
+    exit /b 1
+)
+
+if not exist "%POSTGRES_DIR%\bin\libpq.dll" (
+    echo ERROR: Bundled PostgreSQL libpq.dll was not found beside the PostgreSQL executables.
+    echo The Windows PostgreSQL bundle is incomplete and cannot be shipped.
+    exit /b 1
+)
+
+rem Resolve PostgreSQL DLLs from the bundled directory during the build test.
+rem The same directory-first lookup is also configured by PostgresManager at runtime.
+set "POSTGRES_BIN=%CD%\%POSTGRES_DIR%\bin"
+set "PATH=%POSTGRES_BIN%;%PATH%"
+"%POSTGRES_BIN%\initdb.exe" --version >nul 2>&1
+if errorlevel 1 (
+    echo ERROR: Bundled initdb.exe could not load its PostgreSQL DLL dependencies.
+    echo Check the contents of %POSTGRES_DIR%\bin before packaging.
+    exit /b 1
+)
+"%POSTGRES_BIN%\pg_ctl.exe" --version >nul 2>&1
+if errorlevel 1 (
+    echo ERROR: Bundled pg_ctl.exe could not load its PostgreSQL DLL dependencies.
+    exit /b 1
+)
+
 echo Resolving project version...
 for /f "usebackq delims=" %%v in (`mvn help:evaluate -Dexpression^=project.version -q -DforceStdout 2^>nul`) do set PROJECT_VERSION=%%v
 

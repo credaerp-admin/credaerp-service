@@ -39,6 +39,95 @@ if [ ! -x "$POSTGRES_DIR/bin/pg_ctl" ]; then
     exit 1
 fi
 
+# Homebrew's PostgreSQL binaries normally contain absolute references to the
+# runner's Cellar (for example /opt/homebrew/Cellar/.../libpq.5.dylib).
+# Those paths do not exist on a customer's Mac.  Stage a dereferenced copy,
+# then make every non-system Mach-O dependency resolve inside the app bundle.
+prepare_macos_postgres_bundle() {
+    local staged_dir="$OUTPUT_DIR/postgres-bundle"
+    rm -rf "$staged_dir"
+    mkdir -p "$staged_dir"
+    rsync -aL "$POSTGRES_DIR/" "$staged_dir/"
+
+    if ! command -v install_name_tool >/dev/null 2>&1 || \
+       ! command -v otool >/dev/null 2>&1 || \
+       ! command -v file >/dev/null 2>&1; then
+        echo "ERROR: macOS install_name_tool, otool, and file are required to bundle PostgreSQL."
+        exit 1
+    fi
+
+    local macho dep dep_name target macho_rel target_rel current_dir new_dep
+    while IFS= read -r -d '' macho; do
+        if ! file -b "$macho" | grep -q 'Mach-O'; then
+            continue
+        fi
+
+        while IFS= read -r dep; do
+            dep="${dep%% (compatibility version*}"
+            [ -n "$dep" ] || continue
+
+            # System libraries and already-relative references are supplied by
+            # macOS or are already portable; only relocate external absolute
+            # dependencies that were copied into this PostgreSQL bundle.
+            case "$dep" in
+                /System/*|/usr/lib/*|@loader_path/*|@rpath/*|@executable_path/*)
+                    continue
+                    ;;
+            esac
+
+            dep_name="$(basename "$dep")"
+            target="$(find "$staged_dir/lib" -type f -name "$dep_name" -print -quit)"
+            [ -n "$target" ] || continue
+
+            macho_rel="${macho#"$staged_dir/"}"
+            target_rel="${target#"$staged_dir/"}"
+            current_dir="${macho_rel%/*}"
+            case "$current_dir" in
+                bin)
+                    new_dep="@loader_path/../$target_rel"
+                    ;;
+                lib)
+                    new_dep="@loader_path/${target_rel#lib/}"
+                    ;;
+                lib/postgresql)
+                    if [[ "$target_rel" == lib/postgresql/* ]]; then
+                        new_dep="@loader_path/${target_rel#lib/postgresql/}"
+                    else
+                        new_dep="@loader_path/../../$target_rel"
+                    fi
+                    ;;
+                *)
+                    echo "ERROR: Unsupported PostgreSQL Mach-O location: $macho_rel"
+                    exit 1
+                    ;;
+            esac
+
+            if [ "$dep" != "$new_dep" ]; then
+                install_name_tool -change "$dep" "$new_dep" "$macho"
+            fi
+        done < <(otool -L "$macho" | tail -n +2 | sed -E 's/^[[:space:]]+([^[:space:]]+).*/\1/')
+    done < <(find "$staged_dir" -type f -print0)
+
+    # Fail the build if a copied executable still points at a build machine's
+    # Homebrew Cellar. This catches regressions before a DMG is published.
+    while IFS= read -r -d '' macho; do
+        if file -b "$macho" | grep -q 'Mach-O' && \
+           otool -L "$macho" 2>/dev/null | grep -E '/(Cellar|opt/homebrew|usr/local/opt)/' >/dev/null; then
+            echo "ERROR: PostgreSQL bundle still contains a machine-specific Homebrew dylib path: $macho"
+            exit 1
+        fi
+    done < <(find "$staged_dir" -type f -print0)
+
+    # Exercise the exact binary that failed in the downloaded application.
+    # This verifies that dyld can resolve libpq and its transitive libraries
+    # before jpackage creates the DMG.
+    "$staged_dir/bin/initdb" --version >/dev/null
+
+    POSTGRES_DIR="$staged_dir"
+}
+
+prepare_macos_postgres_bundle
+
 # 1. Clean and build the fat jar
 echo "Packaging Maven project..."
 mvn clean package -DskipTests

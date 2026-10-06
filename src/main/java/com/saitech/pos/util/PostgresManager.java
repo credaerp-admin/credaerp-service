@@ -350,6 +350,26 @@ public class PostgresManager {
 
     private static void runProcess(ProcessBuilder pb, String label)
             throws IOException, InterruptedException {
+        // Keep PostgreSQL's native dependencies tied to the bundled binaries.
+        // This is important on Windows, where a machine-wide PostgreSQL or
+        // another application may otherwise win DLL resolution via PATH.
+        if (!pb.command().isEmpty()) {
+            try {
+                Path executable = Paths.get(pb.command().get(0)).toAbsolutePath();
+                Path executableDir = executable.getParent();
+                if (executableDir != null) {
+                    String existingPath = pb.environment().get("PATH");
+                    String bundledPath = executableDir.toString();
+                    if (existingPath != null && !existingPath.isBlank()) {
+                        bundledPath += java.io.File.pathSeparator + existingPath;
+                    }
+                    pb.environment().put("PATH", bundledPath);
+                }
+            } catch (RuntimeException e) {
+                logger.debug("PostgresManager: Could not prepend bundled PostgreSQL bin to PATH: {}",
+                        e.getMessage());
+            }
+        }
         pb.redirectErrorStream(true);
         Process p = pb.start();
         StringBuilder out = new StringBuilder();

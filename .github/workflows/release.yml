@@ -44,7 +44,9 @@ jobs:
         run: |
           brew install postgresql@17
           mkdir -p packaging/postgres/macos/pgsql
-          rsync -a "$(brew --prefix postgresql@17)/" packaging/postgres/macos/pgsql/
+          # Dereference Homebrew symlinks; build-mac.sh also rewrites dylib
+          # load commands so the final DMG is independent of the runner Cellar.
+          rsync -aL "$(brew --prefix postgresql@17)/" packaging/postgres/macos/pgsql/
           test -x packaging/postgres/macos/pgsql/bin/pg_ctl
         
       - name: Build macOS Application
@@ -97,7 +99,9 @@ jobs:
         run: |
           brew install postgresql@17
           mkdir -p packaging/postgres/macos/pgsql
-          rsync -a "$(brew --prefix postgresql@17)/" packaging/postgres/macos/pgsql/
+          # Dereference Homebrew symlinks; build-mac.sh also rewrites dylib
+          # load commands so the final DMG is independent of the runner Cellar.
+          rsync -aL "$(brew --prefix postgresql@17)/" packaging/postgres/macos/pgsql/
           test -x packaging/postgres/macos/pgsql/bin/pg_ctl
         
       - name: Build macOS Application
