@@ -59,7 +59,7 @@ if "%JAVA_HOME%"=="" (
     echo JAVA_HOME is not set. Please set it to your JDK 25 directory.
     exit /b 1
 )
-"%JAVA_HOME%\bin\java" -version 2>&1 | findstr /r /c:"version \"25" >nul
+"%JAVA_HOME%\bin\java" -version 2>&1 | findstr /r /c:"25\." >nul
 if errorlevel 1 (
     echo ERROR: JDK 25 is required for packaging. JAVA_HOME is: %JAVA_HOME%
     exit /b 1

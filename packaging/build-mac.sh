@@ -61,7 +61,8 @@ prepare_macos_postgres_bundle() {
         exit 1
     fi
 
-    local macho dep dep_name target macho_rel target_rel current_dir new_dep current_id new_id
+    local macho dep dep_name target dependency_source search_root
+    local macho_rel target_rel current_dir new_dep current_id new_id
     local pass copied_external
     # A PostgreSQL formula can link to Homebrew dependencies such as ICU or
     # OpenSSL. Copy and rewrite those dependencies too, then rescan so their
@@ -118,6 +119,24 @@ prepare_macos_postgres_bundle() {
                     target="$staged_dir/lib/$dep_name"
                     cp -f "$dep" "$target"
                     copied_external=1
+                fi
+                # Homebrew libraries commonly use @rpath for sibling
+                # dependencies (for example ICU's libicudata). Resolve those
+                # from Homebrew's opt directories when they are not already
+                # present in the staged PostgreSQL tree.
+                if [ -z "$target" ] && [[ "$dep" == @rpath/* ]]; then
+                    dependency_source=""
+                    for search_root in /opt/homebrew/opt /usr/local/opt; do
+                        if [ -d "$search_root" ]; then
+                            dependency_source="$(find "$search_root" -type f -name "$dep_name" -print | sed -n '1p')"
+                            [ -n "$dependency_source" ] && break
+                        fi
+                    done
+                    if [ -n "$dependency_source" ]; then
+                        target="$staged_dir/lib/$dep_name"
+                        cp -f "$dependency_source" "$target"
+                        copied_external=1
+                    fi
                 fi
                 [ -n "$target" ] || continue
 
