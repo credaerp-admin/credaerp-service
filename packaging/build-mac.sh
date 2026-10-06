@@ -63,11 +63,12 @@ prepare_macos_postgres_bundle() {
 
     local macho dep dep_name target dependency_source search_root
     local macho_rel target_rel current_dir new_dep current_id new_id
+    local dep_path
     local pass copied_external
     # A PostgreSQL formula can link to Homebrew dependencies such as ICU or
     # OpenSSL. Copy and rewrite those dependencies too, then rescan so their
     # own non-system dependencies are included in the bundle.
-    for pass in 1 2 3 4 5; do
+    for pass in 1 2 3 4 5 6 7 8 9 10; do
         copied_external=0
         while IFS= read -r -d '' macho; do
             if ! file -b "$macho" | grep -q 'Mach-O'; then
@@ -102,22 +103,44 @@ prepare_macos_postgres_bundle() {
                 dep="${dep%% (compatibility version*}"
                 [ -n "$dep" ] || continue
 
-                # System libraries and already-relative references are supplied
-                # by macOS or are already portable.
+                dep_name="$(basename "$dep")"
+                # Loader-relative references are portable only when the
+                # referenced file is actually present beside the Mach-O that
+                # loads it. ICU commonly ships this way.
+                if [[ "$dep" == @loader_path/* ]]; then
+                    dep_path="$staged_dir/${macho_rel%/*}/${dep#@loader_path/}"
+                    if [ ! -e "$dep_path" ]; then
+                        dependency_source=""
+                        for search_root in "$POSTGRES_DIR/lib" /opt/homebrew/opt /usr/local/opt /opt/homebrew/Cellar /usr/local/Cellar; do
+                            if [ -d "$search_root" ]; then
+                                dependency_source="$(find -L "$search_root" \( -type f -o -type l \) -name "$dep_name" -print 2>/dev/null | sed -n '1p')"
+                                [ -n "$dependency_source" ] && break
+                            fi
+                        done
+                        if [ -n "$dependency_source" ]; then
+                            mkdir -p "$(dirname "$dep_path")"
+                            cp -Lf "$dependency_source" "$dep_path"
+                            copied_external=1
+                        fi
+                    fi
+                    continue
+                fi
+
+                # System libraries and executable-relative references are
+                # supplied by macOS or are already portable.
                 case "$dep" in
-                    /System/*|/usr/lib/*|@loader_path/*|@executable_path/*)
+                    /System/*|/usr/lib/*|@executable_path/*)
                         continue
                         ;;
                 esac
 
-                dep_name="$(basename "$dep")"
                 # Avoid BSD find -quit here; on some Xcode runner images it
                 # emits a spurious "stdout: Undefined error: 0" while the
                 # bundle is being modified.
-                target="$(find "$staged_dir/lib" -type f -name "$dep_name" -print | sed -n '1p')"
+                target="$(find "$staged_dir/lib" \( -type f -o -type l \) -name "$dep_name" -print | sed -n '1p')"
                 if [ -z "$target" ] && [ -f "$dep" ]; then
                     target="$staged_dir/lib/$dep_name"
-                    cp -f "$dep" "$target"
+                    cp -Lf "$dep" "$target"
                     copied_external=1
                 fi
                 # Homebrew libraries commonly use @rpath for sibling
@@ -126,15 +149,15 @@ prepare_macos_postgres_bundle() {
                 # present in the staged PostgreSQL tree.
                 if [ -z "$target" ] && [[ "$dep" == @rpath/* ]]; then
                     dependency_source=""
-                    for search_root in /opt/homebrew/opt /usr/local/opt; do
+                    for search_root in "$POSTGRES_DIR/lib" /opt/homebrew/opt /usr/local/opt /opt/homebrew/Cellar /usr/local/Cellar; do
                         if [ -d "$search_root" ]; then
-                            dependency_source="$(find "$search_root" -type f -name "$dep_name" -print | sed -n '1p')"
+                            dependency_source="$(find -L "$search_root" \( -type f -o -type l \) -name "$dep_name" -print 2>/dev/null | sed -n '1p')"
                             [ -n "$dependency_source" ] && break
                         fi
                     done
                     if [ -n "$dependency_source" ]; then
                         target="$staged_dir/lib/$dep_name"
-                        cp -f "$dependency_source" "$target"
+                        cp -Lf "$dependency_source" "$target"
                         copied_external=1
                     fi
                 fi
@@ -188,6 +211,13 @@ prepare_macos_postgres_bundle() {
             dep="${dep%% (compatibility version*}"
             case "$dep" in
                 ""|/System/*|/usr/lib/*|@loader_path/*|@executable_path/*)
+                    if [[ "$dep" == @loader_path/* ]]; then
+                        dep_path="$staged_dir/${macho_rel%/*}/${dep#@loader_path/}"
+                        if [ ! -e "$dep_path" ]; then
+                            echo "ERROR: PostgreSQL bundle references a missing loader-path dependency: $macho -> $dep"
+                            exit 1
+                        fi
+                    fi
                     continue
                     ;;
                 *)

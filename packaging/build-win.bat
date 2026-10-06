@@ -51,7 +51,7 @@ if errorlevel 1 (
 )
 "%POSTGRES_BIN%\postgres.exe" --version >nul 2>&1
 if errorlevel 1 (
-echo ERROR: Bundled postgres.exe could not load its PostgreSQL DLL dependencies.
+    echo ERROR: Bundled postgres.exe could not load its PostgreSQL DLL dependencies.
     exit /b 1
 )
 
@@ -117,6 +117,11 @@ mkdir "%JPACKAGE_TEMP%"
 if errorlevel 1 (
     echo jpackage failed!
     exit /b %errorlevel%
+)
+dir /b "%OUTPUT_DIR%\%APP_NAME%*.exe" >nul 2>&1
+if errorlevel 1 (
+    echo ERROR: jpackage completed but no %APP_NAME% installer EXE was created in %OUTPUT_DIR%.
+    exit /b 1
 )
 
 echo [Support Tools Included in Application]
