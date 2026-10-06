@@ -13,6 +13,7 @@ FAT_JAR="${FAT_JAR:-pos-${PROJECT_VERSION}.jar}"
 # Modules identified by jdeps plus desktop/security extensions for JavaFX/Postgres/HTTPS
 MODULES="java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml"
 OUTPUT_DIR="packaging/output/mac"
+POSTGRES_DIR="${POSTGRES_DIR:-packaging/postgres/macos/pgsql}"
 
 echo "=== Building CredaERP for macOS ==="
 
@@ -30,6 +31,12 @@ if [ -z "$JAVA_HOME" ]; then
         exit 1
     fi
     echo "Auto-detected JAVA_HOME: $JAVA_HOME"
+fi
+
+if [ ! -x "$POSTGRES_DIR/bin/pg_ctl" ]; then
+    echo "ERROR: Bundled PostgreSQL was not found at $POSTGRES_DIR."
+    echo "Install PostgreSQL 17 for this macOS architecture and copy it into that directory before packaging."
+    exit 1
 fi
 
 # 1. Clean and build the fat jar
@@ -60,6 +67,7 @@ $JAVA_HOME/bin/jpackage \
   --main-jar "$FAT_JAR" \
   --main-class "$MAIN_CLASS" \
   --runtime-image "$OUTPUT_DIR/custom-jre" \
+  --app-content "$POSTGRES_DIR" \
   --app-version "$APP_VERSION" \
   --java-options "-XX:+UseZGC" \
   --java-options "-XX:+ZGenerational" \

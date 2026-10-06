@@ -77,3 +77,4 @@ CheckSchema.java
 deploy/runtime/
 packaging/output/
 packaging/postgres/windows/pgsql/
+packaging/postgres/macos/pgsql/

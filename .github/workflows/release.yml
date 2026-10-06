@@ -39,6 +39,13 @@ jobs:
           
       - name: Make Script Executable
         run: chmod +x packaging/build-mac.sh
+
+      - name: Bundle PostgreSQL 17 for Apple Silicon
+        run: |
+          brew install postgresql@17
+          mkdir -p packaging/postgres/macos/pgsql
+          rsync -a "$(brew --prefix postgresql@17)/" packaging/postgres/macos/pgsql/
+          test -x packaging/postgres/macos/pgsql/bin/pg_ctl
         
       - name: Build macOS Application
          # Since this runs on macos-14 (arm64), jpackage outputs arm64 dmg
@@ -85,6 +92,13 @@ jobs:
           
       - name: Make Script Executable
         run: chmod +x packaging/build-mac.sh
+
+      - name: Bundle PostgreSQL 17 for Intel
+        run: |
+          brew install postgresql@17
+          mkdir -p packaging/postgres/macos/pgsql
+          rsync -a "$(brew --prefix postgresql@17)/" packaging/postgres/macos/pgsql/
+          test -x packaging/postgres/macos/pgsql/bin/pg_ctl
         
       - name: Build macOS Application
          # Since this runs on macos-13 (x86_64), jpackage outputs x86_64 dmg
