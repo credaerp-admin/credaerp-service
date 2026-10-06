@@ -1,10 +1,10 @@
 #!/bin/bash
 echo "========================================"
-echo "   CredaERP Emergency Admin Recovery"
+echo "   Tillio Emergency Admin Recovery"
 echo "========================================"
 echo ""
 echo "NOTE: This tool will reset the administrator password directly in the database."
-echo "IMPORTANT: Close the CredaERP application before running this tool."
+echo "IMPORTANT: Close the Tillio application before running this tool."
 echo ""
 
 INSTALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,47 +22,23 @@ else
     if [ -f "$INSTALL_DIR/runtime/Contents/Home/bin/java" ]; then
         JAVA_EXEC="$INSTALL_DIR/runtime/Contents/Home/bin/java"
         APP_JARS="$INSTALL_DIR/app/*"
-        PGSQL_DIR="$INSTALL_DIR/pgsql"
     elif [ -f "$INSTALL_DIR/Contents/runtime/Contents/Home/bin/java" ]; then
         JAVA_EXEC="$INSTALL_DIR/Contents/runtime/Contents/Home/bin/java"
         APP_JARS="$INSTALL_DIR/Contents/Java/*"
-        PGSQL_DIR="$INSTALL_DIR/Contents/pgsql"
     elif [ -f "$INSTALL_DIR/runtime/bin/java" ]; then
         JAVA_EXEC="$INSTALL_DIR/runtime/bin/java"
         APP_JARS="$INSTALL_DIR/app/*"
-        PGSQL_DIR="$INSTALL_DIR/pgsql"
     else
         echo "[WARN] Bundled Java not found — falling back to system Java."
         JAVA_EXEC="java"
         APP_JARS="$INSTALL_DIR/app/*"
-        PGSQL_DIR="$INSTALL_DIR/pgsql"
     fi
 
-    PGDATA="$HOME/CredaERP/data/pgdata"
-    PGLOG="$HOME/CredaERP/logs/pgsql.log"
-    PG_CTL="$PGSQL_DIR/bin/pg_ctl"
-
-    # Start bundled PostgreSQL (same way the app does on first run)
-    PG_STARTED=false
-    if [ -f "$PG_CTL" ]; then
-        echo "[INFO] Starting bundled PostgreSQL database..."
-        mkdir -p "$HOME/CredaERP/logs"
-        "$PG_CTL" -D "$PGDATA" -l "$PGLOG" start
-        sleep 3
-        PG_STARTED=true
-    else
-        echo "[INFO] Bundled pg_ctl not found — assuming PostgreSQL is already running."
-    fi
+    echo "[INFO] Using the client-installed PostgreSQL service."
 
     # Run the admin reset tool
     "$JAVA_EXEC" -cp "$APP_JARS" com.saitech.pos.util.tools.AdminResetTool
     TOOL_EXIT=$?
-
-    # Stop PostgreSQL if we started it
-    if [ "$PG_STARTED" = true ]; then
-        echo "[INFO] Stopping bundled PostgreSQL database..."
-        "$PG_CTL" -D "$PGDATA" stop -m fast >/dev/null 2>&1
-    fi
 
     exit $TOOL_EXIT
 fi

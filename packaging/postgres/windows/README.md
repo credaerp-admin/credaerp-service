@@ -1,14 +1,8 @@
-# Bundled PostgreSQL for Windows
+# Client PostgreSQL requirement
 
-The release workflow downloads and checksum-verifies the official EDB PostgreSQL 17
-Windows binary archive into this directory before running `packaging\\build-win.bat`.
+PostgreSQL is not bundled in the CredaERP Windows installer. Install PostgreSQL 17
+separately on each client machine, start its service, and make sure it accepts
+connections on `localhost:5432`.
 
-For a local Windows build, place the extracted PostgreSQL binaries at:
-
-```text
-packaging\\postgres\\windows\\pgsql\\bin\\pg_ctl.exe
-```
-
-The binaries are intentionally not committed to Git. The resulting installer embeds
-them under its application directory, and CredaERP initializes the user-writable
-database cluster under `%USERPROFILE%\\CredaERP\\data\\pgdata` on first launch.
+CredaERP uses the configured PostgreSQL credentials from `src/main/resources/config.properties`
+and creates `pos_db` on first launch when the configured user has permission.

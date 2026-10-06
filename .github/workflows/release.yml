@@ -40,15 +40,6 @@ jobs:
       - name: Make Script Executable
         run: chmod +x packaging/build-mac.sh
 
-      - name: Bundle PostgreSQL 17 for Apple Silicon
-        run: |
-          brew install postgresql@17
-          mkdir -p packaging/postgres/macos/pgsql
-          # Dereference Homebrew symlinks; build-mac.sh also rewrites dylib
-          # load commands so the final DMG is independent of the runner Cellar.
-          rsync -aL "$(brew --prefix postgresql@17)/" packaging/postgres/macos/pgsql/
-          test -x packaging/postgres/macos/pgsql/bin/pg_ctl
-        
       - name: Build macOS Application
          # Since this runs on macos-14 (arm64), jpackage outputs arm64 dmg
         env:
@@ -95,15 +86,6 @@ jobs:
       - name: Make Script Executable
         run: chmod +x packaging/build-mac.sh
 
-      - name: Bundle PostgreSQL 17 for Intel
-        run: |
-          brew install postgresql@17
-          mkdir -p packaging/postgres/macos/pgsql
-          # Dereference Homebrew symlinks; build-mac.sh also rewrites dylib
-          # load commands so the final DMG is independent of the runner Cellar.
-          rsync -aL "$(brew --prefix postgresql@17)/" packaging/postgres/macos/pgsql/
-          test -x packaging/postgres/macos/pgsql/bin/pg_ctl
-        
       - name: Build macOS Application
          # Since this runs on macos-13 (x86_64), jpackage outputs x86_64 dmg
         env:
@@ -169,53 +151,6 @@ jobs:
           }
           $wixBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Download bundled PostgreSQL 17 binaries
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $postgresRoot = Join-Path $env:GITHUB_WORKSPACE 'packaging\postgres\windows\pgsql'
-          $archive = Join-Path $env:RUNNER_TEMP 'postgresql-windows-binaries.zip'
-          $extractRoot = Join-Path $env:RUNNER_TEMP 'postgresql-windows-extracted'
-          Remove-Item $postgresRoot -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item $extractRoot -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path $postgresRoot, $extractRoot | Out-Null
-          Invoke-WebRequest -Uri 'https://sbp.enterprisedb.com/getfile.jsp?fileid=1260569' -OutFile $archive
-          $expectedSha256 = 'b9424ee7bc60b52450ff910a3630225df32e633f3cb29c1d126d9299d59aea28'
-          $actualSha256 = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actualSha256 -ne $expectedSha256) {
-            throw "PostgreSQL archive checksum mismatch. Expected $expectedSha256, got $actualSha256."
-          }
-          Expand-Archive -Path $archive -DestinationPath $extractRoot -Force
-          $pgCtl = Get-ChildItem $extractRoot -Recurse -File -Filter 'pg_ctl.exe' |
-            Select-Object -First 1
-          if (-not $pgCtl) {
-            throw 'The PostgreSQL archive did not contain bin\pg_ctl.exe.'
-          }
-          $pgBinaryRoot = $pgCtl.Directory.Parent.FullName
-          Copy-Item (Join-Path $pgBinaryRoot '*') $postgresRoot -Recurse -Force
-          if (-not (Test-Path (Join-Path $postgresRoot 'bin\pg_ctl.exe'))) {
-            throw "PostgreSQL extraction produced an unexpected layout: $pgBinaryRoot"
-          }
-          foreach ($requiredFile in @('bin\initdb.exe', 'bin\pg_ctl.exe', 'bin\postgres.exe', 'bin\libpq.dll')) {
-            $requiredPath = Join-Path $postgresRoot $requiredFile
-            if (-not (Test-Path $requiredPath -PathType Leaf)) {
-              throw "Incomplete PostgreSQL bundle: missing $requiredFile"
-            }
-          }
-          $env:Path = (Join-Path $postgresRoot 'bin') + ';' + $env:Path
-          & (Join-Path $postgresRoot 'bin\initdb.exe') --version
-          if ($LASTEXITCODE -ne 0) {
-            throw 'Bundled initdb.exe could not load its PostgreSQL DLL dependencies.'
-          }
-          & (Join-Path $postgresRoot 'bin\pg_ctl.exe') --version
-          if ($LASTEXITCODE -ne 0) {
-            throw 'Bundled pg_ctl.exe could not load its PostgreSQL DLL dependencies.'
-          }
-          & (Join-Path $postgresRoot 'bin\postgres.exe') --version
-          if ($LASTEXITCODE -ne 0) {
-            throw 'Bundled postgres.exe could not load its PostgreSQL DLL dependencies.'
-          }
-          
       - name: Build Windows Application
         shell: cmd
         run: packaging\build-win.bat

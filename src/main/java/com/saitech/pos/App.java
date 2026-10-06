@@ -71,16 +71,15 @@ public class App extends Application {
         com.saitech.pos.util.TenantContext.bindConfiguredTenant();
         logger.info("Bound configured tenant {}", com.saitech.pos.util.Constants.APP_TENANT_ID);
 
-        // ===== PHASE 1: BUNDLED POSTGRESQL STARTUP =====
-        // Must run before Constants loads DB_URL (system property is set inside PostgresManager.start()).
-        // In dev mode (no bundled pg_ctl) this is a safe no-op.
+        // ===== PHASE 1: CLIENT POSTGRESQL CHECK =====
+        // PostgreSQL is installed and managed separately on the client machine.
         if (!testMode) {
             try {
                 PostgresManager.start();
             } catch (PostgresStartupException e) {
-                logger.error("Bundled PostgreSQL failed to start", e);
+                logger.error("Client PostgreSQL is unavailable", e);
                 AlertUtil.showError("Database Startup Failed",
-                    "CredaERP could not start its internal database.\n\n" +
+                    "CredaERP could not connect to the client PostgreSQL database.\n\n" +
                     e.getMessage() + "\n\n" +
                     "Please restart the application. If the problem persists, " +
                     "contact support and share the file:\n" +
@@ -246,8 +245,7 @@ public class App extends Application {
         }
         DatabaseUtil.closePool();
 
-        // Step 4: Stop bundled PostgreSQL LAST — after pool is closed so no
-        // connections are open when pg_ctl sends the shutdown signal.
+        // PostgreSQL is client-managed and is not stopped by CredaERP.
         PostgresManager.stop();
     }
 
@@ -381,20 +379,7 @@ public class App extends Application {
     }
 
     private void checkFirstBootBranding(Stage stage) {
-        // 1. Check Properties File
-        java.io.File configFile = new java.io.File(com.saitech.pos.util.Constants.getAppHome() + "/config.properties");
-        boolean configuredInProps = false;
-        if (configFile.exists()) {
-            try (java.io.FileInputStream fis = new java.io.FileInputStream(configFile)) {
-                java.util.Properties props = new java.util.Properties();
-                props.load(fis);
-                configuredInProps = Boolean.parseBoolean(props.getProperty("branding.configured", "false"));
-            } catch (java.io.IOException e) {
-                logger.error("Error reading config for branding check", e);
-            }
-        }
-
-        // 2. Check Database for Users and Business Profile
+        // Setup state is database-backed; no client-side config file is required.
         UserDAO userDAO = new UserDAO();
         com.saitech.pos.dao.BusinessProfileDAO profileDAO = new com.saitech.pos.dao.BusinessProfileDAO();
         com.saitech.pos.dao.CompanySettingsDAO settingsDAO = new com.saitech.pos.dao.CompanySettingsDAO();
@@ -413,17 +398,14 @@ public class App extends Application {
         // local marker must not reopen the wizard after users/profile were
         // successfully committed during a previous attempt.
         if (usersExist && profileExists && settingsExist) {
-            if (!configuredInProps) {
-                logger.warn("Database setup is complete but branding.configured marker is missing; continuing without reopening setup wizard.");
-            }
             return;
         }
 
-        // 3. Show Wizard if the database setup is incomplete
-        if (!usersExist || !profileExists || !settingsExist || !configuredInProps) {
+        // Show the wizard only while the database setup is incomplete.
+        if (!usersExist || !profileExists || !settingsExist) {
             String reason = !usersExist ? "No users" :
                            (!settingsExist ? "No company settings" :
-                           (!profileExists ? "No business profile" : "Branding marker missing"));
+                           "No business profile");
             logger.info("{}. Showing first-setup wizard.", reason);
             try {
                 Parent root = FXMLLoader.load(getClass().getResource("/fxml/first_branding.fxml"));

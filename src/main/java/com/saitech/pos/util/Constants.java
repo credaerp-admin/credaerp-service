@@ -11,9 +11,8 @@ public class Constants {
     private static final Properties props = new Properties();
 
     static {
-        boolean ignoreExternalConfig = Boolean.parseBoolean(System.getProperty("pos.config.ignoreExternal", "false"));
-
-        // Always load internal defaults first.
+        // Release builds carry the complete client configuration inside the JAR.
+        // Do not read a second, user-writable config file from the client machine.
         try (InputStream is = Constants.class.getResourceAsStream("/config.properties")) {
             if (is != null) {
                 props.load(is);
@@ -23,20 +22,6 @@ public class Constants {
             }
         } catch (IOException e) {
             logger.error("Error loading internal config.properties", e);
-        }
-
-        // Overlay external config from user's CredaERP home directory.
-        // Legacy ~/ArogyaPOS/config.properties is intentionally no longer supported.
-        java.io.File externalConfig = new java.io.File(System.getProperty("user.home") + "/CredaERP/config.properties");
-        if (ignoreExternalConfig) {
-            logger.info("Ignoring external config.properties because pos.config.ignoreExternal=true");
-        } else if (externalConfig.exists()) {
-            try (java.io.FileInputStream fis = new java.io.FileInputStream(externalConfig)) {
-                props.load(fis);
-                logger.info("Loaded configuration from external file: {}", externalConfig.getAbsolutePath());
-            } catch (IOException e) {
-                logger.error("Error loading external config.properties", e);
-            }
         }
     }
 

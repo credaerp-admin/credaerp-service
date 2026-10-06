@@ -16,26 +16,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Manages the lifecycle of the bundled portable PostgreSQL 17 server.
+ * Verifies access to the PostgreSQL server installed separately on the client.
  *
- * <h3>Production layout (jpackage installer)</h3>
- * <pre>
- *   Windows: {install}\runtime\pgsql\bin\pg_ctl.exe
- *   macOS:   {install}/runtime/pgsql/bin/pg_ctl
+ * PostgreSQL is expected to be installed and running by the client deployment
+ * procedure. CredaERP does not ship PostgreSQL or manage its service lifecycle.
  *
- *   Data (user-writable, survives app updates):
- *   Windows: %USERPROFILE%\CredaERP\data\pgdata
- *   macOS:   ~/CredaERP/data/pgdata
- * </pre>
- *
- * <h3>Development mode</h3>
- * When no bundled pg_ctl is found, this class is a no-op and the developer's
- * system-installed PostgreSQL is used unchanged.
- *
- * <h3>Port selection</h3>
- * Prefers port 5432. If occupied (unlikely on a clean pharmacy machine), falls
- * back to 5433 then 5434. The chosen port is stored as a system property
- * {@code db.url} before Constants loads, so HikariCP picks it up automatically.
+ * The client service must listen on localhost port 5432.
  */
 public class PostgresManager {
 
@@ -64,26 +50,26 @@ public class PostgresManager {
     // -----------------------------------------------------------------------
 
     /**
-     * Start the bundled PostgreSQL server, blocking until it is ready.
+     * Verify that the client PostgreSQL server is running and that {@code pos_db}
+     * exists.
      * Safe to call multiple times — subsequent calls are no-ops.
      *
-     * <p>In development mode (no bundled pg_ctl) this method returns immediately.
-     *
-     * @throws PostgresStartupException on failure in bundled mode
+     * @throws PostgresStartupException when PostgreSQL is not reachable
      */
     public static void start() {
         if (started.get()) return;
 
         Path pgCtl = findPgCtl();
         if (pgCtl == null) {
-            if (isPackagedApplication()) {
+            if (!isAccepting(5432)) {
                 throw new PostgresStartupException(
-                    "Bundled PostgreSQL is missing from this installation. " +
-                    "Please reinstall CredaERP using a complete installer.");
+                    "PostgreSQL is not running on localhost:5432. " +
+                    "Install PostgreSQL 17 and start its service before launching CredaERP.");
             }
-            logger.info("PostgresManager: No bundled pg_ctl found — running in dev mode (system PostgreSQL).");
-            // Still ensure pos_db exists on the system PostgreSQL (same behaviour as production)
+            logger.info("PostgresManager: Using client-installed PostgreSQL on localhost:5432.");
             ensurePosDbExists(5432);
+            activePort.set(5432);
+            started.set(true);
             return;
         }
 
@@ -154,7 +140,10 @@ public class PostgresManager {
         if (!started.compareAndSet(true, false)) return;
 
         Path pgCtl = findPgCtl();
-        if (pgCtl == null) return;
+        if (pgCtl == null) {
+            activePort.set(0);
+            return;
+        }
 
         try {
             logger.info("PostgresManager: Stopping PostgreSQL (mode: fast) …");
@@ -178,8 +167,7 @@ public class PostgresManager {
     }
 
     /**
-     * @return true when a bundled pg_ctl binary is present (production / installer mode).
-     *         false in development (system PostgreSQL assumed).
+     * @return true when the legacy bundled pg_ctl override is present.
      */
     public static boolean isBundledMode() {
         return findPgCtl() != null;
@@ -402,20 +390,10 @@ public class PostgresManager {
         return System.getProperty("os.name", "").toLowerCase().contains("win");
     }
 
-    private static boolean isPackagedApplication() {
-        try {
-            Path codeSource = Paths.get(PostgresManager.class.getProtectionDomain()
-                    .getCodeSource().getLocation().toURI());
-            return codeSource.getParent() != null
-                    && "app".equalsIgnoreCase(codeSource.getParent().getFileName().toString());
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
     private static void ensurePosDbExists(int port) {
         String url = "jdbc:postgresql://127.0.0.1:" + port + "/postgres";
-        try (java.sql.Connection conn = java.sql.DriverManager.getConnection(url, "postgres", "");
+        try (java.sql.Connection conn = java.sql.DriverManager.getConnection(
+                url, Constants.DB_USER, Constants.DB_PASSWORD);
              java.sql.Statement stmt = conn.createStatement()) {
             // Check if pos_db already exists before trying to create it
             try (java.sql.ResultSet rs = stmt.executeQuery(

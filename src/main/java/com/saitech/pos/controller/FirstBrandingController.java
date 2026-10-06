@@ -5,8 +5,6 @@ import com.saitech.pos.dao.UserDAO;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.model.User;
 import com.saitech.pos.util.CredentialPolicy;
-import com.saitech.pos.util.FileSecurityUtil;
-import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.TenantContext;
 import com.saitech.pos.dao.BusinessProfileDAO;
 import com.saitech.pos.model.BusinessVertical;
@@ -23,11 +21,6 @@ import javafx.stage.Stage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.util.Properties;
 
 public class FirstBrandingController {
     private static final Logger logger = LoggerFactory.getLogger(FirstBrandingController.class);
@@ -161,12 +154,6 @@ public class FirstBrandingController {
                 return;
             }
             
-            // The database is authoritative. The local marker is only a
-            // convenience/cache and must not block first-run completion.
-            if (!markBrandingConfigured()) {
-                logger.warn("Branding saved, but local setup marker could not be written. Database setup remains complete.");
-            }
-            
             // Invalidate cache and update context
             CompanySettingsDAO.invalidateCache();
             TenantContext.setCurrentProfile(profile);
@@ -179,37 +166,4 @@ public class FirstBrandingController {
         }
     }
 
-    private boolean markBrandingConfigured() {
-        File configDir = new File(Constants.getAppHome());
-        if (!FileSecurityUtil.ensureOwnerOnlyDirectory(configDir)) {
-            logger.error("Could not create config directory at {}", configDir.getAbsolutePath());
-            return false;
-        }
-
-        File configFile = new File(configDir, "config.properties");
-        Properties props = new Properties();
-
-        // Load existing props if any
-        if (configFile.exists()) {
-            try (FileInputStream fis = new FileInputStream(configFile)) {
-                props.load(fis);
-            } catch (IOException e) {
-                logger.warn("Could not load existing branding config from {}", configFile.getAbsolutePath(), e);
-            }
-        }
-
-        props.setProperty("branding.configured", "true");
-
-        try (FileOutputStream fos = new FileOutputStream(configFile)) {
-            props.store(fos, Constants.APP_NAME + " Configuration");
-            if (!FileSecurityUtil.ensureOwnerOnlyFile(configFile)) {
-                logger.error("Could not secure config file at {}", configFile.getAbsolutePath());
-                return false;
-            }
-            return true;
-        } catch (IOException e) {
-            logger.error("Could not persist branding configuration to {}", configFile.getAbsolutePath(), e);
-            return false;
-        }
-    }
 }
