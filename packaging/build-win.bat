@@ -51,7 +51,17 @@ if errorlevel 1 (
 )
 "%POSTGRES_BIN%\postgres.exe" --version >nul 2>&1
 if errorlevel 1 (
-    echo ERROR: Bundled postgres.exe could not load its PostgreSQL DLL dependencies.
+echo ERROR: Bundled postgres.exe could not load its PostgreSQL DLL dependencies.
+    exit /b 1
+)
+
+if "%JAVA_HOME%"=="" (
+    echo JAVA_HOME is not set. Please set it to your JDK 25 directory.
+    exit /b 1
+)
+"%JAVA_HOME%\bin\java" -version 2>&1 | findstr /r /c:"version \"25" >nul
+if errorlevel 1 (
+    echo ERROR: JDK 25 is required for packaging. JAVA_HOME is: %JAVA_HOME%
     exit /b 1
 )
 
@@ -79,11 +89,6 @@ echo Detected project version: %PROJECT_VERSION%
 if "%APP_VERSION%"=="" set APP_VERSION=%PROJECT_VERSION%
 if "%FAT_JAR%"=="" set FAT_JAR=pos-%PROJECT_VERSION%.jar
 echo Main JAR: %FAT_JAR%
-
-if "%JAVA_HOME%"=="" (
-    echo JAVA_HOME is not set. Please set it to your JDK 25 directory.
-    exit /b 1
-)
 
 echo Packaging Maven project...
 call mvn clean package -DskipTests

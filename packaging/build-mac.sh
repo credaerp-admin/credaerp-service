@@ -7,9 +7,6 @@ cd "$(dirname "$0")/.."
 # Configuration
 APP_NAME="CredaERP"
 MAIN_CLASS="com.saitech.pos.Launcher"
-PROJECT_VERSION="$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout)"
-APP_VERSION="${APP_VERSION:-$PROJECT_VERSION}"
-FAT_JAR="${FAT_JAR:-pos-${PROJECT_VERSION}.jar}"
 # Modules identified by jdeps plus desktop/security extensions for JavaFX/Postgres/HTTPS
 MODULES="java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml"
 OUTPUT_DIR="packaging/output/mac"
@@ -19,19 +16,25 @@ echo "=== Building CredaERP for macOS ==="
 
 # Ensure JAVA_HOME is set
 if [ -z "$JAVA_HOME" ]; then
-    # Auto-detect on macOS; prefers Java 21 LTS
-    if /usr/libexec/java_home -v 21 &>/dev/null; then
-        export JAVA_HOME=$(/usr/libexec/java_home -v 21)
-    elif /usr/libexec/java_home -v 17 &>/dev/null; then
-        export JAVA_HOME=$(/usr/libexec/java_home -v 17)
-    elif /usr/libexec/java_home &>/dev/null; then
-        export JAVA_HOME=$(/usr/libexec/java_home)
+    # Auto-detect on macOS; the release runtime is built with Java 25.
+    if /usr/libexec/java_home -v 25 &>/dev/null; then
+        export JAVA_HOME=$(/usr/libexec/java_home -v 25)
     else
-        echo "ERROR: JAVA_HOME is not set and could not be auto-detected."
+        echo "ERROR: JDK 25 is required and could not be auto-detected."
         exit 1
     fi
     echo "Auto-detected JAVA_HOME: $JAVA_HOME"
 fi
+
+JAVA_MAJOR="$($JAVA_HOME/bin/java -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+if [ "$JAVA_MAJOR" != "25" ]; then
+    echo "ERROR: JDK 25 is required for packaging; found Java ${JAVA_MAJOR:-unknown} at $JAVA_HOME."
+    exit 1
+fi
+
+PROJECT_VERSION="$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout)"
+APP_VERSION="${APP_VERSION:-$PROJECT_VERSION}"
+FAT_JAR="${FAT_JAR:-pos-${PROJECT_VERSION}.jar}"
 
 if [ ! -x "$POSTGRES_DIR/bin/pg_ctl" ]; then
     echo "ERROR: Bundled PostgreSQL was not found at $POSTGRES_DIR."
@@ -44,7 +47,9 @@ fi
 # Those paths do not exist on a customer's Mac.  Stage a dereferenced copy,
 # then make every non-system Mach-O dependency resolve inside the app bundle.
 prepare_macos_postgres_bundle() {
-    local staged_dir="$OUTPUT_DIR/postgres-bundle"
+    # Preserve the directory name expected by PostgresManager:
+    # {app}/pgsql/bin/{pg_ctl,initdb}.
+    local staged_dir="$OUTPUT_DIR/pgsql"
     rm -rf "$staged_dir"
     mkdir -p "$staged_dir"
     rsync -aL "$POSTGRES_DIR/" "$staged_dir/"
@@ -56,7 +61,7 @@ prepare_macos_postgres_bundle() {
         exit 1
     fi
 
-    local macho dep dep_name target macho_rel target_rel current_dir new_dep
+    local macho dep dep_name target macho_rel target_rel current_dir new_dep current_id new_id
     local pass copied_external
     # A PostgreSQL formula can link to Homebrew dependencies such as ICU or
     # OpenSSL. Copy and rewrite those dependencies too, then rescan so their
@@ -74,6 +79,21 @@ prepare_macos_postgres_bundle() {
             case "$macho_rel" in
                 lib/postgresql/pgxs/*)
                     continue
+                    ;;
+            esac
+
+            # A dylib can retain the absolute Homebrew path as its own
+            # LC_ID_DYLIB even after all consumers are rewritten. Give every
+            # bundled dylib a loader-relative install ID as well.
+            case "$macho_rel" in
+                lib/*.dylib|lib/postgresql/*.dylib)
+                    if file -b "$macho" | grep -q 'dynamically linked shared library'; then
+                        new_id="@loader_path/$(basename "$macho")"
+                        current_id="$(otool -D "$macho" 2>/dev/null | sed -n '2p')"
+                        if [ "$current_id" != "$new_id" ]; then
+                            install_name_tool -id "$new_id" "$macho"
+                        fi
+                    fi
                     ;;
             esac
 
@@ -132,25 +152,42 @@ prepare_macos_postgres_bundle() {
         [ "$copied_external" -eq 0 ] && break
     done
 
-    # Fail the build if a copied executable still points at a build machine's
-    # Homebrew Cellar. This catches regressions before a DMG is published.
+    # Fail the build if any bundled Mach-O still points outside the app. This
+    # catches Homebrew, MacPorts, custom /Library, and unresolved @rpath
+    # references before a DMG is published.
     while IFS= read -r -d '' macho; do
-        if file -b "$macho" | grep -q 'Mach-O' && \
-           otool -L "$macho" 2>/dev/null | grep -E '/(Cellar|opt/homebrew|usr/local/opt)/' >/dev/null; then
-            echo "ERROR: PostgreSQL bundle still contains a machine-specific Homebrew dylib path: $macho"
-            exit 1
+        if ! file -b "$macho" | grep -q 'Mach-O'; then
+            continue
         fi
+        macho_rel="${macho#"$staged_dir/"}"
+        case "$macho_rel" in
+            lib/postgresql/pgxs/*)
+                continue
+                ;;
+        esac
+        while IFS= read -r dep; do
+            dep="${dep%% (compatibility version*}"
+            case "$dep" in
+                ""|/System/*|/usr/lib/*|@loader_path/*|@executable_path/*)
+                    continue
+                    ;;
+                *)
+                    echo "ERROR: PostgreSQL bundle contains a non-portable dependency: $macho -> $dep"
+                    exit 1
+                    ;;
+            esac
+        done < <(otool -L "$macho" 2>/dev/null | tail -n +2 | sed -E 's/^[[:space:]]+([^[:space:]]+).*/\1/')
     done < <(find "$staged_dir" -type f -print0)
 
     # Exercise the exact binary that failed in the downloaded application.
     # This verifies that dyld can resolve libpq and its transitive libraries
     # before jpackage creates the DMG.
     "$staged_dir/bin/initdb" --version >/dev/null
+    "$staged_dir/bin/pg_ctl" --version >/dev/null
+    "$staged_dir/bin/postgres" --version >/dev/null
 
     POSTGRES_DIR="$staged_dir"
 }
-
-prepare_macos_postgres_bundle
 
 # 1. Clean and build the fat jar
 echo "Packaging Maven project..."
@@ -161,9 +198,13 @@ echo "Cleaning output directory..."
 rm -rf "$OUTPUT_DIR"
 mkdir -p "$OUTPUT_DIR/app-image"
 
+# Stage PostgreSQL only after cleaning the output directory; the staging
+# directory lives inside OUTPUT_DIR and must survive until jpackage runs.
+prepare_macos_postgres_bundle
+
 # 3. Create Custom JRE via jlink
 echo "Generating custom JRE with jlink..."
-$JAVA_HOME/bin/jlink \
+"$JAVA_HOME/bin/jlink" \
   --no-header-files \
   --no-man-pages \
   --compress=zip-6 \
@@ -172,7 +213,7 @@ $JAVA_HOME/bin/jlink \
 
 # 4. Generate native app image and dmg with jpackage
 echo "Running jpackage..."
-$JAVA_HOME/bin/jpackage \
+"$JAVA_HOME/bin/jpackage" \
   --type dmg \
   --dest "$OUTPUT_DIR" \
   --name "$APP_NAME" \
