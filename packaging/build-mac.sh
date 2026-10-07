@@ -29,7 +29,7 @@ fi
 
 PROJECT_VERSION="$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout)"
 APP_VERSION="${APP_VERSION:-$PROJECT_VERSION}"
-FAT_JAR="${FAT_JAR:-pos-${PROJECT_VERSION}.jar}"
+FAT_JAR="${FAT_JAR:-credaerp-${PROJECT_VERSION}.jar}"
 
 echo "Packaging Maven project..."
 mvn clean package -DskipTests
@@ -60,7 +60,7 @@ echo "Running jpackage without bundled PostgreSQL..."
   --java-options "-XX:+ZGenerational" \
   --java-options "-Xmx1G" \
   --java-options "--enable-native-access=ALL-UNNAMED" \
-  --icon assets/arogyapos_icon.icns
+  --icon assets/credaerp_icon.icns
 
 if ! find "$OUTPUT_DIR" -maxdepth 1 -name "$APP_NAME*.dmg" -print -quit | grep -q .; then
     echo "ERROR: jpackage completed but no DMG was created in $OUTPUT_DIR."

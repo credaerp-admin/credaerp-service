@@ -1,4 +1,4 @@
-# Tillio Support Troubleshooting Guide
+# CredaERP Support Troubleshooting Guide
 **Version:** 1.1.0  
 **Date:** 2026-05-30  
 **Owner:** Support Engineering & SRE  
@@ -38,17 +38,17 @@
 **Logged As:** `HikariPool-1 - Connection is not available, request timed out after 10000ms` or `PostgresStartupException: PostgreSQL did not accept connections within 30 seconds.`
 
 **Diagnosis Steps:**
-Tillio manages its own portable database lifecycle using `PostgresManager`.
+CredaERP manages its own portable database lifecycle using `PostgresManager`.
 1. Check the logs:
-   - Check the application log at `~/Tillio/logs/pos-application.log` or `%USERPROFILE%\Tillio\logs\pos-application.log` to see what port was selected (5432, 5433, or 5434).
-   - Check the database engine log at `~/Tillio/logs/pgsql.log` or `%USERPROFILE%\Tillio\logs\pgsql.log` to identify database startup crashes.
+   - Check the application log at `~/CredaERP/logs/pos-application.log` or `%USERPROFILE%\CredaERP\logs\pos-application.log` to see what port was selected (5432, 5433, or 5434).
+   - Check the database engine log at `~/CredaERP/logs/pgsql.log` or `%USERPROFILE%\CredaERP\logs\pgsql.log` to identify database startup crashes.
 2. Check if a database process is already active or if a stale PID file exists:
    - **macOS:** Check for active postgres processes using `ps aux | grep pgsql`.
    - **Windows:** Check for active processes in PowerShell using `Get-Process postgres, pg_ctl`.
 
 **Fixes:**
-1. **Stale PID Recovery:** If the computer crashed hard, `PostgresManager` automatically removes the stale `~/Tillio/data/pgdata/postmaster.pid` file on startup. If it fails to clean up, stop the app, delete that file manually, and restart the app.
-2. **Port Conflict:** If all candidate ports (5432, 5433, 5434) are bound by external instances of PostgreSQL or other services, `PostgresManager` will fail. You must stop the conflicting external service or change the external service's port, then launch Tillio.
+1. **Stale PID Recovery:** If the computer crashed hard, `PostgresManager` automatically removes the stale `~/CredaERP/data/pgdata/postmaster.pid` file on startup. If it fails to clean up, stop the app, delete that file manually, and restart the app.
+2. **Port Conflict:** If all candidate ports (5432, 5433, 5434) are bound by external instances of PostgreSQL or other services, `PostgresManager` will fail. You must stop the conflicting external service or change the external service's port, then launch CredaERP.
 3. **Manual Engine Stop:** If the database process hung in the background:
    - Windows: Run `taskkill /IM postgres.exe /F` and `taskkill /IM pg_ctl.exe /F`
    - macOS: Run `pkill -f pgsql` or `pkill -f postgres`
@@ -63,16 +63,16 @@ Tillio manages its own portable database lifecycle using `PostgresManager`.
 **Diagnosis:**
 ```bash
 # Windows
-Select-String "OutOfMemoryError" "$env:USERPROFILE\Tillio\logs\pos-application.log"
+Select-String "OutOfMemoryError" "$env:USERPROFILE\CredaERP\logs\pos-application.log"
 # macOS
-grep "OutOfMemoryError" ~/Tillio/logs/pos-application.log
+grep "OutOfMemoryError" ~/CredaERP/logs/pos-application.log
 ```
 
 **Fix — Increase JVM Heap in jpackage Configuration:**
-Because Tillio is packaged as a single self-contained application via `jpackage`, JVM settings are loaded from a configuration file within the installation directory.
-1. Locate the configuration file `TillioPOS.cfg` (or `TillioPOS.ini` depending on system release):
-   - **Windows:** `C:\Program Files\TillioPOS\app\TillioPOS.cfg` (Requires Administrator permissions to edit).
-   - **macOS:** `/Applications/TillioPOS.app/Contents/app/TillioPOS.cfg`
+Because CredaERP is packaged as a single self-contained application via `jpackage`, JVM settings are loaded from a configuration file within the installation directory.
+1. Locate the configuration file `CredaERP.cfg` (or `CredaERP.ini` depending on system release):
+   - **Windows:** `C:\Program Files\CredaERP\app\CredaERP.cfg` (Requires Administrator permissions to edit).
+   - **macOS:** `/Applications/CredaERP.app/Contents/app/CredaERP.cfg`
 2. Open the file in a text editor and locate the `[JVMOptions]` section.
 3. Find or add the `-Xmx` parameter.
    - To set a 2 GB limit, change/add:
@@ -220,7 +220,7 @@ SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid = <pid>;
 
 **Diagnosis:**
 1. Check the physical printer power and USB connection.
-2. In the Tillio app, go to **Settings → Printer Settings** and click **Print Test Page**.
+2. In the CredaERP app, go to **Settings → Printer Settings** and click **Print Test Page**.
 3. If it fails, print a page from the operating system's settings to verify the drivers are functional.
 
 ---
@@ -258,7 +258,7 @@ If the batch inventory changed during sale processing (e.g. stock was sold or ed
 **Diagnosis:**
 Check `pos-application.log` for Quartz errors:
 ```bash
-grep -i "Quartz" ~/Tillio/logs/pos-application.log
+grep -i "Quartz" ~/CredaERP/logs/pos-application.log
 ```
 Restart the application to re-initialize the job scheduler threads.
 
@@ -271,13 +271,13 @@ Navigate to **Settings → Cache Management → Clear All Caches** to flush memo
 
 ## Scenario 16: Report OOM / Timeout
 If a multi-year ledger export fails due to heap limits:
-1. Adjust the JVM heap size in `TillioPOS.cfg` (Scenario 2).
+1. Adjust the JVM heap size in `CredaERP.cfg` (Scenario 2).
 2. Export the report in shorter monthly or quarterly intervals.
 
 ---
 
 ## Scenario 17: PITR Recovery Required
-Refer to the detailed recovery walkthrough in [BACKUP_PITR.md](file:///Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/docs/BACKUP_PITR.md).
+Refer to the detailed recovery walkthrough in [BACKUP_PITR.md](file:///Users/saikatmac/Documents/CredaERP/CredaERP/docs/BACKUP_PITR.md).
 
 ---
 
@@ -286,14 +286,14 @@ Refer to the detailed recovery walkthrough in [BACKUP_PITR.md](file:///Users/sai
 **Symptom:** Cryptographic audit trail checks report structural violations.
 
 **Immediate Response:**
-1. Preserve log folders: `~/Tillio/logs/` completely.
+1. Preserve log folders: `~/CredaERP/logs/` completely.
 2. Take a database dump using the installation's bundled binaries:
 ```bash
 # Windows
-"C:\Program Files\TillioPOS\runtime\pgsql\bin\pg_dump.exe" -h 127.0.0.1 -p 5432 -U postgres -F c -b pos_db > forensic_backup.dump
+"C:\Program Files\CredaERP\runtime\pgsql\bin\pg_dump.exe" -h 127.0.0.1 -p 5432 -U postgres -F c -b pos_db > forensic_backup.dump
 
 # macOS
-/Applications/TillioPOS.app/Contents/runtime/pgsql/bin/pg_dump -h 127.0.0.1 -p 5432 -U postgres -F c -b pos_db > forensic_backup.dump
+/Applications/CredaERP.app/Contents/runtime/pgsql/bin/pg_dump -h 127.0.0.1 -p 5432 -U postgres -F c -b pos_db > forensic_backup.dump
 ```
 3. Contact the legal compliance team before modifying any database files.
 
@@ -305,7 +305,7 @@ Refer to the detailed recovery walkthrough in [BACKUP_PITR.md](file:///Users/sai
 
 **Pre-requisites:**
 1. Support Engineer has local or remote terminal/command access to the client machine.
-2. The Tillio application must be closed before running the recovery.
+2. The CredaERP application must be closed before running the recovery.
 
 **Step-by-Step Recovery Procedure:**
 
@@ -313,19 +313,19 @@ Refer to the detailed recovery walkthrough in [BACKUP_PITR.md](file:///Users/sai
 - **Windows:** Right-click Command Prompt (`cmd.exe`) and select **Run as administrator**.
 - **macOS / Linux:** Open Terminal.
 
-### Step 2: Navigate to the Tillio Installation Directory
-Navigate to the directory where the Tillio application is installed:
+### Step 2: Navigate to the CredaERP Installation Directory
+Navigate to the directory where the CredaERP application is installed:
 - **Windows:**
   ```cmd
-  cd "C:\Program Files\TillioPOS"
+  cd "C:\Program Files\CredaERP"
   ```
 - **macOS:**
   ```bash
-  cd "/Applications/TillioPOS.app/Contents"
+  cd "/Applications/CredaERP.app/Contents"
   ```
 - **Linux:**
   ```bash
-  cd "/opt/TillioPOS"
+  cd "/opt/CredaERP"
   ```
 
 ### Step 3: Run the Recovery Script
@@ -352,10 +352,10 @@ Execute the recovery script corresponding to the operating system. The script au
    Hashing password...
    Updating database...
    SUCCESS: Admin password has been reset successfully.
-   You can now log in to ArogyaPOS with the new credentials.
+   You can now log in to CredaERP with the new credentials.
    ```
 
 ### Step 5: Start the Application and Log In
-- Launch the Tillio desktop application.
+- Launch the CredaERP desktop application.
 - Log in using username `admin` and the newly configured password.
 

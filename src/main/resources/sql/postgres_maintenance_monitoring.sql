@@ -1,4 +1,4 @@
--- ArogyaPOS PostgreSQL bloat, vacuum, WAL, and wraparound monitoring.
+-- CredaERP PostgreSQL bloat, vacuum, WAL, and wraparound monitoring.
 -- Run as a PostgreSQL superuser or a role with pg_monitor privileges.
 
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;

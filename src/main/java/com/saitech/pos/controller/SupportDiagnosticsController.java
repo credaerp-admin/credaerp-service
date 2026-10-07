@@ -491,7 +491,7 @@ public class SupportDiagnosticsController implements Initializable {
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
         sb.append("============================================================\n");
-        sb.append("  TILLIO POS — SUPPORT DIAGNOSTICS BUNDLE\n");
+        sb.append("  CredaERP — SUPPORT DIAGNOSTICS BUNDLE\n");
         sb.append("============================================================\n");
         sb.append("Export Date   : ").append(LocalDateTime.now().format(fmt)).append("\n");
         sb.append("Log Range     : ").append(logRange).append("\n");

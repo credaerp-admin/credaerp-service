@@ -38,7 +38,7 @@ if "%PROJECT_VERSION%"=="" (
 echo Detected project version: %PROJECT_VERSION%
 
 if "%APP_VERSION%"=="" set APP_VERSION=%PROJECT_VERSION%
-if "%FAT_JAR%"=="" set FAT_JAR=pos-%PROJECT_VERSION%.jar
+if "%FAT_JAR%"=="" set FAT_JAR=credaerp-%PROJECT_VERSION%.jar
 echo Main JAR: %FAT_JAR%
 
 echo Packaging Maven project...

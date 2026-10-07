@@ -27,7 +27,7 @@ import java.util.Locale;
 
 public class AutoUpdateService {
     private static final Logger logger = LoggerFactory.getLogger(AutoUpdateService.class);
-    private static final String GITHUB_API_URL = "https://api.github.com/repos/SAdhikari2/medicines-catalog/releases/latest";
+    private static final String GITHUB_API_URL = "https://api.github.com/repos/credaerp-admin/medicines-catalog/releases/latest";
     private static final long MIN_INSTALLER_BYTES = 5L * 1024L * 1024L;
     
     private final ObjectProperty<File> downloadedUpdateProperty = new SimpleObjectProperty<>(null);

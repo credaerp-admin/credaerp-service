@@ -1,4 +1,4 @@
-# Tillio POS Deployment Standard Operating Procedure (SOP)
+# CredaERP Deployment Standard Operating Procedure (SOP)
 **Version:** 1.1.0  
 **Date:** 2026-05-30  
 **Owner:** Enterprise DevOps & Release Engineering  
@@ -17,14 +17,14 @@ Before beginning installation at a client site, verify the following:
 | Internet (Initial) | Required for first install only | Offline post-installation |
 | Power Backup | UPS rated ≥ 1 hour | Mandatory for data safety |
 | Backup Drive | External USB or cloud drive accessible | Daily backup target |
-| Release Bundle | `TillioPOS-2.1.0.exe` (Windows) or `TillioPOS-2.1.0.dmg` (macOS) | Verify SHA-256 checksum |
+| Release Bundle | `CredaERP-2.1.0.exe` (Windows) or `CredaERP-2.1.0.dmg` (macOS) | Verify SHA-256 checksum |
 
 ### 1.1 Verify Installer Integrity
 ```bash
 # Verify the installer checksum before deployment
-shasum -a 256 TillioPOS-2.1.0.exe
+shasum -a 256 CredaERP-2.1.0.exe
 # Compare output against the official checksum file released
-cat TillioPOS_v2.1.0.checksum.txt
+cat CredaERP_v2.1.0.checksum.txt
 ```
 
 ---
@@ -46,42 +46,36 @@ For a standalone retail pharmacy deployment, the following sizing is authoritati
 
 ## 3. Step-by-Step Client Installation
 
-Tillio is deployed as a **single, self-contained native application installer** created via `jpackage`. It bundles a custom JRE (Java 25) and a portable, pre-packaged PostgreSQL 17 server. Field engineers do not need to install Java, PostgreSQL, or Flyway separately.
+CredaERP is deployed as a **single, self-contained native application installer** created via `jpackage`. It bundles a custom JRE (Java 25) and a portable, pre-packaged PostgreSQL 17 server. Field engineers do not need to install Java, PostgreSQL, or Flyway separately.
 
 ### Step 1: Run the Native Installer
 
 #### For Windows:
-1. Copy the `TillioPOS-2.1.0.exe` installer to the client system.
+1. Copy the `CredaERP-2.1.0.exe` installer to the client system.
 2. Double-click the installer file.
 3. Follow the wizard prompts:
    - Accept the license agreement.
-   - Choose the installation directory (Default: `C:\Program Files\TillioPOS` or user-defined path).
+   - Choose the installation directory (Default: `C:\Program Files\CredaERP` or user-defined path).
    - Check options to create a **Desktop Shortcut** and **Start Menu Shortcut**.
 4. Click **Install**, then click **Finish** to complete.
 
 #### For macOS:
-1. Copy the `TillioPOS-2.1.0.dmg` disk image to the client system.
+1. Copy the `CredaERP-2.1.0.dmg` disk image to the client system.
 2. Double-click the `.dmg` file to mount it.
-3. Drag the **TillioPOS** app icon into the **Applications** folder.
+3. Drag the **CredaERP** app icon into the **Applications** folder.
 4. (If blocked by Gatekeeper): Right-click the app, choose **Open**, and confirm on the security prompt.
 
 ---
 
 ### Step 2: First Launch & Automatic Initialization
 
-Launch the application using the **TillioPOS** desktop shortcut (Windows) or double-clicking the app in the Applications folder (macOS).
+Launch the application using the **CredaERP** desktop shortcut (Windows) or double-clicking the app in the Applications folder (macOS).
 
-The application's `PostgresManager` class automatically initializes and manages the local database lifecycle on startup:
-1. **Directory Setup:** Creates the application home directory at `%USERPROFILE%\Tillio` (Windows) or `~/Tillio` (macOS).
-2. **Database Initialization (`initdb`):** 
-   - Detects that `~/Tillio/data/pgdata` does not exist.
-   - Executes the bundled `initdb` command from the installation runtime directory (`{install}/runtime/pgsql/bin/initdb`) to initialize a new PostgreSQL database cluster at `~/Tillio/data/pgdata`.
-   - Generates the customized `postgresql.conf` and `pg_hba.conf` files.
-3. **Port Selection:** 
-   - Probes for available local ports starting at **5432**, falling back to **5433** then **5434** if occupied.
-   - Starts the bundled PostgreSQL server on the selected port.
-   - Dynamically registers the database connection URL (e.g., `jdbc:postgresql://127.0.0.1:5432/pos_db`) to the system properties.
-4. **Flyway Migrations:** Runs migrations `V1` through `V55` automatically.
+The client must install PostgreSQL 17 separately before launching CredaERP:
+1. **Directory Setup:** Creates the application home directory at `%USERPROFILE%\CredaERP` (Windows) or `~/CredaERP` (macOS) for application data and logs.
+2. **Database Prerequisites:** Ensure the PostgreSQL service is running on `localhost:5432`, with database `pos_db`, user `postgres`, and password `postgres`.
+3. **Application Connection:** CredaERP reads its embedded configuration and connects to the client-installed PostgreSQL server. No separate client configuration file is created or required.
+4. **Flyway Migrations:** Runs migrations automatically on first connection.
 5. **Catalog Seeding:** Seeds the local database with the master medicine catalog and HSN codes.
 
 > [!NOTE]
@@ -117,7 +111,7 @@ The application's `PostgresManager` class automatically initializes and manages 
 
 ### Step 7: Configure Backup
 1. Navigate to **Settings → Backup Configuration**.
-2. Set the local backup path (e.g., `D:\TillioBackups` on a separate drive partition).
+2. Set the local backup path (e.g., `D:\CredaERPBackups` on a separate drive partition).
 3. Optionally configure synchronization to a cloud-synced folder (Google Drive/OneDrive).
 4. Verify that **Daily Automatic Backup** is enabled to trigger during day closure.
 
@@ -143,13 +137,13 @@ Execute the following checklist to certify the deployment:
 ## 4. Production Configuration Reference
 
 ### 4.1 config.properties (Location and Properties)
-The runtime configuration file is located at `~/Tillio/config.properties` (macOS) or `%USERPROFILE%\Tillio\config.properties` (Windows).
+The runtime configuration is embedded in the application JAR. No separate `config.properties` file is stored on the client system.
 
 ```properties
-# Database URL (dynamically overwritten by PostgresManager if port 5432 is occupied)
+# Database URL for the client-installed PostgreSQL service
 db.url=jdbc:postgresql://localhost:5432/pos_db
 db.user=postgres
-db.password=
+db.password=postgres
 
 # Connection Pool Limits
 db.pool.maxSize=50
@@ -163,8 +157,8 @@ app.accounting.strictMode=true
 app.tenant.id=1
 ```
 
-### 4.2 PostgresManager Database Configurations
-The `PostgresManager` writes these production settings to `~/Tillio/data/pgdata/postgresql.conf`:
+### 4.2 PostgreSQL Database Configuration
+Configure the client-installed PostgreSQL service with these settings:
 ```ini
 listen_addresses = '127.0.0.1'
 port = 5432 # (or 5433 / 5434 depending on port scan)
@@ -182,29 +176,29 @@ log_destination = 'stderr'
 
 If a version deployment fails or a database recovery is required:
 
-### Step 1: Stop the Application & Database
+### Step 1: Stop the Application
 To close the application, simply exit the window. If the UI is locked up:
 ```bash
-# Windows: Terminate TillioPOS process (which kills Java and the DB process)
-taskkill /IM TillioPOS.exe /F
+# Windows: Terminate CredaERP process
+taskkill /IM CredaERP.exe /F
 
 # macOS:
-pkill -f TillioPOS
+pkill -f CredaERP
 ```
 
 ### Step 2: Roll Back to a Previous Version
-Since the application database is stored safely in `~/Tillio/data/pgdata` (outside the installation folder), you can safely uninstall the current version and run the installer for the previous release (`.exe` or `.dmg`).
+The database is maintained by the client-installed PostgreSQL service. Back up `pos_db`, then install the previous CredaERP release (`.exe` or `.dmg`).
 
 ### Step 3: Restore Database from Backup
 If migration discrepancies occurred or database files got corrupted:
 1. Stop the application.
-2. Open terminal and navigate to the installation directory.
-3. Run `pg_restore` using the bundled binaries inside the runtime directory:
+2. Open a terminal.
+3. Run `pg_restore` from the client-installed PostgreSQL 17 tools:
 ```bash
 # Windows:
-"{install}\runtime\pgsql\bin\pg_restore.exe" -h 127.0.0.1 -p 5432 -U postgres -d pos_db -c "D:\TillioBackups\pos_db_manual_20260530_180000.dump"
+pg_restore.exe -h 127.0.0.1 -p 5432 -U postgres -d pos_db -c "D:\CredaERPBackups\pos_db_manual_20260530_180000.dump"
 
 # macOS:
-/{install}/runtime/pgsql/bin/pg_restore -h 127.0.0.1 -p 5432 -U postgres -d pos_db -c "~/TillioBackups/pos_db_manual_20260530_180000.dump"
+pg_restore -h 127.0.0.1 -p 5432 -U postgres -d pos_db -c "~/CredaERPBackups/pos_db_manual_20260530_180000.dump"
 ```
 4. Restart the application.

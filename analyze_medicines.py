@@ -2,7 +2,7 @@
 import csv
 from collections import Counter, defaultdict
 
-csv_file = '/Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/scripts/medicines_master.csv'
+csv_file = '/Users/saikatmac/Documents/CredaERP/CredaERP/scripts/medicines_master.csv'
 
 # Extract comprehensive drug keywords from the 594k records
 common_drugs = Counter()

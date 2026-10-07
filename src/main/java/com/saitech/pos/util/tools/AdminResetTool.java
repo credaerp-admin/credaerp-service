@@ -21,7 +21,7 @@ public class AdminResetTool {
 
     public static void main(String[] args) {
         System.out.println("========================================");
-        System.out.println("   ArogyaPOS Admin Password Reset Tool  ");
+        System.out.println("   CredaERP Admin Password Reset Tool  ");
         System.out.println("========================================");
 
         Scanner scanner = new Scanner(System.in);
@@ -49,7 +49,7 @@ public class AdminResetTool {
             updateAdminPassword(passwordHash);
 
             System.out.println("SUCCESS: Admin password has been reset successfully.");
-            System.out.println("You can now log in to ArogyaPOS with the new credentials.");
+            System.out.println("You can now log in to CredaERP with the new credentials.");
         } catch (Exception e) {
             System.err.println("FATAL ERROR: " + e.getMessage());
             e.printStackTrace();

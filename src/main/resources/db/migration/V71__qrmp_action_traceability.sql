@@ -6,12 +6,12 @@ CREATE TABLE IF NOT EXISTS gst_qrmp_action_log (
     id SERIAL PRIMARY KEY,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     gstin TEXT NOT NULL,
-    quarter_period TEXT NOT NULL,          -- ArogyaPOS period, e.g. 2026-Q1
+    quarter_period TEXT NOT NULL,          -- CredaERP period, e.g. 2026-Q1
     action_month VARCHAR(7) NOT NULL,      -- Calendar month, e.g. 2026-04
     action_type VARCHAR(20) NOT NULL,      -- IFF, PMT06
     status VARCHAR(30) NOT NULL,           -- GENERATED, FILED, SKIPPED, PAID, PARTIAL_PAID, EXCESS_PAID, NO_PAYMENT, RECONCILED
     method VARCHAR(20),                    -- SAM, FSM, NOT_APPLICABLE
-    calculated_amount NUMERIC(14,2),       -- ArogyaPOS books-derived expected amount
+    calculated_amount NUMERIC(14,2),       -- CredaERP books-derived expected amount
     portal_amount NUMERIC(14,2),           -- GST portal expected/target amount before payment, if different
     paid_amount NUMERIC(14,2),             -- Actual deposited amount recorded by user
     variance_amount NUMERIC(14,2),         -- paid_amount - calculated_amount

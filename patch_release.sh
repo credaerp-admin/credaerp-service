@@ -5,10 +5,10 @@ cat << 'INNER' > patch.diff
            test -n "$(find dist -maxdepth 1 -name '*Intel.dmg' -print -quit)"
          
 -      - name: Create GitHub Release
-+      - name: Create Release in ArogyaPOS (Private)
++      - name: Create Release in CredaERP (Private)
          uses: softprops/action-gh-release@v2
          with:
--          repository: SAdhikari2/medicines-catalog
+-          repository: credaerp-admin/medicines-catalog
            tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
            name: CredaERP Release ${{ github.event.inputs.tag_name || github.ref_name }}
            draft: false
@@ -22,7 +22,7 @@ cat << 'INNER' > patch.diff
 +      - name: Create Release in medicines-catalog (Public)
 +        uses: softprops/action-gh-release@v2
 +        with:
-+          repository: SAdhikari2/medicines-catalog
++          repository: credaerp-admin/medicines-catalog
 +          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
 +          name: CredaERP Release ${{ github.event.inputs.tag_name || github.ref_name }}
 +          draft: false

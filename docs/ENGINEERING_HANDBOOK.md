@@ -1,4 +1,4 @@
-# Tillio POS Enterprise Engineering Handbook
+# CredaERP Enterprise Engineering Handbook
 **Version:** 1.1.0  
 **Target Audience:** Backend Developers, DBAs, DevOps, and Support Engineers
 
@@ -6,7 +6,7 @@
 
 ## 1. System Overview & Architecture
 
-Tillio is designed as a **Modular Monolith** built on **Java 25**, **JavaFX**, and **PostgreSQL**. The platform serves standalone offline single-till retail pharmacies, achieving banking-grade double-entry financial integrity and Indian GST filing compliance.
+CredaERP is designed as a **Modular Monolith** built on **Java 25**, **JavaFX**, and **PostgreSQL**. The platform serves standalone offline single-till retail pharmacies, achieving banking-grade double-entry financial integrity and Indian GST filing compliance.
 
 ### 1.1 Structural Component Architecture
 
@@ -95,7 +95,7 @@ psql -h localhost -U postgres -c "CREATE DATABASE pos_db;"
 ```
 
 ### 2.4 Configuration Setup
-Create the folder `Tillio` in your home directory (`~/Tillio` on macOS/Linux or `%USERPROFILE%\Tillio` on Windows).
+Create the folder `CredaERP` in your home directory (`~/CredaERP` on macOS/Linux or `%USERPROFILE%\CredaERP` on Windows).
 Create a file named `config.properties` in this directory:
 ```properties
 db.url=jdbc:postgresql://localhost:5432/pos_db
@@ -118,7 +118,7 @@ During startup, Flyway automatically executes migrations `V1` through `V55`, and
 
 ## 3. Build & Release Engineering
 
-Tillio uses native application launchers built via the Java packaging system.
+CredaERP uses native application launchers built via the Java packaging system.
 
 ### 3.1 Git Branching Model
 - **`main`:** Stable, production-ready release branch.
@@ -156,5 +156,5 @@ Before any release tag is created, the release manager must verify:
 - [ ] Trial Balance reports are correct, and GSTR validation runs successfully.
 - [ ] SHA-256 release checksum is generated:
   ```bash
-  shasum -a 256 packaging/output/mac/TillioPOS.dmg > checksum.txt
+  shasum -a 256 packaging/output/mac/CredaERP.dmg > checksum.txt
   ```

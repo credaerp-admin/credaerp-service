@@ -20,7 +20,7 @@ public class LicenseRecoveryUtil {
     public static void main(String[] args) {
         try (Scanner scanner = new Scanner(System.in)) {
             System.out.println("\n========================================");
-            System.out.println("   ArogyaPOS License Recovery Utility");
+            System.out.println("   CredaERP License Recovery Utility");
             System.out.println("========================================\n");
 
             System.out.println("This tool exports the currently installed license from the local machine.");
@@ -61,7 +61,7 @@ public class LicenseRecoveryUtil {
                 return;
             }
 
-            File configDir = new File(System.getProperty("user.home"), "ArogyaPOS");
+            File configDir = new File(System.getProperty("user.home"), "CredaERP");
             if (!FileSecurityUtil.ensureOwnerOnlyDirectory(configDir)) {
                 System.out.println("FAILED: Could not secure support directory.");
                 return;
@@ -89,7 +89,7 @@ public class LicenseRecoveryUtil {
     }
 
     private static String buildExportContent(int tenantId, LicenseInfo license) {
-        return "ArogyaPOS Installed License Recovery\n"
+        return "CredaERP Installed License Recovery\n"
                 + "Tenant ID: " + tenantId + "\n"
                 + "Pharmacy: " + license.getPharmacyName() + "\n"
                 + "Plan: " + license.getLicenseType() + "\n"

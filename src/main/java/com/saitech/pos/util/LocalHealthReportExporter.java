@@ -117,7 +117,7 @@ public class LocalHealthReportExporter {
             
             try (BufferedWriter writer = new BufferedWriter(new FileWriter(filename))) {
                 writer.write("=" .repeat(70) + "\n");
-                writer.write("TILLIO POS DAILY HEALTH REPORT\n");
+                writer.write("CREDAERP DAILY HEALTH REPORT\n");
                 writer.write("=" .repeat(70) + "\n\n");
                 writer.write("Generated: " + LocalDateTime.now() + "\n\n");
                 

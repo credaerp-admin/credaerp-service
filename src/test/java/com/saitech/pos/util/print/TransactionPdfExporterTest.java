@@ -55,7 +55,7 @@ class TransactionPdfExporterTest {
         invoice.setItems(List.of(item));
 
         CompanySettings settings = new CompanySettings();
-        settings.setPharmacyName("Arogya Pharmacy");
+        settings.setPharmacyName("CredaERP Pharmacy");
         settings.setAddress("12 Health Street, Kolkata");
         settings.setPhone("9876543210");
         settings.setEmail("care@arogyapos.in");

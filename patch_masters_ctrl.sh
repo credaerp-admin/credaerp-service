@@ -6,7 +6,7 @@ cat << 'INNER' > patch.diff
  
      @FXML
 +    private void handleCheckForUpdates() {
-+        AlertUtil.showInfo("Checking for Updates", "ArogyaPOS is connecting to GitHub to find the latest release. Please wait...");
++        AlertUtil.showInfo("Checking for Updates", "CredaERP is connecting to GitHub to find the latest release. Please wait...");
 +        com.saitech.pos.service.AutoUpdateService.getInstance().checkForUpdates(true, null);
 +    }
 +

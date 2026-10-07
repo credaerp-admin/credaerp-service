@@ -199,7 +199,7 @@ jobs:
           retention-days: 3
           overwrite: true
         
-      - name: Create Release in ArogyaPOS (Private)
+      - name: Create Release in CredaERP (Private)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
@@ -222,7 +222,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          API_ROOT="https://api.github.com/repos/SAdhikari2/medicines-catalog"
+          API_ROOT="https://api.github.com/repos/credaerp-admin/medicines-catalog"
           AUTH_HEADER="Authorization: token $CATALOG_TOKEN"
           ACCEPT_HEADER="Accept: application/vnd.github.v3+json"
           echo "Publishing mirrored release in medicines-catalog for tag $TAG..."
@@ -268,7 +268,7 @@ jobs:
             curl -fsS -X POST \
               -H "$AUTH_HEADER" \
               -H "Content-Type: application/octet-stream" \
-              "https://uploads.github.com/repos/SAdhikari2/medicines-catalog/releases/$RELEASE_ID/assets?name=$FILENAME" \
+              "https://uploads.github.com/repos/credaerp-admin/medicines-catalog/releases/$RELEASE_ID/assets?name=$FILENAME" \
               --data-binary @"$FILE" > /dev/null
             echo "✅ Uploaded $FILENAME"
           done

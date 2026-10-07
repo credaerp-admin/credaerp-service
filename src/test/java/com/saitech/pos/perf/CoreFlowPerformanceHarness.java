@@ -547,7 +547,7 @@ public final class CoreFlowPerformanceHarness {
         try (PreparedStatement ps = conn.prepareStatement(
                 "INSERT INTO company_settings (pharmacy_name, city, state, pincode, phone, invoice_prefix, purchase_prefix, return_prefix, loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, tenant_id) " +
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
-            ps.setString(1, "ArogyaPOS Performance Lab");
+            ps.setString(1, "CredaERP Performance Lab");
             ps.setString(2, "Indore");
             ps.setString(3, "Madhya Pradesh");
             ps.setString(4, "452001");

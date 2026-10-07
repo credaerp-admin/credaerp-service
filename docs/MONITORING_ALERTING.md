@@ -1,4 +1,4 @@
-# Tillio Monitoring & Alerting Handbook
+# CredaERP Monitoring & Alerting Handbook
 **Version:** 1.0.0  
 **Date:** 2026-05-30  
 **Owner:** SRE Lead & DevOps Engineering  
@@ -8,7 +8,7 @@
 
 ## 1. Monitoring Architecture
 
-Tillio uses a layered monitoring approach for the standalone offline retail deployment:
+CredaERP uses a layered monitoring approach for the standalone offline retail deployment:
 
 ```
 Application Layer
@@ -150,8 +150,8 @@ SELECT * FROM fn_verify_audit_chain_enterprise();
 
 ### 4.1 Log File Location
 ```
-macOS/Linux: ~/Tillio/logs/pos-application.log
-Windows:     %USERPROFILE%\Tillio\logs\pos-application.log
+macOS/Linux: ~/CredaERP/logs/pos-application.log
+Windows:     %USERPROFILE%\CredaERP\logs\pos-application.log
 ```
 
 ### 4.2 Critical Log Patterns to Alert On
@@ -175,8 +175,8 @@ grep -i "slow query\|query.*exceeded.*1000" pos-application.log
 ### 4.3 Log Rotation (Recommended Setup)
 ```bash
 # macOS/Linux — add to crontab (daily at midnight)
-0 0 * * * find ~/Tillio/logs -name "*.log" -mtime +7 -exec gzip {} \;
-0 0 * * * find ~/Tillio/logs -name "*.log.gz" -mtime +30 -delete
+0 0 * * * find ~/CredaERP/logs -name "*.log" -mtime +7 -exec gzip {} \;
+0 0 * * * find ~/CredaERP/logs -name "*.log.gz" -mtime +30 -delete
 ```
 
 ---
@@ -187,7 +187,7 @@ Save this as `scripts/health_check.sh` and run it daily or during support calls:
 
 ```bash
 #!/bin/bash
-# Tillio Quick Health Check Script
+# CredaERP Quick Health Check Script
 # Usage: ./scripts/health_check.sh
 
 PGHOST=localhost
@@ -198,7 +198,7 @@ PGPASSWORD=<pos_password>
 
 export PGPASSWORD
 
-echo "===== Tillio Health Check $(date) ====="
+echo "===== CredaERP Health Check $(date) ====="
 
 echo ""
 echo "--- 1. Database Connection ---"

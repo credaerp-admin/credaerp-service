@@ -479,7 +479,7 @@ public class PrinterUtil {
         PdfExportRuntime.executeExport(jobName, () -> {
             File tmp = null;
             try {
-                tmp = File.createTempFile("tillio_print_", ".pdf");
+                tmp = File.createTempFile("credaerp_print_", ".pdf");
                 generateTransactionPdf(doc, cs, tmp, previewPagesSupplier);
                 if (hasPrinters()) {
                     sendToPrinter(tmp, cs, jobName);
@@ -507,7 +507,7 @@ public class PrinterUtil {
         PdfExportRuntime.executeExport(jobName, () -> {
             File tmp = null;
             try {
-                tmp = File.createTempFile("tillio_report_", ".pdf");
+                tmp = File.createTempFile("credaerp_report_", ".pdf");
                 exportPreviewPagesToPdf(previewPagesSupplier, tmp);
                 if (hasPrinters()) {
                     sendToPrinter(tmp, cs, jobName);

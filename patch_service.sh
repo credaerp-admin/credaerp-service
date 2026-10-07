@@ -15,7 +15,7 @@ cat << 'INNER' > patch.diff
                      } else {
                          logger.info("App is up to date (current: {}, remote: {})", Constants.APP_VERSION, latestVersion);
 +                        if (manual) {
-+                            Platform.runLater(() -> com.saitech.pos.util.AlertUtil.showInfo("Up to date", "ArogyaPOS is already on the latest version."));
++                            Platform.runLater(() -> com.saitech.pos.util.AlertUtil.showInfo("Up to date", "CredaERP is already on the latest version."));
 +                        }
                      }
 +                    if (onComplete != null) Platform.runLater(onComplete);

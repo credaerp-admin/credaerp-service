@@ -20,7 +20,7 @@ cat << 'INNER' > patch.diff
 +            com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
 +            String businessName = "Us";
 +            if (cs != null) {
-+                businessName = (cs.getLegalName() != null && !cs.getLegalName().isBlank()) ? cs.getLegalName() : (cs.getPharmacyName() != null ? cs.getPharmacyName() : "ArogyaPOS Store");
++                businessName = (cs.getLegalName() != null && !cs.getLegalName().isBlank()) ? cs.getLegalName() : (cs.getPharmacyName() != null ? cs.getPharmacyName() : "CredaERP Store");
 +            }
              String text = "Dear " + (invoice.getCustomerName() != null ? invoice.getCustomerName() : "Customer") + 
 -                          ",\n\nThank you for your purchase. Please find your invoice attached.\n\nTotal Amount: Rs. " + 

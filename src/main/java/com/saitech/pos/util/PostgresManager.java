@@ -197,7 +197,7 @@ public class PostgresManager {
      *   {install}/app/CredaERP.jar   ← code source
      *   {install}/runtime/pgsql/bin/pg_ctl[.exe]
      * </pre>
-     * Also honours the system property {@code tillio.postgres.bin} for
+     * Also honours the system property {@code credaerp.postgres.bin} for
      * overriding the bin directory path (useful for CI or manual installs).
      */
     static Path findPgCtl() {
@@ -227,7 +227,7 @@ public class PostgresManager {
         }
 
         // 2. System-property override (testing / custom installs)
-        String binOverride = System.getProperty("tillio.postgres.bin");
+        String binOverride = System.getProperty("credaerp.postgres.bin");
         if (binOverride != null) {
             Path candidate = Paths.get(binOverride).resolve(exe);
             if (Files.isExecutable(candidate)) {

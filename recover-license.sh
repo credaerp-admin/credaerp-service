@@ -1,10 +1,10 @@
 #!/bin/bash
 echo "========================================"
-echo "   Tillio Emergency License Recovery"
+echo "   CredaERP Emergency License Recovery"
 echo "========================================"
 echo ""
 echo "NOTE: This tool will re-inject or activate a license key directly in the database."
-echo "IMPORTANT: Close the Tillio application before running this tool."
+echo "IMPORTANT: Close the CredaERP application before running this tool."
 echo ""
 
 INSTALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

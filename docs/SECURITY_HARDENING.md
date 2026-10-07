@@ -1,4 +1,4 @@
-# Tillio Security Hardening Handbook
+# CredaERP Security Hardening Handbook
 **Version:** 1.0.0  
 **Date:** 2026-05-30  
 **Owner:** Security Architect & Principal Engineer  
@@ -8,7 +8,7 @@
 
 ## 1. Security Architecture Overview
 
-Tillio implements a layered defence-in-depth model across the application, database, and operational layers.
+CredaERP implements a layered defence-in-depth model across the application, database, and operational layers.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -32,7 +32,7 @@ Tillio implements a layered defence-in-depth model across the application, datab
 ## 2. Authentication & Password Security
 
 ### 2.1 Password Hashing
-Tillio uses **PBKDF2-HMAC-SHA256** with 600,000 iterations — exceeding NIST SP 800-132 recommendations.
+CredaERP uses **PBKDF2-HMAC-SHA256** with 600,000 iterations — exceeding NIST SP 800-132 recommendations.
 
 ```java
 // From CredentialPolicy.java — hashing configuration
@@ -179,18 +179,18 @@ Software license keys are encrypted using **AES-256-GCM** with a system-derived 
 
 ### 6.2 Database Password Storage
 - Database credentials are stored in `config.properties` in plain text on the local file system.
-- The config file is readable only by the OS user running Tillio.
+- The config file is readable only by the OS user running CredaERP.
 - For production hardening, consider setting file permissions:
   ```bash
   # macOS/Linux — restrict config.properties to owner only
-  chmod 600 ~/Tillio/config.properties
+  chmod 600 ~/CredaERP/config.properties
   ```
 
 ---
 
 ## 7. SQL Injection Prevention
 
-All database queries in Tillio use JDBC `PreparedStatement` with parameterized placeholders (`?`). String concatenation of user input into SQL is prohibited and verified in code review.
+All database queries in CredaERP use JDBC `PreparedStatement` with parameterized placeholders (`?`). String concatenation of user input into SQL is prohibited and verified in code review.
 
 ```java
 // ✅ CORRECT — parameterized query

@@ -1,5 +1,5 @@
 -- =============================================================================
--- ArogyaPOS / CredaERP production go-live certification gate
+-- CredaERP production go-live certification gate
 --
 -- Usage:
 --   psql -v tenant_id=<tenant> -f src/main/resources/sql/go_live_certification.sql
@@ -174,7 +174,7 @@ SELECT pg_temp.record_gate(
             'arogyapos_rls_maintenance'
         )
     ) = 5,
-    'ArogyaPOS roles present: ' ||
+    'CredaERP roles present: ' ||
     (
         SELECT COUNT(*)
         FROM pg_roles

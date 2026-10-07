@@ -8,7 +8,7 @@ public class PopulateMedicineData {
         System.out.println("Starting Bulk Data Population...");
         
         CSVImporter importer = new CSVImporter();
-        String csvPath = "/Users/saikatmac/Documents/ArogyaPOS/ArogyaPOS/tools/data/medicines.csv";
+        String csvPath = "/Users/saikatmac/Documents/CredaERP/CredaERP/tools/data/medicines.csv";
         
         // Mapping based on medicines.csv header:
         // id,name,price(₹),Is_discontinued,manufacturer_name,type,pack_size_label,short_composition1,short_composition2

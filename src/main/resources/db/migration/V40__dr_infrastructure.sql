@@ -1,6 +1,6 @@
 -- =============================================================================
 -- V40: Disaster Recovery Infrastructure
--- Adds three tables that underpin ArogyaPOS's DR capability:
+-- Adds three tables that underpin CredaERP's DR capability:
 --   1. backup_verification_log  — daily automated integrity probes
 --   2. dr_checkpoint            — transactional recovery anchors after each
 --                                 day closure and critical operation

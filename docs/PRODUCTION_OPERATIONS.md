@@ -1,4 +1,4 @@
-# Tillio Production Operations Handbook
+# CredaERP Production Operations Handbook
 **Version:** 1.1.0  
 **Date:** 2026-05-30  
 **Owner:** Database Architect & SRE Lead  
@@ -29,11 +29,11 @@ WHERE ABS(total_debit - total_credit) > 0.0001
 -- Expected: 0.
 
 -- 4. Confirm last backup succeeded (check backup file timestamp)
--- Windows: dir /O:-D D:\TillioBackups\*.dump | head -3
--- macOS:   ls -lt ~/TillioBackups/*.dump | head -3
+-- Windows: dir /O:-D D:\CredaERPBackups\*.dump | head -3
+-- macOS:   ls -lt ~/CredaERPBackups/*.dump | head -3
 
 -- 5. Confirm disk space available
--- PostgreSQL data directory (inside ~/Tillio/data/pgdata) must have > 20 GB free
+-- PostgreSQL data directory (inside ~/CredaERP/data/pgdata) must have > 20 GB free
 ```
 
 ---
@@ -197,7 +197,7 @@ A 120 GB SSD can comfortably hold **25+ years** of store data.
 - [ ] Rotate application log files:
   ```bash
   # Compress logs older than 30 days
-  find ~/Tillio/logs -name "*.log" -mtime +30 -exec gzip {} \;
+  find ~/CredaERP/logs -name "*.log" -mtime +30 -exec gzip {} \;
   ```
 
 ### 6.2 Year-End Checklist

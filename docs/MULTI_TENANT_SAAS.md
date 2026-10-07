@@ -1,4 +1,4 @@
-# Tillio Multi-Tenant SaaS Architecture Handbook
+# CredaERP Multi-Tenant SaaS Architecture Handbook
 **Version:** 1.0.0  
 **Date:** 2026-05-30  
 **Owner:** Principal Enterprise Software Architect  
@@ -13,7 +13,7 @@
 
 ## 1. Current Multi-Tenancy Model
 
-Tillio already implements a **shared-schema, tenant-ID partitioned** multi-tenancy model. Every table in the database has a `tenant_id INTEGER` column. All queries are scoped with `WHERE tenant_id = ?` enforced via `TenantContext.getCurrentTenantId()`.
+CredaERP already implements a **shared-schema, tenant-ID partitioned** multi-tenancy model. Every table in the database has a `tenant_id INTEGER` column. All queries are scoped with `WHERE tenant_id = ?` enforced via `TenantContext.getCurrentTenantId()`.
 
 ### 1.1 Existing Tenant Isolation Controls
 | Control | Implementation | Status |
@@ -155,7 +155,7 @@ CREATE TABLE branch (
               ┌─────────────────────┼──────────────────────┐
               ▼                     ▼                       ▼
    ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐
-   │  Tillio App   │  │  Tillio App   │  │  Tillio App   │
+   │  CredaERP App   │  │  CredaERP App   │  │  CredaERP App   │
    │  Instance 1      │  │  Instance 2      │  │  Instance 3      │
    │  (JVM 25)        │  │  (JVM 25)        │  │  (JVM 25)        │
    └────────┬─────────┘  └────────┬─────────┘  └────────┬─────────┘
@@ -205,7 +205,7 @@ hot_standby = on
 For automated leader election and failover:
 ```yaml
 # patroni.yml (simplified)
-scope: tillio_pos_cluster
+scope: credaerp_pos_cluster
 name: primary_node
 
 bootstrap:
@@ -281,7 +281,7 @@ idempotencyDAO.record(commandId, invoiceId, "SALE");
 
 ## 5. SaaS Go-Live Prerequisites
 
-Before Tillio can be deployed as a multi-tenant SaaS:
+Before CredaERP can be deployed as a multi-tenant SaaS:
 
 | # | Requirement | Effort |
 |---|---|---|

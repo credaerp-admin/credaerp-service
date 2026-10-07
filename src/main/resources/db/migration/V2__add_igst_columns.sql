@@ -1,6 +1,6 @@
 -- ====================================================================
 -- SCHEMA MIGRATION: P0-002 - Add IGST Storage to Database
--- Database: PostgreSQL (ArogyaPOS)
+-- Database: PostgreSQL (CredaERP)
 -- Created: April 25, 2026
 -- Status: IDEMPOTENT - Safe to run multiple times
 -- ====================================================================
@@ -67,4 +67,3 @@ CREATE INDEX IF NOT EXISTS idx_purchase_item_igst
 -- ====================================================================
 -- END OF MIGRATION P0-002
 -- ====================================================================
-

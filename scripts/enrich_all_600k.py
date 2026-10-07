@@ -27,9 +27,9 @@ if hasattr(ssl, '_create_unverified_context'):
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 HOME_DIR = os.path.expanduser("~")
 
-MASTER_CSV = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HOME_DIR, "Tillio", "updates", "medicines_update_backup_pre_enrich.csv")
+MASTER_CSV = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HOME_DIR, "CredaERP", "updates", "medicines_update_backup_pre_enrich.csv")
 HARVEST_FILE = sys.argv[2] if len(sys.argv) > 2 else os.path.join(SCRIPT_DIR, "mrp_harvest_clean.json")
-OUTPUT_CSV = sys.argv[3] if len(sys.argv) > 3 else os.path.join(HOME_DIR, "Tillio", "updates", "medicines_update.csv")
+OUTPUT_CSV = sys.argv[3] if len(sys.argv) > 3 else os.path.join(HOME_DIR, "CredaERP", "updates", "medicines_update.csv")
 COMMUNITY_URL = "https://raw.githubusercontent.com/junioralive/Indian-Medicine-Dataset/main/DATA/updated_indian_medicine_data.csv"
 
 # ============================================================

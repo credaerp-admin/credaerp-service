@@ -1,4 +1,4 @@
-# Tillio High Availability & Disaster Recovery (HA/DR) Runbook
+# CredaERP High Availability & Disaster Recovery (HA/DR) Runbook
 **Version:** 1.1.0  
 **Date:** 2026-05-30  
 **Owner:** SRE Lead & Database Architect  
@@ -25,14 +25,14 @@
 
 ## 2. Backup Architecture
 
-Tillio uses a dual-path backup strategy:
+CredaERP uses a dual-path backup strategy:
 
 ```
 PostgreSQL (pos_db)
         │
         ├──► pg_dump (daily, triggered at Day Closure)
         │         │
-        │         ├──► Local Backup Path  (D:\TillioBackups\)
+        │         ├──► Local Backup Path  (D:\CredaERPBackups\)
         │         └──► Cloud Drive Sync   (Google Drive / OneDrive folder)
         │
         └──► WAL Archiving (optional, enabled via wal_level=replica)
@@ -40,20 +40,20 @@ PostgreSQL (pos_db)
 ```
 
 ### 2.1 Automated Backup Location
-- **Windows:** Configured in Settings → Backup Configuration → Local Path (e.g. `D:\TillioBackups\`)
-- **macOS:** `~/TillioBackups/` (default)
+- **Windows:** Configured in Settings → Backup Configuration → Local Path (e.g. `D:\CredaERPBackups\`)
+- **macOS:** `~/CredaERPBackups/` (default)
 - **Cloud Drive:** Sync the backup folder to Google Drive or OneDrive
 
 ### 2.2 Manual Backup Command
 If needed, trigger a manual backup using the pg_dump utility located inside the application installation's runtime folder:
 ```bash
 # macOS
-/Applications/TillioPOS.app/Contents/runtime/pgsql/bin/pg_dump -h 127.0.0.1 -p 5432 -U postgres -F c -b -v \
-  -f ~/TillioBackups/pos_db_$(date +%Y%m%d_%H%M%S).dump pos_db
+/Applications/CredaERP.app/Contents/runtime/pgsql/bin/pg_dump -h 127.0.0.1 -p 5432 -U postgres -F c -b -v \
+  -f ~/CredaERPBackups/pos_db_$(date +%Y%m%d_%H%M%S).dump pos_db
 
 # Windows
-"C:\Program Files\TillioPOS\runtime\pgsql\bin\pg_dump.exe" -h 127.0.0.1 -p 5432 -U postgres -F c -b -v ^
-  -f D:\TillioBackups\pos_db_manual.dump pos_db
+"C:\Program Files\CredaERP\runtime\pgsql\bin\pg_dump.exe" -h 127.0.0.1 -p 5432 -U postgres -F c -b -v ^
+  -f D:\CredaERPBackups\pos_db_manual.dump pos_db
 ```
 
 ---
@@ -66,10 +66,10 @@ If needed, trigger a manual backup using the pg_dump utility located inside the 
 
 **Recovery Steps:**
 1. Check the application log:
-   - Windows: `%USERPROFILE%\Tillio\logs\pos-application.log`
-   - macOS: `~/Tillio/logs/pos-application.log`
-2. Look for `OutOfMemoryError` → increase JVM heap in the `TillioPOS.cfg` configuration file (see details in Scenario 2 of the troubleshooting guide).
-3. Re-launch **TillioPOS**.
+   - Windows: `%USERPROFILE%\CredaERP\logs\pos-application.log`
+   - macOS: `~/CredaERP/logs/pos-application.log`
+2. Look for `OutOfMemoryError` → increase JVM heap in the `CredaERP.cfg` configuration file (see details in Scenario 2 of the troubleshooting guide).
+3. Re-launch **CredaERP**.
 4. ACID compliance guarantees that any uncommitted transaction at crash time was automatically rolled back by the database. No data corruption.
 
 ---
@@ -83,13 +83,13 @@ If needed, trigger a manual backup using the pg_dump utility located inside the 
 
 **Recovery Steps:**
 1. **Identify the last clean backup:**
-   - Windows: Check `D:\TillioBackups\`
-   - macOS: Check `~/TillioBackups/`
+   - Windows: Check `D:\CredaERPBackups\`
+   - macOS: Check `~/CredaERPBackups/`
 2. **Create a point-in-time restore database** (do NOT overwrite the live `pos_db`):
    Create a temporary database using postgres tools:
    ```bash
    # Utilizing the installation's bundled binaries
-   pg_restore -h 127.0.0.1 -p 5432 -U postgres -d pos_db_restore ~/TillioBackups/pos_db_backup.dump
+   pg_restore -h 127.0.0.1 -p 5432 -U postgres -d pos_db_restore ~/CredaERPBackups/pos_db_backup.dump
    ```
 3. **Compare data** between `pos_db` and the restore DB to identify the specific corrupted rows.
 4. **Surgical repair:** Extract the specific rows from the restore and re-insert them using a DBA-authored migration script.
@@ -99,7 +99,7 @@ If needed, trigger a manual backup using the pg_dump utility located inside the 
    # From terminal using bundled bin utilities:
    dropdb -h 127.0.0.1 -p 5432 -U postgres pos_db
    createdb -h 127.0.0.1 -p 5432 -U postgres pos_db
-   pg_restore -h 127.0.0.1 -p 5432 -U postgres -d pos_db ~/TillioBackups/pos_db_backup.dump
+   pg_restore -h 127.0.0.1 -p 5432 -U postgres -d pos_db ~/CredaERPBackups/pos_db_backup.dump
    ```
 
 ---
@@ -110,12 +110,12 @@ If needed, trigger a manual backup using the pg_dump utility located inside the 
 
 **Diagnosis:**
 Since PostgreSQL is portable and managed by `PostgresManager`, check the engine log first:
-- Windows: `%USERPROFILE%\Tillio\logs\pgsql.log`
-- macOS: `~/Tillio/logs/pgsql.log`
+- Windows: `%USERPROFILE%\CredaERP\logs\pgsql.log`
+- macOS: `~/CredaERP/logs/pgsql.log`
 
 **Recovery:**
 1. **Conflicting Instances:** Ensure no other PostgreSQL engine is running on the target ports (5432, 5433, 5434). If another service is holding all candidate ports, stop it.
-2. **Stale PID Clean:** If the app crashed, `PostgresManager` will clean up any stale `postmaster.pid` file. If database startup issues persist, manually delete the file at `~/Tillio/data/pgdata/postmaster.pid` and start the Tillio application again.
+2. **Stale PID Clean:** If the app crashed, `PostgresManager` will clean up any stale `postmaster.pid` file. If database startup issues persist, manually delete the file at `~/CredaERP/data/pgdata/postmaster.pid` and start the CredaERP application again.
 
 ---
 
@@ -125,19 +125,19 @@ Since PostgreSQL is portable and managed by `PostgresManager`, check the engine 
 
 **Recovery Steps:**
 1. Procure a replacement machine meeting the hardware specifications in `DEPLOYMENT_SOP.md`.
-2. Run the native `TillioPOS` installer (`.exe` or `.dmg`).
+2. Run the native `CredaERP` installer (`.exe` or `.dmg`).
 3. Copy the latest backup file from the external USB or cloud drive.
 4. Launch the application to let `PostgresManager` initialize the home directory layout and database structure.
 5. Exit the application to stop the background database engine.
 6. Run the database restore utilizing the installer's bundled `pg_restore` executable:
    ```bash
    # Windows:
-   "C:\Program Files\TillioPOS\runtime\pgsql\bin\pg_restore.exe" -h 127.0.0.1 -p 5432 -U postgres -d pos_db D:\TillioBackups\pos_db_YYYYMMDD.dump
+   "C:\Program Files\CredaERP\runtime\pgsql\bin\pg_restore.exe" -h 127.0.0.1 -p 5432 -U postgres -d pos_db D:\CredaERPBackups\pos_db_YYYYMMDD.dump
    
    # macOS:
-   /Applications/TillioPOS.app/Contents/runtime/pgsql/bin/pg_restore -h 127.0.0.1 -p 5432 -U postgres -d pos_db ~/TillioBackups/pos_db_YYYYMMDD.dump
+   /Applications/CredaERP.app/Contents/runtime/pgsql/bin/pg_restore -h 127.0.0.1 -p 5432 -U postgres -d pos_db ~/CredaERPBackups/pos_db_YYYYMMDD.dump
    ```
-7. Start **TillioPOS** and verify that the data has restored.
+7. Start **CredaERP** and verify that the data has restored.
 
 ---
 

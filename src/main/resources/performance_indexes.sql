@@ -1,4 +1,4 @@
--- ArogyaPOS Performance Optimization Script
+-- CredaERP Performance Optimization Script
 -- Execute this once against your production database
 
 -- Core Dashboard Queries Optimization

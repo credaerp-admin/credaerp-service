@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       business_name:
-        description: 'Business Name (e.g. Arogya Pharmacy)'
+        description: 'Business Name (e.g. CredaERP Pharmacy)'
         required: true
         type: string
       machine_id:

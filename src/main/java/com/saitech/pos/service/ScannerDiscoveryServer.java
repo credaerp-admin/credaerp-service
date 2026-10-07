@@ -16,11 +16,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * UDP broadcast server for LAN auto-discovery of the Arogya POS desktop.
+ * UDP broadcast server for LAN auto-discovery of the CredaERP desktop.
  *
  * <p>Behaviour:</p>
  * <ul>
- *   <li>Broadcasts {@code AROGYA_POS_DISCOVERY:<localIp>:9090:<pin>} every 5 s to 255.255.255.255:9091.</li>
+ *   <li>Broadcasts the legacy-compatible discovery payload every 5 s to 255.255.255.255:9091.</li>
  *   <li>Listens on UDP port 9091 for {@code DISCOVER} packets from phones and replies directly.</li>
  * </ul>
  *

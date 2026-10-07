@@ -1,12 +1,12 @@
-# Tillio — Master Go-Live Certification Audit
+# CredaERP — Master Go-Live Certification Audit
 ## Single-Till Offline Retail Pharmacy Edition
 
-**Audit Date:** 2026-05-30  
-**Supersedes:** ULTIMATE_ENTERPRISE_GO_LIVE_AUDIT_2026-05-29.md · FINAL_ENTERPRISE_GO_LIVE_CERTIFICATION_2026-05-30.md  
-**Certification Authority:** Combined Enterprise Audit Board  
-**System:** Tillio ERP/POS Platform  
-**Deployment Scope:** Offline, standalone, single desktop per client — small retail pharmacies (single-till). Not multi-till. Not multi-tenant SaaS.  
-**Verdict Authority:** FCA CA · GST Litigation Auditor · TallyPrime/Marg Expert · SRE · Security Architect · Database Architect  
+**Audit Date:** 2026-05-30
+**Supersedes:** ULTIMATE_ENTERPRISE_GO_LIVE_AUDIT_2026-05-29.md · FINAL_ENTERPRISE_GO_LIVE_CERTIFICATION_2026-05-30.md
+**Certification Authority:** Combined Enterprise Audit Board
+**System:** CredaERP ERP/POS Platform
+**Deployment Scope:** Offline, standalone, single desktop per client — small retail pharmacies (single-till). Not multi-till. Not multi-tenant SaaS.
+**Verdict Authority:** FCA CA · GST Litigation Auditor · TallyPrime/Marg Expert · SRE · Security Architect · Database Architect
 
 External compliance references:
 - CBIC Tax Information Portal — CGST Act Section 16, ITC eligibility: https://taxinformation.cbic.gov.in/content-page/explore-act/1000285/1000001
@@ -26,7 +26,7 @@ Verdict scale (used for all scores):
 ### 1.1 Production Readiness Verdict
 **STATUS: APPROVED (ENTERPRISE READY — RETAIL EDITION)**
 
-Tillio is **fully certified for immediate production deployment** as an offline, single-desktop per client local installation in small retail pharmacies (Single-Till Retail Edition).
+CredaERP is **fully certified for immediate production deployment** as an offline, single-desktop per client local installation in small retail pharmacies (Single-Till Retail Edition).
 
 **Maturity assessment for local store setup:**
 
@@ -59,7 +59,7 @@ Tillio is **fully certified for immediate production deployment** as an offline,
 
 ```
 ╔════════════════════════════════════════════════════════════╗
-║     TILLIO POS — FINAL RETAIL GO-LIVE CERTIFICATION        ║
+║     CredaERP — FINAL RETAIL GO-LIVE CERTIFICATION        ║
 ╠════════════════════════════════════════════════════════════╣
 ║                                                            ║
 ║  STATUS:  ✅ APPROVED — CLEAR FOR ROLLOUT                  ║
@@ -160,7 +160,7 @@ Tillio is **fully certified for immediate production deployment** as an offline,
 
 ### 3.3 Comparison to TallyPrime
 
-| Feature | Tillio | TallyPrime | Gap |
+| Feature | CredaERP | TallyPrime | Gap |
 |---|---|---|---|
 | Double-entry | ✅ Yes | ✅ Yes | None |
 | Atomic GL posting | ⚠️ Savepoint | ✅ Atomic | Medium |
@@ -208,7 +208,7 @@ Tillio is **fully certified for immediate production deployment** as an offline,
 
 ### 5.2 Comparison to Marg ERP
 
-| Feature | Tillio | Marg ERP | Gap |
+| Feature | CredaERP | Marg ERP | Gap |
 |---|---|---|---|
 | Schedule H register | ✅ Optional | ✅ Optional | None |
 | H1 register | ✅ Auto-populated | ✅ Auto | None |
@@ -379,21 +379,21 @@ Tillio is **fully certified for immediate production deployment** as an offline,
 
 ## SECTION 13 — Comparative ERP Benchmarking
 
-| Dimension | Tillio | TallyPrime | Marg ERP | Assessment |
+| Dimension | CredaERP | TallyPrime | Marg ERP | Assessment |
 |---|---|---|---|---|
-| Trial Balance correctness | ✅ Fixed (CTE) | ✅ Native | ✅ Native | **Tillio — parity achieved** |
+| Trial Balance correctness | ✅ Fixed (CTE) | ✅ Native | ✅ Native | **CredaERP — parity achieved** |
 | Atomic GL posting | ⚠️ Savepoint | ✅ Atomic | ✅ Atomic | Tally/Marg ahead; Medium gap |
-| Pharmacy features | ✅ Excellent | ⚠️ Limited | ✅ Comparable | **Tillio wins** |
+| Pharmacy features | ✅ Excellent | ⚠️ Limited | ✅ Comparable | **CredaERP wins** |
 | H1/Narcotics register | ✅ Auto | ✅ Auto | ✅ Auto | Tie |
 | GST GSTR-1/3B compliance | ✅ Full | ✅ Full | ✅ Full | Tie |
 | E-invoicing (IRN) | ⚠️ Stub | ✅ Live | ✅ Live | Not required <₹5 Cr — acceptable |
 | Offline single-till | ✅ Native | ✅ Yes | ✅ Yes | Tie |
 | Multi-location | ❌ No | ✅ Yes | ✅ Yes | Out of scope |
 | Scalability (local) | ✅ Excellent | ✅ Excellent | ✅ Excellent | Tie at retail scale |
-| Forensic hash chain | ✅ DB-native | ❌ None | ❌ None | **Tillio wins** |
-| Single-store cost | Low | Moderate | Moderate | **Tillio wins** |
+| Forensic hash chain | ✅ DB-native | ❌ None | ❌ None | **CredaERP wins** |
+| Single-store cost | Low | Moderate | Moderate | **CredaERP wins** |
 
-**Conclusion:** Tillio is competitive with Marg ERP at the single-till local pharmacy level after the F-01 trial balance fix, and exceeds both Tally and Marg on forensic immutability. The outstanding gap is GL atomicity (savepoint pattern) and live IRN integration, both of which are medium-term engineering items, not blockers for local retail go-live.
+**Conclusion:** CredaERP is competitive with Marg ERP at the single-till local pharmacy level after the F-01 trial balance fix, and exceeds both Tally and Marg on forensic immutability. The outstanding gap is GL atomicity (savepoint pattern) and live IRN integration, both of which are medium-term engineering items, not blockers for local retail go-live.
 
 ---
 
@@ -537,5 +537,5 @@ boolean isInterstate = !placeOfSupplyStateCode.equals(companyStateCode);
 
 **END OF AUDIT REPORT**
 
-*This certification represents the professional opinion of the enterprise audit board as of 2026-05-30.  
+*This certification represents the professional opinion of the enterprise audit board as of 2026-05-30.
 The verdict is scoped exclusively to the standalone local retail deployment profile (single-till, offline, single desktop per client).*

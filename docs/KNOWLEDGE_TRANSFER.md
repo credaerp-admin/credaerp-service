@@ -1,4 +1,4 @@
-# Tillio Knowledge Transfer Handbook
+# CredaERP Knowledge Transfer Handbook
 **Version:** 1.1.0  
 **Date:** 2026-05-30  
 **Owner:** Principal Software Architect & Technical Lead  
@@ -22,7 +22,7 @@
 
 ### 1.2 Directory Layout
 ```
-TillioPOS/
+CredaERP/
 ├── src/
 │   ├── main/
 │   │   ├── java/com/saitech/pos/

@@ -12,7 +12,7 @@ public class LicenseRecoveryTool {
 
     public static void main(String[] args) {
         System.out.println("========================================");
-        System.out.println("   ArogyaPOS License Recovery Tool      ");
+        System.out.println("   CredaERP License Recovery Tool      ");
         System.out.println("========================================");
         System.out.println("Machine ID: " + LicenseManager.getHardwareFingerprint());
         System.out.println("----------------------------------------");
@@ -39,7 +39,7 @@ public class LicenseRecoveryTool {
                 System.out.println("Expiry  : " + info.getExpiryDate());
                 System.out.println("Tenure  : " + info.getDaysRemaining() + " days remaining.");
                 System.out.println("----------------------------------------");
-                System.out.println("You can now start ArogyaPOS.");
+                System.out.println("You can now start CredaERP.");
             } else {
                 System.err.println("FAILURE: Invalid license key.");
                 System.err.println("Ensure the key matches this Machine ID: " + LicenseManager.getHardwareFingerprint());

@@ -1,10 +1,10 @@
 #!/bin/bash
 echo "========================================"
-echo "   Tillio Emergency Admin Recovery"
+echo "   CredaERP Emergency Admin Recovery"
 echo "========================================"
 echo ""
 echo "NOTE: This tool will reset the administrator password directly in the database."
-echo "IMPORTANT: Close the Tillio application before running this tool."
+echo "IMPORTANT: Close the CredaERP application before running this tool."
 echo ""
 
 INSTALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

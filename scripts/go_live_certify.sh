@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Tillio / Tillio go-live certification runner
+# CredaERP / CredaERP go-live certification runner
 #
 # Produces local evidence for release review, then runs the PostgreSQL fail-closed
 # certification gate when RUN_DB_GATE=1.
@@ -50,7 +50,7 @@ run_and_capture() {
 
 write_manifest() {
     {
-        echo "Tillio / Tillio go-live certification evidence"
+        echo "CredaERP / CredaERP go-live certification evidence"
         echo "timestamp_utc=${STAMP}"
         echo "root_dir=${ROOT_DIR}"
         echo "tenant_id=${TENANT_ID}"

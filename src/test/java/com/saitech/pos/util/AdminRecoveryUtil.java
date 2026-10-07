@@ -18,7 +18,7 @@ public class AdminRecoveryUtil {
     public static void main(String[] args) {
         try (Scanner scanner = new Scanner(System.in)) {
             System.out.println("\n========================================");
-            System.out.println("   ArogyaPOS Admin Recovery Utility");
+            System.out.println("   CredaERP Admin Recovery Utility");
             System.out.println("========================================\n");
 
             System.out.println("This tool will reset the 'admin' user password.");

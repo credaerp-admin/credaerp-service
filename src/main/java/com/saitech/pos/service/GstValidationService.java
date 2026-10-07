@@ -166,33 +166,33 @@ public class GstValidationService {
         }
         if ("NO_PAYMENT".equals(status) && calculated.compareTo(BigDecimal.ZERO) > 0) {
             issues.add(new ValidationIssue(ValidationIssue.Severity.WARNING,
-                    "PMT-06 marked NO_PAYMENT for " + month + " but ArogyaPOS calculated ₹" + calculated
+                    "PMT-06 marked NO_PAYMENT for " + month + " but CredaERP calculated ₹" + calculated
                             + " payable. Confirm ledger balance/portal reason in notes.",
                     month, "QRMP PMT-06 Traceability"));
         } else if ("PARTIAL_PAID".equals(status)) {
             BigDecimal basis = portal != null ? portal : calculated;
             issues.add(new ValidationIssue(ValidationIssue.Severity.ERROR,
-                    "PMT-06 is partially paid for " + month + ". ArogyaPOS calculated ₹" + calculated
+                    "PMT-06 is partially paid for " + month + ". CredaERP calculated ₹" + calculated
                             + (portal != null ? ", GST portal expected ₹" + portal : "")
                             + ", paid ₹" + paid + ". Balance on logged basis: ₹" + basis.subtract(paid).max(BigDecimal.ZERO)
                             + ". Resolve by paying another PMT-06 challan, confirming cash ledger adjustment, or settling while filing quarterly GSTR-3B.",
                     month, "QRMP PMT-06 Traceability"));
         } else if ("EXCESS_PAID".equals(status)) {
             issues.add(new ValidationIssue(ValidationIssue.Severity.WARNING,
-                    "PMT-06 paid amount for " + month + " is higher than the logged portal expected basis. ArogyaPOS calculated ₹"
+                    "PMT-06 paid amount for " + month + " is higher than the logged portal expected basis. CredaERP calculated ₹"
                             + calculated + (portal != null ? ", GST portal expected ₹" + portal : "")
                             + ", paid ₹" + paid + ". Confirm cash ledger treatment before GSTR-3B.",
                     month, "QRMP PMT-06 Traceability"));
         } else if ("PAID".equals(status) && paid.compareTo(calculated) != 0) {
             issues.add(new ValidationIssue(ValidationIssue.Severity.WARNING,
-                    "PMT-06 paid amount for " + month + " differs from ArogyaPOS calculated amount. Calculated ₹"
+                    "PMT-06 paid amount for " + month + " differs from CredaERP calculated amount. Calculated ₹"
                             + calculated + ", paid ₹" + paid + ". Verify GST portal cash/ITC ledger before GSTR-3B.",
                     month, "QRMP PMT-06 Traceability"));
         }
 
         if (portal != null && portal.compareTo(calculated) != 0) {
             issues.add(new ValidationIssue(ValidationIssue.Severity.WARNING,
-                    "GST portal expected PMT-06 amount for " + month + " differs from ArogyaPOS books. ArogyaPOS ₹"
+                    "GST portal expected PMT-06 amount for " + month + " differs from CredaERP books. CredaERP ₹"
                             + calculated + ", portal expected ₹" + portal
                             + ". Reconcile FSM vs SAM method, electronic cash/credit ledger, imported GSTR-2B, and missing sales/purchase entries before filing.",
                     month, "QRMP PMT-06 Traceability"));

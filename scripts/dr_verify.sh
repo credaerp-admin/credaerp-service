@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Tillio - Disaster Recovery (DR) Backup Verification Tool
+# CredaERP - Disaster Recovery (DR) Backup Verification Tool
 # ==============================================================================
 # Purpose: Standalone validation of pg_dump backups (SHA-256 + pg_restore --list)
 # Usage: ./dr_verify.sh /path/to/backup.backup
@@ -24,7 +24,7 @@ if [[ ! -f "${BACKUP_FILE}" ]]; then
 fi
 
 echo "======================================================================"
-echo "          Tillio DR Backup Verification Engine v1.0"
+echo "          CredaERP DR Backup Verification Engine v1.0"
 echo "======================================================================"
 echo "Target File: $(basename "${BACKUP_FILE}")"
 echo "File Path:   ${BACKUP_FILE}"

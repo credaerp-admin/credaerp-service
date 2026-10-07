@@ -112,7 +112,7 @@ public class Constants {
     }
     public static final String MOBILE_APP_DOWNLOAD_URL = getProperty(
             "mobile.app.download.url",
-            "https://github.com/SAdhikari2/credaerp-mobile-releases/releases/latest/download/credaerp-mobile.apk");
+            "https://github.com/credaerp-admin/credaerp-mobile-releases/releases/latest/download/credaerp-mobile.apk");
     public static final int DB_POOL_MAX_SIZE = getIntProperty("db.pool.maxSize", 50);
     public static final int DB_POOL_MIN_IDLE = getIntProperty("db.pool.minIdle", 5);
     public static final long DB_POOL_CONNECTION_TIMEOUT = getLongProperty("db.pool.connectionTimeout", 10000L);
@@ -167,7 +167,7 @@ public class Constants {
     public static final boolean MEDICINE_UPDATE_AUTO_ENABLED =
             getBooleanProperty("app.medicine.update.auto.enabled", true);
     public static final String MEDICINE_UPDATE_URL =
-            getProperty("app.medicine.update.url", "https://raw.githubusercontent.com/SAdhikari2/medicines-catalog/main/medicines_latest.csv");
+            getProperty("app.medicine.update.url", "https://raw.githubusercontent.com/credaerp-admin/medicines-catalog/main/medicines_latest.csv");
     public static final int MEDICINE_UPDATE_CHECK_INTERVAL_HOURS =
             getIntProperty("app.medicine.update.check.interval.hours", 720); // 30 days
     public static final int MEDICINE_UPDATE_CONNECT_TIMEOUT_MS =

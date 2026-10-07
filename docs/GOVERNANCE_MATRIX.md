@@ -1,4 +1,4 @@
-# Tillio Documentation Governance & Classification Matrix
+# CredaERP Documentation Governance & Classification Matrix
 **Version:** 1.0.0  
 **Effective Date:** May 30, 2026  
 **Owner:** Principal Enterprise Software Architect & Documentation Governance Board
@@ -13,11 +13,11 @@ To ensure that the documentation system remains highly reliable and maintainable
 
 | Document Name | Legacy / Current Path | Classification | Execution Detail |
 |---|---|---|---|
-| `AUDIT_REPORT.md` | Root `/` | **DELETED** | Obsolete system analysis. Replaced by `TILLIO_POS_GO_LIVE_CERTIFICATION_2026-05-30.md`. |
+| `AUDIT_REPORT.md` | Root `/` | **DELETED** | Obsolete system analysis. Replaced by `CREDAERP_POS_GO_LIVE_CERTIFICATION_2026-05-30.md`. |
 | `ENGINEERING_IMPLEMENTATION_PLAN.md` | Root `/` | **DELETED** | Completed implementation roadmap for GST compliance. |
 | `DEPLOYMENT_ENGINEER_GUIDE.md` | `docs/` | **DELETED** | Merged and expanded into `ENGINEERING_HANDBOOK.md` and `DEPLOYMENT_SOP.md`. |
 | `PHARMACY_CLIENT_USER_GUIDE.md` | `docs/` | **DELETED** | Replaced by the comprehensive and non-technical `CLIENT_USER_MANUAL.md`. |
-| `TILLIO_POS_GO_LIVE_CERTIFICATION_2026-05-30.md` | `docs/` | **KEEP (Authoritative)** | Active, fully certified go-live report. |
+| `CREDAERP_POS_GO_LIVE_CERTIFICATION_2026-05-30.md` | `docs/` | **KEEP (Authoritative)** | Active, fully certified go-live report. |
 
 ---
 
@@ -27,7 +27,7 @@ The documentation suite is structured into clear tiers depending on the target a
 
 ```
 docs/
-├── TILLIO_POS_GO_LIVE_CERTIFICATION_2026-05-30.md
+├── CREDAERP_POS_GO_LIVE_CERTIFICATION_2026-05-30.md
 ├── GOVERNANCE_MATRIX.md                           <-- (This Document)
 ├── TIER 1: Engineering & Architecture
 │   ├── ENGINEERING_HANDBOOK.md                    (Architecture, setup, and core design)

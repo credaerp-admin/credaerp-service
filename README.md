@@ -1,4 +1,4 @@
-# Tillio POS
+# CredaERP
 
 Local pharmacy desktop software with billing, inventory, procurement, compliance, backup, and recovery in one native installer.
 
@@ -6,20 +6,20 @@ Local pharmacy desktop software with billing, inventory, procurement, compliance
 
 ## 1. System Overview & Deployment Model
 
-Tillio is packaged as a **single self-contained native application installer** (`TillioPOS.exe` for Windows and `TillioPOS.dmg` for macOS) using `jpackage`. 
+CredaERP is packaged as a **single self-contained native application installer** (`CredaERP.exe` for Windows and `CredaERP.dmg` for macOS) using `jpackage`.
 
 - **Runtime:** Bundled custom JRE built via `jlink` utilizing **Java 25**.
-- **Database:** Bundled portable **PostgreSQL 17** server binaries (inside application folder runtime subdirectories).
-- **Database Lifecycle:** Automatically started, initialized (`initdb`), configured, and stopped by the application's `PostgresManager` class.
+- **Database:** PostgreSQL 17 is installed separately on the client system and must be available on `localhost:5432`.
+- **Database Lifecycle:** The application connects to the client-installed PostgreSQL server; it does not package, initialize, or manage PostgreSQL binaries.
 - **Application Home:**
-  - Windows: `%USERPROFILE%\Tillio`
-  - macOS: `~/Tillio`
+  - Windows: `%USERPROFILE%\CredaERP`
+  - macOS: `~/CredaERP`
 - **Application Config:**
-  - Mapped to `~/Tillio/config.properties`
+  - Embedded in the application JAR and distributed with the application; no separate client configuration file is required.
 - **Database Data Directory:**
-  - Mapped to `~/Tillio/data/pgdata`
+  - Mapped to `~/CredaERP/data/pgdata`
 - **Application Logs:**
-  - Mapped to `~/Tillio/logs/pos-application.log` and `~/Tillio/logs/pgsql.log`
+  - Mapped to `~/CredaERP/logs/pos-application.log` and `~/CredaERP/logs/pgsql.log`
 
 ---
 
@@ -28,7 +28,7 @@ Tillio is packaged as a **single self-contained native application installer** (
 All authoritative system documentation is located under the `docs/` folder:
 
 - [Documentation Classification & Governance Matrix](docs/GOVERNANCE_MATRIX.md)
-- [Go-Live Certification Audit](docs/TILLIO_POS_GO_LIVE_CERTIFICATION_2026-05-30.md)
+- [Go-Live Certification Audit](docs/CREDAERP_POS_GO_LIVE_CERTIFICATION_2026-05-30.md)
 - [Enterprise Engineering Handbook](docs/ENGINEERING_HANDBOOK.md)
 - [Deployment Standard Operating Procedure (SOP)](docs/DEPLOYMENT_SOP.md)
 - [Release Management SOP](docs/RELEASE_SOP.md)
@@ -58,7 +58,7 @@ packaging\build-win.bat
 Windows installers must be built on Windows because `jpackage --type exe`
 requires Windows-native installer tooling. From macOS, use
 `./packaging/build-mac.sh` for local testing and use the GitHub Actions
-`Release Tillio POS` workflow to produce the Windows `.exe`.
+`Release CredaERP` workflow to produce the Windows `.exe`.
 
 Both scripts compile the source code via Maven, construct the lightweight JRE via `jlink`, and use `jpackage` to package the executable alongside the portable PostgreSQL binaries.
 

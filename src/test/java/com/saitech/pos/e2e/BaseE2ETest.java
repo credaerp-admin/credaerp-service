@@ -1141,7 +1141,7 @@ public abstract class BaseE2ETest extends ApplicationTest {
         try (PreparedStatement settingsStmt = conn.prepareStatement(
                 "INSERT INTO company_settings (pharmacy_name, city, state, pincode, phone, invoice_prefix, purchase_prefix, return_prefix, loyalty_enabled, loyalty_points_per_100, loyalty_min_redeem_points, loyalty_value_per_point, tenant_id) " +
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
-            settingsStmt.setString(1, "ArogyaPOS E2E Pharmacy");
+            settingsStmt.setString(1, "CredaERP E2E Pharmacy");
             settingsStmt.setString(2, "Indore");
             settingsStmt.setString(3, "Madhya Pradesh");
             settingsStmt.setString(4, "452001");

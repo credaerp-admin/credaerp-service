@@ -30,7 +30,7 @@ public class FirstBootSetupTest {
     public void testFirstBootCheckWithInvalidFile() throws Exception {
         Path tempHome = Files.createTempDirectory("first-boot-home");
         System.setProperty("user.home", tempHome.toString());
-        File configDir = new File(System.getProperty("user.home") + "/ArogyaPOS");
+        File configDir = new File(System.getProperty("user.home") + "/CredaERP");
         if (!configDir.exists()) {
             assertTrue(configDir.mkdirs());
         }

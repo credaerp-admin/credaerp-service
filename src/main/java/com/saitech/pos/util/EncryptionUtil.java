@@ -12,13 +12,13 @@ public class EncryptionUtil {
     private static final int TAG_LENGTH_BIT = 128;
     private static final int IV_LENGTH_BYTE = 12;
     
-    // Key derivation pepper loaded dynamically from Environment or Keystore file, with fallback
-    private static final String DEFAULT_PEPPER = "ArogyaPOS_Enterprise_Hardened_Key_2026";
+    // Key derivation pepper loaded dynamically from Environment or Keystore file, with fallback.
+    private static final String DEFAULT_PEPPER = "CredaERP_Enterprise_Hardened_Key_2026";
     private static final String PEPPER = loadPepper();
 
     private static String loadPepper() {
         // 1. Try environment variable
-        String envPepper = System.getenv("TILLIO_PEPPER");
+        String envPepper = System.getenv("CREDAERP_PEPPER");
         if (envPepper != null && !envPepper.trim().isEmpty()) {
             return envPepper.trim();
         }
