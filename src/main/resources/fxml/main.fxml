@@ -160,7 +160,7 @@
                 <!-- Sidebar Footer -->
                 <Separator style="-fx-opacity: 0.5;" />
                 <VBox alignment="CENTER" spacing="2" style="-fx-padding: 10 0 4 0;">
-                    <Label fx:id="versionLabel" text="Version 2.1.0" styleClass="text-muted" style="-fx-font-size: 10px; -fx-font-weight: 600;" />
+                    <Label fx:id="versionLabel" text="Version 1.0.0" styleClass="text-muted" style="-fx-font-size: 10px; -fx-font-weight: 600;" />
                     <Label text="© 2026 SAI TECH" styleClass="text-muted" style="-fx-font-size: 9px;" />
                 </VBox>
             </VBox>
