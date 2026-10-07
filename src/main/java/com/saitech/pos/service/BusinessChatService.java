@@ -28,6 +28,10 @@ public final class BusinessChatService {
     private static final Pattern CUSTOMER_QUERY = Pattern.compile("(?:customer|grahak|client|buyer|udhar|baki|paona)");
 
     public ChatResponse answer(String rawQuestion) {
+        return answer(rawQuestion, false);
+    }
+
+    private ChatResponse answer(String rawQuestion, boolean canonicalAttempted) {
         if (containsNonLatinLetter(rawQuestion)) {
             return new ChatResponse("Please type using English letters only. For example: 'ajker bikri koto', 'aaj ka sale', or 'is paracetamol available?'.", "roman_input_only", false);
         }
@@ -179,6 +183,12 @@ public final class BusinessChatService {
             }
             if (containsAny(question, "dashboard", "pos", "settings", "master", "report", "analytics", "ca dashboard", "journal", "einvoice", "irn", "forecast", "clinical", "mobile app", "backup", "diagnostic", "system", "how to", "kibhabe", "kaise", "where can i", "where is", "how do i")) {
                 return systemGuideResponse();
+            }
+            if (!canonicalAttempted) {
+                String canonicalQuestion = canonicalizeNaturalQuestion(question);
+                if (canonicalQuestion != null && !canonicalQuestion.equals(question)) {
+                    return answer(canonicalQuestion, true);
+                }
             }
             return new ChatResponse("I want to give a correct answer, but I need a little more detail. Ask about sales, profit, stock, medicine location, fast-moving/dead stock, reorder quantity, customers, suppliers, expiry, invoices, GST, collections, or day closing. Examples: 'Januvia stock koto?', 'last 7 days sale', 'kal ka profit', 'customer pending Rahul', or 'which medicine should I order?'.", "clarification", false);
         } catch (SQLException e) {
@@ -932,8 +942,60 @@ public final class BusinessChatService {
     private static String normalize(String value) {
         if (value == null) return "";
         return value.toLowerCase(Locale.ROOT)
+                .replace('’', '\'')
                 .replaceAll("[?!.;,():]", " ")
                 .replaceAll("\\s+", " ").trim();
+    }
+
+    /**
+     * Local semantic fallback for natural language that does not contain one
+     * of the exact phrases above. It only produces canonical questions that
+     * are handled by reviewed read-only responses; it never produces SQL.
+     */
+    static String canonicalizeNaturalQuestion(String question) {
+        String q = normalize(question);
+        if (q.isBlank()) return null;
+
+        if (conceptScore(q, "inventory", "stock", "on hand", "in store", "carry", "catalog", "items", "products", "medicines", "available") >= 2) {
+            return "inventory summary";
+        }
+        if (conceptScore(q, "profit", "margin", "earnings", "earned", "gross profit", "net profit", "munafa", "labh") >= 1
+                && conceptScore(q, "how", "what", "calculate", "made", "earned", "business", "money", "amount", "report") >= 1) {
+            return periodQuestion(q, "profit");
+        }
+        if (conceptScore(q, "sale", "sales", "sold", "revenue", "turnover", "takings", "collection", "income", "bikri", "becha") >= 1
+                && conceptScore(q, "how", "what", "total", "amount", "today", "yesterday", "week", "month", "made", "sold") >= 1) {
+            return periodQuestion(q, "sales");
+        }
+        if (conceptScore(q, "customer", "customers", "buyer", "buyers", "client", "clients", "grahak") >= 1
+                && conceptScore(q, "list", "names", "how many", "count", "pending", "due", "balance", "owe", "owes", "owing", "details", "phone") >= 1) {
+            return q.contains("pending") || q.contains("due") || q.contains("balance") || q.contains("owe")
+                    ? "customer pending amount" : "customer list";
+        }
+        if (conceptScore(q, "supplier", "suppliers", "vendor", "vendors", "wholesaler", "distributor") >= 1
+                && conceptScore(q, "list", "names", "how many", "count", "pending", "due", "balance", "owe", "owes", "owing", "details", "phone") >= 1) {
+            return q.contains("pending") || q.contains("due") || q.contains("balance") || q.contains("owe")
+                    ? "supplier pending amount" : "vendor list";
+        }
+        if (conceptScore(q, "expire", "expiry", "expiring", "near expiry", "outdated", "meyad") >= 1) return "expiry items";
+        if (conceptScore(q, "running out", "run out", "low stock", "restock", "replenish", "short stock", "stockout") >= 1) return "low stock items";
+        if (conceptScore(q, "return", "refund", "credit note", "customer sent back") >= 1) return "sales return this month";
+        if (conceptScore(q, "where", "find", "located", "rack", "shelf", "location") >= 1
+                && conceptScore(q, "medicine", "item", "product", "drug") >= 1) return "medicine location";
+        return null;
+    }
+
+    private static int conceptScore(String question, String... terms) {
+        int score = 0;
+        for (String term : terms) if (containsTerm(question, term)) score++;
+        return score;
+    }
+
+    private static String periodQuestion(String question, String subject) {
+        if (containsAny(question, "yesterday", "kal")) return "yesterday " + subject;
+        if (containsAny(question, "last 7 days", "past week", "this week", "last week", "week")) return "last 7 days " + subject;
+        if (containsAny(question, "last month", "previous month", "month", "monthly")) return "this month " + subject;
+        return "today " + subject;
     }
 
     private static DateRange parsePeriod(String question) {

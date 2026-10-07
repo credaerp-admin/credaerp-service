@@ -20,4 +20,11 @@ class BusinessChatServiceTest {
     void keepsProductSpecificInventoryQuestionOnProductPath() {
         assertFalse(service.isInventorySummaryQuestion("How many Januvia items are in inventory?"));
     }
+
+    @Test
+    void mapsNaturalLanguageToReviewedReadOnlyIntents() {
+        assertTrue(BusinessChatService.canonicalizeNaturalQuestion("How much money did we make from sales today?").contains("sales"));
+        assertTrue(BusinessChatService.canonicalizeNaturalQuestion("Which medicines are running out?").equals("low stock items"));
+        assertTrue(BusinessChatService.canonicalizeNaturalQuestion("Show me customers who still owe us").equals("customer pending amount"));
+    }
 }
