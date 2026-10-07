@@ -423,8 +423,8 @@ public final class BusinessChatService {
         }
     }
 
-    private boolean isInventorySummaryQuestion(String question) {
-        if (!containsAny(question, "inventory", "inventory info", "inventory report", "inventory summary", "stock summary", "total stock", "stock value", "stock worth", "inventory value", "inventory valuation", "total items", "total products", "item count", "medicine count", "mal koto", "muler poriman", "kon kon item", "which items", "all items", "stock list", "items list", "available stock", "stock ache", "stock info", "stock report", "how much stock")) {
+    boolean isInventorySummaryQuestion(String question) {
+        if (!containsAny(question, "inventory", "inventory info", "inventory report", "inventory summary", "stock summary", "total stock", "stock value", "stock worth", "inventory value", "inventory valuation", "total items", "total products", "item count", "medicine count", "how many items", "how many products", "how many medicines", "number of items", "number of products", "number of medicines", "total number of items", "total number of products", "total number of medicines", "how much inventory", "what is in inventory", "mal koto", "muler poriman", "kon kon item", "which items", "all items", "stock list", "items list", "available stock", "stock ache", "stock info", "stock report", "how much stock", "stock me kitne", "inventory me kitne", "inventory te koto", "stock e koto")) {
             return false;
         }
         return extractProductTerm(question).isBlank();
@@ -509,7 +509,7 @@ public final class BusinessChatService {
         String best = "";
         for (String fragment : raw.split("[/,;|]")) {
             String candidate = fragment
-                    .replaceAll("(?i)(stock|stok|inventory|available|availability|ache|ase|ki ache|kya hai|hai|medicine|item|product|rate|mrp|quantity|please|show|show me|find|search|searching|assistant|chat|query|is|there|in|the|are|summary|report|info|information|valuation|value|worth|total|count|list|items|which|kon|kon kon|all|how much|where|location|rack|shelf|position|medicine|fast|moving|selling|order|reorder|suggestion|should|what|which|forecast|predict|demand|days|cover|risk|stockout|stock out)", " ")
+                    .replaceAll("(?i)\\b(?:stock|stok|inventory|available|availability|ache|ase|ki ache|kya hai|hai|te|mein|main|me|koto|kitne|medicine|medicines|item|items|product|products|rate|mrp|quantity|please|show|show me|find|search|searching|assistant|chat|query|is|there|in|the|are|do|does|we|have|has|how|many|number|of|summary|report|info|information|valuation|value|worth|total|count|list|which|kon|kon kon|all|how much|where|location|rack|shelf|position|medicine|fast|moving|selling|order|reorder|suggestion|should|what|forecast|predict|demand|days|cover|risk|stockout|stock out)\\b", " ")
                     .replaceAll("[?؟]", " ")
                     .replaceAll("\\s+", " ").trim();
             if (candidate.length() > best.length()) best = candidate;
