@@ -2540,6 +2540,7 @@
     -fx-font-weight: 800;
     -fx-text-fill: white;
     -fx-letter-spacing: -0.5px;
+    -fx-alignment: center;
 }
 
 .login-brand-tagline {

@@ -42,7 +42,13 @@
                     <!-- Fallback icon label (hidden; shown by controller if image fails) -->
                     <Label fx:id="verticalIconLabel" text="" styleClass="login-brand-icon" visible="false" managed="false"/>
                     <VBox alignment="CENTER" spacing="6">
-                        <Label fx:id="appNameLabel" text="CredaERP" styleClass="login-brand-name"/>
+                        <Label fx:id="appNameLabel"
+                               text="CredaERP"
+                               styleClass="login-brand-name"
+                               wrapText="true"
+                               maxWidth="290"
+                               textAlignment="CENTER"
+                               alignment="CENTER"/>
                         <Label fx:id="taglineLabel" text="Modern Retail ERP" styleClass="login-brand-tagline"/>
                     </VBox>
                 </VBox>
