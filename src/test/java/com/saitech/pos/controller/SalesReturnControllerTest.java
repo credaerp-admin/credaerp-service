@@ -38,6 +38,35 @@ class SalesReturnControllerTest {
     }
 
     @Test
+    void returnQuantityUsesNetPiecesForPackSizedItems() {
+        SaleItem original = new SaleItem();
+        original.setQuantity(1);
+        original.setUnitRatio(new BigDecimal("7"));
+        original.setNetAmount(new BigDecimal("7.00"));
+
+        SaleReturnItem returnItem = SalesReturnController.buildReturnItem(original, 1, 0);
+
+        assertEquals(7, original.getTotalPieces());
+        assertEquals(7, returnItem.getTotalPieces());
+    }
+
+    @Test
+    void partialReturnComparisonUsesNetPieces() {
+        SaleInvoice invoice = new SaleInvoice();
+        SaleItem original = new SaleItem();
+        original.setQuantity(1);
+        original.setUnitRatio(new BigDecimal("7"));
+        invoice.setItems(java.util.List.of(original));
+
+        SaleReturnItem returned = new SaleReturnItem();
+        returned.setQuantity(0);
+        returned.setLooseQuantity(6);
+        returned.setUnitRatio(new BigDecimal("7"));
+
+        assertTrue(SalesReturnController.isPartialReturn(invoice, java.util.List.of(returned)));
+    }
+
+    @Test
     void buildReturnItemScalesPartialLineAmountsProportionally() {
         SaleItem original = new SaleItem();
         original.setId(12);

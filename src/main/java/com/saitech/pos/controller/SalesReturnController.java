@@ -9,6 +9,7 @@ import com.saitech.pos.model.SaleItem;
 import com.saitech.pos.model.SaleReturn;
 import com.saitech.pos.model.SaleReturnItem;
 import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -63,8 +64,6 @@ public class SalesReturnController implements Initializable {
     private TableColumn<SaleReturnItem, String> retBatchCol;
     @FXML
     private TableColumn<SaleReturnItem, Integer> retQtyCol;
-    @FXML
-    private TableColumn<SaleReturnItem, Integer> retLooseQtyCol;
     @FXML
     private TableColumn<SaleReturnItem, Integer> retFreeQtyCol;
     @FXML
@@ -145,15 +144,16 @@ public class SalesReturnController implements Initializable {
                 }
             }
         });
-        qtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
+        qtyCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(
+                cell.getValue() == null ? 0 : cell.getValue().getTotalPieces()));
         looseQtyCol.setCellValueFactory(new PropertyValueFactory<>("looseQuantity"));
         freeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));  // Using mrp instead of rate
 
         retItemNameCol.setCellValueFactory(new PropertyValueFactory<>("itemName"));
         retBatchCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
-        retQtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
-        retLooseQtyCol.setCellValueFactory(new PropertyValueFactory<>("looseQuantity"));
+        retQtyCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(
+                cell.getValue() == null ? 0 : cell.getValue().getTotalPieces()));
         retFreeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
         retMrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));  // Using mrp
         retNetCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
@@ -751,8 +751,8 @@ public class SalesReturnController implements Initializable {
         } else {
             // Partial Return: Scale roundOff proportionally to preserve exact financial closure over lifecycle
             BigDecimal originalRoundOff = currentInvoice.getRoundOff() != null ? currentInvoice.getRoundOff() : BigDecimal.ZERO;
-            int totalOriginalQty = currentInvoice.getItems().stream().mapToInt(i -> i.getQuantity() + i.getFreeQuantity()).sum();
-            int totalReturnQty = returnItems.stream().mapToInt(i -> i.getQuantity() + i.getFreeQuantity()).sum();
+            int totalOriginalQty = currentInvoice.getItems().stream().mapToInt(SaleItem::getTotalPieces).sum();
+            int totalReturnQty = returnItems.stream().mapToInt(SaleReturnItem::getTotalPieces).sum();
             
             BigDecimal propRoundOff = BigDecimal.ZERO;
             if (totalOriginalQty > 0) {

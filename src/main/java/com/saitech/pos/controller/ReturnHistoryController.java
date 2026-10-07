@@ -142,7 +142,7 @@ public class ReturnHistoryController implements Initializable {
                 StringBuilder sb = new StringBuilder("Items in Return: " + selected.getReturnNo() + "\n\n");
                 for (com.saitech.pos.model.SaleReturnItem item : getValue()) {
                     sb.append(item.getItemName()).append(" (Batch: ").append(item.getBatchNo())
-                            .append(") - Qty: ").append(item.getQuantity())
+                            .append(") - Net Qty: ").append(item.getTotalPieces()).append(" pcs")
                             .append(", Rate: ").append(item.getMrp()).append("\n");
                 }
                 showAlert("Return Details", sb.toString(), Alert.AlertType.INFORMATION);
