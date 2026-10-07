@@ -21,7 +21,7 @@ if "%JAVA_HOME%"=="" (
     exit /b 1
 )
 set "JAVA_MAJOR="
-for /f "tokens=2 delims=\"" %%v in ('"%JAVA_HOME%\bin\java.exe" -version 2^>^&1') do if not defined JAVA_MAJOR set "JAVA_MAJOR=%%v"
+for /f "tokens=3" %%v in ('"%JAVA_HOME%\bin\java.exe" -version 2^>^&1') do if not defined JAVA_MAJOR set "JAVA_MAJOR=%%~v"
 if not "%JAVA_MAJOR:~0,3%"=="25." (
     echo ERROR: JDK 25 is required for packaging. JAVA_HOME is: %JAVA_HOME%
     exit /b 1
