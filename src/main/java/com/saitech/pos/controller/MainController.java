@@ -39,6 +39,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import javafx.stage.Modality;
 import javafx.util.Duration;
 import java.io.IOException;
@@ -216,11 +217,11 @@ public class MainController implements Initializable {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/mobile_app_download.fxml"));
             Parent view = loader.load();
-            Stage owner = contentArea != null && contentArea.getScene() != null
-                    ? (Stage) contentArea.getScene().getWindow()
+            Window ownerWindow = contentArea != null && contentArea.getScene() != null
+                    ? contentArea.getScene().getWindow()
                     : null;
             Stage dialog = new Stage();
-            if (owner != null) {
+            if (ownerWindow instanceof Stage owner) {
                 dialog.initOwner(owner);
                 dialog.initModality(Modality.WINDOW_MODAL);
             }
@@ -228,7 +229,7 @@ public class MainController implements Initializable {
             dialog.setScene(new Scene(view));
             dialog.setResizable(false);
             dialog.showAndWait();
-        } catch (IOException | ClassCastException e) {
+        } catch (Exception e) {
             logger.error("Unable to open mobile app download dialog", e);
             AlertUtil.showError("Mobile App", "The mobile app download screen could not be opened.");
         }
