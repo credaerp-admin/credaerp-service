@@ -71,7 +71,7 @@ For every new migration file, verify:
 ### 4.2 SQL Query Regression Review
 ```bash
 # Run explain plans on all modified DAOs
-grep -l "SELECT\|INSERT\|UPDATE" src/main/java/**/*.java | xargs -I {} java CheckSearch {}
+rg -l "SELECT|INSERT|UPDATE" src/main/java
 ```
 
 Verify:

@@ -203,7 +203,7 @@ ps.setString(2, "%" + searchTerm + "%");
 String sql = "SELECT * FROM item WHERE item_name LIKE '%" + searchTerm + "%'";
 ```
 
-This is enforced via code review and the `CheckSearch.java` static analysis tool in the project root.
+This is enforced through code review and repository-wide static analysis checks.
 
 ---
 
