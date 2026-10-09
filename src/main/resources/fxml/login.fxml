@@ -66,9 +66,9 @@
 
                 <!-- System Health Indicators -->
                 <HBox alignment="CENTER" spacing="10">
-                    <Label fx:id="dbHealthLabel" text="● Database" styleClass="login-health-indicator login-health-checking"/>
+                    <Label fx:id="dbHealthLabel" text="● Database" styleClass="login-health-indicator"/>
                     <Label text="·" styleClass="login-health-sep"/>
-                    <Label fx:id="sysHealthLabel" text="● System" styleClass="login-health-indicator login-health-ok"/>
+                    <Label fx:id="sysHealthLabel" text="● System Ready" styleClass="login-health-indicator"/>
                 </HBox>
 
             </VBox>

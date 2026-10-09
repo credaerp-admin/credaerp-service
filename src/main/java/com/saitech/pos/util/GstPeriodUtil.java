@@ -67,6 +67,19 @@ public final class GstPeriodUtil {
         return periodEnd.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMM"));
     }
 
+    /** Returns the QRMP quarter key when the range is exactly one GST quarter. */
+    public static String quarterForRange(LocalDate start, LocalDate end) {
+        if (start == null || end == null) return null;
+        int year = start.getYear();
+        String quarter;
+        if (start.getMonthValue() == 4 && end.equals(LocalDate.of(year, 6, 30))) quarter = year + "-Q1";
+        else if (start.getMonthValue() == 7 && end.equals(LocalDate.of(year, 9, 30))) quarter = year + "-Q2";
+        else if (start.getMonthValue() == 10 && end.equals(LocalDate.of(year, 12, 31))) quarter = year + "-Q3";
+        else if (start.getMonthValue() == 1 && end.equals(LocalDate.of(year, 3, 31))) quarter = (year - 1) + "-Q4";
+        else return null;
+        return parseRange(quarter).start().equals(start) ? quarter : null;
+    }
+
     public static String nextPeriod(String periodKey) {
         if (periodKey == null || periodKey.isBlank()) return periodKey;
         String p = periodKey.trim().toUpperCase(Locale.ROOT);

@@ -315,7 +315,7 @@ public class TaxReportDAO {
                 "    COALESCE(pitem.cess_amount, 0) as cess_amount " +
                 "  FROM purchase_invoice pinv " +
                 "  JOIN purchase_item pitem ON pinv.id = pitem.purchase_id AND pinv.tenant_id = pitem.tenant_id " +
-                "  WHERE pinv.invoice_date >= ? AND pinv.invoice_date <= ? AND pinv.tenant_id = ? AND (pinv.status IS NULL OR UPPER(pinv.status) != 'CANCELLED') " +
+                "  WHERE pinv.invoice_date >= ? AND pinv.invoice_date <= ? AND pinv.tenant_id = ? " +
                 "  UNION ALL " +
                 "  SELECT " +
                 "    pr.purchase_id as purchase_invoice_id, " +

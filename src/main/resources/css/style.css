@@ -2585,18 +2585,40 @@
 .login-health-indicator {
     -fx-font-size: 11px;
     -fx-font-weight: 700;
+    -fx-padding: 5 9;
+    -fx-background-radius: 999;
 }
 
 .login-health-ok {
-    -fx-text-fill: #34d399;
+    -fx-text-fill: #a7f3d0;
+    -fx-background-color: rgba(16, 185, 129, 0.18);
+    -fx-border-color: rgba(52, 211, 153, 0.42);
+    -fx-border-width: 1;
+    -fx-border-radius: 999;
 }
 
 .login-health-checking {
-    -fx-text-fill: #94a3b8;
+    -fx-text-fill: #e2e8f0;
+    -fx-background-color: rgba(148, 163, 184, 0.16);
+    -fx-border-color: rgba(203, 213, 225, 0.28);
+    -fx-border-width: 1;
+    -fx-border-radius: 999;
 }
 
 .login-health-error {
-    -fx-text-fill: #f87171;
+    -fx-text-fill: #fecaca;
+    -fx-background-color: rgba(239, 68, 68, 0.18);
+    -fx-border-color: rgba(248, 113, 113, 0.42);
+    -fx-border-width: 1;
+    -fx-border-radius: 999;
+}
+
+.login-system-ready {
+    -fx-text-fill: #a7f3d0;
+    -fx-background-color: rgba(16, 185, 129, 0.18);
+    -fx-border-color: rgba(52, 211, 153, 0.42);
+    -fx-border-width: 1;
+    -fx-border-radius: 999;
 }
 
 .login-health-sep {

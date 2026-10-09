@@ -3,25 +3,22 @@ package com.saitech.pos.controller;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.MultiFormatWriter;
-import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.common.BitMatrix;
 import com.saitech.pos.util.Constants;
 import javafx.fxml.FXML;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Label;
-import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import javafx.scene.image.PixelWriter;
+import javafx.scene.image.WritableImage;
+import javafx.scene.paint.Color;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.stage.Stage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.imageio.ImageIO;
 import java.awt.Desktop;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.util.HashMap;
 import java.util.Map;
@@ -71,14 +68,24 @@ public class MobileAppDownloadController {
 
     private void generateQr(String content) {
         try {
+            if (qrCodeImageView == null) {
+                throw new IllegalStateException("QR image view is not available");
+            }
             Map<EncodeHintType, Object> hints = new HashMap<>();
             hints.put(EncodeHintType.MARGIN, 1);
             BitMatrix matrix = new MultiFormatWriter().encode(
                     content, BarcodeFormat.QR_CODE, 260, 260, hints);
-            BufferedImage buffered = MatrixToImageWriter.toBufferedImage(matrix);
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            ImageIO.write(buffered, "png", output);
-            qrCodeImageView.setImage(new Image(new ByteArrayInputStream(output.toByteArray())));
+
+            // Render directly into JavaFX. This avoids the AWT/ImageIO bridge,
+            // which can produce a blank ImageView on some Windows client builds.
+            WritableImage image = new WritableImage(matrix.getWidth(), matrix.getHeight());
+            PixelWriter pixels = image.getPixelWriter();
+            for (int y = 0; y < matrix.getHeight(); y++) {
+                for (int x = 0; x < matrix.getWidth(); x++) {
+                    pixels.setColor(x, y, matrix.get(x, y) ? Color.BLACK : Color.WHITE);
+                }
+            }
+            qrCodeImageView.setImage(image);
         } catch (Exception e) {
             logger.error("Unable to generate mobile app download QR code", e);
         }

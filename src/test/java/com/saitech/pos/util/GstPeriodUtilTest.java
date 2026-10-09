@@ -37,6 +37,8 @@ class GstPeriodUtilTest {
         LocalDate quarterEnd = LocalDate.of(2026, 6, 30);
         assertEquals("202606", GstPeriodUtil.toSnapshotPeriod(quarterEnd));
         assertEquals("062026", GstPeriodUtil.toPortalPeriod(quarterEnd));
+        assertEquals("2026-Q1", GstPeriodUtil.quarterForRange(
+                LocalDate.of(2026, 4, 1), LocalDate.of(2026, 6, 30)));
     }
 
     @Test

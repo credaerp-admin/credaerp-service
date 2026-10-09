@@ -2025,12 +2025,16 @@ public class ReportsController implements Initializable {
             showAlert("Date Range Required", "Select a valid GST period before importing GSTR-2B JSON.");
             return;
         }
-        if (!YearMonth.from(range.startDate()).equals(YearMonth.from(range.endDate()))) {
-            showAlert("Single Month Required", "GSTR-2B import is monthly. Select a date range within one calendar month.");
-            return;
+        String fallbackTaxPeriod;
+        if (YearMonth.from(range.startDate()).equals(YearMonth.from(range.endDate()))) {
+            fallbackTaxPeriod = YearMonth.from(range.startDate()).toString();
+        } else {
+            fallbackTaxPeriod = GstPeriodUtil.quarterForRange(range.startDate(), range.endDate());
+            if (fallbackTaxPeriod == null) {
+                showAlert("GST Quarter Required", "For quarterly GSTR-2B, select the complete Apr-Jun, Jul-Sep, Oct-Dec, or Jan-Mar GST quarter.");
+                return;
+            }
         }
-
-        String fallbackTaxPeriod = YearMonth.from(range.startDate()).toString();
         if (!ensurePeriodNotLocked(fallbackTaxPeriod, "Portal import (GSTR-2B)")) {
             return;
         }

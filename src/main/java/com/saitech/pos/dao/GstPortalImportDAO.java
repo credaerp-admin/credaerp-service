@@ -5,6 +5,7 @@ import com.saitech.pos.model.GstPortalPurchaseDoc;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.util.GstPeriodUtil;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -151,12 +152,12 @@ public class GstPortalImportDAO {
     }
 
     public int countImportedPurchaseDocs(LocalDate startDate, LocalDate endDate) {
-        String sql = "SELECT COUNT(*) FROM gst_portal_purchase_doc WHERE tenant_id = ? AND source_type = 'GSTR2B' AND tax_period BETWEEN ? AND ?";
+        String sql = "SELECT COUNT(*) FROM gst_portal_purchase_doc WHERE tenant_id = ? AND source_type = 'GSTR2B' AND document_date >= ? AND document_date <= ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
-            ps.setString(2, formatTaxPeriod(startDate));
-            ps.setString(3, formatTaxPeriod(endDate));
+            ps.setObject(2, startDate);
+            ps.setObject(3, endDate);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     return rs.getInt(1);
@@ -190,14 +191,14 @@ public class GstPortalImportDAO {
         List<Map<String, Object>> rows = new ArrayList<>();
         String sql = "SELECT portal_section, supplier_gstin, supplier_name, document_type, document_number, document_date, pos_state_code, is_reverse_charge, taxable_value, total_tax, total_value, itc_availability, tax_period " +
                 "FROM gst_portal_purchase_doc " +
-                "WHERE tenant_id = ? AND source_type = 'GSTR2B' AND tax_period BETWEEN ? AND ? " +
+                "WHERE tenant_id = ? AND source_type = 'GSTR2B' AND document_date >= ? AND document_date <= ? " +
                 "ORDER BY tax_period DESC, document_date DESC NULLS LAST, document_number DESC";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
-            ps.setString(2, formatTaxPeriod(startDate));
-            ps.setString(3, formatTaxPeriod(endDate));
+            ps.setObject(2, startDate);
+            ps.setObject(3, endDate);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> row = new LinkedHashMap<>();
@@ -300,10 +301,7 @@ public class GstPortalImportDAO {
     }
 
     private String deriveFinancialYear(String taxPeriod) {
-        YearMonth yearMonth = YearMonth.parse(taxPeriod);
-        int startYear = yearMonth.getMonthValue() >= 4 ? yearMonth.getYear() : yearMonth.getYear() - 1;
-        int endYear = startYear + 1;
-        return startYear + "-" + endYear;
+        return GstPeriodUtil.financialYear(taxPeriod);
     }
 
     private String formatTaxPeriod(LocalDate date) {

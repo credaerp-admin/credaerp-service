@@ -48,11 +48,23 @@ public class Gst2bImportDAO {
     }
 
     public void deleteByPeriod(String taxPeriod) {
-        String sql = "DELETE FROM gst_2b_import WHERE tenant_id = ? AND TO_CHAR(invoice_date, 'YYYY-MM') = ?";
+        String sql;
+        boolean ranged = taxPeriod != null && (GstPeriodUtil.isQuarter(taxPeriod) || GstPeriodUtil.isFinancialYear(taxPeriod));
+        if (ranged) {
+            sql = "DELETE FROM gst_2b_import WHERE tenant_id = ? AND invoice_date >= ? AND invoice_date <= ?";
+        } else {
+            sql = "DELETE FROM gst_2b_import WHERE tenant_id = ? AND TO_CHAR(invoice_date, 'YYYY-MM') = ?";
+        }
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId());
-            ps.setString(2, taxPeriod);
+            if (ranged) {
+                GstPeriodUtil.DateRange range = GstPeriodUtil.parseRange(taxPeriod);
+                ps.setDate(2, Date.valueOf(range.start()));
+                ps.setDate(3, Date.valueOf(range.end()));
+            } else {
+                ps.setString(2, taxPeriod);
+            }
             ps.executeUpdate();
             logger.info("Cleared existing GSTR-2B imports for period: {}", taxPeriod);
         } catch (SQLException e) {

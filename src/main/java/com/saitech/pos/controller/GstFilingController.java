@@ -34,6 +34,7 @@ import com.saitech.pos.service.ValidationIssue;
 import com.saitech.pos.service.GSTExportService;
 import com.saitech.pos.service.GSTSnapshotService;
 import com.saitech.pos.service.GstValidationService;
+import com.saitech.pos.service.Gstr2bImportService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
@@ -214,6 +215,7 @@ public class GstFilingController implements Initializable {
     private final ExtendedReportDAO extendedReportDAO = new ExtendedReportDAO();
     private final CompanySettingsDAO companySettingsDAO = new CompanySettingsDAO();
     private final GstReconciliationDAO reconciliationDAO = new GstReconciliationDAO();
+    private final Gstr2bImportService gstr2bImportService = new Gstr2bImportService();
     private final com.saitech.pos.service.CADashboardService dashboardService = new com.saitech.pos.service.CADashboardService();
     private final Gstr1JsonBuilder gstr1JsonBuilder = new Gstr1JsonBuilder(taxReportDAO);
     private final Gstr3bJsonBuilder gstr3bJsonBuilder = new Gstr3bJsonBuilder(taxReportDAO);
@@ -1982,7 +1984,7 @@ public class GstFilingController implements Initializable {
             // Books (Purchase) and made the reconciliation meaningless before any JSON import.
             Gst2bImportDAO gstr2bDao = new Gst2bImportDAO();
             java.util.Map<String, BigDecimal> gstr2bTotals = gstr2bDao.getImportTotals(periodSelector.getValue());
-            BigDecimal portalItcRaw = gstr2bTotals.get("taxable_value");
+            BigDecimal portalItcRaw = gstr2bTotals.get("total_tax");
             // Zero total means no import has been done for this period yet
             boolean gstr2bImported = portalItcRaw != null && portalItcRaw.compareTo(BigDecimal.ZERO) != 0;
             BigDecimal portalItc = portalItcRaw != null ? portalItcRaw : BigDecimal.ZERO;
@@ -2082,96 +2084,14 @@ public class GstFilingController implements Initializable {
         if (file != null) {
             AppExecutor.execute(() -> {
                 try {
-                    ObjectMapper mapper = new ObjectMapper();
-                    Map<String, Object> root = mapper.readValue(file, Map.class);
-
-                    // Simple GSTR-2B parser for standard B2B invoices
-                    List<Map<String, Object>> itms = new ArrayList<>();
-                    if (root.containsKey("b2b")) {
-                        List<Map<String, Object>> b2bList = (List<Map<String, Object>>) root.get("b2b");
-                        for (Map<String, Object> b2b : b2bList) {
-                            String ctin = (String) b2b.get("ctin");
-                            List<Map<String, Object>> invs = (List<Map<String, Object>>) b2b.get("inv");
-                            for (Map<String, Object> inv : invs) {
-                                Map<String, Object> record = new HashMap<>();
-                                record.put("gstin", root.get("gstin"));
-                                record.put("supplier_gstin", ctin);
-                                record.put("invoice_no", inv.get("inum"));
-                                record.put("invoice_date", LocalDate.parse((String) inv.get("idt"),
-                                        DateTimeFormatter.ofPattern("dd-MM-yyyy")));
-
-                                BigDecimal txval = BigDecimal.ZERO;
-                                BigDecimal cgst = BigDecimal.ZERO;
-                                BigDecimal sgst = BigDecimal.ZERO;
-                                BigDecimal igst = BigDecimal.ZERO;
-
-                                List<Map<String, Object>> itmList = (List<Map<String, Object>>) inv.get("itms");
-                                for (Map<String, Object> itm : itmList) {
-                                    Map<String, Object> det = (Map<String, Object>) itm.get("itm_det");
-                                    txval = txval.add(new BigDecimal(det.get("txval").toString()));
-                                    cgst = cgst.add(new BigDecimal(det.getOrDefault("camt", 0).toString()));
-                                    sgst = sgst.add(new BigDecimal(det.getOrDefault("samt", 0).toString()));
-                                    igst = igst.add(new BigDecimal(det.getOrDefault("iamt", 0).toString()));
-                                }
-
-                                record.put("taxable_value", txval);
-                                record.put("cgst", cgst);
-                                record.put("sgst", sgst);
-                                record.put("igst", igst);
-                                record.put("source_json", mapper.writeValueAsString(inv));
-                                itms.add(record);
-                            }
-                        }
-                    }
-
-                    if (!itms.isEmpty()) {
-                        Gst2bImportDAO importDAO = new Gst2bImportDAO();
-                        importDAO.deleteByPeriod(periodSelector.getValue());
-                        importDAO.saveImportBatch(itms);
-
-                        // Also write into gst_portal_purchase_doc so the reconciliation detail
-                        // table (which reads ONLY from gst_portal_purchase_doc, source_type='GSTR2B')
-                        // can match portal records against books and show PORTAL VAL correctly.
-                        GstPortalImportDAO portalDAO = new GstPortalImportDAO();
-                        String taxPeriod = periodSelector.getValue();
-                        List<com.saitech.pos.model.GstPortalPurchaseDoc> portalDocs = new java.util.ArrayList<>();
-                        for (Map<String, Object> rec : itms) {
-                            com.saitech.pos.model.GstPortalPurchaseDoc doc = new com.saitech.pos.model.GstPortalPurchaseDoc();
-                            doc.setTenantId(TenantContext.getCurrentTenantId());
-                            doc.setTaxPeriod(taxPeriod);
-                            doc.setSourceType("GSTR2B");
-                            doc.setPortalSection("B2B");
-                            doc.setSupplierGstin((String) rec.get("supplier_gstin"));
-                            doc.setDocumentType("INV");
-                            doc.setDocumentNumber((String) rec.get("invoice_no"));
-                            doc.setDocumentDate((java.time.LocalDate) rec.get("invoice_date"));
-                            java.math.BigDecimal txval = (java.math.BigDecimal) rec.get("taxable_value");
-                            java.math.BigDecimal cgst  = (java.math.BigDecimal) rec.get("cgst");
-                            java.math.BigDecimal sgst  = (java.math.BigDecimal) rec.get("sgst");
-                            java.math.BigDecimal igst  = (java.math.BigDecimal) rec.get("igst");
-                            doc.setTaxableValue(txval);
-                            doc.setCgstAmount(cgst);
-                            doc.setSgstAmount(sgst);
-                            doc.setIgstAmount(igst);
-                            doc.setCessAmount(java.math.BigDecimal.ZERO);
-                            doc.setTotalTax(cgst.add(sgst).add(igst));
-                            doc.setTotalValue(txval.add(cgst).add(sgst).add(igst));
-                            doc.setItcAvailability("Y");
-                            doc.setRawPayload((String) rec.get("source_json"));
-                            portalDocs.add(doc);
-                        }
-                        try (java.sql.Connection conn2 = com.saitech.pos.util.DatabaseUtil.getConnection()) {
-                            portalDAO.deletePortalPurchaseDocsForPeriod(conn2, taxPeriod, "GSTR2B");
-                            portalDAO.insertPortalPurchaseDocs(conn2, portalDocs);
-                        } catch (Exception ex) {
-                            logger.warn("Failed to mirror GSTR-2B import to gst_portal_purchase_doc — reconciliation detail may be incomplete: {}", ex.getMessage());
-                        }
-                    }
-
+                    Gstr2bImportService.ImportSummary summary = gstr2bImportService.importGstr2bJson(file, periodSelector.getValue());
                     Platform.runLater(() -> {
                         handleRefreshRecon();
-                        AlertUtil.showInfo("Import Successful", "GSTR-2B data has been imported (" + itms.size()
-                                + " invoices) and reconciliation summary updated.");
+                        if ("SUCCESS".equals(summary.status())) {
+                            AlertUtil.showInfo("Import Successful", summary.message() + " Period: " + summary.taxPeriod());
+                        } else {
+                            AlertUtil.showError("Import Empty", summary.message());
+                        }
                     });
                 } catch (Exception e) {
                     logger.error("Failed to import GSTR-2B", e);

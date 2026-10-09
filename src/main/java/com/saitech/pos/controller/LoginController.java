@@ -123,10 +123,25 @@ public class LoginController implements Initializable {
     public void initialize(URL url, ResourceBundle rb) {
         setupKeyboardHandlers();
         loadBrandingAsync();
+        initializeHealthIndicators();
         checkDbHealthAsync();
         hideMessage();
         if (versionLabel != null) {
             versionLabel.setText("CredaERP v" + Constants.APP_VERSION + "  ·  © 2026 SAI TECH");
+        }
+    }
+
+    /** Applies the initial visual state through the JavaFX style-class list. */
+    private void initializeHealthIndicators() {
+        if (dbHealthLabel != null) {
+            dbHealthLabel.getStyleClass().removeAll(
+                    "login-health-checking", "login-health-ok", "login-health-error");
+            dbHealthLabel.getStyleClass().add("login-health-checking");
+        }
+        if (sysHealthLabel != null) {
+            sysHealthLabel.getStyleClass().removeAll(
+                    "login-health-checking", "login-health-ok", "login-health-error", "login-system-ready");
+            sysHealthLabel.getStyleClass().add("login-system-ready");
         }
     }
 

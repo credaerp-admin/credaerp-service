@@ -248,8 +248,6 @@ public class GstReconciliationDAO {
      }
 
      public List<Map<String, Object>> getGstr2bReconciliation(String periodKey, LocalDate start, LocalDate end) throws SQLException {
-         List<String> portalPeriods = GstPeriodUtil.monthKeys(periodKey);
-         String portalPeriodPlaceholders = String.join(",", java.util.Collections.nCopies(portalPeriods.size(), "?"));
          String sql = "WITH books AS (" +
                  "  SELECT pi.id as book_id, COALESCE(v.gst_no, '') as supplier_gstin, pi.invoice_no, pi.invoice_date, " +
                  "         (pi.net_amount - COALESCE(pi.cgst_amount,0) - COALESCE(pi.sgst_amount,0) - COALESCE(pi.igst_amount,0)) as taxable_value, " +
@@ -263,7 +261,7 @@ public class GstReconciliationDAO {
                  "         g2b.id as portal_id, g2b.supplier_gstin, g2b.document_number as invoice_no, g2b.document_date as invoice_date, " +
                  "         g2b.taxable_value, g2b.cgst_amount as cgst, g2b.sgst_amount as sgst, g2b.igst_amount as igst " +
                  "  FROM gst_portal_purchase_doc g2b " +
-                 "  WHERE g2b.tenant_id = ? AND g2b.tax_period IN (" + portalPeriodPlaceholders + ") AND g2b.source_type = 'GSTR2B'" +
+                 "  WHERE g2b.tenant_id = ? AND g2b.document_date >= ? AND g2b.document_date <= ? AND g2b.source_type = 'GSTR2B'" +
                  "  ORDER BY g2b.supplier_gstin, g2b.document_number, g2b.id DESC" +
                  ") " +
                  baseReconSelect();
@@ -276,10 +274,8 @@ public class GstReconciliationDAO {
              ps.setTimestamp(2, Timestamp.valueOf(start.atStartOfDay()));
              ps.setTimestamp(3, Timestamp.valueOf(end.atTime(23, 59, 59)));
              ps.setInt(4, tenantId);
-             int idx = 5;
-             for (String portalPeriod : portalPeriods) {
-                 ps.setString(idx++, portalPeriod);
-             }
+             ps.setTimestamp(5, Timestamp.valueOf(start.atStartOfDay()));
+             ps.setTimestamp(6, Timestamp.valueOf(end.atTime(23, 59, 59)));
 
              try (ResultSet rs = ps.executeQuery()) {
                  while (rs.next()) {
