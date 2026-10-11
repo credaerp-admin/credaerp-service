@@ -140,7 +140,10 @@ public class LoginController implements Initializable {
     private void applyPackagedProductBranding() {
         com.saitech.pos.model.ProductProfile product = FeatureFlags.getProductProfile();
         if (product == null) return;
-        if (appNameLabel != null) appNameLabel.setText(product.getDisplayName());
+        com.saitech.pos.model.BusinessProfile cachedProfile = TenantContext.getBusinessProfile();
+        String clientName = cachedProfile == null ? null : cachedProfile.getBusinessName();
+        if (clientName == null || clientName.isBlank()) clientName = product.getDisplayName();
+        if (appNameLabel != null) appNameLabel.setText(clientName);
         if (taglineLabel != null) taglineLabel.setText(product.getTagline());
         loadProductLogo(product);
     }
@@ -222,7 +225,11 @@ public class LoginController implements Initializable {
                     protected void succeeded() {
                         com.saitech.pos.model.BusinessProfile bp = getValue();
                         if (bp != null) {
-                            appNameLabel.setText(FeatureFlags.getBrandName());
+                            String clientName = bp.getBusinessName();
+                            if (clientName == null || clientName.isBlank()) {
+                                clientName = FeatureFlags.getBrandName();
+                            }
+                            appNameLabel.setText(clientName);
                             taglineLabel.setText(FeatureFlags.getProductTagline());
                             loadProductLogo(FeatureFlags.getProductProfile());
                             verticalIconLabel.setText(bp.getEffectiveIcon());
