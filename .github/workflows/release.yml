@@ -32,8 +32,8 @@ jobs:
     name: Build macOS DMG (Apple Silicon)
     runs-on: macos-14
     env:
-      PRODUCT_PROFILE: ${{ env.RELEASE_PRODUCT_PROFILE }}
-      APP_NAME: ${{ env.RELEASE_PRODUCT_NAME }}
+      PRODUCT_PROFILE: ${{ github.event.inputs.product_profile || (startsWith(github.ref_name, 'credarx-') && 'CREDARX' || startsWith(github.ref_name, 'credaretail-') && 'CREDARetail' || 'CREDERP') }}
+      APP_NAME: ${{ (github.event.inputs.product_profile == 'CREDARX' || startsWith(github.ref_name, 'credarx-')) && 'CredaRx' || (github.event.inputs.product_profile == 'CREDARetail' || startsWith(github.ref_name, 'credaretail-')) && 'CredaRetail' || 'CredaERP' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -83,8 +83,8 @@ jobs:
     name: Build macOS DMG (Intel Chip)
     runs-on: macos-15-intel
     env:
-      PRODUCT_PROFILE: ${{ env.RELEASE_PRODUCT_PROFILE }}
-      APP_NAME: ${{ env.RELEASE_PRODUCT_NAME }}
+      PRODUCT_PROFILE: ${{ github.event.inputs.product_profile || (startsWith(github.ref_name, 'credarx-') && 'CREDARX' || startsWith(github.ref_name, 'credaretail-') && 'CREDARetail' || 'CREDERP') }}
+      APP_NAME: ${{ (github.event.inputs.product_profile == 'CREDARX' || startsWith(github.ref_name, 'credarx-')) && 'CredaRx' || (github.event.inputs.product_profile == 'CREDARetail' || startsWith(github.ref_name, 'credaretail-')) && 'CredaRetail' || 'CredaERP' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -133,8 +133,8 @@ jobs:
     name: Build Windows EXE
     runs-on: windows-latest
     env:
-      PRODUCT_PROFILE: ${{ env.RELEASE_PRODUCT_PROFILE }}
-      APP_NAME: ${{ env.RELEASE_PRODUCT_NAME }}
+      PRODUCT_PROFILE: ${{ github.event.inputs.product_profile || (startsWith(github.ref_name, 'credarx-') && 'CREDARX' || startsWith(github.ref_name, 'credaretail-') && 'CREDARetail' || 'CREDERP') }}
+      APP_NAME: ${{ (github.event.inputs.product_profile == 'CREDARX' || startsWith(github.ref_name, 'credarx-')) && 'CredaRx' || (github.event.inputs.product_profile == 'CREDARetail' || startsWith(github.ref_name, 'credaretail-')) && 'CredaRetail' || 'CredaERP' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -202,6 +202,9 @@ jobs:
     name: Publish GitHub Release
     needs: [build-macos-silicon, build-macos-intel, build-windows]
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ (github.event.inputs.product_profile == 'CREDARX' && startsWith(github.event.inputs.tag_name, 'credarx-') && github.event.inputs.tag_name) || (github.event.inputs.product_profile == 'CREDARX' && format('credarx-{0}', github.event.inputs.tag_name)) || (github.event.inputs.product_profile == 'CREDARetail' && startsWith(github.event.inputs.tag_name, 'credaretail-') && github.event.inputs.tag_name) || (github.event.inputs.product_profile == 'CREDARetail' && format('credaretail-{0}', github.event.inputs.tag_name)) || github.ref_name }}
+      RELEASE_PRODUCT_NAME: ${{ (github.event.inputs.product_profile == 'CREDARX' || startsWith(github.ref_name, 'credarx-')) && 'CredaRx' || (github.event.inputs.product_profile == 'CREDARetail' || startsWith(github.ref_name, 'credaretail-')) && 'CredaRetail' || 'CredaERP' }}
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/credarx-v') || startsWith(github.ref, 'refs/tags/credaretail-v') || github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
