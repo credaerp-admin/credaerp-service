@@ -92,7 +92,7 @@ public class AutoUpdateService {
                         if (manual) {
                             String message = selectedAsset == null
                                     ? "Latest release was found, but no installer asset matches this computer."
-                                    : "CredaERP is already on the latest version.";
+                                    : FeatureFlags.getBrandName() + " is already on the latest version.";
                             Platform.runLater(() -> com.saitech.pos.util.AlertUtil.showInfo("Up to date", message));
                         }
                     }
@@ -176,7 +176,7 @@ public class AutoUpdateService {
             HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
             if (response.statusCode() == 200) {
                 String extension = asset.name().toLowerCase(Locale.ROOT).endsWith(".dmg") ? ".dmg" : ".exe";
-                File tempFile = new File(System.getProperty("java.io.tmpdir"), "CredaERP-Setup-" + version + extension);
+                File tempFile = new File(System.getProperty("java.io.tmpdir"), FeatureFlags.getBrandName() + "-Setup-" + version + extension);
                 logger.info("Downloading update to: {}", tempFile.getAbsolutePath());
                 try (InputStream is = response.body(); FileOutputStream fos = new FileOutputStream(tempFile)) {
                     byte[] buffer = new byte[8192];
@@ -229,7 +229,7 @@ public class AutoUpdateService {
         }
         isApplying = true;
         Platform.runLater(() -> AlertUtil.showInfo("Preparing Update",
-                "CredaERP will create a database backup before launching the installer."));
+                FeatureFlags.getBrandName() + " will create a database backup before launching the installer."));
         AppExecutor.execute(() -> {
             try {
                 String backupPath = BackupManager.performBackup(BackupManager.BackupTrigger.UPDATE_PRE_INSTALL);

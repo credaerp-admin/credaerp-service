@@ -9,6 +9,7 @@ import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import com.saitech.pos.util.UiUtil;
+import com.saitech.pos.util.FeatureFlags;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -21,7 +22,6 @@ import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
-import javafx.geometry.Rectangle2D;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
@@ -126,13 +126,23 @@ public class LoginController implements Initializable {
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         setupKeyboardHandlers();
+        applyPackagedProductBranding();
         loadBrandingAsync();
         initializeHealthIndicators();
         checkDbHealthAsync();
         hideMessage();
         if (versionLabel != null) {
-            versionLabel.setText("CredaERP v" + Constants.APP_VERSION + "  ·  © 2026 SAI TECH");
+            versionLabel.setText(FeatureFlags.getBrandName() + " v" + Constants.APP_VERSION + "  ·  © 2026 SAI TECH");
         }
+    }
+
+    /** Apply product branding immediately so a vertical build never flashes CredaERP defaults. */
+    private void applyPackagedProductBranding() {
+        com.saitech.pos.model.ProductProfile product = FeatureFlags.getProductProfile();
+        if (product == null) return;
+        if (appNameLabel != null) appNameLabel.setText(product.getDisplayName());
+        if (taglineLabel != null) taglineLabel.setText(product.getTagline());
+        loadProductLogo(product);
     }
 
     /** Applies the initial visual state through the JavaFX style-class list. */
@@ -212,9 +222,9 @@ public class LoginController implements Initializable {
                     protected void succeeded() {
                         com.saitech.pos.model.BusinessProfile bp = getValue();
                         if (bp != null) {
-                            appNameLabel.setText(bp.getEffectiveProductName());
-                            taglineLabel.setText(bp.getEffectiveProductTagline());
-                            loadProductLogo(bp.getProductProfile());
+                            appNameLabel.setText(FeatureFlags.getBrandName());
+                            taglineLabel.setText(FeatureFlags.getProductTagline());
+                            loadProductLogo(FeatureFlags.getProductProfile());
                             verticalIconLabel.setText(bp.getEffectiveIcon());
                             String term = bp.getVertical().getCustomerTerm();
                             customerFeatureLabel.setText("✓   " + term + " Billing Compliance");
@@ -230,13 +240,14 @@ public class LoginController implements Initializable {
     }
 
     private void loadProductLogo(com.saitech.pos.model.ProductProfile product) {
-        String logo = product == null ? "credaerp_logo.png" : product.getLogoResource();
+        com.saitech.pos.model.ProductProfile activeProduct = FeatureFlags.getProductProfile();
+        String logo = activeProduct == null ? "credaerp_logo.png" : activeProduct.getLogoResource();
         try {
             URL resource = getClass().getResource("/images/" + logo);
             if (resource != null && brandLogoImage != null) {
                 Image image = new Image(resource.toExternalForm(), 1024, 1024, true, true);
                 brandLogoImage.setImage(image);
-                brandLogoImage.setViewport(new Rectangle2D(0, 280, image.getWidth(), 440));
+                brandLogoImage.setViewport(null);
             }
         } catch (RuntimeException ex) {
             logger.warn("Could not load product logo {}", logo, ex);

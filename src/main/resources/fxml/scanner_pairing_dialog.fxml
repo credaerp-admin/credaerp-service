@@ -47,7 +47,7 @@
     <!-- Instructions -->
     <VBox spacing="5" style="-fx-background-color: #f0fdf4; -fx-background-radius: 8; -fx-padding: 14;">
         <Label text="How to connect your phone:" style="-fx-font-weight: bold; -fx-font-size: 12px; -fx-text-fill: #065f46;"/>
-        <Label text="1. Install the CredaERP Scanner app on your Android/iOS phone"
+        <Label fx:id="scannerInstallInstruction" text="1. Install the CredaERP Scanner app on your Android/iOS phone"
                style="-fx-font-size: 11px; -fx-text-fill: #374151;"/>
         <Label text="2. Both devices must be on the SAME Wi-Fi network"
                style="-fx-font-size: 11px; -fx-text-fill: #374151;"/>

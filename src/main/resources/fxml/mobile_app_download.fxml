@@ -12,7 +12,7 @@
       xmlns:fx="http://javafx.com/fxml/1"
       fx:controller="com.saitech.pos.controller.MobileAppDownloadController">
 
-    <Label text="📲 Install CredaERP Mobile App"
+    <Label fx:id="productTitleLabel" text="📲 Install CredaERP Mobile App"
            style="-fx-font-size: 20px; -fx-font-weight: 900; -fx-text-fill: #0f766e;" />
     <Label text="Scan this QR code with the Android phone camera"
            style="-fx-font-size: 12px; -fx-text-fill: #6b7280;" />

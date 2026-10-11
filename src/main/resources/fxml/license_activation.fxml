@@ -12,7 +12,7 @@
 
     <!-- Logo / Brand -->
     <VBox alignment="CENTER" spacing="5">
-        <Label text="🏬" style="-fx-font-size: 48px;" />
+        <Label fx:id="productIconLabel" text="🏬" style="-fx-font-size: 48px;" />
         <Label fx:id="brandingLabel" text="CredaERP" style="-fx-font-size: 32px; -fx-font-weight: 800; -fx-text-fill: white;" />
         <Label text="Multi-Vertical Retail Management Platform"
                style="-fx-font-size: 13px; -fx-text-fill: #aab2bd;" />
@@ -56,6 +56,6 @@
     </VBox>
 
     <!-- Footer -->
-    <Label text="© 2026 CredaERP — All Rights Reserved"
+    <Label fx:id="footerBrandLabel" text="© 2026 CredaERP — All Rights Reserved"
            style="-fx-font-size: 10px; -fx-text-fill: #636e72;" />
 </VBox>

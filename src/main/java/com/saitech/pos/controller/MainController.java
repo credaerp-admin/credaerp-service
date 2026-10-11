@@ -36,7 +36,6 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
-import javafx.geometry.Rectangle2D;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
@@ -117,6 +116,7 @@ public class MainController implements Initializable {
     @Override
     public void initialize(URL url, ResourceBundle rb) {
         activeController = this;
+        applyPackagedProductBranding();
         if (updateBtn != null) {
             com.saitech.pos.service.AutoUpdateService svc = com.saitech.pos.service.AutoUpdateService.getInstance();
             // Check if download already completed before this listener was registered
@@ -181,6 +181,14 @@ public class MainController implements Initializable {
         javafx.application.Platform.runLater(this::registerGlobalShortcuts);
     }
 
+    /** Apply product branding immediately so a vertical build never flashes CredaERP defaults. */
+    private void applyPackagedProductBranding() {
+        com.saitech.pos.model.ProductProfile product = FeatureFlags.getProductProfile();
+        if (product == null) return;
+        loadProductLogo(product);
+        if (taglineLabel != null) taglineLabel.setText(product.getTagline());
+    }
+
     /** Navigates the current workspace to Day Closure after a blocked operation. */
     public static void openDayClosureFromShiftGuard() {
         MainController controller = activeController;
@@ -229,7 +237,7 @@ public class MainController implements Initializable {
                 dialog.initOwner(owner);
                 dialog.initModality(Modality.WINDOW_MODAL);
             }
-            dialog.setTitle("Install CredaERP Mobile App");
+            dialog.setTitle("Install " + FeatureFlags.getBrandName() + " Mobile App");
             dialog.setScene(new Scene(view));
             dialog.setResizable(false);
             dialog.showAndWait();
@@ -338,7 +346,7 @@ public class MainController implements Initializable {
             if (pharmacyNameLabel != null) pharmacyNameLabel.setText(businessName);
             if (sidebarBrandLabel != null) sidebarBrandLabel.setText(businessName);
             if (sidebarIconLabel != null) sidebarIconLabel.setText(icon);
-            loadProductLogo(bp.getProductProfile());
+            loadProductLogo(FeatureFlags.getProductProfile());
             if (taglineLabel != null) taglineLabel.setText(tagline);
             if (sidebarSubtitleLabel != null) {
                 sidebarSubtitleLabel.setText(FeatureFlags.isPharmacy() ? "Pharmacy Management" : "Retail Management");
@@ -360,13 +368,14 @@ public class MainController implements Initializable {
 
     private void loadProductLogo(com.saitech.pos.model.ProductProfile product) {
         if (sidebarBrandLogo == null) return;
-        String logo = product == null ? "credaerp_logo.png" : product.getLogoResource();
+        com.saitech.pos.model.ProductProfile activeProduct = FeatureFlags.getProductProfile();
+        String logo = activeProduct == null ? "credaerp_logo.png" : activeProduct.getLogoResource();
         try {
             java.net.URL resource = getClass().getResource("/images/" + logo);
             if (resource == null) return;
             Image image = new Image(resource.toExternalForm(), 1024, 1024, true, true);
             sidebarBrandLogo.setImage(image);
-            sidebarBrandLogo.setViewport(new Rectangle2D(0, 280, image.getWidth(), 440));
+            sidebarBrandLogo.setViewport(null);
         } catch (RuntimeException ex) {
             logger.warn("Could not load product logo {}", logo, ex);
         }

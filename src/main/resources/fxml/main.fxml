@@ -58,7 +58,7 @@
     
                 <!-- App Brand -->
                 <VBox alignment="CENTER" spacing="4" style="-fx-padding: 8 0 20 0;">
-                    <ImageView fx:id="sidebarBrandLogo" fitWidth="190" fitHeight="78" preserveRatio="false" smooth="true" />
+                    <ImageView fx:id="sidebarBrandLogo" fitWidth="150" fitHeight="150" preserveRatio="true" smooth="true" />
                     <Label fx:id="sidebarIconLabel" text="🏪" visible="false" managed="false" style="-fx-font-size: 32px;" />
                     <Label fx:id="sidebarBrandLabel" text="Business" style="-fx-text-fill: -t-primary; -fx-font-size: 18px; -fx-font-weight: 800;" />
                     <Label fx:id="sidebarSubtitleLabel" text="Retail Management" styleClass="text-muted" style="-fx-font-size: 10px; -fx-font-weight: 600;" />

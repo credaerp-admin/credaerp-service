@@ -44,7 +44,7 @@ public class MastersController implements Initializable {
 
     @FXML
     private void handleCheckForUpdates() {
-        AlertUtil.showInfo("Checking for Updates", "CredaERP is checking for the latest release. Please wait...");
+        AlertUtil.showInfo("Checking for Updates", com.saitech.pos.util.FeatureFlags.getBrandName() + " is checking for the latest release. Please wait...");
         com.saitech.pos.service.AutoUpdateService.getInstance().checkForUpdates(true, null);
     }
 

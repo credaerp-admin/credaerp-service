@@ -5,6 +5,7 @@ import com.google.zxing.EncodeHintType;
 import com.google.zxing.MultiFormatWriter;
 import com.google.zxing.common.BitMatrix;
 import com.saitech.pos.util.Constants;
+import com.saitech.pos.util.FeatureFlags;
 import javafx.fxml.FXML;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Label;
@@ -28,9 +29,13 @@ public class MobileAppDownloadController {
 
     @FXML private ImageView qrCodeImageView;
     @FXML private Label downloadUrlLabel;
+    @FXML private Label productTitleLabel;
 
     @FXML
     private void initialize() {
+        if (productTitleLabel != null) {
+            productTitleLabel.setText("📲 Install " + FeatureFlags.getBrandName() + " Mobile App");
+        }
         String url = Constants.MOBILE_APP_DOWNLOAD_URL;
         if (downloadUrlLabel != null) {
             downloadUrlLabel.setText(url);

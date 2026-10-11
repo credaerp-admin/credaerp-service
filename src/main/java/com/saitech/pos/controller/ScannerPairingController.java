@@ -43,6 +43,7 @@ public class ScannerPairingController implements Initializable {
     @FXML private Label pinLabel;
     @FXML private Label ipLabel;
     @FXML private Label deviceCountLabel;
+    @FXML private Label scannerInstallInstruction;
     @FXML private ImageView qrCodeImageView;
     @FXML private VBox devicesListBox;
 
@@ -50,6 +51,9 @@ public class ScannerPairingController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (scannerInstallInstruction != null) {
+            scannerInstallInstruction.setText("1. Install the " + com.saitech.pos.util.FeatureFlags.getBrandName() + " Scanner app on your Android/iOS phone");
+        }
         refreshPairingInfo();
 
         // Refresh device list every 3 seconds

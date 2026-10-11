@@ -29,6 +29,8 @@ public class LicenseActivationController implements Initializable {
     @FXML private TextArea licenseKeyField;
     @FXML private Label statusLabel;
     @FXML private Label brandingLabel;
+    @FXML private Label productIconLabel;
+    @FXML private Label footerBrandLabel;
     @FXML private Label fingerprintLabel;
     @FXML private Label pharmacyNameLabel;
     @FXML private Label expiryLabel;
@@ -50,6 +52,10 @@ public class LicenseActivationController implements Initializable {
 
     @Override
     public void initialize(java.net.URL location, java.util.ResourceBundle resources) {
+        String productName = com.saitech.pos.util.FeatureFlags.getBrandName();
+        if (brandingLabel != null) brandingLabel.setText(productName);
+        if (productIconLabel != null) productIconLabel.setText(com.saitech.pos.util.FeatureFlags.getProductProfile().getIcon());
+        if (footerBrandLabel != null) footerBrandLabel.setText("© 2026 " + productName + " — All Rights Reserved");
         statusLabel.setText("Loading license details...");
         statusLabel.setStyle("-fx-text-fill: #dfe6e9; -fx-font-weight: bold;");
         setBusy(true);
