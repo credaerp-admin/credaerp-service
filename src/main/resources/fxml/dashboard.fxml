@@ -32,6 +32,14 @@
             <Button fx:id="addPatientBtn" text="👥 Add Customer" onAction="#handleCustomersClick" styleClass="action-button" prefWidth="180" minHeight="40"/>
         </HBox>
 
+        <HBox fx:id="overdueCreditAlertBar" alignment="CENTER_LEFT" spacing="10"
+              style="-fx-background-color: #fff7ed; -fx-border-color: #fdba74; -fx-border-radius: 10; -fx-background-radius: 10; -fx-padding: 12;"
+              visible="false" managed="false">
+            <Label text="⚠️" style="-fx-font-size: 18px;" />
+            <Label fx:id="overdueCreditAlertLabel" wrapText="true"
+                   style="-fx-text-fill: #9a3412; -fx-font-weight: 700;" />
+        </HBox>
+
         <!-- Row 1: Primary Financials -->
         <HBox spacing="16" HBox.hgrow="ALWAYS">
             <!-- Today Sale Card - Green Accent -->

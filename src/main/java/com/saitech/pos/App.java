@@ -156,9 +156,10 @@ public class App extends Application {
 
         Scene scene = UiUtil.createStyledScene(getClass(), root);
 
-        stage.setTitle(businessName + " — CredaERP");
+        stage.setTitle(businessName + " — " + com.saitech.pos.util.FeatureFlags.getBrandName());
         try {
-            stage.getIcons().add(new javafx.scene.image.Image(getClass().getResourceAsStream("/images/icon.png")));
+            String logoResource = com.saitech.pos.util.FeatureFlags.getProductProfile().getLogoResource();
+            stage.getIcons().add(new javafx.scene.image.Image(getClass().getResourceAsStream("/images/" + logoResource)));
         } catch (Exception e) {
             logger.warn("Could not load application icon: {}", e.getMessage());
         }

@@ -33,9 +33,9 @@
                 <VBox alignment="CENTER" spacing="14">
                     <!-- CredaERP Logo Image -->
                     <StackPane alignment="CENTER">
-                        <ImageView fitWidth="240" fitHeight="120" preserveRatio="true" smooth="true">
+                        <ImageView fx:id="brandLogoImage" fitWidth="280" fitHeight="150" preserveRatio="true" smooth="true">
                             <image>
-                                <Image url="@../images/icon.png" requestedWidth="480" requestedHeight="240" preserveRatio="true" smooth="true"/>
+                                <Image url="@../images/credaerp_logo.png" requestedWidth="560" requestedHeight="300" preserveRatio="true" smooth="true"/>
                             </image>
                         </ImageView>
                     </StackPane>

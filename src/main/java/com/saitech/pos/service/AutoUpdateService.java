@@ -6,6 +6,8 @@ import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.BackupManager;
 import com.saitech.pos.util.Constants;
+import com.saitech.pos.util.FeatureFlags;
+import com.saitech.pos.model.ProductProfile;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.ObjectProperty;
@@ -27,7 +29,7 @@ import java.util.Locale;
 
 public class AutoUpdateService {
     private static final Logger logger = LoggerFactory.getLogger(AutoUpdateService.class);
-    private static final String GITHUB_API_URL = "https://api.github.com/repos/credaerp-admin/medicines-catalog/releases/latest";
+    private static final String GITHUB_API_URL = "https://api.github.com/repos/credaerp-admin/medicines-catalog/releases?per_page=100";
     private static final long MIN_INSTALLER_BYTES = 5L * 1024L * 1024L;
     
     private final ObjectProperty<File> downloadedUpdateProperty = new SimpleObjectProperty<>(null);
@@ -69,8 +71,14 @@ public class AutoUpdateService {
 
                 HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
                 if (response.statusCode() == 200) {
-                    JsonNode root = mapper.readTree(response.body());
-                    String latestVersion = root.path("tag_name").asText().replaceFirst("^[vV]", "");
+                    JsonNode releases = mapper.readTree(response.body());
+                    JsonNode root = findProductRelease(releases);
+                    if (root == null) {
+                        if (manual) Platform.runLater(() -> com.saitech.pos.util.AlertUtil.showInfo("No product release", "No release is available for " + FeatureFlags.getBrandName() + "."));
+                        if (onComplete != null) Platform.runLater(onComplete);
+                        return;
+                    }
+                    String latestVersion = productVersion(root.path("tag_name").asText());
                     String osName = System.getProperty("os.name").toLowerCase();
                     String osArch = System.getProperty("os.arch").toLowerCase();
                     ReleaseAsset selectedAsset = selectInstallerAsset(root.path("assets"), osName, osArch);
@@ -101,12 +109,39 @@ public class AutoUpdateService {
         });
     }
 
+    private JsonNode findProductRelease(JsonNode releases) {
+        if (!releases.isArray()) return null;
+        String prefix = releaseTagPrefix(FeatureFlags.getProductProfile());
+        for (JsonNode release : releases) {
+            String tag = release.path("tag_name").asText("");
+            if (!release.path("draft").asBoolean(false) && !release.path("prerelease").asBoolean(false)
+                    && tag.toLowerCase(Locale.ROOT).startsWith(prefix)) {
+                return release;
+            }
+        }
+        return null;
+    }
+
+    private String releaseTagPrefix(ProductProfile profile) {
+        return switch (profile) {
+            case CREDARX -> "credarx-v";
+            case CREDARetail -> "credaretail-v";
+            case CREDERP -> "v";
+        };
+    }
+
+    private String productVersion(String tag) {
+        return tag.replaceFirst("(?i)^(credarx-|credaretail-)?v", "");
+    }
+
     private ReleaseAsset selectInstallerAsset(JsonNode assets, String osName, String osArch) {
         if (!assets.isArray()) return null;
+        String productAssetPrefix = FeatureFlags.getProductProfile().getDisplayName().toLowerCase(Locale.ROOT);
         boolean appleSilicon = osArch.contains("aarch64") || osArch.contains("arm");
         for (JsonNode asset : assets) {
             String assetName = asset.path("name").asText("");
             String lower = assetName.toLowerCase(Locale.ROOT);
+            if (!lower.startsWith(productAssetPrefix + "-")) continue;
             if (osName.contains("win") && lower.endsWith(".exe")) {
                 return new ReleaseAsset(assetName, asset.path("browser_download_url").asText(""), asset.path("size").asLong(0), normalizeSha256(asset.path("digest").asText("")));
             }

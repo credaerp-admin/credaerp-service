@@ -60,6 +60,7 @@ public final class GstPortalJsonValidator {
     }
 
     private static void validateGstr1Like(JsonNode root, List<String> issues, boolean iff) {
+        requireText(root, "version", null, issues);
         requireText(root, "gstin", GSTIN, issues);
         requireText(root, "fp", PERIOD, issues);
         requireNumber(root, "gt", issues);

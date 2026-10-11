@@ -23,6 +23,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextFormatter;
 import javafx.stage.Stage;
 import javafx.util.Duration;
 import javafx.util.StringConverter;
@@ -71,6 +72,10 @@ public class CustomerPaymentController implements Initializable {
         modeComboBox.setValue("Cash");
         paymentDate.setValue(LocalDate.now());
         invoiceComboBox.setDisable(true);
+        amountField.setTextFormatter(new TextFormatter<String>(change -> {
+            String proposed = change.getControlNewText();
+            return proposed.matches("\\d{0,12}(\\.\\d{0,2})?") ? change : null;
+        }));
 
         customerComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             pendingInvoiceRequestVersion.incrementAndGet();
@@ -88,8 +93,10 @@ public class CustomerPaymentController implements Initializable {
 
         invoiceComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
-                amountField.setText(defaultZero(newVal.getBalanceAmount()).toPlainString());
-            } else {
+                if (!amountField.isFocused() || amountField.getText() == null || amountField.getText().isBlank()) {
+                    amountField.setText(defaultZero(newVal.getBalanceAmount()).toPlainString());
+                }
+            } else if (!amountField.isFocused()) {
                 amountField.clear();
             }
         });
@@ -374,7 +381,9 @@ public class CustomerPaymentController implements Initializable {
         long requestVersion = pendingInvoiceRequestVersion.incrementAndGet();
         invoiceComboBox.setDisable(true);
         invoiceComboBox.setItems(FXCollections.observableArrayList());
-        amountField.clear();
+        if (!amountField.isFocused()) {
+            amountField.clear();
+        }
 
         Task<List<SaleInvoice>> loadTask = new Task<>() {
             @Override

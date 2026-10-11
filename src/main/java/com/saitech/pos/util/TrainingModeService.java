@@ -21,7 +21,8 @@ public class TrainingModeService {
     private static final List<String> SNAPSHOT_TABLES = List.of(
             "drug_schedule", "tax", "unit", "brand", "manufacturer", "category",
             "generic_content", "rack", "item_group", "doctor", "app_user", "customer",
-            "vendor", "item", "item_variant", "item_batch", "business_profile", "company_settings"
+            "vendor", "item", "item_variant", "item_batch", "business_profile", "company_settings",
+            "license_info", "tenant_credit_settings"
     );
 
     public User prepareTrainingUser(User liveUser) {

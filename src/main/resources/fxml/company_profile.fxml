@@ -165,6 +165,18 @@
                 </VBox>
             </TitledPane>
 
+            <TitledPane text="Customer Credit Settings" expanded="true">
+                <GridPane hgap="10" vgap="10" style="-fx-padding: 10;">
+                    <columnConstraints>
+                        <ColumnConstraints prefWidth="220" />
+                        <ColumnConstraints hgrow="ALWAYS" />
+                    </columnConstraints>
+                    <Label text="Show overdue alert after (days)" GridPane.rowIndex="0" GridPane.columnIndex="0" />
+                    <TextField fx:id="creditOverdueDaysField" promptText="5" GridPane.rowIndex="0" GridPane.columnIndex="1" />
+                    <Label text="Dashboard will flag unpaid customer invoices older than this threshold." style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" GridPane.rowIndex="1" GridPane.columnIndex="1" wrapText="true" />
+                </GridPane>
+            </TitledPane>
+
             <TitledPane fx:id="pedSettingsPane" text="Integrated Payments (PED) (Coming Soon)" expanded="false" disable="true" collapsible="false" mouseTransparent="true">
                 <GridPane hgap="10" vgap="10" style="-fx-padding: 10;">
                     <columnConstraints>

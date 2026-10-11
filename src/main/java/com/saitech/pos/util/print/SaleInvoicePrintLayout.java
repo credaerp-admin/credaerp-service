@@ -91,7 +91,7 @@ public final class SaleInvoicePrintLayout {
         notes.add(gstDocument.summary().amountInWords());
         notes.add("Terms: " + gstDocument.footer().termsAndConditions());
         notes.add("Return Policy: " + gstDocument.footer().returnPolicy());
-        notes.add("Powered by CredaERP");
+        notes.add("Powered by " + com.saitech.pos.util.FeatureFlags.getBrandName());
 
         return new TransactionPrintDocument(
                 gstDocument.title(),

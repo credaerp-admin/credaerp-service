@@ -920,6 +920,7 @@ CREATE TABLE IF NOT EXISTS company_settings (
     is_gst_registered BOOLEAN DEFAULT true,
     default_printer_name VARCHAR(255),
     paper_size VARCHAR(50) DEFAULT 'Thermal 80mm',
+    print_orientation VARCHAR(20) DEFAULT 'AUTO',
     print_font_size INTEGER DEFAULT 11,
     is_silent_print BOOLEAN DEFAULT false,
     print_logo BOOLEAN DEFAULT true,

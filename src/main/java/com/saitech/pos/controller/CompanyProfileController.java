@@ -1,6 +1,7 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.CompanySettingsDAO;
+import com.saitech.pos.dao.CreditSettingsDAO;
 import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.AlertUtil;
@@ -83,6 +84,8 @@ public class CompanyProfileController implements Initializable {
     @FXML
     private TextField annualTurnoverField;
     @FXML
+    private TextField creditOverdueDaysField;
+    @FXML
     private Button saveBtn;
     @FXML
     private Button closeBtn;
@@ -120,6 +123,7 @@ public class CompanyProfileController implements Initializable {
     private TextField geminiModelField;
 
     private CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
+    private CreditSettingsDAO creditSettingsDAO = new CreditSettingsDAO();
     private CompanySettings settings;
 
     @Override
@@ -235,6 +239,9 @@ public class CompanyProfileController implements Initializable {
             java.math.BigDecimal t = settings.getAnnualAggregateTurnover();
             annualTurnoverField.setText(t != null && t.compareTo(java.math.BigDecimal.ZERO) > 0 ? t.toPlainString() : "");
         }
+        if (creditOverdueDaysField != null) {
+            creditOverdueDaysField.setText(String.valueOf(creditSettingsDAO.getOverdueDays()));
+        }
 
         if (pedEnabledCheck != null) pedEnabledCheck.setSelected(settings.isPedEnabled());
         if (pedProviderCombo != null) pedProviderCombo.setValue(settings.getPedProvider());
@@ -300,6 +307,7 @@ public class CompanyProfileController implements Initializable {
         if (phonepeSaltIndexSpinner != null) phonepeSaltIndexSpinner.setDisable(pedBusy);
         if (geminiApiKeyField != null) geminiApiKeyField.setDisable(busy);
         if (geminiModelField != null) geminiModelField.setDisable(busy);
+        if (creditOverdueDaysField != null) creditOverdueDaysField.setDisable(busy);
         if (saveBtn != null) saveBtn.setDisable(busy);
         if (closeBtn != null) closeBtn.setDisable(busy);
     }
@@ -331,14 +339,27 @@ public class CompanyProfileController implements Initializable {
             showAlert("Validation Error", "Pharmacy name is required.");
             return;
         }
+        if (creditOverdueDaysField != null) {
+            try {
+                int days = Integer.parseInt(getTextSafely(creditOverdueDaysField));
+                if (days < 1 || days > 3650) throw new NumberFormatException();
+            } catch (NumberFormatException e) {
+                showAlert("Validation Error", "Customer credit overdue days must be a whole number between 1 and 3650.");
+                return;
+            }
+        }
 
         CompanySettings snapshot = buildSettingsSnapshot();
+        final int overdueDays = creditOverdueDaysField != null
+                ? Integer.parseInt(getTextSafely(creditOverdueDaysField)) : CreditSettingsDAO.DEFAULT_OVERDUE_DAYS;
         setFormBusy(true);
 
         javafx.concurrent.Task<Boolean> saveTask = new javafx.concurrent.Task<>() {
             @Override
             protected Boolean call() {
-                return settingsDAO.saveSettings(snapshot);
+                boolean settingsSaved = settingsDAO.saveSettings(snapshot);
+                if (!settingsSaved) return false;
+                return creditSettingsDAO.saveOverdueDays(overdueDays);
             }
 
             @Override

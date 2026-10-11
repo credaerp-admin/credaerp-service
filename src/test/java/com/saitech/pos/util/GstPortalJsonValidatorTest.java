@@ -15,6 +15,7 @@ class GstPortalJsonValidatorTest {
     void acceptsPortalStyleGstr1Json() {
         String json = """
                 {
+                  "version": "1.1",
                   "gstin": "27AHQPA7588L1ZJ",
                   "fp": "082026",
                   "gt": 100000.00,

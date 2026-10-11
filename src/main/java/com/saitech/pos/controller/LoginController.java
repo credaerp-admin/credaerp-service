@@ -19,6 +19,9 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
@@ -66,6 +69,7 @@ public class LoginController implements Initializable {
 
     // ─── FXML Bindings — Left Panel ────────────────────────────────────────────
     @FXML private Label verticalIconLabel;
+    @FXML private ImageView brandLogoImage;
     @FXML private Label appNameLabel;
     @FXML private Label taglineLabel;
     @FXML private Label customerFeatureLabel;
@@ -208,8 +212,9 @@ public class LoginController implements Initializable {
                     protected void succeeded() {
                         com.saitech.pos.model.BusinessProfile bp = getValue();
                         if (bp != null) {
-                            appNameLabel.setText(bp.getBusinessName());
-                            taglineLabel.setText(bp.getEffectiveTagline());
+                            appNameLabel.setText(bp.getEffectiveProductName());
+                            taglineLabel.setText(bp.getEffectiveProductTagline());
+                            loadProductLogo(bp.getProductProfile());
                             verticalIconLabel.setText(bp.getEffectiveIcon());
                             String term = bp.getVertical().getCustomerTerm();
                             customerFeatureLabel.setText("✓   " + term + " Billing Compliance");
@@ -222,6 +227,20 @@ public class LoginController implements Initializable {
                     }
                 };
         AppExecutor.runTask(task);
+    }
+
+    private void loadProductLogo(com.saitech.pos.model.ProductProfile product) {
+        String logo = product == null ? "credaerp_logo.png" : product.getLogoResource();
+        try {
+            URL resource = getClass().getResource("/images/" + logo);
+            if (resource != null && brandLogoImage != null) {
+                Image image = new Image(resource.toExternalForm(), 1024, 1024, true, true);
+                brandLogoImage.setImage(image);
+                brandLogoImage.setViewport(new Rectangle2D(0, 280, image.getWidth(), 440));
+            }
+        } catch (RuntimeException ex) {
+            logger.warn("Could not load product logo {}", logo, ex);
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════════════════

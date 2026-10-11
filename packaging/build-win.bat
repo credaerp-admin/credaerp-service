@@ -5,14 +5,20 @@ cd /d "%~dp0\.."
 
 echo === Building CredaERP for Windows ===
 
-set APP_NAME=CredaERP
+if "%PRODUCT_PROFILE%"=="" set PRODUCT_PROFILE=CREDERP
+if /I "%PRODUCT_PROFILE%"=="CREDARX" set APP_NAME=CredaRx
+if /I "%PRODUCT_PROFILE%"=="CREDARetail" set APP_NAME=CredaRetail
+if /I "%PRODUCT_PROFILE%"=="CREDERP" set APP_NAME=CredaERP
+if "%APP_NAME%"=="" set APP_NAME=CredaERP
 set MAIN_CLASS=com.saitech.pos.Launcher
-set MODULES=java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml
+rem jdk.charsets is required by ZXing (it probes EUC_JP while initializing QR encoding).
+set MODULES=java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,jdk.charsets,java.xml
 set OUTPUT_DIR=packaging\output\win
-set APP_ICON=assets\credaerp_icon.ico
+if "%APP_ICON%"=="" set APP_ICON=assets\%APP_NAME%_icon.ico
+if not exist "%APP_ICON%" if /I not "%APP_NAME%"=="CredaERP" set APP_ICON=assets\credaerp_icon.ico
 
 if not exist "%APP_ICON%" (
-    echo ERROR: CredaERP Windows icon was not found at %APP_ICON%.
+    echo ERROR: Windows icon was not found at %APP_ICON% for %APP_NAME%.
     exit /b 1
 )
 
@@ -59,12 +65,18 @@ if errorlevel 1 (
     exit /b %errorlevel%
 )
 
+"%OUTPUT_DIR%\custom-jre\bin\java.exe" --list-modules | findstr /b /c:"jdk.charsets@" >nul
+if errorlevel 1 (
+    echo ERROR: The bundled runtime is missing jdk.charsets, required for QR code generation.
+    exit /b 1
+)
+
 echo Running jpackage...
 set JPACKAGE_TEMP=%RUNNER_TEMP%\credaerp-jpackage
 if "%JPACKAGE_TEMP%"=="\credaerp-jpackage" set JPACKAGE_TEMP=%TEMP%\credaerp-jpackage
 if exist "%JPACKAGE_TEMP%" rmdir /s /q "%JPACKAGE_TEMP%"
 mkdir "%JPACKAGE_TEMP%"
-"%JAVA_HOME%\bin\jpackage" --type exe --dest "%OUTPUT_DIR%" --temp "%JPACKAGE_TEMP%" --verbose --name "%APP_NAME%" --icon "%APP_ICON%" --input target --main-jar "%FAT_JAR%" --main-class "%MAIN_CLASS%" --runtime-image "%OUTPUT_DIR%\custom-jre" --app-content "reset-admin.bat" --app-content "recover-license.bat" --app-version "%APP_VERSION%" --java-options "-XX:+UseZGC" --java-options "-XX:+ZGenerational" --java-options "-Xmx1G" --java-options "--enable-native-access=ALL-UNNAMED" --win-dir-chooser --win-shortcut --win-menu
+"%JAVA_HOME%\bin\jpackage" --type exe --dest "%OUTPUT_DIR%" --temp "%JPACKAGE_TEMP%" --verbose --name "%APP_NAME%" --icon "%APP_ICON%" --input target --main-jar "%FAT_JAR%" --main-class "%MAIN_CLASS%" --runtime-image "%OUTPUT_DIR%\custom-jre" --app-content "reset-admin.bat" --app-content "recover-license.bat" --app-version "%APP_VERSION%" --java-options "-XX:+UseZGC" --java-options "-XX:+ZGenerational" --java-options "-Xmx1G" --java-options "-Dcreda.product=%PRODUCT_PROFILE%" --java-options "--enable-native-access=ALL-UNNAMED" --win-dir-chooser --win-shortcut --win-menu
 if errorlevel 1 (
     echo jpackage failed!
     exit /b %errorlevel%

@@ -189,7 +189,7 @@ public class GstPortalImportDAO {
 
     public List<Map<String, Object>> getImportedPurchaseDocs(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> rows = new ArrayList<>();
-        String sql = "SELECT portal_section, supplier_gstin, supplier_name, document_type, document_number, document_date, pos_state_code, is_reverse_charge, taxable_value, total_tax, total_value, itc_availability, tax_period " +
+        String sql = "SELECT portal_section, supplier_gstin, supplier_name, document_type, document_number, document_date, pos_state_code, is_reverse_charge, taxable_value, cgst_amount, sgst_amount, igst_amount, cess_amount, total_tax, total_value, itc_availability, tax_period " +
                 "FROM gst_portal_purchase_doc " +
                 "WHERE tenant_id = ? AND source_type = 'GSTR2B' AND document_date >= ? AND document_date <= ? " +
                 "ORDER BY tax_period DESC, document_date DESC NULLS LAST, document_number DESC";
@@ -211,6 +211,10 @@ public class GstPortalImportDAO {
                     row.put("pos_state_code", JdbcUtil.safeGetString(rs, "pos_state_code"));
                     row.put("reverse_charge", rs.getBoolean("is_reverse_charge"));
                     row.put("taxable_value", JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
+                    row.put("cgst_amount", JdbcUtil.safeGetBigDecimal(rs, "cgst_amount"));
+                    row.put("sgst_amount", JdbcUtil.safeGetBigDecimal(rs, "sgst_amount"));
+                    row.put("igst_amount", JdbcUtil.safeGetBigDecimal(rs, "igst_amount"));
+                    row.put("cess_amount", JdbcUtil.safeGetBigDecimal(rs, "cess_amount"));
                     row.put("total_tax", JdbcUtil.safeGetBigDecimal(rs, "total_tax"));
                     row.put("total_value", JdbcUtil.safeGetBigDecimal(rs, "total_value"));
                     row.put("itc_availability", JdbcUtil.safeGetString(rs, "itc_availability"));

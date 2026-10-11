@@ -137,8 +137,10 @@ public class ScannerPairingController implements Initializable {
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
             ImageIO.write(buffered, "png", baos);
             qrCodeImageView.setImage(new Image(new ByteArrayInputStream(baos.toByteArray())));
-        } catch (Exception e) {
-            logger.warn("QR code generation failed: {}", e.getMessage());
+        } catch (Exception | LinkageError e) {
+            // Keep the pairing dialog usable if a damaged/minimized client runtime
+            // cannot initialize ZXing (for example, if jdk.charsets is missing).
+            logger.error("QR code generation failed; verify the bundled runtime contains jdk.charsets", e);
         }
     }
 

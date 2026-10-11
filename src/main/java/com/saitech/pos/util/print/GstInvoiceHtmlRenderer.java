@@ -83,6 +83,7 @@ final class GstInvoiceHtmlRenderer {
                 .replace("{{return_policy}}", GstInvoiceSupport.html(doc.footer().returnPolicy()))
                 .replace("{{signature_label}}", GstInvoiceSupport.html(doc.footer().signatureLabel()))
                 .replace("{{signature_value}}", GstInvoiceSupport.html(doc.footer().signatureValue()))
+                .replace("Powered by CredaERP", GstInvoiceSupport.html(com.saitech.pos.util.FeatureFlags.getBrandName()))
                 .replace("{{einvoice_html}}", eInvoiceHtml(doc));
     }
 

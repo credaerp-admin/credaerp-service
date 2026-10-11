@@ -21,6 +21,41 @@ import org.slf4j.LoggerFactory;
 public class CustomerDAO {
     private static final Logger logger = LoggerFactory.getLogger(CustomerDAO.class);
 
+    public record OverdueCreditStats(int customerCount, BigDecimal amount, int oldestDays) {
+        public static OverdueCreditStats empty() {
+            return new OverdueCreditStats(0, BigDecimal.ZERO, 0);
+        }
+    }
+
+    /**
+     * Returns customers with an unpaid invoice older than the supplied grace period.
+     * Age is based on the original invoice date, so a partially paid invoice remains
+     * overdue until its remaining balance is cleared.
+     */
+    public OverdueCreditStats getOverdueCreditStats(int graceDays) {
+        String sql = "SELECT COUNT(DISTINCT customer_id) AS customer_count, "
+                + "COALESCE(SUM(balance_amount), 0) AS amount, "
+                + "COALESCE(MAX(CURRENT_DATE - invoice_date::date), 0) AS oldest_days "
+                + "FROM sales_invoice "
+                + "WHERE tenant_id = ? AND customer_id IS NOT NULL "
+                + "AND balance_amount > 0 AND status <> 'Cancelled' "
+                + "AND invoice_date::date < CURRENT_DATE - ?";
+        try (Connection conn = DatabaseUtil.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setInt(2, Math.max(0, graceDays));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return new OverdueCreditStats(rs.getInt("customer_count"),
+                            JdbcUtil.safeGetBigDecimal(rs, "amount"), rs.getInt("oldest_days"));
+                }
+            }
+        } catch (SQLException e) {
+            logger.error("Error loading overdue customer credit statistics", e);
+        }
+        return OverdueCreditStats.empty();
+    }
+
     public List<Customer> getAllCustomers() {
         List<Customer> customers = new ArrayList<>();
         String sql = "SELECT id, name, legal_name, phone, email, address, pincode, doctor_name, gst_no, state_code, gst_registration_type, credit_limit, credit_balance, loyalty_points, current_balance, created_at FROM customer WHERE tenant_id = ? ORDER BY name";

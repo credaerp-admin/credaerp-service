@@ -12,7 +12,7 @@
 
     <VBox alignment="CENTER" spacing="10">
         <Label text="🏬" style="-fx-font-size: 60px;" />
-        <Label text="Welcome to CredaERP" style="-fx-text-fill: white; -fx-font-size: 28px; -fx-font-weight: 800;" />
+        <Label text="Welcome to your Creda workspace" style="-fx-text-fill: white; -fx-font-size: 28px; -fx-font-weight: 800;" />
         <Label text="Let's personalize your experience" style="-fx-text-fill: #aab2bd; -fx-font-size: 14px;" />
     </VBox>
 
@@ -20,8 +20,10 @@
 
     <VBox spacing="15">
         <Label text="Business Configuration" style="-fx-text-fill: #27ae60; -fx-font-weight: bold; -fx-font-size: 14px;" />
-        <TextField fx:id="pharmacyNameField" promptText="Business Name (e.g. CredaERP Retail, Apollo Pharmacy)"
+        <TextField fx:id="pharmacyNameField" promptText="Business Name (e.g. Apollo Pharmacy)"
                    style="-fx-background-color: rgba(255,255,255,0.1); -fx-text-fill: white; -fx-padding: 10; -fx-background-radius: 8;" />
+        <ComboBox fx:id="productProfileComboBox" promptText="Select Creda Product" maxWidth="Infinity"
+                  style="-fx-background-color: #2d3436; -fx-text-fill: white; -fx-background-radius: 8; -fx-padding: 5;"/>
         <ComboBox fx:id="verticalComboBox" promptText="Select Business Vertical" maxWidth="Infinity"
                   style="-fx-background-color: #2d3436; -fx-text-fill: white; -fx-background-radius: 8; -fx-padding: 5;"/>
     </VBox>

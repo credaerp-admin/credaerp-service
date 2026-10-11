@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS tenant_credit_settings (
+    tenant_id INTEGER PRIMARY KEY,
+    overdue_days INTEGER NOT NULL DEFAULT 5 CHECK (overdue_days BETWEEN 1 AND 3650),
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

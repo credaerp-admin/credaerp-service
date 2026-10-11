@@ -148,6 +148,12 @@ public class LicenseManager {
      * Loads from DB if not cached.
      */
     public static boolean isLicenseValid() {
+        // Training is an isolated replica of the licensed production workspace.
+        // It must expose the same modules without making training depend on a
+        // second license record in the sandbox database.
+        if (SessionManager.isTrainingMode()) {
+            return true;
+        }
         LicenseInfo license = getLicenseInfo();
         if (license == null) return false;
 
@@ -255,6 +261,9 @@ public class LicenseManager {
     public static boolean hasFeature(LicenseFeature feature) {
         if (feature == null) {
             return false;
+        }
+        if (SessionManager.isTrainingMode()) {
+            return true;
         }
         LicenseInfo license = getLicenseInfo();
         return license != null && license.hasFeature(feature);

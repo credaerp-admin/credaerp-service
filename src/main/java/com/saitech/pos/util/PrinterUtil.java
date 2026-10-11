@@ -46,10 +46,12 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 
 import org.apache.pdfbox.printing.PDFPageable;
+import org.apache.pdfbox.printing.Orientation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.print.PrintServiceLookup;
+import javax.print.PrintService;
 import java.awt.image.BufferedImage;
 import java.awt.print.PrinterException;
 import java.awt.print.PrinterJob;
@@ -563,9 +565,28 @@ public class PrinterUtil {
             PrinterJob job = PrinterJob.getPrinterJob();
             job.setJobName(jobName);
 
-            // In PDFBox 2.0.x, PDFPageable handles the page scaling automatically
-            // based on the document's media box. 
-            job.setPageable(new PDFPageable(document));
+            String configuredPrinter = cs != null ? cs.getDefaultPrinterName() : null;
+            if (configuredPrinter != null && !configuredPrinter.isBlank()) {
+                PrintService selected = findPrintService(configuredPrinter);
+                if (selected != null) {
+                    job.setPrintService(selected);
+                    log.info("Using configured printer '{}' for '{}'", selected.getName(), jobName);
+                } else {
+                    log.warn("Configured printer '{}' is unavailable; using the system default for '{}'",
+                            configuredPrinter, jobName);
+                }
+            }
+
+            // AUTO detects the PDF page orientation. Explicit orientation is
+            // important for half-A4/A5 invoices because some Windows printer
+            // drivers otherwise reuse their portrait default and rotate the job.
+            Orientation orientation = resolvePrintOrientation(cs, document);
+            // Always pass an explicit orientation to PDFBox. Its AUTO mode can
+            // still be overridden by a Windows driver's portrait default.
+            job.setPageable(new PDFPageable(document, orientation));
+            log.info("Printing '{}' with orientation {} and PDF page size {}x{} pt",
+                    jobName, orientation, document.getPage(0).getMediaBox().getWidth(),
+                    document.getPage(0).getMediaBox().getHeight());
 
             if (cs.isSilentPrint()) {
                 job.print();
@@ -582,6 +603,21 @@ public class PrinterUtil {
             log.warn("Native print failed for {}, trying OS fallback: {}", jobName, e.getMessage());
             tryOsPrint(pdfFile, cs, jobName);
         }
+    }
+
+    private static Orientation resolvePrintOrientation(CompanySettings cs, PDDocument document) {
+        String value = cs != null ? cs.getPrintOrientation() : null;
+        if ("LANDSCAPE".equalsIgnoreCase(value)) return Orientation.LANDSCAPE;
+        if ("PORTRAIT".equalsIgnoreCase(value)) return Orientation.PORTRAIT;
+        if (document != null && document.getNumberOfPages() > 0) {
+            PDPage page = document.getPage(0);
+            PDRectangle media = page.getMediaBox();
+            boolean rotated = Math.floorMod(page.getRotation(), 180) != 0;
+            float width = rotated ? media.getHeight() : media.getWidth();
+            float height = rotated ? media.getWidth() : media.getHeight();
+            return width > height ? Orientation.LANDSCAPE : Orientation.PORTRAIT;
+        }
+        return Orientation.PORTRAIT;
     }
 
     private static void tryOsPrint(File pdfFile, CompanySettings cs, String jobName) {
@@ -605,6 +641,15 @@ public class PrinterUtil {
             log.error("Error checking printer availability", e);
             return false;
         }
+    }
+
+    private static PrintService findPrintService(String configuredName) {
+        for (PrintService service : PrintServiceLookup.lookupPrintServices(null, null)) {
+            if (configuredName.equals(service.getName())) {
+                return service;
+            }
+        }
+        return null;
     }
 
     // ─── Fallback: save-to-PDF dialog ────────────────────────────────────

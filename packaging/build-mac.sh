@@ -4,9 +4,20 @@ set -e
 # Change to the project root directory (parent of the script's directory).
 cd "$(dirname "$0")/.."
 
-APP_NAME="CredaERP"
+PRODUCT_PROFILE="${PRODUCT_PROFILE:-CREDERP}"
+case "${PRODUCT_PROFILE}" in
+  CREDARX) APP_NAME="${APP_NAME:-CredaRx}"; DEFAULT_ICON="assets/credarx_icon.icns" ;;
+  CREDARetail) APP_NAME="${APP_NAME:-CredaRetail}"; DEFAULT_ICON="assets/credaretail_icon.icns" ;;
+  *) APP_NAME="${APP_NAME:-CredaERP}"; DEFAULT_ICON="assets/credaerp_icon.icns" ;;
+esac
+APP_ICON="${APP_ICON:-$DEFAULT_ICON}"
+if [ ! -f "$APP_ICON" ] && [ "$APP_NAME" != "CredaERP" ]; then
+  echo "WARNING: $APP_ICON not found; using the parent CredaERP icon until the product artwork is supplied."
+  APP_ICON="assets/credaerp_icon.icns"
+fi
 MAIN_CLASS="com.saitech.pos.Launcher"
-MODULES="java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml"
+# jdk.charsets is required by ZXing (it probes EUC_JP while initializing QR encoding).
+MODULES="java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,jdk.charsets,java.xml"
 OUTPUT_DIR="packaging/output/mac"
 
 echo "=== Building CredaERP for macOS ==="
@@ -46,6 +57,11 @@ echo "Generating custom JRE with jlink..."
   --add-modules "$MODULES" \
   --output "$OUTPUT_DIR/custom-jre"
 
+if ! "$OUTPUT_DIR/custom-jre/bin/java" --list-modules | grep -q '^jdk.charsets@'; then
+    echo "ERROR: The bundled runtime is missing jdk.charsets, required for QR code generation."
+    exit 1
+fi
+
 echo "Running jpackage without bundled PostgreSQL..."
 "$JAVA_HOME/bin/jpackage" \
   --type dmg \
@@ -59,8 +75,9 @@ echo "Running jpackage without bundled PostgreSQL..."
   --java-options "-XX:+UseZGC" \
   --java-options "-XX:+ZGenerational" \
   --java-options "-Xmx1G" \
+  --java-options "-Dcreda.product=${PRODUCT_PROFILE}" \
   --java-options "--enable-native-access=ALL-UNNAMED" \
-  --icon assets/credaerp_icon.icns
+  --icon "$APP_ICON"
 
 if ! find "$OUTPUT_DIR" -maxdepth 1 -name "$APP_NAME*.dmg" -print -quit | grep -q .; then
     echo "ERROR: jpackage completed but no DMG was created in $OUTPUT_DIR."

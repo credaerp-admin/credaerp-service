@@ -47,6 +47,13 @@
                         <ComboBox fx:id="paperSizeCombo" prefWidth="Infinity" prefHeight="45" styleClass="premium-combo" />
                     </VBox>
 
+                    <!-- Page orientation is applied to the PDF print job, not only to the printer driver. -->
+                    <VBox spacing="8">
+                        <Label text="Page Orientation" style="-fx-text-fill: #334155; -fx-font-weight: 700; -fx-font-size: 13px;" />
+                        <ComboBox fx:id="orientationCombo" prefWidth="Infinity" prefHeight="45" styleClass="premium-combo" />
+                        <Label text="For a half-A4 sheet (A5), choose Horizontal (Landscape) when the long edge is across the page." wrapText="true" style="-fx-text-fill: #64748b; -fx-font-size: 12px; -fx-font-style: italic;" />
+                    </VBox>
+
                     <!-- Printer Type -->
                     <VBox spacing="12">
                         <Label text="Hardware Interface Type" style="-fx-text-fill: #334155; -fx-font-weight: 700; -fx-font-size: 13px;" />

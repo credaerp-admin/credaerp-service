@@ -86,8 +86,10 @@ public class MobileAppDownloadController {
                 }
             }
             qrCodeImageView.setImage(image);
-        } catch (Exception e) {
-            logger.error("Unable to generate mobile app download QR code", e);
+        } catch (Exception | LinkageError e) {
+            // Keep the download dialog open so the URL remains available even if
+            // a damaged/minimized runtime cannot initialize ZXing.
+            logger.error("Unable to generate mobile app download QR code; verify the bundled runtime contains jdk.charsets", e);
         }
     }
 

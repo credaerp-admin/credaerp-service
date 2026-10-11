@@ -3,6 +3,7 @@ package com.saitech.pos.util;
 import com.saitech.pos.model.BusinessProfile;
 import com.saitech.pos.model.BusinessCapabilities;
 import com.saitech.pos.model.BusinessVertical;
+import com.saitech.pos.model.ProductProfile;
 
 /**
  * Central feature toggle utility for the CredaERP multi-vertical POS platform.
@@ -15,6 +16,7 @@ import com.saitech.pos.model.BusinessVertical;
 public final class FeatureFlags {
 
     private static volatile BusinessVertical vertical = BusinessVertical.PHARMACY;
+    private static volatile ProductProfile productProfile = ProductProfile.CREDERP;
 
     private FeatureFlags() {}
 
@@ -25,6 +27,13 @@ public final class FeatureFlags {
     public static void init(BusinessProfile profile) {
         if (profile != null && profile.getVertical() != null) {
             vertical = profile.getVertical();
+        }
+        if (profile != null && profile.getProductProfile() != null) {
+            productProfile = profile.getProductProfile();
+        }
+        String packagedProduct = System.getProperty("creda.product");
+        if (packagedProduct != null && !packagedProduct.isBlank()) {
+            productProfile = ProductProfile.fromString(packagedProduct);
         }
     }
 
@@ -113,10 +122,6 @@ public final class FeatureFlags {
         return vertical != BusinessVertical.PHARMACY;
     }
 
-    public static boolean isWholesaleEnabled() {
-        return vertical == BusinessVertical.WHOLESALE;
-    }
-
     /**
      * Whether the Cancel Invoice button and workflow should be available.
      * Returns {@code false} for Pharmacy (use Sales Return / Credit Note instead).
@@ -137,8 +142,12 @@ public final class FeatureFlags {
 
     /** Get the default brand name for the platform. */
     public static String getBrandName() {
-        return "CredaERP";
+        return productProfile.getDisplayName();
     }
+
+    public static ProductProfile getProductProfile() { return productProfile; }
+
+    public static String getProductTagline() { return productProfile.getTagline(); }
 
     // ─── Work-in-Progress Features ─────────────────────────────────────
 

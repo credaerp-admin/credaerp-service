@@ -729,6 +729,7 @@ CREATE TABLE public.company_settings (
     is_gst_registered boolean DEFAULT true,
     default_printer_name character varying(255),
     paper_size character varying(50) DEFAULT 'Thermal 80mm'::character varying,
+    print_orientation character varying(20) DEFAULT 'AUTO'::character varying,
     print_font_size integer DEFAULT 11,
     is_silent_print boolean DEFAULT false,
     print_logo boolean DEFAULT true,

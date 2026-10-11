@@ -27,7 +27,7 @@ CredaERP follows **Semantic Versioning (SemVer)**:
 | Minor | `0.Y.0` | New features, new Flyway migrations, new reports |
 | Patch | `0.0.Z` | Bug fixes, UI corrections, configuration updates |
 
-**Release Tag Format:** `v{MAJOR}.{MINOR}.{PATCH}` e.g., `v2.1.0`
+**Release Tag Format:** Parent releases use `v{MAJOR}.{MINOR}.{PATCH}`. Product releases use a product prefix, for example `credarx-v2.1.0` or `credaretail-v2.1.0`.
 
 ---
 
@@ -118,13 +118,13 @@ To generate the `.dmg` application installer on a macOS build machine:
 1. Verify `JAVA_HOME` points to JDK 25.
 2. Run the build script:
 ```bash
-./packaging/build-mac.sh
+PRODUCT_PROFILE=CREDARX ./packaging/build-mac.sh
 ```
 
 **What the script does:**
 - Compiles and packages the Maven fat JAR (`pos-2.1.0.jar`).
 - Generates a customized JRE (`custom-jre`) via `jlink` containing only the required modules:
-  `java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,java.xml`
+  `java.base,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.unsupported.desktop,java.desktop,java.logging,jdk.crypto.ec,jdk.charsets,java.xml`
 - Packages the fat JAR, custom JRE, application metadata, and icons into a native disk image (`packaging/output/mac/CredaERP.dmg`) configured with GC flags (`-XX:+UseZGC -XX:+ZGenerational`) and 1 GB max heap (`-Xmx1G`).
 
 ---
@@ -135,12 +135,17 @@ To generate the `.exe` application installer on a Windows build machine:
 2. Verify WiX Toolset is installed and available on `PATH`.
 3. Run the packaging batch file:
 ```cmd
+set PRODUCT_PROFILE=CREDARX
 packaging\build-win.bat
 ```
 
 The Windows `.exe` cannot be generated from macOS because `jpackage --type exe`
 depends on Windows-native installer tooling. Use a Windows workstation, a
 Windows VM, or the GitHub Actions `Release CredaERP` workflow.
+
+The selected product profile controls the installer name and product key. For
+example, `CREDARX` produces `CredaRx-Windows.exe`; the same shared codebase is
+used for `CREDERP`, `CREDARX`, and `CREDARetail`.
 
 **What the batch file does:**
 - Executes `mvn clean package -DskipTests` to package the fat JAR.
@@ -171,11 +176,11 @@ Store both the installers and their respective checksums on a controlled release
 ## 7. Release Tagging
 
 ```bash
-# Create an annotated release tag
-git tag -a v2.1.0 -m "Release v2.1.0 - Retail single-till certified release"
+# Create an annotated CredaRx release tag
+git tag -a credarx-v2.1.0 -m "CredaRx v2.1.0 release"
 
 # Push tag to origin
-git push origin v2.1.0
+git push origin credarx-v2.1.0
 ```
 
 Create a release entry in the central repository with:

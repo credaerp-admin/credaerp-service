@@ -3,6 +3,8 @@ package com.saitech.pos.controller;
 import com.saitech.pos.dao.DashboardDAO;
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.dao.ItemDAO;
+import com.saitech.pos.dao.CustomerDAO;
+import com.saitech.pos.dao.CreditSettingsDAO;
 import com.saitech.pos.util.FeatureFlags;
 import com.saitech.pos.util.BackupManager;
 import com.saitech.pos.util.BackupSettings;
@@ -81,6 +83,10 @@ public class DashboardController implements Initializable {
     @FXML
     private Label heldSalesCountLabel, heldSalesValueLabel;
     @FXML
+    private HBox overdueCreditAlertBar;
+    @FXML
+    private Label overdueCreditAlertLabel;
+    @FXML
     private PieChart paymentPieChart;
 
     @FXML
@@ -106,6 +112,8 @@ public class DashboardController implements Initializable {
     private DashboardDAO dashboardDAO = new DashboardDAO();
     private SaleDAO saleDAO = new SaleDAO();
     private ItemDAO itemDAO = new ItemDAO();
+    private CustomerDAO customerDAO = new CustomerDAO();
+    private CreditSettingsDAO creditSettingsDAO = new CreditSettingsDAO();
     private com.saitech.pos.dao.AnalyticsDAO analyticsDAO = new com.saitech.pos.dao.AnalyticsDAO();
     private Timeline refreshTimeline;
     private final AtomicBoolean refreshInProgress = new AtomicBoolean(false);
@@ -376,6 +384,8 @@ public class DashboardController implements Initializable {
                 d.riskValue = dashboardDAO.getExpiryValueRisk();
                 d.todaySales = saleDAO.getTodaySales(RECENT_SALES_PREVIEW_LIMIT);
                 d.expiringBatches = itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT);
+                d.overdueDays = creditSettingsDAO.getOverdueDays();
+                d.overdueCreditStats = customerDAO.getOverdueCreditStats(d.overdueDays);
                 d.stats = stats;
                 
                 return d;
@@ -515,6 +525,20 @@ public class DashboardController implements Initializable {
         // Value at Risk
         valueAtRiskLabel.setText(String.format("Rs. %,.2f", resolvedData.riskValue != null ? resolvedData.riskValue : BigDecimal.ZERO));
 
+        if (overdueCreditAlertBar != null && overdueCreditAlertLabel != null) {
+            CustomerDAO.OverdueCreditStats overdue = resolvedData.overdueCreditStats != null
+                    ? resolvedData.overdueCreditStats : CustomerDAO.OverdueCreditStats.empty();
+            boolean visible = overdue.customerCount() > 0;
+            overdueCreditAlertBar.setVisible(visible);
+            overdueCreditAlertBar.setManaged(visible);
+            if (visible) {
+                overdueCreditAlertLabel.setText(String.format(
+                        "⚠️ %d customer%s have credit overdue by more than %d days: Rs. %,.2f (oldest: %d days). Open Customer Master → Pay to collect.",
+                        overdue.customerCount(), overdue.customerCount() == 1 ? "" : "s",
+                        resolvedData.overdueDays, overdue.amount(), overdue.oldestDays()));
+            }
+        }
+
         // Tables
         if (resolvedData.todaySales != null) {
             recentSalesTable.setItems(FXCollections.observableArrayList(resolvedData.todaySales));
@@ -545,6 +569,8 @@ public class DashboardController implements Initializable {
         BigDecimal riskValue;
         List<SaleInvoice> todaySales;
         List<ItemBatch> expiringBatches;
+        CustomerDAO.OverdueCreditStats overdueCreditStats;
+        int overdueDays = CreditSettingsDAO.DEFAULT_OVERDUE_DAYS;
     }
 
     private void registerLifecycleHooks() {

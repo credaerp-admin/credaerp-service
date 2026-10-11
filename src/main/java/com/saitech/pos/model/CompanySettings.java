@@ -38,6 +38,8 @@ public class CompanySettings {
     // Printer Settings
     private String defaultPrinterName;
     private String paperSize; // e.g., "Thermal 80mm", "A4"
+    /** AUTO, LANDSCAPE, or PORTRAIT; applies to PDF-backed hard-copy printing. */
+    private String printOrientation = "AUTO";
     private int printFontSize = 11;
     private boolean silentPrint = false;
     private boolean printLogo = true;
@@ -213,6 +215,7 @@ public class CompanySettings {
         copy.setUpdatedAt(updatedAt);
         copy.setDefaultPrinterName(defaultPrinterName);
         copy.setPaperSize(paperSize);
+        copy.setPrintOrientation(printOrientation);
         copy.setPrintFontSize(printFontSize);
         copy.setSilentPrint(silentPrint);
         copy.setPrintLogo(printLogo);

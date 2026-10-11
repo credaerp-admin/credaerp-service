@@ -301,7 +301,7 @@ public class ReportGenerationService {
     }
 
     public ReportResult generateGstr3bFiledVsBooksReport(LocalDate s, LocalDate e) {
-        String taxPeriod = YearMonth.from(s).toString();
+        String taxPeriod = internalTaxPeriod(s, e);
         Map<String, Object> filed = gstFiledReturnDAO.getLatestFiledReturn(taxPeriod, "GSTR3B");
         if (filed == null) return null;
 
@@ -353,7 +353,7 @@ public class ReportGenerationService {
     }
 
     public ReportResult generateGstr1FiledVsBooksReport(LocalDate s, LocalDate e) {
-        String taxPeriod = YearMonth.from(s).toString();
+        String taxPeriod = internalTaxPeriod(s, e);
         Map<String, Object> filed = gstFiledReturnDAO.getLatestFiledReturn(taxPeriod, "GSTR1");
         if (filed == null) return null;
 
@@ -419,7 +419,7 @@ public class ReportGenerationService {
     }
 
     public ReportResult generateGstPeriodOverviewReport(LocalDate s, LocalDate e) {
-        String taxPeriod = YearMonth.from(s).toString();
+        String taxPeriod = internalTaxPeriod(s, e);
         Map<String, Object> period = gstFilingPeriodDAO.getPeriod(taxPeriod);
         if (period == null) {
             gstFilingPeriodDAO.upsertPeriod(taxPeriod);
@@ -440,7 +440,7 @@ public class ReportGenerationService {
         String filed1Info = latestFiled1 != null ? ("Imported " + formatDT(latestFiled1.get("created_at")) + (Objects.toString(latestFiled1.get("arn"), "").isEmpty() ? "" : " | ARN " + latestFiled1.get("arn"))) : "Not imported";
 
         List<List<String>> out = new ArrayList<>();
-        out.add(Arrays.asList("Tax Period", taxPeriod, "Monthly GST return period"));
+        out.add(Arrays.asList("Tax Period", taxPeriod, GstPeriodUtil.isQuarter(taxPeriod) ? "Quarterly GST return period" : "Monthly GST return period"));
         out.add(Arrays.asList("GSTR-1 Status", Objects.toString(period != null ? period.get("gstr1_status") : "OPEN", "OPEN"), "OPEN / EXPORTED"));
         out.add(Arrays.asList("GSTR-3B Status", Objects.toString(period != null ? period.get("gstr3b_status") : "OPEN", "OPEN"), "OPEN / WORKING / FILED"));
         out.add(Arrays.asList("Portal GSTR-2B Imported", formatDT(period != null ? period.get("portal_2b_imported_at") : null), "Import from GST Portal"));
@@ -456,7 +456,7 @@ public class ReportGenerationService {
     }
 
     public ReportResult generateGstReadinessReport(LocalDate s, LocalDate e) {
-        String taxPeriod = YearMonth.from(s).toString();
+        String taxPeriod = internalTaxPeriod(s, e);
         CompanySettings cs = companySettingsDAO.getSettings();
         List<List<String>> rows = new ArrayList<>();
         String gstin = cs != null ? Objects.toString(cs.getGstin(), cs.getGstNo() != null ? cs.getGstNo() : "") : "";
@@ -844,5 +844,10 @@ public class ReportGenerationService {
         if (v instanceof java.sql.Timestamp) return ((java.sql.Timestamp) v).toLocalDateTime().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"));
         if (v instanceof java.util.Date) return new java.sql.Timestamp(((java.util.Date)v).getTime()).toLocalDateTime().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"));
         return String.valueOf(v);
+    }
+
+    private String internalTaxPeriod(LocalDate start, LocalDate end) {
+        String quarter = GstPeriodUtil.quarterForRange(start, end);
+        return quarter != null ? quarter : YearMonth.from(start).toString();
     }
 }

@@ -34,6 +34,9 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
@@ -66,6 +69,7 @@ public class MainController implements Initializable {
     @FXML private Label licenseStatusLabel;
     @FXML private Label sidebarBrandLabel;
     @FXML private Label sidebarIconLabel;
+    @FXML private ImageView sidebarBrandLogo;
     @FXML private Label sidebarSubtitleLabel;
     @FXML private Label taglineLabel;
     @FXML private Label statusBarVersionLabel;
@@ -334,6 +338,7 @@ public class MainController implements Initializable {
             if (pharmacyNameLabel != null) pharmacyNameLabel.setText(businessName);
             if (sidebarBrandLabel != null) sidebarBrandLabel.setText(businessName);
             if (sidebarIconLabel != null) sidebarIconLabel.setText(icon);
+            loadProductLogo(bp.getProductProfile());
             if (taglineLabel != null) taglineLabel.setText(tagline);
             if (sidebarSubtitleLabel != null) {
                 sidebarSubtitleLabel.setText(FeatureFlags.isPharmacy() ? "Pharmacy Management" : "Retail Management");
@@ -351,6 +356,20 @@ public class MainController implements Initializable {
         });
 
         AppExecutor.runTask(brandingTask);
+    }
+
+    private void loadProductLogo(com.saitech.pos.model.ProductProfile product) {
+        if (sidebarBrandLogo == null) return;
+        String logo = product == null ? "credaerp_logo.png" : product.getLogoResource();
+        try {
+            java.net.URL resource = getClass().getResource("/images/" + logo);
+            if (resource == null) return;
+            Image image = new Image(resource.toExternalForm(), 1024, 1024, true, true);
+            sidebarBrandLogo.setImage(image);
+            sidebarBrandLogo.setViewport(new Rectangle2D(0, 280, image.getWidth(), 440));
+        } catch (RuntimeException ex) {
+            logger.warn("Could not load product logo {}", logo, ex);
+        }
     }
 
     /**
@@ -962,7 +981,7 @@ public class MainController implements Initializable {
         if (scene == null || !(scene.getWindow() instanceof Stage stage)) {
             return;
         }
-        String suffix = SessionManager.isTrainingMode() ? " — Training Sandbox" : " — CredaERP";
+        String suffix = SessionManager.isTrainingMode() ? " — Training Sandbox" : " — " + FeatureFlags.getBrandName();
         stage.setTitle(businessName + suffix);
     }
 

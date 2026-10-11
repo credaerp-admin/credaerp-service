@@ -30,6 +30,8 @@ public class PrinterSettingsController implements Initializable {
     @FXML
     private ComboBox<String> paperSizeCombo;
     @FXML
+    private ComboBox<String> orientationCombo;
+    @FXML
     private TextField fontSizeField;
     @FXML
     private CheckBox printLogoCheck;
@@ -157,9 +159,13 @@ public class PrinterSettingsController implements Initializable {
 
     private void setupPaperSizes() {
         paperSizeCombo.setItems(FXCollections.observableArrayList(
-                "Thermal 58mm", "Thermal 80mm", "A4", "Letter", "Receipt 3\""
+                "Thermal 58mm", "Thermal 80mm", "A5", "A4", "Letter", "Receipt 3\""
         ));
         paperSizeCombo.setValue("Thermal 80mm");
+        orientationCombo.setItems(FXCollections.observableArrayList(
+                "Automatic (match document)", "Horizontal (Landscape)", "Vertical (Portrait)"
+        ));
+        orientationCombo.setValue("Automatic (match document)");
     }
 
     private void loadSettings() {
@@ -299,11 +305,12 @@ public class PrinterSettingsController implements Initializable {
         printDoctorCheck.setSelected(cs.isPrintDoctor());
         silentPrintCheck.setSelected(cs.isSilentPrint());
 
-        if ("A4".equals(cs.getPaperSize()) || "Letter".equals(cs.getPaperSize())) {
+        if ("A4".equals(cs.getPaperSize()) || "A5".equals(cs.getPaperSize()) || "Letter".equals(cs.getPaperSize())) {
             normalPrinterRadio.setSelected(true);
         } else {
             thermalPrinterRadio.setSelected(true);
         }
+        orientationCombo.setValue(orientationLabel(cs.getPrintOrientation()));
 
         String pharmacyName = cs.getPharmacyName() != null ? cs.getPharmacyName() : "";
         String fullAddress = cs.getFullAddress() != null ? cs.getFullAddress() : "";
@@ -324,6 +331,7 @@ public class PrinterSettingsController implements Initializable {
         CompanySettings snapshot = currentSettings != null ? currentSettings.copy() : new CompanySettings();
         snapshot.setDefaultPrinterName(normalizePrinterName(printerCombo.getValue()));
         snapshot.setPaperSize(paperSizeCombo.getValue());
+        snapshot.setPrintOrientation(orientationValue(orientationCombo.getValue()));
         snapshot.setPrintFontSize(Integer.parseInt(fontSizeField.getText().trim()));
         snapshot.setPrintLogo(printLogoCheck.isSelected());
         snapshot.setPrintGst(printGstCheck.isSelected());
@@ -332,6 +340,18 @@ public class PrinterSettingsController implements Initializable {
         snapshot.setSilentPrint(silentPrintCheck.isSelected());
         snapshot.setReceiptFooter(footerTextArea.getText() != null ? footerTextArea.getText().trim() : "");
         return snapshot;
+    }
+
+    private String orientationValue(String label) {
+        if ("Horizontal (Landscape)".equals(label)) return "LANDSCAPE";
+        if ("Vertical (Portrait)".equals(label)) return "PORTRAIT";
+        return "AUTO";
+    }
+
+    private String orientationLabel(String value) {
+        if ("LANDSCAPE".equalsIgnoreCase(value)) return "Horizontal (Landscape)";
+        if ("PORTRAIT".equalsIgnoreCase(value)) return "Vertical (Portrait)";
+        return "Automatic (match document)";
     }
 
     private String choosePrinterSelection(List<String> printerNames, String... candidates) {
@@ -350,6 +370,7 @@ public class PrinterSettingsController implements Initializable {
 
     private void setFormBusy(boolean busy) {
         if (paperSizeCombo != null) paperSizeCombo.setDisable(busy);
+        if (orientationCombo != null) orientationCombo.setDisable(busy);
         if (fontSizeField != null) fontSizeField.setDisable(busy);
         if (printLogoCheck != null) printLogoCheck.setDisable(busy);
         if (printGstCheck != null) printGstCheck.setDisable(busy);

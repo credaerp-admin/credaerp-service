@@ -9,6 +9,7 @@ import com.saitech.pos.util.TenantContext;
 import com.saitech.pos.dao.BusinessProfileDAO;
 import com.saitech.pos.model.BusinessVertical;
 import com.saitech.pos.model.BusinessProfile;
+import com.saitech.pos.model.ProductProfile;
 import javafx.collections.FXCollections;
 import javafx.scene.control.ComboBox;
 import javafx.fxml.FXML;
@@ -31,6 +32,7 @@ public class FirstBrandingController {
     @FXML private TextField adminUsernameField;
     @FXML private PasswordField adminPasswordField;
     @FXML private ComboBox<BusinessVertical> verticalComboBox;
+    @FXML private ComboBox<ProductProfile> productProfileComboBox;
     @FXML private Label statusLabel;
 
     private CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
@@ -40,6 +42,8 @@ public class FirstBrandingController {
     public void initialize() {
         verticalComboBox.setItems(FXCollections.observableArrayList(BusinessVertical.values()));
         verticalComboBox.setValue(BusinessVertical.PHARMACY); // Default
+        productProfileComboBox.setItems(FXCollections.observableArrayList(ProductProfile.values()));
+        productProfileComboBox.setValue(ProductProfile.CREDERP);
         
         // If users already exist, hide the admin setup box
         if (userDAO.hasAnyUsers()) {
@@ -88,6 +92,11 @@ public class FirstBrandingController {
         BusinessVertical selectedVertical = verticalComboBox.getValue();
         if (selectedVertical == null) {
             statusLabel.setText("Please select a business vertical.");
+            return;
+        }
+        ProductProfile selectedProduct = productProfileComboBox.getValue();
+        if (selectedProduct == null) {
+            statusLabel.setText("Please select a product profile.");
             return;
         }
 
@@ -148,6 +157,7 @@ public class FirstBrandingController {
             }
             profile.setBusinessName(pharmacyName);
             profile.setVertical(selectedVertical);
+            profile.setProductProfile(selectedProduct);
             profile.setActive(true);
             if (!profileDAO.save(profile)) {
                 statusLabel.setText("Branding was saved, but the business profile could not be completed. Please retry.");

@@ -32,9 +32,6 @@ public enum BusinessVertical {
     JEWELLERY("Jewellery & Accessories", "💍", "Shining Retail Efficiency",
             false, false, false, false, false,
             new BusinessCapabilities(true, false, false, true, false, false, false, false, true)),
-    WHOLESALE("Wholesale & Distribution", "🏢", "High-Volume Trade, Controlled.",
-            false, false, false, false, false,
-            new BusinessCapabilities(false, false, false, true, true, true, true, true, false)),
     GENERAL("General Retail", "🏪", "Your Complete POS Solution",
             false, false, false, false, false,
             new BusinessCapabilities(false, false, false, false, false, false, false, false, true));

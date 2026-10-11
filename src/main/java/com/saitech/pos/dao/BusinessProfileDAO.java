@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.BusinessProfile;
 import com.saitech.pos.model.BusinessVertical;
+import com.saitech.pos.model.ProductProfile;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.TenantContext;
 import org.slf4j.Logger;
@@ -25,7 +26,7 @@ public class BusinessProfileDAO {
      * Returns a default PHARMACY profile if none exists (backward compatibility).
      */
     public BusinessProfile getProfile() {
-        String sql = "SELECT id, vertical, business_name, tagline, icon_emoji, created_at "
+        String sql = "SELECT id, vertical, product_key, business_name, tagline, icon_emoji, created_at "
                 + "FROM business_profile WHERE tenant_id = ? LIMIT 1";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -44,6 +45,7 @@ public class BusinessProfileDAO {
         // Default: backward-compatible pharmacy profile
         BusinessProfile defaultProfile = new BusinessProfile();
         defaultProfile.setVertical(BusinessVertical.PHARMACY);
+        defaultProfile.setProductProfile(ProductProfile.CREDERP);
         defaultProfile.setBusinessName("CredaERP Pharmacy");
         defaultProfile.setIconEmoji("💊");
         return defaultProfile;
@@ -60,16 +62,17 @@ public class BusinessProfileDAO {
     }
 
     private boolean insert(BusinessProfile profile) {
-        String sql = "INSERT INTO business_profile (vertical, business_name, tagline, icon_emoji, tenant_id) "
-                + "VALUES (?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO business_profile (vertical, product_key, business_name, tagline, icon_emoji, tenant_id) "
+                + "VALUES (?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, profile.getVertical().name());
-            ps.setString(2, profile.getBusinessName());
-            ps.setString(3, profile.getTagline());
-            ps.setString(4, profile.getEffectiveIcon());
-            ps.setInt(5, TenantContext.getCurrentTenantId());
+            ps.setString(2, profile.getProductProfile().name());
+            ps.setString(3, profile.getBusinessName());
+            ps.setString(4, profile.getTagline());
+            ps.setString(5, profile.getEffectiveIcon());
+            ps.setInt(6, TenantContext.getCurrentTenantId());
             int affected = ps.executeUpdate();
             if (affected > 0) {
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -86,17 +89,18 @@ public class BusinessProfileDAO {
     }
 
     private boolean update(BusinessProfile profile) {
-        String sql = "UPDATE business_profile SET vertical = ?, business_name = ?, tagline = ?, icon_emoji = ? "
+        String sql = "UPDATE business_profile SET vertical = ?, product_key = ?, business_name = ?, tagline = ?, icon_emoji = ? "
                 + "WHERE id = ? AND tenant_id = ?";
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, profile.getVertical().name());
-            ps.setString(2, profile.getBusinessName());
-            ps.setString(3, profile.getTagline());
-            ps.setString(4, profile.getEffectiveIcon());
-            ps.setInt(5, profile.getId());
-            ps.setInt(6, TenantContext.getCurrentTenantId());
+            ps.setString(2, profile.getProductProfile().name());
+            ps.setString(3, profile.getBusinessName());
+            ps.setString(4, profile.getTagline());
+            ps.setString(5, profile.getEffectiveIcon());
+            ps.setInt(6, profile.getId());
+            ps.setInt(7, TenantContext.getCurrentTenantId());
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
             logger.error("Error updating business profile: {}", e.getMessage(), e);
@@ -125,6 +129,7 @@ public class BusinessProfileDAO {
         BusinessProfile bp = new BusinessProfile();
         bp.setId(rs.getInt("id"));
         bp.setVertical(BusinessVertical.fromString(rs.getString("vertical")));
+        bp.setProductProfile(ProductProfile.fromString(rs.getString("product_key")));
         bp.setBusinessName(rs.getString("business_name"));
         bp.setTagline(rs.getString("tagline"));
         bp.setIconEmoji(rs.getString("icon_emoji"));

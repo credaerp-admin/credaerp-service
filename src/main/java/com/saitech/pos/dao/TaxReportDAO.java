@@ -965,7 +965,7 @@ public class TaxReportDAO {
                 "       reverse_charge, document_type, invoice_type, original_invoice_no, original_invoice_date, sales_invoice_id " +
                 "FROM prepared_rows WHERE section IN ('B2B', 'B2CL', 'B2BA', 'B2CLA') " +
                 "UNION ALL " +
-                "SELECT 'B2CS' AS section, 'SUMMARY' AS invoice_no, MAX(invoice_date) AS invoice_date, 'URP' AS gstin, " +
+                "SELECT CASE WHEN section = 'B2CSA' THEN 'B2CSA' ELSE 'B2CS' END AS section, 'SUMMARY' AS invoice_no, MAX(invoice_date) AS invoice_date, 'URP' AS gstin, " +
                 "       'B2C Small Supplies' AS recipient_name, pos_state_code, supply_nature, rate, " +
                 "       SUM(taxable_value) AS taxable_value, SUM(total_cgst) AS total_cgst, SUM(total_sgst) AS total_sgst, SUM(total_igst) AS total_igst, SUM(total_tax) AS total_tax, SUM(cess_amount) AS cess_amount, SUM(total_value) AS total_value, SUM(total_value) AS total_invoice_value, SUM(document_count) AS document_count, " +
                 "       FALSE AS reverse_charge, 'INV' AS document_type, 'REGULAR' AS invoice_type, NULL AS original_invoice_no, NULL AS original_invoice_date, NULL AS sales_invoice_id " +
@@ -976,7 +976,7 @@ public class TaxReportDAO {
                 "  SELECT section, invoice_date, pos_state_code, supply_nature, rate, -taxable_value, -total_cgst, -total_sgst, -total_igst, -total_tax, -cess_amount, -total_value, 0 AS document_count " +
                 "  FROM prepared_notes WHERE section = 'B2CS_RETURN'" +
                 ") b2cs_net " +
-                "GROUP BY pos_state_code, supply_nature, rate " +
+                "GROUP BY CASE WHEN section = 'B2CSA' THEN 'B2CSA' ELSE 'B2CS' END, pos_state_code, supply_nature, rate " +
                 "UNION ALL " +
                 "SELECT section, invoice_no, invoice_date, gstin, recipient_name, pos_state_code, supply_nature, rate, " +
                 "       taxable_value, total_cgst, total_sgst, total_igst, total_tax, cess_amount, total_value, total_value AS total_invoice_value, 1 AS document_count, " +
@@ -1340,7 +1340,7 @@ public class TaxReportDAO {
                 "  FROM purchase_invoice pinv " +
                 "  JOIN purchase_item pitem ON pinv.id = pitem.purchase_id AND pinv.tenant_id = pitem.tenant_id " +
                 "  LEFT JOIN vendor v ON pinv.vendor_id = v.id AND v.tenant_id = pinv.tenant_id " +
-                "  WHERE pinv.tenant_id = ? AND (pinv.itc_claim_status = 'CLAIMED' OR EXISTS (SELECT 1 FROM gst_portal_purchase_doc g WHERE g.tenant_id = pinv.tenant_id AND g.supplier_gstin = COALESCE(v.gst_no, '') AND g.document_number = pinv.invoice_no AND g.tax_period = ?)) " +
+                "  WHERE pinv.tenant_id = ? AND (pinv.is_reverse_charge = TRUE OR pinv.itc_claim_status = 'CLAIMED' OR EXISTS (SELECT 1 FROM gst_portal_purchase_doc g WHERE g.tenant_id = pinv.tenant_id AND g.supplier_gstin = COALESCE(v.gst_no, '') AND g.document_number = pinv.invoice_no AND g.tax_period = ?)) " +
                 "  UNION ALL " +
                 "  SELECT " +
                 "    pr.purchase_id as purchase_invoice_id, " +

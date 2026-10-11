@@ -310,7 +310,7 @@ final class PrintDesignSupport {
     }
 
     static Label createBrandFooter() {
-        Label footer = new Label("Powered by CredaERP");
+        Label footer = new Label("Powered by " + FeatureFlags.getBrandName());
         footer.setMaxWidth(Double.MAX_VALUE);
         footer.setAlignment(Pos.CENTER);
         footer.setPadding(new Insets(5, 0, 0, 0));
