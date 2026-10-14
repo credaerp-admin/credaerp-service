@@ -45,6 +45,17 @@ FAT_JAR="${FAT_JAR:-credaerp-${PROJECT_VERSION}.jar}"
 echo "Packaging Maven project..."
 mvn clean package -DskipTests
 
+echo "Verifying required application classes in ${FAT_JAR}..."
+for REQUIRED_CLASS in \
+    "com/saitech/pos/util/QueryResultCache.class" \
+    "com/saitech/pos/util/QueryResultCache\$CacheEntry.class" \
+    "com/saitech/pos/util/CacheStats.class"; do
+    if ! jar tf "target/${FAT_JAR}" | grep -Fqx "$REQUIRED_CLASS"; then
+        echo "ERROR: ${FAT_JAR} is missing ${REQUIRED_CLASS}. Refusing to package an incomplete installer."
+        exit 1
+    fi
+done
+
 echo "Cleaning output directory..."
 rm -rf "$OUTPUT_DIR"
 mkdir -p "$OUTPUT_DIR"

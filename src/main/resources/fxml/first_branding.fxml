@@ -25,6 +25,7 @@
         <ComboBox fx:id="productProfileComboBox" promptText="Select Creda Product" maxWidth="Infinity"
                   style="-fx-background-color: #2d3436; -fx-text-fill: white; -fx-background-radius: 8; -fx-padding: 5;"/>
         <ComboBox fx:id="verticalComboBox" promptText="Select Business Vertical" maxWidth="Infinity"
+                  visible="false" managed="false"
                   style="-fx-background-color: #2d3436; -fx-text-fill: white; -fx-background-radius: 8; -fx-padding: 5;"/>
     </VBox>
 

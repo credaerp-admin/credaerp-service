@@ -14,6 +14,8 @@ import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,6 +27,8 @@ public class DashboardDAO {
      * Prevents thundering-herd from Stale-While-Revalidate cache hits.
      */
     private static final java.util.concurrent.ConcurrentHashMap<Integer, AtomicBoolean> refreshGuards = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Single-flight guard for cold loads; a cache miss must not fan out into N identical DB reads. */
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, CompletableFuture<DashboardStats>> coldLoads = new java.util.concurrent.ConcurrentHashMap<>();
 
     public DashboardStats getDashboardStats() {
         int tenantId = TenantContext.getCurrentTenantId();
@@ -36,9 +40,39 @@ public class DashboardDAO {
             return cached;
         }
 
-        // 2. Cold start — blocking aggregation
-        logger.info("Dashboard cold start: Aggregating stats for tenant {}...", tenantId);
-        return performAggregation(tenantId);
+        // Writes and MV refreshes deliberately preserve the last snapshot.
+        // Serve it immediately while one bounded refresh runs in the
+        // background; only a tenant with no recent snapshot does a cold load.
+        DashboardStats stale = DashboardCache.getStale(tenantId);
+        if (stale != null) {
+            triggerAsyncRefresh(tenantId);
+            return stale;
+        }
+
+        // 2. Cold start — allow only one aggregation per tenant. Dashboard
+        // screens can initialize more than once during navigation and a cold
+        // miss must not turn into a database connection/query storm.
+        CompletableFuture<DashboardStats> load = new CompletableFuture<>();
+        CompletableFuture<DashboardStats> existing = coldLoads.putIfAbsent(tenantId, load);
+        if (existing != null) {
+            try {
+                return existing.join();
+            } catch (CompletionException e) {
+                return new DashboardStats();
+            }
+        }
+
+        try {
+            logger.info("Dashboard cold start: Aggregating stats for tenant {}...", tenantId);
+            DashboardStats stats = performAggregation(tenantId);
+            load.complete(stats);
+            return stats;
+        } catch (RuntimeException e) {
+            load.completeExceptionally(e);
+            throw e;
+        } finally {
+            coldLoads.remove(tenantId, load);
+        }
     }
 
     /**
@@ -76,10 +110,21 @@ public class DashboardDAO {
 
         try (Connection conn = DatabaseUtil.getConnection()) {
             // Step 1: Read historical/static stats from materialized view (fast, <100ms)
-            fetchMvwStats(conn, tenantId, stats);
+            boolean querySucceeded = fetchMvwStats(conn, tenantId, stats);
+            // A successful query with no row is a valid empty-tenant result.
+            // Cache it too; otherwise a new/empty tenant causes a cold-load
+            // storm on every dashboard refresh.
+            if (querySucceeded) {
+                DashboardCache.put(tenantId, stats);
+            }
 
         } catch (SQLException e) {
             logger.error("Dashboard aggregation failed for tenant {}", tenantId, e);
+            // Keep a bounded stale/empty snapshot so a transient lock or pool
+            // failure does not turn every navigation into another cold,
+            // synchronous retry. A cache hit still triggers the guarded
+            // asynchronous refresh path.
+            DashboardCache.putIfAbsent(tenantId, stats);
             // Return whatever partial data was collected
         }
 
@@ -90,10 +135,6 @@ public class DashboardDAO {
             logger.debug("Dashboard aggregation completed in {} ms.", duration);
         }
 
-        // Only cache if we actually have some data (avoid caching zeros from a failed fetch)
-        if (stats.getTotalItems() > 0 || stats.getTodaySale().compareTo(BigDecimal.ZERO) > 0) {
-            DashboardCache.put(tenantId, stats);
-        }
         return stats;
     }
 
@@ -101,7 +142,7 @@ public class DashboardDAO {
      * Reads all pre-aggregated stats from the materialized view mvw_dashboard_stats.
      * This is always fast since it reads a single pre-computed row.
      */
-    private void fetchMvwStats(Connection conn, int tenantId, DashboardStats stats) throws SQLException {
+    private boolean fetchMvwStats(Connection conn, int tenantId, DashboardStats stats) throws SQLException {
         String mvwSql =
             "SELECT total_items, low_stock_items, total_customers, total_vendors, " +
             "       held_sales_count, held_sales_value, advance_orders_active, advance_orders_ready, " +
@@ -111,25 +152,20 @@ public class DashboardDAO {
             "FROM mvw_dashboard_stats WHERE tenant_id = ?";
  
         try (PreparedStatement ps = conn.prepareStatement(mvwSql)) {
+            // Dashboard reads should fail fast under database contention and
+            // leave the UI responsive; the next refresh can retry.
+            ps.setQueryTimeout(Math.min(5, Math.max(1, com.saitech.pos.util.Constants.DB_STATEMENT_TIMEOUT_MS / 1000)));
             ps.setInt(1, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     mapMvwRow(rs, stats);
+                    return true;
                 } else {
-                    // FALLBACK: If MV is empty for this tenant (e.g. fresh install), trigger a synchronous refresh
-                    // for the first load to ensure charts are populated.
-                    logger.warn("Dashboard MV is empty for tenant {}. Performing urgent synchronous refresh...", tenantId);
-                    DatabaseUtil.refreshDashboardMaterializedView(false);
-                    
-                    // Re-try once
-                    try (PreparedStatement ps2 = conn.prepareStatement(mvwSql)) {
-                        ps2.setInt(1, tenantId);
-                        try (ResultSet rs2 = ps2.executeQuery()) {
-                            if (rs2.next()) {
-                                mapMvwRow(rs2, stats);
-                            }
-                        }
-                    }
+                    // MV refresh is maintenance work and must never run in a
+                    // user-facing dashboard read transaction. A maintenance
+                    // job/event will populate the row asynchronously.
+                    logger.warn("Dashboard MV has no row for tenant {}; returning empty dashboard snapshot", tenantId);
+                    return true;
                 }
             }
         }
@@ -174,6 +210,7 @@ public class DashboardDAO {
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setQueryTimeout(dashboardQueryTimeoutSeconds());
             ps.setInt(1, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
@@ -199,6 +236,7 @@ public class DashboardDAO {
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setQueryTimeout(dashboardQueryTimeoutSeconds());
             ps.setInt(1, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
@@ -217,6 +255,7 @@ public class DashboardDAO {
 
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setQueryTimeout(dashboardQueryTimeoutSeconds());
             ps.setInt(1, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
@@ -247,6 +286,10 @@ public class DashboardDAO {
             logger.error("Error parsing dashboard JSON trend data", e);
         }
         return result;
+    }
+
+    private int dashboardQueryTimeoutSeconds() {
+        return Math.min(5, Math.max(1, com.saitech.pos.util.Constants.DB_STATEMENT_TIMEOUT_MS / 1000));
     }
 
     private Map<String, Object> parseJsonToRawMap(String json) {

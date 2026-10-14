@@ -17,6 +17,8 @@ public class LicenseInfo {
     private LocalDate activationDate;
     private LocalDate expiryDate;
     private String hardwareFingerprint;
+    /** Product profile this signed license was issued for. */
+    private ProductProfile productProfile;
     private String licenseType; // TRIAL, STANDARD, PREMIUM
     private int maxUsers;
     private LocalDateTime lastValidatedAt;

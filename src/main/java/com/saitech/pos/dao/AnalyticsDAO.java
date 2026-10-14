@@ -1079,6 +1079,8 @@ public class AnalyticsDAO {
                      "LEFT JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
                      "LEFT JOIN customer c ON si.customer_id = c.id AND c.tenant_id = si.tenant_id " +
                      "WHERE sr.refund_mode = 'CREDIT_NOTE' " +
+                     "AND sr.credit_status = 'Available' " +
+                     "AND COALESCE(sr.redeemable_amount, 0) > 0 " +
                      "AND sr.tenant_id = ? " +
                      "ORDER BY sr.return_date DESC";
         
@@ -1133,7 +1135,7 @@ public class AnalyticsDAO {
                       "  FROM sales_invoice s" +
                       "  LEFT JOIN customer c ON s.customer_id = c.id AND c.tenant_id = s.tenant_id" +
                       "  LEFT JOIN (" +
-                      "    SELECT sales_id, SUM(((quantity * COALESCE(unit_ratio, 1) + COALESCE(loose_quantity, 0))::numeric / NULLIF(COALESCE(unit_ratio, 1), 0)) * COALESCE(purchase_rate, 0)) as total_cost" +
+                      "    SELECT sales_id, SUM((((quantity + COALESCE(free_quantity, 0)) * COALESCE(unit_ratio, 1) + COALESCE(loose_quantity, 0))::numeric / NULLIF(COALESCE(unit_ratio, 1), 0)) * COALESCE(purchase_rate, 0)) as total_cost" +
                       "    FROM sales_item WHERE tenant_id = ? GROUP BY sales_id" +
                       "  ) cost_agg ON s.id = cost_agg.sales_id" +
                       "  WHERE s.invoice_date >= ? AND s.invoice_date <= ? AND s.tenant_id = ?" +
@@ -1152,7 +1154,7 @@ public class AnalyticsDAO {
                       "    SELECT sri.return_id," +
                       "      SUM(COALESCE(sri.taxable_value, 0)) as total_taxable," +
                       "      SUM(COALESCE(sri.tax_amount, 0)) as total_tax," +
-                      "      SUM(((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0)) as total_cost" +
+                      "      SUM((((sri.quantity + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0)) as total_cost" +
                       "    FROM sales_return_item sri" +
                       "    JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id" +
                       "    WHERE sri.tenant_id = ? GROUP BY sri.return_id" +
@@ -1218,17 +1220,19 @@ public class AnalyticsDAO {
 
     public Map<String, BigDecimal> getProfitLossSummary(LocalDateTime start, LocalDateTime end) {
         Map<String, BigDecimal> summary = new HashMap<>();
-        String salesSql = "SELECT SUM(net_amount) as total_sales, SUM(discount_amount) as total_discount FROM sales_invoice " +
-                          "WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ? AND (status IS NULL OR status != 'Cancelled')";
+        String salesSql = "SELECT COALESCE(SUM(si.net_amount), 0) - COALESCE((SELECT SUM(sr.net_amount) FROM sales_return sr " +
+                          "WHERE sr.tenant_id = si.tenant_id AND sr.return_date >= ? AND sr.return_date <= ?), 0) AS total_sales, " +
+                          "COALESCE(SUM(si.discount_amount), 0) AS total_discount FROM sales_invoice si " +
+                          "WHERE si.invoice_date >= ? AND si.invoice_date <= ? AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled')";
         String purchaseSql = "SELECT SUM(net_amount) as total_purchases FROM purchase_invoice " +
                              "WHERE invoice_date >= ? AND invoice_date <= ? AND tenant_id = ?";
         String profitSql = "WITH profit_base AS ( " +
-                           "  SELECT si.taxable_value - (((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0)) as profit " +
+                           "  SELECT si.taxable_value - (((((si.quantity + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0)) as profit " +
                            "  FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                            "  WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? AND sinv.tenant_id = ? " +
                            "    AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
                            "  UNION ALL " +
-                           "  SELECT -(sri.taxable_value - (((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
+                           "  SELECT -(sri.taxable_value - (((((sri.quantity + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
                            "  FROM sales_return_item sri " +
                            "  JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                            "  JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +
@@ -1240,7 +1244,9 @@ public class AnalyticsDAO {
             try (PreparedStatement ps = conn.prepareStatement(salesSql)) {
                 ps.setTimestamp(1, Timestamp.valueOf(start));
                 ps.setTimestamp(2, Timestamp.valueOf(end));
-                ps.setInt(3, tenantId);
+                ps.setTimestamp(3, Timestamp.valueOf(start));
+                ps.setTimestamp(4, Timestamp.valueOf(end));
+                ps.setInt(5, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         summary.put("totalSales", JdbcUtil.safeGetBigDecimal(rs, "total_sales"));

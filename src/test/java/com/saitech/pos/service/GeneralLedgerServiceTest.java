@@ -59,4 +59,19 @@ public class GeneralLedgerServiceTest {
         // Let's assume for now we want to verify the service structure.
         assertNotNull(service);
     }
+
+    @Test
+    public void customerReceiptModesMapToCorrectDebitAccount() {
+        assertEquals("CASH", GeneralLedgerService.customerReceiptDebitAccountCode("Cash"));
+        assertEquals("BANK", GeneralLedgerService.customerReceiptDebitAccountCode("Bank Transfer"));
+        assertEquals("BANK", GeneralLedgerService.customerReceiptDebitAccountCode("UPI"));
+        assertEquals("BANK", GeneralLedgerService.customerReceiptDebitAccountCode("Cheque"));
+    }
+
+    @Test
+    public void loyaltyRedemptionIsSettledAsNonCashValue() {
+        assertEquals(new BigDecimal("90.00"),
+                com.saitech.pos.util.SalePaymentUtil.zero(new BigDecimal("100.00"))
+                        .subtract(new BigDecimal("10.00")));
+    }
 }

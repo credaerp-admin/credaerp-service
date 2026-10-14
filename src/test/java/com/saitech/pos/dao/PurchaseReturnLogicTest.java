@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.sql.*;
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.lang.reflect.Field;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -32,7 +33,7 @@ class PurchaseReturnLogicTest {
     private ResultSet mockResultSet;
 
     @BeforeEach
-    void setUp() throws SQLException {
+    void setUp() throws Exception {
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedSessionManager = mockStatic(SessionManager.class);
         mockedTenantContext = mockStatic(TenantContext.class);
@@ -50,8 +51,9 @@ class PurchaseReturnLogicTest {
         PreparedStatement qtyPs = mock(PreparedStatement.class);
         ResultSet qtyRs = mock(ResultSet.class);
         when(qtyRs.next()).thenReturn(true, false);
-        when(qtyRs.getInt("invoiced_qty")).thenReturn(10);
-        when(qtyRs.getInt("adjusted_qty")).thenReturn(0);
+        // The arithmetic query returns NUMERIC; mirror the production JDBC type.
+        when(qtyRs.getBigDecimal("invoiced_qty")).thenReturn(new BigDecimal("10"));
+        when(qtyRs.getBigDecimal("adjusted_qty")).thenReturn(BigDecimal.ZERO);
         when(qtyPs.executeQuery()).thenReturn(qtyRs);
 
         // Counter Prepared Statement & ResultSet
@@ -108,6 +110,13 @@ class PurchaseReturnLogicTest {
         });
 
         purchaseReturnDAO = new PurchaseReturnDAO();
+        // This test isolates return orchestration. Keep the ledger boundary
+        // mocked so a JDBC ResultSet fixture is not mistaken for a live ledger.
+        VendorLedgerDAO vendorLedgerDAO = mock(VendorLedgerDAO.class);
+        when(vendorLedgerDAO.postEntry(any(Connection.class), any(VendorLedgerEntry.class))).thenReturn(true);
+        Field ledgerField = PurchaseReturnDAO.class.getDeclaredField("vendorLedgerDAO");
+        ledgerField.setAccessible(true);
+        ledgerField.set(purchaseReturnDAO, vendorLedgerDAO);
     }
 
     @AfterEach

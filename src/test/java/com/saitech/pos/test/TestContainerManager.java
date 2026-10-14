@@ -3,6 +3,7 @@ package com.saitech.pos.test;
 import org.testcontainers.containers.PostgreSQLContainer;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.DatabaseInitializer;
+import com.saitech.pos.util.AppExecutor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,6 +19,9 @@ public class TestContainerManager {
 
     public static synchronized void startContainer() {
         if (!initialized) {
+            // DatabaseInitializer uses this flag to run migrations without
+            // starting production background workers during tests.
+            System.setProperty("pos.test.mode", "true");
             try {
                 logger.info("Attempting to start PostgreSQL Testcontainer...");
                 postgres.start();
@@ -42,5 +46,10 @@ public class TestContainerManager {
             
             initialized = true;
         }
+    }
+
+    public static synchronized void shutdown() {
+        AppExecutor.shutdown();
+        DatabaseUtil.closePool();
     }
 }

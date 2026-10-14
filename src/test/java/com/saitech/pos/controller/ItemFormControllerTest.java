@@ -88,6 +88,7 @@ public class ItemFormControllerTest extends BaseControllerTest {
         Item item = new Item();
         item.setRatio(new BigDecimal("10"));
         item.setLooseSale(true);
+        item.setUnitCode("TAB");
         item.setMarkupPercentage(new BigDecimal("15.5"));
         item.setNote("Keep in cool place");
         item.setNetContent("10ml");

@@ -181,6 +181,8 @@ public class ItemFormController {
 
     @FXML
     public void initialize() {
+        if (!com.saitech.pos.util.AuthorizationService.can(
+                com.saitech.pos.util.Permission.MASTER_DATA_EDIT)) return;
         setupComboBoxes();
         setupAutocomplete();
         setupInputListeners();

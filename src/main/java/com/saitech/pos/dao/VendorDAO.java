@@ -288,7 +288,7 @@ public class VendorDAO {
         if (total == null) {
             String legacyQuery = "SELECT COALESCE(opening_balance, 0) + " +
                            "COALESCE((SELECT SUM(balance_amount) FROM purchase_invoice WHERE vendor_id = ? AND tenant_id = ?), 0) - " +
-                           "COALESCE((SELECT SUM(net_amount) FROM purchase_return WHERE vendor_id = ? AND (LOWER(claim_status) IN ('settled', 'closed', 'processed')) AND tenant_id = ?), 0) " +
+                           "COALESCE((SELECT SUM(net_amount) FROM purchase_return WHERE vendor_id = ? AND (LOWER(claim_status) IN ('settled', 'closed', 'processed')) AND COALESCE(financial_impact_applied, FALSE) = TRUE AND tenant_id = ?), 0) " +
                            "FROM vendor WHERE id = ? AND tenant_id = ?";
             
             try (PreparedStatement ps = conn.prepareStatement(legacyQuery)) {

@@ -232,6 +232,27 @@
                     <TextField fx:id="geminiModelField" promptText="gemini-3.6-flash" GridPane.rowIndex="1" GridPane.columnIndex="1" />
                 </GridPane>
             </TitledPane>
+
+            <TitledPane fx:id="ownerReportSettingsPane" text="Owner Daily Operations Report" expanded="true">
+                <VBox spacing="8" style="-fx-padding: 10;">
+                    <Label text="Automatically email the owner a daily sales, returns, procurement, payment, inventory and accounting report using Gmail." style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" wrapText="true" />
+                    <CheckBox fx:id="ownerReportEnabledCheck" text="Enable automatic owner report delivery" />
+                    <GridPane hgap="10" vgap="8">
+                        <columnConstraints><ColumnConstraints prefWidth="150"/><ColumnConstraints hgrow="ALWAYS"/></columnConstraints>
+                        <Label text="Email Provider" GridPane.rowIndex="0" GridPane.columnIndex="0"/><ComboBox fx:id="ownerReportProviderCombo" value="Gmail" disable="true" GridPane.rowIndex="0" GridPane.columnIndex="1"/>
+                        <Label text="SMTP Host" GridPane.rowIndex="1" GridPane.columnIndex="0"/><TextField fx:id="ownerReportSmtpHostField" promptText="Filled automatically for common providers" GridPane.rowIndex="1" GridPane.columnIndex="1"/>
+                        <Label text="SMTP Port" GridPane.rowIndex="2" GridPane.columnIndex="0"/><TextField fx:id="ownerReportSmtpPortField" promptText="587" GridPane.rowIndex="2" GridPane.columnIndex="1"/>
+                        <Label text="SMTP Username" GridPane.rowIndex="3" GridPane.columnIndex="0"/><TextField fx:id="ownerReportSmtpUsernameField" GridPane.rowIndex="3" GridPane.columnIndex="1"/>
+                        <Label text="SMTP Password" GridPane.rowIndex="4" GridPane.columnIndex="0"/><PasswordField fx:id="ownerReportSmtpPasswordField" promptText="Use an app password when required" GridPane.rowIndex="4" GridPane.columnIndex="1"/>
+                        <Label text="From Address" GridPane.rowIndex="5" GridPane.columnIndex="0"/><TextField fx:id="ownerReportSmtpFromField" promptText="Usually the SMTP username" GridPane.rowIndex="5" GridPane.columnIndex="1"/>
+                        <Label text="Owner Recipient(s)" GridPane.rowIndex="6" GridPane.columnIndex="0"/><TextField fx:id="ownerReportRecipientField" promptText="owner@example.com, accountant@example.com" GridPane.rowIndex="6" GridPane.columnIndex="1"/>
+                        <Label text="Send Time" GridPane.rowIndex="7" GridPane.columnIndex="0"/>
+                        <HBox spacing="6" GridPane.rowIndex="7" GridPane.columnIndex="1"><Spinner fx:id="ownerReportHourSpinner" prefWidth="80"/><Label text=":"/><Spinner fx:id="ownerReportMinuteSpinner" prefWidth="80"/></HBox>
+                    </GridPane>
+                    <HBox spacing="10" alignment="CENTER_LEFT"><Button text="How to set up Gmail" onAction="#handleOwnerReportSetupGuide"/><Button fx:id="ownerReportTestButton" text="Send Test Email" onAction="#handleTestOwnerReportEmail" style="-fx-background-color: #2563eb; -fx-text-fill: white;"/><Label fx:id="ownerReportStatusLabel" text="No owner report has been generated yet." wrapText="true" style="-fx-text-fill: #475569; -fx-font-size: 11px;"/></HBox>
+                    <Label text="Use a Google App Password in the SMTP Password field. Your normal Gmail password will not work. Configure this section as Administrator." style="-fx-text-fill: #7f8c8d; -fx-font-size: 11px;" wrapText="true" />
+                </VBox>
+            </TitledPane>
         </VBox>
     </ScrollPane>
 

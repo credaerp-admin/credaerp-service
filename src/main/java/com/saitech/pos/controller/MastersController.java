@@ -21,13 +21,14 @@ public class MastersController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
-        // Initialization if needed
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(
+                com.saitech.pos.util.Permission.SYSTEM_SETTINGS, null)) return;
     }
 
     @FXML
     private void handleUserSetup() {
         try {
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/user_management.fxml"));
+            FXMLLoader loader = createSettingsLoader("/fxml/user_management.fxml");
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("User Management - Staff Accounts & Roles");
@@ -51,7 +52,7 @@ public class MastersController implements Initializable {
     @FXML
     private void handleCompanySetup() {
         try {
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/company_profile.fxml"));
+            FXMLLoader loader = createSettingsLoader("/fxml/company_profile.fxml");
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("Pharmacy Profile - Company Details");
@@ -69,7 +70,7 @@ public class MastersController implements Initializable {
     @FXML
     private void handleDBSetup() {
         try {
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/database_settings.fxml"));
+            FXMLLoader loader = createSettingsLoader("/fxml/database_settings.fxml");
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("Backup & Restore - Database Maintenance");
@@ -87,7 +88,7 @@ public class MastersController implements Initializable {
     @FXML
     private void handlePrinterSetup() {
         try {
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/printer_settings.fxml"));
+            FXMLLoader loader = createSettingsLoader("/fxml/printer_settings.fxml");
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("Printer Settings - Bill Printing Configuration");
@@ -105,7 +106,7 @@ public class MastersController implements Initializable {
     @FXML
     private void handleLoyaltySetup() {
         try {
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/loyalty_settings.fxml"));
+            FXMLLoader loader = createSettingsLoader("/fxml/loyalty_settings.fxml");
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("Loyalty Program - Points & Rewards Configuration");
@@ -123,7 +124,7 @@ public class MastersController implements Initializable {
     @FXML
     private void handleLogSetup() {
         try {
-            FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/audit_logs.fxml"));
+            FXMLLoader loader = createSettingsLoader("/fxml/audit_logs.fxml");
             VBox page = loader.load();
             Stage dialogStage = new Stage();
             dialogStage.setTitle("Audit Logs - System Activity History");
@@ -136,5 +137,13 @@ public class MastersController implements Initializable {
             logger.error("Error opening Audit Logs dialog", e);
             AlertUtil.showError("Error", "Could not open Audit Logs: " + e.getMessage());
         }
+    }
+
+    private FXMLLoader createSettingsLoader(String resource) {
+        URL url = getClass().getResource(resource);
+        if (url == null) throw new IllegalStateException("Settings view not found: " + resource);
+        FXMLLoader loader = new FXMLLoader(url);
+        loader.setClassLoader(getClass().getClassLoader());
+        return loader;
     }
 }

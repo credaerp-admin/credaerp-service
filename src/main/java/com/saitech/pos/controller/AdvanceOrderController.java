@@ -124,6 +124,10 @@ public class AdvanceOrderController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(
+                com.saitech.pos.util.Permission.SALES, rootPane)
+                || !com.saitech.pos.util.LicenseManager.hasFeature(
+                com.saitech.pos.model.LicenseFeature.ADVANCE_ORDERS)) return;
         setupTable();
         setupSearch();
         setupTabs();

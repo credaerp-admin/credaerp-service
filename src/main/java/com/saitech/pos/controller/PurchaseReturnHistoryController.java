@@ -51,6 +51,8 @@ public class PurchaseReturnHistoryController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.can(
+                com.saitech.pos.util.Permission.PURCHASE_RETURN)) return;
         setupTable();
         startDate.setValue(LocalDate.now().minusDays(30));
         endDate.setValue(LocalDate.now());

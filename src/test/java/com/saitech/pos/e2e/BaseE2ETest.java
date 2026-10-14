@@ -89,6 +89,9 @@ public abstract class BaseE2ETest extends ApplicationTest {
         applyTestDbOverride("e2e.db.password", "db.password");
         applyTestDbOverride("e2e.db.driver", "db.driver");
         System.setProperty("testfx.robot", "glass");
+        // Monocle has no native system-menu implementation. Keep JavaFX stage
+        // creation from failing before the application reaches its login view.
+        System.setProperty("glass.disableSystemMenuBar", "true");
         if ("true".equals(System.getProperty("testfx.headless"))) {
             System.setProperty("java.awt.headless", "true");
             System.setProperty("prism.order", "sw");
@@ -158,11 +161,13 @@ public abstract class BaseE2ETest extends ApplicationTest {
         try {
             FxToolkit.cleanupStages();
             FxToolkit.hideStage();
-        } catch (TimeoutException e) {
+        } catch (TimeoutException | RuntimeException | AssertionError e) {
             logger.warn("Stage cleanup timed out", e);
         } finally {
             SessionManager.logout();
             CompanySettingsDAO.invalidateCache();
+            com.saitech.pos.util.AppExecutor.shutdown();
+            DatabaseUtil.closePool();
         }
     }
 

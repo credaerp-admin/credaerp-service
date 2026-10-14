@@ -68,6 +68,8 @@ public class ExpiryRegisterController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.can(
+                com.saitech.pos.util.Permission.EXPIRY_MANAGEMENT)) return;
         // Set default dates
         fromDatePicker.setValue(LocalDate.now());
         toDatePicker.setValue(LocalDate.now().plusMonths(3));

@@ -25,7 +25,7 @@ public class BackupManagerTest {
 
         ProcessBuilder builder = (ProcessBuilder) method.invoke(null, "localhost", "5432", "postgres", "pos_db", "/tmp/test_restore.sql");
 
-        assertEquals("psql", builder.command().get(0));
+        assertTrue(builder.command().get(0).endsWith("/psql") || builder.command().get(0).equals("psql"));
         assertTrue(builder.command().contains("-f"));
     }
 
@@ -38,7 +38,7 @@ public class BackupManagerTest {
 
         ProcessBuilder builder = (ProcessBuilder) method.invoke(null, "localhost", "5432", "postgres", "pos_db", "/tmp/test_restore.backup");
 
-        assertEquals("pg_restore", builder.command().get(0));
+        assertTrue(builder.command().get(0).endsWith("/pg_restore") || builder.command().get(0).equals("pg_restore"));
         assertTrue(builder.command().contains("-c"));
     }
 }

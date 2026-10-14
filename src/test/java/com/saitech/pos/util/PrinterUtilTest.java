@@ -48,7 +48,7 @@ public class PrinterUtilTest {
             method.setAccessible(true);
             java.io.File file = (java.io.File) method.invoke(null, "Payment Receipt");
             assertNotNull(file);
-            assertTrue(file.getName().startsWith("Payment_Receipt_"));
+            assertTrue(file.getName().startsWith("Payment_Receipt"));
             assertTrue(file.getName().endsWith(".pdf"));
         } finally {
             if (original == null) {

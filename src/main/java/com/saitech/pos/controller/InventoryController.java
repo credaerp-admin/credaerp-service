@@ -141,6 +141,8 @@ public class InventoryController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(
+                com.saitech.pos.util.Permission.INVENTORY_VIEW, null)) return;
         setupTable();
         setupFilters();
         loadItemsAsync(0);

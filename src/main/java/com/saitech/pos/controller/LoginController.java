@@ -26,6 +26,7 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
+import javafx.scene.shape.Rectangle;
 import javafx.stage.Stage;
 
 import java.io.IOException;
@@ -75,6 +76,8 @@ public class LoginController implements Initializable {
     @FXML private Label customerFeatureLabel;
     @FXML private Label dbHealthLabel;
     @FXML private Label sysHealthLabel;
+    @FXML private HBox mainCard;
+    @FXML private Rectangle mainCardClip;
 
     // ─── FXML Bindings — Right Panel Cards ────────────────────────────────────
     @FXML private VBox loginCard;
@@ -125,6 +128,7 @@ public class LoginController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        bindMainCardClip();
         setupKeyboardHandlers();
         applyPackagedProductBranding();
         loadBrandingAsync();
@@ -134,6 +138,13 @@ public class LoginController implements Initializable {
         if (versionLabel != null) {
             versionLabel.setText(FeatureFlags.getBrandName() + " v" + Constants.APP_VERSION + "  ·  © 2026 SAI TECH");
         }
+    }
+
+    /** Keep the rounded clipping in sync if the login card is resized. */
+    private void bindMainCardClip() {
+        if (mainCard == null || mainCardClip == null) return;
+        mainCardClip.widthProperty().bind(mainCard.widthProperty());
+        mainCardClip.heightProperty().bind(mainCard.heightProperty());
     }
 
     /** Apply product branding immediately so a vertical build never flashes CredaERP defaults. */
@@ -247,17 +258,21 @@ public class LoginController implements Initializable {
     }
 
     private void loadProductLogo(com.saitech.pos.model.ProductProfile product) {
-        com.saitech.pos.model.ProductProfile activeProduct = FeatureFlags.getProductProfile();
-        String logo = activeProduct == null ? "credaerp_logo.png" : activeProduct.getLogoResource();
         try {
-            URL resource = getClass().getResource("/images/" + logo);
-            if (resource != null && brandLogoImage != null) {
-                Image image = new Image(resource.toExternalForm(), 1024, 1024, true, true);
+            String location = com.saitech.pos.util.BrandingLogoService.effectiveLogoLocation();
+            if (brandLogoImage != null) {
+                Image image = com.saitech.pos.util.BrandingLogoService.loadImage(location, 1024, 1024);
+                if (image == null) {
+                    logger.warn("Custom logo could not be decoded from {}; using packaged logo", location);
+                    image = com.saitech.pos.util.BrandingLogoService.loadImage(
+                            com.saitech.pos.util.BrandingLogoService.defaultLogoLocation(), 1024, 1024);
+                }
+                if (image == null) return;
                 brandLogoImage.setImage(image);
                 brandLogoImage.setViewport(null);
             }
         } catch (RuntimeException ex) {
-            logger.warn("Could not load product logo {}", logo, ex);
+            logger.warn("Could not load effective tenant logo", ex);
         }
     }
 
@@ -590,7 +605,7 @@ public class LoginController implements Initializable {
             stage.setScene(scene);
             stage.setMaximized(true);
             stage.show();
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             logger.error("Error loading main application screen", e);
             Platform.runLater(() -> showErrorMessage("Error loading application. Please restart."));
         }

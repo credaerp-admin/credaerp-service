@@ -55,6 +55,8 @@ public class SaleExchangeController {
 
     @FXML
     public void initialize() {
+        if (!com.saitech.pos.util.AuthorizationService.can(
+                com.saitech.pos.util.Permission.SALE_RETURN)) return;
         // Setup Original Items Table
         itemNameCol.setCellValueFactory(new PropertyValueFactory<>("itemName"));
         qtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));

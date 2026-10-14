@@ -94,6 +94,10 @@ public class AdvanceOrderFormController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.can(
+                com.saitech.pos.util.Permission.SALES)
+                || !com.saitech.pos.util.LicenseManager.hasFeature(
+                com.saitech.pos.model.LicenseFeature.ADVANCE_ORDERS)) return;
         setupCustomerCombo();
         setupPaymentModeCombo();
         if (gstRegTypeCombo != null) {

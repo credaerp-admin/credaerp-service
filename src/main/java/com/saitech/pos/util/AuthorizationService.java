@@ -1,6 +1,7 @@
 package com.saitech.pos.util;
 
 import com.saitech.pos.dao.AuditDAO;
+import com.saitech.pos.model.LicenseFeature;
 import javafx.application.Platform;
 import javafx.scene.control.Alert;
 import javafx.scene.layout.Region;
@@ -76,7 +77,16 @@ public class AuthorizationService {
      * conditionally enabling/disabling individual buttons or fields.
      */
     public static boolean can(Permission permission) {
-        return permission.isAllowedFor(currentRole());
+        return permission != null
+                && permission.isAllowedFor(currentRole());
+    }
+
+    /**
+     * License feature check with validity enforcement. This is deliberately
+     * separate from role authorization because a user must satisfy both.
+     */
+    public static boolean canFeature(LicenseFeature feature) {
+        return feature != null && LicenseManager.hasFeature(feature);
     }
 
     /**

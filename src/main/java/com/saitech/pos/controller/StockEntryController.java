@@ -62,6 +62,8 @@ public class StockEntryController {
 
     @FXML
     public void initialize() {
+        if (!com.saitech.pos.util.AuthorizationService.can(
+                com.saitech.pos.util.Permission.STOCK_ADJUSTMENT)) return;
         expiryField.setText(formatExpiry(YearMonth.now().plusYears(1)));
         expiryField.setTextFormatter(new TextFormatter<>(change ->
                 change.getControlNewText().matches("[0-9/]{0,5}") ? change : null));

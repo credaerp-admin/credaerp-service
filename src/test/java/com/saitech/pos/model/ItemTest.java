@@ -33,7 +33,8 @@ public class ItemTest {
     public void testGetStockMultiplier() {
         Item item = new Item();
         item.setRatio(new BigDecimal("1"));
-        item.setNetContent("120");
+        item.setNetContent("120 TAB");
+        item.setUnitCode("TAB");
         
         // When loose sale is false, stock multiplier is just the unit ratio (e.g. 1.0)
         item.setLooseSale(false);

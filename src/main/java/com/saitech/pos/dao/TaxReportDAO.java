@@ -70,7 +70,7 @@ public class TaxReportDAO {
         String sql = "WITH net_base AS (" +
                      "  SELECT " +
                      "    si.tax_percent as gst_rate, " +
-                     "    si.cgst_amount, si.sgst_amount, si.igst_amount, si.tax_amount, si.taxable_value, si.net_amount " +
+                     "    si.cgst_amount, si.sgst_amount, si.igst_amount, si.tax_amount, COALESCE(si.cess_amount, 0) AS cess_amount, si.taxable_value, si.net_amount " +
                      "  FROM sales_item si " +
                      "  JOIN sales_invoice sinv ON si.sales_id = sinv.id AND sinv.tenant_id = si.tenant_id " +
                      "  WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? " +
@@ -79,7 +79,7 @@ public class TaxReportDAO {
                      "  UNION ALL " +
                      "  SELECT " +
                      "    sri.tax_percent as gst_rate, " +
-                     "    -sri.cgst_amount, -sri.sgst_amount, -sri.igst_amount, -sri.tax_amount, -sri.taxable_value, -sri.net_amount " +
+                     "    -sri.cgst_amount, -sri.sgst_amount, -sri.igst_amount, -sri.tax_amount, -COALESCE(sri.cess_amount, 0), -sri.taxable_value, -sri.net_amount " +
                      "  FROM sales_return_item sri " +
                      "  JOIN sales_return sr ON sri.return_id = sr.id AND sr.tenant_id = sri.tenant_id " +
                      "  WHERE sr.return_date >= ? AND sr.return_date <= ? " +
@@ -91,6 +91,7 @@ public class TaxReportDAO {
                      "  COALESCE(SUM(sgst_amount), 0) as total_sgst, " +
                      "  COALESCE(SUM(igst_amount), 0) as total_igst, " +
                      "  COALESCE(SUM(tax_amount), 0) as total_tax, " +
+                     "  COALESCE(SUM(cess_amount), 0) as total_cess, " +
                      "  COALESCE(SUM(taxable_value), 0) as taxable_value, " +
                      "  COALESCE(SUM(net_amount), 0) as total_value " +
                      "FROM net_base " +
@@ -133,7 +134,8 @@ public class TaxReportDAO {
                     map.put("cgst", cgst);
                     map.put("sgst", sgst);
                     map.put("igst", igst);
-                    map.put("total_tax", cgst.add(sgst).add(igst));
+                    map.put("cess", JdbcUtil.safeGetBigDecimal(rs, "total_cess"));
+                    map.put("total_tax", cgst.add(sgst).add(igst).add(JdbcUtil.safeGetBigDecimal(rs, "total_cess")));
                     map.put("total_value", JdbcUtil.safeGetBigDecimal(rs, "total_value"));
                     reports.add(map);
                 }
@@ -159,13 +161,13 @@ public class TaxReportDAO {
         // causing the dashboard to show GROSS sales instead of net outward taxable supply.
         String sql =
             "WITH outward_base AS (" +
-            "  SELECT sitem.taxable_value, sitem.cgst_amount, sitem.sgst_amount, sitem.igst_amount, sitem.tax_amount" +
+            "  SELECT sitem.taxable_value, sitem.cgst_amount, sitem.sgst_amount, sitem.igst_amount, sitem.tax_amount, COALESCE(sitem.cess_amount, 0) AS cess_amount" +
             "  FROM sales_item sitem" +
             "  JOIN sales_invoice sinv ON sinv.id = sitem.sales_id AND sinv.tenant_id = sitem.tenant_id" +
             "  WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ?" +
             "    AND sinv.tenant_id = ? AND (sinv.status IS NULL OR UPPER(sinv.status) != 'CANCELLED')" +
             "  UNION ALL" +
-            "  SELECT -sri.taxable_value, -sri.cgst_amount, -sri.sgst_amount, -sri.igst_amount, -sri.tax_amount" +
+            "  SELECT -sri.taxable_value, -sri.cgst_amount, -sri.sgst_amount, -sri.igst_amount, -sri.tax_amount, -COALESCE(sri.cess_amount, 0)" +
             "  FROM sales_return_item sri" +
             "  JOIN sales_return sr ON sr.id = sri.return_id AND sr.tenant_id = sri.tenant_id" +
             "  WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ?" +
@@ -174,7 +176,7 @@ public class TaxReportDAO {
             "  COALESCE(SUM(taxable_value), 0) AS total_sales," +
             "  COALESCE(SUM(cgst_amount), 0) AS total_cgst," +
             "  COALESCE(SUM(sgst_amount), 0) AS total_sgst," +
-            "  COALESCE(SUM(igst_amount), 0) AS total_igst" +
+            "  COALESCE(SUM(igst_amount), 0) AS total_igst, COALESCE(SUM(cess_amount), 0) AS total_cess" +
             " FROM outward_base";
 
         benchmarkQuery("GST Overall Summary", sql, ps -> {
@@ -212,7 +214,9 @@ public class TaxReportDAO {
                     summary.put("total_cgst", cgst);
                     summary.put("total_sgst", sgst);
                     summary.put("total_igst", igst);
-                    summary.put("total_tax", cgst.add(sgst).add(igst));
+                    BigDecimal cess = JdbcUtil.safeGetBigDecimal(rs, "total_cess");
+                    summary.put("total_cess", cess);
+                    summary.put("total_tax", cgst.add(sgst).add(igst).add(cess));
                 }
             }
         } catch (SQLException e) {
@@ -394,7 +398,7 @@ public class TaxReportDAO {
         List<Map<String, Object>> reports = new ArrayList<>();
         // FIX GAP 4: Include return rows as negative entries for audit completeness
         String sql = "SELECT invoice_no, invoice_date, customer_name, rate," +
-                     "  taxable_amount, cgst_amount, sgst_amount, igst_amount, total_tax, total_value," +
+                     "  taxable_amount, cgst_amount, sgst_amount, igst_amount, total_tax, cess_amount, total_value," +
                      "  sales_invoice_id, doc_type FROM (" +
                      "  SELECT sinv.invoice_no, sinv.invoice_date, c.name as customer_name," +
                      "    si.tax_percent as rate," +
@@ -402,7 +406,7 @@ public class TaxReportDAO {
                      "    SUM(si.cgst_amount) as cgst_amount," +
                      "    SUM(si.sgst_amount) as sgst_amount," +
                      "    SUM(si.igst_amount) as igst_amount," +
-                     "    SUM(si.tax_amount) as total_tax," +
+                     "    SUM(si.tax_amount) as total_tax, SUM(COALESCE(si.cess_amount, 0)) as cess_amount," +
                      "    SUM(si.net_amount) as total_value," +
                      "    sinv.id as sales_invoice_id, 'INVOICE' AS doc_type" +
                      "  FROM sales_item si" +
@@ -419,7 +423,7 @@ public class TaxReportDAO {
                      "    -SUM(sri.cgst_amount) as cgst_amount," +
                      "    -SUM(sri.sgst_amount) as sgst_amount," +
                      "    -SUM(sri.igst_amount) as igst_amount," +
-                     "    -SUM(sri.tax_amount) as total_tax," +
+                     "    -SUM(sri.tax_amount) as total_tax, -SUM(COALESCE(sri.cess_amount, 0)) as cess_amount," +
                      "    -SUM(sri.net_amount) as total_value," +
                      "    sr.id AS sales_invoice_id, 'RETURN' AS doc_type" +
                      "  FROM sales_return_item sri" +
@@ -465,7 +469,9 @@ public class TaxReportDAO {
                     map.put("cgst", cgst);
                     map.put("sgst", sgst);
                     map.put("igst", igst);
-                    map.put("total_tax", cgst.add(sgst).add(igst));
+                    BigDecimal cess = JdbcUtil.safeGetBigDecimal(rs, "cess_amount");
+                    map.put("cess", cess);
+                    map.put("total_tax", cgst.add(sgst).add(igst).add(cess));
                     map.put("total_value", JdbcUtil.safeGetBigDecimal(rs, "total_value"));
                     map.put("id", rs.getInt("sales_invoice_id"));
                     reports.add(map);

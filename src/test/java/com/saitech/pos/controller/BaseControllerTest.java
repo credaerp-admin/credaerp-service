@@ -8,6 +8,7 @@ import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.layout.Pane;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,11 +27,15 @@ import java.util.concurrent.TimeoutException;
 public abstract class BaseControllerTest extends ApplicationTest {
 
     static {
+        System.setProperty("pos.test.mode", "true");
         // Run tests headlessly using Monocle
         System.setProperty("testfx.robot", "glass");
         System.setProperty("testfx.headless", "true");
         System.setProperty("prism.order", "sw");
         System.setProperty("glass.platform", "Monocle");
+        // Monocle has no native system-menu implementation. Without this
+        // flag, showing a second scene/stage fails before controller code runs.
+        System.setProperty("glass.disableSystemMenuBar", "true");
     }
 
     @BeforeAll
@@ -47,12 +52,19 @@ public abstract class BaseControllerTest extends ApplicationTest {
         TenantContext.setCurrentTenantId(1);
     }
 
+    @AfterAll
+    public static void tearDownDatabasePool() {
+        AppExecutor.shutdown();
+        com.saitech.pos.util.DatabaseUtil.closePool();
+    }
+
     protected Parent currentRoot;
     protected Map<String, Object> namespace;
 
     protected <T> T loadFXML(String fxmlPath, Object controller) throws IOException {
         System.setProperty("pos.test.mode", "true");
-        if (com.saitech.pos.util.SessionManager.getCurrentUser() == null) {
+        com.saitech.pos.model.User currentUser = com.saitech.pos.util.SessionManager.getCurrentUser();
+        if (currentUser == null || currentUser.getRole() == null || currentUser.getRole().isBlank()) {
             com.saitech.pos.model.User admin = new com.saitech.pos.model.User();
             admin.setId(1);
             admin.setUsername("admin");
@@ -119,9 +131,14 @@ public abstract class BaseControllerTest extends ApplicationTest {
     public void cleanupFxState() throws Exception {
         AppExecutor.shutdown();
         try {
-            FxToolkit.setupStage(stage -> stage.setScene(new Scene(new Pane())));
-            FxToolkit.hideStage();
-            FxToolkit.cleanupStages();
+            try {
+                FxToolkit.setupStage(stage -> stage.setScene(new Scene(new Pane())));
+                FxToolkit.hideStage();
+                FxToolkit.cleanupStages();
+            } catch (RuntimeException | AssertionError ignored) {
+                // Monocle can reject cleanup after a failed native stage/menu
+                // transition; the next test recreates its scene explicitly.
+            }
         } finally {
             currentRoot = null;
             namespace = null;

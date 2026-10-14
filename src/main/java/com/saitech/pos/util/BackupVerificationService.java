@@ -107,6 +107,15 @@ public class BackupVerificationService {
                     } else {
                         logger.info("[DR] Backup verified: {} objects found in {}", objectCount, rec.backupPath());
                     }
+                } catch (java.io.IOException e) {
+                    // The backup file may be healthy even when the desktop
+                    // process cannot locate the PostgreSQL client utilities.
+                    // Keep it unverified so the next scheduled run can retry
+                    // after PostgreSQL is installed/configured.
+                    result = "SKIPPED";
+                    errorDetail = "pg_restore is unavailable. Install PostgreSQL client tools or configure "
+                            + "-Dcredaerp.postgres.bin=/path/to/postgresql/bin. Details: " + e.getMessage();
+                    logger.warn("[DR] {}", errorDetail);
                 } catch (Exception e) {
                     result = "FAILED";
                     errorDetail = "pg_restore probe failed: " + e.getMessage();
@@ -121,13 +130,18 @@ public class BackupVerificationService {
         writeVerificationLog(rec, checksum, objectCount, result, errorDetail,
                 backupFile.exists() ? backupFile.length() : 0L, (int) durationMs);
 
-        // Step 4: Update backup_history.verified_at and store checksum
-        stampBackupHistoryVerified(rec.id(), checksum, result);
+        // Step 4: Stamp only completed probes. An unavailable local client
+        // must remain retryable on the next scheduled verification.
+        if (!"SKIPPED".equals(result)) {
+            stampBackupHistoryVerified(rec.id(), checksum, result);
+        }
 
         // Step 5: Audit log
         if ("PASSED".equals(result)) {
             RecoveryAuditLogger.log("BACKUP_VERIFIED", "INFO",
                     "Backup OK: " + objectCount + " objects, checksum=" + checksum, null);
+        } else if ("SKIPPED".equals(result)) {
+            RecoveryAuditLogger.log("BACKUP_VERIFICATION_SKIPPED", "WARNING", errorDetail, null);
         } else {
             RecoveryAuditLogger.log("BACKUP_VERIFICATION_FAILED", "CRITICAL",
                     "Backup FAILED verification: " + errorDetail, null);
@@ -178,16 +192,10 @@ public class BackupVerificationService {
     }
 
     private static String resolvePgRestorePath() {
-        java.nio.file.Path pgCtl = PostgresManager.findPgCtl();
-        if (pgCtl != null) {
-            String exe = System.getProperty("os.name", "").toLowerCase().contains("win")
-                    ? "pg_restore.exe" : "pg_restore";
-            java.nio.file.Path candidate = pgCtl.getParent().resolve(exe);
-            if (java.nio.file.Files.isExecutable(candidate)) {
-                return candidate.toString();
-            }
-        }
-        return "pg_restore";
+        // Keep verification on the same resolver used by pg_dump and restore.
+        // A separate resolver previously fell back to bare "pg_restore", which
+        // fails when the desktop app is launched without the shell PATH.
+        return BackupManager.resolvePgToolPath("pg_restore");
     }
 
     // -------------------------------------------------------------------------

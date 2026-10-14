@@ -75,6 +75,8 @@ public class DebitNoteController {
 
     @FXML
     public void initialize() {
+        if (!com.saitech.pos.util.AuthorizationService.can(
+                com.saitech.pos.util.Permission.PURCHASE_RETURN)) return;
         setupNoteTypes();
         setupTable();
         generateDebitNoteNo();

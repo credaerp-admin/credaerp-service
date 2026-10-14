@@ -53,6 +53,10 @@ public class InventoryIntelligenceController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(
+                com.saitech.pos.util.Permission.INVENTORY_VIEW, null)
+                || !com.saitech.pos.util.LicenseManager.hasFeature(
+                com.saitech.pos.model.LicenseFeature.STOCK_FORECASTING)) return;
         setupTable();
         setupSearch();
         refreshData();

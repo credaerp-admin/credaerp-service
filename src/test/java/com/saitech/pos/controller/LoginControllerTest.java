@@ -27,7 +27,6 @@ public class LoginControllerTest extends BaseControllerTest {
     @Mock
     private AuditDAO auditDAO;
 
-    @InjectMocks
     private LoginController loginController;
 
     private TextField usernameField;
@@ -36,6 +35,8 @@ public class LoginControllerTest extends BaseControllerTest {
 
     @BeforeEach
     public void setup() throws Exception {
+        // Use the controller created by FXMLLoader so it is wired to the
+        // controls in the loaded scene.
         loginController = loadFXML("/fxml/login.fxml", null);
         
         // Use reflection or lookup to get fields if they aren't injected properly in tests

@@ -31,6 +31,7 @@ MASTER_CSV = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HOME_DIR, "Creda
 HARVEST_FILE = sys.argv[2] if len(sys.argv) > 2 else os.path.join(SCRIPT_DIR, "mrp_harvest_clean.json")
 OUTPUT_CSV = sys.argv[3] if len(sys.argv) > 3 else os.path.join(HOME_DIR, "CredaERP", "updates", "medicines_update.csv")
 COMMUNITY_URL = "https://raw.githubusercontent.com/junioralive/Indian-Medicine-Dataset/main/DATA/updated_indian_medicine_data.csv"
+STRICT_1MG = os.environ.get("STRICT_1MG_CATALOG", "1").lower() not in {"0", "false", "no"}
 
 # ============================================================
 # HELPERS
@@ -90,6 +91,10 @@ def extract_strength(name):
     matches = re.findall(r'(\d+(?:\.\d+)?\s*(?:MG|ML|MCG|GM|G|IU|MIU|%|W/V|V/V|K))\b', str(name).upper())
     normalized = [re.sub(r'\s+', '', m) for m in matches]
     return "|".join(sorted(list(set(normalized))))
+
+def exact_name_key(name):
+    """Stable exact product key; never collapses dosage/variant names."""
+    return re.sub(r'[^A-Z0-9]+', '', (name or '').upper())
 
 class MedicineData:
     __slots__ = ['mrp', 'comp1', 'comp2', 'manufacturer', 'pack_size', 'form', 'confidence']
@@ -155,6 +160,7 @@ def main():
     # 1mg Harvest Index (Pricing Source - ULTRA FIDELITY)
     price_composite = {} # (Root, Form) -> Data
     price_root_only = {}  # Root -> Data (only if single variant)
+    price_exact = {}      # Exact product name -> Data (strict source match)
     price_salt_map = {}
     variants_per_root = defaultdict(set)
     form_mrps = defaultdict(list)
@@ -172,6 +178,7 @@ def main():
         manufacturer = item.get('manufacturer', '').strip()
         
         data = MedicineData(mrp=float(mrp), confidence=1, comp1=salt, manufacturer=manufacturer, pack_size=item.get('unit', ''))
+        price_exact[exact_name_key(name)] = data
         
         # 1. Composite Match (ROOT + FORM) - Higher precision than exact string
         # TIE-BREAKING: Pick the higher price (Full size usually)
@@ -235,18 +242,23 @@ def main():
             root = normalize_brand_root(brand)
             form = extract_standard_form(brand, row.get('pack_size_label'))
 
-            # 1. Composite (Root + Form) - ULTRA HIGH CONFIDENCE
-            if (root, form) in price_composite:
+            # 1. Exact product match is the only safe match for a strict catalog.
+            # This prevents a different pack/form of the same brand from leaking in.
+            if STRICT_1MG and exact_name_key(brand) in price_exact:
+                best_price = price_exact[exact_name_key(brand)]
+                match_type = 'exact_match'
+            # 2. Composite (Root + Form) - compatibility mode only
+            elif not STRICT_1MG and (root, form) in price_composite:
                 best_price = price_composite[(root, form)]
                 match_type = 'composite_match'
             
             # 2. Root match (Safe only if brand has NO other variants)
-            elif root in price_root_only and len(variants_per_root[root]) == 1:
+            elif not STRICT_1MG and root in price_root_only and len(variants_per_root[root]) == 1:
                 best_price = price_root_only[root]
                 match_type = 'root_exclusive'
 
             # 3. Salt + Strength match (High fidelity fallback)
-            if best_price is None:
+            if best_price is None and not STRICT_1MG:
                 salt_raw = row.get('generic_name1', '').strip()
                 salt_base = re.sub(r'\(.*?\)', '', salt_raw).strip().upper()
                 strength = extract_strength(brand) or extract_strength(salt_raw)
@@ -290,8 +302,12 @@ def main():
                     stats['price_refreshed'] += 1
                     stats['matches'][match_type] += 1
 
-            # 4. Final Fallback
-            if not row.get('mrp') or row['mrp'] in ('0', '0.0'):
+            # 4. Strict mode never fabricates a price from a median or another
+            # product. Missing source data remains blank and is auditable.
+            if STRICT_1MG and best_price is None:
+                row['mrp'] = ''
+                stats['matches']['unresolved_source'] += 1
+            elif not STRICT_1MG and (not row.get('mrp') or row['mrp'] in ('0', '0.0')):
                 row['mrp'] = str(form_medians.get(form, global_median))
                 stats['matches']['median_fallback'] += 1
 

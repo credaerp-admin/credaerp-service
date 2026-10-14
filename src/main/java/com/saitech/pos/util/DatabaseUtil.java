@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Properties;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
@@ -27,6 +28,8 @@ public class DatabaseUtil {
     private static final long RETRY_BASE_DELAY_MS = 500;
     private static final ReentrantLock poolLock = new ReentrantLock();
     private static final AtomicBoolean schemaMigrationTableEnsured = new AtomicBoolean(false);
+    /** Prevent LISTEN, scheduled fallback, and post-write hooks from refreshing the same MV concurrently. */
+    private static final AtomicBoolean dashboardRefreshInProgress = new AtomicBoolean(false);
     private static final java.util.Set<String> appliedMigrations = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @FunctionalInterface
@@ -69,6 +72,16 @@ public class DatabaseUtil {
                         config.addDataSourceProperty("ApplicationName", Constants.APP_NAME);
                         config.addDataSourceProperty("reWriteBatchedInserts", "true");
                         config.addDataSourceProperty("tcpKeepAlive", "true");
+                        // Apply server-side bounds before the first session
+                        // statement. Setting these only from
+                        // applyTenantSessionSettings is too late if that
+                        // statement itself is blocked by a distressed DB.
+                        config.addDataSourceProperty("options", postgresSessionOptions());
+                        config.addDataSourceProperty("connectTimeout",
+                                Integer.toString(Math.max(1, (int) Math.ceil(Constants.DB_POOL_CONNECTION_TIMEOUT / 1000.0))));
+                        config.addDataSourceProperty("socketTimeout",
+                                Integer.toString(Math.max(1, (int) Math.ceil((Constants.DB_STATEMENT_TIMEOUT_MS + 5000) / 1000.0))));
+                        config.addDataSourceProperty("cancelSignalTimeout", "5");
                     }
 
                     logger.info("Initializing HikariCP connection pool for database: {} (driver: {})",
@@ -87,13 +100,33 @@ public class DatabaseUtil {
     public static Connection getConnection() throws SQLException {
         SQLException lastException = null;
         for (int attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
+            Connection wrapped = null;
+            boolean connectionAcquired = false;
             try {
                 Connection rawConnection = getOrCreateDataSource().getConnection();
-                Connection wrapped = MonitoringJdbc.wrapConnection(rawConnection);
+                wrapped = MonitoringJdbc.wrapConnection(rawConnection);
+                connectionAcquired = true;
                 applyTenantSessionSettings(wrapped);
                 logger.debug("Database connection acquired: {}", wrapped);
                 return wrapped;
             } catch (SQLException e) {
+                // Session setup happens after pool acquisition. If it fails,
+                // the connection is still borrowed and must be returned before
+                // retrying; otherwise repeated set_config timeouts exhaust
+                // Hikari and make every subsequent dashboard call wait.
+                if (wrapped != null) {
+                    try {
+                        wrapped.close();
+                    } catch (SQLException closeException) {
+                        e.addSuppressed(closeException);
+                    }
+                }
+                // Retrying a failed session-setup statement only repeats the
+                // same database-side problem and increases contention. Pool
+                // acquisition failures remain retryable below.
+                if (connectionAcquired) {
+                    throw e;
+                }
                 lastException = e;
                 if (attempt < MAX_RETRY_ATTEMPTS) {
                     long delay = RETRY_BASE_DELAY_MS * (long) Math.pow(2, attempt - 1);
@@ -135,6 +168,9 @@ public class DatabaseUtil {
             ps.setString(3, Constants.DB_STATEMENT_TIMEOUT_MS + "ms");
             ps.setString(4, Constants.DB_LOCK_TIMEOUT_MS + "ms");
             ps.setString(5, Constants.DB_IDLE_TRANSACTION_TIMEOUT_MS + "ms");
+            // This statement runs before the session-level timeout is set, so
+            // apply an independent client-side bound as well.
+            ps.setQueryTimeout(Math.max(1, Constants.DB_LOCK_TIMEOUT_MS / 1000));
             ps.execute();
         }
     }
@@ -144,13 +180,34 @@ public class DatabaseUtil {
      * Useful for long-running tasks like LISTEN/NOTIFY.
      */
     public static Connection getStandaloneConnection() throws SQLException {
+        Connection conn = null;
         try {
             Class.forName(Constants.DB_DRIVER);
-            Connection conn = java.sql.DriverManager.getConnection(activeDatabaseUrl, Constants.DB_USER, Constants.DB_PASSWORD);
+            Properties properties = new Properties();
+            properties.setProperty("user", Constants.DB_USER);
+            properties.setProperty("password", Constants.DB_PASSWORD);
+            if (isPostgresUrl(activeDatabaseUrl)) {
+                properties.setProperty("options", postgresSessionOptions());
+                properties.setProperty("connectTimeout",
+                        Integer.toString(Math.max(1, (int) Math.ceil(Constants.DB_POOL_CONNECTION_TIMEOUT / 1000.0))));
+                properties.setProperty("socketTimeout",
+                        Integer.toString(Math.max(1, (int) Math.ceil((Constants.DB_STATEMENT_TIMEOUT_MS + 5000) / 1000.0))));
+                properties.setProperty("cancelSignalTimeout", "5");
+            }
+            conn = java.sql.DriverManager.getConnection(activeDatabaseUrl, properties);
             applyTenantSessionSettings(conn);
             return conn;
         } catch (ClassNotFoundException e) {
             throw new SQLException("Database driver not found", e);
+        } catch (SQLException e) {
+            if (conn != null) {
+                try {
+                    conn.close();
+                } catch (SQLException closeException) {
+                    e.addSuppressed(closeException);
+                }
+            }
+            throw e;
         }
     }
 
@@ -247,6 +304,19 @@ public class DatabaseUtil {
     }
 
     public static void refreshDashboardMaterializedView(boolean concurrently) {
+        if (!dashboardRefreshInProgress.compareAndSet(false, true)) {
+            logger.debug("Dashboard materialized-view refresh already running; skipping duplicate request.");
+            return;
+        }
+
+        try {
+            refreshDashboardMaterializedViewOnce(concurrently);
+        } finally {
+            dashboardRefreshInProgress.set(false);
+        }
+    }
+
+    private static void refreshDashboardMaterializedViewOnce(boolean concurrently) {
         String sql = concurrently 
             ? "REFRESH MATERIALIZED VIEW CONCURRENTLY mvw_dashboard_stats"
             : "REFRESH MATERIALIZED VIEW mvw_dashboard_stats";
@@ -255,17 +325,23 @@ public class DatabaseUtil {
              Statement stmt = conn.createStatement()) {
             if (isPostgresUrl(activeDatabaseUrl)) {
                 try (PreparedStatement ps = conn.prepareStatement("SELECT set_config('app.rls_maintenance', 'true', true)")) {
+                    ps.setQueryTimeout(Math.max(1, Constants.DB_STATEMENT_TIMEOUT_MS / 1000));
                     ps.execute();
                 }
             }
+            stmt.setQueryTimeout(Math.max(1, Constants.DB_STATEMENT_TIMEOUT_MS / 1000));
             stmt.execute(sql);
+            // Keep the previous snapshot available while the next dashboard
+            // read refreshes it asynchronously; clearing it causes a
+            // synchronous cold-load immediately after every MV refresh.
+            DashboardCache.markAllStale();
             logger.info("Dashboard materialized view refreshed (concurrently={}).", concurrently);
         } catch (SQLException e) {
             // PostgreSQL Error 55000: 'mvw_dashboard_stats' has not yet been populated
             // If concurrent refresh fails because it's not populated, retry non-concurrently.
             if (concurrently && "55000".equals(e.getSQLState())) {
                 logger.warn("Concurrent refresh failed (not populated). Retrying non-concurrently...");
-                refreshDashboardMaterializedView(false);
+                refreshDashboardMaterializedViewOnce(false);
             } else {
                 logger.error("Failed to refresh dashboard materialized view: {}", e.getMessage());
             }
@@ -338,6 +414,12 @@ public class DatabaseUtil {
 
     public static boolean isPostgresUrl(String jdbcUrl) {
         return jdbcUrl != null && jdbcUrl.startsWith("jdbc:postgresql:");
+    }
+
+    private static String postgresSessionOptions() {
+        return "-c statement_timeout=" + Constants.DB_STATEMENT_TIMEOUT_MS
+                + " -c lock_timeout=" + Constants.DB_LOCK_TIMEOUT_MS
+                + " -c idle_in_transaction_session_timeout=" + Constants.DB_IDLE_TRANSACTION_TIMEOUT_MS;
     }
 
     /**

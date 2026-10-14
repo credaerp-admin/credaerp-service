@@ -48,6 +48,7 @@ public final class SaleInvoicePrintLayout {
         List<TransactionPrintDocument.Column> columns = List.of(
                 new TransactionPrintDocument.Column("Sr.", 28, false),
                 new TransactionPrintDocument.Column("Item Name", 180, false),
+                new TransactionPrintDocument.Column("HSN", 62, false),
                 new TransactionPrintDocument.Column("Manuf.", 78, false),
                 new TransactionPrintDocument.Column("Packing", 82, false),
                 new TransactionPrintDocument.Column("Batch", 84, false),
@@ -64,6 +65,7 @@ public final class SaleInvoicePrintLayout {
             rows.add(List.of(
                     String.valueOf(item.serialNo()),
                     item.itemName(),
+                    item.hsnCode(),
                     item.manufacturerName(),
                     item.unitText(),
                     item.batchNumber(),

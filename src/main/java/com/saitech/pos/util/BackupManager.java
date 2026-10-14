@@ -413,9 +413,21 @@ public class BackupManager {
      * Resolve the absolute path to a PostgreSQL client tool (pg_dump, pg_restore, psql).
      * Prefers the bundled binary co-located with pg_ctl, falls back to system PATH.
      */
-    private static String resolvePgToolPath(String toolName) {
+    static String resolvePgToolPath(String toolName) {
         String exe = System.getProperty("os.name", "").toLowerCase().contains("win")
                      ? toolName + ".exe" : toolName;
+
+        // Explicit override used by packaged installers, CI, and custom
+        // PostgreSQL installations. This must work even when pg_ctl is not
+        // present in the same directory (for example, client-only installs).
+        String configuredBin = System.getProperty("credaerp.postgres.bin");
+        if (configuredBin != null && !configuredBin.isBlank()) {
+            java.nio.file.Path candidate = java.nio.file.Paths.get(configuredBin).resolve(exe);
+            if (java.nio.file.Files.isExecutable(candidate)) {
+                return candidate.toString();
+            }
+        }
+
         // Use the same pg_ctl directory that PostgresManager resolved
         java.nio.file.Path pgCtl = PostgresManager.findPgCtl();
         if (pgCtl != null) {
@@ -429,7 +441,13 @@ public class BackupManager {
         if (!System.getProperty("os.name", "").toLowerCase().contains("win")) {
             String[] commonPaths = {
                 "/opt/homebrew/bin/" + exe,
+                "/opt/homebrew/opt/postgresql/bin/" + exe,
+                "/opt/homebrew/opt/postgresql@17/bin/" + exe,
+                "/opt/homebrew/opt/postgresql@16/bin/" + exe,
                 "/usr/local/bin/" + exe,
+                "/usr/local/opt/postgresql/bin/" + exe,
+                "/usr/local/opt/postgresql@17/bin/" + exe,
+                "/usr/local/opt/postgresql@16/bin/" + exe,
                 "/Library/PostgreSQL/17/bin/" + exe,
                 "/Library/PostgreSQL/16/bin/" + exe,
                 "/Library/PostgreSQL/15/bin/" + exe,
@@ -444,7 +462,7 @@ public class BackupManager {
             }
         }
 
-        return toolName; // fall back to system PATH
+        return toolName; // fall back to inherited PATH for developer installs
     }
 
     /**

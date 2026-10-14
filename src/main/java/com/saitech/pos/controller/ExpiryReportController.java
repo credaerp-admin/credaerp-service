@@ -68,6 +68,8 @@ public class ExpiryReportController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.can(
+                com.saitech.pos.util.Permission.EXPIRY_MANAGEMENT)) return;
         setupTable();
         setBusyState(false, "Select an expiry view.");
     }

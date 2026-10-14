@@ -2504,7 +2504,7 @@
 /* ===== MAIN CARD — Split Panel Container ===== */
 .login-card {
     -fx-background-color: white;
-    -fx-background-radius: 20;
+    -fx-background-radius: 22;
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.55), 80, 0, 0, 24);
     -fx-min-width: 820;
     -fx-max-width: 860;
@@ -2514,9 +2514,21 @@
 /* ===== LEFT PANEL — Brand Identity ===== */
 .login-left-panel {
     -fx-background-color: linear-gradient(to bottom, #0f1f3a, #0d2748 55%, #0a1e38);
-    -fx-background-radius: 20 0 0 20;
+    -fx-background-radius: 22 0 0 22;
     -fx-padding: 50 40 40 40;
     -fx-min-height: 560;
+}
+
+/* Rounded logo tile. The FXML clip also rounds the image pixels, not only the
+   white background behind them. */
+.login-logo-frame {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 28;
+    -fx-border-color: rgba(255, 255, 255, 0.22);
+    -fx-border-width: 1;
+    -fx-border-radius: 28;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.16), 18, 0.18, 0, 6);
+    -fx-alignment: CENTER;
 }
 
 /* Logo container glow */
@@ -2655,7 +2667,7 @@
 /* ===== RIGHT PANEL — Form Area ===== */
 .login-right-panel {
     -fx-background-color: white;
-    -fx-background-radius: 0 20 20 0;
+    -fx-background-radius: 0 22 22 0;
     -fx-padding: 0;
     -fx-min-height: 560;
 }

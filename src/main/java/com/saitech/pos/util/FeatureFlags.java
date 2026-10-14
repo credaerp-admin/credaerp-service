@@ -140,14 +140,30 @@ public final class FeatureFlags {
         return vertical.getItemTerm();
     }
 
-    /** Get the default brand name for the platform. */
+    /**
+     * Get the customer-facing brand name for the active vertical.
+     *
+     * Older tenants were stored with the shared CREDERP profile even when
+     * their vertical was Pharmacy. Keep those tenants on the correct
+     * vertical branding until an explicit product profile is selected.
+     */
     public static String getBrandName() {
-        return productProfile.getDisplayName();
+        return getEffectiveProductProfile().getDisplayName();
     }
 
     public static ProductProfile getProductProfile() { return productProfile; }
 
-    public static String getProductTagline() { return productProfile.getTagline(); }
+    /** Resolve legacy/shared branding to the default product for the vertical. */
+    public static ProductProfile getEffectiveProductProfile() {
+        if (productProfile == null || productProfile == ProductProfile.CREDERP) {
+            return vertical == BusinessVertical.PHARMACY
+                    ? ProductProfile.CREDARX
+                    : (productProfile == null ? ProductProfile.CREDERP : productProfile);
+        }
+        return productProfile;
+    }
+
+    public static String getProductTagline() { return getEffectiveProductProfile().getTagline(); }
 
     // ─── Work-in-Progress Features ─────────────────────────────────────
 

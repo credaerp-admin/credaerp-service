@@ -148,7 +148,7 @@
                                     </VBox>
                                     <VBox spacing="5" minWidth="130" maxWidth="150">
                                         <Label text="NET RATE (incl. GST)" styleClass="pos-kpi-label" style="-fx-text-fill: -t-success;"/>
-                                        <TextField fx:id="netRateField" promptText="0.00" prefHeight="38" style="-fx-background-color: -t-success-light; -fx-background-radius: 8; -fx-padding: 0 10; -fx-font-weight: 700; -fx-font-size: 13px; -fx-text-fill: -t-success; -fx-alignment: CENTER_LEFT;"/>
+                                        <TextField fx:id="netRateField" id="rateField" promptText="0.00" prefHeight="38" style="-fx-background-color: -t-success-light; -fx-background-radius: 8; -fx-padding: 0 10; -fx-font-weight: 700; -fx-font-size: 13px; -fx-text-fill: -t-success; -fx-alignment: CENTER_LEFT;"/>
                                     </VBox>
                                     <VBox spacing="5" minWidth="80" maxWidth="100">
                                         <Label text="FREE QTY" styleClass="pos-kpi-label" />

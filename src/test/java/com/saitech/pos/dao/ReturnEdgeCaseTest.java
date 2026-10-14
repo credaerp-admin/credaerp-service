@@ -17,6 +17,7 @@ import java.math.BigDecimal;
 import java.sql.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -63,16 +64,12 @@ class ReturnEdgeCaseTest {
         mockUser.setId(1);
         mockedSessionManager.when(SessionManager::getCurrentUser).thenReturn(mockUser);
         
-        when(mockConnection.prepareStatement(anyString())).thenReturn(mockPreparedStatement);
-        when(mockConnection.prepareStatement(anyString(), anyInt())).thenReturn(mockPreparedStatement);
-        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
-        when(mockPreparedStatement.getGeneratedKeys()).thenReturn(mockGeneratedKeys);
-        when(mockPreparedStatement.executeUpdate()).thenReturn(1);
-        when(mockPreparedStatement.executeBatch()).thenReturn(new int[]{1}); // Single row success per item
-        when(mockResultSet.next()).thenReturn(true);
+        when(mockConnection.prepareStatement(anyString())).thenAnswer(invocation ->
+                statementFor(invocation.getArgument(0)));
+        when(mockConnection.prepareStatement(anyString(), anyInt())).thenAnswer(invocation ->
+                statementFor(invocation.getArgument(0)));
         when(mockGeneratedKeys.next()).thenReturn(true);
         when(mockGeneratedKeys.getInt(1)).thenReturn(1);
-        when(mockResultSet.getInt("last_number")).thenReturn(1);
 
         saleDAO = new SaleDAO();
 
@@ -91,6 +88,36 @@ class ReturnEdgeCaseTest {
         injectField(saleDAO, "yearEndDAO", yearEndDAO);
         injectField(saleDAO, "customerLedgerDAO", customerLedgerDAO);
         injectField(saleDAO, "auditDAO", auditDAO);
+    }
+
+    private PreparedStatement statementFor(String sql) throws SQLException {
+        PreparedStatement statement = mock(PreparedStatement.class);
+        String normalized = sql.toLowerCase(Locale.ROOT);
+        boolean returnsSaleLine = normalized.contains("from sales_item where id")
+                || normalized.contains("from sales_invoice s")
+                || normalized.contains("from sales_invoice where id");
+        boolean returnsRows = returnsSaleLine;
+        ResultSet resultSet = normalized.contains("from sales_return_item")
+                ? mockResultSet : mock(ResultSet.class);
+        when(resultSet.next()).thenReturn(returnsRows, false);
+
+        if (returnsSaleLine && normalized.contains("from sales_item where id")) {
+            // validateReturnQuantities: 3 sold pieces, no loose/free quantity.
+            when(resultSet.getBigDecimal("quantity")).thenReturn(new BigDecimal("3"));
+            when(resultSet.getBigDecimal("loose_quantity")).thenReturn(BigDecimal.ZERO);
+            when(resultSet.getBigDecimal("free_quantity")).thenReturn(BigDecimal.ZERO);
+            when(resultSet.getBigDecimal("unit_ratio")).thenReturn(BigDecimal.ONE);
+        }
+        if (normalized.contains("from sales_return_item")) {
+            when(resultSet.getBigDecimal(1)).thenReturn(BigDecimal.ZERO);
+            when(resultSet.getInt(1)).thenReturn(0);
+        }
+        when(resultSet.getInt("last_number")).thenReturn(1);
+        when(statement.executeQuery()).thenReturn(resultSet);
+        when(statement.getGeneratedKeys()).thenReturn(mockGeneratedKeys);
+        when(statement.executeUpdate()).thenReturn(1);
+        when(statement.executeBatch()).thenReturn(new int[]{1});
+        return statement;
     }
 
     private void injectField(Object target, String fieldName, Object mock) throws Exception {

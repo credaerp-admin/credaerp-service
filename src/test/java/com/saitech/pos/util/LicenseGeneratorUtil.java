@@ -15,7 +15,7 @@ import java.util.Base64;
  */
 public class LicenseGeneratorUtil {
     private static final String PRIVATE_KEY_PROPERTY = "pos.license.privateKey";
-    private static final String PRIVATE_KEY_ENV = "AROGYAPOS_LICENSE_PRIVATE_KEY";
+    private static final String PRIVATE_KEY_ENV = "CREDAERP_LICENSE_PRIVATE_KEY";
 
     static void main(String[] args) throws Exception {
         System.setProperty("pos.license.allowFallback", "true");
@@ -24,10 +24,11 @@ public class LicenseGeneratorUtil {
         LocalDate expiryDate = LocalDate.now().plusDays(7);
         String licenseType = "PREMIUM";
         int maxUsers = 1;
+        String productProfile = "CREDARX";
 
         String payload = pharmacyName + "|" + hardwareFingerprint + "|" +
                 expiryDate.format(DateTimeFormatter.ISO_LOCAL_DATE) + "|" +
-                licenseType + "|" + maxUsers;
+                licenseType + "|" + maxUsers + "|" + productProfile;
 
         String signature = signRsa(payload);
         String combined = payload + "|SIG|" + signature;

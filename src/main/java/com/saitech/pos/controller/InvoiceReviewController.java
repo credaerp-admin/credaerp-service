@@ -1046,14 +1046,6 @@ public class InvoiceReviewController {
                     logger.warn("pg_notify failed after smart scan commit: {}", notifyEx.getMessage());
                 }
                 
-                // Synchronously refresh the materialized view so the main dashboard
-                // shows updated today_purchase immediately (not after 5s poll delay).
-                try {
-                    com.saitech.pos.util.DatabaseUtil.refreshDashboardMaterializedView(true);
-                } catch (Exception mvEx) {
-                    logger.warn("MV refresh after smart scan commit failed: {}", mvEx.getMessage());
-                }
-                
                 showAlert("Success", String.format("Stock committed successfully!\n- %d Purchase Invoice(s) Saved", committedCount));
                 
                 // Close window

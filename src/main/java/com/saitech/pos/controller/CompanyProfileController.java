@@ -2,7 +2,10 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.CompanySettingsDAO;
 import com.saitech.pos.dao.CreditSettingsDAO;
+import com.saitech.pos.dao.OwnerReportSettingsDAO;
+import com.saitech.pos.dao.OwnerReportDAO;
 import com.saitech.pos.model.CompanySettings;
+import com.saitech.pos.model.OwnerReportConfiguration;
 import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.AlertUtil;
 import com.saitech.pos.util.FeatureFlags;
@@ -121,9 +124,24 @@ public class CompanyProfileController implements Initializable {
     private PasswordField geminiApiKeyField;
     @FXML
     private TextField geminiModelField;
+    @FXML private TitledPane ownerReportSettingsPane;
+    @FXML private CheckBox ownerReportEnabledCheck;
+    @FXML private TextField ownerReportSmtpHostField;
+    @FXML private TextField ownerReportSmtpPortField;
+    @FXML private TextField ownerReportSmtpUsernameField;
+    @FXML private PasswordField ownerReportSmtpPasswordField;
+    @FXML private TextField ownerReportSmtpFromField;
+    @FXML private TextField ownerReportRecipientField;
+    @FXML private Spinner<Integer> ownerReportHourSpinner;
+    @FXML private Spinner<Integer> ownerReportMinuteSpinner;
+    @FXML private ComboBox<String> ownerReportProviderCombo;
+    @FXML private Button ownerReportTestButton;
+    @FXML private javafx.scene.control.Label ownerReportStatusLabel;
 
     private CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
     private CreditSettingsDAO creditSettingsDAO = new CreditSettingsDAO();
+    private OwnerReportSettingsDAO ownerReportSettingsDAO = new OwnerReportSettingsDAO();
+    private OwnerReportDAO ownerReportDAO = new OwnerReportDAO();
     private CompanySettings settings;
 
     @Override
@@ -139,6 +157,14 @@ public class CompanyProfileController implements Initializable {
         }
         if (phonepeSaltIndexSpinner != null) {
             phonepeSaltIndexSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(1, 10, 1));
+        }
+        if (ownerReportHourSpinner != null) ownerReportHourSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(0,23,6));
+        if (ownerReportMinuteSpinner != null) ownerReportMinuteSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(0,59,15));
+        if (ownerReportProviderCombo != null) {
+            ownerReportProviderCombo.getItems().add("Gmail");
+            ownerReportProviderCombo.setValue("Gmail");
+            ownerReportProviderCombo.setOnAction(e -> applyOwnerReportProviderPreset());
+            applyOwnerReportProviderPreset();
         }
         if (gstFilingSchemeCombo != null) {
             gstFilingSchemeCombo.getItems().addAll(
@@ -178,6 +204,8 @@ public class CompanyProfileController implements Initializable {
             protected void succeeded() {
                 settings = getValue();
                 populateSettings(settings);
+                populateOwnerReportSettings(ownerReportSettingsDAO.get());
+                refreshOwnerReportStatus();
                 setFormBusy(false);
             }
 
@@ -269,6 +297,73 @@ public class CompanyProfileController implements Initializable {
         }
     }
 
+    private void populateOwnerReportSettings(OwnerReportConfiguration c) {
+        if (ownerReportEnabledCheck != null) ownerReportEnabledCheck.setSelected(c.isEnabled());
+        String smtpHost = c.getSmtpHost();
+        if (smtpHost == null || smtpHost.isBlank()) smtpHost = "smtp.gmail.com";
+        setTextSafely(ownerReportSmtpHostField, smtpHost);
+        setTextSafely(ownerReportSmtpPortField,String.valueOf(c.getSmtpPort() > 0 ? c.getSmtpPort() : 587));
+        setTextSafely(ownerReportSmtpUsernameField,c.getSmtpUsername()); setTextSafely(ownerReportSmtpFromField,c.getSmtpFrom());
+        setTextSafely(ownerReportRecipientField,c.getRecipient());
+        if (ownerReportSmtpPasswordField != null) ownerReportSmtpPasswordField.setPromptText(c.isPasswordConfigured()?"Password is configured — leave blank to keep it":"SMTP password");
+        if(ownerReportHourSpinner!=null)ownerReportHourSpinner.getValueFactory().setValue(c.getReportHour());
+        if(ownerReportMinuteSpinner!=null)ownerReportMinuteSpinner.getValueFactory().setValue(c.getReportMinute());
+        if (ownerReportProviderCombo != null) ownerReportProviderCombo.setValue("Gmail");
+    }
+
+    private void applyOwnerReportProviderPreset() {
+        if (ownerReportSmtpHostField != null) ownerReportSmtpHostField.setText("smtp.gmail.com");
+        if (ownerReportSmtpPortField != null) ownerReportSmtpPortField.setText("587");
+    }
+
+    @FXML
+    private void handleOwnerReportSetupGuide() {
+        Alert guide = new Alert(Alert.AlertType.INFORMATION);
+        guide.setTitle("Gmail Daily Report Setup");
+        guide.setHeaderText("How to set up the automatic owner report");
+        guide.setContentText(
+                "1. Create or choose the Gmail account that will send the report.\n\n" +
+                "2. Turn on 2-Step Verification for that Google account.\n\n" +
+                "3. Open Google Account → Security → App passwords.\n" +
+                "   If App passwords is not available, Google does not allow this account to use SMTP passwords.\n\n" +
+                "4. Create an App Password named CredaERP and copy the 16-character password.\n" +
+                "   Use that App Password here—not the normal Gmail password.\n\n" +
+                "Sample values:\n" +
+                "SMTP Host: smtp.gmail.com\n" +
+                "SMTP Port: 587\n" +
+                "SMTP Username: yourshop@gmail.com\n" +
+                "SMTP Password: the Google App Password\n" +
+                "From Address: yourshop@gmail.com\n" +
+                "Owner Recipient: owner@gmail.com\n" +
+                "Send Time: 06:15\n\n" +
+                "5. Click Send Test Email. Only enable automatic delivery after the test succeeds.\n\n" +
+                "Note: Never share your App Password. If you change the Gmail password, create a new App Password.");
+        guide.getDialogPane().setMinWidth(560);
+        guide.showAndWait();
+    }
+
+    private void refreshOwnerReportStatus() {
+        AppExecutor.executeDbTask(() -> {
+            try { var status=ownerReportDAO.latestStatus(); javafx.application.Platform.runLater(() -> { if(ownerReportStatusLabel!=null)ownerReportStatusLabel.setText(status.displayText()); }); }
+            catch(Exception e){ javafx.application.Platform.runLater(() -> { if(ownerReportStatusLabel!=null)ownerReportStatusLabel.setText("Delivery status unavailable"); }); }
+        });
+    }
+
+    @FXML
+    private void handleTestOwnerReportEmail() {
+        if (getTextSafely(ownerReportRecipientField).isBlank()) { showAlert("Test Email", "Enter an owner recipient email address first."); return; }
+        OwnerReportConfiguration config=buildOwnerReportConfiguration();
+        if (config.getSmtpHost().isBlank() || config.getSmtpUsername().isBlank() || config.getSmtpFrom().isBlank()) { showAlert("Test Email", "Complete the SMTP host, username, and From Address first."); return; }
+        ownerReportTestButton.setDisable(true);
+        AppExecutor.executeDbTask(() -> {
+            try {
+                ownerReportSettingsDAO.save(config);
+                new com.saitech.pos.service.SmtpEmailTransport().send("owner-report-test-"+System.currentTimeMillis(), config.getRecipient().split(",")[0].trim(), "CredaERP test email", "This is a test email from CredaERP. Automatic owner reports are configured.", java.util.List.of());
+                javafx.application.Platform.runLater(() -> { ownerReportTestButton.setDisable(false); showAlert("Test Email", "Test email sent successfully."); refreshOwnerReportStatus(); });
+            } catch(Exception e) { javafx.application.Platform.runLater(() -> { ownerReportTestButton.setDisable(false); showAlert("Test Email Failed", e.getMessage()); }); }
+        });
+    }
+
     private void setFormBusy(boolean busy) {
         if (pharmacyNameField != null) pharmacyNameField.setDisable(busy);
         if (addressLine1Field != null) addressLine1Field.setDisable(busy);
@@ -307,6 +402,17 @@ public class CompanyProfileController implements Initializable {
         if (phonepeSaltIndexSpinner != null) phonepeSaltIndexSpinner.setDisable(pedBusy);
         if (geminiApiKeyField != null) geminiApiKeyField.setDisable(busy);
         if (geminiModelField != null) geminiModelField.setDisable(busy);
+        if (ownerReportEnabledCheck != null) ownerReportEnabledCheck.setDisable(busy);
+        if (ownerReportSmtpHostField != null) ownerReportSmtpHostField.setDisable(busy);
+        if (ownerReportSmtpPortField != null) ownerReportSmtpPortField.setDisable(busy);
+        if (ownerReportSmtpUsernameField != null) ownerReportSmtpUsernameField.setDisable(busy);
+        if (ownerReportSmtpPasswordField != null) ownerReportSmtpPasswordField.setDisable(busy);
+        if (ownerReportSmtpFromField != null) ownerReportSmtpFromField.setDisable(busy);
+        if (ownerReportRecipientField != null) ownerReportRecipientField.setDisable(busy);
+        if (ownerReportHourSpinner != null) ownerReportHourSpinner.setDisable(busy);
+        if (ownerReportMinuteSpinner != null) ownerReportMinuteSpinner.setDisable(busy);
+        if (ownerReportProviderCombo != null) ownerReportProviderCombo.setDisable(busy);
+        if (ownerReportTestButton != null) ownerReportTestButton.setDisable(busy);
         if (creditOverdueDaysField != null) creditOverdueDaysField.setDisable(busy);
         if (saveBtn != null) saveBtn.setDisable(busy);
         if (closeBtn != null) closeBtn.setDisable(busy);
@@ -353,13 +459,15 @@ public class CompanyProfileController implements Initializable {
         final int overdueDays = creditOverdueDaysField != null
                 ? Integer.parseInt(getTextSafely(creditOverdueDaysField)) : CreditSettingsDAO.DEFAULT_OVERDUE_DAYS;
         setFormBusy(true);
+        OwnerReportConfiguration ownerReport = buildOwnerReportConfiguration();
 
         javafx.concurrent.Task<Boolean> saveTask = new javafx.concurrent.Task<>() {
             @Override
             protected Boolean call() {
                 boolean settingsSaved = settingsDAO.saveSettings(snapshot);
                 if (!settingsSaved) return false;
-                return creditSettingsDAO.saveOverdueDays(overdueDays);
+                if (!creditSettingsDAO.saveOverdueDays(overdueDays)) return false;
+                return ownerReportSettingsDAO.save(ownerReport);
             }
 
             @Override
@@ -382,6 +490,17 @@ public class CompanyProfileController implements Initializable {
             }
         };
         AppExecutor.runTask(saveTask);
+    }
+
+    private OwnerReportConfiguration buildOwnerReportConfiguration() {
+        OwnerReportConfiguration c=ownerReportSettingsDAO.get();
+        c.setEnabled(ownerReportEnabledCheck!=null&&ownerReportEnabledCheck.isSelected());
+        c.setSmtpHost(getTextSafely(ownerReportSmtpHostField)); c.setSmtpUsername(getTextSafely(ownerReportSmtpUsernameField));
+        c.setSmtpFrom(getTextSafely(ownerReportSmtpFromField)); c.setRecipient(getTextSafely(ownerReportRecipientField));
+        String password=ownerReportSmtpPasswordField!=null?ownerReportSmtpPasswordField.getText():""; if(password!=null&&!password.isBlank())c.setSmtpPassword(password);
+        try{c.setSmtpPort(Integer.parseInt(getTextSafely(ownerReportSmtpPortField)));}catch(Exception ignored){}
+        if(ownerReportHourSpinner!=null)c.setReportHour(ownerReportHourSpinner.getValue()); if(ownerReportMinuteSpinner!=null)c.setReportMinute(ownerReportMinuteSpinner.getValue());
+        return c;
     }
 
     @FXML

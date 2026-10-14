@@ -105,15 +105,17 @@ public class PurchaseControllerTest extends BaseControllerTest {
 
         PurchaseItem added = controller.purchaseTable.getItems().get(0);
 
-        assertEquals(new BigDecimal("1000.00").setScale(2), added.getPurchaseRate().multiply(new BigDecimal(added.getQuantity())).setScale(2));
+        // The UI accepts GST-inclusive net rate; purchase_rate stores the
+        // ex-GST taxable base used by the accounting layer.
+        assertEquals(new BigDecimal("847.00").setScale(2), added.getPurchaseRate().multiply(new BigDecimal(added.getQuantity())).setScale(2));
         assertEquals(new BigDecimal("100.00").setScale(2), added.getDiscountAmount().setScale(2));
-        assertEquals(new BigDecimal("162.00").setScale(2), added.getTaxAmount().setScale(2));
-        assertEquals(new BigDecimal("1062.00").setScale(2), added.getNetAmount().setScale(2));
+        assertEquals(new BigDecimal("134.46").setScale(2), added.getTaxAmount().setScale(2));
+        assertEquals(new BigDecimal("881.46").setScale(2), added.getNetAmount().setScale(2));
         assertEquals(10, added.getFreeQuantity());
         
         // Check UI labels
         Label netTotalLabel = getField(controller, "netTotalLabel");
-        assertEquals("Rs. 1,062.00", netTotalLabel.getText());
+        assertEquals("Rs. 881.00", netTotalLabel.getText());
     }
 
     @Test
@@ -145,8 +147,8 @@ public class PurchaseControllerTest extends BaseControllerTest {
         waitForFxEvents();
 
         PurchaseItem added = controller.purchaseTable.getItems().get(0);
-        assertEquals(new BigDecimal("133.93"), added.getPurchaseRate().setScale(2));
-        assertEquals(new BigDecimal("15000.16"), added.getNetAmount().setScale(2));
+        assertEquals(new BigDecimal("119.58"), added.getPurchaseRate().setScale(2));
+        assertEquals(new BigDecimal("13392.96"), added.getNetAmount().setScale(2));
     }
 
     @Test

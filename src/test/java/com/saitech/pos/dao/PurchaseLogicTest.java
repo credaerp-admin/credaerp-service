@@ -101,7 +101,7 @@ class PurchaseLogicTest {
         java.math.BigDecimal totalPacks = netUnits.divide(pi.getUnitRatio(), 8, java.math.RoundingMode.HALF_UP);
         java.math.BigDecimal grossBase = pi.getPurchaseRate().multiply(totalPacks);
         
-        assertEquals(new java.math.BigDecimal("15"), netUnits);
+        assertEquals(0, new java.math.BigDecimal("15").compareTo(netUnits));
         assertEquals(0, new java.math.BigDecimal("1.00000000").compareTo(totalPacks));
         assertEquals(0, new java.math.BigDecimal("32.13").compareTo(grossBase.setScale(2, java.math.RoundingMode.HALF_UP)));
     }

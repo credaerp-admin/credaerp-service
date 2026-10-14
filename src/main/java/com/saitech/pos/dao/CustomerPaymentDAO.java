@@ -132,7 +132,7 @@ public class CustomerPaymentDAO {
         List<SaleInvoice> invoices = new ArrayList<>();
         String sql = "SELECT id, invoice_no, invoice_date, customer_id, net_amount, paid_amount, balance_amount, payment_status, status " +
                 "FROM sales_invoice " +
-                "WHERE customer_id = ? AND balance_amount > 0 AND status <> 'Cancelled' AND tenant_id = ? " +
+                "WHERE customer_id = ? AND balance_amount > 0 AND (status IS NULL OR status <> 'Cancelled') AND tenant_id = ? " +
                 "ORDER BY invoice_date ASC, id ASC";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -239,7 +239,7 @@ public class CustomerPaymentDAO {
 
     private BigDecimal getCustomerOpenInvoiceBalance(Connection conn, int customerId) throws SQLException {
         String sql = "SELECT COALESCE(SUM(balance_amount), 0) FROM sales_invoice " +
-                "WHERE customer_id = ? AND balance_amount > 0 AND status <> 'Cancelled' AND tenant_id = ?";
+                "WHERE customer_id = ? AND balance_amount > 0 AND (status IS NULL OR status <> 'Cancelled') AND tenant_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, customerId);
             ps.setInt(2, TenantContext.getCurrentTenantId());
@@ -259,7 +259,7 @@ public class CustomerPaymentDAO {
                 "WHEN balance_amount - ? <= 0 THEN 'Paid' " +
                 "WHEN paid_amount + ? > 0 THEN 'Partial' " +
                 "ELSE 'Pending' END " +
-                "WHERE id = ? AND tenant_id = ? AND balance_amount >= ? AND status <> 'Cancelled'";
+                "WHERE id = ? AND tenant_id = ? AND balance_amount >= ? AND (status IS NULL OR status <> 'Cancelled')";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setBigDecimal(1, paymentAmount);
             ps.setBigDecimal(2, paymentAmount);
@@ -274,7 +274,7 @@ public class CustomerPaymentDAO {
 
     private boolean allocateAcrossPendingInvoices(Connection conn, int customerId, BigDecimal paymentAmount) throws SQLException {
         String sql = "SELECT id, balance_amount FROM sales_invoice " +
-                "WHERE customer_id = ? AND balance_amount > 0 AND status <> 'Cancelled' AND tenant_id = ? " +
+                "WHERE customer_id = ? AND balance_amount > 0 AND (status IS NULL OR status <> 'Cancelled') AND tenant_id = ? " +
                 "ORDER BY invoice_date ASC, id ASC";
         BigDecimal remaining = paymentAmount;
 

@@ -36,6 +36,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import java.nio.file.Path;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
@@ -96,6 +97,7 @@ public class MainController implements Initializable {
     @FXML private Button businessChatNavBtn;
     @FXML private Button customersNavBtn;
     @FXML private Button vendorsNavBtn;
+    @FXML private Button mastersNavBtn;
     @FXML private Button mobileAppNavBtn;
     @FXML private StackPane assistantLayer;
     @FXML private StackPane assistantPanel;
@@ -183,7 +185,7 @@ public class MainController implements Initializable {
 
     /** Apply product branding immediately so a vertical build never flashes CredaERP defaults. */
     private void applyPackagedProductBranding() {
-        com.saitech.pos.model.ProductProfile product = FeatureFlags.getProductProfile();
+        com.saitech.pos.model.ProductProfile product = FeatureFlags.getEffectiveProductProfile();
         if (product == null) return;
         loadProductLogo(product);
         if (taglineLabel != null) taglineLabel.setText(product.getTagline());
@@ -368,16 +370,19 @@ public class MainController implements Initializable {
 
     private void loadProductLogo(com.saitech.pos.model.ProductProfile product) {
         if (sidebarBrandLogo == null) return;
-        com.saitech.pos.model.ProductProfile activeProduct = FeatureFlags.getProductProfile();
-        String logo = activeProduct == null ? "credaerp_logo.png" : activeProduct.getLogoResource();
         try {
-            java.net.URL resource = getClass().getResource("/images/" + logo);
-            if (resource == null) return;
-            Image image = new Image(resource.toExternalForm(), 1024, 1024, true, true);
+            String location = com.saitech.pos.util.BrandingLogoService.effectiveLogoLocation();
+            Image image = com.saitech.pos.util.BrandingLogoService.loadImage(location, 1024, 1024);
+            if (image == null) {
+                logger.warn("Custom logo could not be decoded from {}; using packaged logo", location);
+                image = com.saitech.pos.util.BrandingLogoService.loadImage(
+                        com.saitech.pos.util.BrandingLogoService.defaultLogoLocation(), 1024, 1024);
+            }
+            if (image == null) return;
             sidebarBrandLogo.setImage(image);
             sidebarBrandLogo.setViewport(null);
         } catch (RuntimeException ex) {
-            logger.warn("Could not load product logo {}", logo, ex);
+            logger.warn("Could not load effective tenant logo", ex);
         }
     }
 
@@ -459,6 +464,7 @@ public class MainController implements Initializable {
         applyPermission(businessChatNavBtn, com.saitech.pos.util.Permission.BUSINESS_ASSISTANT);
         applyPermission(customersNavBtn, com.saitech.pos.util.Permission.MASTER_DATA_EDIT);
         applyPermission(vendorsNavBtn, com.saitech.pos.util.Permission.MASTER_DATA_EDIT);
+        applyPermission(mastersNavBtn, com.saitech.pos.util.Permission.SYSTEM_SETTINGS);
         applyPermission(intelligenceNavBtn, com.saitech.pos.util.Permission.INVENTORY_VIEW);
         applyPermission(advanceOrderNavBtn, com.saitech.pos.util.Permission.SALES);
 
@@ -591,7 +597,7 @@ public class MainController implements Initializable {
                     statsTask.getException().getMessage() : "Unknown error");
         });
 
-        AppExecutor.runTask(statsTask);
+        AppExecutor.executeDbTask(statsTask);
     }
 
     @FXML
@@ -990,7 +996,9 @@ public class MainController implements Initializable {
         if (scene == null || !(scene.getWindow() instanceof Stage stage)) {
             return;
         }
-        String suffix = SessionManager.isTrainingMode() ? " — Training Sandbox" : " — " + FeatureFlags.getBrandName();
+        String suffix = SessionManager.isTrainingMode()
+                ? " — " + FeatureFlags.getBrandName() + " Training Sandbox"
+                : " — " + FeatureFlags.getBrandName();
         stage.setTitle(businessName + suffix);
     }
 

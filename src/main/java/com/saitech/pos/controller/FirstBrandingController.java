@@ -41,9 +41,33 @@ public class FirstBrandingController {
     @FXML
     public void initialize() {
         verticalComboBox.setItems(FXCollections.observableArrayList(BusinessVertical.values()));
-        verticalComboBox.setValue(BusinessVertical.PHARMACY); // Default
         productProfileComboBox.setItems(FXCollections.observableArrayList(ProductProfile.values()));
-        productProfileComboBox.setValue(ProductProfile.CREDERP);
+
+        // Packaged installers identify their product through the same property
+        // used by FeatureFlags. Keep the selector available for shared/developer
+        // builds, but make a product installer a single-purpose experience.
+        String packagedProduct = System.getProperty("creda.product");
+        boolean packagedProductBuild = isSupportedPackagedProduct(packagedProduct);
+        ProductProfile initialProduct = packagedProductBuild
+                ? ProductProfile.fromString(packagedProduct)
+                : ProductProfile.CREDARX; // Preserve the historic first-run Pharmacy default.
+        productProfileComboBox.setValue(initialProduct);
+        verticalComboBox.setValue(initialProduct.getDefaultVertical());
+        productProfileComboBox.valueProperty().addListener((obs, oldProduct, newProduct) -> {
+            if (newProduct != null) {
+                verticalComboBox.setValue(newProduct.getDefaultVertical());
+            }
+        });
+
+        if (packagedProductBuild) {
+            productProfileComboBox.setVisible(false);
+            productProfileComboBox.setManaged(false);
+        }
+        // Business vertical is a product decision. Keep the field in the
+        // controller for persistence/backward compatibility, but do not expose
+        // a redundant third dropdown in the setup wizard.
+        verticalComboBox.setVisible(false);
+        verticalComboBox.setManaged(false);
         
         // If users already exist, hide the admin setup box
         if (userDAO.hasAnyUsers()) {
@@ -79,6 +103,31 @@ public class FirstBrandingController {
                 }
             }
         });
+
+        productProfileComboBox.setButtonCell(new ListCell<>() {
+            @Override
+            protected void updateItem(ProductProfile item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? productProfileComboBox.getPromptText() : item.getDisplayName());
+                setStyle("-fx-text-fill: white;");
+            }
+        });
+        productProfileComboBox.setCellFactory(lv -> new ListCell<ProductProfile>() {
+            @Override
+            protected void updateItem(ProductProfile item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : item.getDisplayName());
+                setStyle("-fx-text-fill: white; -fx-background-color: #1a1a2e; -fx-padding: 10; -fx-font-size: 14px;");
+            }
+        });
+    }
+
+    private static boolean isSupportedPackagedProduct(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        ProductProfile product = ProductProfile.fromString(value);
+        return product == ProductProfile.CREDARX || product == ProductProfile.CREDARetail;
     }
 
     @FXML
@@ -89,12 +138,14 @@ public class FirstBrandingController {
             return;
         }
 
-        BusinessVertical selectedVertical = verticalComboBox.getValue();
+        ProductProfile selectedProduct = productProfileComboBox.getValue();
+        BusinessVertical selectedVertical = selectedProduct != null
+                ? selectedProduct.getDefaultVertical()
+                : verticalComboBox.getValue();
         if (selectedVertical == null) {
-            statusLabel.setText("Please select a business vertical.");
+            statusLabel.setText("Please select a product profile.");
             return;
         }
-        ProductProfile selectedProduct = productProfileComboBox.getValue();
         if (selectedProduct == null) {
             statusLabel.setText("Please select a product profile.");
             return;

@@ -623,9 +623,12 @@ public class SalesReturnController implements Initializable {
                         && invoice.getItems() != null) {
                     for (SaleItem item : invoice.getItems()) {
                         int alreadyReturned = saleDAO.getAlreadyReturnedQuantity(item.getId());
-                        if (alreadyReturned < item.getQuantity()) {
+                        if (alreadyReturned < item.getTotalPieces()) {
                             SaleItem availableItem = cloneSaleItem(item);
-                            availableItem.setQuantity(item.getQuantity() - alreadyReturned);
+                            int ratio = item.getUnitRatio() != null && item.getUnitRatio().compareTo(BigDecimal.ZERO) > 0
+                                    ? item.getUnitRatio().intValue() : 1;
+                            int remainingPacks = (int) Math.ceil((item.getTotalPieces() - alreadyReturned) / (double) ratio);
+                            availableItem.setQuantity(Math.max(remainingPacks, 0));
                             availableItems.add(availableItem);
                         }
                     }

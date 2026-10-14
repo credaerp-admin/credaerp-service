@@ -4,6 +4,7 @@ import com.saitech.pos.dao.LicenseDAO;
 import com.saitech.pos.model.LicenseFeature;
 import com.saitech.pos.model.LicenseInfo;
 import com.saitech.pos.model.LicensePlan;
+import com.saitech.pos.model.ProductProfile;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,7 +36,7 @@ import java.util.regex.Pattern;
  * Manages offline license validation for CredaERP.
  * 
  * License Key Format: BASE64(payload|SIG|rsaSignatureBase64)
- * Payload: pharmacyName|hardwareFingerprint|expiryDate|licenseType|maxUsers
+ * Payload: pharmacyName|hardwareFingerprint|expiryDate|licenseType|maxUsers|productProfile
  * 
  * The license key is verified locally using the embedded RSA public key.
  * Anti-tampering: compares system clock against last-validated timestamp.
@@ -109,6 +110,12 @@ public class LicenseManager {
                 logger.warn("Invalid license key format");
                 return null;
             }
+
+            if (!isProductCompatible(info.getProductProfile())) {
+                logger.warn("License product mismatch. License: {}, Installed: {}",
+                        info.getProductProfile(), getExpectedProductProfile());
+                return null;
+            }
             
             // Verify hardware fingerprint
             String currentFp = getHardwareFingerprint();
@@ -160,6 +167,11 @@ public class LicenseManager {
         LicenseInfo decoded = decodeLicenseKey(license.getLicenseKey());
         if (decoded == null) {
             logger.warn("Stored license could not be decoded or signature verification failed.");
+            return false;
+        }
+        if (!isProductCompatible(decoded.getProductProfile())) {
+            logger.warn("Stored license product mismatch. License: {}, Installed: {}",
+                    decoded.getProductProfile(), getExpectedProductProfile());
             return false;
         }
         if (decoded.getExpiryDate() == null || decoded.getExpiryDate().isBefore(LocalDate.now())) {
@@ -265,6 +277,11 @@ public class LicenseManager {
         if (SessionManager.isTrainingMode()) {
             return true;
         }
+        // A plan alone is not sufficient: expired, tampered, or product-mismatched
+        // licenses must not continue to unlock premium modules during a running session.
+        if (!isLicenseValid()) {
+            return false;
+        }
         LicenseInfo license = getLicenseInfo();
         return license != null && license.hasFeature(feature);
     }
@@ -303,10 +320,23 @@ public class LicenseManager {
                 return null;
             }
             
-            // Parse payload: pharmacyName|fingerprint|expiryDate|type|maxUsers
-            String[] fields = payload.split("\\|");
-            if (fields.length != 5) {
-                logger.warn("Invalid license payload structure");
+            // Parse payload: pharmacyName|fingerprint|expiryDate|type|maxUsers|product
+            // Five-field legacy keys are intentionally rejected: they are not
+            // scoped to a product and could otherwise cross-activate.
+            String[] fields = payload.split("\\|", -1);
+            if (fields.length != 6) {
+                logger.warn("Invalid or legacy unscoped license payload structure");
+                return null;
+            }
+
+            ProductProfile productProfile = ProductProfile.fromStringStrict(fields[5]);
+            if (productProfile == null) {
+                logger.warn("Unknown product in license payload: {}", fields[5]);
+                return null;
+            }
+            if (!isProductCompatible(productProfile)) {
+                logger.warn("License product mismatch. License: {}, Installed: {}",
+                        productProfile, getExpectedProductProfile());
                 return null;
             }
             
@@ -317,6 +347,7 @@ public class LicenseManager {
             info.setExpiryDate(LocalDate.parse(fields[2], DateTimeFormatter.ISO_LOCAL_DATE));
             info.setLicenseType(LicensePlan.fromLicenseType(fields[3]).name());
             info.setMaxUsers(Integer.parseInt(fields[4]));
+            info.setProductProfile(productProfile);
             
             return info;
         } catch (Exception e) {
@@ -326,10 +357,26 @@ public class LicenseManager {
     }
 
     private static String buildPayload(String pharmacyName, String fingerprint,
-                                        LocalDate expiryDate, String type, int maxUsers) {
+                                        LocalDate expiryDate, String type, int maxUsers,
+                                        ProductProfile productProfile) {
         return pharmacyName + "|" + fingerprint + "|" +
                expiryDate.format(DateTimeFormatter.ISO_LOCAL_DATE) + "|" +
-               type + "|" + maxUsers;
+               type + "|" + maxUsers + "|" + productProfile.name();
+    }
+
+    /** Product selected by the packaged installer or the saved business profile. */
+    public static ProductProfile getExpectedProductProfile() {
+        String packagedProduct = System.getProperty("creda.product");
+        ProductProfile packaged = ProductProfile.fromStringStrict(packagedProduct);
+        if (packaged != null) {
+            return packaged;
+        }
+        ProductProfile configured = FeatureFlags.getProductProfile();
+        return configured != null ? configured : ProductProfile.CREDERP;
+    }
+
+    private static boolean isProductCompatible(ProductProfile licensedProduct) {
+        return licensedProduct != null && licensedProduct == getExpectedProductProfile();
     }
 
     private static boolean verifyRsaSignature(String data, String signatureBase64) throws Exception {

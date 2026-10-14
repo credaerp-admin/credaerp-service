@@ -417,7 +417,7 @@ public class DashboardController implements Initializable {
             }
         };
 
-        AppExecutor.runTask(loadTask);
+        BACKGROUND_EXECUTOR.execute(loadTask);
     }
 
 

@@ -174,6 +174,9 @@ Software license keys are encrypted using **AES-256-GCM** with a system-derived 
 - The encryption key is derived from system hardware identifiers.
 - The encrypted blob is stored in `LicenseDAO`.
 - Decryption is performed in `EncryptionUtil.decrypt()`.
+- The signed license payload includes the product profile (`CREDARX`, `CREDARetail`, or `CREDERP`).
+- Activation compares that signed product profile with the installed product, so a CredaRx license cannot activate CredaRetail and vice versa.
+- Legacy five-field license payloads without a product profile are rejected and must be reissued.
 
 **Never transmit license keys in plain text.** Use the `recover-license.sh` script for legitimate key recovery only.
 

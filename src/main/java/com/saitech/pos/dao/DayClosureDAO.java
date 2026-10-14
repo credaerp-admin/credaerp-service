@@ -1,10 +1,12 @@
 package com.saitech.pos.dao;
 
 import com.saitech.pos.model.DayClosure;
+import com.saitech.pos.model.CompanySettings;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.DrCheckpointService;
 import com.saitech.pos.util.TenantContext;
+import com.saitech.pos.util.OwnerReportSettings;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -558,6 +560,23 @@ public class DayClosureDAO {
             conn = DatabaseUtil.getConnection();
             conn.setAutoCommit(false); // Begin atomic transaction
 
+            // Serialize first-time closure creation for the same tenant/date/
+            // terminal. The unique index remains the final guard, but this
+            // transaction-scoped lock prevents concurrent callers from both
+            // passing a pre-insert check on databases where the index is still
+            // being upgraded.
+            if (!isUpdate) {
+                Integer terminalId = closure.getTerminalId();
+                String lockKey = TenantContext.getCurrentTenantId() + "|"
+                        + closure.getClosureDate() + "|"
+                        + (terminalId == null ? "MAIN" : terminalId);
+                try (PreparedStatement lockPs = conn.prepareStatement(
+                        "SELECT pg_advisory_xact_lock(hashtext(?))")) {
+                    lockPs.setString(1, lockKey);
+                    lockPs.executeQuery();
+                }
+            }
+
             try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
                 if (isUpdate) {
                     ps.setBigDecimal(1, closure.getOpeningBalance());
@@ -627,6 +646,10 @@ public class DayClosureDAO {
                     }
 
                     // Phase 3: Capture Inventory Snapshot and Tax Digest (only on final closure)
+                    // Closure evidence is core accounting data and must be
+                    // archived regardless of whether owner-report delivery is
+                    // enabled. The delivery setting only controls the outbox
+                    // work that follows the committed closure.
                     if ("CLOSED".equals(closure.getStatus())) {
                         // ─────────────────────────────────────────────────────
                         // STRICT PRE-CLOSURE RECONCILIATION AUDITS (ANTI-DRIFT)
@@ -710,6 +733,18 @@ public class DayClosureDAO {
                     new AuditDAO().log(conn, "day_closure", closure.getId(),
                         isUpdate ? "UPDATE" : "INSERT",
                         "Shift " + closure.getStatus() + " for " + closure.getClosureDate());
+
+                    // Transactional outbox: a final owner report can never be
+                    // lost between closure commit and background processing.
+                    if ("CLOSED".equals(closure.getStatus())) {
+                        CompanySettings settings = new CompanySettingsDAO().loadSettings();
+                        LocalDateTime reportEnd = LocalDateTime.now();
+                        for (String recipient : OwnerReportSettings.recipients(settings.getEmail())) {
+                            new OwnerReportDAO().enqueue(conn, closure.getClosureDate(),
+                                    closure.getOpenedAt() != null ? closure.getOpenedAt() : closure.getClosureDate().atStartOfDay(),
+                                    reportEnd, closure.getId(), "CLOSURE", recipient, false);
+                        }
+                    }
                     
                     conn.commit(); // Atomic commit
                     return true;

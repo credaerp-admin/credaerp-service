@@ -211,23 +211,38 @@ public class MedicineMasterDAO {
             int imported = 0;
             int failed = 0;
             String line;
+            boolean sourceBackedCatalog = headerIndexes.containsKey("source_url");
+            if (sourceBackedCatalog && !headerIndexes.containsKey("scrape_status")) {
+                throw new SQLException("Source-backed medicine catalog is missing scrape_status");
+            }
             
             conn.setAutoCommit(false);
+            String updateFields = sourceBackedCatalog
+                    ? "mrp              = EXCLUDED.mrp, " +
+                      "generic_name      = EXCLUDED.generic_name, " +
+                      "hsn_code          = COALESCE(EXCLUDED.hsn_code, medicine_master.hsn_code), " +
+                      "category_name     = EXCLUDED.category_name, " +
+                      "manufacturer_name = EXCLUDED.manufacturer_name, " +
+                      "pack_size_label   = EXCLUDED.pack_size_label, " +
+                      "unit_name         = EXCLUDED.unit_name, " +
+                      "unit_symbol       = EXCLUDED.unit_symbol, " +
+                      "ratio             = EXCLUDED.ratio, " +
+                      "net_content       = EXCLUDED.net_content"
+                    : "mrp               = COALESCE(EXCLUDED.mrp, medicine_master.mrp), " +
+                      "generic_name      = COALESCE(EXCLUDED.generic_name, medicine_master.generic_name), " +
+                      "hsn_code          = COALESCE(EXCLUDED.hsn_code, medicine_master.hsn_code), " +
+                      "category_name     = COALESCE(EXCLUDED.category_name, medicine_master.category_name), " +
+                      "manufacturer_name = COALESCE(EXCLUDED.manufacturer_name, medicine_master.manufacturer_name), " +
+                      "pack_size_label   = COALESCE(EXCLUDED.pack_size_label, medicine_master.pack_size_label), " +
+                      "unit_name         = COALESCE(EXCLUDED.unit_name, medicine_master.unit_name), " +
+                      "unit_symbol       = COALESCE(EXCLUDED.unit_symbol, medicine_master.unit_symbol), " +
+                      "ratio             = COALESCE(EXCLUDED.ratio, medicine_master.ratio), " +
+                      "net_content       = COALESCE(EXCLUDED.net_content, medicine_master.net_content)";
             String insertSql = "INSERT INTO medicine_master " +
                              "(brand_name, generic_name, hsn_code, category_name, manufacturer_name, " +
                              " drug_schedule, pack_size_label, unit_name, unit_symbol, mrp, ratio, net_content) " +
                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-                             "ON CONFLICT (brand_name) DO UPDATE SET " +
-                             // MRP is ALWAYS updated — this is the whole point of catalog sync
-                             "mrp               = COALESCE(EXCLUDED.mrp, medicine_master.mrp), " +
-                             // Other fields: prefer new non-null value, fall back to existing
-                             "generic_name      = COALESCE(EXCLUDED.generic_name, medicine_master.generic_name), " +
-                             "hsn_code          = COALESCE(EXCLUDED.hsn_code, medicine_master.hsn_code), " +
-                             "category_name     = COALESCE(EXCLUDED.category_name, medicine_master.category_name), " +
-                             "manufacturer_name = COALESCE(EXCLUDED.manufacturer_name, medicine_master.manufacturer_name), " +
-                             "pack_size_label   = COALESCE(EXCLUDED.pack_size_label, medicine_master.pack_size_label), " +
-                             "ratio             = COALESCE(EXCLUDED.ratio, medicine_master.ratio), " +
-                             "net_content       = COALESCE(EXCLUDED.net_content, medicine_master.net_content)";
+                             "ON CONFLICT (brand_name) DO UPDATE SET " + updateFields;
             
             try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
                 int batchCount = 0;
@@ -236,6 +251,15 @@ public class MedicineMasterDAO {
                         String[] parts = splitCsvLine(line);
                         String brandName = normalize(parts, resolveIndex(headerIndexes, "brand_name"), 255);
                         if (brandName == null || brandName.isBlank()) continue;
+                        if (sourceBackedCatalog) {
+                            String sourceUrl = normalize(parts, resolveIndex(headerIndexes, "source_url"), 500);
+                            String scrapeStatus = normalize(parts, resolveIndex(headerIndexes, "scrape_status"), 30);
+                            if (sourceUrl == null || !sourceUrl.startsWith("https://www.1mg.com/")
+                                    || !"ok".equalsIgnoreCase(scrapeStatus)) {
+                                failed++;
+                                continue;
+                            }
+                        }
                         
                         ps.setString(1, brandName);
                         ps.setString(2, normalize(parts, resolveIndex(headerIndexes, "generic_name1"), 500));
@@ -243,12 +267,29 @@ public class MedicineMasterDAO {
                         ps.setString(4, com.saitech.pos.util.DataPortabilityUtil.normalizeCategoryName(normalize(parts, resolveIndex(headerIndexes, "category_name"), 100)));
                         ps.setString(5, normalize(parts, resolveIndex(headerIndexes, "manufacturer_name"), 255));
                         ps.setString(6, "H");
-                        ps.setString(7, normalize(parts, resolveIndex(headerIndexes, "pack_size_label"), 100));
-                        ps.setString(8, null);
-                        ps.setString(9, null);
+                        String packSize = normalize(parts, resolveIndex(headerIndexes, "pack_size_label"), 100);
+                        String importedUnitName = normalize(parts, resolveIndex(headerIndexes, "unit_name"), 50);
+                        String importedUnitSymbol = normalize(parts, resolveIndex(headerIndexes, "unit_symbol"), 10);
+                        String importedNetContent = normalize(parts, resolveIndex(headerIndexes, "net_content"), 100);
+                        MedicineAutoFillUtil.UnitSuggestion unitSuggestion = MedicineAutoFillUtil.suggestUnit(
+                                importedUnitName, importedUnitSymbol, packSize, brandName,
+                                normalize(parts, resolveIndex(headerIndexes, "generic_name1"), 500),
+                                importedNetContent);
+                        if (importedNetContent == null) {
+                            importedNetContent = MedicineAutoFillUtil.chooseNetContent(null, packSize);
+                        }
+                        if (importedUnitName == null && unitSuggestion != null) {
+                            importedUnitName = unitSuggestion.unitName();
+                        }
+                        if (importedUnitSymbol == null && unitSuggestion != null) {
+                            importedUnitSymbol = unitSuggestion.unitSymbol();
+                        }
+                        ps.setString(7, packSize);
+                        ps.setString(8, importedUnitName);
+                        ps.setString(9, importedUnitSymbol);
                         ps.setBigDecimal(10, parseDecimal(read(parts, resolveIndex(headerIndexes, "mrp"))));
                         ps.setBigDecimal(11, BigDecimal.ONE);
-                        ps.setString(12, null);
+                        ps.setString(12, importedNetContent);
                         
                         ps.addBatch();
                         batchCount++;
@@ -339,6 +380,15 @@ public class MedicineMasterDAO {
         for (int i = 0; i < headerColumns.length; i++) {
             String raw = headerColumns[i] == null ? "" : headerColumns[i].trim().toLowerCase(Locale.ENGLISH);
             if (raw.isEmpty()) continue;
+
+            if (raw.equals("source_url")) {
+                headerIndexes.put("source_url", i);
+                continue;
+            }
+            if (raw.equals("scrape_status")) {
+                headerIndexes.put("scrape_status", i);
+                continue;
+            }
             
             // Priority 1: Exact matches for our canonical keys
             // Flexible mapping with partial matches to handle special characters like (₹) or different naming conventions

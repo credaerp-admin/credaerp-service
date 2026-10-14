@@ -126,6 +126,9 @@ public class PurchaseController implements Initializable {
     private TextField freeQtyField;
     @FXML
     private TextField netRateField;
+    /** Compatibility alias for older automation and integrations. */
+    @FXML
+    private TextField rateField;
     @FXML
     private TextField mrpField;
     @FXML
@@ -212,6 +215,11 @@ public class PurchaseController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        // There is one canonical rate input. Keep the historical field name
+        // as an alias so older selectors cannot silently address null.
+        if (rateField == null) {
+            rateField = netRateField;
+        }
         if (!com.saitech.pos.util.AuthorizationService.requirePermission(com.saitech.pos.util.Permission.PURCHASE, procurementTabPane)) return;
         setupTable();
         setupExpiryField();

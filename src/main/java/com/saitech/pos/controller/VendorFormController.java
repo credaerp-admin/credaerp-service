@@ -64,6 +64,8 @@ public class VendorFormController {
 
     @FXML
     public void initialize() {
+        if (!com.saitech.pos.util.AuthorizationService.can(
+                com.saitech.pos.util.Permission.PURCHASE)) return;
         if (gstRegistrationTypeComboBox != null) {
             gstRegistrationTypeComboBox.getItems().setAll(
                     List.of(

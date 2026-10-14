@@ -62,12 +62,18 @@ public class ReportGenerationServiceTest {
         Map<String, Object> record = new HashMap<>();
         record.put("status", "READY");
         record.put("source", "BOOKS");
+        record.put("bucket", "MATCHED");
+        record.put("books_invoice_no", "INV-001");
+        record.put("supplier_invoice_no", "INV-001");
         record.put("vendor_gstin", "27AAAAA0000A1Z5");
         record.put("vendor_name", "Vendor A");
-        record.put("doc_num", "INV-001");
-        record.put("doc_date", LocalDate.of(2023, 10, 1));
+        record.put("invoice_date", LocalDate.of(2023, 10, 1));
+        record.put("pos_state_code", "27");
         record.put("taxable_value", new BigDecimal("1000.00"));
         record.put("tax_amount", new BigDecimal("180.00"));
+        record.put("total_amount", new BigDecimal("1180.00"));
+        record.put("tax_diff", BigDecimal.ZERO);
+        record.put("action_needed", "NONE");
 
         LocalDate start = LocalDate.of(2023, 10, 1);
         LocalDate end = LocalDate.of(2023, 10, 31);
@@ -80,8 +86,8 @@ public class ReportGenerationServiceTest {
         assertEquals(1, result.data.size());
         List<String> row = result.data.get(0);
         assertEquals("READY", row.get(0));
-        assertEquals("Vendor A", row.get(3));
-        assertEquals("Rs. 1,000.00", row.get(6));
+        assertEquals("Vendor A", row.get(5));
+        assertEquals("Rs. 1,000.00", row.get(8));
     }
 
     @Test

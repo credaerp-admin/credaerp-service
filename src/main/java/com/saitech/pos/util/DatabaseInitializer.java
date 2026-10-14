@@ -85,8 +85,21 @@ public class DatabaseInitializer {
                 }
                 logger.info("Flyway migrations applied successfully.");
 
+                // Tests need the migrated schema, but they must not start the
+                // production background workload (dashboard refresh listener,
+                // scheduled maintenance, backup verification, and catalog
+                // initialization). Those tasks keep a real Hikari pool alive
+                // while the test suite is running and can starve its
+                // housekeeper when the JVM is under test/CI load.
+                if (Boolean.getBoolean("pos.test.mode")) {
+                    initialized.set(true);
+                    initializedDatabaseUrl = DatabaseUtil.getActiveDatabaseUrl();
+                    logger.info("Test mode active; skipping database background tasks after Flyway migration.");
+                    return;
+                }
+
                 // PHASE 2: Urgent Background Initialization (Dashboard readiness)
-                AppExecutor.execute(() -> {
+                AppExecutor.executeDbTask(() -> {
                     // Bind tenant context for this background thread
                     int tenantId = TenantContext.getOptionalTenantId() != null
                                  ? TenantContext.getOptionalTenantId()
@@ -103,8 +116,12 @@ public class DatabaseInitializer {
                             logger.error("Error in profile initialization", e);
                         }
 
-                        // 1. Initial Dashboard Refresh (Sync for this thread, ensures charts load)
-                        DatabaseUtil.refreshDashboardMaterializedView(false);
+                        // 1. Initial Dashboard Refresh. Use the concurrent
+                        // path so a populated MV remains readable while it
+                        // is refreshed; the refresh helper falls back to a
+                        // one-time non-concurrent refresh only when the MV
+                        // has never been populated.
+                        DatabaseUtil.refreshDashboardMaterializedView(true);
 
                         // 2. Start MV refresh listener (pg_notify)
                         startDatabaseMaintenanceTasks();
@@ -122,7 +139,7 @@ public class DatabaseInitializer {
                 });
 
                 // PHASE 3: Heavy Background Initialization (Catalog import)
-                AppExecutor.execute(() -> {
+                AppExecutor.executeDbTask(() -> {
                     // Bind tenant context for this background thread
                     int tenantId = TenantContext.getOptionalTenantId() != null
                                  ? TenantContext.getOptionalTenantId()

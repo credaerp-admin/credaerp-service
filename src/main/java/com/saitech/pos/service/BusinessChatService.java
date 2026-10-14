@@ -1,6 +1,8 @@
 package com.saitech.pos.service;
 
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.model.LicenseFeature;
+import com.saitech.pos.util.LicenseManager;
 import com.saitech.pos.util.TenantContext;
 
 import java.math.BigDecimal;
@@ -28,6 +30,10 @@ public final class BusinessChatService {
     private static final Pattern CUSTOMER_QUERY = Pattern.compile("(?:customer|grahak|client|buyer|udhar|baki|paona)");
 
     public ChatResponse answer(String rawQuestion) {
+        if (!LicenseManager.hasFeature(LicenseFeature.BUSINESS_ASSISTANT)) {
+            return new ChatResponse("Business Assistant is not available for the current license.",
+                    "license_required", false);
+        }
         return answer(rawQuestion, false);
     }
 
@@ -205,7 +211,7 @@ public final class BusinessChatService {
                 + "COALESCE((SELECT SUM(net_amount) FROM sales_invoice "
                 + "WHERE tenant_id=? AND invoice_date::date BETWEEN ? AND ? "
                 + "AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID')),0) "
-                + "- COALESCE((SELECT SUM(total_amount) FROM sales_return "
+                + "- COALESCE((SELECT SUM(net_amount) FROM sales_return "
                 + "WHERE tenant_id=? AND return_date::date BETWEEN ? AND ?),0)";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant); ps.setObject(2, start); ps.setObject(3, end);
@@ -219,11 +225,11 @@ public final class BusinessChatService {
 
     private ChatResponse profitResponse(Connection c, int tenant, DateRange period) throws SQLException {
         String sql = "WITH lines AS ("
-                + "SELECT si.taxable_value AS revenue, (((si.quantity * COALESCE(si.unit_ratio,1)) + COALESCE(si.loose_quantity,0))::numeric / NULLIF(COALESCE(si.unit_ratio,1),0)) * COALESCE(NULLIF(si.purchase_rate_at_sale,0), NULLIF(si.purchase_rate,0),0) AS cost "
+                + "SELECT si.taxable_value AS revenue, (((((si.quantity + COALESCE(si.free_quantity,0)) * COALESCE(si.unit_ratio,1)) + COALESCE(si.loose_quantity,0))::numeric / NULLIF(COALESCE(si.unit_ratio,1),0)) * COALESCE(NULLIF(si.purchase_rate_at_sale,0), NULLIF(si.purchase_rate,0),0)) AS cost "
                 + "FROM sales_item si JOIN sales_invoice inv ON inv.id=si.sales_id AND inv.tenant_id=si.tenant_id "
                 + "WHERE si.tenant_id=? AND inv.invoice_date::date BETWEEN ? AND ? AND UPPER(COALESCE(inv.status,'')) NOT IN ('CANCELLED','VOID') "
                 + "UNION ALL "
-                + "SELECT -sri.taxable_value AS revenue, -((((sri.quantity * COALESCE(orig.unit_ratio,1)) + COALESCE(sri.loose_quantity,0))::numeric / NULLIF(COALESCE(orig.unit_ratio,1),0)) * COALESCE(NULLIF(orig.purchase_rate_at_sale,0), NULLIF(orig.purchase_rate,0),0)) AS cost "
+                + "SELECT -sri.taxable_value AS revenue, -(((((sri.quantity + COALESCE(sri.free_quantity,0)) * COALESCE(sri.unit_ratio,COALESCE(orig.unit_ratio,1))) + COALESCE(sri.loose_quantity,0))::numeric / NULLIF(COALESCE(sri.unit_ratio,COALESCE(orig.unit_ratio,1)),0)) * COALESCE(NULLIF(orig.purchase_rate_at_sale,0), NULLIF(orig.purchase_rate,0),0)) AS cost "
                 + "FROM sales_return_item sri JOIN sales_return ret ON ret.id=sri.return_id AND ret.tenant_id=sri.tenant_id "
                 + "LEFT JOIN sales_item orig ON orig.id=sri.sales_item_id AND orig.tenant_id=sri.tenant_id "
                 + "WHERE sri.tenant_id=? AND ret.return_date::date BETWEEN ? AND ?) "
@@ -497,7 +503,7 @@ public final class BusinessChatService {
 
     private BigDecimal salesAmount(Connection c, int tenant, LocalDate start, LocalDate end) throws SQLException {
         String sql = "SELECT COALESCE((SELECT SUM(net_amount) FROM sales_invoice WHERE tenant_id=? AND invoice_date::date BETWEEN ? AND ? AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','VOID')),0) "
-                + "- COALESCE((SELECT SUM(total_amount) FROM sales_return WHERE tenant_id=? AND return_date::date BETWEEN ? AND ?),0)";
+                + "- COALESCE((SELECT SUM(net_amount) FROM sales_return WHERE tenant_id=? AND return_date::date BETWEEN ? AND ?),0)";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, tenant); ps.setObject(2, start); ps.setObject(3, end);
             ps.setInt(4, tenant); ps.setObject(5, start); ps.setObject(6, end);

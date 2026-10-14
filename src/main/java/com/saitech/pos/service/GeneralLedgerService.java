@@ -278,9 +278,8 @@ public final class GeneralLedgerService {
             List<GlVoucherDAO.GlLine> lines = new ArrayList<>();
 
             // ── Cr side amounts ──────────────────────────────────────────────
-            // Use netAmount as the basis for the revenue side so that credit-note
-            // redemptions and loyalty deductions are already reflected.
-            // netAmount = taxableNet (after credits) + taxes + cess + roundOff
+            // netAmount is the invoice value from the sale lines. A credit-note
+            // redemption settles the invoice; it must not reduce revenue or GST.
             BigDecimal cgst   = z(inv.getCgstAmount());
             BigDecimal sgst   = z(inv.getSgstAmount());
             BigDecimal igst   = z(inv.getIgstAmount());
@@ -331,6 +330,27 @@ public final class GeneralLedgerService {
                     if (ar > 0) {
                         lines.add(new GlVoucherDAO.GlLine(ar, remaining, BigDecimal.ZERO, "Balance receivable " + invoiceNo));
                     }
+                }
+            }
+
+            // Redeeming a customer credit note consumes the customer's credit
+            // balance. Add the corresponding AR debit so the voucher balances
+            // when cash/bank tender is reduced by the redeemed amount.
+            BigDecimal appliedCredit = z(inv.getAppliedCreditAmount());
+            if (appliedCredit.compareTo(BigDecimal.ZERO) > 0 && inv.getCustomerId() > 0) {
+                int ar = aid(acc, "AR_TRADE");
+                if (ar > 0) {
+                    lines.add(new GlVoucherDAO.GlLine(ar, appliedCredit, BigDecimal.ZERO,
+                            "Redeemed credit note " + invoiceNo));
+                }
+            }
+
+            BigDecimal loyaltyRedemption = z(inv.getLoyaltyAmountRedeemed());
+            if (loyaltyRedemption.compareTo(BigDecimal.ZERO) > 0) {
+                int loyalty = aid(acc, "LOYALTY_REDEMPTION");
+                if (loyalty > 0) {
+                    lines.add(new GlVoucherDAO.GlLine(loyalty, loyaltyRedemption, BigDecimal.ZERO,
+                            "Loyalty redemption " + invoiceNo));
                 }
             }
 
@@ -451,29 +471,25 @@ public final class GeneralLedgerService {
                     lines.add(new GlVoucherDAO.GlLine(a, cessRet, BigDecimal.ZERO, "Output CESS reversal"));
                 }
             }
-            // FIX G-4: Resolve credit-side account based on refund mode and original payment mode.
-            // Cash refunds → credit CASH (bank/cash reduces). Credit note / outstanding → credit AR_TRADE.
+            // Split the credit side between the customer receivable and the
+            // amount physically refunded. A return can partially settle an
+            // outstanding invoice before issuing a cash/bank refund.
             String refundMode = sr.getRefundMode() != null ? sr.getRefundMode().toUpperCase() : "";
-            int crAcct;
-            if ("CREDIT_NOTE".equals(refundMode) || refundMode.isEmpty()) {
-                // Credit note issued — customer ledger carries the balance (AR_TRADE)
-                crAcct = aid(acc, "AR_TRADE");
-                if (crAcct <= 0) crAcct = aid(acc, "CASH");
-            } else if ("CASH".equals(refundMode)) {
-                // Physical cash refund — reduces cash-in-hand
-                crAcct = aid(acc, "CASH");
-                if (crAcct <= 0) crAcct = aid(acc, "AR_TRADE");
-            } else if ("UPI".equals(refundMode)) {
-                crAcct = aid(acc, "BANK");
-                if (crAcct <= 0) crAcct = aid(acc, "AR_TRADE");
-            } else if ("CARD".equals(refundMode)) {
-                crAcct = aid(acc, "BANK");
-                if (crAcct <= 0) crAcct = aid(acc, "AR_TRADE");
-            } else {
-                crAcct = aid(acc, "AR_TRADE");
-                if (crAcct <= 0) crAcct = aid(acc, "CASH");
+            BigDecimal actualRefund = z(sr.getRefundAmount()).min(z(sr.getNetAmount())).max(BigDecimal.ZERO);
+            BigDecimal receivableCredit = z(sr.getNetAmount()).subtract(actualRefund).max(BigDecimal.ZERO);
+            if (receivableCredit.compareTo(BigDecimal.ZERO) > 0) {
+                int ar = aid(acc, "AR_TRADE");
+                if (ar > 0) {
+                    lines.add(new GlVoucherDAO.GlLine(ar, BigDecimal.ZERO, receivableCredit,
+                            "Return against receivable"));
+                }
             }
-            lines.add(new GlVoucherDAO.GlLine(crAcct, BigDecimal.ZERO, z(sr.getNetAmount()), "Refund via " + (refundMode.isEmpty() ? "CREDIT_NOTE" : refundMode)));
+            if (actualRefund.compareTo(BigDecimal.ZERO) > 0) {
+                int refundAcct = "CASH".equals(refundMode) ? aid(acc, "CASH") : aid(acc, "BANK");
+                if (refundAcct <= 0) refundAcct = aid(acc, "AR_TRADE");
+                lines.add(new GlVoucherDAO.GlLine(refundAcct, BigDecimal.ZERO, actualRefund,
+                        "Refund via " + (refundMode.isEmpty() ? "CREDIT_NOTE" : refundMode)));
+            }
 
             BigDecimal tdr = BigDecimal.ZERO;
             BigDecimal tcr = BigDecimal.ZERO;
@@ -825,9 +841,11 @@ public final class GeneralLedgerService {
             glAccountDAO.ensureTenantAccounts(conn, tenantId);
             Map<String, Integer> acc = glAccountDAO.loadCodeToId(conn, tenantId);
 
-            // Determine debit account based on payment mode
-            boolean isDigital = "UPI".equalsIgnoreCase(paymentMode) || "Card".equalsIgnoreCase(paymentMode) || "Bank".equalsIgnoreCase(paymentMode);
-            int debitAccountId = isDigital ? aid(acc, "BANK") : aid(acc, "CASH");
+            // Customer receipts expose Cash, Bank Transfer, UPI and Cheque in
+            // the UI. Only an explicit Cash receipt belongs in CASH; every
+            // other receipt is deposited/settled through the bank-side account.
+            boolean isCash = isCashReceiptMode(paymentMode);
+            int debitAccountId = aid(acc, customerReceiptDebitAccountCode(paymentMode));
 
             int ar = aid(acc, "AR_TRADE");
             if (debitAccountId <= 0 || ar <= 0 || amount.compareTo(BigDecimal.ZERO) <= 0) {
@@ -836,7 +854,7 @@ public final class GeneralLedgerService {
                 return;
             }
             List<GlVoucherDAO.GlLine> lines = List.of(
-                    new GlVoucherDAO.GlLine(debitAccountId, amount, BigDecimal.ZERO, "Receipt " + receiptNo + (isDigital ? " via " + paymentMode : "")),
+                    new GlVoucherDAO.GlLine(debitAccountId, amount, BigDecimal.ZERO, "Receipt " + receiptNo + (isCash ? "" : " via " + paymentMode)),
                     new GlVoucherDAO.GlLine(ar, BigDecimal.ZERO, amount, "Customer receipt")
             );
             new GlVoucherDAO().insertVoucherIfAbsent(conn, tenantId, paymentDate, "RECEIPT",
@@ -852,6 +870,14 @@ public final class GeneralLedgerService {
             handleGlPostingFailure(conn, "CUSTOMER_PAYMENT", paymentId, receiptNo, amount, e);
             logger.warn("GL customer payment queued for retry: {}", e.getMessage());
         }
+    }
+
+    static boolean isCashReceiptMode(String paymentMode) {
+        return "Cash".equalsIgnoreCase(paymentMode);
+    }
+
+    static String customerReceiptDebitAccountCode(String paymentMode) {
+        return isCashReceiptMode(paymentMode) ? "CASH" : "BANK";
     }
 
     public static void tryPostVendorPaymentVoucher(Connection conn, int paymentId, LocalDate paymentDate,
@@ -964,12 +990,37 @@ public final class GeneralLedgerService {
                 for (SalePayment p : SalePaymentUtil.normalize(inv.getPayments())) {
                     if (p == null || p.getAmount() == null || p.getAmount().compareTo(BigDecimal.ZERO) <= 0) continue;
                     String mode = p.getPaymentMode() != null ? p.getPaymentMode() : "";
-                    if ("Credit".equalsIgnoreCase(mode)) continue;
+                    if ("Credit".equalsIgnoreCase(mode)) {
+                        int ar = aid(acc, "AR_TRADE");
+                        if (ar > 0) {
+                            lines.add(new GlVoucherDAO.GlLine(ar, BigDecimal.ZERO, p.getAmount(), "Cancel credit sale " + invoiceNo));
+                            paymentLinesAdded = true;
+                        }
+                        continue;
+                    }
                     int cashBank = "Cash".equalsIgnoreCase(mode) ? aid(acc, "CASH") : aid(acc, "BANK");
                     if (cashBank > 0) {
                         lines.add(new GlVoucherDAO.GlLine(cashBank, BigDecimal.ZERO, p.getAmount(), "Cancel refund " + mode));
                         paymentLinesAdded = true;
                     }
+                }
+            }
+            BigDecimal appliedCredit = z(inv.getAppliedCreditAmount());
+            if (appliedCredit.compareTo(BigDecimal.ZERO) > 0) {
+                int ar = aid(acc, "AR_TRADE");
+                if (ar > 0) {
+                    lines.add(new GlVoucherDAO.GlLine(ar, BigDecimal.ZERO, appliedCredit,
+                            "Cancel redeemed credit note " + invoiceNo));
+                    paymentLinesAdded = true;
+                }
+            }
+            BigDecimal loyaltyRedemption = z(inv.getLoyaltyAmountRedeemed());
+            if (loyaltyRedemption.compareTo(BigDecimal.ZERO) > 0) {
+                int loyalty = aid(acc, "LOYALTY_REDEMPTION");
+                if (loyalty > 0) {
+                    lines.add(new GlVoucherDAO.GlLine(loyalty, BigDecimal.ZERO, loyaltyRedemption,
+                            "Cancel loyalty redemption " + invoiceNo));
+                    paymentLinesAdded = true;
                 }
             }
             if (!paymentLinesAdded && net.compareTo(BigDecimal.ZERO) > 0) {

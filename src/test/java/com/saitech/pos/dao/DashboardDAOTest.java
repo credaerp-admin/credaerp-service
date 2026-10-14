@@ -2,6 +2,8 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.DashboardStats;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.DashboardCache;
+import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.TenantContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +30,8 @@ class DashboardDAOTest {
 
     @BeforeEach
     void setUp() throws SQLException {
+        DashboardCache.clear();
+        AppExecutor.setTestExecutor(task -> {});
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedTenantContext = mockStatic(TenantContext.class);
 
@@ -43,6 +47,8 @@ class DashboardDAOTest {
 
     @AfterEach
     void tearDown() {
+        DashboardCache.clear();
+        AppExecutor.setTestExecutor(null);
         mockedDatabaseUtil.close();
         mockedTenantContext.close();
     }
@@ -79,5 +85,18 @@ class DashboardDAOTest {
 
         verify(mockConnection, atLeastOnce()).prepareStatement(argThat(sql ->
                 sql != null && sql.contains("mvw_dashboard_stats")));
+    }
+
+    @Test
+    void servesInvalidatedSnapshotWithoutStartingSynchronousColdLoad() throws SQLException {
+        DashboardStats snapshot = new DashboardStats();
+        snapshot.setTotalItems(42);
+        DashboardCache.put(1, snapshot);
+        DashboardCache.invalidate(1);
+
+        DashboardStats result = dashboardDAO.getDashboardStats();
+
+        assertSame(snapshot, result);
+        verifyNoInteractions(mockConnection);
     }
 }

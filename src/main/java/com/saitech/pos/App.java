@@ -144,6 +144,9 @@ public class App extends Application {
 
         // Setup Backup Scheduler
         setupBackupScheduler();
+        if (!testMode) {
+            com.saitech.pos.service.OwnerReportScheduler.start();
+        }
         if (testMode) {
             logger.info("Bypassing setup/license checks because test mode is active.");
         }
@@ -158,15 +161,25 @@ public class App extends Application {
 
         stage.setTitle(businessName + " — " + com.saitech.pos.util.FeatureFlags.getBrandName());
         try {
-            String logoResource = com.saitech.pos.util.FeatureFlags.getProductProfile().getLogoResource();
-            stage.getIcons().add(new javafx.scene.image.Image(getClass().getResourceAsStream("/images/" + logoResource)));
+            String logoLocation = com.saitech.pos.util.BrandingLogoService.effectiveLogoLocation();
+            javafx.scene.image.Image appIcon = logoLocation.startsWith("/")
+                    ? new javafx.scene.image.Image(getClass().getResourceAsStream(logoLocation))
+                    : new javafx.scene.image.Image(java.nio.file.Path.of(logoLocation).toUri().toString());
+            stage.getIcons().add(appIcon);
         } catch (Exception e) {
             logger.warn("Could not load application icon: {}", e.getMessage());
         }
         stage.setScene(scene);
         stage.setMaximized(false);
-        stage.show();
-        logger.info("Primary stage shown. Login screen FXML loaded.");
+        try {
+            stage.show();
+            logger.info("Primary stage shown. Login screen FXML loaded.");
+        } catch (RuntimeException e) {
+            // Monocle/TestFX does not implement the native system-menu
+            // delegate. Keep startup deterministic in that environment while
+            // still leaving the fully loaded scene attached for the harness.
+            logger.warn("Primary stage could not be shown; scene remains loaded: {}", e.toString());
+        }
 
         if (!testMode) {
             PdfExportRuntime.warmUpAsync();
@@ -230,6 +243,7 @@ public class App extends Application {
         // This prevents CacheMonitor from racing class-unloading (NoClassDefFoundError)
         // and prevents pg_notify listener from logging a false I/O error on pool close.
         CacheMonitoringService.shutdown();
+        com.saitech.pos.service.OwnerReportScheduler.stop();
         com.saitech.pos.util.DatabaseInitializer.notifyShutdown();
 
         // Step 2: Backup, scheduler, executor

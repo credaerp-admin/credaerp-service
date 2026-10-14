@@ -6,7 +6,7 @@ import java.util.Locale;
 public enum ProductProfile {
     CREDERP("CredaERP", "CredaERP", "🏢", "credaerp_icon", "credaerp_logo.png", "One dependable workspace for Indian businesses", BusinessVertical.GENERAL),
     CREDARX("CredaRx", "CredaRx", "💊", "credarx_icon", "credarx_logo.png", "Pharmacy billing and inventory control for Indian medical stores", BusinessVertical.PHARMACY),
-    CREDARetail("CredaRetail", "CredaRetail", "🛍️", "credaretail_icon", "credaretail_logo.png", "Fast billing and stock control for growing retail stores", BusinessVertical.GENERAL);
+    CREDARetail("CredaRetail", "CredaRetail", "🛍️", "credaretail_icon", "credaretail_logo.png", "Fast billing and stock control for clothing stores", BusinessVertical.CLOTHING);
 
     private final String displayName;
     private final String shortName;
@@ -38,13 +38,19 @@ public enum ProductProfile {
     public String toString() { return displayName; }
 
     public static ProductProfile fromString(String value) {
-        if (value == null || value.isBlank()) return CREDERP;
+        ProductProfile parsed = fromStringStrict(value);
+        return parsed != null ? parsed : CREDERP;
+    }
+
+    /** Parse a product value without silently converting unknown values to CredaERP. */
+    public static ProductProfile fromStringStrict(String value) {
+        if (value == null || value.isBlank()) return null;
         String normalized = value.trim().replace("-", "").replace("_", "").toLowerCase(Locale.ROOT);
         return switch (normalized) {
             case "credarx" -> CREDARX;
             case "credaretail" -> CREDARetail;
             case "credaerp" -> CREDERP;
-            default -> CREDERP;
+            default -> null;
         };
     }
 }

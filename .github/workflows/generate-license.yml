@@ -7,6 +7,14 @@ on:
         description: 'Business Name (e.g. CredaERP Pharmacy)'
         required: true
         type: string
+      product_profile:
+        description: 'Product this license is valid for'
+        required: true
+        type: choice
+        options:
+          - CREDARX
+          - CREDARetail
+          - CREDERP
       machine_id:
         description: 'Machine ID (Hardware Fingerprint provided by client)'
         required: true
@@ -57,6 +65,7 @@ jobs:
             "${{ inputs.validity_days }}" \
             "${{ inputs.plan }}" \
             "${{ inputs.users }}" \
+            "${{ inputs.product_profile }}" \
             "$PRIVATE_KEY"
 
       - name: Upload License Artifact

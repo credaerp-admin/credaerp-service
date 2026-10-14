@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.PurchaseReturn;
 import com.saitech.pos.model.PurchaseReturnItem;
+import com.saitech.pos.model.VendorLedgerEntry;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
@@ -436,10 +437,23 @@ public class PurchaseReturnDAO {
             if (applyFinancialImpactNow) {
                 applyPurchaseAdjustmentToInvoice(conn, purchaseId, netAmount);
                 syncVendorOutstandingBalance(conn, vendorId);
-                
-                // R-2 Fix: Post deferred Debit Note to General Ledger
                 PurchaseReturn pr = getReturnById(conn, returnId);
                 if (pr != null) {
+                    VendorLedgerEntry ledgerEntry = VendorLedgerEntry.builder()
+                            .vendorId(vendorId)
+                            .transactionDate(pr.getReturnDate() != null ? pr.getReturnDate().toLocalDate() : LocalDate.now())
+                            .transactionType("PURCHASE_RETURN")
+                            .referenceId(returnId)
+                            .referenceNo(pr.getReturnNo())
+                            .debitAmount(netAmount)
+                            .creditAmount(BigDecimal.ZERO)
+                            .notes("Deferred debit note claim settled")
+                            .build();
+                    if (!vendorLedgerDAO.postEntry(conn, ledgerEntry)) {
+                        throw new SQLException("Failed to post deferred debit note to vendor ledger");
+                    }
+
+                    // Post deferred Debit Note to General Ledger.
                     com.saitech.pos.service.GeneralLedgerService.tryPostPurchaseReturnVoucher(conn, pr, returnId);
                 }
             }
@@ -621,8 +635,10 @@ public class PurchaseReturnDAO {
         if (pReturn.getPurchaseId() <= 0) {
             throw new SQLException("Purchase return or debit note must reference a purchase invoice.");
         }
-        String sql = "SELECT pi.quantity AS invoiced_qty, " +
-                "COALESCE((SELECT SUM(pri.quantity) " +
+        String sql = "SELECT ((COALESCE(pi.quantity, 0) * COALESCE(pi.unit_ratio, 1)) + COALESCE(pi.loose_quantity, 0) " +
+                "       + (COALESCE(pi.free_quantity, 0) * COALESCE(pi.unit_ratio, 1))) AS invoiced_qty, " +
+                "COALESCE((SELECT SUM((pri.quantity * COALESCE(pri.unit_ratio, 1)) + COALESCE(pri.loose_quantity, 0) " +
+                "       + (pri.free_quantity * COALESCE(pri.unit_ratio, 1))) " +
                 "    FROM purchase_return_item pri " +
                 "    JOIN purchase_return pr ON pr.id = pri.return_id AND pr.tenant_id = pri.tenant_id " +
                 "    WHERE pri.purchase_item_id = pi.id AND pri.tenant_id = ?), 0) AS adjusted_qty " +
@@ -632,7 +648,7 @@ public class PurchaseReturnDAO {
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();
             for (PurchaseReturnItem item : pReturn.getItems()) {
-                if (item.getPurchaseItemId() <= 0 || item.getQuantity() <= 0) {
+                if (item.getPurchaseItemId() <= 0 || item.getTotalPieces() <= 0) {
                     throw new SQLException("Each purchase adjustment item must contain a valid purchase line and quantity.");
                 }
                 ps.setInt(1, tenantId);
@@ -643,10 +659,14 @@ public class PurchaseReturnDAO {
                     if (!rs.next()) {
                         throw new SQLException("Purchase line " + item.getPurchaseItemId() + " was not found for the selected invoice.");
                     }
-                    int invoicedQty = rs.getInt("invoiced_qty");
-                    int adjustedQty = rs.getInt("adjusted_qty");
-                    int availableQty = Math.max(invoicedQty - adjustedQty, 0);
-                    if (item.getQuantity() > availableQty) {
+                    BigDecimal invoicedQty = rs.getBigDecimal("invoiced_qty");
+                    BigDecimal adjustedQty = rs.getBigDecimal("adjusted_qty");
+                    // Keep the DAO defensive for legacy views/drivers that
+                    // still surface nullable arithmetic values.
+                    if (invoicedQty == null) invoicedQty = BigDecimal.ZERO;
+                    if (adjustedQty == null) adjustedQty = BigDecimal.ZERO;
+                    BigDecimal availableQty = invoicedQty.subtract(adjustedQty).max(BigDecimal.ZERO);
+                    if (BigDecimal.valueOf(item.getTotalPieces()).compareTo(availableQty) > 0) {
                         throw new SQLException("Requested quantity for item " + item.getItemId()
                                 + " exceeds remaining eligible quantity (" + availableQty + ").");
                     }
@@ -660,9 +680,9 @@ public class PurchaseReturnDAO {
             return;
         }
         String sql = "UPDATE purchase_invoice SET " +
-                "balance_amount = COALESCE(balance_amount, 0) - ?, " +
+                "balance_amount = GREATEST(COALESCE(balance_amount, 0) - ?, 0), " +
                 "payment_status = CASE " +
-                "    WHEN COALESCE(balance_amount, 0) - ? <= 0 THEN 'Paid' " +
+                "    WHEN GREATEST(COALESCE(balance_amount, 0) - ?, 0) <= 0 THEN 'Paid' " +
                 "    WHEN COALESCE(paid_amount, 0) > 0 THEN 'Partial' " +
                 "    ELSE 'Pending' END " +
                 "WHERE id = ? AND tenant_id = ?";

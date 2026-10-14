@@ -45,6 +45,11 @@ public class IRNQueueService {
     }
 
     public void processPendingInvoices() {
+        if (!com.saitech.pos.util.LicenseManager.hasFeature(
+                com.saitech.pos.model.LicenseFeature.E_INVOICE)) {
+            logger.warn("Skipping IRN queue because E-Invoicing is not enabled for the current license.");
+            return;
+        }
         List<PendingInvoice> pending = getPendingInvoices();
         if (pending.isEmpty()) return;
 

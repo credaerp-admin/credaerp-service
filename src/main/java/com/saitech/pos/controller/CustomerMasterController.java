@@ -100,6 +100,8 @@ public class CustomerMasterController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(
+                com.saitech.pos.util.Permission.MASTER_DATA_EDIT, null)) return;
         setupTable();
         
         searchDebounce = new PauseTransition(Duration.millis(300));

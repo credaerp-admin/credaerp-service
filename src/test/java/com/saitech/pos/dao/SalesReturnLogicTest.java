@@ -86,6 +86,7 @@ class SalesReturnLogicTest {
         
         SaleReturnItem item = new SaleReturnItem();
         item.setItemId(1);
+        item.setSalesItemId(1);
         item.setBatchNo("B123");
         item.setQuantity(2);
         item.setPrice(new BigDecimal("100.00"));
@@ -107,6 +108,22 @@ class SalesReturnLogicTest {
         when(mockSaleContext.getString("payment_mode")).thenReturn("Credit");
         when(mockSaleContext.getBigDecimal("balance_amount")).thenReturn(new BigDecimal("250.00"));
         when(mockSettings.next()).thenReturn(false);
+
+        PreparedStatement itemPs = mock(PreparedStatement.class);
+        ResultSet itemRs = mock(ResultSet.class);
+        when(itemRs.next()).thenReturn(true);
+        when(itemRs.getBigDecimal("quantity")).thenReturn(new BigDecimal("10"));
+        when(itemRs.getBigDecimal("loose_quantity")).thenReturn(BigDecimal.ZERO);
+        when(itemRs.getBigDecimal("free_quantity")).thenReturn(BigDecimal.ZERO);
+        when(itemRs.getBigDecimal("unit_ratio")).thenReturn(BigDecimal.ONE);
+        when(itemPs.executeQuery()).thenReturn(itemRs);
+        PreparedStatement priorPs = mock(PreparedStatement.class);
+        ResultSet priorRs = mock(ResultSet.class);
+        when(priorRs.next()).thenReturn(true);
+        when(priorRs.getBigDecimal(1)).thenReturn(BigDecimal.ZERO);
+        when(priorPs.executeQuery()).thenReturn(priorRs);
+        when(mockConnection.prepareStatement(argThat(sql -> sql != null && sql.contains("FROM sales_item")))).thenReturn(itemPs);
+        when(mockConnection.prepareStatement(argThat(sql -> sql != null && sql.contains("sales_return_item")))).thenReturn(priorPs);
 
         // Execute
         boolean result = saleDAO.saveReturn(sr, false);
@@ -134,6 +151,7 @@ class SalesReturnLogicTest {
         sr.setReturnDate(LocalDateTime.now());
         SaleReturnItem item = new SaleReturnItem();
         item.setItemId(1);
+        item.setSalesItemId(1);
         item.setBatchNo("B123");
         item.setQuantity(1);
         item.setPrice(new BigDecimal("50.00"));
@@ -151,6 +169,22 @@ class SalesReturnLogicTest {
         when(mockSaleContext.getInt("customer_id")).thenReturn(0);
         when(mockSaleContext.getString("payment_mode")).thenReturn("Cash");
         when(mockSaleContext.getBigDecimal("balance_amount")).thenReturn(BigDecimal.ZERO);
+
+        PreparedStatement itemPs = mock(PreparedStatement.class);
+        ResultSet itemRs = mock(ResultSet.class);
+        when(itemRs.next()).thenReturn(true);
+        when(itemRs.getBigDecimal("quantity")).thenReturn(new BigDecimal("10"));
+        when(itemRs.getBigDecimal("loose_quantity")).thenReturn(BigDecimal.ZERO);
+        when(itemRs.getBigDecimal("free_quantity")).thenReturn(BigDecimal.ZERO);
+        when(itemRs.getBigDecimal("unit_ratio")).thenReturn(BigDecimal.ONE);
+        when(itemPs.executeQuery()).thenReturn(itemRs);
+        PreparedStatement priorPs = mock(PreparedStatement.class);
+        ResultSet priorRs = mock(ResultSet.class);
+        when(priorRs.next()).thenReturn(true);
+        when(priorRs.getBigDecimal(1)).thenReturn(BigDecimal.ZERO);
+        when(priorPs.executeQuery()).thenReturn(priorRs);
+        when(mockConnection.prepareStatement(argThat(sql -> sql != null && sql.contains("FROM sales_item")))).thenReturn(itemPs);
+        when(mockConnection.prepareStatement(argThat(sql -> sql != null && sql.contains("sales_return_item")))).thenReturn(priorPs);
 
         // Execute partial return
         boolean result = saleDAO.saveReturn(sr, true);

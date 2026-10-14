@@ -54,6 +54,14 @@ if errorlevel 1 (
     exit /b %errorlevel%
 )
 
+echo Verifying required application classes in %FAT_JAR%...
+set JAR_CONTENT=%TEMP%\credaerp-jar-content-%RANDOM%.txt
+"%JAVA_HOME%\bin\jar.exe" tf "target\%FAT_JAR%" > "%JAR_CONTENT%"
+findstr /x /c:"com/saitech/pos/util/QueryResultCache.class" "%JAR_CONTENT%" >nul || (echo ERROR: %FAT_JAR% is missing QueryResultCache.class. & del "%JAR_CONTENT%" & exit /b 1)
+findstr /x /c:"com/saitech/pos/util/QueryResultCache$CacheEntry.class" "%JAR_CONTENT%" >nul || (echo ERROR: %FAT_JAR% is missing QueryResultCache$CacheEntry.class. & del "%JAR_CONTENT%" & exit /b 1)
+findstr /x /c:"com/saitech/pos/util/CacheStats.class" "%JAR_CONTENT%" >nul || (echo ERROR: %FAT_JAR% is missing CacheStats.class. & del "%JAR_CONTENT%" & exit /b 1)
+del "%JAR_CONTENT%"
+
 echo Cleaning output directory...
 if exist "%OUTPUT_DIR%" rmdir /s /q "%OUTPUT_DIR%"
 mkdir "%OUTPUT_DIR%"

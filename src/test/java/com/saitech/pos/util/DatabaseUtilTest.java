@@ -58,6 +58,30 @@ public class DatabaseUtilTest {
         assertEquals("database unavailable", exception.getCause().getMessage());
     }
 
+    @Test
+    void closesBorrowedConnectionWhenTenantSessionSetupFails() {
+        AtomicInteger closeCalls = new AtomicInteger();
+        Connection failingConnection = (Connection) Proxy.newProxyInstance(
+                DatabaseUtilTest.class.getClassLoader(),
+                new Class<?>[]{Connection.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("close")) {
+                        closeCalls.incrementAndGet();
+                        return null;
+                    }
+                    if (method.getName().equals("prepareStatement")) {
+                        return createFailingPreparedStatement();
+                    }
+                    return defaultValue(method.getReturnType());
+                });
+
+        DatabaseUtil.setRetrySleeperForTest(delayMs -> {});
+        DatabaseUtil.setDataSourceFactoryForTest(config -> new FixedConnectionDataSource(failingConnection));
+
+        assertThrows(SQLException.class, DatabaseUtil::getConnection);
+        assertEquals(1, closeCalls.get(), "a failed session setup must return its borrowed connection without retrying");
+    }
+
     private static Connection createNoOpConnection() {
         return (Connection) Proxy.newProxyInstance(
                 DatabaseUtilTest.class.getClassLoader(),
@@ -109,6 +133,27 @@ public class DatabaseUtilTest {
                     }
                     return null;
                 });
+    }
+
+    private static java.sql.PreparedStatement createFailingPreparedStatement() {
+        return (java.sql.PreparedStatement) Proxy.newProxyInstance(
+                DatabaseUtilTest.class.getClassLoader(),
+                new Class<?>[]{java.sql.PreparedStatement.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("execute")) {
+                        throw new SQLException("session setup failed");
+                    }
+                    return defaultValue(method.getReturnType());
+                });
+    }
+
+    private static Object defaultValue(Class<?> returnType) {
+        if (returnType == boolean.class) return false;
+        if (returnType == int.class) return 0;
+        if (returnType == long.class) return 0L;
+        if (returnType == float.class) return 0f;
+        if (returnType == double.class) return 0d;
+        return null;
     }
 
     private static final class FixedConnectionDataSource extends HikariDataSource {

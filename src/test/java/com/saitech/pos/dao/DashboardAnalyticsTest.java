@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.DashboardStats;
 import com.saitech.pos.util.DatabaseUtil;
+import com.saitech.pos.util.DashboardCache;
 import com.saitech.pos.util.TenantContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +32,7 @@ class DashboardAnalyticsTest {
 
     @BeforeEach
     void setUp() throws SQLException {
+        DashboardCache.clear();
         mockedDatabaseUtil = mockStatic(DatabaseUtil.class);
         mockedTenantContext = mockStatic(TenantContext.class);
 
@@ -49,6 +51,7 @@ class DashboardAnalyticsTest {
 
     @AfterEach
     void tearDown() {
+        DashboardCache.clear();
         mockedDatabaseUtil.close();
         mockedTenantContext.close();
     }

@@ -90,6 +90,8 @@ public class ExpiryIssueController {
 
     @FXML
     public void initialize() {
+        if (!com.saitech.pos.util.AuthorizationService.can(
+                com.saitech.pos.util.Permission.EXPIRY_MANAGEMENT)) return;
         setupDaysCombo();
         setupVendorCombo();
         setupTable();

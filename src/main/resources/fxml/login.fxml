@@ -4,6 +4,7 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.image.*?>
 <?import javafx.scene.layout.*?>
+<?import javafx.scene.shape.Rectangle?>
 
 <!-- ============================================================
      CredaERP — Enterprise Login Portal
@@ -23,6 +24,9 @@
 
         <!-- === MAIN CARD (split panel) === -->
         <HBox fx:id="mainCard" styleClass="login-card" alignment="CENTER" VBox.vgrow="NEVER">
+            <clip>
+                <Rectangle fx:id="mainCardClip" arcWidth="44.0" arcHeight="44.0"/>
+            </clip>
 
             <!-- ═══════════════════════════════════════════
                  LEFT PANEL — Brand Identity & Security
@@ -32,7 +36,13 @@
                 <!-- Logo + App Name -->
                 <VBox alignment="CENTER" spacing="14">
                     <!-- CredaERP Logo Image -->
-                    <StackPane alignment="CENTER">
+                    <StackPane alignment="CENTER" styleClass="login-logo-frame"
+                               prefWidth="140" prefHeight="140"
+                               minWidth="140" minHeight="140"
+                               maxWidth="140" maxHeight="140">
+                        <clip>
+                            <Rectangle width="140.0" height="140.0" arcWidth="28.0" arcHeight="28.0"/>
+                        </clip>
                         <ImageView fx:id="brandLogoImage" fitWidth="140" fitHeight="140" preserveRatio="true" smooth="true">
                             <image>
                                 <Image url="@../images/credaerp_logo.png" requestedWidth="560" requestedHeight="300" preserveRatio="true" smooth="true"/>

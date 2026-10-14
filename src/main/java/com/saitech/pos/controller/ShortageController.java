@@ -67,6 +67,8 @@ public class ShortageController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.can(
+                com.saitech.pos.util.Permission.PURCHASE)) return;
         setupTable();
         setupItemSearchAutocomplete();
         loadInitialVendorOptions();

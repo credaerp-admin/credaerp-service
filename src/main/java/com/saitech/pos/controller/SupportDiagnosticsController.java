@@ -76,6 +76,10 @@ public class SupportDiagnosticsController implements Initializable {
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
+        if (!com.saitech.pos.util.AuthorizationService.requirePermission(
+                com.saitech.pos.util.Permission.SUPPORT_DIAGNOSTICS, null)
+                || !com.saitech.pos.util.LicenseManager.hasFeature(
+                com.saitech.pos.model.LicenseFeature.SUPPORT_DIAGNOSTICS)) return;
         healthMonitor = ApplicationHealthMonitor.getInstance();
 
         // Populate log range selector

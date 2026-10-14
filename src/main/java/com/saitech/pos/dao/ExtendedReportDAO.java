@@ -390,12 +390,12 @@ public class ExtendedReportDAO {
                 "    0 AS invoice_count," +
                 "    0::numeric AS gross_amount," +
                 "    0::numeric AS discount_amount," +
-                "    -SUM(COALESCE(net_amount - tax_amount, 0)) AS total_taxable," +
-                "    -SUM(COALESCE(tax_amount, 0)) AS total_tax," +
-                "    -SUM(COALESCE(net_amount, 0)) AS total_net" +
-                "  FROM sales_return" +
-                "  WHERE return_date BETWEEN ? AND ? AND tenant_id = ?" +
-                "  GROUP BY DATE(return_date)" +
+                "    -SUM(COALESCE(sri.taxable_value, 0)) AS total_taxable," +
+                "    -SUM(COALESCE(sri.tax_amount, 0)) AS total_tax," +
+                "    -SUM(COALESCE(sri.net_amount, 0)) AS total_net" +
+                "  FROM sales_return sr JOIN sales_return_item sri ON sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id" +
+                "  WHERE sr.return_date BETWEEN ? AND ? AND sr.tenant_id = ?" +
+                "  GROUP BY DATE(sr.return_date)" +
                 ")" +
                 "SELECT report_date, SUM(invoice_count) AS invoice_count," +
                 "  SUM(gross_amount) AS gross_amount, SUM(discount_amount) AS discount_amount," +
@@ -592,10 +592,13 @@ public class ExtendedReportDAO {
                 "DATE(sr.return_date) AS report_date, " +
                 "si.invoice_no AS ref_invoice, " +
                 "COALESCE(sr.total_amount, 0) AS total_amount, " +
-                "(COALESCE(sr.net_amount, 0) - COALESCE(sr.tax_amount, 0)) AS total_taxable, " +
-                "COALESCE(sr.tax_amount, 0) AS total_tax, " +
+                "COALESCE((SELECT SUM(sri.taxable_value) FROM sales_return_item sri "
+                + "WHERE sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id), "
+                + "COALESCE(sr.net_amount, 0) - COALESCE(sr.tax_amount, 0)) AS total_taxable, " +
+                "COALESCE((SELECT SUM(sri.tax_amount) FROM sales_return_item sri "
+                + "WHERE sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id), COALESCE(sr.tax_amount, 0)) AS total_tax, " +
                 "COALESCE(sr.net_amount, 0) AS total_net, " +
-                "COALESCE(sr.redeemable_amount, 0) AS redeemable_amount " +
+                "GREATEST(COALESCE(sr.net_amount, 0) - COALESCE(sr.refund_amount, 0), 0) AS redeemable_amount " +
                 "FROM sales_return sr " +
                 "LEFT JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
                 "WHERE sr.return_date BETWEEN ? AND ? " +
@@ -633,13 +636,17 @@ public class ExtendedReportDAO {
                 "DATE(pr.return_date) AS report_date, " +
                 "pi.invoice_no AS ref_invoice, " +
                 "COALESCE(pr.total_amount, 0) AS total_amount, " +
-                "(COALESCE(pr.net_amount, 0) - COALESCE(pr.tax_amount, 0)) AS total_taxable, " +
-                "COALESCE(pr.tax_amount, 0) AS total_tax, " +
+                "COALESCE((SELECT SUM(pri.taxable_value) FROM purchase_return_item pri "
+                + "WHERE pri.return_id = pr.id AND pri.tenant_id = pr.tenant_id), "
+                + "COALESCE(pr.net_amount, 0) - COALESCE(pr.tax_amount, 0)) AS total_taxable, " +
+                "COALESCE((SELECT SUM(pri.tax_amount) FROM purchase_return_item pri "
+                + "WHERE pri.return_id = pr.id AND pri.tenant_id = pr.tenant_id), COALESCE(pr.tax_amount, 0)) AS total_tax, " +
                 "COALESCE(pr.net_amount, 0) AS total_net " +
                 "FROM purchase_return pr " +
                 "LEFT JOIN purchase_invoice pi ON pr.purchase_id = pi.id AND pi.tenant_id = pr.tenant_id " +
                 "WHERE pr.return_date BETWEEN ? AND ? " +
                 "AND pr.tenant_id = ? " +
+                "AND COALESCE(pr.financial_impact_applied, FALSE) = TRUE " +
                 "ORDER BY pr.return_date DESC";
 
         try (Connection conn = DatabaseUtil.getConnection();
@@ -671,7 +678,8 @@ public class ExtendedReportDAO {
         String sql = "SELECT i.name AS item_name, " +
                 "iv.variant_name, " +
                 "COUNT(DISTINCT sr.id) AS return_count, " +
-                "SUM(COALESCE(sri.quantity, 0) + COALESCE(sri.loose_quantity, 0)) AS total_qty, " +
+                "SUM((COALESCE(sri.quantity, 0) * COALESCE(sri.unit_ratio, 1)) " +
+                "+ COALESCE(sri.loose_quantity, 0) + (COALESCE(sri.free_quantity, 0) * COALESCE(sri.unit_ratio, 1))) AS total_qty, " +
                 "ROUND(AVG(COALESCE(sri.rate, 0))::numeric, 2) AS avg_rate, " +
                 "SUM(COALESCE(sri.taxable_value, 0)) AS total_taxable, " +
                 "SUM(COALESCE(sri.tax_amount, 0)) AS total_tax, " +
@@ -717,7 +725,8 @@ public class ExtendedReportDAO {
         String sql = "SELECT i.name AS item_name, " +
                 "iv.variant_name, " +
                 "COUNT(DISTINCT pr.id) AS return_count, " +
-                "SUM(COALESCE(pri.quantity, 0) + COALESCE(pri.loose_quantity, 0)) AS total_qty, " +
+                "SUM((COALESCE(pri.quantity, 0) * COALESCE(pri.unit_ratio, 1)) " +
+                "+ COALESCE(pri.loose_quantity, 0) + (COALESCE(pri.free_quantity, 0) * COALESCE(pri.unit_ratio, 1))) AS total_qty, " +
                 "ROUND(AVG(COALESCE(pri.rate, 0))::numeric, 2) AS avg_rate, " +
                 "SUM(COALESCE(pri.taxable_value, 0)) AS total_taxable, " +
                 "SUM(COALESCE(pri.tax_amount, 0)) AS total_tax, " +
@@ -2060,7 +2069,7 @@ public class ExtendedReportDAO {
         //   - sum of sales return credits before startDate
         String sql = "SELECT c.id AS customer_id, " +
                 "COALESCE(c.opening_balance, 0) " +
-                "+ COALESCE((SELECT SUM(si.net_amount) FROM sales_invoice si " +
+                "+ COALESCE((SELECT SUM(si.net_amount - COALESCE(si.applied_credit_amount, 0)) FROM sales_invoice si " +
                 "          WHERE si.customer_id = c.id AND si.invoice_date < ? " +
                 "            AND (si.status IS NULL OR si.status != 'Cancelled') AND si.tenant_id = c.tenant_id), 0) " +
                 "- COALESCE((SELECT SUM(sip.amount) FROM sales_invoice_payment sip " +
@@ -2071,7 +2080,7 @@ public class ExtendedReportDAO {
                 "              AND sip.tenant_id = c.tenant_id), 0) " +
                 "- COALESCE((SELECT SUM(cp.amount) FROM customer_payment cp " +
                 "            WHERE cp.customer_id = c.id AND cp.payment_date < ? AND cp.tenant_id = c.tenant_id), 0) " +
-                "- COALESCE((SELECT SUM(COALESCE(sr.redeemable_amount, sr.net_amount)) FROM sales_return sr " +
+                "- COALESCE((SELECT SUM(GREATEST(COALESCE(sr.net_amount, 0) - COALESCE(sr.refund_amount, 0), 0)) FROM sales_return sr " +
                 "            JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
                 "            WHERE si.customer_id = c.id AND sr.return_date < ? AND sr.tenant_id = c.tenant_id), 0) AS opening_balance " +
                 "FROM customer c WHERE c.tenant_id = ? AND c.created_at < ?";
@@ -2106,7 +2115,7 @@ public class ExtendedReportDAO {
         String sql = "SELECT customer_id, customer_name, txn_date, entry_type, reference_no, debit, credit, sort_order FROM (" +
                 "SELECT c.id AS customer_id, c.name AS customer_name, si.invoice_date AS txn_date, " +
                 "  'Sale Invoice' AS entry_type, si.invoice_no AS reference_no, " +
-                "  COALESCE(si.net_amount, 0) AS debit, 0::numeric AS credit, 1 AS sort_order " +
+                "  GREATEST(COALESCE(si.net_amount, 0) - COALESCE(si.applied_credit_amount, 0), 0) AS debit, 0::numeric AS credit, 1 AS sort_order " +
                 "FROM sales_invoice si " +
                 "JOIN customer c ON si.customer_id = c.id AND c.tenant_id = si.tenant_id " +
                 "WHERE si.invoice_date >= ? AND si.invoice_date < ? " +
@@ -2123,7 +2132,7 @@ public class ExtendedReportDAO {
                 "UNION ALL " +
                 "SELECT c.id AS customer_id, c.name AS customer_name, sr.return_date AS txn_date, " +
                 "  'Sales Return Credit' AS entry_type, sr.return_no AS reference_no, " +
-                "  0::numeric AS debit, COALESCE(sr.redeemable_amount, sr.net_amount, 0) AS credit, 3 AS sort_order " +
+                "  0::numeric AS debit, GREATEST(COALESCE(sr.net_amount, 0) - COALESCE(sr.refund_amount, 0), 0) AS credit, 3 AS sort_order " +
                 "FROM sales_return sr " +
                 "JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
                 "JOIN customer c ON si.customer_id = c.id AND c.tenant_id = sr.tenant_id " +
@@ -2413,10 +2422,16 @@ public class ExtendedReportDAO {
                 "taxable_amount, cgst_amount, sgst_amount, igst_amount, net_amount " +
                 "FROM sales_invoice WHERE customer_id = ? AND tenant_id = ? AND invoice_date >= ? AND invoice_date <= ? " +
                 "UNION ALL " +
-                "SELECT return_no as doc_no, return_date as doc_date, 'RETURN' as type, " +
-                "-taxable_amount, -cgst_amount, -sgst_amount, -igst_amount, -net_amount " +
-                "FROM sales_return sr JOIN sales_invoice si ON sr.sales_id = si.id " +
+                "SELECT sr.return_no as doc_no, sr.return_date as doc_date, 'RETURN' as type, " +
+                "-COALESCE(SUM(sri.taxable_value), 0) AS taxable_amount, " +
+                "-COALESCE(SUM(sri.cgst_amount), 0) AS cgst_amount, " +
+                "-COALESCE(SUM(sri.sgst_amount), 0) AS sgst_amount, " +
+                "-COALESCE(SUM(sri.igst_amount), 0) AS igst_amount, " +
+                "-COALESCE(SUM(sri.net_amount), 0) AS net_amount " +
+                "FROM sales_return sr JOIN sales_return_item sri ON sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id " +
+                "JOIN sales_invoice si ON sr.sales_id = si.id AND sr.tenant_id = si.tenant_id " +
                 "WHERE si.customer_id = ? AND sr.tenant_id = ? AND sr.return_date >= ? AND sr.return_date <= ? " +
+                "GROUP BY sr.return_no, sr.return_date " +
                 "ORDER BY doc_date, doc_no";
         
         try (Connection conn = DatabaseUtil.getConnection();

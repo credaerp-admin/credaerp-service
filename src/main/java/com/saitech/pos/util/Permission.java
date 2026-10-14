@@ -80,7 +80,9 @@ public enum Permission {
     /** Viewing the audit log */
     AUDIT_LOGS("ADMIN"),
     /** Support diagnostics and health checks */
-    SUPPORT_DIAGNOSTICS("ADMIN");
+    SUPPORT_DIAGNOSTICS("ADMIN"),
+    /** System settings launcher, including printer and loyalty configuration */
+    SYSTEM_SETTINGS("ADMIN");
 
     private final java.util.Set<String> allowedRoles;
 

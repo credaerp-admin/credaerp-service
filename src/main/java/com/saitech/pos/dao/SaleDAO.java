@@ -76,7 +76,14 @@ public class SaleDAO {
         }
         List<SalePayment> normalizedPayments = SalePaymentUtil.normalize(invoice.getPayments());
         BigDecimal netAmount = SalePaymentUtil.zero(invoice.getNetAmount());
-        if (!normalizedPayments.isEmpty() && SalePaymentUtil.total(normalizedPayments).compareTo(netAmount) != 0) {
+        BigDecimal appliedCreditForValidation = SalePaymentUtil.zero(invoice.getAppliedCreditAmount());
+        BigDecimal loyaltyForValidation = SalePaymentUtil.zero(invoice.getLoyaltyAmountRedeemed());
+        BigDecimal paymentTotal = SalePaymentUtil.total(normalizedPayments);
+        BigDecimal alternatePayable = netAmount.subtract(appliedCreditForValidation)
+                .subtract(loyaltyForValidation).max(BigDecimal.ZERO);
+        if (!normalizedPayments.isEmpty()
+                && paymentTotal.compareTo(netAmount) != 0
+                && paymentTotal.compareTo(alternatePayable) != 0) {
             logger.warn("Validation failed: Payment total does not match invoice net amount.");
             return 0;
         }
@@ -113,10 +120,11 @@ public class SaleDAO {
         invoice.setChangeDue(cashTender.changeDue());
 
         BigDecimal appliedCreditAmount = SalePaymentUtil.zero(invoice.getAppliedCreditAmount());
+        BigDecimal loyaltyAmount = SalePaymentUtil.zero(invoice.getLoyaltyAmountRedeemed());
         BigDecimal accountCreditAmount = normalizedPayments.isEmpty()
                 ? ("Credit".equalsIgnoreCase(invoice.getPaymentMode()) ? headerNet : BigDecimal.ZERO)
                 : SalePaymentUtil.amountForMode(normalizedPayments, "Credit");
-        BigDecimal totalSettledByCredit = appliedCreditAmount.add(accountCreditAmount);
+        BigDecimal totalSettledByCredit = appliedCreditAmount.add(loyaltyAmount).add(accountCreditAmount);
         BigDecimal paidAmount = headerNet.subtract(totalSettledByCredit).max(BigDecimal.ZERO);
         // Credit-note redemption is already settled. Only an explicit CREDIT
         // tender remains outstanding on the customer account.
@@ -128,6 +136,9 @@ public class SaleDAO {
         invoice.setPaymentStatus(SalePaymentUtil.determinePaymentStatus(normalizedPayments, headerNet));
         invoice.setPaidAmount(paidAmount);
         invoice.setBalanceAmount(balanceAmount);
+        invoice.setPaymentStatus(accountCreditAmount.compareTo(BigDecimal.ZERO) <= 0
+                ? "Paid"
+                : accountCreditAmount.compareTo(headerNet) >= 0 ? "Pending" : "Partial");
 
         // Gap Fix: Unregistered Retail Shop GST Suppression
         // If the tenant is not GST registered, they cannot collect tax (must issue Bill of Supply).
@@ -387,6 +398,36 @@ public class SaleDAO {
                                 .notes("Auto-payment for sales invoice")
                                 .build();
                         customerLedgerDAO.postEntry(conn, paymentEntry);
+                    }
+
+                    if (invoice.getAppliedCreditAmount() != null
+                            && invoice.getAppliedCreditAmount().compareTo(BigDecimal.ZERO) > 0) {
+                        com.saitech.pos.model.CustomerLedgerEntry creditEntry = com.saitech.pos.model.CustomerLedgerEntry.builder()
+                                .customerId(invoice.getCustomerId())
+                                .transactionDate(invoice.getInvoiceDate().toLocalDate())
+                                .transactionType("CREDIT_NOTE_REDEMPTION")
+                                .referenceId(invoiceId)
+                                .referenceNo(invoiceNo)
+                                .debitAmount(BigDecimal.ZERO)
+                                .creditAmount(invoice.getAppliedCreditAmount())
+                                .notes("Redeemed sales credit note")
+                                .build();
+                        customerLedgerDAO.postEntry(conn, creditEntry);
+                    }
+
+                    if (invoice.getLoyaltyAmountRedeemed() != null
+                            && invoice.getLoyaltyAmountRedeemed().compareTo(BigDecimal.ZERO) > 0) {
+                        com.saitech.pos.model.CustomerLedgerEntry loyaltyEntry = com.saitech.pos.model.CustomerLedgerEntry.builder()
+                                .customerId(invoice.getCustomerId())
+                                .transactionDate(invoice.getInvoiceDate().toLocalDate())
+                                .transactionType("LOYALTY_REDEMPTION")
+                                .referenceId(invoiceId)
+                                .referenceNo(invoiceNo)
+                                .debitAmount(BigDecimal.ZERO)
+                                .creditAmount(invoice.getLoyaltyAmountRedeemed())
+                                .notes("Redeemed loyalty value")
+                                .build();
+                        customerLedgerDAO.postEntry(conn, loyaltyEntry);
                     }
                     
                     // Balance sync is handled automatically inside customerLedgerDAO.postEntry() (SSOT Fix)
@@ -1069,7 +1110,7 @@ public class SaleDAO {
                     // We must only restore the quantities that were NOT already returned.
                     int alreadyReturnedPieces = 0;
 
-                    String sqlReturned = "SELECT SUM((quantity + free_quantity) * unit_ratio + loose_quantity) FROM sales_return_item WHERE sales_item_id = ? AND tenant_id = ?";
+                    String sqlReturned = "SELECT COALESCE(SUM((quantity + COALESCE(free_quantity,0)) * COALESCE(unit_ratio,1) + COALESCE(loose_quantity,0)),0) FROM sales_return_item WHERE sales_item_id = ? AND tenant_id = ?";
                     try (PreparedStatement psRet = conn.prepareStatement(sqlReturned)) {
                         psRet.setInt(1, item.getId());
                         psRet.setInt(2, TenantContext.getCurrentTenantId());
@@ -1429,6 +1470,8 @@ public class SaleDAO {
         try (Connection conn = DatabaseUtil.getConnection()) {
             conn.setAutoCommit(false);
 
+            validateReturnQuantities(conn, sr);
+
             // Gap Fix: Unregistered Retail Shop GST Suppression
             // If the tenant is not GST registered, they cannot issue tax credit notes.
             com.saitech.pos.model.CompanySettings cs = com.saitech.pos.dao.CompanySettingsDAO.getCachedSettings();
@@ -1614,7 +1657,8 @@ public class SaleDAO {
                             .referenceId(returnId)
                             .referenceNo(returnNo)
                             .debitAmount(BigDecimal.ZERO)
-                            .creditAmount(sr.getNetAmount()) // Return decreases receivable
+                            .creditAmount(sr.getNetAmount().subtract(sr.getRefundAmount() != null
+                                    ? sr.getRefundAmount() : BigDecimal.ZERO).max(BigDecimal.ZERO))
                             .notes("Sales Return / Credit Note recording")
                             .build();
                     customerLedgerDAO.postEntry(conn, returnEntry);
@@ -1884,8 +1928,65 @@ public class SaleDAO {
         r.setCreatedByUsername(JdbcUtil.safeGetString(rs, "created_by_username"));
         return r;
     }
+    private void validateReturnQuantities(Connection conn, SaleReturn sr) throws SQLException {
+        String sql = "SELECT COALESCE(quantity, 0) AS quantity, COALESCE(loose_quantity, 0) AS loose_quantity, "
+                + "COALESCE(free_quantity, 0) AS free_quantity, COALESCE(unit_ratio, 1) AS unit_ratio "
+                + "FROM sales_item WHERE id = ? AND sales_id = ? AND tenant_id = ? FOR UPDATE";
+        String resolveSql = "SELECT id FROM sales_item WHERE sales_id = ? AND item_id = ? "
+                + "AND tenant_id = ? AND (? IS NULL OR batch_no = ?) ORDER BY id LIMIT 1 FOR UPDATE";
+        String priorSql = "SELECT COALESCE(SUM((quantity * COALESCE(unit_ratio, 1)) "
+                + "+ loose_quantity + (free_quantity * COALESCE(unit_ratio, 1))), 0) "
+                + "FROM sales_return_item WHERE sales_item_id = ? AND tenant_id = ?";
+        try (PreparedStatement itemPs = conn.prepareStatement(sql);
+             PreparedStatement resolvePs = conn.prepareStatement(resolveSql);
+             PreparedStatement priorPs = conn.prepareStatement(priorSql)) {
+            int tenantId = TenantContext.getCurrentTenantId();
+            for (SaleReturnItem item : sr.getItems()) {
+                if (item.getSalesItemId() <= 0) {
+                    resolvePs.setInt(1, sr.getSalesId());
+                    resolvePs.setInt(2, item.getItemId());
+                    resolvePs.setInt(3, tenantId);
+                    resolvePs.setString(4, item.getBatchNo());
+                    resolvePs.setString(5, item.getBatchNo());
+                    try (ResultSet resolved = resolvePs.executeQuery()) {
+                        if (!resolved.next()) {
+                            throw new SQLException("Each sales return line must reference the original sale line.");
+                        }
+                        item.setSalesItemId(resolved.getInt(1));
+                    }
+                }
+                itemPs.setInt(1, item.getSalesItemId());
+                itemPs.setInt(2, sr.getSalesId());
+                itemPs.setInt(3, tenantId);
+                try (ResultSet rs = itemPs.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new SQLException("Sales return line does not belong to the selected invoice.");
+                    }
+                    BigDecimal ratio = defaultDecimal(rs.getBigDecimal("unit_ratio"), BigDecimal.ONE);
+                    BigDecimal sold = defaultDecimal(rs.getBigDecimal("quantity"), BigDecimal.ZERO).multiply(ratio)
+                            .add(defaultDecimal(rs.getBigDecimal("loose_quantity"), BigDecimal.ZERO))
+                            .add(defaultDecimal(rs.getBigDecimal("free_quantity"), BigDecimal.ZERO).multiply(ratio));
+                    priorPs.setInt(1, item.getSalesItemId());
+                    priorPs.setInt(2, tenantId);
+                    BigDecimal prior;
+                    try (ResultSet priorRs = priorPs.executeQuery()) {
+                        priorRs.next();
+                        prior = priorRs.getBigDecimal(1);
+                        if (prior == null) prior = BigDecimal.ZERO;
+                    }
+                    BigDecimal requested = BigDecimal.valueOf(item.getTotalPieces());
+                    if (requested.compareTo(BigDecimal.ZERO) <= 0 || requested.compareTo(sold.subtract(prior).max(BigDecimal.ZERO)) > 0) {
+                        throw new SQLException("Requested return quantity exceeds the remaining quantity for sales line " + item.getSalesItemId());
+                    }
+                }
+            }
+        }
+    }
+
     public int getAlreadyReturnedQuantity(int salesItemId) {
-        String sql = "SELECT SUM(quantity) FROM sales_return_item WHERE sales_item_id = ? AND tenant_id = ?";
+        String sql = "SELECT COALESCE(SUM((quantity * COALESCE(unit_ratio, 1)) + loose_quantity "
+                + "+ (free_quantity * COALESCE(unit_ratio, 1))), 0) "
+                + "FROM sales_return_item WHERE sales_item_id = ? AND tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, salesItemId);
@@ -2256,6 +2357,10 @@ public class SaleDAO {
             ps.setInt(3, TenantContext.getCurrentTenantId());
             ps.executeUpdate();
         }
+    }
+
+    private static BigDecimal defaultDecimal(BigDecimal value, BigDecimal fallback) {
+        return value != null ? value : fallback;
     }
 
     private static class SaleFinancialContext {
