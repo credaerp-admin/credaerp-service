@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.CustomerPayment;
 import com.saitech.pos.model.SaleInvoice;
+import com.saitech.pos.util.DashboardCache;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.TenantContext;
@@ -24,12 +25,17 @@ import java.util.List;
 public class CustomerPaymentDAO {
     private static final Logger logger = LoggerFactory.getLogger(CustomerPaymentDAO.class);
     private final AuditDAO auditDAO = new AuditDAO();
+    private String lastErrorMessage;
 
-    public boolean savePayment(CustomerPayment payment) {
+    public String getLastErrorMessage() {
+        return lastErrorMessage;
+    }
+
+    public boolean savePayment(CustomerPayment payment) throws SQLException {
         if (payment == null || payment.getCustomerId() <= 0 || payment.getPaymentDate() == null
                 || payment.getAmount() == null || payment.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             logger.warn("Validation failed while saving customer payment.");
-            return false;
+            throw new IllegalArgumentException("Customer, payment date, and a valid positive amount are required.");
         }
 
         String sql = "INSERT INTO customer_payment (receipt_no, customer_id, payment_date, amount, payment_mode, notes, sales_invoice_id, tenant_id) " +
@@ -42,7 +48,7 @@ public class CustomerPaymentDAO {
 
                 if (!validateCustomerPayment(conn, payment)) {
                     conn.rollback();
-                    return false;
+                    throw new SQLException("Payment validation failed: payment amount exceeds customer or invoice balance.");
                 }
 
                 try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -61,7 +67,7 @@ public class CustomerPaymentDAO {
 
                     if (ps.executeUpdate() == 0) {
                         conn.rollback();
-                        return false;
+                        throw new SQLException("Failed to insert customer payment record.");
                     }
 
                     try (ResultSet rs = ps.getGeneratedKeys()) {
@@ -73,13 +79,13 @@ public class CustomerPaymentDAO {
 
                 if (!assignReceiptNo(conn, payment)) {
                     conn.rollback();
-                    return false;
+                    throw new SQLException("Failed to generate receipt number for customer payment.");
                 }
 
                 if (payment.getSalesInvoiceId() != null && payment.getSalesInvoiceId() > 0) {
                     if (!updateSalesInvoiceBalance(conn, payment.getSalesInvoiceId(), payment.getAmount())) {
                         conn.rollback();
-                        return false;
+                        throw new SQLException("Failed to update sales invoice balance. Invoice may already be paid.");
                     }
                 } else {
                     allocateAcrossPendingInvoices(conn, payment.getCustomerId(), payment.getAmount());
@@ -105,16 +111,20 @@ public class CustomerPaymentDAO {
                         payment.getAmount(), payment.getReceiptNo(), payment.getPaymentMode());
 
                 conn.commit();
+                // Invalidate the dashboard cache so the next dashboard load reflects
+                // this customer receipt (cash/UPI collected against an outstanding credit).
+                DashboardCache.invalidate(TenantContext.getCurrentTenantId());
                 auditDAO.log(conn, "customer_payment", payment.getId(), "INSERT", buildAuditDescription(payment));
                 return true;
             } catch (SQLException e) {
+                this.lastErrorMessage = e.getMessage();
                 try {
                     conn.rollback();
                 } catch (SQLException rollbackError) {
                     logger.error("Error rolling back customer payment transaction", rollbackError);
                 }
                 logger.error("Error saving customer payment", e);
-                return false;
+                throw e;
             } finally {
                 try {
                     conn.setAutoCommit(originalAutoCommit);
@@ -122,9 +132,6 @@ public class CustomerPaymentDAO {
                     logger.error("Failed to restore auto-commit", autoCommitEx);
                 }
             }
-        } catch (SQLException e) {
-            logger.error("Failed to obtain database connection for customer payment", e);
-            return false;
         }
     }
 

@@ -59,7 +59,13 @@
                                maxWidth="290"
                                textAlignment="CENTER"
                                alignment="CENTER"/>
-                        <Label fx:id="taglineLabel" text="Modern Retail ERP" styleClass="login-brand-tagline"/>
+                        <Label fx:id="taglineLabel"
+                               text="Modern Retail ERP"
+                               styleClass="login-brand-tagline"
+                               wrapText="true"
+                               maxWidth="290"
+                               textAlignment="CENTER"
+                               alignment="CENTER"/>
                     </VBox>
                 </VBox>
 

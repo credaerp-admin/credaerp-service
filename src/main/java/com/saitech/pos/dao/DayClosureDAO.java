@@ -2,6 +2,7 @@ package com.saitech.pos.dao;
 
 import com.saitech.pos.model.DayClosure;
 import com.saitech.pos.model.CompanySettings;
+import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.DrCheckpointService;
@@ -747,6 +748,11 @@ public class DayClosureDAO {
                     }
                     
                     conn.commit(); // Atomic commit
+
+                    // Trigger immediate processing of enqueued owner report
+                    if ("CLOSED".equals(closure.getStatus())) {
+                        AppExecutor.executeDbTask(() -> com.saitech.pos.service.OwnerReportWorker.processDue());
+                    }
                     return true;
                 }
             }

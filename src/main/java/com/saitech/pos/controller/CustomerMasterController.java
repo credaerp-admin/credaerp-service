@@ -180,8 +180,22 @@ public class CustomerMasterController implements Initializable {
             }
         });
 
-        // Custom formatting for Credit Balance
+        // Custom formatting for Credit Balance with row selection awareness
         creditCol.setCellFactory(column -> new TableCell<Customer, java.math.BigDecimal>() {
+            private final javafx.beans.InvalidationListener rowSelectionListener = obs -> updateCreditStyle(getItem());
+
+            {
+                tableRowProperty().addListener((obs, oldRow, newRow) -> {
+                    if (oldRow != null) {
+                        oldRow.selectedProperty().removeListener(rowSelectionListener);
+                    }
+                    if (newRow != null) {
+                        newRow.selectedProperty().addListener(rowSelectionListener);
+                        updateCreditStyle(getItem());
+                    }
+                });
+            }
+
             @Override
             protected void updateItem(java.math.BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
@@ -190,13 +204,24 @@ public class CustomerMasterController implements Initializable {
                     setStyle("");
                 } else {
                     setText(String.format("Rs. %,.2f", item));
-                    if (item.compareTo(java.math.BigDecimal.ZERO) > 0) {
-                        setStyle("-fx-text-fill: green; -fx-font-weight: bold;");
-                    } else if (item.compareTo(java.math.BigDecimal.ZERO) < 0) {
-                        setStyle("-fx-text-fill: red; -fx-font-weight: bold;");
-                    } else {
-                        setStyle("");
-                    }
+                    updateCreditStyle(item);
+                }
+            }
+
+            private void updateCreditStyle(java.math.BigDecimal item) {
+                if (isEmpty() || item == null) {
+                    setStyle("");
+                    return;
+                }
+                boolean rowSelected = getTableRow() != null && getTableRow().isSelected();
+                if (rowSelected) {
+                    setStyle("-fx-text-fill: white; -fx-font-weight: bold;");
+                } else if (item.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                    setStyle("-fx-text-fill: #16a34a; -fx-font-weight: bold;");
+                } else if (item.compareTo(java.math.BigDecimal.ZERO) < 0) {
+                    setStyle("-fx-text-fill: #dc2626; -fx-font-weight: bold;");
+                } else {
+                    setStyle("");
                 }
             }
         });

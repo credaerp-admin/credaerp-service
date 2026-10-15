@@ -232,7 +232,7 @@
                     <Label text="Action Required" styleClass="badge, badge-danger" />
                 </HBox>
                 <TableView fx:id="expiryTable" prefHeight="250" styleClass="table-view" style="-fx-border-width: 1 0 0 0; -fx-background-radius: 0 0 14 14; -fx-border-radius: 0;">
-                    <placeholder><Label text="No stock expiring within 30 days." style="-fx-text-fill: -t-text-muted;" /></placeholder>
+                    <placeholder><Label text="No stock expiring within 90 days." style="-fx-text-fill: -t-text-muted;" /></placeholder>
                     <columns>
                         <TableColumn fx:id="expiryItemCol" text="Item Name" prefWidth="260" />
                         <TableColumn fx:id="expiryBatchCol" text="Batch No" prefWidth="130" />

@@ -266,17 +266,23 @@ public class BarcodePrintDialogController implements Initializable {
         prevPriceLabel.setVisible(includePriceCheck.isSelected());
         prevPriceLabel.setManaged(includePriceCheck.isSelected());
 
-        // Adjust dimensions
+        // Resize preview to accurately reflect physical label dimensions.
+        // 1 mm ≈ 3.78 px at 96 dpi (JavaFX default). We apply a slight scale
+        // factor so the label fills the preview panel without being too small.
+        // Height is NOT forced: the compact VBox wraps to its content naturally.
         String size = sizeComboBox.getValue();
         if ("38mm x 25mm".equalsIgnoreCase(size)) {
-            previewContainer.setPrefWidth(140);
-            previewContainer.setPrefHeight(90);
+            // 38mm wide → ~144 px, 25mm tall → auto
+            previewContainer.setPrefWidth(144);
+            previewContainer.setPrefHeight(javafx.scene.layout.Region.USE_COMPUTED_SIZE);
         } else if (size != null && size.startsWith("A4 Sheet")) {
-            previewContainer.setPrefWidth(220);
-            previewContainer.setPrefHeight(90);
+            // Show a single label cell from the A4 grid (≈50mm wide)
+            previewContainer.setPrefWidth(190);
+            previewContainer.setPrefHeight(javafx.scene.layout.Region.USE_COMPUTED_SIZE);
         } else {
-            previewContainer.setPrefWidth(180);
-            previewContainer.setPrefHeight(90);
+            // Default: 50mm wide
+            previewContainer.setPrefWidth(190);
+            previewContainer.setPrefHeight(javafx.scene.layout.Region.USE_COMPUTED_SIZE);
         }
     }
 

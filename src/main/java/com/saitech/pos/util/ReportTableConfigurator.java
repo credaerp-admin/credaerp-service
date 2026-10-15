@@ -15,40 +15,38 @@ import java.util.Map;
 public class ReportTableConfigurator {
 
     // Standard widths as per UX benchmark
-    public static final double WIDTH_DATE = 140.0;
-    public static final double WIDTH_STATUS = 120.0;
-    public static final double WIDTH_AMOUNT = 130.0;
+    public static final double WIDTH_DATE = 130.0;
+    public static final double WIDTH_STATUS = 110.0;
+    public static final double WIDTH_AMOUNT = 110.0;
+    public static final double WIDTH_QTY = 85.0;
+    public static final double WIDTH_INT = 75.0;
     public static final double SCROLLBAR_MARGIN = 20.0;
 
     /**
      * Configures a column with smart hybrid sizing.
+     * Respects proportional ratios while guaranteeing readable minimum widths.
      */
     public static void configureHybridWidth(TableColumn<?, ?> col, TableView<?> table, double ratio, ColumnType type) {
-        if (isFixedType(type)) {
-            double width = getFixed_Width(type);
-            col.setMinWidth(width);
-            col.setMaxWidth(width);
-            col.setPrefWidth(width);
+        double minWidth = getFixed_Width(type);
+        col.setMinWidth(minWidth);
+        if (ratio > 0) {
+            col.prefWidthProperty().bind(
+                javafx.beans.binding.Bindings.max(
+                    minWidth,
+                    table.widthProperty().subtract(SCROLLBAR_MARGIN).multiply(ratio)
+                )
+            );
         } else {
-            // Flexible columns bind to a percentage of the table width
-            // We subtract a margin to account for fixed columns and scrollbars
-            // In a more complex version, we'd subtract all fixed column widths,
-            // but for now, proportional binding with a safety margin is stable.
-            col.prefWidthProperty().bind(table.widthProperty().subtract(SCROLLBAR_MARGIN).multiply(ratio));
-            col.setMinWidth(80); // Ensure it doesn't vanish
+            col.setPrefWidth(minWidth);
         }
-    }
-
-    private static boolean isFixedType(ColumnType type) {
-        return type == ColumnType.DATE || type == ColumnType.DATETIME || 
-               type == ColumnType.AMOUNT || type == ColumnType.QTY || 
-               type == ColumnType.INTEGER;
     }
 
     private static double getFixed_Width(ColumnType type) {
         if (type == ColumnType.DATE || type == ColumnType.DATETIME) return WIDTH_DATE;
-        if (type == ColumnType.AMOUNT || type == ColumnType.QTY) return WIDTH_AMOUNT;
-        return 100.0; // Default fixed
+        if (type == ColumnType.AMOUNT) return WIDTH_AMOUNT;
+        if (type == ColumnType.QTY) return WIDTH_QTY;
+        if (type == ColumnType.INTEGER) return WIDTH_INT;
+        return 80.0; // Default minimum
     }
 
     /**

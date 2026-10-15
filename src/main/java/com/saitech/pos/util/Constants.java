@@ -113,7 +113,11 @@ public class Constants {
     public static final String MOBILE_APP_DOWNLOAD_URL = getProperty(
             "mobile.app.download.url",
             "https://github.com/credaerp-admin/credaerp-mobile-releases/releases/latest/download/credaerp-mobile.apk");
-    public static final int DB_POOL_MAX_SIZE = getIntProperty("db.pool.maxSize", 50);
+    // Desktop POS baseline: keep enough connections for foreground billing,
+    // reports, and bounded background work without creating a connection storm.
+    // Override through db.pool.maxSize when deploying a measured multi-client
+    // installation; a larger pool is not automatically faster.
+    public static final int DB_POOL_MAX_SIZE = getIntProperty("db.pool.maxSize", 20);
     public static final int DB_POOL_MIN_IDLE = getIntProperty("db.pool.minIdle", 5);
     public static final long DB_POOL_CONNECTION_TIMEOUT = getLongProperty("db.pool.connectionTimeout", 10000L);
     public static final long DB_POOL_IDLE_TIMEOUT = getLongProperty("db.pool.idleTimeout", 600000L);

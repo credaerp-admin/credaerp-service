@@ -1067,9 +1067,10 @@ public class PrinterUtil {
                 doc.addPage(page);
 
                 try (PDPageContentStream content = new PDPageContentStream(doc, page)) {
-                    float cursorY = heightPoints - 5f;
+                    // Start 3pt from top (tight medical label margin)
+                    float cursorY = heightPoints - 3f;
 
-                    // 1. Business Name (top, small, centered)
+                    // 1. Business Name (top, 5pt bold, centered)
                     if (!shopName.isBlank()) {
                         String sn = shopName.length() > 26 ? shopName.substring(0, 24) + ".." : shopName;
                         content.beginText();
@@ -1078,10 +1079,10 @@ public class PrinterUtil {
                         content.newLineAtOffset((widthPoints - snW) / 2f, cursorY);
                         content.showText(sn);
                         content.endText();
-                        cursorY -= 6f;
+                        cursorY -= 5.5f;
                     }
 
-                    // 2. Product Name (bold, centered)
+                    // 2. Product Name (bold, 6.5pt, centered)
                     String displayName = name != null ? name : "";
                     if (!displayName.isBlank()) {
                         if (displayName.length() > 22) displayName = displayName.substring(0, 20) + "..";
@@ -1091,10 +1092,10 @@ public class PrinterUtil {
                         content.newLineAtOffset((widthPoints - nameWidth) / 2f, cursorY);
                         content.showText(displayName);
                         content.endText();
-                        cursorY -= 7f;
+                        cursorY -= 6.5f;
                     }
 
-                    // 3. Details (Batch/Expiry or Size/Color)
+                    // 3. Details (Batch/Expiry or Size/Color), 5.5pt
                     String details = "";
                     if (batchNo != null && !batchNo.isBlank()) {
                         details += "B: " + batchNo;
@@ -1111,20 +1112,22 @@ public class PrinterUtil {
                         content.newLineAtOffset((widthPoints - dw) / 2f, cursorY);
                         content.showText(details);
                         content.endText();
-                        cursorY -= 6f;
+                        cursorY -= 5.5f;
                     }
 
-                    // 4. Barcode Image (centered, max height = space above bottom text)
+                    // 4. Barcode image: fill all remaining space above the bottom text row.
+                    // Bottom text sits at y=3.5pt, font height ≈5pt → top of bottom text ≈8.5pt.
+                    // Leave 1pt gap below barcode → barcode bottom = 9.5pt.
+                    float bottomRowTop = 8.5f; // top of bottom text band
                     if (pdBarcodeImage != null) {
-                        float imgHeight = gs1 ? 22f : 19f;
+                        float maxImgHeight = Math.max(8f, cursorY - bottomRowTop - 2f);
+                        float imgHeight = gs1 ? Math.min(22f, maxImgHeight) : Math.min(maxImgHeight, maxImgHeight);
                         float imgWidth = gs1 ? Math.min(24f, widthPoints * 0.38f) : widthPoints * 0.88f;
-                        // Flow the barcode directly after the text block.
-                        // The old fixed y=12 position caused a large blank band.
-                        float imgY = Math.max(11f, cursorY - imgHeight - 1f);
+                        float imgY = bottomRowTop + 1f; // pin barcode just above bottom text
                         content.drawImage(pdBarcodeImage, (widthPoints - imgWidth) / 2f, imgY, imgWidth, imgHeight);
                     }
 
-                    // 5. Barcode digits + MRP (bottom)
+                    // 5. Barcode digits + MRP (bottom row, 5pt, one line)
                     content.beginText();
                     content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 5f);
                     String bottomText = barcodeText != null ? barcodeText : "";
@@ -1234,7 +1237,8 @@ public class PrinterUtil {
                             doc.addPage(page);
 
                             try (PDPageContentStream content = new PDPageContentStream(doc, page)) {
-                                float cursorY = heightPoints - 5f;
+                                // 3pt top margin (medical standard)
+                                float cursorY = heightPoints - 3f;
 
                                 // 1. Business Name (top, small, centered)
                                 if (!shopName.isBlank()) {
@@ -1245,7 +1249,7 @@ public class PrinterUtil {
                                     content.newLineAtOffset((widthPoints - snW) / 2f, cursorY);
                                     content.showText(sn);
                                     content.endText();
-                                    cursorY -= 6f;
+                                    cursorY -= 5.5f;
                                 }
 
                                 // 2. Product Name (bold, centered)
@@ -1258,7 +1262,7 @@ public class PrinterUtil {
                                     content.newLineAtOffset((widthPoints - nameWidth) / 2f, cursorY);
                                     content.showText(displayName);
                                     content.endText();
-                                    cursorY -= 7f;
+                                    cursorY -= 6.5f;
                                 }
 
                                 // 3. Details (Batch/Expiry or Size/Color)
@@ -1279,19 +1283,20 @@ public class PrinterUtil {
                                     content.newLineAtOffset((widthPoints - dw) / 2f, cursorY);
                                     content.showText(details);
                                     content.endText();
+                                    cursorY -= 5.5f;
                                 }
 
-                                cursorY -= 6f;
-
-                                // 4. Barcode Image (centered, directly below text)
+                                // 4. Barcode image: fill space above bottom text row
+                                float bottomRowTop = 8.5f;
                                 if (pdBarcodeImage != null) {
+                                    float maxImgHeight = Math.max(8f, cursorY - bottomRowTop - 2f);
                                     float imgWidth = gs1 ? Math.min(24f, widthPoints * 0.38f) : widthPoints * 0.82f;
-                                    float imgHeight = gs1 ? 22f : 19f;
-                                    float imgY = Math.max(11f, cursorY - imgHeight - 1f);
+                                    float imgHeight = gs1 ? Math.min(22f, maxImgHeight) : Math.min(maxImgHeight, maxImgHeight);
+                                    float imgY = bottomRowTop + 1f;
                                     content.drawImage(pdBarcodeImage, (widthPoints - imgWidth) / 2f, imgY, imgWidth, imgHeight);
                                 }
 
-                                // 5. Barcode digits + MRP (bottom)
+                                // 5. Barcode digits + MRP (bottom, one line)
                                 content.beginText();
                                 content.setFont(org.apache.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 5f);
                                 String bottomText = pi.getBarcode() != null ? pi.getBarcode() : "";

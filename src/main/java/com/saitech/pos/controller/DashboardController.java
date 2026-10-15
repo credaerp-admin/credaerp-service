@@ -38,6 +38,7 @@ import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.animation.Timeline;
 import javafx.scene.layout.VBox;
 import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -231,8 +232,24 @@ public class DashboardController implements Initializable {
             // Expiry Table
             expiryItemCol.setCellValueFactory(cellData -> new SimpleStringProperty(cellData.getValue().getItemName()));
             expiryBatchCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
-            expiryDateCol.setCellValueFactory(new PropertyValueFactory<>("expiryDate"));
-            expiryQtyCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));
+            expiryDateCol.setCellValueFactory(cellData -> {
+                java.time.LocalDate d = cellData.getValue().getExpiryDate();
+                return new SimpleStringProperty(d != null ? d.format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "");
+            });
+            expiryDateCol.setComparator((s1, s2) -> {
+                if (s1 == null && s2 == null) return 0;
+                if (s1 == null) return 1;
+                if (s2 == null) return -1;
+                try {
+                    java.time.LocalDate d1 = java.time.LocalDate.parse(s1, DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+                    java.time.LocalDate d2 = java.time.LocalDate.parse(s2, DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+                    return d1.compareTo(d2);
+                } catch (Exception e) {
+                    return s1.compareTo(s2);
+                }
+            });
+            expiryDateCol.setSortType(TableColumn.SortType.ASCENDING);
+            expiryQtyCol.setCellValueFactory(cellData -> new SimpleStringProperty(String.valueOf(cellData.getValue().getQuantity())));
 
             // Enforce standard layout and responsiveness
             TableFormatUtil.configureStandardTable(recentSalesTable);
@@ -383,7 +400,13 @@ public class DashboardController implements Initializable {
                         : new HashMap<>();
                 d.riskValue = dashboardDAO.getExpiryValueRisk();
                 d.todaySales = saleDAO.getTodaySales(RECENT_SALES_PREVIEW_LIMIT);
-                d.expiringBatches = itemDAO.getExpiringSoonBatches(30, EXPIRY_PREVIEW_LIMIT);
+                d.expiringBatches = itemDAO.getExpiringSoonBatches(90, EXPIRY_PREVIEW_LIMIT);
+                if (d.expiringBatches != null) {
+                    d.expiringBatches.sort(Comparator.comparing(
+                            ItemBatch::getExpiryDate,
+                            Comparator.nullsLast(Comparator.naturalOrder())
+                    ));
+                }
                 d.overdueDays = creditSettingsDAO.getOverdueDays();
                 d.overdueCreditStats = customerDAO.getOverdueCreditStats(d.overdueDays);
                 d.stats = stats;
@@ -545,6 +568,10 @@ public class DashboardController implements Initializable {
         }
         if (resolvedData.expiringBatches != null) {
             expiryTable.setItems(FXCollections.observableArrayList(resolvedData.expiringBatches));
+            if (expiryDateCol != null) {
+                expiryDateCol.setSortType(TableColumn.SortType.ASCENDING);
+                expiryTable.getSortOrder().setAll(expiryDateCol);
+            }
         }
 
         refreshFooterAlerts();

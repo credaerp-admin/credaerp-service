@@ -2,6 +2,7 @@ package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.CustomerDAO;
 import com.saitech.pos.dao.CustomerPaymentDAO;
+import com.saitech.pos.dao.DayClosureDAO;
 import com.saitech.pos.dao.SaleDAO;
 import com.saitech.pos.model.Customer;
 import com.saitech.pos.model.CustomerPayment;
@@ -56,6 +57,7 @@ public class CustomerPaymentController implements Initializable {
     private final CustomerDAO customerDAO = new CustomerDAO();
     private final CustomerPaymentDAO customerPaymentDAO = new CustomerPaymentDAO();
     private final SaleDAO saleDAO = new SaleDAO();
+    private final DayClosureDAO dayClosureDAO = new DayClosureDAO();
     private final AtomicLong customerSearchRequestVersion = new AtomicLong();
     private final AtomicLong pendingInvoiceRequestVersion = new AtomicLong();
     private final PauseTransition customerSearchDebounce = new PauseTransition(Duration.millis(250));
@@ -63,6 +65,8 @@ public class CustomerPaymentController implements Initializable {
     private SaleInvoice initialInvoice;
     private boolean initialized;
     private boolean customerEditorInternalUpdate;
+    private boolean customerItemsUpdating;
+    private boolean amountFieldUserEdited;
 
     @Override
     public void initialize(URL url, ResourceBundle rb) {
@@ -77,7 +81,19 @@ public class CustomerPaymentController implements Initializable {
             return proposed.matches("\\d{0,12}(\\.\\d{0,2})?") ? change : null;
         }));
 
+        amountField.textProperty().addListener((obs, oldText, newText) -> {
+            if (amountField.isFocused()) {
+                amountFieldUserEdited = true;
+            }
+        });
+
         customerComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (customerItemsUpdating) {
+                return;
+            }
+            if (oldVal != null && newVal != null && oldVal.getId() == newVal.getId()) {
+                return;
+            }
             pendingInvoiceRequestVersion.incrementAndGet();
             if (newVal != null) {
                 balanceLabel.setText(String.format("Outstanding: Rs. %,.2f", defaultZero(newVal.getCreditBalance())));
@@ -87,16 +103,18 @@ public class CustomerPaymentController implements Initializable {
                 balanceLabel.setText("Outstanding: Rs. 0.00");
                 invoiceComboBox.setItems(FXCollections.observableArrayList());
                 invoiceComboBox.setDisable(true);
-                amountField.clear();
+                if (!amountField.isFocused() && !amountFieldUserEdited) {
+                    amountField.clear();
+                }
             }
         });
 
         invoiceComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
-                if (!amountField.isFocused() || amountField.getText() == null || amountField.getText().isBlank()) {
+                if (!amountField.isFocused() && !amountFieldUserEdited) {
                     amountField.setText(defaultZero(newVal.getBalanceAmount()).toPlainString());
                 }
-            } else if (!amountField.isFocused()) {
+            } else if (!amountField.isFocused() && !amountFieldUserEdited) {
                 amountField.clear();
             }
         });
@@ -142,6 +160,14 @@ public class CustomerPaymentController implements Initializable {
                 return;
             }
 
+            if (dayClosureDAO.isDateClosed(paymentDate.getValue())) {
+                showAlert(Alert.AlertType.WARNING, "Closed Business Day",
+                        "Business day " + paymentDate.getValue() + " has already been CLOSED.\n\n"
+                        + "Reason: Day closure has already been completed for this date.\n"
+                        + "Solution: Please select an open business date or review the Day Closure register.");
+                return;
+            }
+
             SaleInvoice linkedInvoice = invoiceComboBox.getValue();
             if (linkedInvoice == null && invoiceComboBox.getItems().size() == 1) {
                 invoiceComboBox.getSelectionModel().selectFirst();
@@ -182,11 +208,8 @@ public class CustomerPaymentController implements Initializable {
             setSaveBusy(true);
             Task<PaymentSaveResult> saveTask = new Task<>() {
                 @Override
-                protected PaymentSaveResult call() {
-                    boolean saved = customerPaymentDAO.savePayment(payment);
-                    if (!saved) {
-                        return new PaymentSaveResult(false, null, null);
-                    }
+                protected PaymentSaveResult call() throws Exception {
+                    customerPaymentDAO.savePayment(payment);
                     Customer refreshedCustomer = customerDAO.getCustomerById(selectedCustomer.getId());
                     SaleInvoice refreshedInvoice = selectedInvoice != null ? saleDAO.getInvoiceById(selectedInvoice.getId()) : null;
                     return new PaymentSaveResult(true, refreshedCustomer, refreshedInvoice);
@@ -196,7 +219,7 @@ public class CustomerPaymentController implements Initializable {
                 protected void succeeded() {
                     setSaveBusy(false);
                     PaymentSaveResult result = getValue();
-                    if (result.saved()) {
+                    if (result != null && result.saved()) {
                         String message = "Receipt " + payment.getReceiptNo() + ": payment of Rs. " + paymentAmount + " recorded for " + selectedCustomer.getName();
                         if (selectedInvoice != null) {
                             message += " against Invoice " + selectedInvoice.getInvoiceNo();
@@ -207,16 +230,16 @@ public class CustomerPaymentController implements Initializable {
                                 payment.getReceiptNo(),
                                 selectedCustomer.getId(),
                                 selectedInvoice != null ? selectedInvoice.getId() : null);
+                        // Refresh the dashboard MV asynchronously so the payment mode split
+                        // and cash collection figures update immediately without blocking the UI.
+                        AppExecutor.executeDbTask(() ->
+                                com.saitech.pos.util.DatabaseUtil.refreshDashboardMaterializedView(true));
                         showAlert(Alert.AlertType.INFORMATION, "Success", message);
                         PrinterUtil.printCustomerPaymentReceipt(payment,
                                 result.refreshedCustomer() != null ? result.refreshedCustomer() : selectedCustomer,
                                 result.refreshedInvoice() != null ? result.refreshedInvoice() : selectedInvoice);
                         handleCancel();
                     } else {
-                        logger.warn("Customer payment save returned false. customerId={}, invoiceId={}, amount={}",
-                                selectedCustomer.getId(),
-                                selectedInvoice != null ? selectedInvoice.getId() : null,
-                                paymentAmount);
                         showAlert(Alert.AlertType.ERROR, "Error", "Failed to save customer payment.");
                     }
                 }
@@ -224,14 +247,67 @@ public class CustomerPaymentController implements Initializable {
                 @Override
                 protected void failed() {
                     setSaveBusy(false);
-                    logger.error("Failed to save customer payment for customer {}", selectedCustomer.getId(), getException());
-                    showAlert(Alert.AlertType.ERROR, "Error", "Failed to save customer payment: " + getException().getMessage());
+                    Throwable error = getException();
+                    logger.error("Failed to save customer payment for customer {}", selectedCustomer.getId(), error);
+                    String userFriendlyMessage = describePaymentFailure(error);
+                    showAlert(Alert.AlertType.ERROR, "Payment Failed", userFriendlyMessage);
                 }
             };
             AppExecutor.runTask(saveTask);
         } catch (NumberFormatException e) {
             showAlert(Alert.AlertType.ERROR, "Error", "Please enter a valid numeric amount.");
         }
+    }
+
+    private String describePaymentFailure(Throwable failure) {
+        String message = null;
+        Throwable current = failure;
+        while (current != null) {
+            if (current.getMessage() != null && !current.getMessage().isBlank()) {
+                String m = current.getMessage();
+                if (m.contains("CLOSED_PERIOD_VIOLATION") || m.contains("CRITICAL_COLUMN_MUTATION_BLOCKED") || m.contains("45001")) {
+                    message = m;
+                    break;
+                }
+                if (message == null) {
+                    message = m;
+                }
+            }
+            current = current.getCause();
+        }
+
+        if (message != null && message.contains("CLOSED_PERIOD_VIOLATION")) {
+            java.util.regex.Matcher dayMatcher = java.util.regex.Pattern
+                    .compile("Day\\s+(\\d{4}-\\d{2}-\\d{2})\\s+is already CLOSED", java.util.regex.Pattern.CASE_INSENSITIVE)
+                    .matcher(message);
+            if (dayMatcher.find()) {
+                return "Payment cannot be recorded because business day " + dayMatcher.group(1)
+                        + " is already CLOSED.\n\n"
+                        + "Reason: Day closure has already been completed for this date.\n"
+                        + "Solution: Please select an open business date or review the Day Closure register.";
+            }
+
+            if (message.contains("GST return period")) {
+                return "Payment cannot be recorded because the GST return period for this date is locked/filed.\n\n"
+                        + "Solution: Please select a date within an open return period.";
+            }
+
+            if (message.contains("Financial Year")) {
+                return "Payment cannot be recorded because the Financial Year is locked.\n\n"
+                        + "Solution: Please select a date within an open financial year.";
+            }
+
+            return "Payment cannot be recorded because the transaction date falls within a closed financial period.\n\n"
+                    + "Solution: Please select an open business date or review Day Closure status.";
+        }
+
+        if (message != null && !message.isBlank()) {
+            String clean = message.replaceFirst("(?s)^.*?ERROR:\\s*", "").trim();
+            clean = clean.split("\n")[0].trim();
+            return clean;
+        }
+
+        return "Failed to save customer payment. Please check database connection and try again.";
     }
 
     @FXML
@@ -304,7 +380,9 @@ public class CustomerPaymentController implements Initializable {
 
                 Customer match = findCustomerMatch(customerComboBox.getItems(), text);
                 if (match != null) {
-                    selectCustomer(match);
+                    if (current == null || current.getId() != match.getId()) {
+                        selectCustomer(match);
+                    }
                 } else if (current != null) {
                     // Stability Fix: Revert text to current selection instead of clearing
                     syncCustomerEditorText(current.getName());
@@ -356,10 +434,27 @@ public class CustomerPaymentController implements Initializable {
                 }
                 customerComboBox.setDisable(false);
                 List<Customer> options = new ArrayList<>(getValue());
-                mergeCustomerOption(options, customerComboBox.getValue());
+                Customer selectedCustomer = customerComboBox.getValue() != null ? customerComboBox.getValue() : initialCustomer;
+                mergeCustomerOption(options, selectedCustomer);
                 mergeCustomerOption(options, initialCustomer);
-                customerComboBox.setItems(FXCollections.observableArrayList(options));
-                applyInitialSelectionIfReady();
+
+                customerItemsUpdating = true;
+                try {
+                    customerComboBox.setItems(FXCollections.observableArrayList(options));
+                    if (selectedCustomer != null) {
+                        Customer match = options.stream()
+                                .filter(c -> c.getId() == selectedCustomer.getId())
+                                .findFirst()
+                                .orElse(selectedCustomer);
+                        customerComboBox.getSelectionModel().select(match);
+                        syncCustomerEditorText(match.getName());
+                    } else {
+                        applyInitialSelectionIfReady();
+                    }
+                } finally {
+                    customerItemsUpdating = false;
+                }
+
                 if (customerComboBox.getEditor().isFocused() && !customerComboBox.getItems().isEmpty() && !customerComboBox.isShowing()) {
                     customerComboBox.show();
                 }
@@ -381,7 +476,7 @@ public class CustomerPaymentController implements Initializable {
         long requestVersion = pendingInvoiceRequestVersion.incrementAndGet();
         invoiceComboBox.setDisable(true);
         invoiceComboBox.setItems(FXCollections.observableArrayList());
-        if (!amountField.isFocused()) {
+        if (!amountField.isFocused() && !amountFieldUserEdited) {
             amountField.clear();
         }
 
@@ -443,6 +538,14 @@ public class CustomerPaymentController implements Initializable {
         initialCustomer = null;
         Customer match = upsertCustomerOption(customerToSelect);
         selectCustomer(match);
+
+        if (!amountFieldUserEdited && !amountField.isFocused()) {
+            if (initialInvoice != null && initialInvoice.getBalanceAmount() != null) {
+                amountField.setText(defaultZero(initialInvoice.getBalanceAmount()).toPlainString());
+            } else if (customerToSelect != null && customerToSelect.getCreditBalance() != null && customerToSelect.getCreditBalance().compareTo(BigDecimal.ZERO) > 0) {
+                amountField.setText(defaultZero(customerToSelect.getCreditBalance()).toPlainString());
+            }
+        }
     }
 
     private Customer upsertCustomerOption(Customer customer) {
@@ -464,6 +567,11 @@ public class CustomerPaymentController implements Initializable {
 
     private void selectCustomer(Customer customer) {
         if (customer == null) {
+            return;
+        }
+        Customer current = customerComboBox.getValue();
+        if (current != null && current.getId() == customer.getId()) {
+            syncCustomerEditorText(customer.getName());
             return;
         }
         customerComboBox.getSelectionModel().select(customer);

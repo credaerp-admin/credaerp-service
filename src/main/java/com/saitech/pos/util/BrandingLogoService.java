@@ -1,6 +1,5 @@
 package com.saitech.pos.util;
 
-import com.saitech.pos.dao.BrandingLogoDAO;
 import com.saitech.pos.model.ProductProfile;
 import javafx.scene.image.Image;
 import java.io.IOException;
@@ -8,19 +7,15 @@ import java.io.InputStream;
 import java.nio.file.*;
 import java.util.Locale;
 
-/** Resolves tenant customization first, then vertical/product packaged branding. */
+/** Resolves the packaged product branding.
+ *
+ * Tenant-uploaded logos are intentionally not supported yet.  Keep the
+ * database/upload code available for a future feature, but do not resolve a
+ * stored custom path at runtime: old/stale paths must never affect startup.
+ */
 public final class BrandingLogoService {
     private BrandingLogoService() {}
     public static String effectiveLogoLocation() {
-        String custom=new BrandingLogoDAO().getCustomLogoPath();
-        if(custom!=null&&!custom.isBlank()) {
-            try {
-                if (Files.isRegularFile(Path.of(custom))) return custom;
-            } catch (InvalidPathException ignored) {
-                // A stale/corrupt database value must not prevent the packaged
-                // vertical logo from being displayed.
-            }
-        }
         return defaultLogoLocation();
     }
 

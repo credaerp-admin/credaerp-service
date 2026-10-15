@@ -1900,7 +1900,15 @@ public class ExtendedReportDAO {
         List<Map<String, Object>> rows = new ArrayList<>();
         String sql = "SELECT b.name AS brand_name, " +
                 "COUNT(DISTINCT si.sales_id) AS total_bills, " +
-                "SUM(si.quantity) AS total_qty, " +
+                "SUM((COALESCE(si.quantity, 0) * " +
+                "  CASE " +
+                "    WHEN COALESCE(si.unit_ratio, 1) > 1 THEN si.unit_ratio " +
+                "    WHEN COALESCE(i.pack_size, 1) > 1 THEN i.pack_size " +
+                "    WHEN COALESCE(i.ratio, 1) > 1 THEN i.ratio " +
+                "    WHEN i.net_content ~* '^[0-9]+' AND i.net_content ~* '(TAB|CAP|PILL|STRIP)' " +
+                "      THEN (substring(i.net_content FROM '^[0-9]+'))::numeric " +
+                "    ELSE 1 " +
+                "  END) + COALESCE(si.loose_quantity, 0)) AS total_qty, " +
                 "SUM(COALESCE(si.taxable_value, 0)) AS total_taxable, " +
                 "SUM(COALESCE(si.tax_amount, 0)) AS total_tax, " +
                 "SUM(COALESCE(si.net_amount, 0) + COALESCE(si.discount_amount, 0)) AS gross_amount, " +
@@ -1944,7 +1952,15 @@ public class ExtendedReportDAO {
         List<Map<String, Object>> rows = new ArrayList<>();
         String sql = "SELECT c.name AS category_name, " +
                 "COUNT(DISTINCT si.sales_id) AS total_bills, " +
-                "SUM(si.quantity) AS total_qty, " +
+                "SUM((COALESCE(si.quantity, 0) * " +
+                "  CASE " +
+                "    WHEN COALESCE(si.unit_ratio, 1) > 1 THEN si.unit_ratio " +
+                "    WHEN COALESCE(i.pack_size, 1) > 1 THEN i.pack_size " +
+                "    WHEN COALESCE(i.ratio, 1) > 1 THEN i.ratio " +
+                "    WHEN i.net_content ~* '^[0-9]+' AND i.net_content ~* '(TAB|CAP|PILL|STRIP)' " +
+                "      THEN (substring(i.net_content FROM '^[0-9]+'))::numeric " +
+                "    ELSE 1 " +
+                "  END) + COALESCE(si.loose_quantity, 0)) AS total_qty, " +
                 "SUM(COALESCE(si.taxable_value, 0)) AS total_taxable, " +
                 "SUM(COALESCE(si.tax_amount, 0)) AS total_tax, " +
                 "SUM(COALESCE(si.net_amount, 0) + COALESCE(si.discount_amount, 0)) AS gross_amount, " +

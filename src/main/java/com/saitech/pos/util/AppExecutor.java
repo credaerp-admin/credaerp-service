@@ -20,7 +20,8 @@ public class AppExecutor {
 
     /**
      * C2 Fix: Bounded semaphore to prevent query storms.
-     * Limits concurrent DB-heavy background tasks to 6 — well within HikariCP maxPoolSize (10+).
+     * Limits concurrent DB-heavy background tasks to 6 — well within the
+     * desktop HikariCP baseline of 20 connections.
      * The remaining pool slots are reserved for foreground UI-driven transactions (POS, reports).
      */
     private static final Semaphore DB_CONCURRENCY_LIMITER = new Semaphore(6, true);

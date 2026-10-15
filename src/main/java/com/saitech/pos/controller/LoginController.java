@@ -432,6 +432,7 @@ public class LoginController implements Initializable {
                     SessionManager.setCurrentUser(user);
                     auditDAO.logLogin(username, true);
                     com.saitech.pos.util.LicenseManager.checkAndNotifyExpiry();
+                    com.saitech.pos.service.OwnerReportScheduler.start();
                     loadMainScreen();
                 } else {
                     loginButton.setDisable(false);

@@ -743,6 +743,34 @@
     -fx-font-weight: 800;
 }
 
+/* Column Header Alignment Rules matching Cell Alignment */
+.table-view .column-header.col-align-right,
+.table-view .column-header.col-align-right .label,
+.reports-table .column-header.col-align-right,
+.reports-table .column-header.col-align-right .label {
+    -fx-alignment: CENTER-RIGHT;
+    -fx-text-alignment: right;
+    -fx-padding: 0 10 0 10;
+}
+
+.table-view .column-header.col-align-left,
+.table-view .column-header.col-align-left .label,
+.reports-table .column-header.col-align-left,
+.reports-table .column-header.col-align-left .label {
+    -fx-alignment: CENTER-LEFT;
+    -fx-text-alignment: left;
+    -fx-padding: 0 10 0 10;
+}
+
+.table-view .column-header.col-align-center,
+.table-view .column-header.col-align-center .label,
+.reports-table .column-header.col-align-center,
+.reports-table .column-header.col-align-center .label {
+    -fx-alignment: CENTER;
+    -fx-text-alignment: center;
+    -fx-padding: 0 10 0 10;
+}
+
 .reports-table .table-row-cell {
     -fx-background-color: white;
     -fx-border-color: transparent transparent #f1f5f9 transparent;
@@ -758,21 +786,29 @@
     -fx-background-color: #f0f5ff;
 }
 
-.reports-table .table-row-cell:selected {
+.reports-table .table-row-cell:selected,
+.reports-table .table-row-cell:filled:selected,
+.reports-table .table-row-cell:selected:focused {
     -fx-background-color: -t-primary;
     -fx-text-fill: white;
 }
 
-.reports-table .table-row-cell:selected .table-cell {
-    -fx-text-fill: white;
+.reports-table .table-row-cell:selected .table-cell,
+.reports-table .table-row-cell:filled:selected .table-cell,
+.reports-table .table-row-cell:selected:focused .table-cell {
+    -fx-text-fill: white !important;
 }
 
-.reports-table .table-row-cell:selected .label {
-    -fx-text-fill: white;
+.reports-table .table-row-cell:selected .label,
+.reports-table .table-row-cell:filled:selected .label,
+.reports-table .table-row-cell:selected:focused .label {
+    -fx-text-fill: white !important;
 }
 
-.reports-table .table-row-cell:selected .text {
-    -fx-fill: white;
+.reports-table .table-row-cell:selected .text,
+.reports-table .table-row-cell:filled:selected .text,
+.reports-table .table-row-cell:selected:focused .text {
+    -fx-fill: white !important;
 }
 
 
@@ -1063,21 +1099,29 @@
     -fx-background-color: #f0f4ff;
 }
 
-.table-row-cell:selected {
+.table-row-cell:selected,
+.table-row-cell:filled:selected,
+.table-row-cell:selected:focused {
     -fx-background-color: -t-primary;
     -fx-text-fill: white;
 }
 
-.table-row-cell:selected .table-cell {
-    -fx-text-fill: white;
+.table-row-cell:selected .table-cell,
+.table-row-cell:filled:selected .table-cell,
+.table-row-cell:selected:focused .table-cell {
+    -fx-text-fill: white !important;
 }
 
-.table-row-cell:selected .label {
-    -fx-text-fill: white;
+.table-row-cell:selected .label,
+.table-row-cell:filled:selected .label,
+.table-row-cell:selected:focused .label {
+    -fx-text-fill: white !important;
 }
 
-.table-row-cell:selected .text {
-    -fx-fill: white;
+.table-row-cell:selected .text,
+.table-row-cell:filled:selected .text,
+.table-row-cell:selected:focused .text {
+    -fx-fill: white !important;
 }
 
 .table-view .table-cell {
@@ -2512,6 +2556,11 @@
 }
 
 /* ===== LEFT PANEL — Brand Identity ===== */
+.sidebar-pharmacy-icon {
+    -fx-font-size: 72px;
+    -fx-padding: 10 0 12 0;
+}
+
 .login-left-panel {
     -fx-background-color: linear-gradient(to bottom, #0f1f3a, #0d2748 55%, #0a1e38);
     -fx-background-radius: 22 0 0 22;
@@ -2560,6 +2609,8 @@
     -fx-font-weight: 600;
     -fx-text-fill: rgba(148, 163, 184, 0.9);
     -fx-letter-spacing: 0.3px;
+    -fx-wrap-text: true;
+    -fx-text-alignment: center;
 }
 
 .login-divider {

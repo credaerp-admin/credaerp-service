@@ -62,7 +62,6 @@ public class TableFormatUtil {
         col.maxWidthProperty().bind(parent.widthProperty().subtract(20).multiply(ratio));
         // Provide a robust minimum width for narrow screens
         col.setMinWidth(70);
-        col.setStyle("-fx-alignment: CENTER-LEFT;");
     }
 
     /**
@@ -139,21 +138,44 @@ public class TableFormatUtil {
      * Handles generic types to prevent ClassCastException when non-string types
      * (like enums) are used.
      */
+    /**
+     * Sets up a cell factory with text wrapping, alignment, and tooltips.
+     * Synchronizes column header and cell alignments and guarantees white text on row selection.
+     */
     public static <S, T> void setupRichCellFactory(TableColumn<S, T> col, ColumnType type) {
+        // Enforce alignment classes on the TableColumn so headers and cells align identically
+        col.getStyleClass().removeAll("col-align-right", "col-align-left", "col-align-center");
+        if (type == ColumnType.AMOUNT || type == ColumnType.QTY || type == ColumnType.INTEGER) {
+            col.getStyleClass().add("col-align-right");
+            col.setStyle("-fx-alignment: CENTER-RIGHT;");
+        } else if (isBadgeColumn(col.getText())) {
+            col.getStyleClass().add("col-align-center");
+            col.setStyle("-fx-alignment: CENTER;");
+        } else {
+            col.getStyleClass().add("col-align-left");
+            col.setStyle("-fx-alignment: CENTER-LEFT;");
+        }
+
         col.setCellFactory(column -> new TableCell<>() {
             private final Text textNode = new Text();
             private final Tooltip tooltip = new Tooltip();
             private final Label badgeNode = new Label();
             private String normalBadgeStyle = "";
+            private final javafx.beans.InvalidationListener rowSelectionListener = obs -> applySelectedTextColor();
 
             {
-                setAlignment(Pos.CENTER_LEFT);
+                if (type == ColumnType.AMOUNT || type == ColumnType.QTY || type == ColumnType.INTEGER) {
+                    setAlignment(Pos.CENTER_RIGHT);
+                    textNode.setTextAlignment(TextAlignment.RIGHT);
+                } else if (isBadgeColumn(col.getText())) {
+                    setAlignment(Pos.CENTER);
+                    textNode.setTextAlignment(TextAlignment.CENTER);
+                } else {
+                    setAlignment(Pos.CENTER_LEFT);
+                    textNode.setTextAlignment(TextAlignment.LEFT);
+                }
                 setPadding(new javafx.geometry.Insets(8, 10, 8, 10));
 
-                // We do not globally bind wrappingWidth here to avoid layout cyclic dependencies
-                // It will be bound selectively in updateItem if needed.
-
-                // Standard UI font for reports
                 textNode.setStyle("-fx-font-family: 'Inter', 'Segoe UI', sans-serif; -fx-font-size: 13px;");
 
                 // Pre-configure badge node to avoid object recreation
@@ -164,6 +186,17 @@ public class TableFormatUtil {
                 setGraphic(textNode);
                 setPrefHeight(Control.USE_COMPUTED_SIZE);
                 setMinHeight(36); // Consistent minimum row height for readability
+
+                // Critical: Listen to table row selection changes so cell text turns pure white immediately
+                tableRowProperty().addListener((obs, oldRow, newRow) -> {
+                    if (oldRow != null) {
+                        oldRow.selectedProperty().removeListener(rowSelectionListener);
+                    }
+                    if (newRow != null) {
+                        newRow.selectedProperty().addListener(rowSelectionListener);
+                        applySelectedTextColor();
+                    }
+                });
             }
 
             @Override
@@ -192,13 +225,15 @@ public class TableFormatUtil {
                         if (type == ColumnType.AMOUNT || type == ColumnType.QTY || type == ColumnType.INTEGER) {
                             textNode.setTextAlignment(TextAlignment.RIGHT);
                             setAlignment(Pos.CENTER_RIGHT);
+                        } else if (isBadgeColumn(col.getText())) {
+                            textNode.setTextAlignment(TextAlignment.CENTER);
+                            setAlignment(Pos.CENTER);
                         } else {
                             textNode.setTextAlignment(TextAlignment.LEFT);
                             setAlignment(Pos.CENTER_LEFT);
                         }
 
                         // Wrapping Logic: Only wrap for long descriptive text fields
-                        // GSTR-3B: METRIC / DESCRIPTION must wrap for readability
                         String header = (col.getText() != null) ? col.getText().toUpperCase() : "";
                         boolean allowsWrap = type == ColumnType.TEXT &&
                                 (header.contains("DESCRIPTION") || header.contains("NAME") || header.contains("REASON")
@@ -216,7 +251,6 @@ public class TableFormatUtil {
                             }
                         }
 
-                        // Allow up to 4 lines for GSTR-3B descriptions (enterprise-grade readability)
                         setMaxHeight(80); 
                     }
 
@@ -238,7 +272,7 @@ public class TableFormatUtil {
                 String fill = rowSelected ? "white" : "-t-text-primary";
                 textNode.setStyle("-fx-font-family: 'Inter', 'Segoe UI', sans-serif; -fx-font-size: 13px; -fx-fill: " + fill + ";");
                 badgeNode.setStyle(rowSelected
-                        ? "-fx-background-color: rgba(255,255,255,0.18); -fx-text-fill: white; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;"
+                        ? "-fx-background-color: rgba(255,255,255,0.22); -fx-text-fill: white; -fx-background-radius: 6; -fx-font-weight: bold; -fx-font-size: 11px;"
                         : normalBadgeStyle);
             }
         });

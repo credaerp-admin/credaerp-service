@@ -78,6 +78,16 @@ public class TrainingModeService {
 
     private void copyTenantTable(Connection source, Connection target, String table,
                                  int sourceTenantId, int trainingTenantId) throws SQLException {
+        // Branding is configuration, not training data. Always refresh it from
+        // production so an older sandbox cannot keep showing stale product or
+        // business identity after the live tenant is renamed.
+        if ("business_profile".equals(table)) {
+            try (PreparedStatement clear = target.prepareStatement(
+                    "DELETE FROM business_profile WHERE tenant_id = ?")) {
+                clear.setInt(1, trainingTenantId);
+                clear.executeUpdate();
+            }
+        }
         String selectSql = "SELECT * FROM " + table + " WHERE tenant_id = ?";
         try (PreparedStatement select = source.prepareStatement(selectSql)) {
             select.setInt(1, sourceTenantId);

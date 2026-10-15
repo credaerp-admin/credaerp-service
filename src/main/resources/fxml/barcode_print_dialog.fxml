@@ -103,41 +103,51 @@
         </VBox>
 
         <!-- RIGHT: Live Preview Panel -->
-        <VBox spacing="12" alignment="TOP_CENTER" prefWidth="240" styleClass="card"
-              style="-fx-background-color: -t-bg-alt; -fx-border-color: -t-border; -fx-border-style: dashed; -fx-border-width: 1.5; -fx-border-radius: 10;">
-            
+        <VBox spacing="8" alignment="TOP_CENTER" prefWidth="240" styleClass="card"
+              style="-fx-background-color: -t-bg-alt; -fx-border-color: -t-border; -fx-border-style: dashed; -fx-border-width: 1.5; -fx-border-radius: 10; -fx-padding: 12;">
+
             <Label text="LIVE PREVIEW"
-                   style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: -t-text-muted; -fx-padding: 0 0 10 0;"/>
+                   style="-fx-font-size: 10px; -fx-font-weight: 800; -fx-text-fill: -t-text-muted;"/>
 
             <StackPane VBox.vgrow="ALWAYS" alignment="CENTER">
-                <!-- Outer label shell representing physical paper -->
-                <VBox fx:id="previewContainer" spacing="3" alignment="CENTER"
-                      style="-fx-background-color: white; -fx-background-radius: 6; -fx-padding: 10;
-                             -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.1), 8, 0, 0, 3);
-                             -fx-border-color: #cbd5e1; -fx-border-width: 1; -fx-border-radius: 6;">
-                    
-                    <Label fx:id="prevShopLabel" text="SHOP NAME"
-                           style="-fx-font-size: 7px; -fx-font-weight: bold; -fx-text-fill: #1e3a5f; -fx-alignment: center; -fx-text-alignment: center;"/>
+                <!-- Compact label shell: matches 50mm x 25mm real print footprint -->
+                <VBox fx:id="previewContainer" spacing="1" alignment="CENTER"
+                      style="-fx-background-color: white;
+                             -fx-border-color: #94a3b8; -fx-border-width: 0.8; -fx-border-radius: 2;
+                             -fx-padding: 3 4 2 4;
+                             -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.15), 4, 0, 0, 1);">
 
-                    <Label fx:id="prevNameLabel" text="Product Name" wrapText="true"
-                           style="-fx-font-size: 8px; -fx-font-weight: bold; -fx-text-fill: black; -fx-alignment: center; -fx-text-alignment: center;"/>
-                    
-                    <Label fx:id="prevDetailsLabel" text="B: BATCH  Exp: MM/YY"
-                           style="-fx-font-size: 7px; -fx-text-fill: #334155; -fx-alignment: center; -fx-text-alignment: center;"/>
-                    
-                    <ImageView fx:id="prevBarcodeImage" fitWidth="120" fitHeight="24" preserveRatio="true"/>
-                    
-                    <HBox alignment="CENTER" spacing="5">
+                    <!-- Shop name: tiny, bold -->
+                    <Label fx:id="prevShopLabel" text="SHOP NAME" maxWidth="Infinity"
+                           style="-fx-font-size: 6px; -fx-font-weight: bold; -fx-text-fill: #1e3a5f;
+                                  -fx-alignment: center; -fx-text-alignment: center;"/>
+
+                    <!-- Product name: slightly larger bold -->
+                    <Label fx:id="prevNameLabel" text="Product Name" wrapText="false" maxWidth="Infinity"
+                           style="-fx-font-size: 7.5px; -fx-font-weight: bold; -fx-text-fill: #0f172a;
+                                  -fx-alignment: center; -fx-text-alignment: center;"/>
+
+                    <!-- Batch / expiry details line -->
+                    <Label fx:id="prevDetailsLabel" text="B: BATCH  Exp: MM/YY" maxWidth="Infinity"
+                           style="-fx-font-size: 6px; -fx-text-fill: #334155;
+                                  -fx-alignment: center; -fx-text-alignment: center;"/>
+
+                    <!-- Barcode image: fills most of the label width, minimal height -->
+                    <ImageView fx:id="prevBarcodeImage" fitWidth="150" fitHeight="28"
+                               preserveRatio="true" smooth="true"/>
+
+                    <!-- Barcode digits + MRP on one tight bottom line -->
+                    <HBox alignment="CENTER" spacing="4" style="-fx-padding: 1 0 0 0;">
                         <Label fx:id="prevBarcodeText" text="890123456789"
-                               style="-fx-font-size: 7px; -fx-font-family: monospace; -fx-text-fill: black;"/>
-                        <Label fx:id="prevPriceLabel" text="MRP: Rs. 0.00"
-                               style="-fx-font-size: 7px; -fx-font-weight: bold; -fx-text-fill: black;"/>
+                               style="-fx-font-size: 5.5px; -fx-font-family: monospace; -fx-text-fill: #0f172a;"/>
+                        <Label fx:id="prevPriceLabel" text="MRP: Rs.0.00"
+                               style="-fx-font-size: 5.5px; -fx-font-weight: bold; -fx-text-fill: #0f172a;"/>
                     </HBox>
                 </VBox>
             </StackPane>
 
-            <Label text="Simulates thermal printer layout"
-                   style="-fx-font-size: 10px; -fx-text-fill:-t-text-muted; -fx-alignment: center;"/>
+            <Label text="50mm × 25mm thermal label preview"
+                   style="-fx-font-size: 9px; -fx-text-fill: -t-text-muted; -fx-alignment: center;"/>
         </VBox>
 
     </HBox>

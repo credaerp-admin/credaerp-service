@@ -26,7 +26,9 @@ public class OwnerReportDAO {
         String sql = "INSERT INTO owner_report_job (tenant_id,business_date,period_start,period_end,closure_id,trigger_source,recipient,provisional) "
                 + "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (tenant_id,business_date,report_version,recipient,provisional) "
                 + "DO UPDATE SET closure_id=COALESCE(EXCLUDED.closure_id,owner_report_job.closure_id), period_end=EXCLUDED.period_end, "
-                + "trigger_source=EXCLUDED.trigger_source, updated_at=CURRENT_TIMESTAMP "
+                + "trigger_source=EXCLUDED.trigger_source, "
+                + "status=CASE WHEN owner_report_job.status='SENT' THEN owner_report_job.status ELSE 'PENDING' END, "
+                + "next_retry_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP "
                 + "RETURNING id";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, TenantContext.getCurrentTenantId()); ps.setDate(2, Date.valueOf(date));
@@ -41,7 +43,37 @@ public class OwnerReportDAO {
                         String source, String recipient, boolean provisional) throws SQLException {
         try (Connection c = DatabaseUtil.getConnection()) {
             long id = enqueue(c, date, start, end, closureId, source, recipient, provisional);
-            c.commit(); return id;
+            if (!c.getAutoCommit()) {
+                c.commit();
+            }
+            return id;
+        }
+    }
+
+    public boolean hasAnyReport(LocalDate date) {
+        String sql = "SELECT 1 FROM owner_report_job WHERE tenant_id=? AND business_date=? AND status IN ('PENDING','READY','GENERATING','SENDING','SENT') LIMIT 1";
+        try (Connection c = DatabaseUtil.getConnection(); PreparedStatement p = c.prepareStatement(sql)) {
+            p.setInt(1, TenantContext.getCurrentTenantId());
+            p.setDate(2, Date.valueOf(date));
+            try (ResultSet rs = p.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
+    public boolean hasReport(LocalDate date, boolean provisional) {
+        String sql = "SELECT 1 FROM owner_report_job WHERE tenant_id=? AND business_date=? AND provisional=? AND status IN ('PENDING','READY','GENERATING','SENDING','SENT') LIMIT 1";
+        try (Connection c = DatabaseUtil.getConnection(); PreparedStatement p = c.prepareStatement(sql)) {
+            p.setInt(1, TenantContext.getCurrentTenantId());
+            p.setDate(2, Date.valueOf(date));
+            p.setBoolean(3, provisional);
+            try (ResultSet rs = p.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            return false;
         }
     }
 
@@ -51,7 +83,7 @@ public class OwnerReportDAO {
             c.setAutoCommit(false);
             try (PreparedStatement recover = c.prepareStatement(
                     "UPDATE owner_report_job SET status='RETRY_WAIT', next_retry_at=CURRENT_TIMESTAMP, last_error='Recovered after application interruption', updated_at=CURRENT_TIMESTAMP "
-                    + "WHERE tenant_id=? AND status IN ('GENERATING','SENDING') AND updated_at < CURRENT_TIMESTAMP - INTERVAL '15 minutes'")) {
+                    + "WHERE tenant_id=? AND status IN ('GENERATING','SENDING') AND updated_at < CURRENT_TIMESTAMP - INTERVAL '2 minutes'")) {
                 recover.setInt(1, TenantContext.getCurrentTenantId()); recover.executeUpdate();
             }
             String sql = "SELECT * FROM owner_report_job WHERE tenant_id=? AND status IN ('PENDING','READY','RETRY_WAIT') "

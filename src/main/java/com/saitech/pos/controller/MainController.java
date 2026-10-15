@@ -348,7 +348,10 @@ public class MainController implements Initializable {
             if (pharmacyNameLabel != null) pharmacyNameLabel.setText(businessName);
             if (sidebarBrandLabel != null) sidebarBrandLabel.setText(businessName);
             if (sidebarIconLabel != null) sidebarIconLabel.setText(icon);
-            loadProductLogo(FeatureFlags.getProductProfile());
+            // Training uses a separate database and may still contain the
+            // legacy/shared CREDERP profile. Resolve the product from the
+            // active vertical so CredaRx keeps its pharmacy icon there too.
+            loadProductLogo(FeatureFlags.getEffectiveProductProfile());
             if (taglineLabel != null) taglineLabel.setText(tagline);
             if (sidebarSubtitleLabel != null) {
                 sidebarSubtitleLabel.setText(FeatureFlags.isPharmacy() ? "Pharmacy Management" : "Retail Management");
@@ -369,12 +372,22 @@ public class MainController implements Initializable {
     }
 
     private void loadProductLogo(com.saitech.pos.model.ProductProfile product) {
-        if (sidebarBrandLogo == null) return;
+        if (sidebarBrandLogo == null || sidebarIconLabel == null || product == null) return;
+        boolean pharmacyIcon = product == com.saitech.pos.model.ProductProfile.CREDARX;
+        sidebarIconLabel.setText(product.getIcon());
+        sidebarIconLabel.setVisible(pharmacyIcon);
+        sidebarIconLabel.setManaged(pharmacyIcon);
+        sidebarBrandLogo.setVisible(!pharmacyIcon);
+        sidebarBrandLogo.setManaged(!pharmacyIcon);
+        if (pharmacyIcon) {
+            sidebarBrandLogo.setImage(null);
+            return;
+        }
         try {
             String location = com.saitech.pos.util.BrandingLogoService.effectiveLogoLocation();
             Image image = com.saitech.pos.util.BrandingLogoService.loadImage(location, 1024, 1024);
             if (image == null) {
-                logger.warn("Custom logo could not be decoded from {}; using packaged logo", location);
+                logger.warn("Packaged product logo could not be decoded from {}; using default logo", location);
                 image = com.saitech.pos.util.BrandingLogoService.loadImage(
                         com.saitech.pos.util.BrandingLogoService.defaultLogoLocation(), 1024, 1024);
             }
@@ -382,7 +395,7 @@ public class MainController implements Initializable {
             sidebarBrandLogo.setImage(image);
             sidebarBrandLogo.setViewport(null);
         } catch (RuntimeException ex) {
-            logger.warn("Could not load effective tenant logo", ex);
+            logger.warn("Could not load packaged product logo", ex);
         }
     }
 
@@ -569,7 +582,8 @@ public class MainController implements Initializable {
                     inventoryLabel.setText("📦 Stock: " + stats.getTotalItems() + "/" + stats.getLowStockItems());
                 }
                 if (saleLabel != null) {
-                    saleLabel.setText("💰 Today: Rs. " + String.format("%,.0f", stats.getTodaySale()));
+                    java.math.BigDecimal todayNet = stats.getTodaySaleNet() != null ? stats.getTodaySaleNet() : stats.getTodaySale();
+                    saleLabel.setText("💰 Today: Rs. " + String.format("%,.2f", todayNet != null ? todayNet : java.math.BigDecimal.ZERO));
                 }
                 if (purchaseLabel != null) {
                     String prefix = FeatureFlags.isPharmacy() ? "📥 Procurement: Rs. " : "📥 Purchase: Rs. ";
@@ -886,6 +900,7 @@ public class MainController implements Initializable {
                 try {
                     SessionManager.enableTrainingMode(enableTrainingTask.getValue());
                     TenantContext.setSessionTenantId(enableTrainingTask.getValue().getTenantId());
+                    reloadActiveBusinessProfile();
                     CompanySettingsDAO.invalidateCache();
                     LicenseManager.invalidateCache();
                     reloadMainScene();
@@ -923,6 +938,7 @@ public class MainController implements Initializable {
             TenantContext.setSessionTenantId(SessionManager.getLiveUser().getTenantId());
             DatabaseUtil.switchDatabase(Constants.DB_URL);
             DatabaseInitializer.initialize();
+            reloadActiveBusinessProfile();
             CompanySettingsDAO.invalidateCache();
             LicenseManager.invalidateCache();
             reloadMainScene();
@@ -986,6 +1002,13 @@ public class MainController implements Initializable {
         } catch (IOException e) {
             logger.error("Error reloading main workspace", e);
         }
+    }
+
+    /** Refresh profile-driven branding after changing the active database/tenant. */
+    private void reloadActiveBusinessProfile() {
+        BusinessProfile profile = new com.saitech.pos.dao.BusinessProfileDAO().getProfile();
+        TenantContext.setBusinessProfile(profile);
+        FeatureFlags.init(profile);
     }
 
     private void updateWindowTitle(String businessName) {

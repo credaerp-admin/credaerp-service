@@ -108,6 +108,46 @@ public class TenantContext {
     }
 
     /**
+     * Helper to run a supplier with a specific tenant context bound.
+     */
+    public static <T> T runWithTenant(int tenantId, java.util.function.Supplier<T> supplier) {
+        if (tenantId <= 0) {
+            throw new IllegalArgumentException("tenantId must be positive");
+        }
+        Integer previous = TENANT_ID.get();
+        try {
+            TENANT_ID.set(tenantId);
+            return supplier.get();
+        } finally {
+            if (previous == null) {
+                TENANT_ID.remove();
+            } else {
+                TENANT_ID.set(previous);
+            }
+        }
+    }
+
+    /**
+     * Helper to run a callable with a specific tenant context bound.
+     */
+    public static <T> T runWithTenantCallable(int tenantId, java.util.concurrent.Callable<T> callable) throws Exception {
+        if (tenantId <= 0) {
+            throw new IllegalArgumentException("tenantId must be positive");
+        }
+        Integer previous = TENANT_ID.get();
+        try {
+            TENANT_ID.set(tenantId);
+            return callable.call();
+        } finally {
+            if (previous == null) {
+                TENANT_ID.remove();
+            } else {
+                TENANT_ID.set(previous);
+            }
+        }
+    }
+
+    /**
      * Set the current tenant ID for the session fallback.
      * Use {@link #runWithTenant(int, Runnable)} for request-scoped execution.
      */

@@ -153,6 +153,17 @@ payment_modes AS (
             WHERE return_date >= (CURRENT_DATE - INTERVAL '30 days')
               AND UPPER(COALESCE(refund_mode, 'Cash')) NOT IN ('CREDIT_NOTE', 'CREDIT')
               AND refund_amount > 0
+
+            UNION ALL
+
+            -- FIX: Customer credit receipts — cash/UPI/card collected AFTER the sale
+            -- (e.g. customer pays their outstanding credit balance 2 days later).
+            -- These are real cash inflows and must appear in the payment mode split.
+            SELECT cp.tenant_id, COALESCE(cp.payment_mode, 'Cash') as payment_mode, cp.amount
+            FROM customer_payment cp
+            WHERE cp.payment_date >= (CURRENT_DATE - INTERVAL '30 days')
+              AND UPPER(COALESCE(cp.payment_mode, 'Cash')) NOT IN ('CREDIT', 'CREDIT_NOTE')
+
         ) p_base
         GROUP BY tenant_id, payment_mode
     ) p

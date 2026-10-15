@@ -1010,7 +1010,7 @@ public class ItemDAO {
                 "JOIN item i ON ib.item_id = i.id " +
                 "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = ib.tenant_id " +
                 "WHERE ib.expiry_date <= ? AND ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ? " +
-                "ORDER BY ib.expiry_date, COALESCE(v.name, ''), ib.id");
+                "ORDER BY ib.expiry_date ASC NULLS LAST, COALESCE(v.name, ''), ib.id ASC");
         if (limit > 0) {
             sql.append(" LIMIT ?");
         }

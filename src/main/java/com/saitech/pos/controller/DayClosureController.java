@@ -491,6 +491,10 @@ public class DayClosureController implements Initializable {
                         // Phase 5: Reconcile Physical Stock
                         logger.info("JOB RECONCILE_STOCK action=run status=started trigger=day_closure");
                         auditDAO.reconcilePhysicalStock();
+
+                        // Phase 6: Deliver Owner Operations Report
+                        logger.info("JOB OWNER_REPORT action=process status=started trigger=shift_closure");
+                        com.saitech.pos.service.OwnerReportWorker.processDue();
                     });
                 } else {
                     AlertUtil.showInfo("Shift Management", "Shift started successfully. You can now track sales for this period.");
