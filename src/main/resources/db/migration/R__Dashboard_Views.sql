@@ -130,7 +130,7 @@ payment_modes AS (
             JOIN sales_invoice si ON si.id = sip.sales_invoice_id AND si.tenant_id = sip.tenant_id
             WHERE si.invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
               AND (si.status IS NULL OR si.status != 'Cancelled')
-              AND UPPER(COALESCE(sip.payment_mode, 'Cash')) NOT IN ('CREDIT', 'CREDIT_NOTE')
+              AND UPPER(REPLACE(COALESCE(sip.payment_mode, 'Cash'), ' ', '_')) NOT IN ('CREDIT', 'CREDIT_NOTE', 'ADVANCE', 'ADVANCE_ORDER')
 
             UNION ALL
 
@@ -139,11 +139,25 @@ payment_modes AS (
             FROM sales_invoice si
             WHERE si.invoice_date >= (CURRENT_DATE - INTERVAL '30 days')
               AND (si.status IS NULL OR si.status != 'Cancelled')
-              AND UPPER(COALESCE(si.payment_mode, 'Cash')) NOT IN ('CREDIT', 'CREDIT_NOTE')
+              AND UPPER(REPLACE(COALESCE(si.payment_mode, 'Cash'), ' ', '_')) NOT IN ('CREDIT', 'CREDIT_NOTE', 'ADVANCE', 'ADVANCE_ORDER')
               AND NOT EXISTS (
                   SELECT 1 FROM sales_invoice_payment sip
                   WHERE sip.sales_invoice_id = si.id AND sip.tenant_id = si.tenant_id
               )
+
+            UNION ALL
+
+            SELECT tenant_id, COALESCE(payment_mode, 'Cash') as payment_mode, advance_amount_paid as amount
+            FROM advance_order
+            WHERE created_at >= (CURRENT_DATE - INTERVAL '30 days')
+              AND advance_amount_paid > 0
+
+            UNION ALL
+
+            SELECT tenant_id, COALESCE(refund_mode, 'Cash') as payment_mode, -amount as amount
+            FROM advance_order_refund
+            WHERE refund_date >= (CURRENT_DATE - INTERVAL '30 days')
+              AND amount > 0
 
             UNION ALL
 

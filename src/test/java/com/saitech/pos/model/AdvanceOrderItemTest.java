@@ -7,14 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class AdvanceOrderItemTest {
 
     @Test
-    void fulfilledQuantityUsesReservedOrProcuredWhicheverIsHigher() {
+    void fulfilledQuantityUsesTotalProtectedReservedQuantityAfterProcurementSync() {
         AdvanceOrderItem item = new AdvanceOrderItem();
         item.setQuantity(10);
-        item.setReservedQuantity(4);
-        item.setProcuredQuantity(7);
+        item.setReservedQuantity(10);
+        item.setProcuredQuantity(6);
 
-        assertEquals(7, item.getFulfilledQuantity());
-        assertEquals(3, item.getOutstandingQuantity());
+        assertEquals(10, item.getFulfilledQuantity());
+        assertEquals(0, item.getOutstandingQuantity());
     }
 
     @Test

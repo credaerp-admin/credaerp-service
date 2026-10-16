@@ -167,8 +167,8 @@ public final class MedicineHsnAutoFillUtil {
 
     public static HsnSuggestion suggest(String currentHsn, String categoryName, String genericName, String itemName) {
         String normalizedCurrent = HsnMasterDAO.normalizeHsnCode(currentHsn);
-        if (normalizedCurrent.length() == 8) {
-            return new HsnSuggestion(normalizedCurrent, "manual", "existing 8-digit HSN", null, false);
+        if (normalizedCurrent.length() >= 6) {
+            return new HsnSuggestion(normalizedCurrent, "manual", "existing 6/8-digit HSN", null, false);
         }
 
         String normalizedCategory = normalize(categoryName);
@@ -195,7 +195,7 @@ public final class MedicineHsnAutoFillUtil {
     }
 
     public static boolean shouldReplaceExisting(String currentHsn) {
-        return HsnMasterDAO.normalizeHsnCode(currentHsn).length() < 8;
+        return HsnMasterDAO.normalizeHsnCode(currentHsn).length() < 6;
     }
 
     private static HsnRule findCategoryRule(String normalizedCategory) {

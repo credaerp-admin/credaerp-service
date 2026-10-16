@@ -312,7 +312,7 @@ public class TaxReportDAO {
                 "    pinv.itc_eligibility as stored_itc_eligibility, " +
                 "    pinv.is_reverse_charge, " +
                 "    NULL as recon_status, " +
-                "    (pinv.net_amount - COALESCE(pinv.tax_amount, 0)) as taxable_value, " +
+                "    CASE WHEN COALESCE(pitem.taxable_value, 0) <> 0 THEN pitem.taxable_value ELSE COALESCE(pitem.net_amount, 0) - COALESCE(pitem.tax_amount, 0) END as taxable_value, " +
                 "    pitem.cgst_amount, " +
                 "    pitem.sgst_amount, " +
                 "    pitem.igst_amount, " +
@@ -327,7 +327,7 @@ public class TaxReportDAO {
                 "    'ELIGIBLE' as stored_itc_eligibility, " +
                 "    FALSE as is_reverse_charge, " +
                 "    'MATCHED' as recon_status, " +
-                "    -(pri.net_amount - pri.tax_amount) as taxable_value, " +
+                "    -(CASE WHEN COALESCE(pri.taxable_value, 0) <> 0 THEN pri.taxable_value ELSE COALESCE(pri.net_amount, 0) - COALESCE(pri.tax_amount, 0) END) as taxable_value, " +
                 "    -pri.cgst_amount, " +
                 "    -pri.sgst_amount, " +
                 "    -pri.igst_amount, " +
@@ -1011,7 +1011,7 @@ public class TaxReportDAO {
                 // ── Sales (positive) ──
                 "  SELECT" +
                 "    CASE WHEN COALESCE(NULLIF(c.gst_no, ''), '') <> '' THEN 'B2B' ELSE 'B2C' END AS classification," +
-                "    COALESCE(NULLIF(regexp_replace(COALESCE(si.hsn_code, ''), '[^0-9]', '', 'g'), ''), 'UNSPECIFIED') AS hsn_code," +
+                "    COALESCE(NULLIF(regexp_replace(COALESCE(NULLIF(si.hsn_code, ''), i.hsn_code, ''), '[^0-9]', '', 'g'), ''), 'UNSPECIFIED') AS hsn_code," +
                 "    i.name AS item_name," +
                 "    COALESCE(NULLIF(u.uqc_code, ''), NULLIF(u.unit_code, ''), 'OTH') AS uqc," +
                 "    si.item_id," +
@@ -1036,7 +1036,7 @@ public class TaxReportDAO {
                 // ── Returns (negated) — deduct from HSN totals ──
                 "  SELECT" +
                 "    CASE WHEN COALESCE(NULLIF(c.gst_no, ''), '') <> '' THEN 'B2B' ELSE 'B2C' END AS classification," +
-                "    COALESCE(NULLIF(regexp_replace(COALESCE(si_orig.hsn_code, ''), '[^0-9]', '', 'g'), ''), 'UNSPECIFIED') AS hsn_code," +
+                "    COALESCE(NULLIF(regexp_replace(COALESCE(NULLIF(si_orig.hsn_code, ''), i.hsn_code, ''), '[^0-9]', '', 'g'), ''), 'UNSPECIFIED') AS hsn_code," +
                 "    i.name AS item_name," +
                 "    COALESCE(NULLIF(u.uqc_code, ''), NULLIF(u.unit_code, ''), 'OTH') AS uqc," +
                 "    sri.item_id," +
@@ -1149,7 +1149,7 @@ public class TaxReportDAO {
         return "WITH hsn_inward_base AS (" +
                 // ── Purchases (positive) ──
                 "  SELECT " +
-                "    COALESCE(NULLIF(pi.hsn_code, ''), 'UNSPECIFIED') AS hsn_code, " +
+                "    COALESCE(NULLIF(regexp_replace(COALESCE(NULLIF(pi.hsn_code, ''), i.hsn_code, ''), '[^0-9]', '', 'g'), ''), 'UNSPECIFIED') AS hsn_code, " +
                 "    COALESCE(NULLIF(u.uqc_code, ''), NULLIF(u.unit_code, ''), 'OTH') AS uqc, " +
                 "    i.name AS item_name, " +
                 "    pi.item_id, " +
@@ -1171,7 +1171,7 @@ public class TaxReportDAO {
                 "  UNION ALL " +
                 // ── Purchase Returns (negated) ──
                 "  SELECT " +
-                "    COALESCE(NULLIF(pi_orig.hsn_code, ''), 'UNSPECIFIED') AS hsn_code, " +
+                "    COALESCE(NULLIF(regexp_replace(COALESCE(NULLIF(pi_orig.hsn_code, ''), i.hsn_code, ''), '[^0-9]', '', 'g'), ''), 'UNSPECIFIED') AS hsn_code, " +
                 "    COALESCE(NULLIF(u.uqc_code, ''), NULLIF(u.unit_code, ''), 'OTH') AS uqc, " +
                 "    i.name AS item_name, " +
                 "    pri.item_id, " +
@@ -1338,7 +1338,8 @@ public class TaxReportDAO {
                 "      WHEN COALESCE(v.gst_registration_type, '') = 'COMPOSITION' THEN 'INELIGIBLE' " +
                 "      ELSE 'ELIGIBLE' " +
                 "    END as original_itc_eligibility, " +
-                "    (pitem.net_amount - pitem.tax_amount) as taxable_value, " +
+                "    NULL as recon_status, " +
+                "    CASE WHEN COALESCE(pitem.taxable_value, 0) <> 0 THEN pitem.taxable_value ELSE COALESCE(pitem.net_amount, 0) - COALESCE(pitem.tax_amount, 0) END as taxable_value, " +
                 "    pitem.cgst_amount, " +
                 "    pitem.sgst_amount, " +
                 "    pitem.igst_amount, " +
@@ -1346,7 +1347,8 @@ public class TaxReportDAO {
                 "  FROM purchase_invoice pinv " +
                 "  JOIN purchase_item pitem ON pinv.id = pitem.purchase_id AND pinv.tenant_id = pitem.tenant_id " +
                 "  LEFT JOIN vendor v ON pinv.vendor_id = v.id AND v.tenant_id = pinv.tenant_id " +
-                "  WHERE pinv.tenant_id = ? AND (pinv.is_reverse_charge = TRUE OR pinv.itc_claim_status = 'CLAIMED' OR EXISTS (SELECT 1 FROM gst_portal_purchase_doc g WHERE g.tenant_id = pinv.tenant_id AND g.supplier_gstin = COALESCE(v.gst_no, '') AND g.document_number = pinv.invoice_no AND g.tax_period = ?)) " +
+                "  WHERE pinv.invoice_date >= ? AND pinv.invoice_date <= ? AND pinv.tenant_id = ? " +
+                "    AND (pinv.is_reverse_charge = TRUE OR pinv.itc_claim_status = 'CLAIMED' OR EXISTS (SELECT 1 FROM gst_portal_purchase_doc g WHERE g.tenant_id = pinv.tenant_id AND UPPER(g.supplier_gstin) = UPPER(COALESCE(v.gst_no, '')) AND regexp_replace(UPPER(COALESCE(g.document_number, '')), '[^A-Z0-9]', '', 'g') = regexp_replace(UPPER(COALESCE(pinv.invoice_no, '')), '[^A-Z0-9]', '', 'g') AND g.tax_period = ?)) " +
                 "  UNION ALL " +
                 "  SELECT " +
                 "    pr.purchase_id as purchase_invoice_id, " +
@@ -1357,7 +1359,8 @@ public class TaxReportDAO {
                 "    'CLAIMED' as itc_claim_status, " +
                 "    'ELIGIBLE' as stored_itc_eligibility, " +
                 "    'REVERSED' as original_itc_eligibility, " +
-                "    -(pri.net_amount - pri.tax_amount) as taxable_value, " +
+                "    'MATCHED' as recon_status, " +
+                "    -(CASE WHEN COALESCE(pri.taxable_value, 0) <> 0 THEN pri.taxable_value ELSE COALESCE(pri.net_amount, 0) - COALESCE(pri.tax_amount, 0) END) as taxable_value, " +
                 "    -pri.cgst_amount, " +
                 "    -pri.sgst_amount, " +
                 "    -pri.igst_amount, " +
@@ -1400,6 +1403,8 @@ public class TaxReportDAO {
 
             try (PreparedStatement ps = conn.prepareStatement(purchaseSql)) {
                 int idx = 1;
+                ps.setTimestamp(idx++, Timestamp.valueOf(start.atStartOfDay()));
+                ps.setTimestamp(idx++, Timestamp.valueOf(end.atTime(23, 59, 59)));
                 ps.setInt(idx++, tenantId);
                 ps.setString(idx++, filingPeriod);
                 ps.setTimestamp(idx++, Timestamp.valueOf(start.atStartOfDay()));

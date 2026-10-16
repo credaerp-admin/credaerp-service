@@ -1736,7 +1736,7 @@ public class ItemFormController {
                 genericNameField != null ? genericNameField.getText() : null,
                 nameField != null ? nameField.getText() : null);
         String currentHsn = normalizeHsnFieldValue();
-        if (currentHsn.length() == 8) {
+        if (currentHsn.length() >= 6) {
             return currentHsn;
         }
         return suggestion.hsnCode();
@@ -1793,7 +1793,7 @@ public class ItemFormController {
             updateHsnStatusLabel(suggestion.statusMessage(), false);
             return;
         }
-        if (currentHsn.length() == 8) {
+        if (currentHsn.length() >= 6) {
             updateHsnStatusLabel("Manual HSN entered. Auto suggestion available: " + suggestion.hsnCode()
                     + ". Verify the chosen code against the supplier bill before saving.", false);
             return;

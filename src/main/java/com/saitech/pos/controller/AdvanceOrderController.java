@@ -17,6 +17,7 @@ import com.saitech.pos.util.AppExecutor;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.PosWorkflowContext;
 import com.saitech.pos.util.PrinterUtil;
+import com.saitech.pos.util.SalePaymentUtil;
 import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -29,14 +30,19 @@ import javafx.geometry.Pos;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextArea;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.Button;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.Tooltip;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
@@ -56,6 +62,7 @@ import java.util.HashMap;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.ArrayList;
+import java.util.Optional;
 import java.util.ResourceBundle;
 
 /**
@@ -429,14 +436,14 @@ public class AdvanceOrderController implements Initializable {
     }
 
     private void handleCancel(AdvanceOrder order) {
-        String refundMode = "Cash".equalsIgnoreCase(order.getPaymentMode()) ? "CASH" : "UPI";
-        String extraMsg = (order.getAdvanceAmountPaid() != null && order.getAdvanceAmountPaid().compareTo(java.math.BigDecimal.ZERO) > 0)
-                ? "This will automatically document and process a " + refundMode + " REFUND of Rs. " + order.getAdvanceAmountPaid() + " today.\n\n"
-                : "";
+        if (order.getAdvanceAmountPaid() != null && order.getAdvanceAmountPaid().compareTo(BigDecimal.ZERO) > 0) {
+            handlePaidCancelWithRefund(order);
+            return;
+        }
 
         boolean confirmed = AlertUtil.showConfirm("Cancel Order",
                 "Cancel advance order " + order.getOrderNo() + "?",
-                extraMsg + "Reserved stock will be released. This action cannot be undone.");
+                "Reserved stock will be released. This action cannot be undone.");
         if (!confirmed) return;
 
         AppExecutor.runTask(new javafx.concurrent.Task<Boolean>() {
@@ -455,6 +462,104 @@ public class AdvanceOrderController implements Initializable {
                 AlertUtil.showError("Error", "Could not cancel order: " + getException().getMessage());
             }
         });
+    }
+
+    private void handlePaidCancelWithRefund(AdvanceOrder order) {
+        BigDecimal refundableAmount = advanceOrderDAO.getRefundableAmount(order.getId());
+        if (refundableAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            AlertUtil.showError("Refund Not Available",
+                    "This paid advance order has no refundable balance. Please verify accounting before cancelling.");
+            return;
+        }
+
+        Optional<PaidRefundRequest> request = showPaidRefundDialog(order, refundableAmount);
+        if (request.isEmpty()) {
+            return;
+        }
+
+        PaidRefundRequest refund = request.get();
+        AppExecutor.runTask(new javafx.concurrent.Task<Boolean>() {
+            @Override protected Boolean call() {
+                return advanceOrderDAO.cancelPaidOrderWithRefund(order.getId(), refund.amount(),
+                        refund.mode(), refund.referenceNo(), refund.reason());
+            }
+            @Override protected void succeeded() {
+                if (Boolean.TRUE.equals(getValue())) {
+                    AlertUtil.showInfo("Order Cancelled & Refunded",
+                            "Order " + order.getOrderNo() + " has been cancelled and Rs. "
+                                    + refund.amount() + " refunded via " + refund.mode() + ".");
+                    loadOrders();
+                } else {
+                    AlertUtil.showError("Cancel Failed",
+                            "Could not cancel and refund order " + order.getOrderNo()
+                                    + ". Please verify refund/accounting settings.");
+                }
+            }
+            @Override protected void failed() {
+                AlertUtil.showError("Error", "Could not cancel paid order: " + getException().getMessage());
+            }
+        });
+    }
+
+    private Optional<PaidRefundRequest> showPaidRefundDialog(AdvanceOrder order, BigDecimal refundableAmount) {
+        Dialog<PaidRefundRequest> dialog = new Dialog<>();
+        dialog.setTitle("Cancel Paid Advance Order");
+        dialog.setHeaderText("Refund required for " + order.getOrderNo());
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+
+        TextField paidField = new TextField(formatAmount(order.getAdvanceAmountPaid()));
+        paidField.setEditable(false);
+        TextField refundField = new TextField(refundableAmount.setScale(2, RoundingMode.HALF_UP).toPlainString());
+        refundField.setEditable(false);
+        ComboBox<String> modeCombo = new ComboBox<>(FXCollections.observableArrayList(
+                "Cash", "UPI", "Card", "Net Banking", "Cheque"));
+        modeCombo.setValue(order.getPaymentMode() != null && !order.getPaymentMode().isBlank()
+                ? order.getPaymentMode()
+                : "Cash");
+        TextField referenceField = new TextField();
+        referenceField.setPromptText("UPI / card / cheque / bank reference");
+        TextArea reasonArea = new TextArea();
+        reasonArea.setPromptText("Reason for cancellation/refund");
+        reasonArea.setPrefRowCount(3);
+
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(10);
+        grid.addRow(0, new Label("Paid Amount"), paidField);
+        grid.addRow(1, new Label("Refund Amount"), refundField);
+        grid.addRow(2, new Label("Refund Mode"), modeCombo);
+        grid.addRow(3, new Label("Reference No."), referenceField);
+        grid.addRow(4, new Label("Reason"), reasonArea);
+        dialog.getDialogPane().setContent(grid);
+
+        Button okButton = (Button) dialog.getDialogPane().lookupButton(ButtonType.OK);
+        okButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+            if (modeCombo.getValue() == null || modeCombo.getValue().isBlank()) {
+                AlertUtil.showError("Refund Mode Required", "Please select a refund mode.");
+                event.consume();
+                return;
+            }
+            if (reasonArea.getText() == null || reasonArea.getText().trim().isBlank()) {
+                AlertUtil.showError("Reason Required", "Please enter a cancellation/refund reason.");
+                event.consume();
+            }
+        });
+
+        dialog.setResultConverter(buttonType -> {
+            if (buttonType != ButtonType.OK) {
+                return null;
+            }
+            return new PaidRefundRequest(
+                    refundableAmount,
+                    modeCombo.getValue(),
+                    referenceField.getText() != null ? referenceField.getText().trim() : "",
+                    reasonArea.getText() != null ? reasonArea.getText().trim() : "");
+        });
+        return dialog.showAndWait();
+    }
+
+    private String formatAmount(BigDecimal amount) {
+        return amount != null ? amount.setScale(2, RoundingMode.HALF_UP).toPlainString() : "0.00";
     }
 
     private void handleExpire(AdvanceOrder order) {
@@ -760,10 +865,7 @@ public class AdvanceOrderController implements Initializable {
         }
 
         BigDecimal appliedAdvance = advanceAmount.min(totalAmount);
-        String advanceMode = order.getPaymentMode() != null && !order.getPaymentMode().isBlank()
-                ? order.getPaymentMode()
-                : "Cash";
-        payments.add(new SalePayment(advanceMode, appliedAdvance, null, null, null));
+        payments.add(new SalePayment(SalePaymentUtil.MODE_ADVANCE, appliedAdvance, null, null, null));
 
         return payments;
     }
@@ -811,5 +913,8 @@ public class AdvanceOrderController implements Initializable {
             logger.error("Could not open advance order form", e);
             AlertUtil.showError("Error", "Could not open the new order form.");
         }
+    }
+
+    private record PaidRefundRequest(BigDecimal amount, String mode, String referenceNo, String reason) {
     }
 }

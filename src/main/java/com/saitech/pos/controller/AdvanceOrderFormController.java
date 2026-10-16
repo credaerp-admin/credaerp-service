@@ -588,6 +588,21 @@ public class AdvanceOrderFormController implements Initializable {
             showStatus("⚠️ Please add at least one medicine.", "error");
             return false;
         }
+        if (advanceAmountField != null) {
+            String amountText = advanceAmountField.getText() != null ? advanceAmountField.getText().trim() : "";
+            if (!amountText.isEmpty()) {
+                try {
+                    BigDecimal advanceAmount = new BigDecimal(amountText);
+                    if (advanceAmount.compareTo(BigDecimal.ZERO) < 0) {
+                        showStatus("⚠️ Advance payment cannot be negative.", "error");
+                        return false;
+                    }
+                } catch (NumberFormatException e) {
+                    showStatus("⚠️ Enter a valid advance payment amount.", "error");
+                    return false;
+                }
+            }
+        }
         return true;
     }
 

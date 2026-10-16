@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -56,12 +57,25 @@ public class ShortageDAO {
     }
 
     public void updateRequestedQty(int id, int newQty) {
-        String sql = "UPDATE shortage SET requested_qty = ? WHERE id = ? AND tenant_id = ?";
+        String sql = "UPDATE shortage SET requested_qty = ?, " +
+                "status = CASE " +
+                "  WHEN status IN ('Ordered', 'Partially Fulfilled', 'Fulfilled') AND COALESCE(fulfilled_qty, 0) >= ? THEN 'Fulfilled' " +
+                "  WHEN status = 'Fulfilled' AND COALESCE(fulfilled_qty, 0) < ? THEN 'Partially Fulfilled' " +
+                "  ELSE status END, " +
+                "fulfilled_at = CASE " +
+                "  WHEN status IN ('Ordered', 'Partially Fulfilled', 'Fulfilled') AND COALESCE(fulfilled_qty, 0) >= ? THEN COALESCE(fulfilled_at, CURRENT_TIMESTAMP) " +
+                "  WHEN status = 'Fulfilled' AND COALESCE(fulfilled_qty, 0) < ? THEN NULL " +
+                "  ELSE fulfilled_at END " +
+                "WHERE id = ? AND tenant_id = ?";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, newQty);
-            ps.setInt(2, id);
-            ps.setInt(3, TenantContext.getCurrentTenantId());
+            ps.setInt(2, newQty);
+            ps.setInt(3, newQty);
+            ps.setInt(4, newQty);
+            ps.setInt(5, newQty);
+            ps.setInt(6, id);
+            ps.setInt(7, TenantContext.getCurrentTenantId());
             ps.executeUpdate();
         } catch (SQLException e) {
             logger.error("Error updating shortage qty", e);
@@ -199,23 +213,43 @@ public class ShortageDAO {
 
         String orderRef = generateOrderRef();
         String sql = "UPDATE shortage SET status = 'Ordered', vendor_id = ?, order_ref = ?, ordered_at = ?, " +
-                "fulfilled_at = NULL, fulfilled_purchase_invoice_id = NULL WHERE id = ? AND tenant_id = ?";
+                "fulfilled_at = NULL, fulfilled_purchase_invoice_id = NULL " +
+                "WHERE id = ? AND tenant_id = ? AND status = 'Pending'";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
+            boolean prev = conn.getAutoCommit();
             conn.setAutoCommit(false);
-            Timestamp orderedAt = Timestamp.valueOf(LocalDateTime.now());
-            int tenantId = TenantContext.getCurrentTenantId();
-            for (Shortage shortage : shortages) {
-                ps.setInt(1, vendorId);
-                ps.setString(2, orderRef);
-                ps.setTimestamp(3, orderedAt);
-                ps.setInt(4, shortage.getId());
-                ps.setInt(5, tenantId);
-                ps.addBatch();
+            try {
+                Timestamp orderedAt = Timestamp.valueOf(LocalDateTime.now());
+                int tenantId = TenantContext.getCurrentTenantId();
+                for (Shortage shortage : shortages) {
+                    ps.setInt(1, vendorId);
+                    ps.setString(2, orderRef);
+                    ps.setTimestamp(3, orderedAt);
+                    ps.setInt(4, shortage.getId());
+                    ps.setInt(5, tenantId);
+                    ps.addBatch();
+                }
+                int[] updateCounts = ps.executeBatch();
+                boolean anyUpdated = false;
+                for (int count : updateCounts) {
+                    if (count > 0 || count == Statement.SUCCESS_NO_INFO) {
+                        anyUpdated = true;
+                        break;
+                    }
+                }
+                if (!anyUpdated) {
+                    conn.rollback();
+                    return null;
+                }
+                conn.commit();
+                return orderRef;
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(prev);
             }
-            ps.executeBatch();
-            conn.commit();
-            return orderRef;
         } catch (SQLException e) {
             logger.error("Database error while marking shortages ordered", e);
             return null;

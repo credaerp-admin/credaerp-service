@@ -261,6 +261,77 @@ public final class GeneralLedgerService {
         recordGlFailure(conn, sourceModule, sourceId, referenceNo, netAmount, e.getMessage());
     }
 
+    public static void tryPostAdvanceReceiptVoucher(Connection conn, int advanceOrderId, LocalDate voucherDate,
+                                                    BigDecimal amount, String referenceNo, String paymentMode) {
+        postAdvanceVoucher(conn, "ADVANCE_ORDER_RECEIPT", advanceOrderId, voucherDate,
+                "Advance order receipt " + referenceNo, "ADVANCE_RECEIPT", referenceNo, amount,
+                paymentMode, false);
+    }
+
+    public static void tryPostAdvanceRefundVoucher(Connection conn, int refundId, LocalDate voucherDate,
+                                                   BigDecimal amount, String referenceNo, String refundMode) {
+        postAdvanceVoucher(conn, "ADVANCE_ORDER_REFUND", refundId, voucherDate,
+                "Advance order refund " + referenceNo, "ADVANCE_REFUND", referenceNo, amount,
+                refundMode, true);
+    }
+
+    private static void postAdvanceVoucher(Connection conn, String sourceModule, int sourceId, LocalDate voucherDate,
+                                           String narration, String voucherType, String referenceNo,
+                                           BigDecimal amount, String cashBankMode, boolean refund) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        Savepoint sp = null;
+        BigDecimal voucherAmount = z(amount);
+        try {
+            if (voucherAmount.compareTo(BigDecimal.ZERO) <= 0) {
+                strictSkip("Advance voucher amount must be greater than zero");
+                return;
+            }
+            sp = conn.setSavepoint(sourceModule.toLowerCase());
+            GlAccountDAO glAccountDAO = new GlAccountDAO();
+            glAccountDAO.ensureTenantAccounts(conn, tenantId);
+            Map<String, Integer> acc = glAccountDAO.loadCodeToId(conn, tenantId);
+            int customerAdvance = aid(acc, "CUSTOMER_ADVANCE");
+            int cashBank = resolveCashBankAccount(acc, cashBankMode);
+            if (customerAdvance <= 0 || cashBank <= 0) {
+                strictSkip("Missing mandatory GL account for advance order posting");
+                conn.releaseSavepoint(sp);
+                return;
+            }
+
+            List<GlVoucherDAO.GlLine> lines = refund
+                    ? List.of(
+                            new GlVoucherDAO.GlLine(customerAdvance, voucherAmount, BigDecimal.ZERO,
+                                    "Refund advance " + referenceNo),
+                            new GlVoucherDAO.GlLine(cashBank, BigDecimal.ZERO, voucherAmount,
+                                    "Refund via " + cashBankMode))
+                    : List.of(
+                            new GlVoucherDAO.GlLine(cashBank, voucherAmount, BigDecimal.ZERO,
+                                    "Advance received via " + cashBankMode),
+                            new GlVoucherDAO.GlLine(customerAdvance, BigDecimal.ZERO, voucherAmount,
+                                    "Customer advance " + referenceNo));
+
+            new GlVoucherDAO().insertVoucherIfAbsent(conn, tenantId,
+                    voucherDate != null ? voucherDate : LocalDate.now(), voucherType,
+                    narration, sourceModule, sourceId, referenceNo, currentUserId(), lines);
+            conn.releaseSavepoint(sp);
+        } catch (SQLException e) {
+            try {
+                if (sp != null) {
+                    conn.rollback(sp);
+                }
+            } catch (SQLException ex) {
+                logger.error("GL advance voucher rollback failed", ex);
+                throw new RuntimeException("GL savepoint rollback failed; original error: " + e.getMessage(), ex);
+            }
+            handleGlPostingFailure(conn, sourceModule, sourceId, referenceNo, voucherAmount, e);
+            logger.warn("GL advance order posting queued for retry for {}: {}", referenceNo, e.getMessage());
+        }
+    }
+
+    private static int resolveCashBankAccount(Map<String, Integer> acc, String mode) {
+        return "Cash".equalsIgnoreCase(mode) ? aid(acc, "CASH") : aid(acc, "BANK");
+    }
+
     public static void tryPostSaleVoucher(Connection conn, SaleInvoice inv, int invoiceId, String invoiceNo) {
         int tenantId = TenantContext.getCurrentTenantId();
         Savepoint sp = null;
@@ -307,7 +378,15 @@ public final class GeneralLedgerService {
                     }
                     continue;
                 }
-                int cashBank = "Cash".equalsIgnoreCase(mode) ? aid(acc, "CASH") : aid(acc, "BANK");
+                if (SalePaymentUtil.isAdvanceMode(mode)) {
+                    int customerAdvance = aid(acc, "CUSTOMER_ADVANCE");
+                    if (customerAdvance > 0) {
+                        lines.add(new GlVoucherDAO.GlLine(customerAdvance, p.getAmount(), BigDecimal.ZERO,
+                                "Advance applied " + invoiceNo));
+                    }
+                    continue;
+                }
+                int cashBank = resolveCashBankAccount(acc, mode);
                 if (cashBank > 0) {
                     lines.add(new GlVoucherDAO.GlLine(cashBank, p.getAmount(), BigDecimal.ZERO, "Sale " + invoiceNo + " " + mode));
                 }

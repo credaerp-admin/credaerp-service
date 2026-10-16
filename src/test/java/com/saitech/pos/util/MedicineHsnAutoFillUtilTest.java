@@ -13,6 +13,12 @@ class MedicineHsnAutoFillUtilTest {
     }
 
     @Test
+    void preservesExistingSixDigitHsn() {
+        assertEquals("300420",
+                MedicineHsnAutoFillUtil.suggestHsn("300420", "allopathy", "azithromycin", "Azithral 500 Tablet"));
+    }
+
+    @Test
     void mapsAntibioticFromIngredientKeyword() {
         assertEquals("30042099",
                 MedicineHsnAutoFillUtil.suggestHsn("", "allopathy",

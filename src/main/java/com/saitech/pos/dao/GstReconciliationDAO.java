@@ -157,7 +157,8 @@ public class GstReconciliationDAO {
              return getGstr2bReconciliation(taxPeriod, range.start(), range.end());
          }
          String sql = "WITH books AS (" +
-                 "  SELECT pi.id as book_id, COALESCE(v.gst_no, '') as supplier_gstin, pi.invoice_no, pi.invoice_date, " +
+                 "  SELECT pi.id as book_id, UPPER(COALESCE(v.gst_no, '')) as supplier_gstin, pi.invoice_no, " +
+                 "         regexp_replace(UPPER(COALESCE(pi.invoice_no, '')), '[^A-Z0-9]', '', 'g') as invoice_key, pi.invoice_date, " +
                  "         (pi.net_amount - COALESCE(pi.cgst_amount,0) - COALESCE(pi.sgst_amount,0) - COALESCE(pi.igst_amount,0)) as taxable_value, " +
                  "         COALESCE(pi.discount_amount, 0) as discount_amount, " +
                  "         pi.cgst_amount as cgst, pi.sgst_amount as sgst, pi.igst_amount as igst " +
@@ -165,15 +166,16 @@ public class GstReconciliationDAO {
                  "  LEFT JOIN vendor v ON pi.vendor_id = v.id AND v.tenant_id = pi.tenant_id " +
                  "  WHERE pi.tenant_id = ? AND (" +
                  "    TO_CHAR(pi.invoice_date, 'YYYY-MM') = ? OR " +
-                 "    EXISTS (SELECT 1 FROM gst_portal_purchase_doc g WHERE g.tenant_id = pi.tenant_id AND g.supplier_gstin = COALESCE(v.gst_no, '') AND g.document_number = pi.invoice_no AND g.tax_period = ?) " +
+                 "    EXISTS (SELECT 1 FROM gst_portal_purchase_doc g WHERE g.tenant_id = pi.tenant_id AND UPPER(g.supplier_gstin) = UPPER(COALESCE(v.gst_no, '')) AND regexp_replace(UPPER(COALESCE(g.document_number, '')), '[^A-Z0-9]', '', 'g') = regexp_replace(UPPER(COALESCE(pi.invoice_no, '')), '[^A-Z0-9]', '', 'g') AND g.tax_period = ?) " +
                  "  ) " +
                  "), portal AS (" +
-                 "  SELECT DISTINCT ON (g2b.supplier_gstin, g2b.document_number) " +
-                 "         g2b.id as portal_id, g2b.supplier_gstin, g2b.document_number as invoice_no, g2b.document_date as invoice_date, " +
+                 "  SELECT DISTINCT ON (UPPER(g2b.supplier_gstin), regexp_replace(UPPER(COALESCE(g2b.document_number, '')), '[^A-Z0-9]', '', 'g')) " +
+                 "         g2b.id as portal_id, UPPER(g2b.supplier_gstin) as supplier_gstin, g2b.document_number as invoice_no, " +
+                 "         regexp_replace(UPPER(COALESCE(g2b.document_number, '')), '[^A-Z0-9]', '', 'g') as invoice_key, g2b.document_date as invoice_date, " +
                  "         g2b.taxable_value, g2b.cgst_amount as cgst, g2b.sgst_amount as sgst, g2b.igst_amount as igst " +
                  "  FROM gst_portal_purchase_doc g2b " +
                  "  WHERE g2b.tenant_id = ? AND g2b.tax_period = ? AND g2b.source_type = 'GSTR2B'" +
-                 "  ORDER BY g2b.supplier_gstin, g2b.document_number, g2b.id DESC" +
+                 "  ORDER BY UPPER(g2b.supplier_gstin), regexp_replace(UPPER(COALESCE(g2b.document_number, '')), '[^A-Z0-9]', '', 'g'), g2b.id DESC" +
                  ") " +
                  "SELECT " +
                  "  b.book_id, " +
@@ -212,7 +214,7 @@ public class GstReconciliationDAO {
                  "    ELSE 'MISSING_IN_BOOKS' " +
                  "  END as status " +
                  "FROM books b " +
-                 "FULL OUTER JOIN portal p ON b.supplier_gstin = p.supplier_gstin AND b.invoice_no = p.invoice_no";
+                 "FULL OUTER JOIN portal p ON b.supplier_gstin = p.supplier_gstin AND b.invoice_key = p.invoice_key";
         
         List<Map<String, Object>> results = new java.util.ArrayList<>();
         try (Connection conn = DatabaseUtil.getConnection();
@@ -248,8 +250,11 @@ public class GstReconciliationDAO {
      }
 
      public List<Map<String, Object>> getGstr2bReconciliation(String periodKey, LocalDate start, LocalDate end) throws SQLException {
+         List<String> portalPeriods = GstPeriodUtil.monthKeys(periodKey);
+         String periodPlaceholders = String.join(",", java.util.Collections.nCopies(portalPeriods.size(), "?"));
          String sql = "WITH books AS (" +
-                 "  SELECT pi.id as book_id, COALESCE(v.gst_no, '') as supplier_gstin, pi.invoice_no, pi.invoice_date, " +
+                 "  SELECT pi.id as book_id, UPPER(COALESCE(v.gst_no, '')) as supplier_gstin, pi.invoice_no, " +
+                 "         regexp_replace(UPPER(COALESCE(pi.invoice_no, '')), '[^A-Z0-9]', '', 'g') as invoice_key, pi.invoice_date, " +
                  "         (pi.net_amount - COALESCE(pi.cgst_amount,0) - COALESCE(pi.sgst_amount,0) - COALESCE(pi.igst_amount,0)) as taxable_value, " +
                  "         COALESCE(pi.discount_amount, 0) as discount_amount, " +
                  "         pi.cgst_amount as cgst, pi.sgst_amount as sgst, pi.igst_amount as igst " +
@@ -257,12 +262,13 @@ public class GstReconciliationDAO {
                  "  LEFT JOIN vendor v ON pi.vendor_id = v.id AND v.tenant_id = pi.tenant_id " +
                  "  WHERE pi.tenant_id = ? AND pi.invoice_date >= ? AND pi.invoice_date <= ? " +
                  "), portal AS (" +
-                 "  SELECT DISTINCT ON (g2b.supplier_gstin, g2b.document_number) " +
-                 "         g2b.id as portal_id, g2b.supplier_gstin, g2b.document_number as invoice_no, g2b.document_date as invoice_date, " +
+                 "  SELECT DISTINCT ON (UPPER(g2b.supplier_gstin), regexp_replace(UPPER(COALESCE(g2b.document_number, '')), '[^A-Z0-9]', '', 'g')) " +
+                 "         g2b.id as portal_id, UPPER(g2b.supplier_gstin) as supplier_gstin, g2b.document_number as invoice_no, " +
+                 "         regexp_replace(UPPER(COALESCE(g2b.document_number, '')), '[^A-Z0-9]', '', 'g') as invoice_key, g2b.document_date as invoice_date, " +
                  "         g2b.taxable_value, g2b.cgst_amount as cgst, g2b.sgst_amount as sgst, g2b.igst_amount as igst " +
                  "  FROM gst_portal_purchase_doc g2b " +
-                 "  WHERE g2b.tenant_id = ? AND g2b.document_date >= ? AND g2b.document_date <= ? AND g2b.source_type = 'GSTR2B'" +
-                 "  ORDER BY g2b.supplier_gstin, g2b.document_number, g2b.id DESC" +
+                 "  WHERE g2b.tenant_id = ? AND g2b.tax_period IN (" + periodPlaceholders + ") AND g2b.source_type = 'GSTR2B'" +
+                 "  ORDER BY UPPER(g2b.supplier_gstin), regexp_replace(UPPER(COALESCE(g2b.document_number, '')), '[^A-Z0-9]', '', 'g'), g2b.id DESC" +
                  ") " +
                  baseReconSelect();
 
@@ -274,8 +280,9 @@ public class GstReconciliationDAO {
              ps.setTimestamp(2, Timestamp.valueOf(start.atStartOfDay()));
              ps.setTimestamp(3, Timestamp.valueOf(end.atTime(23, 59, 59)));
              ps.setInt(4, tenantId);
-             ps.setTimestamp(5, Timestamp.valueOf(start.atStartOfDay()));
-             ps.setTimestamp(6, Timestamp.valueOf(end.atTime(23, 59, 59)));
+             for (int i = 0; i < portalPeriods.size(); i++) {
+                 ps.setString(5 + i, portalPeriods.get(i));
+             }
 
              try (ResultSet rs = ps.executeQuery()) {
                  while (rs.next()) {
@@ -325,7 +332,7 @@ public class GstReconciliationDAO {
                  "    ELSE 'MISSING_IN_BOOKS' " +
                  "  END as status " +
                  "FROM books b " +
-                 "FULL OUTER JOIN portal p ON b.supplier_gstin = p.supplier_gstin AND b.invoice_no = p.invoice_no";
+                 "FULL OUTER JOIN portal p ON b.supplier_gstin = p.supplier_gstin AND b.invoice_key = p.invoice_key";
      }
 
      private Map<String, Object> mapReconRow(ResultSet rs) throws SQLException {

@@ -11,6 +11,7 @@ import com.saitech.pos.util.Constants;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.JdbcUtil;
+import com.saitech.pos.util.PharmacyQuantityUtil;
 import com.saitech.pos.util.SalePaymentUtil;
 import com.saitech.pos.util.CashTenderUtil;
 import com.saitech.pos.util.SessionManager;
@@ -295,7 +296,10 @@ public class SaleDAO {
                                 : resolveCurrentBatchId(conn, item.getItemId(), item.getBatchNo(), tenantId);
                         item.setBatchId(batchId);
 
-                        BigDecimal packSize = item.getPackSize() != null && item.getPackSize().compareTo(BigDecimal.ZERO) > 0 ? item.getPackSize() : item.getUnitRatio();
+                        BigDecimal packSize = PharmacyQuantityUtil.effectiveStockMultiplier(
+                                item.getPackSize(), item.getUnitRatio(), item.getNetContent(), null);
+                        item.setPackSize(packSize);
+                        item.setUnitRatio(packSize);
                         BigDecimal salePackPrice = item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO;
                         BigDecimal unitSalePrice = packSize.compareTo(BigDecimal.ZERO) > 0 ? salePackPrice.divide(packSize, 4, java.math.RoundingMode.HALF_UP) : salePackPrice;
                         BigDecimal netQuantityUnits = new BigDecimal(item.getTotalPieces());
@@ -388,8 +392,15 @@ public class SaleDAO {
                             .build();
                     customerLedgerDAO.postEntry(conn, saleEntry);
 
-                    // 2. Post the Payment if any (Credit)
-                    if (invoice.getPaidAmount() != null && invoice.getPaidAmount().compareTo(BigDecimal.ZERO) > 0) {
+                    // 2. Post actual new customer payments. Advance application is already represented
+                    // by the ADVANCE_RECEIPT ledger credit from the advance order.
+                    BigDecimal customerReceiptAmount = SalePaymentUtil.normalize(invoice.getPayments()).stream()
+                            .filter(p -> !"Credit".equalsIgnoreCase(p.getPaymentMode()))
+                            .filter(p -> !SalePaymentUtil.isAdvanceMode(p.getPaymentMode()))
+                            .map(SalePayment::getAmount)
+                            .filter(a -> a != null)
+                            .reduce(BigDecimal.ZERO, BigDecimal::add);
+                    if (customerReceiptAmount.compareTo(BigDecimal.ZERO) > 0) {
                         com.saitech.pos.model.CustomerLedgerEntry paymentEntry = com.saitech.pos.model.CustomerLedgerEntry.builder()
                                 .customerId(invoice.getCustomerId())
                                 .transactionDate(invoice.getInvoiceDate().toLocalDate())
@@ -397,7 +408,7 @@ public class SaleDAO {
                                 .referenceId(invoiceId)
                                 .referenceNo(invoiceNo)
                                 .debitAmount(BigDecimal.ZERO)
-                                .creditAmount(invoice.getPaidAmount())
+                                .creditAmount(customerReceiptAmount)
                                 .notes("Auto-payment for sales invoice")
                                 .build();
                         customerLedgerDAO.postEntry(conn, paymentEntry);
@@ -1113,16 +1124,7 @@ public class SaleDAO {
                     // We must only restore the quantities that were NOT already returned.
                     int alreadyReturnedPieces = 0;
 
-                    String sqlReturned = "SELECT COALESCE(SUM((quantity + COALESCE(free_quantity,0)) * COALESCE(unit_ratio,1) + COALESCE(loose_quantity,0)),0) FROM sales_return_item WHERE sales_item_id = ? AND tenant_id = ?";
-                    try (PreparedStatement psRet = conn.prepareStatement(sqlReturned)) {
-                        psRet.setInt(1, item.getId());
-                        psRet.setInt(2, TenantContext.getCurrentTenantId());
-                        try (ResultSet rsRet = psRet.executeQuery()) {
-                            if (rsRet.next()) {
-                                alreadyReturnedPieces = rsRet.getInt(1);
-                            }
-                        }
-                    }
+                    alreadyReturnedPieces = calculateReturnedStockUnits(conn, item.getId(), TenantContext.getCurrentTenantId());
 
                     int totalPiecesSold = item.getTotalPieces();
                     int totalPiecesToRestore = Math.max(totalPiecesSold - alreadyReturnedPieces, 0);
@@ -1147,7 +1149,8 @@ public class SaleDAO {
                             ensureUpdateSucceeded(ps.executeUpdate(), "sale cancellation master stock restoration");
                         }
 
-                        BigDecimal packSize = item.getPackSize() != null && item.getPackSize().compareTo(BigDecimal.ZERO) > 0 ? item.getPackSize() : item.getUnitRatio();
+                        BigDecimal packSize = PharmacyQuantityUtil.effectiveStockMultiplier(
+                                item.getPackSize(), item.getUnitRatio(), item.getNetContent(), null);
                         BigDecimal unitPurchaseCost = (item.getPurchaseRate() != null && packSize.compareTo(BigDecimal.ZERO) > 0)
                                 ? item.getPurchaseRate().divide(packSize, 4, java.math.RoundingMode.HALF_UP)
                                 : (item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO);
@@ -1596,6 +1599,7 @@ public class SaleDAO {
                      PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
 
                     int tenantId = TenantContext.getCurrentTenantId();
+                    LocalDate inventoryEligibilityDate = LocalDate.now();
                     for (SaleReturnItem item : sr.getItems()) {
                         Integer variantId = item.getVariantId();
                         boolean variantLine = variantId != null && variantId > 0;
@@ -1614,7 +1618,10 @@ public class SaleDAO {
                         psItem.setInt(7, item.getQuantity());
                         psItem.setInt(8, item.getLooseQuantity());
                         psItem.setInt(9, item.getFreeQuantity());
-                        psItem.setBigDecimal(10, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
+                        BigDecimal stockMultiplier = PharmacyQuantityUtil.effectiveStockMultiplier(
+                                null, item.getUnitRatio(), item.getNetContent(), null);
+                        item.setUnitRatio(stockMultiplier);
+                        psItem.setBigDecimal(10, stockMultiplier);
                         psItem.setBigDecimal(11, item.getMrp());
                         psItem.setBigDecimal(12, item.getPrice());
                         psItem.setBigDecimal(13, item.getDiscountAmount());
@@ -1631,28 +1638,37 @@ public class SaleDAO {
                         psItem.executeUpdate();
 
                         int totalPiecesToRestore = item.getTotalPieces();
+                        boolean restoreToSellableStock = variantLine
+                                || isReturnBatchSellable(conn, batchId, item.getItemId(),
+                                item.getBatchNo(), inventoryEligibilityDate, tenantId);
                         if (variantLine) {
                             adjustVariantQuantity(conn, variantId, totalPiecesToRestore, tenantId);
-                        } else {
+                        } else if (restoreToSellableStock) {
                             ensureUpdateSucceeded(adjustBatchQuantity(conn, batchId, item.getItemId(),
                                     item.getBatchNo(), totalPiecesToRestore, tenantId),
                                     "sale return batch stock restoration");
                         }
 
-                        psItemStock.setInt(1, totalPiecesToRestore);
-                        psItemStock.setInt(2, item.getItemId());
-                        psItemStock.setInt(3, tenantId);
-                        ensureUpdateSucceeded(psItemStock.executeUpdate(), "sale return item stock restoration");
-                        
-                        if (variantLine) {
-                            InventoryLedgerDAO.bindLedgerVariant(psLedger, 1, item.getItemId(), variantId,
-                                    "SALE_RETURN", returnNo, totalPiecesToRestore, null);
+                        if (restoreToSellableStock) {
+                            psItemStock.setInt(1, totalPiecesToRestore);
+                            psItemStock.setInt(2, item.getItemId());
+                            psItemStock.setInt(3, tenantId);
+                            ensureUpdateSucceeded(psItemStock.executeUpdate(), "sale return item stock restoration");
+
+                            if (variantLine) {
+                                InventoryLedgerDAO.bindLedgerVariant(psLedger, 1, item.getItemId(), variantId,
+                                        "SALE_RETURN", returnNo, totalPiecesToRestore, null);
+                            } else {
+                                InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(),
+                                        batchId > 0 ? batchId : null, item.getBatchNo(),
+                                        "SALE_RETURN", returnNo, totalPiecesToRestore, null);
+                            }
+                            psLedger.executeUpdate();
                         } else {
-                            InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(),
-                                    batchId > 0 ? batchId : null, item.getBatchNo(),
-                                    "SALE_RETURN", returnNo, totalPiecesToRestore, null);
+                            new AuditDAO().log(conn, "sales_return", returnId, "NON_SELLABLE_STOCK",
+                                    "Returned item " + item.getItemName()
+                                            + " was financially credited but not restored to sellable stock because the batch is expired or non-sellable.");
                         }
-                        psLedger.executeUpdate();
                     }
                 }
 
@@ -1937,17 +1953,17 @@ public class SaleDAO {
         return r;
     }
     private void validateReturnQuantities(Connection conn, SaleReturn sr) throws SQLException {
-        String sql = "SELECT COALESCE(quantity, 0) AS quantity, COALESCE(loose_quantity, 0) AS loose_quantity, "
-                + "COALESCE(free_quantity, 0) AS free_quantity, COALESCE(unit_ratio, 1) AS unit_ratio "
-                + "FROM sales_item WHERE id = ? AND sales_id = ? AND tenant_id = ? FOR UPDATE";
+        String sql = "SELECT COALESCE(si.quantity, 0) AS quantity, COALESCE(si.loose_quantity, 0) AS loose_quantity, "
+                + "COALESCE(si.free_quantity, 0) AS free_quantity, COALESCE(si.unit_ratio, 1) AS unit_ratio, "
+                + "i.net_content, u.unit_code "
+                + "FROM sales_item si "
+                + "JOIN item i ON si.item_id = i.id AND i.tenant_id = si.tenant_id "
+                + "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id "
+                + "WHERE si.id = ? AND si.sales_id = ? AND si.tenant_id = ? FOR UPDATE";
         String resolveSql = "SELECT id FROM sales_item WHERE sales_id = ? AND item_id = ? "
                 + "AND tenant_id = ? AND (? IS NULL OR batch_no = ?) ORDER BY id LIMIT 1 FOR UPDATE";
-        String priorSql = "SELECT COALESCE(SUM((quantity * COALESCE(unit_ratio, 1)) "
-                + "+ loose_quantity + (free_quantity * COALESCE(unit_ratio, 1))), 0) "
-                + "FROM sales_return_item WHERE sales_item_id = ? AND tenant_id = ?";
         try (PreparedStatement itemPs = conn.prepareStatement(sql);
-             PreparedStatement resolvePs = conn.prepareStatement(resolveSql);
-             PreparedStatement priorPs = conn.prepareStatement(priorSql)) {
+             PreparedStatement resolvePs = conn.prepareStatement(resolveSql)) {
             int tenantId = TenantContext.getCurrentTenantId();
             for (SaleReturnItem item : sr.getItems()) {
                 if (item.getSalesItemId() <= 0) {
@@ -1970,18 +1986,17 @@ public class SaleDAO {
                     if (!rs.next()) {
                         throw new SQLException("Sales return line does not belong to the selected invoice.");
                     }
-                    BigDecimal ratio = defaultDecimal(rs.getBigDecimal("unit_ratio"), BigDecimal.ONE);
-                    BigDecimal sold = defaultDecimal(rs.getBigDecimal("quantity"), BigDecimal.ZERO).multiply(ratio)
-                            .add(defaultDecimal(rs.getBigDecimal("loose_quantity"), BigDecimal.ZERO))
-                            .add(defaultDecimal(rs.getBigDecimal("free_quantity"), BigDecimal.ZERO).multiply(ratio));
-                    priorPs.setInt(1, item.getSalesItemId());
-                    priorPs.setInt(2, tenantId);
-                    BigDecimal prior;
-                    try (ResultSet priorRs = priorPs.executeQuery()) {
-                        priorRs.next();
-                        prior = priorRs.getBigDecimal(1);
-                        if (prior == null) prior = BigDecimal.ZERO;
-                    }
+                    String netContent = JdbcUtil.safeGetString(rs, "net_content");
+                    String unitCode = JdbcUtil.safeGetString(rs, "unit_code");
+                    String packingDisplay = com.saitech.pos.model.Item.formatPackingDisplay(netContent, unitCode);
+                    BigDecimal ratio = PharmacyQuantityUtil.effectiveStockMultiplier(
+                            null, defaultDecimal(rs.getBigDecimal("unit_ratio"), BigDecimal.ONE), packingDisplay, unitCode);
+                    item.setUnitRatio(ratio);
+                    item.setNetContent(packingDisplay);
+                    BigDecimal sold = BigDecimal.valueOf(PharmacyQuantityUtil.computeStockUnits(
+                            rs.getInt("quantity"), rs.getInt("free_quantity"), rs.getInt("loose_quantity"),
+                            ratio, packingDisplay, unitCode));
+                    BigDecimal prior = BigDecimal.valueOf(calculateReturnedStockUnits(conn, item.getSalesItemId(), tenantId));
                     BigDecimal requested = BigDecimal.valueOf(item.getTotalPieces());
                     if (requested.compareTo(BigDecimal.ZERO) <= 0 || requested.compareTo(sold.subtract(prior).max(BigDecimal.ZERO)) > 0) {
                         throw new SQLException("Requested return quantity exceeds the remaining quantity for sales line " + item.getSalesItemId());
@@ -1992,22 +2007,39 @@ public class SaleDAO {
     }
 
     public int getAlreadyReturnedQuantity(int salesItemId) {
-        String sql = "SELECT COALESCE(SUM((quantity * COALESCE(unit_ratio, 1)) + loose_quantity "
-                + "+ (free_quantity * COALESCE(unit_ratio, 1))), 0) "
-                + "FROM sales_return_item WHERE sales_item_id = ? AND tenant_id = ?";
-        try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, salesItemId);
-            ps.setInt(2, TenantContext.getCurrentTenantId());
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getInt(1);
-                }
-            }
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            return calculateReturnedStockUnits(conn, salesItemId, TenantContext.getCurrentTenantId());
         } catch (SQLException e) {
             logger.error("Error checking returned quantity for sales item: {}", salesItemId, e);
         }
         return 0;
+    }
+
+    private int calculateReturnedStockUnits(Connection conn, int salesItemId, int tenantId) throws SQLException {
+        String sql = "SELECT COALESCE(sri.quantity, 0) AS quantity, COALESCE(sri.loose_quantity, 0) AS loose_quantity, "
+                + "COALESCE(sri.free_quantity, 0) AS free_quantity, COALESCE(sri.unit_ratio, si.unit_ratio, 1) AS unit_ratio, "
+                + "i.net_content, u.unit_code "
+                + "FROM sales_return_item sri "
+                + "JOIN sales_item si ON sri.sales_item_id = si.id AND si.tenant_id = sri.tenant_id "
+                + "JOIN item i ON si.item_id = i.id AND i.tenant_id = si.tenant_id "
+                + "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id "
+                + "WHERE sri.sales_item_id = ? AND sri.tenant_id = ?";
+        int total = 0;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, salesItemId);
+            ps.setInt(2, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String netContent = JdbcUtil.safeGetString(rs, "net_content");
+                    String unitCode = JdbcUtil.safeGetString(rs, "unit_code");
+                    total += PharmacyQuantityUtil.computeStockUnits(
+                            rs.getInt("quantity"), rs.getInt("free_quantity"), rs.getInt("loose_quantity"),
+                            JdbcUtil.safeGetBigDecimal(rs, "unit_ratio"),
+                            com.saitech.pos.model.Item.formatPackingDisplay(netContent, unitCode), unitCode);
+                }
+            }
+        }
+        return total;
     }
 
     private int resolveCurrentBatchId(Connection conn, int itemId, String batchNo, int tenantId) throws SQLException {
@@ -2027,6 +2059,35 @@ public class SaleDAO {
             }
         }
         return 0;
+    }
+
+    private boolean isReturnBatchSellable(Connection conn, int batchId, int itemId, String batchNo,
+                                          LocalDate returnDate, int tenantId) throws SQLException {
+        if (batchId <= 0 && (batchNo == null || batchNo.isBlank())) {
+            return true;
+        }
+        String sql = batchId > 0
+                ? "SELECT expiry_date FROM item_batch WHERE id = ? AND tenant_id = ?"
+                : "SELECT expiry_date FROM item_batch WHERE item_id = ? AND batch_no = ? AND tenant_id = ? " +
+                "ORDER BY expiry_date ASC NULLS LAST, created_at ASC NULLS LAST, id ASC LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (batchId > 0) {
+                ps.setInt(1, batchId);
+                ps.setInt(2, tenantId);
+            } else {
+                ps.setInt(1, itemId);
+                ps.setString(2, batchNo);
+                ps.setInt(3, tenantId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return false;
+                }
+                Date expiryDate = rs.getDate("expiry_date");
+                LocalDate effectiveDate = returnDate != null ? returnDate : LocalDate.now();
+                return expiryDate == null || !expiryDate.toLocalDate().isBefore(effectiveDate);
+            }
+        }
     }
 
     private int resolveSaleBatchId(Connection conn, int salesItemId, int tenantId, int itemId, String batchNo)

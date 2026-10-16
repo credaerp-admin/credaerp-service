@@ -655,11 +655,10 @@ public class POSController implements Initializable {
      * The actual count ("7 TABS" -> 7) is parsed from netContent as a fallback.
      */
     private int parsePackCount(SaleItem si) {
-        BigDecimal ratio = si.getUnitRatio();
-        if (ratio != null && ratio.compareTo(BigDecimal.ONE) > 0) {
-            return ratio.intValue();
-        }
-        return parsePackCountFromText(si.getNetContent());
+        return com.saitech.pos.util.PharmacyQuantityUtil.effectiveStockMultiplier(
+                null, si.getUnitRatio(), si.getNetContent(), null)
+                .setScale(0, RoundingMode.HALF_UP)
+                .intValue();
     }
 
     /**
@@ -1411,11 +1410,7 @@ public class POSController implements Initializable {
             saleItem.setQuantity(1);
             saleItem.setLooseQuantity(0);
             saleItem.setLoose(item.isLooseSale() && item.isLooseSaleEligible());
-            // Set unit_ratio from the pack count in netContent (e.g. "7 TABS" → 7).
-            // Option A locks item.ratio=1, and getStockMultiplier() returns 1 for
-            // non-loose-sale items. Parsing from netContent ensures the correct
-            // multiplier is stored in the DB for invoices, reports, and analytics.
-            saleItem.setUnitRatio(BigDecimal.valueOf(parsePackCountFromText(item.getPackingDisplay())));
+            saleItem.setUnitRatio(item.getEffectivePackSize());
             saleItem.setDiscountPercent(BigDecimal.ZERO);
             saleItem.setTaxPercent(item.getTaxPercentage() != null ? item.getTaxPercentage() : BigDecimal.ZERO);
             saleItem.setCessPercent(item.getCessPercent() != null ? item.getCessPercent() : BigDecimal.ZERO);
@@ -1782,6 +1777,14 @@ public class POSController implements Initializable {
             showAlert("Add items before configuring split tender.", Alert.AlertType.WARNING);
             return;
         }
+        BigDecimal advanceApplied = SalePaymentUtil.amountForMode(configuredPayments, SalePaymentUtil.MODE_ADVANCE);
+        if (advanceApplied.compareTo(BigDecimal.ZERO) <= 0
+                && activeAdvanceAmountPaid != null
+                && activeAdvanceAmountPaid.compareTo(BigDecimal.ZERO) > 0) {
+            advanceApplied = activeAdvanceAmountPaid.min(currentNetTotal);
+        }
+        BigDecimal payableAmount = currentNetTotal.subtract(advanceApplied).max(BigDecimal.ZERO);
+        final BigDecimal advanceAppliedForSplit = advanceApplied;
 
         Dialog<List<SalePayment>> dialog = new Dialog<>();
         dialog.setTitle("Split Tender");
@@ -1790,7 +1793,7 @@ public class POSController implements Initializable {
         dialog.getDialogPane().setId("splitTenderDialog");
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
 
-        TextField cashField = createPaymentAmountField(prefillAmount("Cash", currentNetTotal));
+        TextField cashField = createPaymentAmountField(prefillAmount("Cash", payableAmount));
         TextField cardField = createPaymentAmountField(prefillAmount("Card", BigDecimal.ZERO));
         TextField upiField = createPaymentAmountField(prefillAmount("UPI", BigDecimal.ZERO));
         TextField creditField = createPaymentAmountField(prefillAmount("Credit", BigDecimal.ZERO));
@@ -1812,12 +1815,10 @@ public class POSController implements Initializable {
         grid.addRow(2, new Label("UPI"), upiField);
         grid.addRow(3, new Label("Credit"), creditField);
 
-        BigDecimal payableAmount = currentNetTotal;
         String headerText;
-        if (activeAdvanceAmountPaid != null && activeAdvanceAmountPaid.compareTo(BigDecimal.ZERO) > 0) {
-            payableAmount = currentNetTotal.subtract(activeAdvanceAmountPaid).max(BigDecimal.ZERO);
+        if (advanceApplied.compareTo(BigDecimal.ZERO) > 0) {
             headerText = String.format("Bill Total: Rs. %,.2f | Advance Paid: Rs. %,.2f | Payable: Rs. %,.2f", 
-                    currentNetTotal, activeAdvanceAmountPaid, payableAmount);
+                    currentNetTotal, advanceApplied, payableAmount);
         } else {
             headerText = String.format("Amount payable: Rs. %,.2f", currentNetTotal);
         }
@@ -1831,11 +1832,15 @@ public class POSController implements Initializable {
         dialog.getDialogPane().setContent(content);
 
         Runnable refreshTotals = () -> {
-            BigDecimal configuredTotal = parseAmount(cashField.getText())
+            BigDecimal configuredTenderTotal = parseAmount(cashField.getText())
                     .add(parseAmount(cardField.getText()))
                     .add(parseAmount(upiField.getText()))
                     .add(parseAmount(creditField.getText()));
-            totalLabel.setText(String.format("Configured total: Rs. %,.2f", configuredTotal));
+            BigDecimal configuredTotal = configuredTenderTotal.add(advanceAppliedForSplit);
+            totalLabel.setText(advanceAppliedForSplit.compareTo(BigDecimal.ZERO) > 0
+                    ? String.format("Configured total: Rs. %,.2f (includes advance Rs. %,.2f)",
+                            configuredTotal, advanceAppliedForSplit)
+                    : String.format("Configured total: Rs. %,.2f", configuredTotal));
             totalLabel.setStyle(configuredTotal.compareTo(currentNetTotal) == 0
                     ? "-fx-text-fill: -t-success; -fx-font-weight: 700;"
                     : "-fx-text-fill: -t-danger; -fx-font-weight: 700;");
@@ -1849,11 +1854,11 @@ public class POSController implements Initializable {
         Button okButton = (Button) dialog.getDialogPane().lookupButton(ButtonType.OK);
         okButton.setId("splitTenderConfirmBtn");
         okButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
-            List<SalePayment> payments = SalePaymentUtil.normalize(List.of(
+            List<SalePayment> payments = buildSplitTenderPayments(advanceAppliedForSplit,
                     new SalePayment("Cash", parseAmount(cashField.getText()), null, null, null),
                     new SalePayment("Card", parseAmount(cardField.getText()), null, null, null),
                     new SalePayment("UPI", parseAmount(upiField.getText()), null, null, null),
-                    new SalePayment("Credit", parseAmount(creditField.getText()), null, null, null)));
+                    new SalePayment("Credit", parseAmount(creditField.getText()), null, null, null));
             BigDecimal configuredTotal = SalePaymentUtil.total(payments);
             if (payments.isEmpty()) {
                 errorLabel.setText("Enter at least one tender amount.");
@@ -1875,11 +1880,11 @@ public class POSController implements Initializable {
             if (buttonType != ButtonType.OK) {
                 return null;
             }
-            return SalePaymentUtil.normalize(List.of(
+            return buildSplitTenderPayments(advanceAppliedForSplit,
                     new SalePayment("Cash", parseAmount(cashField.getText()), null, null, null),
                     new SalePayment("Card", parseAmount(cardField.getText()), null, null, null),
                     new SalePayment("UPI", parseAmount(upiField.getText()), null, null, null),
-                    new SalePayment("Credit", parseAmount(creditField.getText()), null, null, null)));
+                    new SalePayment("Credit", parseAmount(creditField.getText()), null, null, null));
         });
 
         dialog.showAndWait().ifPresent(this::applyConfiguredPayments);
@@ -2752,6 +2757,12 @@ public class POSController implements Initializable {
         if (netAmount == null || netAmount.compareTo(BigDecimal.ZERO) <= 0) {
             return new ArrayList<>();
         }
+        if (activeAdvanceAmountPaid != null && activeAdvanceAmountPaid.compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal advanceApplied = activeAdvanceAmountPaid.min(netAmount);
+            BigDecimal remaining = netAmount.subtract(advanceApplied).max(BigDecimal.ZERO);
+            SalePayment remainingPayment = new SalePayment(paymentMode, remaining, null, null, null);
+            return buildSplitTenderPayments(advanceApplied, remainingPayment);
+        }
         return new ArrayList<>(List.of(new SalePayment(paymentMode, netAmount, null, null, null)));
     }
 
@@ -2777,6 +2788,17 @@ public class POSController implements Initializable {
         TextField field = new TextField(value);
         field.setPromptText("0.00");
         return field;
+    }
+
+    private List<SalePayment> buildSplitTenderPayments(BigDecimal advanceApplied, SalePayment... tenders) {
+        List<SalePayment> payments = new ArrayList<>();
+        if (advanceApplied != null && advanceApplied.compareTo(BigDecimal.ZERO) > 0) {
+            payments.add(new SalePayment(SalePaymentUtil.MODE_ADVANCE, advanceApplied, null, null, null));
+        }
+        if (tenders != null) {
+            payments.addAll(List.of(tenders));
+        }
+        return SalePaymentUtil.normalize(payments);
     }
 
     private BigDecimal parseAmount(String value) {
@@ -3478,7 +3500,7 @@ public class POSController implements Initializable {
                     ? tenderSummary + suffix
                     : appliedCreditSummary + " + " + tenderSummary + suffix);
         } else if (currentTotal.compareTo(BigDecimal.ZERO) > 0) {
-            String tenderSummary = paymentMode + " Rs. " + String.format("%,.2f", currentTotal);
+            String tenderSummary = SalePaymentUtil.summarize(buildActivePayments(currentTotal), paymentMode);
             paymentSummaryLabel.setText(appliedCreditSummary.isBlank()
                     ? tenderSummary
                     : appliedCreditSummary + " + " + tenderSummary);
@@ -4241,7 +4263,7 @@ public class POSController implements Initializable {
                         .findFirst();
                 long alreadyInCart = existingRemoteItem
                         .map(si -> (long) si.getTotalPieces()).orElse(0L);
-                int packCount = Math.max(1, parsePackCountFromText(item.getPackingDisplay()));
+                int packCount = Math.max(1, item.getEffectivePackSize().setScale(0, RoundingMode.HALF_UP).intValue());
                 long requestedStock = alreadyInCart + (long) Math.max(1, qty) * packCount;
                 if (availableStock <= 0 || requestedStock > availableStock) {
                     String message = availableStock <= 0
@@ -4301,8 +4323,7 @@ public class POSController implements Initializable {
                         saleItem.setPurchaseRate(item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO);
                         saleItem.setAvailableQuantity(Integer.MAX_VALUE);
                     }
-                    // Pack size
-                    saleItem.setUnitRatio(BigDecimal.valueOf(parsePackCountFromText(item.getPackingDisplay())));
+                    saleItem.setUnitRatio(item.getEffectivePackSize());
                     saleItem.setQuantity(Math.max(1, qty));
                     saleItem.setLooseQuantity(0);
                     saleItem.setLoose(item.isLooseSale() && item.isLooseSaleEligible());
@@ -4336,7 +4357,7 @@ public class POSController implements Initializable {
                                 m.put("barcode", barcode);
                                 m.put("itemName", itemName);
                                 m.put("packSize", packDisplay);
-                                m.put("packCount", Math.max(1, parsePackCountFromText(packDisplay)));
+                                m.put("packCount", Math.max(1, item.getEffectivePackSize().setScale(0, RoundingMode.HALF_UP).intValue()));
                                 m.put("allowLooseSale", item.isLooseSale() && item.isLooseSaleEligible());
                                 m.put("mrp", item.getMrp() != null ? item.getMrp().toPlainString() : "0");
                                 m.put("lineTotal", acknowledged != null && acknowledged.getNetAmount() != null
