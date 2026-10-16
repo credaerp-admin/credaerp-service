@@ -24,6 +24,7 @@ public class TableFormatUtil {
     private static final DecimalFormat CURRENCY_FORMAT = new DecimalFormat("#,##0.00");
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd-MM-yyyy");
     private static final DateTimeFormatter DATETIME_FORMAT = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
+    private static final DateTimeFormatter EXPIRY_FORMAT = DateTimeFormatter.ofPattern("MM/yy");
 
     /**
      * Shorthand to add a formatted column to a Map-based TableView.
@@ -148,7 +149,7 @@ public class TableFormatUtil {
         if (type == ColumnType.AMOUNT || type == ColumnType.QTY || type == ColumnType.INTEGER) {
             col.getStyleClass().add("col-align-right");
             col.setStyle("-fx-alignment: CENTER-RIGHT;");
-        } else if (isBadgeColumn(col.getText())) {
+        } else if (type == ColumnType.EXPIRY_DATE || isBadgeColumn(col.getText())) {
             col.getStyleClass().add("col-align-center");
             col.setStyle("-fx-alignment: CENTER;");
         } else {
@@ -167,7 +168,7 @@ public class TableFormatUtil {
                 if (type == ColumnType.AMOUNT || type == ColumnType.QTY || type == ColumnType.INTEGER) {
                     setAlignment(Pos.CENTER_RIGHT);
                     textNode.setTextAlignment(TextAlignment.RIGHT);
-                } else if (isBadgeColumn(col.getText())) {
+                } else if (type == ColumnType.EXPIRY_DATE || isBadgeColumn(col.getText())) {
                     setAlignment(Pos.CENTER);
                     textNode.setTextAlignment(TextAlignment.CENTER);
                 } else {
@@ -301,6 +302,17 @@ public class TableFormatUtil {
         }
         if (type == ColumnType.DATE && val instanceof LocalDate) {
             return ((LocalDate) val).format(DATE_FORMAT);
+        }
+        if (type == ColumnType.EXPIRY_DATE) {
+            if (val instanceof LocalDate) return ((LocalDate) val).format(EXPIRY_FORMAT);
+            if (val instanceof java.sql.Date) return ((java.sql.Date) val).toLocalDate().format(EXPIRY_FORMAT);
+            if (val instanceof LocalDateTime) return ((LocalDateTime) val).toLocalDate().format(EXPIRY_FORMAT);
+            if (val != null) {
+                String s = val.toString().trim();
+                if (s.matches("\\d{2}/\\d{2}")) return s;
+                try { return LocalDate.parse(s).format(EXPIRY_FORMAT); } catch (Exception ignored) {}
+                try { return LocalDate.parse(s, DATE_FORMAT).format(EXPIRY_FORMAT); } catch (Exception ignored) {}
+            }
         }
         if (type == ColumnType.DATETIME && val instanceof LocalDateTime) {
             return ((LocalDateTime) val).format(DATETIME_FORMAT);

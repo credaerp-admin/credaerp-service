@@ -272,10 +272,11 @@ public class StreamingReportExportService {
     }
 
     private long streamInventoryValuation(ReportRowWriter writer, int fetchSize) throws Exception {
-        writer.writeHeader(List.of("Item", "Stock (Packs)", "Avg Purchase Rate", "Cost Value", "MRP Value"));
+        writer.writeHeader(List.of("Item", "Stock", "Avg Purchase Rate", "Cost Value", "MRP Value"));
         final String PS_EXPR = ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL;
         String sql = "WITH batch_lines AS (" +
                 " SELECT i.id AS item_id, i.name AS item_name, " +
+                "        SUM(ib.quantity)::bigint AS stock_qty_raw, " +
                 "        SUM(ib.quantity::numeric / " + PS_EXPR + ") AS stock_packs, " +
                 "        SUM((COALESCE(ib.quantity, 0)::numeric / " + PS_EXPR + ") * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
                 "        SUM((COALESCE(ib.quantity, 0)::numeric / " + PS_EXPR + ") * COALESCE(ib.mrp, 0)) AS mrp_value, " +
@@ -287,14 +288,15 @@ public class StreamingReportExportService {
                 " GROUP BY i.id, i.name, i.pack_size, i.ratio, i.net_content" +
                 "), master_only AS (" +
                 " SELECT i.id AS item_id, i.name AS item_name, " +
+                "        i.current_stock::bigint AS stock_qty_raw, " +
                 "        COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + " AS stock_packs, " +
                 "        (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.purchase_rate, 0) AS cost_value, " +
                 "        (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.mrp, 0) AS mrp_value, " +
                 "        COALESCE(i.purchase_rate, 0) AS avg_purchase_rate " +
                 " FROM item i WHERE i.tenant_id = ? AND COALESCE(i.current_stock, 0) > 0 " +
                 "   AND NOT EXISTS (SELECT 1 FROM item_batch ib2 WHERE ib2.item_id = i.id AND ib2.tenant_id = i.tenant_id AND COALESCE(ib2.quantity, 0) > 0)" +
-                ") SELECT item_id, item_name, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM batch_lines WHERE stock_packs > 0 " +
-                "UNION ALL SELECT item_id, item_name, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM master_only WHERE stock_packs > 0 " +
+                ") SELECT item_id, item_name, stock_qty_raw, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM batch_lines WHERE stock_qty_raw > 0 " +
+                "UNION ALL SELECT item_id, item_name, stock_qty_raw, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM master_only WHERE stock_qty_raw > 0 " +
                 "ORDER BY item_name";
         return StreamingJdbcTemplate.streamQuery(sql, ps -> {
             int tenantId = TenantContext.getCurrentTenantId();
@@ -303,7 +305,7 @@ public class StreamingReportExportService {
         }, rs -> {
             writer.writeRow(List.of(
                     JdbcUtil.safeGetString(rs, "item_name"),
-                    plain(JdbcUtil.safeGetBigDecimal(rs, "stock_packs")),
+                    plain(JdbcUtil.safeGetBigDecimal(rs, "stock_qty_raw")),
                     money(JdbcUtil.safeGetBigDecimal(rs, "avg_purchase_rate")),
                     money(JdbcUtil.safeGetBigDecimal(rs, "cost_value")),
                     money(JdbcUtil.safeGetBigDecimal(rs, "mrp_value"))

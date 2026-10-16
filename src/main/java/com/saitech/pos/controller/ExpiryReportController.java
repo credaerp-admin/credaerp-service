@@ -97,7 +97,7 @@ public class ExpiryReportController implements Initializable {
                     setText(null);
                     setStyle("");
                 } else {
-                    setText(date.format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
+                    setText(date.format(DateTimeFormatter.ofPattern("MM/yy")));
                     if (date.isBefore(LocalDate.now())) {
                         setStyle("-fx-text-fill: #EF4444; -fx-font-weight: bold;"); // Expired - Red
                     } else if (date.isBefore(LocalDate.now().plusDays(15))) {
@@ -181,7 +181,11 @@ public class ExpiryReportController implements Initializable {
                     }
                     filtered.add(batch);
                     BigDecimal mrp = batch.getMrp() != null ? batch.getMrp() : BigDecimal.ZERO;
-                    totalValue = totalValue.add(mrp.multiply(BigDecimal.valueOf(batch.getQuantity())));
+                    BigDecimal effectivePackSize = batch.getEffectivePackSize();
+                    BigDecimal packs = (effectivePackSize != null && effectivePackSize.compareTo(BigDecimal.ONE) > 0)
+                            ? BigDecimal.valueOf(batch.getQuantity()).divide(effectivePackSize, 4, java.math.RoundingMode.HALF_UP)
+                            : BigDecimal.valueOf(batch.getQuantity());
+                    totalValue = totalValue.add(mrp.multiply(packs));
                 }
                 return new ExpiryReportData(filtered, filtered.size(), totalValue);
             }

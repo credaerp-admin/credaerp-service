@@ -54,6 +54,7 @@ public class ReportGenerationServiceTest {
         List<String> row = result.data.get(0);
         assertEquals("Paracetamol", row.get(0));
         assertEquals("50", row.get(3));
+        assertEquals("50.00", row.get(5).replace("Rs. ", "").trim());
         assertTrue(row.get(6).equals("WARNING") || row.get(6).equals("EXPIRED"));
     }
 

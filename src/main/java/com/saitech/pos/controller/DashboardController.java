@@ -234,15 +234,15 @@ public class DashboardController implements Initializable {
             expiryBatchCol.setCellValueFactory(new PropertyValueFactory<>("batchNo"));
             expiryDateCol.setCellValueFactory(cellData -> {
                 java.time.LocalDate d = cellData.getValue().getExpiryDate();
-                return new SimpleStringProperty(d != null ? d.format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "");
+                return new SimpleStringProperty(d != null ? d.format(DateTimeFormatter.ofPattern("MM/yy")) : "");
             });
             expiryDateCol.setComparator((s1, s2) -> {
                 if (s1 == null && s2 == null) return 0;
                 if (s1 == null) return 1;
                 if (s2 == null) return -1;
                 try {
-                    java.time.LocalDate d1 = java.time.LocalDate.parse(s1, DateTimeFormatter.ofPattern("dd-MM-yyyy"));
-                    java.time.LocalDate d2 = java.time.LocalDate.parse(s2, DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+                    java.time.YearMonth d1 = java.time.YearMonth.parse(s1, DateTimeFormatter.ofPattern("MM/yy"));
+                    java.time.YearMonth d2 = java.time.YearMonth.parse(s2, DateTimeFormatter.ofPattern("MM/yy"));
                     return d1.compareTo(d2);
                 } catch (Exception e) {
                     return s1.compareTo(s2);

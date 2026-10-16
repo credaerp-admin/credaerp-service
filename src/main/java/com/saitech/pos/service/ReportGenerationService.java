@@ -174,10 +174,16 @@ public class ReportGenerationService {
         List<ItemBatch> batches = itemDAO.getExpiringSoonBatches(90);
         List<List<String>> data = new ArrayList<>();
         for (ItemBatch b : batches) {
+            BigDecimal effectivePackSize = b.getEffectivePackSize();
+            BigDecimal packs = (effectivePackSize != null && effectivePackSize.compareTo(BigDecimal.ONE) > 0)
+                    ? new BigDecimal(b.getQuantity()).divide(effectivePackSize, 4, java.math.RoundingMode.HALF_UP)
+                    : new BigDecimal(b.getQuantity());
+            BigDecimal mrpValue = b.getMrp() != null ? b.getMrp().multiply(packs) : BigDecimal.ZERO;
+
             List<String> row = Arrays.asList(
                 b.getItemName(), b.getNetContent(), b.getBatchNo(), String.valueOf(b.getQuantity()),
                 b.getExpiryDate().format(DateTimeFormatter.ofPattern("MM/yy")),
-                formatAmount(b.getMrp().multiply(new BigDecimal(b.getQuantity()))),
+                formatAmount(mrpValue),
                 b.getExpiryDate().isBefore(LocalDate.now()) ? "EXPIRED" : "WARNING"
             );
             data.add(row);
@@ -774,18 +780,33 @@ public class ReportGenerationService {
         return new ReportResult(data, metadata);
     }
 
+    private static final DateTimeFormatter EXPIRY_DATE_FORMAT = DateTimeFormatter.ofPattern("MM/yy");
+
     private ReportResult mapExtendedRecordsToData(List<Map<String, Object>> recs, ReportColumn[] cols) {
         List<List<String>> data = new ArrayList<>();
         Map<List<String>, ReportMetadata> metadata = new IdentityHashMap<>();
         for (Map<String, Object> r : recs) {
             List<String> row = new ArrayList<>();
-            for (ReportColumn c : cols) row.add(formatVal(r.get(c.key()), c.type()));
+            for (ReportColumn c : cols) {
+                if (c.type() == ColumnType.EXPIRY_DATE || isExpiryColumn(c)) {
+                    row.add(formatExpiry(r.get(c.key())));
+                } else {
+                    row.add(formatVal(r.get(c.key()), c.type()));
+                }
+            }
             data.add(row);
             if (r.containsKey("purchase_id") && r.get("purchase_id") != null) metadata.put(row, new ReportMetadata((Integer) r.get("purchase_id"), "PURCHASE", null));
             else if (r.containsKey("sales_invoice_id") && r.get("sales_invoice_id") != null) metadata.put(row, new ReportMetadata((Integer) r.get("sales_invoice_id"), "SALE", null));
             else if (r.containsKey("id") && r.get("id") != null) metadata.put(row, new ReportMetadata((Integer) r.get("id"), Objects.toString(r.get("type"), "SALE"), null));
         }
         return new ReportResult(data, metadata);
+    }
+
+    private boolean isExpiryColumn(ReportColumn c) {
+        if (c == null) return false;
+        String key = c.key() != null ? c.key().toLowerCase() : "";
+        String name = c.name() != null ? c.name().toLowerCase() : "";
+        return key.contains("expiry") || name.contains("expiry");
     }
 
     // --- Helper Methods ---
@@ -818,7 +839,28 @@ public class ReportGenerationService {
 
     private String formatVal(Object v, ColumnType t) {
         if (v == null) return "-";
-        return switch (t) { case DATE -> formatD(v); case DATETIME -> formatDT(v); case AMOUNT -> formatAmount(v); case QTY -> formatQuantity(v); case INTEGER -> v.toString(); default -> v.toString(); };
+        return switch (t) {
+            case DATE -> formatD(v);
+            case EXPIRY_DATE -> formatExpiry(v);
+            case DATETIME -> formatDT(v);
+            case AMOUNT -> formatAmount(v);
+            case QTY -> formatQuantity(v);
+            case INTEGER -> v.toString();
+            default -> v.toString();
+        };
+    }
+
+    private String formatExpiry(Object v) {
+        if (v == null) return "-";
+        if (v instanceof LocalDate) return ((LocalDate) v).format(EXPIRY_DATE_FORMAT);
+        if (v instanceof java.sql.Date) return ((java.sql.Date) v).toLocalDate().format(EXPIRY_DATE_FORMAT);
+        if (v instanceof LocalDateTime) return ((LocalDateTime) v).toLocalDate().format(EXPIRY_DATE_FORMAT);
+        String s = v.toString().trim();
+        if (s.isBlank() || s.equals("-")) return "-";
+        if (s.matches("\\d{2}/\\d{2}")) return s;
+        try { return LocalDate.parse(s).format(EXPIRY_DATE_FORMAT); } catch (Exception ignored) {}
+        try { return LocalDate.parse(s, DateTimeFormatter.ofPattern("dd-MM-yyyy")).format(EXPIRY_DATE_FORMAT); } catch (Exception ignored) {}
+        return s;
     }
 
     private String formatAmount(Object v) {

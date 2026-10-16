@@ -289,7 +289,7 @@ public class ExpiryIssueController {
         expiryDateCol.setCellValueFactory(cellData -> {
             LocalDate date = cellData.getValue().getExpiryDate();
             return new SimpleStringProperty(date != null ?
-                    date.format(DateTimeFormatter.ofPattern("dd-MM-yyyy")) : "");
+                    date.format(DateTimeFormatter.ofPattern("MM/yy")) : "");
         });
 
         quantityCol.setCellValueFactory(new PropertyValueFactory<>("quantity"));

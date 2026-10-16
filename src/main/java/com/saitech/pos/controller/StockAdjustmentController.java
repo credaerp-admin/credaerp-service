@@ -94,7 +94,7 @@ public class StockAdjustmentController {
         expiryCol.setCellValueFactory(cellData -> {
             LocalDate date = cellData.getValue().getExpiryDate();
             return new SimpleStringProperty(date != null
-                    ? date.format(DateTimeFormatter.ofPattern("dd-MM-yyyy"))
+                    ? date.format(DateTimeFormatter.ofPattern("MM/yy"))
                     : "");
         });
 

@@ -43,6 +43,7 @@ public class ReportTableConfigurator {
 
     private static double getFixed_Width(ColumnType type) {
         if (type == ColumnType.DATE || type == ColumnType.DATETIME) return WIDTH_DATE;
+        if (type == ColumnType.EXPIRY_DATE) return WIDTH_QTY;
         if (type == ColumnType.AMOUNT) return WIDTH_AMOUNT;
         if (type == ColumnType.QTY) return WIDTH_QTY;
         if (type == ColumnType.INTEGER) return WIDTH_INT;

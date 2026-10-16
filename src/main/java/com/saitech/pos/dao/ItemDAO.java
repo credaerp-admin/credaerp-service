@@ -713,7 +713,7 @@ public class ItemDAO {
 
     public List<ItemBatch> getBatchesForItem(int itemId) {
         List<ItemBatch> batches = new ArrayList<>();
-        String sql = "SELECT ib.*, i.name as item_name, i.net_content, v.name as vendor_name FROM item_batch ib " +
+        String sql = "SELECT ib.*, i.name as item_name, i.net_content, i.pack_size, i.ratio, v.name as vendor_name FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id " +
                 "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = ib.tenant_id " +
                 "WHERE ib.item_id = ? AND ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ? " +
@@ -739,6 +739,11 @@ public class ItemDAO {
                     batch.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
                     batch.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                     batch.setNetContent(JdbcUtil.safeGetString(rs, "net_content"));
+                    BigDecimal psVal = JdbcUtil.safeGetBigDecimal(rs, "pack_size");
+                    if (psVal == null || psVal.compareTo(BigDecimal.ONE) <= 0) {
+                        psVal = JdbcUtil.safeGetBigDecimal(rs, "ratio");
+                    }
+                    batch.setPackSize(psVal);
                     batches.add(batch);
                 }
             }
@@ -1008,7 +1013,7 @@ public class ItemDAO {
         List<ItemBatch> batches = new ArrayList<>();
         LocalDate expiryThreshold = LocalDate.now().plusDays(days);
 
-        StringBuilder sql = new StringBuilder("SELECT ib.*, i.name as item_name, i.net_content, v.name as vendor_name FROM item_batch ib " +
+        StringBuilder sql = new StringBuilder("SELECT ib.*, i.name as item_name, i.net_content, i.pack_size, i.ratio, v.name as vendor_name FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id " +
                 "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = ib.tenant_id " +
                 "WHERE ib.expiry_date <= ? AND ib.quantity > 0 AND i.tenant_id = ? AND ib.tenant_id = ? " +
@@ -1040,6 +1045,11 @@ public class ItemDAO {
                     batch.setPurchaseRate(JdbcUtil.safeGetBigDecimal(rs, "purchase_rate"));
                     batch.setMrp(JdbcUtil.safeGetBigDecimal(rs, "mrp"));
                     batch.setNetContent(JdbcUtil.safeGetString(rs, "net_content"));
+                    BigDecimal psVal = JdbcUtil.safeGetBigDecimal(rs, "pack_size");
+                    if (psVal == null || psVal.compareTo(BigDecimal.ONE) <= 0) {
+                        psVal = JdbcUtil.safeGetBigDecimal(rs, "ratio");
+                    }
+                    batch.setPackSize(psVal);
                     batches.add(batch);
                 }
             }

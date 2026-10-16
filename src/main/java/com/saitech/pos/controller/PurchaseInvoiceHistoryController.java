@@ -312,7 +312,7 @@ public class PurchaseInvoiceHistoryController implements Initializable {
                         item.getItemName() != null ? (item.getItemName().length() > 23 ? item.getItemName().substring(0, 23) + ".." : item.getItemName()) : "Unknown",
                         item.getHsnCode() != null ? item.getHsnCode() : "-",
                         item.getBatchNo() != null ? item.getBatchNo() : "-",
-                        item.getExpiryDate() != null ? item.getExpiryDate().toString() : "N/A",
+                        item.getExpiryDate() != null ? item.getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "N/A",
                         String.valueOf(item.getQuantity()),
                         item.getFreeQuantity(),
                         item.getPurchaseRate() != null ? item.getPurchaseRate() : "0.00",

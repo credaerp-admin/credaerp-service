@@ -444,7 +444,7 @@ public class ReportsController implements Initializable {
                         item.getItemName() != null ? (item.getItemName().length() > 23 ? item.getItemName().substring(0, 23) + ".." : item.getItemName()) : "Unknown",
                         item.getHsnCode() != null ? item.getHsnCode() : "-",
                         item.getBatchNo() != null ? item.getBatchNo() : "-",
-                        item.getExpiryDate() != null ? item.getExpiryDate().toString() : "N/A",
+                        item.getExpiryDate() != null ? formatExpiry(item.getExpiryDate()) : "N/A",
                         String.valueOf(item.getQuantity()),
                         item.getPurchaseRate() != null ? item.getPurchaseRate() : "0.00",
                         item.getTaxPercent() != null ? item.getTaxPercent() + "%" : "0%",
@@ -755,7 +755,7 @@ public class ReportsController implements Initializable {
                 new ReportColumn("Item", "item_name", 0.174, ColumnType.TEXT), 
                 new ReportColumn("Net Content", "net_content", 0.078, ColumnType.TEXT), 
                 new ReportColumn("Batch", "batch_no", 0.087, ColumnType.TEXT), 
-                new ReportColumn("Expiry", "expiry_date", 0.078, ColumnType.DATE), 
+                new ReportColumn("Expiry", "expiry_date", 0.078, ColumnType.EXPIRY_DATE), 
                 new ReportColumn("Stock Qty", "stock_qty", 0.07, ColumnType.QTY), 
                 new ReportColumn("Purchase Rate", "purchase_rate", 0.087, ColumnType.AMOUNT), 
                 new ReportColumn("MRP", "mrp", 0.078, ColumnType.AMOUNT), 
@@ -786,7 +786,7 @@ public class ReportsController implements Initializable {
                 new ReportColumn("Reserved", "reserved_qty", 0.061, ColumnType.QTY), 
                 new ReportColumn("Received", "received_qty", 0.061, ColumnType.QTY), 
                 new ReportColumn("Batch", "batch_no", 0.078, ColumnType.TEXT), 
-                new ReportColumn("Expiry", "expiry_date", 0.078, ColumnType.DATE), 
+                new ReportColumn("Expiry", "expiry_date", 0.078, ColumnType.EXPIRY_DATE), 
                 new ReportColumn("Purchase Invoice", "purchase_invoice_no", 0.087, ColumnType.TEXT), 
                 new ReportColumn("Sale Invoice", "sale_invoice_no", 0.087, ColumnType.TEXT), 
                 new ReportColumn("Item Status", "item_status", 0.078, ColumnType.TEXT), 
@@ -821,7 +821,7 @@ public class ReportsController implements Initializable {
                 new ReportColumn("Item", "item_name", 0.191, ColumnType.TEXT), 
                 new ReportColumn("Net Content", "net_content", 0.087, ColumnType.TEXT), 
                 new ReportColumn("Batch", "batch_no", 0.104, ColumnType.TEXT), 
-                new ReportColumn("Expiry", "expiry_date", 0.096, ColumnType.DATE),
+                new ReportColumn("Expiry", "expiry_date", 0.096, ColumnType.EXPIRY_DATE),
                 new ReportColumn("Qty", "quantity", 0.078, ColumnType.QTY),
                 new ReportColumn("Cost (Ex. GST)", "stock_value", 0.104, ColumnType.AMOUNT),
                 new ReportColumn("Age (Days)", "age_in_days", 0.087, ColumnType.INTEGER),
@@ -1330,7 +1330,7 @@ public class ReportsController implements Initializable {
         addColumn("Inv No", 0, 0.096); addColumn("Date", 1, 0.078, ColumnType.DATE); addColumn("Customer", 2, 0.113); addColumn("Phone", 3, 0.087); addColumn("Doctor", 4, 0.096); addColumn("Gross", 5, 0.078, ColumnType.AMOUNT); addColumn("Disc", 6, 0.07, ColumnType.AMOUNT); addColumn("Net", 7, 0.087, ColumnType.AMOUNT);
     }
     private void setupInventoryColumns() {
-        addColumn("Med Name", 0, 0.174); addColumn("Net Content", 1, 0.087); addColumn("Batch", 2, 0.087); addColumn("Qty", 3, 0.052, ColumnType.QTY); addColumn("Expiry", 4, 0.078, ColumnType.DATE); addColumn("Value", 5, 0.087, ColumnType.AMOUNT); addColumn("Status", 6, 0.087);
+        addColumn("Med Name", 0, 0.174); addColumn("Net Content", 1, 0.087); addColumn("Batch", 2, 0.087); addColumn("Qty", 3, 0.052, ColumnType.QTY); addColumn("Expiry", 4, 0.078, ColumnType.EXPIRY_DATE); addColumn("Value", 5, 0.087, ColumnType.AMOUNT); addColumn("Status", 6, 0.087);
     }
     private void setupHsnColumns() {
         addColumn("Classification", 0, 0.08);
@@ -4083,6 +4083,22 @@ public class ReportsController implements Initializable {
         if (v instanceof java.sql.Date sqlDate) return sqlDate.toLocalDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));
         return "-";
     }
+    private static final DateTimeFormatter EXPIRY_DATE_FORMAT = DateTimeFormatter.ofPattern("MM/yy");
+
+    private String formatExpiry(Object v) {
+        if (v == null) return "-";
+        if (v instanceof LocalDate date) return date.format(EXPIRY_DATE_FORMAT);
+        if (v instanceof java.sql.Date sqlDate) return sqlDate.toLocalDate().format(EXPIRY_DATE_FORMAT);
+        if (v instanceof LocalDateTime dateTime) return dateTime.toLocalDate().format(EXPIRY_DATE_FORMAT);
+        if (v instanceof Timestamp timestamp) return timestamp.toLocalDateTime().toLocalDate().format(EXPIRY_DATE_FORMAT);
+        String s = v.toString().trim();
+        if (s.isBlank() || s.equals("-")) return "-";
+        if (s.matches("\\d{2}/\\d{2}")) return s;
+        try { return LocalDate.parse(s).format(EXPIRY_DATE_FORMAT); } catch (Exception ignored) {}
+        try { return LocalDate.parse(s, DateTimeFormatter.ofPattern("dd-MM-yyyy")).format(EXPIRY_DATE_FORMAT); } catch (Exception ignored) {}
+        return s;
+    }
+
     private String formatDT(Object v) {
         if (v instanceof LocalDateTime dateTime) return dateTime.format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"));
         if (v instanceof Timestamp timestamp) return timestamp.toLocalDateTime().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"));
@@ -4120,6 +4136,7 @@ public class ReportsController implements Initializable {
         if (v == null) return "-";
         return switch (t) {
             case DATE -> formatD(v);
+            case EXPIRY_DATE -> formatExpiry(v);
             case DATETIME -> formatDT(v);
             case AMOUNT -> formatAmount(v);
             case QTY -> formatQuantity(v);
@@ -4611,7 +4628,11 @@ public class ReportsController implements Initializable {
                 ObservableList<String> row = FXCollections.observableArrayList();
                 for (com.saitech.pos.model.ReportColumn col : columns) {
                     Object val = record.get(col.key());
-                    row.add(val != null ? val.toString() : "");
+                    if (col.type() == ColumnType.EXPIRY_DATE || (col.key() != null && col.key().toLowerCase().contains("expiry")) || (col.name() != null && col.name().toLowerCase().contains("expiry"))) {
+                        row.add(formatExpiry(val));
+                    } else {
+                        row.add(val != null ? val.toString() : "");
+                    }
                 }
                 data.add(row);
             }

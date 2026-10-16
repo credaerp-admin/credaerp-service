@@ -67,7 +67,7 @@ public class ExpiryController {
                     setText(null);
                     setStyle("");
                 } else {
-                    setText(date.toString());
+                    setText(date.format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")));
                     setTextFill(javafx.scene.paint.Color.RED);
                     setStyle("-fx-font-weight: bold;");
                 }

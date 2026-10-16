@@ -836,7 +836,7 @@ public class ExtendedReportDAO {
         String sql = "SELECT COALESCE(NULLIF(TRIM(g.name), ''), NULLIF(TRIM(c.name), ''), " +
                 "NULLIF(TRIM(b.name), ''), 'Ungrouped') AS group_name, " +
                 "COUNT(DISTINCT i.id) AS item_count, " +
-                "SUM(COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") AS stock_qty, " +
+                "SUM(COALESCE(ib.quantity, 0)) AS stock_qty, " +
                 "SUM((COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
                 "SUM((COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.mrp, 0)) AS mrp_value " +
                 "FROM item i " +
@@ -972,10 +972,12 @@ public class ExtendedReportDAO {
                     Map<String, Object> row = new LinkedHashMap<>();
                     row.put("item_id", JdbcUtil.safeGetInt(rs, "item_id"));
                     row.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
-                    // stock_qty = PACK-equivalent quantity (strips/boxes), not raw tablets
+                    // stock_qty = NET quantity (tablets/units), stock_packs = PACK-equivalent quantity (strips/boxes)
+                    BigDecimal stockQtyRaw = JdbcUtil.safeGetBigDecimal(rs, "stock_qty_raw");
                     BigDecimal stockPacks = JdbcUtil.safeGetBigDecimal(rs, "stock_packs");
-                    row.put("stock_qty", stockPacks);
-                    row.put("stock_qty_raw", JdbcUtil.safeGetBigDecimal(rs, "stock_qty_raw"));
+                    row.put("stock_qty", stockQtyRaw);
+                    row.put("stock_packs", stockPacks);
+                    row.put("stock_qty_raw", stockQtyRaw);
                     row.put("cost_value", JdbcUtil.safeGetBigDecimal(rs, "cost_value"));
                     row.put("mrp_value", JdbcUtil.safeGetBigDecimal(rs, "mrp_value"));
                     row.put("avg_purchase_rate", JdbcUtil.safeGetBigDecimal(rs, "avg_purchase_rate"));
@@ -995,7 +997,7 @@ public class ExtendedReportDAO {
                 "i.net_content, " +
                 "COALESCE(ib.batch_no, '-') AS batch_no, " +
                 "ib.expiry_date AS expiry_date, " +
-                "ROUND(COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ", 2) AS stock_qty, " +
+                "COALESCE(ib.quantity, 0)::bigint AS stock_qty, " +
                 "COALESCE(ib.purchase_rate, 0) AS purchase_rate, " +
                 "COALESCE(ib.mrp, 0) AS mrp, " +
                 "((COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
@@ -1793,7 +1795,7 @@ public class ExtendedReportDAO {
                 "    i.net_content, " +
                 "    ib.batch_no, " +
                 "    ib.expiry_date, " +
-                "    ROUND(ib.quantity::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ", 2) AS quantity, " +
+                "    ib.quantity::bigint AS quantity, " +
                 "    ib.purchase_rate, " +
                 "    ((ib.quantity::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * ib.purchase_rate) AS stock_value, " +
                 "    EXTRACT(DAY FROM (CURRENT_TIMESTAMP - ib.created_at)) AS age_in_days, " +

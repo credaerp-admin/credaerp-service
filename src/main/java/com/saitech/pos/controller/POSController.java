@@ -1492,9 +1492,10 @@ public class POSController implements Initializable {
                         taxLabel = String.format("CGST: Rs. %,.2f | SGST: Rs. %,.2f", bd.getCgst(), bd.getSgst());
                     }
 
+                    String expStr = batch.getExpiryDate() != null ? batch.getExpiryDate().format(java.time.format.DateTimeFormatter.ofPattern("MM/yy")) : "-";
                     setText(String.format(
                             "Batch: %s | Vendor: %s | Exp: %s | Qty: %d | MRP: Rs. %,.2f | Price: Rs. %,.2f | %s",
-                            batch.getBatchNo(), vendorLabel, batch.getExpiryDate(), batch.getQuantity(),
+                            batch.getBatchNo(), vendorLabel, expStr, batch.getQuantity(),
                             batch.getMrp(), bd.getTaxableValue(), taxLabel));
                 }
             }
