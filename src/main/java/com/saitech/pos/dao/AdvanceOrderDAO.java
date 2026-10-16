@@ -671,7 +671,7 @@ public class AdvanceOrderDAO {
                 "'AWAITING_PROCUREMENT', 'PARTIALLY_READY', 'READY_FOR_PICKUP') " +
                 "AND tenant_id = ? " +
                 "AND COALESCE(advance_amount_paid, 0) <= 0 " +
-                "AND created_at < CURRENT_TIMESTAMP - (? * INTERVAL '1 day')";
+                "AND created_at::date <= CURRENT_DATE - ?";
         List<Integer> idsToCancel = new ArrayList<>();
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(query)) {

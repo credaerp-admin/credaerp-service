@@ -110,6 +110,7 @@ public class MainController implements Initializable {
     private final TrainingModeService trainingModeService = new TrainingModeService();
     
     private Timeline clock;
+    private Timeline dailyCleanupTimeline;
     private Timeline sessionTimeline;
     private boolean isLoggedOut = false;
     private boolean sessionExpiryDialogShown = false;
@@ -178,6 +179,21 @@ public class MainController implements Initializable {
         }));
         sessionTimeline.setCycleCount(Animation.INDEFINITE);
         sessionTimeline.play();
+        // Daily background cleanup: re-runs auto-cancel + held-sale cleanup
+        // every 24 hours so orders crossing their cancel threshold while the app
+        // is open are processed without needing a restart.
+        dailyCleanupTimeline = new Timeline(new KeyFrame(Duration.hours(24), e ->
+            AppExecutor.runTask(new javafx.concurrent.Task<Void>() {
+                @Override protected Void call() {
+                    new com.saitech.pos.dao.HeldSaleDAO().cleanupExpiredHeldSales();
+                    new com.saitech.pos.dao.AdvanceOrderDAO().autoCancelUnpaidOrders();
+                    return null;
+                }
+            })
+        ));
+        dailyCleanupTimeline.setCycleCount(Animation.INDEFINITE);
+        dailyCleanupTimeline.play();
+
 
         // Register global keyboard shortcuts after scene is ready
         javafx.application.Platform.runLater(this::registerGlobalShortcuts);
@@ -549,6 +565,9 @@ public class MainController implements Initializable {
             if (sessionTimeline != null) {
                 sessionTimeline.stop();
             }
+            if (dailyCleanupTimeline != null) {
+                dailyCleanupTimeline.stop();
+            }
             javafx.application.Platform.runLater(() -> {
                 if (isLoggedOut) return;
                 Alert alert = new Alert(Alert.AlertType.WARNING);
@@ -772,6 +791,7 @@ public class MainController implements Initializable {
 
         if (clock != null) clock.stop();
         if (sessionTimeline != null) sessionTimeline.stop();
+        if (dailyCleanupTimeline != null) dailyCleanupTimeline.stop();
 
         if (SessionManager.getCurrentUser() != null && TenantContext.getOptionalTenantId() != null) {
             auditDAO.log("app_user",

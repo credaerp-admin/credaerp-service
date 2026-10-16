@@ -805,8 +805,8 @@ public class ReportGenerationService {
     private boolean isExpiryColumn(ReportColumn c) {
         if (c == null) return false;
         String key = c.key() != null ? c.key().toLowerCase() : "";
-        String name = c.name() != null ? c.name().toLowerCase() : "";
-        return key.contains("expiry") || name.contains("expiry");
+        String title = c.title() != null ? c.title().toLowerCase() : "";
+        return key.contains("expiry") || title.contains("expiry");
     }
 
     // --- Helper Methods ---

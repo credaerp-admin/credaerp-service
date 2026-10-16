@@ -4628,7 +4628,7 @@ public class ReportsController implements Initializable {
                 ObservableList<String> row = FXCollections.observableArrayList();
                 for (com.saitech.pos.model.ReportColumn col : columns) {
                     Object val = record.get(col.key());
-                    if (col.type() == ColumnType.EXPIRY_DATE || (col.key() != null && col.key().toLowerCase().contains("expiry")) || (col.name() != null && col.name().toLowerCase().contains("expiry"))) {
+                    if (col.type() == ColumnType.EXPIRY_DATE || (col.key() != null && col.key().toLowerCase().contains("expiry")) || (col.title() != null && col.title().toLowerCase().contains("expiry"))) {
                         row.add(formatExpiry(val));
                     } else {
                         row.add(val != null ? val.toString() : "");

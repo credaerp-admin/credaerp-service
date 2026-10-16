@@ -28,22 +28,36 @@ public class CustomerDAO {
     }
 
     /**
-     * Returns customers with an unpaid invoice older than the supplied grace period.
-     * Age is based on the original invoice date, so a partially paid invoice remains
-     * overdue until its remaining balance is cleared.
+     * Returns customers with any outstanding due (credit_balance > 0) where the
+     * oldest outstanding ledger debit entry is at least graceDays calendar days old.
+     *
+     * Uses customer.current_balance as the SSOT for the total owed amount — this
+     * covers ALL sources (sales invoices, opening-balance entries, manual adjustments).
+     * Age is derived from the oldest DEBIT entry in customer_ledger that still
+     * contributes to the running balance (i.e., the customer has not fully paid).
      */
     public OverdueCreditStats getOverdueCreditStats(int graceDays) {
-        String sql = "SELECT COUNT(DISTINCT customer_id) AS customer_count, "
-                + "COALESCE(SUM(balance_amount), 0) AS amount, "
-                + "COALESCE(MAX(CURRENT_DATE - invoice_date::date), 0) AS oldest_days "
-                + "FROM sales_invoice "
-                + "WHERE tenant_id = ? AND customer_id IS NOT NULL "
-                + "AND balance_amount > 0 AND status <> 'Cancelled' "
-                + "AND invoice_date::date < CURRENT_DATE - ?";
+        // Sub-query: for every customer with current_balance > 0, find the date of
+        // their oldest ledger debit entry (SALE, OPENING_BALANCE, ADJUSTMENT, etc.)
+        // that is at least graceDays calendar days old.
+        String sql = "SELECT COUNT(*) AS customer_count, "
+                + "COALESCE(SUM(c.current_balance), 0) AS amount, "
+                + "COALESCE(MAX(CURRENT_DATE - oldest_debit.oldest_date), 0) AS oldest_days "
+                + "FROM customer c "
+                + "JOIN ( "
+                + "  SELECT customer_id, MIN(transaction_date) AS oldest_date "
+                + "  FROM customer_ledger "
+                + "  WHERE tenant_id = ? AND debit_amount > 0 "
+                + "  AND transaction_date <= CURRENT_DATE - ? "
+                + "  GROUP BY customer_id "
+                + ") oldest_debit ON oldest_debit.customer_id = c.id "
+                + "WHERE c.tenant_id = ? AND c.current_balance > 0";
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, TenantContext.getCurrentTenantId());
+            int tenantId = TenantContext.getCurrentTenantId();
+            ps.setInt(1, tenantId);
             ps.setInt(2, Math.max(0, graceDays));
+            ps.setInt(3, tenantId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     return new OverdueCreditStats(rs.getInt("customer_count"),
