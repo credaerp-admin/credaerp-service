@@ -79,7 +79,7 @@ public final class AdvanceOrderPrintLayout {
                     "-",
                     String.format("%,.2f", rate),
                     String.valueOf(item.getQuantity()),
-                    "0",
+                    "0%",
                     String.format("%,.2f", rate),
                     dbItem != null && dbItem.getTaxPercentage() != null
                             ? dbItem.getTaxPercentage().stripTrailingZeros().toPlainString() + "%" : "0%",

@@ -245,7 +245,7 @@ final class GstInvoiceHtmlRenderer {
             BigDecimal mrp = item.mrp();
             String discStr = item.discountDisplay();
             if (discStr == null || discStr.equals("-") || discStr.equals("0") || discStr.equals("0.00")
-                    || discStr.equals("0.00%")) {
+                    || discStr.equals("0.00%") || discStr.equals("0%")) {
                 return GstInvoiceSupport.currency(mrp);
             }
             String clean = discStr.replace("%", "").trim();

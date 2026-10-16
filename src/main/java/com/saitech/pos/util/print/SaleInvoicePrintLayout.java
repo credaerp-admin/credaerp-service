@@ -72,8 +72,8 @@ public final class SaleInvoicePrintLayout {
                     item.expiryDate(),
                     GstInvoiceSupport.currency(item.mrp()),
                     item.quantityText(),
-                    item.discountDisplay(),
-                    GstInvoiceSupport.currency(item.finalAmount()),
+                    formatDiscount(item.discountDisplay()),
+                    computeDPrice(item),
                     item.cgstRate().add(item.sgstRate()).add(item.igstRate())
                             .stripTrailingZeros().toPlainString() + "%",
                     GstInvoiceSupport.currency(item.finalAmount())));
@@ -122,5 +122,30 @@ public final class SaleInvoicePrintLayout {
 
     private static TransactionPrintDocument.TotalLine total(String label, BigDecimal amount) {
         return new TransactionPrintDocument.TotalLine(label, amount);
+    }
+
+    private static String formatDiscount(String discount) {
+        if (discount == null || discount.isBlank() || "-".equals(discount)) {
+            return "0%";
+        }
+        String trimmed = discount.trim();
+        return trimmed.endsWith("%") ? trimmed : trimmed + "%";
+    }
+
+    private static String computeDPrice(GstInvoiceDocument.ItemLine item) {
+        try {
+            BigDecimal mrp = item.mrp();
+            String discStr = item.discountDisplay();
+            if (discStr == null || discStr.equals("-") || discStr.equals("0") || discStr.equals("0.00")
+                    || discStr.equals("0.00%") || discStr.equals("0%")) {
+                return GstInvoiceSupport.currency(mrp);
+            }
+            String clean = discStr.replace("%", "").trim();
+            BigDecimal discPct = new BigDecimal(clean);
+            BigDecimal dPrice = mrp.multiply(BigDecimal.ONE.subtract(discPct.divide(new BigDecimal("100"), 4, java.math.RoundingMode.HALF_UP)));
+            return GstInvoiceSupport.currency(dPrice);
+        } catch (Exception e) {
+            return GstInvoiceSupport.currency(item.finalAmount());
+        }
     }
 }

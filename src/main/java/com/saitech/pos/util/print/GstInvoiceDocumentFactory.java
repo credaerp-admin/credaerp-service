@@ -283,15 +283,15 @@ final class GstInvoiceDocumentFactory {
     private static String discountDisplay(SaleItem item, BigDecimal itemTotal, BigDecimal discountValue) {
         BigDecimal percent = GstInvoiceSupport.amount(item.getDiscountPercent());
         if (percent.compareTo(BigDecimal.ZERO) > 0) {
-            return percent.stripTrailingZeros().toPlainString();
+            return percent.stripTrailingZeros().toPlainString() + "%";
         }
         if (discountValue.compareTo(BigDecimal.ZERO) > 0 && itemTotal.compareTo(BigDecimal.ZERO) > 0) {
             return discountValue.multiply(new BigDecimal("100"))
                     .divide(itemTotal, 2, RoundingMode.HALF_UP)
                     .stripTrailingZeros()
-                    .toPlainString();
+                    .toPlainString() + "%";
         }
-        return "0";
+        return "0%";
     }
 
     private static String firstNonBlank(String... values) {
