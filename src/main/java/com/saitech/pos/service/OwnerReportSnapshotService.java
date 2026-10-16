@@ -187,7 +187,10 @@ public class OwnerReportSnapshotService {
         List<TopItemRow> topItems = new ArrayList<>();
         int distinctItemsSold = 0;
         String topItemsSql = "SELECT COALESCE(i.name, 'Unknown item'), "
-                + "SUM(si.quantity + COALESCE(si.free_quantity, 0)), "
+                + "SUM(COALESCE(si.net_quantity_units, "
+                + "    ((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * "
+                + "     COALESCE(NULLIF(si.pack_size, 0), NULLIF(si.unit_ratio, 0), NULLIF(i.pack_size, 0), NULLIF(i.ratio, 0), 1)) "
+                + "     + COALESCE(si.loose_quantity, 0))), "
                 + "SUM(si.net_amount) "
                 + "FROM sales_item si "
                 + "JOIN sales_invoice inv ON inv.id=si.sales_id AND inv.tenant_id=si.tenant_id "

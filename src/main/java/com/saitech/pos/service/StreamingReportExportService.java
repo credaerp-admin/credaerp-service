@@ -1,5 +1,6 @@
 package com.saitech.pos.service;
 
+import com.saitech.pos.dao.ExtendedReportDAO;
 import com.saitech.pos.dao.GlVoucherDAO;
 import com.saitech.pos.dao.H1RegisterDAO;
 import com.saitech.pos.dao.TaxReportDAO;
@@ -271,39 +272,40 @@ public class StreamingReportExportService {
     }
 
     private long streamInventoryValuation(ReportRowWriter writer, int fetchSize) throws Exception {
-        writer.writeHeader(List.of("Item", "Stock Qty", "Avg Purchase Rate", "Cost Value", "MRP Value"));
+        writer.writeHeader(List.of("Item", "Stock (Packs)", "Avg Purchase Rate", "Cost Value", "MRP Value"));
+        final String PS_EXPR = ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL;
         String sql = "WITH batch_lines AS (" +
-                " SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, SUM(ib.quantity)::numeric AS stock_qty, " +
-                "        SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
-                "        SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(ib.mrp, 0)) AS mrp_value " +
+                " SELECT i.id AS item_id, i.name AS item_name, " +
+                "        SUM(ib.quantity::numeric / " + PS_EXPR + ") AS stock_packs, " +
+                "        SUM((COALESCE(ib.quantity, 0)::numeric / " + PS_EXPR + ") * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
+                "        SUM((COALESCE(ib.quantity, 0)::numeric / " + PS_EXPR + ") * COALESCE(ib.mrp, 0)) AS mrp_value, " +
+                "        CASE WHEN SUM(ib.quantity::numeric / " + PS_EXPR + ") > 0 " +
+                "             THEN SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.purchase_rate, 0)) / SUM(ib.quantity::numeric / " + PS_EXPR + ")" +
+                "             ELSE 0 END AS avg_purchase_rate " +
                 " FROM item i JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
-                " WHERE i.tenant_id = ? AND COALESCE(ib.quantity, 0) > 0 GROUP BY i.id, i.name, i.ratio" +
+                " WHERE i.tenant_id = ? AND COALESCE(ib.quantity, 0) > 0 " +
+                " GROUP BY i.id, i.name, i.pack_size, i.ratio, i.net_content" +
                 "), master_only AS (" +
-                " SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, i.current_stock::numeric AS stock_qty, " +
-                "        (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(i.purchase_rate, 0) AS cost_value, " +
-                "        (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.ratio, 1), 0)) * COALESCE(i.mrp, 0) AS mrp_value " +
+                " SELECT i.id AS item_id, i.name AS item_name, " +
+                "        COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + " AS stock_packs, " +
+                "        (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.purchase_rate, 0) AS cost_value, " +
+                "        (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.mrp, 0) AS mrp_value, " +
+                "        COALESCE(i.purchase_rate, 0) AS avg_purchase_rate " +
                 " FROM item i WHERE i.tenant_id = ? AND COALESCE(i.current_stock, 0) > 0 " +
                 "   AND NOT EXISTS (SELECT 1 FROM item_batch ib2 WHERE ib2.item_id = i.id AND ib2.tenant_id = i.tenant_id AND COALESCE(ib2.quantity, 0) > 0)" +
-                ") SELECT * FROM batch_lines WHERE stock_qty > 0 UNION ALL SELECT * FROM master_only WHERE stock_qty > 0 ORDER BY item_name";
+                ") SELECT item_id, item_name, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM batch_lines WHERE stock_packs > 0 " +
+                "UNION ALL SELECT item_id, item_name, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM master_only WHERE stock_packs > 0 " +
+                "ORDER BY item_name";
         return StreamingJdbcTemplate.streamQuery(sql, ps -> {
             int tenantId = TenantContext.getCurrentTenantId();
             ps.setInt(1, tenantId);
             ps.setInt(2, tenantId);
         }, rs -> {
-            BigDecimal ratio = JdbcUtil.safeGetBigDecimal(rs, "ratio");
-            BigDecimal stockQty = JdbcUtil.safeGetBigDecimal(rs, "stock_qty");
-            BigDecimal costValue = JdbcUtil.safeGetBigDecimal(rs, "cost_value");
-            BigDecimal packQty = ratio.compareTo(BigDecimal.ZERO) > 0
-                    ? stockQty.divide(ratio, 8, RoundingMode.HALF_UP)
-                    : stockQty;
-            BigDecimal avgRate = packQty.compareTo(BigDecimal.ZERO) > 0
-                    ? costValue.divide(packQty, 4, RoundingMode.HALF_UP)
-                    : BigDecimal.ZERO;
             writer.writeRow(List.of(
                     JdbcUtil.safeGetString(rs, "item_name"),
-                    plain(stockQty),
-                    money(avgRate),
-                    money(costValue),
+                    plain(JdbcUtil.safeGetBigDecimal(rs, "stock_packs")),
+                    money(JdbcUtil.safeGetBigDecimal(rs, "avg_purchase_rate")),
+                    money(JdbcUtil.safeGetBigDecimal(rs, "cost_value")),
                     money(JdbcUtil.safeGetBigDecimal(rs, "mrp_value"))
             ));
         }, new StreamingJdbcTemplate.StreamOptions(fetchSize, 0));

@@ -1504,6 +1504,7 @@ public class ItemFormController {
             currentItem.setNetContent(safeTrim(netContentField.getText()));
             currentItem.setNote(safeTrim(noteField.getText()));
             currentItem.setRatio(BigDecimal.ONE); // ratio is always 1; pack count is derived from netContent
+            currentItem.setPackSize(currentItem.getEffectivePackSize());
             try { currentItem.setMarkupPercentage(new BigDecimal(safeTrim(markupField.getText()))); } catch (Exception e) { currentItem.setMarkupPercentage(null); }
 
             // Populate Retail Fields

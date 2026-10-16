@@ -99,4 +99,43 @@ class DashboardDAOTest {
         assertSame(snapshot, result);
         verifyNoInteractions(mockConnection);
     }
+
+    @Test
+    void testGetExpiryValueRisk_LiveCalculation() throws SQLException {
+        when(mockConnection.prepareStatement(argThat(sql -> sql != null && sql.contains("risk_value"))))
+                .thenReturn(mockPreparedStatement);
+        when(mockPreparedStatement.executeQuery()).thenReturn(mockResultSet);
+        when(mockResultSet.next()).thenReturn(true);
+        when(mockResultSet.getBigDecimal("risk_value")).thenReturn(new BigDecimal("996.59"));
+
+        BigDecimal risk = dashboardDAO.getExpiryValueRisk();
+
+        assertEquals(new BigDecimal("996.59"), risk);
+        verify(mockConnection).prepareStatement(argThat(sql ->
+                sql.contains("item_batch ib") &&
+                sql.contains("pack_size") &&
+                sql.contains("net_content")));
+    }
+
+    @Test
+    void testGetExpiryValueRisk_FallbackToMVOnFailure() throws SQLException {
+        PreparedStatement failPs = mock(PreparedStatement.class);
+        when(failPs.executeQuery()).thenThrow(new SQLException("Table locked or view missing"));
+
+        PreparedStatement mvPs = mock(PreparedStatement.class);
+        ResultSet mvRs = mock(ResultSet.class);
+        when(mvRs.next()).thenReturn(true);
+        when(mvRs.getBigDecimal("expiry_risk_value")).thenReturn(new BigDecimal("996.59"));
+        when(mvPs.executeQuery()).thenReturn(mvRs);
+
+        when(mockConnection.prepareStatement(argThat(sql -> sql != null && sql.contains("risk_value"))))
+                .thenReturn(failPs);
+        when(mockConnection.prepareStatement(argThat(sql -> sql != null && sql.contains("mvw_dashboard_stats"))))
+                .thenReturn(mvPs);
+
+        BigDecimal risk = dashboardDAO.getExpiryValueRisk();
+
+        assertEquals(new BigDecimal("996.59"), risk);
+        verify(mockConnection).prepareStatement(argThat(sql -> sql.contains("mvw_dashboard_stats")));
+    }
 }

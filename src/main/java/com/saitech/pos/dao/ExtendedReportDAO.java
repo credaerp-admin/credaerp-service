@@ -815,14 +815,27 @@ public class ExtendedReportDAO {
         return rows;
     }
 
+    public static final String EFFECTIVE_PACK_SIZE_SQL =
+            "(CASE " +
+            "  WHEN i.pack_size IS NOT NULL AND i.pack_size > 1 THEN i.pack_size " +
+            "  WHEN i.ratio IS NOT NULL AND i.ratio > 1 THEN i.ratio " +
+            "  WHEN i.net_content ~* '(?i)[0-9]+\\s*[xX*]\\s*([0-9]+(?:\\.[0-9]+)?)' " +
+            "    THEN NULLIF((substring(i.net_content from '(?i)[0-9]+\\s*[xX*]\\s*([0-9]+(?:\\.[0-9]+)?)'))::numeric, 0) " +
+            "  WHEN i.net_content ~* '(?i)(?:strip of\\s+)?([0-9]+(?:\\.[0-9]+)?)\\s*(?:tab|cap|pill|pc|tablet|capsule|strip|''s)' " +
+            "    THEN NULLIF((substring(i.net_content from '(?i)(?:strip of\\s+)?([0-9]+(?:\\.[0-9]+)?)\\s*(?:tab|cap|pill|pc|tablet|capsule|strip|''s)'))::numeric, 0) " +
+            "  WHEN i.net_content ~* '^[0-9]+(?:\\.[0-9]+)?' AND i.net_content ~* '(?i)(tab|cap|pill|strip|pc)' " +
+            "    THEN NULLIF((substring(i.net_content from '^[0-9]+(?:\\.[0-9]+)?'))::numeric, 0) " +
+            "  ELSE 1.0 " +
+            "END)";
+
     public List<Map<String, Object>> getGroupwiseStockValue() {
         List<Map<String, Object>> rows = new ArrayList<>();
         String sql = "SELECT COALESCE(NULLIF(TRIM(g.name), ''), NULLIF(TRIM(c.name), ''), " +
                 "NULLIF(TRIM(b.name), ''), 'Ungrouped') AS group_name, " +
                 "COUNT(DISTINCT i.id) AS item_count, " +
-                "SUM(COALESCE(ib.quantity, 0)) AS stock_qty, " +
-                "SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
-                "SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(ib.mrp, 0)) AS mrp_value " +
+                "SUM(COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") AS stock_qty, " +
+                "SUM((COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
+                "SUM((COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.mrp, 0)) AS mrp_value " +
                 "FROM item i " +
                 "JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
                 "LEFT JOIN item_group g ON i.item_group_id = g.id AND g.tenant_id = i.tenant_id " +
@@ -856,64 +869,88 @@ public class ExtendedReportDAO {
     /**
      * Item-level stock valuation: batch quantities × batch rates (Tally/Marg-style).
      * Items with stock on the master only (no positive batch rows) use item master purchase/MRP rates.
+     *
+     * IMPORTANT: Throughout this application, item_batch.quantity stores BASE UNITS (tablets, capsules).
+     * Rates (purchase_rate, mrp) are PER PACK (strip/box). The effective pack size is derived from
+     * item.pack_size → item.ratio → net_content parsing → 1.
+     *
+     * The report shows:
+     *   STOCK  = quantity in PACKS/STRIPS  (not raw tablets)
+     *   RATE   = per-pack purchase rate    (what was paid per strip)
+     *   COST   = STOCK × RATE = total purchase cost
+     *   MRP    = STOCK × MRP  = total MRP value
      */
     public List<Map<String, Object>> getItemWiseStockValuationReport() {
         List<Map<String, Object>> rows = new ArrayList<>();
         String valuationMethod = companySettingsDAO.getSettings().getValuationMethod();
         boolean isWeightedAvg = "WEIGHTED_AVERAGE".equalsIgnoreCase(valuationMethod);
 
+        final String PS_EXPR = EFFECTIVE_PACK_SIZE_SQL;
+
         String sql;
         if (isWeightedAvg) {
-            // Weighted Average: Use average cost of all current batches applied to total stock
             sql = "WITH item_totals AS (" +
-                  "  SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, " +
-                  "         SUM(ib.quantity)::bigint AS stock_qty, " +
-                  "         SUM(COALESCE(ib.quantity, 0)) AS total_qty_raw, " +
-                  "         SUM(COALESCE(ib.quantity, 0) * (COALESCE(ib.purchase_rate, 0) / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0))) AS total_cost_raw, " +
-                  "         SUM(COALESCE(ib.quantity, 0) * (COALESCE(ib.mrp, 0) / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0))) AS total_mrp_raw " +
+                  "  SELECT i.id AS item_id, i.name AS item_name, " + PS_EXPR + " AS pack_size_eff, " +
+                  "         SUM(ib.quantity)::bigint AS stock_qty_raw, " +
+                  "         SUM(ib.quantity::numeric / " + PS_EXPR + ") AS stock_packs, " +
+                  "         SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
+                  "         SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.mrp, 0)) AS mrp_value, " +
+                  "         CASE WHEN SUM(ib.quantity::numeric / " + PS_EXPR + ") > 0 " +
+                  "              THEN SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.purchase_rate, 0)) / SUM(ib.quantity::numeric / " + PS_EXPR + ")" +
+                  "              ELSE 0 END AS avg_purchase_rate " +
                   "  FROM item i " +
                   "  JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
                   "  WHERE i.tenant_id = ? AND COALESCE(ib.quantity, 0) > 0 " +
-                  "  GROUP BY i.id, i.name, i.ratio " +
+                  "  GROUP BY i.id, i.name, i.pack_size, i.ratio, i.net_content " +
                   "), master_only AS (" +
-                  "  SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, i.current_stock::bigint AS stock_qty, " +
-                  "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(i.purchase_rate, 0) AS cost_value, " +
-                  "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(i.mrp, 0) AS mrp_value " +
+                  "  SELECT i.id AS item_id, i.name AS item_name, " + PS_EXPR + " AS pack_size_eff, " +
+                  "         i.current_stock::bigint AS stock_qty_raw, " +
+                  "         COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + " AS stock_packs, " +
+                  "         (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.purchase_rate, 0) AS cost_value, " +
+                  "         (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.mrp, 0) AS mrp_value, " +
+                  "         COALESCE(i.purchase_rate, 0) AS avg_purchase_rate " +
                   "  FROM item i " +
                   "  WHERE i.tenant_id = ? AND COALESCE(i.current_stock, 0) > 0 " +
                   "    AND NOT EXISTS (" +
                   "      SELECT 1 FROM item_batch ib2 WHERE ib2.item_id = i.id AND ib2.tenant_id = i.tenant_id AND COALESCE(ib2.quantity, 0) > 0" +
                   "    )" +
                   ") " +
-                  "SELECT item_id, item_name, ratio, stock_qty, total_cost_raw AS cost_value, total_mrp_raw AS mrp_value FROM item_totals " +
+                  "SELECT item_id, item_name, stock_qty_raw, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM item_totals " +
                   "UNION ALL " +
-                  "SELECT * FROM master_only " +
+                  "SELECT item_id, item_name, stock_qty_raw, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM master_only " +
                   "ORDER BY item_name";
         } else {
             // FIFO / Batch-wise (Standard)
             sql =
                 "WITH batch_lines AS (" +
-                "  SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, " +
-                "         SUM(ib.quantity)::bigint AS stock_qty, " +
-                "         SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
-                "         SUM((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(ib.mrp, 0)) AS mrp_value " +
+                "  SELECT i.id AS item_id, i.name AS item_name, " + PS_EXPR + " AS pack_size_eff, " +
+                "         SUM(ib.quantity)::bigint AS stock_qty_raw, " +
+                "         SUM(ib.quantity::numeric / " + PS_EXPR + ") AS stock_packs, " +
+                "         SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
+                "         SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.mrp, 0)) AS mrp_value, " +
+                "         CASE WHEN SUM(ib.quantity::numeric / " + PS_EXPR + ") > 0 " +
+                "              THEN SUM((ib.quantity::numeric / " + PS_EXPR + ") * COALESCE(ib.purchase_rate, 0)) / SUM(ib.quantity::numeric / " + PS_EXPR + ")" +
+                "              ELSE 0 END AS avg_purchase_rate " +
                 "  FROM item i " +
                 "  JOIN item_batch ib ON i.id = ib.item_id AND i.tenant_id = ib.tenant_id " +
                 "  WHERE i.tenant_id = ? AND COALESCE(ib.quantity, 0) > 0 " +
-                "  GROUP BY i.id, i.name, i.ratio " +
+                "  GROUP BY i.id, i.name, i.pack_size, i.ratio, i.net_content " +
                 "), master_only AS (" +
-                "  SELECT i.id AS item_id, i.name AS item_name, COALESCE(i.ratio, 1) AS ratio, i.current_stock::bigint AS stock_qty, " +
-                "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(i.purchase_rate, 0) AS cost_value, " +
-                "         (COALESCE(i.current_stock, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(i.mrp, 0) AS mrp_value " +
+                "  SELECT i.id AS item_id, i.name AS item_name, " + PS_EXPR + " AS pack_size_eff, " +
+                "         i.current_stock::bigint AS stock_qty_raw, " +
+                "         COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + " AS stock_packs, " +
+                "         (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.purchase_rate, 0) AS cost_value, " +
+                "         (COALESCE(i.current_stock, 0)::numeric / " + PS_EXPR + ") * COALESCE(i.mrp, 0) AS mrp_value, " +
+                "         COALESCE(i.purchase_rate, 0) AS avg_purchase_rate " +
                 "  FROM item i " +
                 "  WHERE i.tenant_id = ? AND COALESCE(i.current_stock, 0) > 0 " +
                 "    AND NOT EXISTS (" +
                 "      SELECT 1 FROM item_batch ib2 WHERE ib2.item_id = i.id AND ib2.tenant_id = i.tenant_id AND COALESCE(ib2.quantity, 0) > 0" +
                 "    )" +
                 ") " +
-                "SELECT * FROM batch_lines WHERE stock_qty > 0 " +
+                "SELECT item_id, item_name, stock_qty_raw, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM batch_lines WHERE stock_qty_raw > 0 " +
                 "UNION ALL " +
-                "SELECT * FROM master_only WHERE stock_qty > 0 " +
+                "SELECT item_id, item_name, stock_qty_raw, stock_packs, avg_purchase_rate, cost_value, mrp_value FROM master_only WHERE stock_qty_raw > 0 " +
                 "ORDER BY item_name";
         }
 
@@ -932,20 +969,13 @@ public class ExtendedReportDAO {
                     Map<String, Object> row = new LinkedHashMap<>();
                     row.put("item_id", JdbcUtil.safeGetInt(rs, "item_id"));
                     row.put("item_name", JdbcUtil.safeGetString(rs, "item_name"));
-                    row.put("ratio", JdbcUtil.safeGetBigDecimal(rs, "ratio"));
-                    row.put("stock_qty", JdbcUtil.safeGetBigDecimal(rs, "stock_qty"));
+                    // stock_qty = PACK-equivalent quantity (strips/boxes), not raw tablets
+                    BigDecimal stockPacks = JdbcUtil.safeGetBigDecimal(rs, "stock_packs");
+                    row.put("stock_qty", stockPacks);
+                    row.put("stock_qty_raw", JdbcUtil.safeGetBigDecimal(rs, "stock_qty_raw"));
                     row.put("cost_value", JdbcUtil.safeGetBigDecimal(rs, "cost_value"));
                     row.put("mrp_value", JdbcUtil.safeGetBigDecimal(rs, "mrp_value"));
-                    BigDecimal ratio = JdbcUtil.safeGetBigDecimal(rs, "ratio");
-                    BigDecimal stockQty = JdbcUtil.safeGetBigDecimal(rs, "stock_qty");
-                    BigDecimal costVal = JdbcUtil.safeGetBigDecimal(rs, "cost_value");
-                    BigDecimal packEq = ratio != null && ratio.compareTo(BigDecimal.ZERO) > 0
-                            ? stockQty.divide(ratio, 8, RoundingMode.HALF_UP)
-                            : stockQty;
-                    BigDecimal avgPurchase = packEq.compareTo(BigDecimal.ZERO) > 0
-                            ? costVal.divide(packEq, 4, RoundingMode.HALF_UP)
-                            : BigDecimal.ZERO;
-                    row.put("avg_purchase_rate", avgPurchase);
+                    row.put("avg_purchase_rate", JdbcUtil.safeGetBigDecimal(rs, "avg_purchase_rate"));
                     rows.add(row);
                 }
             }
@@ -962,11 +992,11 @@ public class ExtendedReportDAO {
                 "i.net_content, " +
                 "COALESCE(ib.batch_no, '-') AS batch_no, " +
                 "ib.expiry_date AS expiry_date, " +
-                "COALESCE(ib.quantity, 0) AS stock_qty, " +
+                "ROUND(COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ", 2) AS stock_qty, " +
                 "COALESCE(ib.purchase_rate, 0) AS purchase_rate, " +
                 "COALESCE(ib.mrp, 0) AS mrp, " +
-                "((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
-                "((COALESCE(ib.quantity, 0)::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * COALESCE(ib.mrp, 0)) AS mrp_value " +
+                "((COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0)) AS cost_value, " +
+                "((COALESCE(ib.quantity, 0)::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.mrp, 0)) AS mrp_value " +
                 "FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id AND i.tenant_id = ib.tenant_id " +
                 "LEFT JOIN vendor v ON ib.vendor_id = v.id AND v.tenant_id = v.tenant_id " +
@@ -1760,9 +1790,9 @@ public class ExtendedReportDAO {
                 "    i.net_content, " +
                 "    ib.batch_no, " +
                 "    ib.expiry_date, " +
-                "    ib.quantity, " +
+                "    ROUND(ib.quantity::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ", 2) AS quantity, " +
                 "    ib.purchase_rate, " +
-                "    ((ib.quantity::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * ib.purchase_rate) AS stock_value, " +
+                "    ((ib.quantity::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * ib.purchase_rate) AS stock_value, " +
                 "    EXTRACT(DAY FROM (CURRENT_TIMESTAMP - ib.created_at)) AS age_in_days, " +
                 "    CASE " +
                 "        WHEN EXTRACT(DAY FROM (CURRENT_TIMESTAMP - ib.created_at)) <= 30 THEN '0-30 Days' " +
@@ -1831,14 +1861,14 @@ public class ExtendedReportDAO {
             "        i.name AS item_name, " +
             "        i.net_content, " +
             "        c.name AS category_name, " +
-            "        COALESCE(SUM(ib.quantity::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)), 0) AS total_stock_packs, " +
-            "        COALESCE(SUM((ib.quantity::numeric / NULLIF(COALESCE(i.pack_size, i.ratio, 1), 0)) * ib.purchase_rate), 0) AS total_stock_value, " +
+            "        COALESCE(SUM(ib.quantity::numeric / " + EFFECTIVE_PACK_SIZE_SQL + "), 0) AS total_stock_packs, " +
+            "        COALESCE(SUM((ib.quantity::numeric / " + EFFECTIVE_PACK_SIZE_SQL + ") * ib.purchase_rate), 0) AS total_stock_value, " +
             "        MIN(ib.created_at) AS oldest_stock_date " +
             "    FROM item i " +
             "    LEFT JOIN item_batch ib ON i.id = ib.item_id " +
             "    LEFT JOIN category c ON i.category_id = c.id " +
             "    WHERE i.tenant_id = ? " +
-            "    GROUP BY i.id, i.name, i.net_content, c.name " +
+            "    GROUP BY i.id, i.name, i.net_content, c.name, i.pack_size, i.ratio " +
             ") " +
             "SELECT " +
             "    cs.*, " +
@@ -1905,7 +1935,11 @@ public class ExtendedReportDAO {
                 "    WHEN COALESCE(si.unit_ratio, 1) > 1 THEN si.unit_ratio " +
                 "    WHEN COALESCE(i.pack_size, 1) > 1 THEN i.pack_size " +
                 "    WHEN COALESCE(i.ratio, 1) > 1 THEN i.ratio " +
-                "    WHEN i.net_content ~* '^[0-9]+' AND i.net_content ~* '(TAB|CAP|PILL|STRIP)' " +
+                "    WHEN i.net_content ~* '(?i)[0-9]+\\s*[xX*]\\s*([0-9]+(?:\\.[0-9]+)?)' " +
+                "      THEN (substring(i.net_content FROM '(?i)[0-9]+\\s*[xX*]\\s*([0-9]+(?:\\.[0-9]+)?)'))::numeric " +
+                "    WHEN i.net_content ~* '(?i)(?:strip of\\s+)?([0-9]+(?:\\.[0-9]+)?)\\s*(?:tab|cap|pill|pc|tablet|capsule|strip|''s)' " +
+                "      THEN (substring(i.net_content FROM '(?i)(?:strip of\\s+)?([0-9]+(?:\\.[0-9]+)?)\\s*(?:tab|cap|pill|pc|tablet|capsule|strip|''s)'))::numeric " +
+                "    WHEN i.net_content ~* '^[0-9]+' AND i.net_content ~* '(?i)(TAB|CAP|PILL|STRIP|PC)' " +
                 "      THEN (substring(i.net_content FROM '^[0-9]+'))::numeric " +
                 "    ELSE 1 " +
                 "  END) + COALESCE(si.loose_quantity, 0)) AS total_qty, " +
@@ -1957,7 +1991,11 @@ public class ExtendedReportDAO {
                 "    WHEN COALESCE(si.unit_ratio, 1) > 1 THEN si.unit_ratio " +
                 "    WHEN COALESCE(i.pack_size, 1) > 1 THEN i.pack_size " +
                 "    WHEN COALESCE(i.ratio, 1) > 1 THEN i.ratio " +
-                "    WHEN i.net_content ~* '^[0-9]+' AND i.net_content ~* '(TAB|CAP|PILL|STRIP)' " +
+                "    WHEN i.net_content ~* '(?i)[0-9]+\\s*[xX*]\\s*([0-9]+(?:\\.[0-9]+)?)' " +
+                "      THEN (substring(i.net_content FROM '(?i)[0-9]+\\s*[xX*]\\s*([0-9]+(?:\\.[0-9]+)?)'))::numeric " +
+                "    WHEN i.net_content ~* '(?i)(?:strip of\\s+)?([0-9]+(?:\\.[0-9]+)?)\\s*(?:tab|cap|pill|pc|tablet|capsule|strip|''s)' " +
+                "      THEN (substring(i.net_content FROM '(?i)(?:strip of\\s+)?([0-9]+(?:\\.[0-9]+)?)\\s*(?:tab|cap|pill|pc|tablet|capsule|strip|''s)'))::numeric " +
+                "    WHEN i.net_content ~* '^[0-9]+' AND i.net_content ~* '(?i)(TAB|CAP|PILL|STRIP|PC)' " +
                 "      THEN (substring(i.net_content FROM '^[0-9]+'))::numeric " +
                 "    ELSE 1 " +
                 "  END) + COALESCE(si.loose_quantity, 0)) AS total_qty, " +

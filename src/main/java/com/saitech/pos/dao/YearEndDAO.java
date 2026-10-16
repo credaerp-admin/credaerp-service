@@ -206,11 +206,15 @@ public class YearEndDAO {
 
     private void snapshotBatchInventory(Connection conn, int closureId, int tenantId) throws SQLException {
         // Snapshot to batch table (enterprise)
+        // cost_value = (quantity / effective_pack_size) * purchase_rate
+        // pack_size precedence: i.pack_size > i.ratio > parsed net_content > 1
         String sqlBatch = "INSERT INTO financial_year_closure_batch " +
                 "(closure_id, item_id, batch_id, batch_no, expiry_date, quantity, purchase_rate, mrp, cost_value, vendor_id, tenant_id) " +
                 "SELECT ?, ib.item_id, ib.id, ib.batch_no, ib.expiry_date, ib.quantity, ib.purchase_rate, ib.mrp, " +
-                "ROUND(ib.quantity * ib.purchase_rate, 2), ib.vendor_id, ib.tenant_id " +
-                "FROM item_batch ib WHERE ib.tenant_id = ? AND ib.quantity > 0";
+                "ROUND((ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0), 2), ib.vendor_id, ib.tenant_id " +
+                "FROM item_batch ib " +
+                "JOIN item i ON ib.item_id = i.id AND ib.tenant_id = i.tenant_id " +
+                "WHERE ib.tenant_id = ? AND ib.quantity > 0";
         try (PreparedStatement ps = conn.prepareStatement(sqlBatch)) {
             ps.setInt(1, closureId);
             ps.setInt(2, tenantId);
@@ -218,11 +222,13 @@ public class YearEndDAO {
         }
 
         // Maintain backward compatibility with item table snapshot
+        // cost_value and mrp_value both pack-size normalised
         String sqlItem = "INSERT INTO financial_year_closure_item " +
                 "(closure_id, item_id, item_name, barcode, quantity, purchase_rate, selling_rate, mrp, cost_value, mrp_value, tenant_id) " +
                 "SELECT ?, i.id, i.name, i.barcode, SUM(ib.quantity), AVG(ib.purchase_rate), i.selling_rate, i.mrp, " +
-                "SUM(ROUND(ib.quantity * ib.purchase_rate, 2)), SUM(ROUND(ib.quantity * i.mrp, 2)), ? " +
-                "FROM item i JOIN item_batch ib ON i.id = ib.item_id " +
+                "SUM(ROUND((ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0), 2)), " +
+                "SUM(ROUND((ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(i.mrp, 0), 2)), ? " +
+                "FROM item i JOIN item_batch ib ON i.id = ib.item_id AND ib.tenant_id = i.tenant_id " +
                 "WHERE i.tenant_id = ? AND i.is_active = true AND ib.quantity > 0 " +
                 "GROUP BY i.id, i.name, i.barcode, i.selling_rate, i.mrp";
         try (PreparedStatement ps = conn.prepareStatement(sqlItem)) {
@@ -377,9 +383,10 @@ public class YearEndDAO {
         BigDecimal writeOffItcReversal = BigDecimal.ZERO;
 
         // 1. Expired batches: compute GST paid on expired stock still in inventory
-        // GST component = purchase_rate * tax_percentage / 100 for each expired batch unit
-        // Join through item → tax table (item.tax_id → tax.percentage) — item has no direct gst_rate column
-        String sqlExpired = "SELECT COALESCE(SUM(ib.quantity * ib.purchase_rate * COALESCE(t.percentage, 0) / 100), 0) " +
+        // GST component = (qty / pack_size) * purchase_rate * tax_pct / 100
+        // i.e. use pack-normalised cost, not raw tablet count × rate.
+        String sqlExpired = "SELECT COALESCE(SUM(" +
+                "((ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0) * COALESCE(t.percentage, 0) / 100), 0) " +
                 "FROM item_batch ib " +
                 "JOIN item i ON ib.item_id = i.id " +
                 "LEFT JOIN tax t ON i.tax_id = t.id " +
@@ -393,8 +400,9 @@ public class YearEndDAO {
         }
 
         // Stock write-offs: sum of GST on negative stock adjustments during the FY
-        // Join through item → tax table for GST rate
-        String sqlWriteOff = "SELECT COALESCE(SUM(ABS(sal.difference) * ib.purchase_rate * COALESCE(t.percentage, 0) / 100), 0) " +
+        // Same pack-size normalisation for consistency
+        String sqlWriteOff = "SELECT COALESCE(SUM(" +
+                "((ABS(sal.difference)::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0) * COALESCE(t.percentage, 0) / 100), 0) " +
                 "FROM stock_adjustment_log sal " +
                 "JOIN item_batch ib ON sal.batch_id = ib.id " +
                 "JOIN item i ON sal.item_id = i.id " +
@@ -949,7 +957,7 @@ public class YearEndDAO {
         // Left join item_batch (active stock) with sales_item (qty sold during FY)
         String sql = "SELECT i.id AS item_id, i.name AS item_name, i.barcode, " +
                 "COALESCE(SUM(ib.quantity), 0) AS current_stock, " +
-                "COALESCE(SUM(ib.quantity * ib.purchase_rate), 0) AS stock_value, " +
+                "COALESCE(SUM((ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0)), 0) AS stock_value, " +
                 "COALESCE(sold.qty_sold, 0) AS qty_sold " +
                 "FROM item i " +
                 "JOIN item_batch ib ON i.id = ib.item_id AND ib.tenant_id = ? AND ib.quantity > 0 " +
@@ -965,6 +973,7 @@ public class YearEndDAO {
                 "GROUP BY i.id, i.name, i.barcode, sold.qty_sold " +
                 "HAVING COALESCE(SUM(ib.quantity), 0) > 0 " +
                 "ORDER BY COALESCE(sold.qty_sold, 0) ASC, i.name ASC";
+
 
         try (Connection conn = connectionProvider.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {

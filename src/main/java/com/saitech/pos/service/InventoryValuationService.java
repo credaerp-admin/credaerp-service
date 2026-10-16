@@ -11,6 +11,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import com.saitech.pos.dao.ExtendedReportDAO;
 import java.time.LocalDate;
 
 public class InventoryValuationService {
@@ -37,13 +38,16 @@ public class InventoryValuationService {
     /**
      * Calculates the inventory valuation for a specific item based on the current active batches.
      * Uses FIFO by default (summing active batch quantities * purchase rate).
+     * Valuation formula: (quantity / effective_pack_size) * purchase_rate
+     * so that tablet quantities stored in base units are converted to strip/pack counts first.
      */
     public ValuationResult calculateItemValuation(int itemId) {
         int tenantId = TenantContext.getCurrentTenantId();
-        // Weighted Average or FIFO logic based on item_batch table which inherently models FIFO 
-        // as stock is deducted from earliest batches first in SaleDAO.
-        String sql = "SELECT SUM(quantity) as total_qty, SUM(quantity * purchase_rate) as total_value " +
-                     "FROM item_batch WHERE item_id = ? AND tenant_id = ? AND quantity > 0";
+        String sql = "SELECT SUM(ib.quantity) as total_qty, " +
+                     "SUM((ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0)) as total_value " +
+                     "FROM item_batch ib " +
+                     "JOIN item i ON ib.item_id = i.id AND ib.tenant_id = i.tenant_id " +
+                     "WHERE ib.item_id = ? AND ib.tenant_id = ? AND ib.quantity > 0";
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -66,11 +70,14 @@ public class InventoryValuationService {
 
     /**
      * Calculates the total inventory valuation across the entire tenant.
+     * Valuation formula: (quantity / effective_pack_size) * purchase_rate
      */
     public BigDecimal calculateTotalInventoryValuation() {
         int tenantId = TenantContext.getCurrentTenantId();
-        String sql = "SELECT SUM(quantity * purchase_rate) as total_value " +
-                     "FROM item_batch WHERE tenant_id = ? AND quantity > 0";
+        String sql = "SELECT SUM((ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0)) as total_value " +
+                     "FROM item_batch ib " +
+                     "JOIN item i ON ib.item_id = i.id AND ib.tenant_id = i.tenant_id " +
+                     "WHERE ib.tenant_id = ? AND ib.quantity > 0";
         
         try (Connection conn = DatabaseUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {

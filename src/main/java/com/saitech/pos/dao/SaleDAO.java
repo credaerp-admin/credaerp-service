@@ -346,10 +346,13 @@ public class SaleDAO {
                             ensureUpdateSucceeded(adjustBatchQuantity(conn, batchId, item.getItemId(), item.getBatchNo(),
                                     -totalDeduction, tenantId), "sale batch stock deduction");
                         }
+                        BigDecimal unitPurchaseCost = (item.getPurchaseRate() != null && packSize.compareTo(BigDecimal.ZERO) > 0)
+                                ? item.getPurchaseRate().divide(packSize, 4, java.math.RoundingMode.HALF_UP)
+                                : (item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO);
                         InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(),
                                 batchId > 0 ? batchId : null,
                                 item.getVariantId() != null && item.getVariantId() > 0 ? item.getVariantId() : null,
-                                item.getBatchNo(), "SALE", invoiceNo, -totalDeduction, item.getPurchaseRate());
+                                item.getBatchNo(), "SALE", invoiceNo, -totalDeduction, unitPurchaseCost);
                         psLedger.executeUpdate();
                     }
                 }
@@ -1144,14 +1147,19 @@ public class SaleDAO {
                             ensureUpdateSucceeded(ps.executeUpdate(), "sale cancellation master stock restoration");
                         }
 
+                        BigDecimal packSize = item.getPackSize() != null && item.getPackSize().compareTo(BigDecimal.ZERO) > 0 ? item.getPackSize() : item.getUnitRatio();
+                        BigDecimal unitPurchaseCost = (item.getPurchaseRate() != null && packSize.compareTo(BigDecimal.ZERO) > 0)
+                                ? item.getPurchaseRate().divide(packSize, 4, java.math.RoundingMode.HALF_UP)
+                                : (item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO);
+
                         try (PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
                             if (variantLine) {
                                 InventoryLedgerDAO.bindLedgerVariant(psLedger, 1, item.getItemId(), variantId,
-                                        "SALE_CANCEL", invoice.getInvoiceNo(), totalPiecesToRestore, item.getPurchaseRate());
+                                        "SALE_CANCEL", invoice.getInvoiceNo(), totalPiecesToRestore, unitPurchaseCost);
                             } else {
                                 InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(),
                                         item.getBatchId() > 0 ? item.getBatchId() : null, item.getBatchNo(),
-                                        "SALE_CANCEL", invoice.getInvoiceNo(), totalPiecesToRestore, item.getPurchaseRate());
+                                        "SALE_CANCEL", invoice.getInvoiceNo(), totalPiecesToRestore, unitPurchaseCost);
                             }
                             psLedger.executeUpdate();
                         }

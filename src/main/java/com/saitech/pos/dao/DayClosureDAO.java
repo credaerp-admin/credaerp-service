@@ -571,10 +571,39 @@ public class DayClosureDAO {
                 String lockKey = TenantContext.getCurrentTenantId() + "|"
                         + closure.getClosureDate() + "|"
                         + (terminalId == null ? "MAIN" : terminalId);
+                // Acquire transaction-scoped advisory lock — this serializes all
+                // concurrent INSERT attempts for the same tenant/date/terminal.
+                // Once we hold the lock, no other transaction can sneak a duplicate
+                // between our existence check and our own INSERT.
                 try (PreparedStatement lockPs = conn.prepareStatement(
                         "SELECT pg_advisory_xact_lock(hashtext(?))")) {
                     lockPs.setString(1, lockKey);
-                    lockPs.executeQuery();
+                    try (ResultSet lockRs = lockPs.executeQuery()) {
+                        // Consumed and closed cleanly to prevent resource leak
+                    }
+                }
+
+                // Post-lock existence check: after holding the advisory lock we
+                // ensure no active OPEN shift already exists for this tenant/terminal/date.
+                // Multiple sequential shifts per day (e.g. morning shift closed, then evening shift
+                // opened) are supported, but concurrent duplicate OPEN shifts are prevented.
+                String existsSql = "SELECT 1 FROM day_closure WHERE tenant_id = ? "
+                        + "AND closure_date = ? AND UPPER(status) = 'OPEN' AND "
+                        + (terminalId == null ? "terminal_id IS NULL" : "terminal_id = ?")
+                        + " LIMIT 1";
+                try (PreparedStatement existsPs = conn.prepareStatement(existsSql)) {
+                    existsPs.setInt(1, TenantContext.getCurrentTenantId());
+                    existsPs.setDate(2, Date.valueOf(closure.getClosureDate()));
+                    if (terminalId != null) existsPs.setInt(3, terminalId);
+                    try (ResultSet existsRs = existsPs.executeQuery()) {
+                        if (existsRs.next()) {
+                            logger.warn("Duplicate active open day_closure blocked by advisory lock: tenant={} date={} terminal={}",
+                                    TenantContext.getCurrentTenantId(), closure.getClosureDate(),
+                                    terminalId == null ? "MAIN" : terminalId);
+                            conn.rollback();
+                            return false;
+                        }
+                    }
                 }
             }
 
@@ -788,12 +817,18 @@ public class DayClosureDAO {
     }
 
     private void snapshotStock(Connection conn, int closureId) throws SQLException {
+        // valuation and total_cost_value = (quantity / effective_pack_size) * purchase_rate
+        // This ensures strip-based items (e.g. 14 tablets of a 7-tab strip) are valued at
+        // pack count (2 strips) × rate, not raw tablet count × rate.
         String sql = "INSERT INTO day_closure_stock_snapshot (closure_id, item_id, batch_id, quantity, reserved_quantity, sellable_quantity, valuation, tenant_id, purchase_rate, total_cost_value) " +
                      "SELECT ?, ib.item_id, ib.id, ib.quantity, " +
                      "COALESCE(res.reserved_qty, 0), " +
                      "(ib.quantity - COALESCE(res.reserved_qty, 0)) as sellable_quantity, " +
-                     "(ib.quantity * ib.purchase_rate), ib.tenant_id, ib.purchase_rate, (ib.quantity * ib.purchase_rate) " +
+                     "(ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0), " +
+                     "ib.tenant_id, ib.purchase_rate, " +
+                     "(ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * COALESCE(ib.purchase_rate, 0) " +
                      "FROM item_batch ib " +
+                     "JOIN item i ON ib.item_id = i.id AND ib.tenant_id = i.tenant_id " +
                      "LEFT JOIN (" +
                      "    SELECT aoi.item_id, SUM(GREATEST(COALESCE(aoi.reserved_quantity, 0), COALESCE(aoi.procured_quantity, 0))) as reserved_qty " +
                      "    FROM advance_order_item aoi " +

@@ -466,7 +466,10 @@ public class DayClosureController implements Initializable {
             boolean success = saveTask.getValue();
             if (success) {
                 if (isClosingShift) {
-                    AlertUtil.showInfo("Shift Management", "Shift closed successfully. All totals are recorded securely.");
+                    String emailNotice = com.saitech.pos.util.OwnerReportSettings.enabled()
+                        ? "\n\nOwner operations report is being emailed in the background."
+                        : "";
+                    AlertUtil.showInfo("Shift Management", "Shift closed successfully. All totals are recorded securely." + emailNotice);
                     String auditDesc = String.format("Shift Closed | Expected: %.2f | Actual: %.2f | Diff: %.2f | Notes: %s",
                         closureToSave.getSystemTotalExpected(),
                         closureToSave.getActualCashCounted(),
@@ -474,7 +477,13 @@ public class DayClosureController implements Initializable {
                         closureToSave.getNotes());
                     auditDAO.log("day_closure", closureToSave.getId(), "SHIFT_CLOSE", auditDesc);
 
-                    // Trigger background analytics refresh & backup — logged on failure
+                    // Deliver Owner Operations Report immediately without waiting for backup
+                    AppExecutor.executeDbTask(() -> {
+                        logger.info("JOB OWNER_REPORT action=process status=started trigger=shift_closure");
+                        com.saitech.pos.service.OwnerReportWorker.processDue();
+                    });
+
+                    // Background analytics refresh, backup & stock reconciliation
                     AppExecutor.execute(() -> {
                         logger.info("JOB ANALYTICS_CACHE action=refresh status=started trigger=day_closure");
                         boolean refreshed = analyticsDAO.refreshAnalyticsCache();
@@ -491,10 +500,6 @@ public class DayClosureController implements Initializable {
                         // Phase 5: Reconcile Physical Stock
                         logger.info("JOB RECONCILE_STOCK action=run status=started trigger=day_closure");
                         auditDAO.reconcilePhysicalStock();
-
-                        // Phase 6: Deliver Owner Operations Report
-                        logger.info("JOB OWNER_REPORT action=process status=started trigger=shift_closure");
-                        com.saitech.pos.service.OwnerReportWorker.processDue();
                     });
                 } else {
                     AlertUtil.showInfo("Shift Management", "Shift started successfully. You can now track sales for this period.");

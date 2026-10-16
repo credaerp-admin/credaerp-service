@@ -30,18 +30,31 @@ public class ItemTest {
     }
 
     @Test
-    public void testGetStockMultiplier() {
+    public void testGetStockMultiplierAndEffectivePackSize() {
         Item item = new Item();
         item.setRatio(new BigDecimal("1"));
         item.setNetContent("120 TAB");
         item.setUnitCode("TAB");
-        
-        // When loose sale is false, stock multiplier is just the unit ratio (e.g. 1.0)
-        item.setLooseSale(false);
-        assertEquals(new BigDecimal("1"), item.getStockMultiplier());
-
-        // When loose sale is true, stock multiplier parses the pack size
-        item.setLooseSale(true);
+        assertEquals(new BigDecimal("120"), item.getEffectivePackSize());
         assertEquals(new BigDecimal("120"), item.getStockMultiplier());
+
+        // Januvia case: 7 tabs per strip
+        Item januvia = new Item();
+        januvia.setNetContent("strip of 7 tablets");
+        januvia.setRatio(BigDecimal.ONE);
+        assertEquals(new BigDecimal("7"), januvia.getEffectivePackSize());
+
+        // 10's case
+        Item strip10 = new Item();
+        strip10.setNetContent("10'S");
+        strip10.setRatio(BigDecimal.ONE);
+        assertEquals(new BigDecimal("10"), strip10.getEffectivePackSize());
+
+        // Liquid / bottle case (should not multiply by volume)
+        Item syrup = new Item();
+        syrup.setNetContent("400 ML");
+        syrup.setUnitCode("ML");
+        syrup.setRatio(BigDecimal.ONE);
+        assertEquals(BigDecimal.ONE, syrup.getEffectivePackSize());
     }
 }

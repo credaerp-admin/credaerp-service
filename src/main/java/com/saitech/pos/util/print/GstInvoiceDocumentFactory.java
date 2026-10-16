@@ -100,8 +100,17 @@ final class GstInvoiceDocumentFactory {
             grandTotal = taxableAmount.add(cgstTotal).add(sgstTotal).add(igstTotal).add(GstInvoiceSupport.amount(safeInvoice.getRoundOff()));
         }
 
+        String status = safeInvoice.getPaymentStatus();
+        if (status == null || status.isBlank()) {
+            status = (safeInvoice.getBalanceAmount() != null && safeInvoice.getBalanceAmount().compareTo(BigDecimal.ZERO) > 0)
+                    ? "Pending" : "Paid";
+        }
+        // Title is always "GST Invoice" — consistent with original POS invoice format.
+        // Payment status is shown in the info fields, not in the document title.
+        String docTitle = "GST Invoice";
+
         return new GstInvoiceDocument(
-                "GST Invoice",
+                docTitle,
                 new GstInvoiceDocument.HeaderSection(
                         safeSettings.getPharmacyName(),
                         safeSettings.getFullAddress(),
@@ -123,7 +132,10 @@ final class GstInvoiceDocumentFactory {
                         firstNonBlank(safeInvoice.getReferenceId(), safeInvoice.getTransactionId(), safeInvoice.getInvoiceNo()),
                         firstNonBlank(safeInvoice.getDocumentType(), "INV"),
                         paymentDisplay(safeInvoice),
-                        safeInvoice.isReverseCharge() ? "Yes" : "No"),
+                        safeInvoice.isReverseCharge() ? "Yes" : "No",
+                        status,
+                        GstInvoiceSupport.amount(safeInvoice.getPaidAmount()),
+                        GstInvoiceSupport.amount(safeInvoice.getBalanceAmount())),
                 lines,
                 new GstInvoiceDocument.SummarySection(
                         lines.size(),

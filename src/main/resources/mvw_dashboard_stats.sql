@@ -114,12 +114,25 @@ payment_modes AS (
 expiry_risk AS (
     SELECT
         ib.tenant_id,
-        SUM(CASE WHEN ib.expiry_date < (CURRENT_DATE + INTERVAL '90 days') AND ib.quantity > 0
-            THEN ib.quantity * ib.purchase_rate ELSE 0 END) as risk_value,
+        SUM(CASE WHEN ib.expiry_date <= (CURRENT_DATE + INTERVAL '90 days') AND ib.quantity > 0
+            THEN (ib.quantity::numeric / NULLIF(
+                CASE
+                    WHEN i.pack_size IS NOT NULL AND i.pack_size > 1 THEN i.pack_size
+                    WHEN i.ratio IS NOT NULL AND i.ratio > 1 THEN i.ratio
+                    WHEN i.net_content ~* '(?i)[0-9]+\s*[xX*]\s*([0-9]+(?:\.[0-9]+)?)'
+                      THEN (substring(i.net_content from '(?i)[0-9]+\s*[xX*]\s*([0-9]+(?:\.[0-9]+)?)'))::numeric
+                    WHEN i.net_content ~* '(?i)(?:strip of\s+)?([0-9]+(?:\.[0-9]+)?)\s*(?:tab|cap|pill|pc|tablet|capsule|strip|''s)'
+                      THEN (substring(i.net_content from '(?i)(?:strip of\s+)?([0-9]+(?:\.[0-9]+)?)\s*(?:tab|cap|pill|pc|tablet|capsule|strip|''s)'))::numeric
+                    WHEN i.net_content ~* '^[0-9]+(?:\.[0-9]+)?' AND i.net_content ~* '(?i)(tab|cap|pill|strip|pc)'
+                      THEN (substring(i.net_content from '^[0-9]+(?:\.[0-9]+)?'))::numeric
+                    ELSE 1.0
+                END, 0)) * COALESCE(NULLIF(ib.purchase_rate, 0), NULLIF(i.purchase_rate, 0), ib.mrp, i.mrp, 0)
+            ELSE 0 END) as risk_value,
         COUNT(DISTINCT CASE WHEN ib.expiry_date < CURRENT_DATE AND ib.quantity > 0 THEN ib.item_id END) AS expired_items,
         COUNT(DISTINCT CASE WHEN ib.expiry_date BETWEEN CURRENT_DATE AND (CURRENT_DATE + INTERVAL '90 days')
               AND ib.quantity > 0 THEN ib.item_id END) AS expiring_soon_items
     FROM item_batch ib
+    JOIN item i ON ib.item_id = i.id AND ib.tenant_id = i.tenant_id
     GROUP BY ib.tenant_id
 ),
 -- Pre-aggregated item cost per invoice (avoids N×correlated subquery)
@@ -129,7 +142,7 @@ item_cost_agg AS (
         si.tenant_id,
         SUM(
             COALESCE(si.purchase_rate, 0) *
-            (si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))
+            (COALESCE(si.quantity, 0)::numeric + COALESCE(si.loose_quantity, 0)::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0))
         ) AS total_cost
     FROM sales_item si
     GROUP BY si.sales_id, si.tenant_id

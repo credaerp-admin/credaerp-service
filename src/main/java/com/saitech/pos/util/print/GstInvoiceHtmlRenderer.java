@@ -162,6 +162,13 @@ final class GstInvoiceHtmlRenderer {
         StringBuilder sb = new StringBuilder();
         sb.append(invField("Bill No", doc.metadata().invoiceNumber()));
         sb.append(invField("Payment", doc.metadata().paymentMode()));
+        String status = doc.metadata().paymentStatus();
+        if (status != null && !status.isBlank()) {
+            sb.append(invField("Status", status.toUpperCase()));
+        }
+        if (doc.metadata().balanceDue().compareTo(BigDecimal.ZERO) > 0) {
+            sb.append(invField("Balance Due", "Rs. " + GstInvoiceSupport.currency(doc.metadata().balanceDue())));
+        }
         sb.append(invField("Bill Type", billType(doc.metadata().documentType())));
         sb.append(invField("Date", doc.metadata().issuedAt()));
         if (!"-".equals(doc.metadata().cashierName()))
@@ -267,6 +274,14 @@ final class GstInvoiceHtmlRenderer {
         if (s.totalDiscount().compareTo(BigDecimal.ZERO) != 0)
             sb.append(countLine("Discount", GstInvoiceSupport.currencyHtml(s.totalDiscount())));
         sb.append(countLine("Round off", GstInvoiceSupport.currencyHtml(s.roundOff())));
+        if (doc.metadata().balanceDue().compareTo(BigDecimal.ZERO) > 0) {
+            sb.append("<hr style=\"border:none;border-top:1px solid #ccc;margin:4px 0;\"/>");
+            sb.append(countLine("Paid Amount", GstInvoiceSupport.currencyHtml(doc.metadata().paidAmount())));
+            sb.append(countLine("Balance Due", "<strong style=\"color:#c0392b;\">" + GstInvoiceSupport.currencyHtml(doc.metadata().balanceDue()) + "</strong>"));
+        } else if ("Paid".equalsIgnoreCase(doc.metadata().paymentStatus()) && doc.metadata().paidAmount().compareTo(BigDecimal.ZERO) > 0) {
+            sb.append("<hr style=\"border:none;border-top:1px solid #ccc;margin:4px 0;\"/>");
+            sb.append(countLine("Payment Status", "<strong style=\"color:#27ae60;\">PAID IN FULL</strong>"));
+        }
         return sb.toString();
     }
 

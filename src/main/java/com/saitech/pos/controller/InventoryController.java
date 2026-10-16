@@ -491,6 +491,7 @@ public class InventoryController implements Initializable {
             }
 
             private String formatStock(Item item) {
+                if (item == null) return "0";
                 return String.valueOf(item.getCurrentStock());
             }
 

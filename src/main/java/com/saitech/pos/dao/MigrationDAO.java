@@ -18,6 +18,13 @@ public class MigrationDAO {
     /**
      * Safely imports opening stock bypassing GST and Vendor Ledgers.
      * Records to inventory ledger and creates a GL journal for Opening Balance Equity.
+     *
+     * <p><b>Unit conventions used throughout this method:</b></p>
+     * <ul>
+     *   <li>{@code item_batch.quantity} / {@code item.current_stock} = <em>base units</em> (e.g. tablets)</li>
+     *   <li>{@code item_batch.purchase_rate} / {@code item.purchase_rate} = <em>per-pack rate</em> (e.g. Rs.15/strip)</li>
+     *   <li>All financial calculations (GL value, WAC) must use <em>pack count × per-pack rate</em>.</li>
+     * </ul>
      */
     public boolean importOpeningStock(Connection conn, String migrationUuid, List<PurchaseItem> items) throws SQLException {
         if (items == null || items.isEmpty()) return true;
@@ -34,9 +41,18 @@ public class MigrationDAO {
         // but we WILL NOT call savePurchase().
         PurchaseDAO purchaseDAO = new PurchaseDAO();
         
+        // WAC formula for item.purchase_rate (kept in per-pack units):
+        //   new_rate = (existing_packs * existing_rate + new_packs * new_rate)
+        //            / (existing_packs + new_packs)
+        // Since item.current_stock is in base-units and item.purchase_rate is per-pack,
+        // we convert the denominator: existing_packs = existing_current_stock / pack_size.
+        // To avoid complex SQL division, we pass pack_count as the WAC qty parameters.
+        // See bindParams below.
         String sqlUpdateMasterStock = "UPDATE item SET " +
                 "purchase_rate = CASE WHEN COALESCE(current_stock, 0) + ? > 0 THEN ((COALESCE(current_stock, 0) * COALESCE(purchase_rate, 0)) + (? * ?)) / (COALESCE(current_stock, 0) + ?) ELSE ? END, " +
-                "current_stock = COALESCE(current_stock, 0) + ?, mrp = COALESCE(NULLIF(?, 0), mrp), pack_size = ?, ratio = ? WHERE id = ? AND tenant_id = ?";
+                "current_stock = COALESCE(current_stock, 0) + ?, mrp = COALESCE(NULLIF(?, 0), mrp), " +
+                "pack_size = CASE WHEN ? > 1 THEN ? ELSE COALESCE(NULLIF(pack_size, 0), 1) END, " +
+                "ratio = CASE WHEN ? > 1 THEN ? ELSE COALESCE(NULLIF(ratio, 0), 1) END WHERE id = ? AND tenant_id = ?";
                 
         BigDecimal totalValue = BigDecimal.ZERO;
 
@@ -44,11 +60,12 @@ public class MigrationDAO {
              PreparedStatement psLedger = conn.prepareStatement(InventoryLedgerDAO.SQL_INSERT)) {
              
             for (PurchaseItem item : items) {
-                // CSV Quantity is already the NET base-unit count (e.g. 750 tablets, not 50 strips).
-                // PackSize is set on the item only so billing/selling works correctly (1 strip = 15 tabs).
+                // StockEntryController converts user-entered pack-count → base units before calling here.
+                // (e.g. user enters 45 strips → controller stores 45×15=675 as item.quantity)
+                // item_batch.purchase_rate is the per-PACK rate entered by the user (e.g. Rs.15/strip).
                 // Do NOT call getTotalPieces() here — that would double-multiply.
-                int totalStockPieces = item.getQuantity();
-                BigDecimal batchRate = item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO;
+                int totalStockPieces = item.getQuantity();  // base units
+                BigDecimal batchRate = item.getPurchaseRate() != null ? item.getPurchaseRate() : BigDecimal.ZERO; // per-pack rate
                 
                 // Set default effective batch no if not provided
                 if (item.getBatchNo() == null || item.getBatchNo().trim().isEmpty()) {
@@ -57,20 +74,76 @@ public class MigrationDAO {
                 
                 int batchId = purchaseDAO.upsertItemBatch(conn, item, null, tenantId, totalStockPieces, batchRate);
                 
-                BigDecimal packSize = item.getPackSize() != null && item.getPackSize().compareTo(BigDecimal.ZERO) > 0 ? item.getPackSize() : BigDecimal.ONE;
+                BigDecimal packSize = item.getPackSize();
+                if (packSize == null || packSize.compareTo(BigDecimal.ONE) <= 0) {
+                    // Defensively look up existing pack_size from DB to avoid wiping it out
+                    String q = "SELECT pack_size, ratio, net_content FROM item WHERE id = ? AND tenant_id = ?";
+                    try (PreparedStatement psQ = conn.prepareStatement(q)) {
+                        psQ.setInt(1, item.getItemId());
+                        psQ.setInt(2, tenantId);
+                        try (java.sql.ResultSet rsQ = psQ.executeQuery()) {
+                            if (rsQ.next()) {
+                                BigDecimal dbPs = rsQ.getBigDecimal("pack_size");
+                                BigDecimal dbRatio = rsQ.getBigDecimal("ratio");
+                                String netContent = rsQ.getString("net_content");
+                                if (dbPs != null && dbPs.compareTo(BigDecimal.ONE) > 0) {
+                                    packSize = dbPs;
+                                } else if (dbRatio != null && dbRatio.compareTo(BigDecimal.ONE) > 0) {
+                                    packSize = dbRatio;
+                                } else if (netContent != null && !netContent.isBlank()) {
+                                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)").matcher(netContent);
+                                    if (m.find()) {
+                                        try { packSize = new BigDecimal(m.group(1)); } catch (Exception ignored) {}
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Exception ex) {
+                        logger.warn("Could not look up existing pack_size for item {}", item.getItemId(), ex);
+                    }
+                }
+                if (packSize == null || packSize.compareTo(BigDecimal.ONE) < 0) {
+                    packSize = BigDecimal.ONE;
+                }
 
-                // Update Master Stock
+                // Pack count = base-units / pack_size  (e.g. 675 tablets / 15 = 45 strips)
+                // Financial value = pack_count × per_pack_rate  (e.g. 45 × Rs.15 = Rs.675)
+                BigDecimal packCount = new BigDecimal(totalStockPieces)
+                        .divide(packSize, 4, java.math.RoundingMode.HALF_UP);
+
+                // Update Master Stock.
+                // The WAC formula in SQL uses totalStockPieces (base units) for the current_stock
+                // increment but packCount for the financial (rate) weighting, keeping
+                // item.purchase_rate in consistent per-pack units.
+                //
+                // SQL params (13 total):
+                //  1 = totalStockPieces  → current_stock += base units
+                //  2 = packCount         → WAC numerator: new packs
+                //  3 = batchRate         → WAC numerator: new rate per pack
+                //  4 = packCount         → WAC denominator: new packs
+                //  5 = batchRate         → fallback rate when existing_stock = 0
+                //  6 = totalStockPieces  → current_stock increment
+                //  7 = mrp
+                //  8 = packSize          → case check
+                //  9 = packSize          → pack_size value
+                // 10 = packSize          → case check
+                // 11 = packSize          → ratio value
+                // 12 = itemId
+                // 13 = tenantId
+                int packCountInt = packCount.intValue() > 0 ? packCount.intValue() : 1;
                 psUpdateMaster.setInt(1, totalStockPieces);
-                psUpdateMaster.setInt(2, totalStockPieces);
+                psUpdateMaster.setInt(2, packCountInt);
                 psUpdateMaster.setBigDecimal(3, batchRate);
-                psUpdateMaster.setInt(4, totalStockPieces);
+                psUpdateMaster.setInt(4, packCountInt);
                 psUpdateMaster.setBigDecimal(5, batchRate);
                 psUpdateMaster.setInt(6, totalStockPieces);
                 psUpdateMaster.setBigDecimal(7, item.getMrp() != null ? item.getMrp() : BigDecimal.ZERO);
                 psUpdateMaster.setBigDecimal(8, packSize);
                 psUpdateMaster.setBigDecimal(9, packSize);
-                psUpdateMaster.setInt(10, item.getItemId());
-                psUpdateMaster.setInt(11, tenantId);
+                psUpdateMaster.setBigDecimal(10, packSize);
+                psUpdateMaster.setBigDecimal(11, packSize);
+                psUpdateMaster.setInt(12, item.getItemId());
+                psUpdateMaster.setInt(13, tenantId);
                 
                 if (psUpdateMaster.executeUpdate() == 0) {
                     throw new SQLException("Failed to update master stock for item " + item.getItemId());
@@ -81,7 +154,9 @@ public class MigrationDAO {
                         item.getBatchNo(), "OPENING_BALANCE", migrationUuid, totalStockPieces, batchRate);
                 psLedger.executeUpdate();
                 
-                totalValue = totalValue.add(batchRate.multiply(new BigDecimal(totalStockPieces)));
+                // GL value = pack_count × per_pack_rate  (e.g. 45 strips × Rs.15 = Rs.675)
+                // NOT base_units × per_pack_rate (that gives 675 × 15 = Rs.10125 — wrong!)
+                totalValue = totalValue.add(packCount.multiply(batchRate));
             }
         }
         

@@ -87,7 +87,14 @@ public class AppExecutor {
         executor = null;
         if (currentExecutor != null) {
             logger.info("Shutting down AppExecutor...");
-            currentExecutor.shutdownNow();
+            currentExecutor.shutdown();
+            try {
+                if (!currentExecutor.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS)) {
+                    currentExecutor.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                currentExecutor.shutdownNow();
+            }
         }
         
         java.util.concurrent.ScheduledExecutorService currentScheduler = scheduler;

@@ -111,6 +111,12 @@ class CreditSaleSettlementIntegrationTest extends DayClosureTestBase {
         assertEquals("Paid", text("SELECT payment_status FROM sales_invoice WHERE id=?", invoiceId));
         assertMoney("0.00", scalar("SELECT SUM(debit_amount-credit_amount) FROM customer_ledger WHERE customer_id=?", customerId));
 
+        SaleInvoice settledInvoice = saleDAO.getInvoiceById(invoiceId);
+        assertNotNull(settledInvoice);
+        assertEquals("Paid", settledInvoice.getPaymentStatus());
+        assertTrue(settledInvoice.getPaymentMode().contains("Bank Transfer") && settledInvoice.getPaymentMode().contains("Cheque"),
+                "Settled invoice payment mode should reflect settlement tenders: " + settledInvoice.getPaymentMode());
+
         List<Map<String, Object>> ledger = new ExtendedReportDAO().getCustomerLedger(LocalDate.now().minusDays(1), LocalDate.now().plusDays(1));
         Map<String, Object> last = ledger.stream().filter(r -> customerId == ((Number) r.get("customer_id")).intValue()).reduce((a, b) -> b).orElseThrow();
         assertMoney("0.00", (BigDecimal) last.get("running_balance"));

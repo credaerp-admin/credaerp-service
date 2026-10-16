@@ -195,6 +195,7 @@ public class StockEntryController {
                 : "";
         itemNameField.setText(item.getName() + barcode);
         currentStockField.setText(String.valueOf(item.getCurrentStock()));
+        quantityField.setPromptText("Net Qty to add");
 
         // Auto-fill selling rate from item master
         if (item.getSellingRate() != null) {
@@ -206,6 +207,7 @@ public class StockEntryController {
         selectedItem = null;
         itemNameField.clear();
         currentStockField.clear();
+        quantityField.setPromptText("Net Qty to add");
     }
 
     @FXML
@@ -269,15 +271,21 @@ public class StockEntryController {
         purchaseItem.setBatchNo(batchNoField.getText().trim());
         purchaseItem.setExpiryDate(expiryDate);
         
-        // The user entered the number of strips/packs. 
-        // MigrationDAO now expects the absolute Base Units, so we multiply by pack_size.
-        BigDecimal packSize = selectedItem.getPackSize() != null && selectedItem.getPackSize().compareTo(BigDecimal.ZERO) > 0 ? selectedItem.getPackSize() : BigDecimal.ONE;
-        int baseUnits = new BigDecimal(quantity).multiply(packSize).intValue();
-        purchaseItem.setQuantity(baseUnits);
+        // The user entered the Net Quantity (pieces/tablets).
+        // e.g. User enters 45 -> 45 net tablets (which is internally 3 strips of 15).
+        BigDecimal packSize = selectedItem.getEffectivePackSize();
+        purchaseItem.setQuantity(quantity);
+        purchaseItem.setPackSize(packSize);
+        purchaseItem.setUnitRatio(packSize);
         
         purchaseItem.setPurchaseRate(purchaseRate);
         purchaseItem.setMrp(mrp);
-        purchaseItem.setNetAmount(purchaseRate.multiply(new BigDecimal(quantity))); // Financials are per-pack
+        
+        // If packSize > 1, purchaseRate is per-pack, so financials are packCount * purchaseRate
+        BigDecimal packCount = (packSize != null && packSize.compareTo(BigDecimal.ONE) > 0)
+                ? new BigDecimal(quantity).divide(packSize, 4, java.math.RoundingMode.HALF_UP)
+                : new BigDecimal(quantity);
+        purchaseItem.setNetAmount(purchaseRate.multiply(packCount));
         
         List<PurchaseItem> items = new ArrayList<>();
         items.add(purchaseItem);

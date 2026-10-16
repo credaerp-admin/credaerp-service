@@ -208,6 +208,47 @@ public class DayClosureDAOComprehensiveTest extends DayClosureTestBase {
             assertTrue(second, "Second save should succeed");
             assertEquals(closureId, closure.getId(), "ID should not change on update");
         }
+
+        @Test
+        @DisplayName("Test: Multiple shifts on same day (Shift 1 closed, then Shift 2 opened)")
+        void testMultipleShiftsOnSameDay() throws SQLException {
+            TenantContext.setCurrentTenantId(TENANT_ID);
+
+            // 1. Start Shift 1
+            DayClosure shift1 = new DayClosure();
+            shift1.setClosureDate(LocalDate.now());
+            shift1.setStatus("OPEN");
+            shift1.setOpeningBalance(new BigDecimal("1000.00"));
+            boolean shift1Started = dayClosureDAO.saveClosure(shift1, TEST_USER_ID);
+            assertTrue(shift1Started, "Shift 1 should start successfully");
+            assertTrue(shift1.getId() > 0);
+
+            // 2. Cannot open duplicate concurrent OPEN shift while Shift 1 is still OPEN
+            DayClosure duplicateShift = new DayClosure();
+            duplicateShift.setClosureDate(LocalDate.now());
+            duplicateShift.setStatus("OPEN");
+            duplicateShift.setOpeningBalance(new BigDecimal("2000.00"));
+            boolean duplicateBlocked = !dayClosureDAO.saveClosure(duplicateShift, TEST_USER_ID);
+            assertTrue(duplicateBlocked, "Concurrent open shift should be blocked while an open shift exists");
+
+            // 3. Close Shift 1
+            shift1.setStatus("CLOSED");
+            shift1.setActualCashCounted(new BigDecimal("1000.00"));
+            shift1.setSystemCash(BigDecimal.ZERO);
+            shift1.setSystemTotalExpected(new BigDecimal("1000.00"));
+            boolean shift1Closed = dayClosureDAO.saveClosure(shift1, TEST_USER_ID);
+            assertTrue(shift1Closed, "Shift 1 should close successfully");
+
+            // 4. Start Shift 2 on the SAME day
+            DayClosure shift2 = new DayClosure();
+            shift2.setClosureDate(LocalDate.now());
+            shift2.setStatus("OPEN");
+            shift2.setOpeningBalance(new BigDecimal("1500.00"));
+            boolean shift2Started = dayClosureDAO.saveClosure(shift2, TEST_USER_ID);
+            assertTrue(shift2Started, "Shift 2 on the same day should start successfully after Shift 1 was closed");
+            assertTrue(shift2.getId() > 0);
+            assertNotEquals(shift1.getId(), shift2.getId());
+        }
     }
 
     // ===================== PHASE 3: FINANCIAL SUMMARIES =====================

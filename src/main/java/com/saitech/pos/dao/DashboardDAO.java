@@ -232,19 +232,44 @@ public class DashboardDAO {
     }
 
     public BigDecimal getExpiryValueRisk() {
-        String sql = "SELECT expiry_risk_value FROM mvw_dashboard_stats WHERE tenant_id = ?";
+        // Industry Standard Pharmacy Expiry Valuation:
+        // Quantity in item_batch is stored in net base units (e.g. tablets/pieces).
+        // Rate (purchase_rate / mrp) is per pack (strip/box).
+        // Valuation = (quantity / pack_size) * purchase_rate (fallback to mrp).
+        String liveSql = "SELECT COALESCE(SUM(" +
+                "    (ib.quantity::numeric / " + ExtendedReportDAO.EFFECTIVE_PACK_SIZE_SQL + ") * " +
+                "    COALESCE(NULLIF(ib.purchase_rate, 0), NULLIF(i.purchase_rate, 0), ib.mrp, i.mrp, 0)" +
+                "), 0) AS risk_value " +
+                "FROM item_batch ib " +
+                "JOIN item i ON ib.item_id = i.id AND ib.tenant_id = i.tenant_id " +
+                "WHERE ib.tenant_id = ? " +
+                "  AND ib.expiry_date <= (CURRENT_DATE + INTERVAL '90 days') " +
+                "  AND ib.quantity > 0";
 
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+             PreparedStatement ps = conn.prepareStatement(liveSql)) {
             ps.setQueryTimeout(dashboardQueryTimeoutSeconds());
             ps.setInt(1, TenantContext.getCurrentTenantId());
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    return JdbcUtil.safeGetBigDecimal(rs, "expiry_risk_value");
+                    return JdbcUtil.safeGetBigDecimal(rs, "risk_value");
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error retrieving expiry value at risk from MV", e);
+            logger.warn("Live expiry risk calculation failed, falling back to MV: {}", e.getMessage());
+            String mvSql = "SELECT expiry_risk_value FROM mvw_dashboard_stats WHERE tenant_id = ?";
+            try (Connection conn = DatabaseUtil.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(mvSql)) {
+                ps.setQueryTimeout(dashboardQueryTimeoutSeconds());
+                ps.setInt(1, TenantContext.getCurrentTenantId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        return JdbcUtil.safeGetBigDecimal(rs, "expiry_risk_value");
+                    }
+                }
+            } catch (SQLException ex) {
+                logger.error("Error retrieving expiry value at risk from MV", ex);
+            }
         }
         return BigDecimal.ZERO;
     }

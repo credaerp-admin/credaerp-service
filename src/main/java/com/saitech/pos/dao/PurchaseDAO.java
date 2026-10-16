@@ -330,7 +330,7 @@ public class PurchaseDAO {
 
                     InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, item.getItemId(), batchId,
                             item.getVariantId() != null && item.getVariantId() > 0 ? item.getVariantId() : null,
-                            item.getBatchNo(), "PURCHASE", invoice.getInvoiceNo(), totalStockPieces, item.getPurchaseRate());
+                            item.getBatchNo(), "PURCHASE", invoice.getInvoiceNo(), totalStockPieces, unitPurchasePrice);
                     psLedger.executeUpdate();
                 }
             }

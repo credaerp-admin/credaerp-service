@@ -63,7 +63,10 @@ public record GstInvoiceDocument(
             String referenceId,
             String documentType,
             String paymentMode,
-            String reverseCharge) {
+            String reverseCharge,
+            String paymentStatus,
+            BigDecimal paidAmount,
+            BigDecimal balanceDue) {
         public MetadataSection {
             invoiceNumber = GstInvoiceSupport.safe(invoiceNumber, "-");
             issuedAt = GstInvoiceSupport.safe(issuedAt, "-");
@@ -72,6 +75,20 @@ public record GstInvoiceDocument(
             documentType = GstInvoiceSupport.safe(documentType, "INV");
             paymentMode = GstInvoiceSupport.safe(paymentMode, "-");
             reverseCharge = GstInvoiceSupport.safe(reverseCharge, "No");
+            paymentStatus = GstInvoiceSupport.safe(paymentStatus, "Paid");
+            paidAmount = GstInvoiceSupport.amount(paidAmount);
+            balanceDue = GstInvoiceSupport.amount(balanceDue);
+        }
+
+        public MetadataSection(
+                String invoiceNumber,
+                String issuedAt,
+                String cashierName,
+                String referenceId,
+                String documentType,
+                String paymentMode,
+                String reverseCharge) {
+            this(invoiceNumber, issuedAt, cashierName, referenceId, documentType, paymentMode, reverseCharge, "Paid", BigDecimal.ZERO, BigDecimal.ZERO);
         }
     }
 

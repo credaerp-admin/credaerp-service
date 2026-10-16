@@ -496,8 +496,8 @@ public class ItemDAO {
 
         String sql = "INSERT INTO item (name, barcode, generic_name, hsn_code, brand_id, category_id, " +
                 "manufacturer_id, unit_id, tax_id, reorder_level, current_stock, mrp, purchase_rate, selling_rate, " +
-                "is_prescription_required, drug_schedule_id, ratio, is_loose_sale, net_content, markup_percentage, note, rack_id, style_code, material, gender, cess_percent, tenant_id) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "is_prescription_required, drug_schedule_id, ratio, is_loose_sale, net_content, markup_percentage, note, rack_id, style_code, material, gender, cess_percent, tenant_id, pack_size) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
 
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -528,6 +528,7 @@ public class ItemDAO {
             ps.setString(25, item.getGender());
             ps.setBigDecimal(26, item.getCessPercent() != null ? item.getCessPercent() : java.math.BigDecimal.ZERO);
             ps.setInt(27, TenantContext.getCurrentTenantId());
+            ps.setBigDecimal(28, item.getEffectivePackSize());
 
 
             int affected = ps.executeUpdate();
@@ -556,7 +557,7 @@ public class ItemDAO {
         String sql = "UPDATE item SET name=?, barcode=?, generic_name=?, hsn_code=?, brand_id=?, category_id=?, " +
                 "manufacturer_id=?, unit_id=?, tax_id=?, reorder_level=?, current_stock=?, mrp=?, " +
                 "purchase_rate=?, selling_rate=?, is_prescription_required=?, drug_schedule_id=?, " +
-                "ratio=?, is_loose_sale=?, net_content=?, markup_percentage=?, note=?, rack_id=?, style_code=?, material=?, gender=?, cess_percent=? " +
+                "ratio=?, is_loose_sale=?, net_content=?, markup_percentage=?, note=?, rack_id=?, style_code=?, material=?, gender=?, cess_percent=?, pack_size=? " +
                 "WHERE id=? AND tenant_id=?";
 
 
@@ -587,8 +588,9 @@ public class ItemDAO {
             ps.setString(24, item.getMaterial());
             ps.setString(25, item.getGender());
             ps.setBigDecimal(26, item.getCessPercent() != null ? item.getCessPercent() : java.math.BigDecimal.ZERO);
-            ps.setInt(27, item.getId());
-            ps.setInt(28, TenantContext.getCurrentTenantId());
+            ps.setBigDecimal(27, item.getEffectivePackSize());
+            ps.setInt(28, item.getId());
+            ps.setInt(29, TenantContext.getCurrentTenantId());
 
             // Audit for price changes before update
             BigDecimal oldMrp = null;
@@ -1082,8 +1084,15 @@ public class ItemDAO {
                         psAudit.setInt(7, tenantId);
                         psAudit.addBatch();
 
+                        com.saitech.pos.model.Item tempItem = new com.saitech.pos.model.Item();
+                        tempItem.setNetContent(batch.getNetContent());
+                        BigDecimal packSize = tempItem.getEffectivePackSize();
+                        BigDecimal unitCost = (batch.getPurchaseRate() != null && packSize.compareTo(BigDecimal.ZERO) > 0)
+                                ? batch.getPurchaseRate().divide(packSize, 4, java.math.RoundingMode.HALF_UP)
+                                : (batch.getPurchaseRate() != null ? batch.getPurchaseRate() : BigDecimal.ZERO);
+
                         InventoryLedgerDAO.bindLedgerBatch(psLedger, 1, batch.getItemId(), batch.getId(),
-                                batch.getBatchNo(), "EXPIRY_WRITEOFF", "SYSTEM", -batch.getQuantity(), batch.getPurchaseRate());
+                                batch.getBatchNo(), "EXPIRY_WRITEOFF", "SYSTEM", -batch.getQuantity(), unitCost);
                         psLedger.addBatch();
                     }
 

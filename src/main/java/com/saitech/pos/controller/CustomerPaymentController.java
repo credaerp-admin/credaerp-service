@@ -18,6 +18,8 @@ import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
@@ -25,7 +27,17 @@ import javafx.scene.control.ListCell;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextFormatter;
+import javafx.scene.Node;
+import javafx.scene.Scene;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.stage.Modality;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import javafx.util.Duration;
 import javafx.util.StringConverter;
 import org.slf4j.Logger;
@@ -36,6 +48,7 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -234,10 +247,48 @@ public class CustomerPaymentController implements Initializable {
                         // and cash collection figures update immediately without blocking the UI.
                         AppExecutor.executeDbTask(() ->
                                 com.saitech.pos.util.DatabaseUtil.refreshDashboardMaterializedView(true));
-                        showAlert(Alert.AlertType.INFORMATION, "Success", message);
-                        PrinterUtil.printCustomerPaymentReceipt(payment,
-                                result.refreshedCustomer() != null ? result.refreshedCustomer() : selectedCustomer,
-                                result.refreshedInvoice() != null ? result.refreshedInvoice() : selectedInvoice);
+                        SaleInvoice invoiceToPrint = result.refreshedInvoice();
+                        Customer customerToPrint = result.refreshedCustomer() != null ? result.refreshedCustomer() : selectedCustomer;
+
+                        if (invoiceToPrint != null) {
+                            ButtonType btnBoth = new ButtonType("Receipt & Invoice");
+                            ButtonType btnReceipt = new ButtonType("Receipt Only");
+                            ButtonType btnInvoice = new ButtonType("Invoice Only");
+                            ButtonType btnClose = new ButtonType("Close", ButtonBar.ButtonData.CANCEL_CLOSE);
+
+                            Alert alert = new Alert(Alert.AlertType.INFORMATION);
+                            alert.setTitle("Payment Successful");
+                            alert.setHeaderText(message);
+                            String statusText = (invoiceToPrint.getBalanceAmount() != null && invoiceToPrint.getBalanceAmount().compareTo(BigDecimal.ZERO) == 0)
+                                    ? "PAID IN FULL" : invoiceToPrint.getPaymentStatus();
+                            alert.setContentText("Invoice status: " + statusText + ".\nSelect print option:");
+                            alert.getButtonTypes().setAll(btnBoth, btnReceipt, btnInvoice, btnClose);
+                            UiUtil.styleAlert(getClass(), alert);
+                            alert.getDialogPane().setMinWidth(640);
+                            alert.getDialogPane().setPrefWidth(660);
+
+                            for (ButtonType bt : alert.getButtonTypes()) {
+                                Node node = alert.getDialogPane().lookupButton(bt);
+                                if (node instanceof Button btn) {
+                                    btn.setMinWidth(Region.USE_PREF_SIZE);
+                                }
+                            }
+
+                            Optional<ButtonType> choice = alert.showAndWait();
+                            if (choice.isPresent()) {
+                                if (choice.get() == btnBoth) {
+                                    PrinterUtil.printCustomerPaymentReceipt(payment, customerToPrint, invoiceToPrint);
+                                    showInvoicePrintPreview(invoiceToPrint);
+                                } else if (choice.get() == btnReceipt) {
+                                    PrinterUtil.printCustomerPaymentReceipt(payment, customerToPrint, invoiceToPrint);
+                                } else if (choice.get() == btnInvoice) {
+                                    showInvoicePrintPreview(invoiceToPrint);
+                                }
+                            }
+                        } else {
+                            showAlert(Alert.AlertType.INFORMATION, "Success", message);
+                            PrinterUtil.printCustomerPaymentReceipt(payment, customerToPrint, null);
+                        }
                         handleCancel();
                     } else {
                         showAlert(Alert.AlertType.ERROR, "Error", "Failed to save customer payment.");
@@ -625,6 +676,82 @@ public class CustomerPaymentController implements Initializable {
         if (notesField != null) notesField.setDisable(busy);
         if (customerPaymentSaveBtn != null) customerPaymentSaveBtn.setDisable(busy);
         if (customerPaymentCancelBtn != null) customerPaymentCancelBtn.setDisable(busy);
+    }
+
+    /**
+     * Opens the standard GST invoice print preview modal — identical to the one shown
+     * in POSController after a sale — with Print, Save PDF, WhatsApp, and Close buttons.
+     */
+    private void showInvoicePrintPreview(SaleInvoice invoice) {
+        try {
+            Stage previewStage = new Stage();
+            previewStage.setTitle("Print Preview - Invoice " + invoice.getInvoiceNo());
+            previewStage.initModality(Modality.WINDOW_MODAL);
+
+            Window ownerWindow = null;
+            if (customerComboBox != null && customerComboBox.getScene() != null) {
+                ownerWindow = customerComboBox.getScene().getWindow();
+            }
+            if (ownerWindow == null) {
+                ownerWindow = Stage.getWindows().stream()
+                        .filter(Window::isShowing)
+                        .findFirst()
+                        .orElse(null);
+            }
+            if (ownerWindow != null) {
+                previewStage.initOwner(ownerWindow);
+            }
+
+            VBox previewContent = (VBox) PrinterUtil.createInvoiceContent(invoice);
+
+            ScrollPane scrollPane = new ScrollPane(previewContent);
+            scrollPane.setFitToWidth(true);
+            scrollPane.setStyle("-fx-background-color: white;");
+            scrollPane.setPrefViewportWidth(800);
+            scrollPane.setPrefViewportHeight(900);
+
+            Button printButton = new Button("🖨️ Print");
+            printButton.setStyle(
+                    "-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            printButton.setOnAction(e -> {
+                PrinterUtil.printInvoice(invoice);
+                previewStage.close();
+            });
+
+            Button savePdfButton = new Button("Save PDF");
+            savePdfButton.setStyle(
+                    "-fx-background-color: #1f5f8b; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            savePdfButton.setOnAction(e -> {
+                savePdfButton.setDisable(true);
+                PrinterUtil.exportInvoiceToPdf(invoice, exported -> savePdfButton.setDisable(false));
+            });
+
+            Button whatsappButton = new Button("Send to WhatsApp");
+            whatsappButton.setStyle(
+                    "-fx-background-color: #25D366; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            whatsappButton.setOnAction(e -> com.saitech.pos.util.WhatsAppUtil.sendInvoiceViaWhatsApp(invoice));
+
+            Button closeButton = new Button("Close");
+            closeButton.setStyle(
+                    "-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 12 30; -fx-cursor: hand; -fx-background-radius: 5;");
+            closeButton.setOnAction(e -> previewStage.close());
+
+            HBox buttonBar = new HBox(20, printButton, savePdfButton, whatsappButton, closeButton);
+            buttonBar.setAlignment(Pos.CENTER);
+            buttonBar.setPadding(new Insets(15));
+            buttonBar.setStyle("-fx-background-color: #f5f5f5;");
+
+            VBox root = new VBox(10, scrollPane, buttonBar);
+            root.setStyle("-fx-background-color: #f0f0f0; -fx-padding: 10;");
+
+            Scene scene = new Scene(root, 900, 1000);
+            previewStage.setScene(scene);
+            previewStage.show();
+        } catch (Exception e) {
+            logger.error("Failed to show invoice print preview for {}", invoice.getInvoiceNo(), e);
+            // Fall back to direct print if preview fails
+            PrinterUtil.printInvoice(invoice);
+        }
     }
 
     private void showAlert(Alert.AlertType type, String title, String message) {
