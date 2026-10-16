@@ -50,10 +50,16 @@ public class ItemTest {
         strip10.setRatio(BigDecimal.ONE);
         assertEquals(new BigDecimal("10"), strip10.getEffectivePackSize());
 
+        Item strengthWithPack = new Item();
+        strengthWithPack.setNetContent("500 MG 10 TAB");
+        strengthWithPack.setRatio(BigDecimal.ONE);
+        assertEquals(new BigDecimal("10"), strengthWithPack.getEffectivePackSize());
+
         // Liquid / bottle case (should not multiply by volume)
         Item syrup = new Item();
         syrup.setNetContent("400 ML");
         syrup.setUnitCode("ML");
+        syrup.setPackSize(new BigDecimal("400"));
         syrup.setRatio(BigDecimal.ONE);
         assertEquals(BigDecimal.ONE, syrup.getEffectivePackSize());
     }

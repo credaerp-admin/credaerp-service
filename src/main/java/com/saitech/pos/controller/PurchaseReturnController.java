@@ -92,15 +92,15 @@ public class PurchaseReturnController {
             int qty = event.getNewValue() != null ? event.getNewValue() : 0;
             if (qty < 0) qty = 0;
             int maxEligible = item.getAvailableQty();
-            int currentStock = item.getPhysicalStock() - item.getReturnFreeQty(); // Stock available for billed return
-            int maxAllowed = Math.min(maxEligible, currentStock);
+            int currentStockUnits = item.getPhysicalStock() - item.stockUnitsFor(item.getReturnFreeQty());
+            int maxAllowed = Math.min(maxEligible, item.maxWholeQuantityForStockUnits(currentStockUnits));
 
             if (qty > maxAllowed) {
                 qty = maxAllowed;
-                if (maxEligible < currentStock) {
+                if (maxEligible <= item.maxWholeQuantityForStockUnits(currentStockUnits)) {
                     showAlert("Limit Exceeded", "Return quantity cannot exceed remaining eligible quantity (" + maxEligible + ")");
                 } else {
-                    showAlert("Stock Shortage", "Return quantity cannot exceed current physical stock (" + currentStock + ")");
+                    showAlert("Stock Shortage", "Return quantity cannot exceed current physical stock (" + currentStockUnits + " stock units)");
                 }
             }
             item.setReturnQty(qty);
@@ -116,12 +116,12 @@ public class PurchaseReturnController {
             int freeQty = event.getNewValue() != null ? event.getNewValue() : 0;
             if (freeQty < 0) freeQty = 0;
             int maxEligibleFree = item.getEligibleFreeQty();
-            int currentStock = item.getPhysicalStock() - item.getReturnQty(); // Stock available for free return
-            int maxAllowed = Math.min(maxEligibleFree, currentStock);
+            int currentStockUnits = item.getPhysicalStock() - item.stockUnitsFor(item.getReturnQty());
+            int maxAllowed = Math.min(maxEligibleFree, item.maxWholeQuantityForStockUnits(currentStockUnits));
 
             if (freeQty > maxAllowed) {
                 freeQty = maxAllowed;
-                showAlert("Limit Exceeded", "Free return cannot exceed eligible free quantity (" + maxEligibleFree + ") or physical stock (" + currentStock + ")");
+                showAlert("Limit Exceeded", "Free return cannot exceed eligible free quantity (" + maxEligibleFree + ") or physical stock (" + currentStockUnits + " stock units)");
             }
             item.setReturnFreeQty(freeQty);
             itemsTable.refresh();
@@ -256,8 +256,8 @@ public class PurchaseReturnController {
         }
 
         // Check if it's a full return
-        int totalOriginalQty = currentInvoice.getItems().stream().mapToInt(i -> i.getQuantity() + i.getFreeQuantity()).sum();
-        int totalReturnQty = returnItems.stream().mapToInt(i -> i.getQuantity() + i.getFreeQuantity()).sum();
+        int totalOriginalQty = currentInvoice.getItems().stream().mapToInt(PurchaseItem::getTotalPieces).sum();
+        int totalReturnQty = returnItems.stream().mapToInt(PurchaseReturnItem::getTotalPieces).sum();
         boolean isFullReturn = totalReturnQty == totalOriginalQty;
 
         setUIBusy(true);
@@ -291,8 +291,8 @@ public class PurchaseReturnController {
                 } else {
                     // Partial Return: Scale roundOff proportionally to preserve exact financial closure over lifecycle
                     BigDecimal originalRoundOff = invoice.getRoundOff() != null ? invoice.getRoundOff() : BigDecimal.ZERO;
-                    int totalOriginalQty = invoice.getItems().stream().mapToInt(i -> i.getQuantity() + i.getFreeQuantity()).sum();
-                    int totalReturnQty = returnItems.stream().mapToInt(i -> i.getQuantity() + i.getFreeQuantity()).sum();
+                    int totalOriginalQty = invoice.getItems().stream().mapToInt(PurchaseItem::getTotalPieces).sum();
+                    int totalReturnQty = returnItems.stream().mapToInt(PurchaseReturnItem::getTotalPieces).sum();
                     
                     BigDecimal propRoundOff = BigDecimal.ZERO;
                     if (totalOriginalQty > 0) {
@@ -519,5 +519,20 @@ public class PurchaseReturnController {
         public BigDecimal getIgstAmount() { return igstAmount; }
         public BigDecimal getNetAmount() { return netAmount; }
         public BigDecimal getCessAmount() { return cessAmount; }
+
+        int stockUnitsFor(int wholeQuantity) {
+            return com.saitech.pos.util.PharmacyQuantityUtil.computeStockUnits(
+                    Math.max(wholeQuantity, 0), 0, 0, unitRatio, null, null);
+        }
+
+        int maxWholeQuantityForStockUnits(int stockUnits) {
+            if (stockUnits <= 0) {
+                return 0;
+            }
+            BigDecimal ratio = unitRatio != null && unitRatio.compareTo(BigDecimal.ZERO) > 0 ? unitRatio : BigDecimal.ONE;
+            return BigDecimal.valueOf(stockUnits)
+                    .divide(ratio, 0, java.math.RoundingMode.FLOOR)
+                    .intValue();
+        }
     }
 }

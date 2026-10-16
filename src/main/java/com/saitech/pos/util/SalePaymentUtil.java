@@ -10,6 +10,8 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 public final class SalePaymentUtil {
+    public static final String MODE_ADVANCE = "Advance";
+
     private SalePaymentUtil() {
     }
 
@@ -55,6 +57,14 @@ public final class SalePaymentUtil {
 
     public static boolean hasMode(List<SalePayment> payments, String mode) {
         return amountForMode(payments, mode).compareTo(BigDecimal.ZERO) > 0;
+    }
+
+    public static boolean isAdvanceMode(String mode) {
+        if (mode == null) {
+            return false;
+        }
+        String normalized = mode.trim().replace(' ', '_').toUpperCase(Locale.ROOT);
+        return "ADVANCE".equals(normalized) || "ADVANCE_ORDER".equals(normalized);
     }
 
     public static boolean isSplit(List<SalePayment> payments) {

@@ -179,9 +179,9 @@ public class SalesReturnController implements Initializable {
 
     private void setupRefundModes() {
         if (refundModeCombo != null) {
-            refundModeCombo.setItems(FXCollections.observableArrayList("CREDIT_NOTE"));
+            refundModeCombo.setItems(FXCollections.observableArrayList("CREDIT_NOTE", "CASH", "UPI", "BANK"));
             refundModeCombo.setValue("CREDIT_NOTE");
-            refundModeCombo.setDisable(true); // Compliance: Only Credit Note allowed
+            refundModeCombo.setDisable(false);
         }
     }
 

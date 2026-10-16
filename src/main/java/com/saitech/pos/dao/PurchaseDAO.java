@@ -7,6 +7,7 @@ import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.Capabilities;
 import com.saitech.pos.util.GstComplianceUtil;
 import com.saitech.pos.util.JdbcUtil;
+import com.saitech.pos.util.PharmacyQuantityUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import com.saitech.pos.service.GstComplianceService;
@@ -240,13 +241,16 @@ public class PurchaseDAO {
                     }
 
                     item.setBatchNo(resolveEffectiveBatchNo(item));
+                    BigDecimal packSize = PharmacyQuantityUtil.effectiveStockMultiplier(
+                            item.getPackSize(), item.getUnitRatio(), item.getNetContent(), null);
+                    item.setPackSize(packSize);
+                    item.setUnitRatio(packSize);
                     int totalStockPieces = item.getTotalPieces();
                     BigDecimal batchRate = effectiveBatchRate(item);
                     int batchId = upsertItemBatch(conn, item, vendorId, tenantId, totalStockPieces, batchRate);
                     item.setBatchId(batchId);
                     item.setVendorId(vendorId != null ? vendorId : 0);
 
-                    BigDecimal packSize = item.getPackSize() != null && item.getPackSize().compareTo(BigDecimal.ZERO) > 0 ? item.getPackSize() : item.getUnitRatio();
                     BigDecimal purchasePackPrice = zero(item.getPurchaseRate());
                     BigDecimal unitPurchasePrice = packSize.compareTo(BigDecimal.ZERO) > 0 ? purchasePackPrice.divide(packSize, 4, java.math.RoundingMode.HALF_UP) : purchasePackPrice;
                     BigDecimal netQuantityUnits = new BigDecimal(totalStockPieces);

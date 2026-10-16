@@ -5,6 +5,7 @@ import com.saitech.pos.model.SalePayment;
 import com.saitech.pos.model.SaleItem;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
+import com.saitech.pos.util.PharmacyQuantityUtil;
 import com.saitech.pos.util.SalePaymentUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
@@ -82,6 +83,9 @@ public class HeldSaleDAO {
 
             try (PreparedStatement psItem = conn.prepareStatement(itemSql)) {
                 for (SaleItem item : heldSale.getItems()) {
+                    BigDecimal stockMultiplier = PharmacyQuantityUtil.effectiveStockMultiplier(
+                            item.getPackSize(), item.getUnitRatio(), item.getNetContent(), null);
+                    item.setUnitRatio(stockMultiplier);
                     psItem.setInt(1, heldSaleId);
                     psItem.setInt(2, item.getItemId());
                     psItem.setObject(3, item.getBatchId() > 0 ? item.getBatchId() : null);
@@ -92,7 +96,7 @@ public class HeldSaleDAO {
                     psItem.setDate(8, item.getExpiryDate() != null ? Date.valueOf(item.getExpiryDate()) : null);
                     psItem.setInt(9, item.getQuantity());
                     psItem.setInt(10, item.getLooseQuantity());
-                    psItem.setBigDecimal(11, item.getUnitRatio() != null ? item.getUnitRatio() : BigDecimal.ONE);
+                    psItem.setBigDecimal(11, stockMultiplier);
                     psItem.setBoolean(12, item.isLoose());
                     psItem.setInt(13, item.getFreeQuantity());
                     psItem.setBigDecimal(14, zero(item.getMrp()));

@@ -142,31 +142,8 @@ public class Item {
     }
 
     public BigDecimal getEffectivePackSize() {
-        if (packSize != null && packSize.compareTo(BigDecimal.ONE) > 0) {
-            return packSize;
-        }
-        if (ratio != null && ratio.compareTo(BigDecimal.ONE) > 0) {
-            return ratio;
-        }
-        String evidence = (netContent != null ? netContent : "") + " " + (unitCode != null ? unitCode : "");
-        if (!evidence.isBlank()) {
-            String upperContent = evidence.toUpperCase(java.util.Locale.ENGLISH).trim();
-            java.util.regex.Matcher m1 = java.util.regex.Pattern.compile("(?:\\d+\\s*[xX*]\\s*)(\\d+(?:\\.\\d+)?)").matcher(upperContent);
-            if (m1.find()) {
-                try { return new BigDecimal(m1.group(1)); } catch (Exception e) {}
-            }
-            java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(TAB|CAP|PC|PILL|SUPP|VAG|STRIP|TABS|CAPS|TABLET|TABLETS|CAPSULE|CAPSULES|'S)").matcher(upperContent);
-            if (m2.find()) {
-                try { return new BigDecimal(m2.group(1)); } catch (Exception e) {}
-            }
-            try {
-                BigDecimal parsed = new BigDecimal(upperContent);
-                if (parsed.compareTo(BigDecimal.ZERO) > 0) {
-                    return parsed;
-                }
-            } catch (Exception ignored) {}
-        }
-        return getUnitRatio();
+        return com.saitech.pos.util.PharmacyQuantityUtil.effectiveStockMultiplier(
+                packSize, ratio, netContent, unitCode);
     }
 
     public BigDecimal getDerivedUnitSalePrice() {

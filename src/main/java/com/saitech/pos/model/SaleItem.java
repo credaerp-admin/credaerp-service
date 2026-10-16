@@ -84,11 +84,7 @@ public class SaleItem {
     }
 
     public int getTotalPieces() {
-        BigDecimal ratio = getUnitRatio();
-        return java.math.BigDecimal.valueOf(quantity + freeQuantity)
-                .multiply(ratio)
-                .add(java.math.BigDecimal.valueOf(looseQuantity))
-                .setScale(0, java.math.RoundingMode.HALF_UP)
-                .intValue();
+        return com.saitech.pos.util.PharmacyQuantityUtil.computeStockUnits(
+                quantity, freeQuantity, looseQuantity, getUnitRatio(), netContent, null);
     }
 }

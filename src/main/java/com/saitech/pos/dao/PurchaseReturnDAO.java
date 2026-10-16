@@ -5,6 +5,7 @@ import com.saitech.pos.model.PurchaseReturnItem;
 import com.saitech.pos.model.VendorLedgerEntry;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
+import com.saitech.pos.util.PharmacyQuantityUtil;
 import com.saitech.pos.util.SessionManager;
 import com.saitech.pos.util.TenantContext;
 import java.math.BigDecimal;
@@ -157,6 +158,7 @@ public class PurchaseReturnDAO {
                                         ? item.getBatchId()
                                         : resolvePurchaseBatchId(conn, item.getPurchaseItemId(), tenantId));
                         item.setBatchId(batchId);
+                        item.setUnitRatio(resolvePurchaseReturnStockMultiplier(conn, item, tenantId));
 
                         psItem.setInt(1, returnId);
                         psItem.setObject(2, item.getPurchaseItemId() > 0 ? item.getPurchaseItemId() : null);
@@ -510,7 +512,9 @@ public class PurchaseReturnDAO {
                     item.setItemName(JdbcUtil.safeGetString(rs, "item_name"));
                     item.setBatchNo(JdbcUtil.safeGetString(rs, "batch_no"));
                     item.setQuantity(JdbcUtil.safeGetInt(rs, "quantity"));
+                    item.setLooseQuantity(JdbcUtil.safeGetInt(rs, "loose_quantity"));
                     item.setFreeQuantity(JdbcUtil.safeGetInt(rs, "free_quantity"));
+                    item.setUnitRatio(JdbcUtil.safeGetBigDecimal(rs, "unit_ratio"));
                     item.setRate(JdbcUtil.safeGetBigDecimal(rs, "rate"));
                     item.setDiscountAmount(JdbcUtil.safeGetBigDecimal(rs, "discount_amount"));
                     item.setTaxableValue(JdbcUtil.safeGetBigDecimal(rs, "taxable_value"));
@@ -635,14 +639,12 @@ public class PurchaseReturnDAO {
         if (pReturn.getPurchaseId() <= 0) {
             throw new SQLException("Purchase return or debit note must reference a purchase invoice.");
         }
-        String sql = "SELECT ((COALESCE(pi.quantity, 0) * COALESCE(pi.unit_ratio, 1)) + COALESCE(pi.loose_quantity, 0) " +
-                "       + (COALESCE(pi.free_quantity, 0) * COALESCE(pi.unit_ratio, 1))) AS invoiced_qty, " +
-                "COALESCE((SELECT SUM((pri.quantity * COALESCE(pri.unit_ratio, 1)) + COALESCE(pri.loose_quantity, 0) " +
-                "       + (pri.free_quantity * COALESCE(pri.unit_ratio, 1))) " +
-                "    FROM purchase_return_item pri " +
-                "    JOIN purchase_return pr ON pr.id = pri.return_id AND pr.tenant_id = pri.tenant_id " +
-                "    WHERE pri.purchase_item_id = pi.id AND pri.tenant_id = ?), 0) AS adjusted_qty " +
+        String sql = "SELECT COALESCE(pi.quantity, 0) AS quantity, COALESCE(pi.loose_quantity, 0) AS loose_quantity, " +
+                "COALESCE(pi.free_quantity, 0) AS free_quantity, COALESCE(pi.unit_ratio, 1) AS unit_ratio, " +
+                "i.net_content, u.unit_code " +
                 "FROM purchase_item pi " +
+                "JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id " +
+                "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id " +
                 "WHERE pi.id = ? AND pi.purchase_id = ? AND pi.tenant_id = ? FOR UPDATE";
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -651,20 +653,24 @@ public class PurchaseReturnDAO {
                 if (item.getPurchaseItemId() <= 0 || item.getTotalPieces() <= 0) {
                     throw new SQLException("Each purchase adjustment item must contain a valid purchase line and quantity.");
                 }
-                ps.setInt(1, tenantId);
-                ps.setInt(2, item.getPurchaseItemId());
-                ps.setInt(3, pReturn.getPurchaseId());
-                ps.setInt(4, tenantId);
+                ps.setInt(1, item.getPurchaseItemId());
+                ps.setInt(2, pReturn.getPurchaseId());
+                ps.setInt(3, tenantId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
                         throw new SQLException("Purchase line " + item.getPurchaseItemId() + " was not found for the selected invoice.");
                     }
-                    BigDecimal invoicedQty = rs.getBigDecimal("invoiced_qty");
-                    BigDecimal adjustedQty = rs.getBigDecimal("adjusted_qty");
-                    // Keep the DAO defensive for legacy views/drivers that
-                    // still surface nullable arithmetic values.
-                    if (invoicedQty == null) invoicedQty = BigDecimal.ZERO;
-                    if (adjustedQty == null) adjustedQty = BigDecimal.ZERO;
+                    String netContent = JdbcUtil.safeGetString(rs, "net_content");
+                    String unitCode = JdbcUtil.safeGetString(rs, "unit_code");
+                    String packingDisplay = com.saitech.pos.model.Item.formatPackingDisplay(netContent, unitCode);
+                    BigDecimal multiplier = PharmacyQuantityUtil.effectiveStockMultiplier(
+                            null, JdbcUtil.safeGetBigDecimal(rs, "unit_ratio"), packingDisplay, unitCode);
+                    item.setUnitRatio(multiplier);
+                    BigDecimal invoicedQty = BigDecimal.valueOf(PharmacyQuantityUtil.computeStockUnits(
+                            rs.getInt("quantity"), rs.getInt("free_quantity"), rs.getInt("loose_quantity"),
+                            multiplier, packingDisplay, unitCode));
+                    BigDecimal adjustedQty = BigDecimal.valueOf(calculateAdjustedPurchaseReturnUnits(
+                            conn, item.getPurchaseItemId(), tenantId, packingDisplay, unitCode));
                     BigDecimal availableQty = invoicedQty.subtract(adjustedQty).max(BigDecimal.ZERO);
                     if (BigDecimal.valueOf(item.getTotalPieces()).compareTo(availableQty) > 0) {
                         throw new SQLException("Requested quantity for item " + item.getItemId()
@@ -673,6 +679,51 @@ public class PurchaseReturnDAO {
                 }
             }
         }
+    }
+
+    private BigDecimal resolvePurchaseReturnStockMultiplier(Connection conn, PurchaseReturnItem item, int tenantId)
+            throws SQLException {
+        String sql = "SELECT COALESCE(pi.unit_ratio, 1) AS unit_ratio, i.net_content, u.unit_code " +
+                "FROM purchase_item pi " +
+                "JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id " +
+                "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id " +
+                "WHERE pi.id = ? AND pi.tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, item.getPurchaseItemId());
+            ps.setInt(2, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    String netContent = JdbcUtil.safeGetString(rs, "net_content");
+                    String unitCode = JdbcUtil.safeGetString(rs, "unit_code");
+                    return PharmacyQuantityUtil.effectiveStockMultiplier(
+                            null, JdbcUtil.safeGetBigDecimal(rs, "unit_ratio"),
+                            com.saitech.pos.model.Item.formatPackingDisplay(netContent, unitCode), unitCode);
+                }
+            }
+        }
+        return PharmacyQuantityUtil.effectiveStockMultiplier(null, item.getUnitRatio(), null, null);
+    }
+
+    private int calculateAdjustedPurchaseReturnUnits(Connection conn, int purchaseItemId, int tenantId,
+                                                      String netContent, String unitCode) throws SQLException {
+        String sql = "SELECT COALESCE(pri.quantity, 0) AS quantity, COALESCE(pri.loose_quantity, 0) AS loose_quantity, " +
+                "COALESCE(pri.free_quantity, 0) AS free_quantity, COALESCE(pri.unit_ratio, 1) AS unit_ratio " +
+                "FROM purchase_return_item pri " +
+                "JOIN purchase_return pr ON pr.id = pri.return_id AND pr.tenant_id = pri.tenant_id " +
+                "WHERE pri.purchase_item_id = ? AND pri.tenant_id = ?";
+        int total = 0;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, purchaseItemId);
+            ps.setInt(2, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    total += PharmacyQuantityUtil.computeStockUnits(
+                            rs.getInt("quantity"), rs.getInt("free_quantity"), rs.getInt("loose_quantity"),
+                            JdbcUtil.safeGetBigDecimal(rs, "unit_ratio"), netContent, unitCode);
+                }
+            }
+        }
+        return total;
     }
 
     private void applyPurchaseAdjustmentToInvoice(Connection conn, int purchaseId, BigDecimal adjustmentAmount) throws SQLException {

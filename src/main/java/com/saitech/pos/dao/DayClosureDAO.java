@@ -218,13 +218,13 @@ public class DayClosureDAO {
                 "JOIN sales_invoice si ON si.id = sip.sales_invoice_id AND si.tenant_id = sip.tenant_id " +
                 "WHERE si.invoice_date >= ? AND si.invoice_date <= ? " +
                 "AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled') " +
-                "AND UPPER(REPLACE(COALESCE(sip.payment_mode, ''), ' ', '_')) != 'CREDIT_NOTE' " +
+                "AND UPPER(REPLACE(COALESCE(sip.payment_mode, ''), ' ', '_')) NOT IN ('CREDIT_NOTE', 'ADVANCE', 'ADVANCE_ORDER') " +
                 "UNION ALL " +
                 "SELECT si.payment_mode, si.net_amount AS amount " +
                 "FROM sales_invoice si " +
                 "WHERE si.invoice_date >= ? AND si.invoice_date <= ? " +
                 "AND si.tenant_id = ? AND (si.status IS NULL OR si.status != 'Cancelled') " +
-                "AND UPPER(REPLACE(COALESCE(si.payment_mode, ''), ' ', '_')) != 'CREDIT_NOTE' " +
+                "AND UPPER(REPLACE(COALESCE(si.payment_mode, ''), ' ', '_')) NOT IN ('CREDIT_NOTE', 'ADVANCE', 'ADVANCE_ORDER') " +
                 "AND NOT EXISTS (SELECT 1 FROM sales_invoice_payment sip WHERE sip.sales_invoice_id = si.id AND sip.tenant_id = si.tenant_id) " +
                 "UNION ALL " +
                 "SELECT payment_mode, advance_amount_paid AS amount " +
@@ -237,16 +237,19 @@ public class DayClosureDAO {
                 "JOIN sales_invoice si ON ao.converted_sale_id = si.id AND ao.tenant_id = si.tenant_id " +
                 "WHERE si.invoice_date >= ? AND si.invoice_date <= ? " +
                 "AND si.tenant_id = ? AND ao.advance_amount_paid > 0 AND (si.status IS NULL OR si.status != 'Cancelled') " +
+                "AND NOT EXISTS (SELECT 1 FROM sales_invoice_payment sip " +
+                "WHERE sip.sales_invoice_id = si.id AND sip.tenant_id = si.tenant_id " +
+                "AND UPPER(REPLACE(COALESCE(sip.payment_mode, ''), ' ', '_')) IN ('ADVANCE', 'ADVANCE_ORDER')) " +
                 "UNION ALL " +
                 "SELECT COALESCE(refund_mode, 'Cash') as payment_mode, -refund_amount AS amount " +
                 "FROM sales_return " +
                 "WHERE return_date >= ? AND return_date <= ? " +
                 "AND tenant_id = ? AND refund_amount > 0 AND refund_mode != 'CREDIT_NOTE' " +
                 "UNION ALL " +
-                "SELECT CASE WHEN payment_mode = 'Cash' THEN 'Cash' ELSE 'UPI' END AS payment_mode, -advance_amount_paid AS amount " +
-                "FROM advance_order " +
+                "SELECT refund_mode AS payment_mode, -amount AS amount " +
+                "FROM advance_order_refund " +
                 "WHERE refund_date >= ? AND refund_date <= ? " +
-                "AND tenant_id = ? AND advance_amount_paid > 0 " +
+                "AND tenant_id = ? AND amount > 0 " +
                 "UNION ALL " +
                 "SELECT payment_mode, amount " +
                 "FROM customer_payment " +
@@ -274,11 +277,11 @@ public class DayClosureDAO {
             "(SELECT COALESCE(SUM(outstanding_balance), 0) FROM vendor WHERE tenant_id = ?) as out_pay";
 
         String profitSql = "SELECT SUM(profit) as total_profit FROM (" +
-            "SELECT (si.taxable_value - (((si.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
+            "SELECT (si.taxable_value - (((((COALESCE(si.quantity, 0) + COALESCE(si.free_quantity, 0)) * COALESCE(si.unit_ratio, 1)) + COALESCE(si.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
             "FROM sales_item si JOIN sales_invoice sinv ON si.sales_id = sinv.id AND si.tenant_id = sinv.tenant_id " +
             "WHERE sinv.invoice_date >= ? AND sinv.invoice_date <= ? AND sinv.tenant_id = ? AND (sinv.status IS NULL OR sinv.status != 'Cancelled') " +
             "UNION ALL " +
-            "SELECT -(sri.taxable_value - (((sri.quantity * COALESCE(si.unit_ratio, 1) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
+            "SELECT -(sri.taxable_value - (((((COALESCE(sri.quantity, 0) + COALESCE(sri.free_quantity, 0)) * COALESCE(sri.unit_ratio, si.unit_ratio, 1)) + COALESCE(sri.loose_quantity, 0))::numeric / NULLIF(COALESCE(sri.unit_ratio, si.unit_ratio, 1), 0)) * COALESCE(si.purchase_rate, 0))) as profit " +
             "FROM sales_return_item sri JOIN sales_return sr ON sri.return_id = sr.id AND sri.tenant_id = sr.tenant_id " +
             "JOIN sales_item si ON sri.sales_item_id = si.id AND sri.tenant_id = si.tenant_id " +
             "WHERE sr.return_date >= ? AND sr.return_date <= ? AND sr.tenant_id = ?" +

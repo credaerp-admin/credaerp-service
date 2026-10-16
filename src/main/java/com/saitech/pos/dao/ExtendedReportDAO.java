@@ -817,6 +817,9 @@ public class ExtendedReportDAO {
 
     public static final String EFFECTIVE_PACK_SIZE_SQL =
             "(CASE " +
+            "  WHEN (COALESCE(i.net_content, '') ~* '(?i)\\m(ml|l|litre|liter|mg|mcg|g|gm|kg|mg/ml|ml/dose|%)\\M' " +
+            "        OR COALESCE(i.net_content, '') ~* '(?i)\\m(syrup|solution|suspension|drops?|bottle|btl|vial|amp(?:oule)?|inj(?:ection)?|tube|cream|ointment|gel|lotion|spray|puff|respule|nebule)\\M') " +
+            "       AND COALESCE(i.net_content, '') !~* '(?i)\\m(tab|cap|pill|pc|tablet|capsule|strip)\\M|[0-9]+(?:\\.[0-9]+)?\\s*''s' THEN 1.0 " +
             "  WHEN i.pack_size IS NOT NULL AND i.pack_size > 1 THEN i.pack_size " +
             "  WHEN i.ratio IS NOT NULL AND i.ratio > 1 THEN i.ratio " +
             "  WHEN i.net_content ~* '(?i)[0-9]+\\s*[xX*]\\s*([0-9]+(?:\\.[0-9]+)?)' " +

@@ -3,6 +3,9 @@ package com.saitech.pos.dao;
 import com.saitech.pos.model.AdvanceOrder;
 import com.saitech.pos.model.AdvanceOrderItem;
 import com.saitech.pos.model.AdvanceOrderProcurementReceipt;
+import com.saitech.pos.model.AdvanceOrderRefund;
+import com.saitech.pos.model.CustomerLedgerEntry;
+import com.saitech.pos.service.GeneralLedgerService;
 import com.saitech.pos.util.DatabaseUtil;
 import com.saitech.pos.util.JdbcUtil;
 import com.saitech.pos.util.SessionManager;
@@ -51,6 +54,9 @@ import java.util.Set;
 public class AdvanceOrderDAO {
 
     private static final Logger logger = LoggerFactory.getLogger(AdvanceOrderDAO.class);
+    private final CustomerLedgerDAO customerLedgerDAO = new CustomerLedgerDAO();
+    private final AdvanceOrderRefundDAO refundDAO = new AdvanceOrderRefundDAO();
+    private final AuditDAO auditDAO = new AuditDAO();
 
     // ─── Status constants ───────────────────────────────────────────────────
     public static final String STATUS_PENDING              = "PENDING";
@@ -102,6 +108,19 @@ public class AdvanceOrderDAO {
                 int tenantId = TenantContext.getCurrentTenantId();
                 int userId = SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0;
                 String orderNo = generateOrderNo();
+                BigDecimal advancePaid = order.getAdvanceAmountPaid() != null
+                        ? order.getAdvanceAmountPaid()
+                        : BigDecimal.ZERO;
+                if (advancePaid.compareTo(BigDecimal.ZERO) < 0) {
+                    throw new IllegalArgumentException("Advance payment cannot be negative.");
+                }
+                if (advancePaid.compareTo(BigDecimal.ZERO) > 0 && order.getCustomerId() <= 0) {
+                    throw new IllegalArgumentException("A saved customer is required when taking advance payment.");
+                }
+                if (advancePaid.compareTo(BigDecimal.ZERO) > 0
+                        && (order.getPaymentMode() == null || order.getPaymentMode().isBlank())) {
+                    throw new IllegalArgumentException("Payment mode is required when taking advance payment.");
+                }
 
                 String headerSql = "INSERT INTO advance_order " +
                         "(order_no, customer_id, customer_name, customer_phone, doctor_name, " +
@@ -121,7 +140,7 @@ public class AdvanceOrderDAO {
                     ps.setString(8, order.getNotes());
                     ps.setString(9, STATUS_PENDING);
                     ps.setBigDecimal(10, order.getEstimatedTotalAmount() != null ? order.getEstimatedTotalAmount() : BigDecimal.ZERO);
-                    ps.setBigDecimal(11, order.getAdvanceAmountPaid() != null ? order.getAdvanceAmountPaid() : BigDecimal.ZERO);
+                    ps.setBigDecimal(11, advancePaid);
                     ps.setString(12, order.getPaymentMode());
                     ps.setObject(13, userId > 0 ? userId : null);
                     ps.setInt(14, tenantId);
@@ -133,6 +152,11 @@ public class AdvanceOrderDAO {
                         }
                         orderId = keys.getInt(1);
                     }
+                }
+
+                if (advancePaid.compareTo(BigDecimal.ZERO) > 0) {
+                    postAdvanceReceiptAccounting(conn, orderId, orderNo, order.getCustomerId(),
+                            advancePaid, order.getPaymentMode(), userId, tenantId);
                 }
 
                 boolean allInStock = true;
@@ -187,6 +211,11 @@ public class AdvanceOrderDAO {
                     activity.append(". Auto PO: ").append(String.join(", ", autoProcurementRefs));
                 }
                 logActivity(conn, orderId, "ORDER_CREATED", activity.toString(), userId, tenantId);
+                if (advancePaid.compareTo(BigDecimal.ZERO) > 0) {
+                    logActivity(conn, orderId, "ADVANCE_RECEIPT_POSTED",
+                            "Advance received: Rs. " + advancePaid + " via " + order.getPaymentMode(),
+                            userId, tenantId);
+                }
 
                 conn.commit();
                 order.setId(orderId);
@@ -450,18 +479,20 @@ public class AdvanceOrderDAO {
             conn.setAutoCommit(false);
             try {
                 int tenantId = TenantContext.getCurrentTenantId();
+                OrderCancellationContext order = lockOrderForCancellation(conn, orderId, tenantId);
+                if (order == null || !isCancellableStatus(order.status())) {
+                    logger.warn("Cannot cancel advance order {}: not found or not cancellable.", orderId);
+                    return false;
+                }
+                BigDecimal refundableAmount = order.paidAmount().subtract(order.refundedAmount());
+                if (refundableAmount.compareTo(BigDecimal.ZERO) > 0) {
+                    logger.warn("Paid advance order {} requires explicit refund cancellation.", orderId);
+                    return false;
+                }
 
                 releaseReservations(conn, orderId, tenantId);
                 clearOutstandingShortagesForOrder(conn, orderId, tenantId);
                 updateOrderStatus(conn, orderId, STATUS_CANCELLED, tenantId);
-
-                // Auto-refund any advance payment upon cancellation
-                String refundSql = "UPDATE advance_order SET refund_date = CURRENT_TIMESTAMP WHERE id = ? AND advance_amount_paid > 0 AND tenant_id = ?";
-                try (PreparedStatement ps = conn.prepareStatement(refundSql)) {
-                    ps.setInt(1, orderId);
-                    ps.setInt(2, tenantId);
-                    ps.executeUpdate();
-                }
 
                 String cancelItemsSql = "UPDATE advance_order_item SET item_status = 'CANCELLED' " +
                         "WHERE advance_order_id = ? AND item_status NOT IN ('CONVERTED') AND tenant_id = ?";
@@ -486,6 +517,117 @@ public class AdvanceOrderDAO {
         } catch (SQLException e) {
             logger.error("Connection error cancelling order", e);
             return false;
+        }
+    }
+
+    public boolean cancelPaidOrderWithRefund(int orderId, BigDecimal refundAmount,
+                                             String refundMode, String externalReferenceNo, String reason) {
+        int userId = SessionManager.getCurrentUser() != null ? SessionManager.getCurrentUser().getId() : 0;
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            boolean prev = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                int tenantId = TenantContext.getCurrentTenantId();
+                OrderCancellationContext order = lockOrderForCancellation(conn, orderId, tenantId);
+                if (order == null || !isCancellableStatus(order.status())) {
+                    throw new IllegalStateException("Advance order is not cancellable.");
+                }
+                if (order.customerId() <= 0) {
+                    throw new IllegalStateException("Paid advance order refund requires a linked customer.");
+                }
+                BigDecimal refundableAmount = order.paidAmount().subtract(order.refundedAmount());
+                BigDecimal requestedRefund = refundAmount != null ? refundAmount : BigDecimal.ZERO;
+                if (refundableAmount.compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new IllegalStateException("Advance order has no refundable balance.");
+                }
+                if (requestedRefund.compareTo(refundableAmount) != 0) {
+                    throw new IllegalArgumentException("Refund amount must equal the refundable advance amount Rs. "
+                            + refundableAmount + ".");
+                }
+                if (refundMode == null || refundMode.isBlank()) {
+                    throw new IllegalArgumentException("Refund mode is required.");
+                }
+
+                AdvanceOrderRefund refund = new AdvanceOrderRefund();
+                refund.setAdvanceOrderId(orderId);
+                refund.setCustomerId(order.customerId());
+                refund.setAmount(requestedRefund);
+                refund.setRefundMode(refundMode.trim());
+                refund.setExternalReferenceNo(externalReferenceNo != null && !externalReferenceNo.isBlank()
+                        ? externalReferenceNo.trim() : null);
+                refund.setReason(reason != null && !reason.isBlank() ? reason.trim() : "Manual paid order cancellation");
+                refund.setCreatedBy(userId);
+                refund.setTenantId(tenantId);
+                refund = refundDAO.insertRefund(conn, refund);
+
+                CustomerLedgerEntry ledgerEntry = CustomerLedgerEntry.builder()
+                        .customerId(order.customerId())
+                        .transactionDate(refund.getRefundDate().toLocalDate())
+                        .transactionType("ADVANCE_REFUND")
+                        .referenceId(refund.getId())
+                        .referenceNo(refund.getRefundNo())
+                        .debitAmount(requestedRefund)
+                        .creditAmount(BigDecimal.ZERO)
+                        .notes("Advance order refund for " + order.orderNo())
+                        .build();
+                customerLedgerDAO.postEntry(conn, ledgerEntry);
+
+                GeneralLedgerService.tryPostAdvanceRefundVoucher(conn, refund.getId(),
+                        refund.getRefundDate().toLocalDate(), requestedRefund, refund.getRefundNo(), refundMode);
+
+                releaseReservations(conn, orderId, tenantId);
+                clearOutstandingShortagesForOrder(conn, orderId, tenantId);
+                updateOrderStatus(conn, orderId, STATUS_CANCELLED, tenantId);
+                updateRefundDate(conn, orderId, tenantId);
+
+                String cancelItemsSql = "UPDATE advance_order_item SET item_status = 'CANCELLED' " +
+                        "WHERE advance_order_id = ? AND item_status NOT IN ('CONVERTED') AND tenant_id = ?";
+                try (PreparedStatement ps = conn.prepareStatement(cancelItemsSql)) {
+                    ps.setInt(1, orderId);
+                    ps.setInt(2, tenantId);
+                    ps.executeUpdate();
+                }
+
+                logActivity(conn, orderId, "ADVANCE_REFUND_POSTED",
+                        "Refund " + refund.getRefundNo() + " posted for Rs. " + requestedRefund
+                                + " via " + refundMode + ".",
+                        userId, tenantId);
+                logActivity(conn, orderId, "ORDER_CANCELLED",
+                        "Paid order cancelled with refund. Reason: "
+                                + (reason != null && !reason.isBlank() ? reason : "Not specified"),
+                        userId, tenantId);
+                auditDAO.log(conn, "advance_order_refund", refund.getId(), "INSERT",
+                        "Advance order " + order.orderNo() + " refunded Rs. " + requestedRefund
+                                + " via " + refundMode);
+                auditDAO.log(conn, "advance_order", orderId, "CANCEL_WITH_REFUND",
+                        "Advance order " + order.orderNo() + " cancelled after refund " + refund.getRefundNo());
+
+                conn.commit();
+                return true;
+            } catch (Exception e) {
+                safeRollback(conn);
+                logger.error("Error cancelling paid advance order {}", orderId, e);
+                return false;
+            } finally {
+                safeRestoreAutoCommit(conn, prev);
+            }
+        } catch (SQLException e) {
+            logger.error("Connection error cancelling paid advance order", e);
+            return false;
+        }
+    }
+
+    public BigDecimal getRefundableAmount(int orderId) {
+        int tenantId = TenantContext.getCurrentTenantId();
+        try (Connection conn = DatabaseUtil.getConnection()) {
+            OrderCancellationContext order = lockOrderForCancellation(conn, orderId, tenantId);
+            if (order == null) {
+                return BigDecimal.ZERO;
+            }
+            return order.paidAmount().subtract(order.refundedAmount()).max(BigDecimal.ZERO);
+        } catch (SQLException e) {
+            logger.error("Error fetching refundable amount for advance order {}", orderId, e);
+            return BigDecimal.ZERO;
         }
     }
 
@@ -520,19 +662,25 @@ public class AdvanceOrderDAO {
     }
 
     /**
-     * Automatically cancels unpaid advance orders older than 3 days.
-     * Orders with advance_amount_paid > 0 are deliberately ignored.
+     * Automatically cancels unpaid advance orders older than the configured threshold.
+     * Orders with any advance_amount_paid > 0 are deliberately ignored and require manual cancellation.
      */
     public void autoCancelUnpaidOrders() {
-        String query = "SELECT id FROM advance_order WHERE status IN ('PENDING', 'STOCK_AVAILABLE', 'READY_FOR_PICKUP') " +
-                "AND (advance_amount_paid IS NULL OR advance_amount_paid <= 0) " +
-                "AND created_at < CURRENT_TIMESTAMP - INTERVAL '3 days'";
+        int autoCancelDays = new AdvanceOrderSettingsDAO().getAutoCancelUnpaidDays();
+        String query = "SELECT id FROM advance_order WHERE status IN ('PENDING', 'STOCK_AVAILABLE', 'PROCUREMENT_NEEDED', " +
+                "'AWAITING_PROCUREMENT', 'PARTIALLY_READY', 'READY_FOR_PICKUP') " +
+                "AND tenant_id = ? " +
+                "AND COALESCE(advance_amount_paid, 0) <= 0 " +
+                "AND created_at < CURRENT_TIMESTAMP - (? * INTERVAL '1 day')";
         List<Integer> idsToCancel = new ArrayList<>();
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(query);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                idsToCancel.add(rs.getInt("id"));
+             PreparedStatement ps = conn.prepareStatement(query)) {
+            ps.setInt(1, TenantContext.getCurrentTenantId());
+            ps.setInt(2, autoCancelDays);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    idsToCancel.add(rs.getInt("id"));
+                }
             }
         } catch (SQLException e) {
             logger.error("Error fetching unpaid orders for auto-cancellation", e);
@@ -540,7 +688,7 @@ public class AdvanceOrderDAO {
         }
 
         for (Integer id : idsToCancel) {
-            boolean success = cancelOrder(id, "System Auto-Cancel: 3-day timeout without advance payment");
+            boolean success = cancelOrder(id, "System Auto-Cancel: " + autoCancelDays + "-day timeout without advance payment");
             if (success) {
                 logger.info("Auto-cancelled unpaid advance order ID: {}", id);
             }
@@ -551,20 +699,19 @@ public class AdvanceOrderDAO {
      * Called when procurement status changes — updates order items whose linked shortage is now fulfilled / awaiting.
      */
     public void syncFromProcurement(Connection conn, int tenantId) throws SQLException {
+        String baseReservedExpr = "GREATEST(0, COALESCE(aoi.reserved_quantity, 0) - COALESCE(aoi.procured_quantity, 0))";
+        String procuredExpr = "LEAST(COALESCE(aoi.quantity, 0), GREATEST(COALESCE(aoi.procured_quantity, 0), COALESCE(s.fulfilled_qty, 0)))";
+        String totalProtectedExpr = "LEAST(COALESCE(aoi.quantity, 0), " + baseReservedExpr + " + " + procuredExpr + ")";
         String sql = "UPDATE advance_order_item aoi " +
                 "SET item_status = CASE " +
-                "  WHEN LEAST(COALESCE(aoi.quantity, 0), " +
-                "       GREATEST(COALESCE(aoi.reserved_quantity, 0), COALESCE(aoi.procured_quantity, 0), COALESCE(s.fulfilled_qty, 0))) >= COALESCE(aoi.quantity, 0) " +
-                "       THEN 'PROCURED' " +
+                "  WHEN " + totalProtectedExpr + " >= COALESCE(aoi.quantity, 0) THEN 'PROCURED' " +
                 "  WHEN COALESCE(s.status, 'Pending') IN ('Ordered', 'Partially Fulfilled', 'Fulfilled') " +
                 "       THEN 'AWAITING_PROCUREMENT' " +
                 "  WHEN COALESCE(s.status, 'Pending') = 'Pending' THEN 'PROCUREMENT_NEEDED' " +
                 "  WHEN COALESCE(s.status, 'Pending') = 'Cleared' THEN 'PROCUREMENT_NEEDED' " +
                 "  ELSE aoi.item_status END, " +
-                "procured_quantity = LEAST(COALESCE(aoi.quantity, 0), " +
-                "       GREATEST(COALESCE(aoi.procured_quantity, 0), COALESCE(s.fulfilled_qty, 0))), " +
-                "reserved_quantity = LEAST(COALESCE(aoi.quantity, 0), " +
-                "       GREATEST(COALESCE(aoi.reserved_quantity, 0), COALESCE(s.fulfilled_qty, 0))) " +
+                "procured_quantity = " + procuredExpr + ", " +
+                "reserved_quantity = " + totalProtectedExpr + " " +
                 "FROM shortage s " +
                 "WHERE aoi.shortage_id = s.id " +
                 "  AND aoi.tenant_id = ? " +
@@ -952,6 +1099,68 @@ public class AdvanceOrderDAO {
                 int readyItems = rs.getInt("ready_item_count");
                 return activeItems > 0 && activeItems == readyItems;
             }
+        }
+    }
+
+    private void postAdvanceReceiptAccounting(Connection conn, int orderId, String orderNo, int customerId,
+                                              BigDecimal amount, String paymentMode, int userId, int tenantId)
+            throws SQLException {
+        CustomerLedgerEntry ledgerEntry = CustomerLedgerEntry.builder()
+                .customerId(customerId)
+                .transactionDate(LocalDateTime.now().toLocalDate())
+                .transactionType("ADVANCE_RECEIPT")
+                .referenceId(orderId)
+                .referenceNo(orderNo)
+                .debitAmount(BigDecimal.ZERO)
+                .creditAmount(amount)
+                .notes("Advance received for order " + orderNo)
+                .build();
+        customerLedgerDAO.postEntry(conn, ledgerEntry);
+
+        GeneralLedgerService.tryPostAdvanceReceiptVoucher(conn, orderId, LocalDateTime.now().toLocalDate(),
+                amount, orderNo, paymentMode);
+        auditDAO.log(conn, "advance_order", orderId, "ADVANCE_RECEIPT",
+                "Advance received Rs. " + amount + " via " + paymentMode
+                        + (userId > 0 ? " by user " + userId : ""));
+    }
+
+    private OrderCancellationContext lockOrderForCancellation(Connection conn, int orderId, int tenantId)
+            throws SQLException {
+        String sql = "SELECT id, order_no, customer_id, status, COALESCE(advance_amount_paid, 0) AS paid_amount " +
+                "FROM advance_order WHERE id = ? AND tenant_id = ? FOR UPDATE";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, orderId);
+            ps.setInt(2, tenantId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                BigDecimal refundedAmount = refundDAO.getRefundedAmount(conn, orderId, tenantId);
+                return new OrderCancellationContext(
+                        JdbcUtil.safeGetInt(rs, "id"),
+                        JdbcUtil.safeGetString(rs, "order_no"),
+                        JdbcUtil.safeGetInt(rs, "customer_id"),
+                        JdbcUtil.safeGetString(rs, "status"),
+                        JdbcUtil.safeGetBigDecimal(rs, "paid_amount"),
+                        refundedAmount);
+            }
+        }
+    }
+
+    private boolean isCancellableStatus(String status) {
+        return status != null
+                && !STATUS_CONVERTED.equals(status)
+                && !STATUS_CANCELLED.equals(status)
+                && !STATUS_EXPIRED.equals(status);
+    }
+
+    private void updateRefundDate(Connection conn, int orderId, int tenantId) throws SQLException {
+        String sql = "UPDATE advance_order SET refund_date = CURRENT_TIMESTAMP, updated_at = NOW() " +
+                "WHERE id = ? AND tenant_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, orderId);
+            ps.setInt(2, tenantId);
+            ps.executeUpdate();
         }
     }
 
@@ -1460,6 +1669,10 @@ public class AdvanceOrderDAO {
         }
         o.setCreatedAt(JdbcUtil.safeGetLocalDateTime(rs, "created_at"));
         o.setUpdatedAt(JdbcUtil.safeGetLocalDateTime(rs, "updated_at"));
+        try {
+            o.setRefundDate(JdbcUtil.safeGetLocalDateTime(rs, "refund_date"));
+        } catch (Exception ignored) {
+        }
         return o;
     }
 
@@ -1557,6 +1770,10 @@ public class AdvanceOrderDAO {
     }
 
     private record OrderItemProcurementLink(int orderId, int orderItemId) {
+    }
+
+    private record OrderCancellationContext(int orderId, String orderNo, int customerId, String status,
+                                            BigDecimal paidAmount, BigDecimal refundedAmount) {
     }
 
     public BigDecimal getPaidAmountById(int orderId) {

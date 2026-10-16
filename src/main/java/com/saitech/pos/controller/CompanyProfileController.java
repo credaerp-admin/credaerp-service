@@ -1,6 +1,7 @@
 package com.saitech.pos.controller;
 
 import com.saitech.pos.dao.CompanySettingsDAO;
+import com.saitech.pos.dao.AdvanceOrderSettingsDAO;
 import com.saitech.pos.dao.CreditSettingsDAO;
 import com.saitech.pos.dao.OwnerReportSettingsDAO;
 import com.saitech.pos.dao.OwnerReportDAO;
@@ -89,6 +90,8 @@ public class CompanyProfileController implements Initializable {
     @FXML
     private TextField creditOverdueDaysField;
     @FXML
+    private TextField advanceOrderAutoCancelDaysField;
+    @FXML
     private Button saveBtn;
     @FXML
     private Button closeBtn;
@@ -139,6 +142,7 @@ public class CompanyProfileController implements Initializable {
     @FXML private javafx.scene.control.Label ownerReportStatusLabel;
 
     private CompanySettingsDAO settingsDAO = new CompanySettingsDAO();
+    private AdvanceOrderSettingsDAO advanceOrderSettingsDAO = new AdvanceOrderSettingsDAO();
     private CreditSettingsDAO creditSettingsDAO = new CreditSettingsDAO();
     private OwnerReportSettingsDAO ownerReportSettingsDAO = new OwnerReportSettingsDAO();
     private OwnerReportDAO ownerReportDAO = new OwnerReportDAO();
@@ -269,6 +273,9 @@ public class CompanyProfileController implements Initializable {
         }
         if (creditOverdueDaysField != null) {
             creditOverdueDaysField.setText(String.valueOf(creditSettingsDAO.getOverdueDays()));
+        }
+        if (advanceOrderAutoCancelDaysField != null) {
+            advanceOrderAutoCancelDaysField.setText(String.valueOf(advanceOrderSettingsDAO.getAutoCancelUnpaidDays()));
         }
 
         if (pedEnabledCheck != null) pedEnabledCheck.setSelected(settings.isPedEnabled());
@@ -455,10 +462,22 @@ public class CompanyProfileController implements Initializable {
                 return;
             }
         }
+        if (advanceOrderAutoCancelDaysField != null) {
+            try {
+                int days = Integer.parseInt(getTextSafely(advanceOrderAutoCancelDaysField));
+                if (days < 1 || days > 3650) throw new NumberFormatException();
+            } catch (NumberFormatException e) {
+                showAlert("Validation Error", "Advance order auto-cancel days must be a whole number between 1 and 3650.");
+                return;
+            }
+        }
 
         CompanySettings snapshot = buildSettingsSnapshot();
         final int overdueDays = creditOverdueDaysField != null
                 ? Integer.parseInt(getTextSafely(creditOverdueDaysField)) : CreditSettingsDAO.DEFAULT_OVERDUE_DAYS;
+        final int advanceOrderAutoCancelDays = advanceOrderAutoCancelDaysField != null
+                ? Integer.parseInt(getTextSafely(advanceOrderAutoCancelDaysField))
+                : AdvanceOrderSettingsDAO.DEFAULT_AUTO_CANCEL_UNPAID_DAYS;
         setFormBusy(true);
         OwnerReportConfiguration ownerReport = buildOwnerReportConfiguration();
 
@@ -468,6 +487,7 @@ public class CompanyProfileController implements Initializable {
                 boolean settingsSaved = settingsDAO.saveSettings(snapshot);
                 if (!settingsSaved) return false;
                 if (!creditSettingsDAO.saveOverdueDays(overdueDays)) return false;
+                if (!advanceOrderSettingsDAO.saveAutoCancelUnpaidDays(advanceOrderAutoCancelDays)) return false;
                 return ownerReportSettingsDAO.save(ownerReport);
             }
 
