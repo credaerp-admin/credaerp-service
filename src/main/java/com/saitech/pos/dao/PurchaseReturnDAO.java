@@ -645,7 +645,7 @@ public class PurchaseReturnDAO {
                 "FROM purchase_item pi " +
                 "JOIN item i ON pi.item_id = i.id AND i.tenant_id = pi.tenant_id " +
                 "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id " +
-                "WHERE pi.id = ? AND pi.purchase_id = ? AND pi.tenant_id = ? FOR UPDATE";
+                "WHERE pi.id = ? AND pi.purchase_id = ? AND pi.tenant_id = ? FOR UPDATE OF pi";
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             int tenantId = TenantContext.getCurrentTenantId();

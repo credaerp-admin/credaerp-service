@@ -48,8 +48,6 @@ public class SalesReturnController implements Initializable {
     @FXML
     private TableColumn<SaleItem, Integer> qtyCol;
     @FXML
-    private TableColumn<SaleItem, Integer> looseQtyCol;
-    @FXML
     private TableColumn<SaleItem, Integer> freeQtyCol;
     @FXML
     private TableColumn<SaleItem, BigDecimal> mrpCol;
@@ -146,7 +144,6 @@ public class SalesReturnController implements Initializable {
         });
         qtyCol.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(
                 cell.getValue() == null ? 0 : cell.getValue().getTotalPieces()));
-        looseQtyCol.setCellValueFactory(new PropertyValueFactory<>("looseQuantity"));
         freeQtyCol.setCellValueFactory(new PropertyValueFactory<>("freeQuantity"));
         mrpCol.setCellValueFactory(new PropertyValueFactory<>("mrp"));  // Using mrp instead of rate
 
@@ -179,8 +176,8 @@ public class SalesReturnController implements Initializable {
 
     private void setupRefundModes() {
         if (refundModeCombo != null) {
-            refundModeCombo.setItems(FXCollections.observableArrayList("CREDIT_NOTE", "CASH", "UPI", "BANK"));
-            refundModeCombo.setValue("CREDIT_NOTE");
+            refundModeCombo.setItems(FXCollections.observableArrayList("Credit Note"));
+            refundModeCombo.setValue("Credit Note");
             refundModeCombo.setDisable(false);
         }
     }
@@ -728,8 +725,7 @@ public class SalesReturnController implements Initializable {
         sr.setReturnNo(returnNo);
         sr.setReason(reasonField.getText().trim());
         String selectedRefundMode = refundModeCombo != null ? refundModeCombo.getValue() : null;
-        sr.setRefundMode(selectedRefundMode != null && !selectedRefundMode.isBlank()
-                ? selectedRefundMode : "CREDIT_NOTE");
+        sr.setRefundMode(normalizeRefundMode(selectedRefundMode));
         sr.setItems(new ArrayList<>(returnItems));
         
         BigDecimal totalAmount = returnItems.stream()
@@ -922,5 +918,20 @@ public class SalesReturnController implements Initializable {
         if (reasonField != null) {
             reasonField.clear();
         }
+        if (refundModeCombo != null) {
+            refundModeCombo.setValue("Credit Note");
+        }
+    }
+
+    private static String normalizeRefundMode(String mode) {
+        if (mode == null || mode.isBlank()) return "CREDIT_NOTE";
+        String clean = mode.trim().toUpperCase().replace(" ", "_");
+        return switch (clean) {
+            case "CREDIT_NOTE", "CREDIT" -> "CREDIT_NOTE";
+            case "CASH" -> "CASH";
+            case "UPI" -> "UPI";
+            case "BANK" -> "BANK";
+            default -> "CREDIT_NOTE";
+        };
     }
 }

@@ -1541,8 +1541,13 @@ public class SaleDAO {
             
             // Logic Hardening: If immediate refund requested (Cash/UPI), the credit note is automatically 'Adjusted' (Consumed)
             String refundMode = sr.getRefundMode() != null ? sr.getRefundMode() : "CREDIT_NOTE";
-            BigDecimal redeemableAmount = "CREDIT_NOTE".equalsIgnoreCase(refundMode) ? netAvailableForRefund : BigDecimal.ZERO;
-            BigDecimal actualRefundAmount = "CREDIT_NOTE".equalsIgnoreCase(refundMode) ? BigDecimal.ZERO : netAvailableForRefund;
+            boolean isCreditNote = "CREDIT_NOTE".equalsIgnoreCase(refundMode) || "Credit Note".equalsIgnoreCase(refundMode);
+            if (isCreditNote) {
+                refundMode = "CREDIT_NOTE";
+                sr.setRefundMode("CREDIT_NOTE");
+            }
+            BigDecimal redeemableAmount = isCreditNote ? netAvailableForRefund : BigDecimal.ZERO;
+            BigDecimal actualRefundAmount = isCreditNote ? BigDecimal.ZERO : netAvailableForRefund;
             
             String creditStatus = redeemableAmount.compareTo(BigDecimal.ZERO) > 0 ? "Available" : "Adjusted";
             sr.setRedeemableAmount(redeemableAmount);
@@ -1959,7 +1964,7 @@ public class SaleDAO {
                 + "FROM sales_item si "
                 + "JOIN item i ON si.item_id = i.id AND i.tenant_id = si.tenant_id "
                 + "LEFT JOIN unit u ON i.unit_id = u.id AND u.tenant_id = i.tenant_id "
-                + "WHERE si.id = ? AND si.sales_id = ? AND si.tenant_id = ? FOR UPDATE";
+                + "WHERE si.id = ? AND si.sales_id = ? AND si.tenant_id = ? FOR UPDATE OF si";
         String resolveSql = "SELECT id FROM sales_item WHERE sales_id = ? AND item_id = ? "
                 + "AND tenant_id = ? AND (? IS NULL OR batch_no = ?) ORDER BY id LIMIT 1 FOR UPDATE";
         try (PreparedStatement itemPs = conn.prepareStatement(sql);

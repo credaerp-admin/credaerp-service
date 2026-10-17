@@ -13,6 +13,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SalesReturnControllerTest {
 
+    @org.junit.jupiter.api.BeforeAll
+    static void init() {
+        com.saitech.pos.util.TenantContext.setCurrentTenantId(1);
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void cleanup() {
+        com.saitech.pos.util.TenantContext.clear();
+    }
+
     @Test
     void buildReturnItemUsesOriginalSaleLineAmounts() {
         SaleItem original = new SaleItem();
