@@ -15,6 +15,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -1071,23 +1072,40 @@ public class AnalyticsDAO {
     }
 
     public List<Map<String, Object>> getOutstandingCreditNotes() {
+        return getCreditNotes(null, null);
+    }
+
+    public List<Map<String, Object>> getCreditNotes(LocalDate startDate, LocalDate endDate) {
         List<Map<String, Object>> notes = new ArrayList<>();
-        String sql = "SELECT sr.return_no, sr.return_date, COALESCE(c.name, 'Walk-in') as customer, " +
-                     "COALESCE(c.phone, '-') as phone, sr.net_amount as total_amount, " +
-                     "sr.redeemable_amount, sr.credit_status " +
-                     "FROM sales_return sr " +
-                     "LEFT JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
-                     "LEFT JOIN customer c ON si.customer_id = c.id AND c.tenant_id = si.tenant_id " +
-                     "WHERE sr.refund_mode = 'CREDIT_NOTE' " +
-                     "AND sr.credit_status = 'Available' " +
-                     "AND COALESCE(sr.redeemable_amount, 0) > 0 " +
-                     "AND sr.tenant_id = ? " +
-                     "ORDER BY sr.return_date DESC";
-        
+        StringBuilder sql = new StringBuilder(
+                "SELECT sr.return_no, sr.return_date, COALESCE(c.name, 'Walk-in') as customer, " +
+                "COALESCE(c.phone, '-') as phone, sr.net_amount as total_amount, " +
+                "sr.redeemable_amount, sr.credit_status " +
+                "FROM sales_return sr " +
+                "LEFT JOIN sales_invoice si ON sr.sales_id = si.id AND si.tenant_id = sr.tenant_id " +
+                "LEFT JOIN customer c ON si.customer_id = c.id AND c.tenant_id = si.tenant_id " +
+                "WHERE sr.tenant_id = ? " +
+                "AND (sr.refund_mode IS NULL OR UPPER(REPLACE(sr.refund_mode, ' ', '_')) = 'CREDIT_NOTE') ");
+
+        if (startDate != null) {
+            sql.append("AND sr.return_date >= ? ");
+        }
+        if (endDate != null) {
+            sql.append("AND sr.return_date <= ? ");
+        }
+        sql.append("ORDER BY sr.return_date DESC");
+
         try (Connection conn = DatabaseUtil.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
             int tenantId = TenantContext.getCurrentTenantId();
-            ps.setInt(1, tenantId);
+            int idx = 1;
+            ps.setInt(idx++, tenantId);
+            if (startDate != null) {
+                ps.setTimestamp(idx++, Timestamp.valueOf(startDate.atStartOfDay()));
+            }
+            if (endDate != null) {
+                ps.setTimestamp(idx++, Timestamp.valueOf(endDate.atTime(LocalTime.MAX)));
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> map = new HashMap<>();
@@ -1096,13 +1114,18 @@ public class AnalyticsDAO {
                     map.put("customer", JdbcUtil.safeGetString(rs, "customer"));
                     map.put("phone", JdbcUtil.safeGetString(rs, "phone"));
                     map.put("total_amount", JdbcUtil.safeGetBigDecimal(rs, "total_amount"));
-                    map.put("amount", JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount"));
-                    map.put("status", JdbcUtil.safeGetString(rs, "credit_status"));
+                    BigDecimal redeemable = JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount");
+                    map.put("amount", redeemable);
+                    String status = JdbcUtil.safeGetString(rs, "credit_status");
+                    if (status == null || status.isBlank()) {
+                        status = (redeemable != null && redeemable.compareTo(BigDecimal.ZERO) == 0) ? "Redeemed" : "Available";
+                    }
+                    map.put("status", status);
                     notes.add(map);
                 }
             }
         } catch (SQLException e) {
-            logger.error("Error retrieving outstanding credit notes", e);
+            logger.error("Error retrieving credit notes", e);
         }
         return notes;
     }

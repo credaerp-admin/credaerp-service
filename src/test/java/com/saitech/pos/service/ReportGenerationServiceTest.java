@@ -236,4 +236,32 @@ public class ReportGenerationServiceTest {
 
         assertEquals(List.of("Medicine", "20", "12", "1", "FAST MOVING"), result.data.get(0));
     }
+
+    @Test
+    public void testGenerateCreditNoteReportWithDates() {
+        LocalDate start = LocalDate.of(2026, 10, 1);
+        LocalDate end = LocalDate.of(2026, 10, 31);
+        Map<String, Object> record = new HashMap<>();
+        record.put("return_no", "RET-20261017001");
+        record.put("date", java.time.LocalDateTime.of(2026, 10, 17, 10, 30));
+        record.put("customer", "John Doe");
+        record.put("phone", "9876543210");
+        record.put("total_amount", new BigDecimal("500.00"));
+        record.put("amount", BigDecimal.ZERO);
+        record.put("status", "Redeemed");
+
+        when(analyticsDAO.getCreditNotes(start, end)).thenReturn(List.of(record));
+
+        ReportGenerationService.ReportResult result = service.generateCreditNoteReport(start, end);
+
+        assertNotNull(result);
+        assertEquals(1, result.data.size());
+        List<String> row = result.data.get(0);
+        assertEquals("RET-20261017001", row.get(0));
+        assertEquals("17-10-2026", row.get(1));
+        assertEquals("John Doe", row.get(2));
+        assertEquals("Rs. 500.00", row.get(3));
+        assertEquals("Rs. 0.00", row.get(4));
+        assertEquals("Redeemed", row.get(5));
+    }
 }

@@ -16,6 +16,7 @@ import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.geometry.Insets;
+import java.math.BigDecimal;
 import java.net.URL;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -54,9 +55,15 @@ public class ReturnHistoryController implements Initializable {
     @FXML
     private TableColumn<SaleReturn, String> invoiceNoCol;
     @FXML
-    private TableColumn<SaleReturn, Double> amountCol;
+    private TableColumn<SaleReturn, BigDecimal> amountCol;
+    @FXML
+    private TableColumn<SaleReturn, BigDecimal> balanceCol;
+    @FXML
+    private TableColumn<SaleReturn, String> statusCol;
     @FXML
     private TableColumn<SaleReturn, String> reasonCol;
+    @FXML
+    private TableColumn<SaleReturn, Void> actionCol;
 
     private SaleDAO saleDAO = new SaleDAO();
     private ObservableList<SaleReturn> returnList = FXCollections.observableArrayList();
@@ -99,6 +106,8 @@ public class ReturnHistoryController implements Initializable {
         dateCol.setCellValueFactory(new PropertyValueFactory<>("returnDate"));
         invoiceNoCol.setCellValueFactory(new PropertyValueFactory<>("salesInvoiceNo"));
         amountCol.setCellValueFactory(new PropertyValueFactory<>("netAmount"));
+        balanceCol.setCellValueFactory(new PropertyValueFactory<>("redeemableAmount"));
+        statusCol.setCellValueFactory(new PropertyValueFactory<>("creditStatus"));
         reasonCol.setCellValueFactory(new PropertyValueFactory<>("reason"));
 
         dateCol.setCellFactory(column -> new TableCell<SaleReturn, LocalDateTime>() {
@@ -113,10 +122,99 @@ public class ReturnHistoryController implements Initializable {
             }
         });
 
+        amountCol.setCellFactory(column -> new TableCell<SaleReturn, BigDecimal>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    setText(String.format("₹%.2f", item));
+                }
+            }
+        });
+
+        balanceCol.setCellFactory(column -> new TableCell<SaleReturn, BigDecimal>() {
+            @Override
+            protected void updateItem(BigDecimal item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    setText(String.format("₹%.2f", item));
+                }
+            }
+        });
+
+        statusCol.setCellFactory(column -> new TableCell<SaleReturn, String>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setText(null);
+                    setGraphic(null);
+                } else {
+                    SaleReturn row = (getIndex() >= 0 && getIndex() < getTableView().getItems().size())
+                            ? getTableView().getItems().get(getIndex()) : null;
+                    String status = (item != null && !item.isBlank()) ? item :
+                            ((row != null && row.getRedeemableAmount() != null && row.getRedeemableAmount().compareTo(BigDecimal.ZERO) == 0)
+                                    ? "Redeemed" : "Available");
+                    Label badge = new Label(status);
+                    badge.getStyleClass().add("badge");
+                    if ("Available".equalsIgnoreCase(status)) {
+                        badge.getStyleClass().add("badge-success");
+                    } else if ("Redeemed".equalsIgnoreCase(status)) {
+                        badge.getStyleClass().add("badge-neutral");
+                    } else if ("Voided".equalsIgnoreCase(status) || "Cancelled".equalsIgnoreCase(status)) {
+                        badge.getStyleClass().add("badge-danger");
+                    } else {
+                        badge.getStyleClass().add("badge-warning");
+                    }
+                    setGraphic(badge);
+                    setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+                    setAlignment(javafx.geometry.Pos.CENTER);
+                }
+            }
+        });
+
+        actionCol.setCellFactory(column -> new TableCell<SaleReturn, Void>() {
+            private final Button printBtn = new Button("🖨️ Print");
+            private final Button viewBtn = new Button("👁️ View");
+            private final HBox container = new HBox(6, printBtn, viewBtn);
+            {
+                container.setAlignment(javafx.geometry.Pos.CENTER);
+                printBtn.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 3 8; -fx-cursor: hand; -fx-background-radius: 4;");
+                viewBtn.setStyle("-fx-background-color: #1f5f8b; -fx-text-fill: white; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 3 8; -fx-cursor: hand; -fx-background-radius: 4;");
+
+                printBtn.setOnAction(event -> {
+                    SaleReturn selected = getTableView().getItems().get(getIndex());
+                    if (selected != null) {
+                        printCreditNote(selected);
+                    }
+                });
+                viewBtn.setOnAction(event -> {
+                    SaleReturn selected = getTableView().getItems().get(getIndex());
+                    if (selected != null) {
+                        viewReturnDetails(selected);
+                    }
+                });
+            }
+
+            @Override
+            protected void updateItem(Void item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) {
+                    setGraphic(null);
+                } else {
+                    setGraphic(container);
+                }
+            }
+        });
+
         // Double-click to view details
         returnTable.setOnMouseClicked(event -> {
             if (event.getClickCount() == 2 && returnTable.getSelectionModel().getSelectedItem() != null) {
-                handleViewDetails();
+                viewReturnDetails(returnTable.getSelectionModel().getSelectedItem());
             }
         });
     }
@@ -128,7 +226,10 @@ public class ReturnHistoryController implements Initializable {
             showAlert("No Selection", "Please select a return record to view details.", Alert.AlertType.WARNING);
             return;
         }
+        viewReturnDetails(selected);
+    }
 
+    private void viewReturnDetails(SaleReturn selected) {
         beginBusy();
         Task<List<com.saitech.pos.model.SaleReturnItem>> loadTask = new Task<>() {
             @Override
@@ -254,7 +355,10 @@ public class ReturnHistoryController implements Initializable {
             showAlert("No Selection", "Please select a return record to print.", Alert.AlertType.WARNING);
             return;
         }
+        printCreditNote(selected);
+    }
 
+    private void printCreditNote(SaleReturn selected) {
         record PrintContext(List<com.saitech.pos.model.SaleReturnItem> items,
                             com.saitech.pos.model.SaleInvoice invoice) {}
 

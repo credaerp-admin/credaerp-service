@@ -250,7 +250,11 @@ public class ReportGenerationService {
     }
 
     public ReportResult generateCreditNoteReport() {
-        List<Map<String, Object>> recs = analyticsDAO.getOutstandingCreditNotes();
+        return generateCreditNoteReport(null, null);
+    }
+
+    public ReportResult generateCreditNoteReport(LocalDate startDate, LocalDate endDate) {
+        List<Map<String, Object>> recs = analyticsDAO.getCreditNotes(startDate, endDate);
         List<List<String>> data = recs.stream().map(r -> Arrays.asList(
             Objects.toString(r.get("return_no"), "-"),
             formatD(r.get("date")),
@@ -875,8 +879,12 @@ public class ReportGenerationService {
     }
 
     private String formatD(Object v) {
+        if (v == null) return "-";
         if (v instanceof LocalDate) return ((LocalDate) v).format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+        if (v instanceof LocalDateTime) return ((LocalDateTime) v).format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));
         if (v instanceof java.sql.Date) return ((java.sql.Date) v).toLocalDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+        if (v instanceof java.sql.Timestamp) return ((java.sql.Timestamp) v).toLocalDateTime().format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+        if (v instanceof java.util.Date) return new java.sql.Date(((java.util.Date) v).getTime()).toLocalDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));
         return String.valueOf(v);
     }
 

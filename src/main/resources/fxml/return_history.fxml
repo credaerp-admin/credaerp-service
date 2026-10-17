@@ -47,12 +47,14 @@
         <TableView fx:id="returnTable" VBox.vgrow="ALWAYS" styleClass="table-view">
             <placeholder><Label text="No sales returns found for the selected period" style="-fx-text-fill: -t-text-muted;"/></placeholder>
             <columns>
-                <TableColumn fx:id="returnNoCol" text="Return No" prefWidth="150" />
-                <TableColumn fx:id="dateCol" text="Date" prefWidth="150" />
-                <TableColumn fx:id="invoiceNoCol" text="Original Invoice" prefWidth="150" />
-                <TableColumn fx:id="amountCol" text="Return Amount" prefWidth="120" />
-                <TableColumn fx:id="reasonCol" text="Reason" prefWidth="200" />
-                <TableColumn fx:id="actionCol" text="Actions" prefWidth="100" />
+                <TableColumn fx:id="returnNoCol" text="Return No" prefWidth="140" />
+                <TableColumn fx:id="dateCol" text="Date" prefWidth="130" />
+                <TableColumn fx:id="invoiceNoCol" text="Original Invoice" prefWidth="130" />
+                <TableColumn fx:id="amountCol" text="Return Amount" prefWidth="110" />
+                <TableColumn fx:id="balanceCol" text="Available Bal" prefWidth="110" />
+                <TableColumn fx:id="statusCol" text="Credit Status" prefWidth="110" />
+                <TableColumn fx:id="reasonCol" text="Reason" prefWidth="160" />
+                <TableColumn fx:id="actionCol" text="Actions" prefWidth="150" />
             </columns>
             <columnResizePolicy><TableView fx:constant="CONSTRAINED_RESIZE_POLICY" /></columnResizePolicy>
         </TableView>

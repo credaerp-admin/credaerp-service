@@ -1206,7 +1206,7 @@ public class ReportsController implements Initializable {
             case "GST_IMPORT_HISTORY" -> updateReportDataFromResult(reportGenerationService.generateGstImportHistoryReport(startDate, endDate));
             case "GST_SNAPSHOTS" -> updateReportDataFromResult(reportGenerationService.generateGstSnapshotsReport(startDate, endDate));
             case "TAX_SUMMARY" -> updateReportDataFromResult(reportGenerationService.generateTaxSummaryReport(startDate, endDate));
-            case "CREDIT_NOTES" -> updateReportDataFromResult(reportGenerationService.generateCreditNoteReport());
+            case "CREDIT_NOTES" -> updateReportDataFromResult(reportGenerationService.generateCreditNoteReport(startDate, endDate));
             case "REORDER_ALERTS" -> updateReportDataFromResult(reportGenerationService.generateReorderReport());
         }
     }

@@ -1818,6 +1818,7 @@ public class SaleDAO {
                 r.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
                 r.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
                 r.setRedeemableAmount(JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount"));
+                r.setRefundMode(JdbcUtil.safeGetString(rs, "refund_mode"));
                 r.setCreditStatus(rs.getString("credit_status"));
                 r.setReason(rs.getString("reason"));
                 r.setCreatedBy(rs.getInt("created_by"));
@@ -1951,6 +1952,7 @@ public class SaleDAO {
         r.setNetAmount(JdbcUtil.safeGetBigDecimal(rs, "net_amount"));
         r.setRoundOff(JdbcUtil.safeGetBigDecimal(rs, "round_off"));
         r.setRedeemableAmount(JdbcUtil.safeGetBigDecimal(rs, "redeemable_amount"));
+        r.setRefundMode(JdbcUtil.safeGetString(rs, "refund_mode"));
         r.setCreditStatus(rs.getString("credit_status"));
         r.setReason(rs.getString("reason"));
         r.setCreatedBy(rs.getInt("created_by"));
