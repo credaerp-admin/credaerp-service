@@ -560,17 +560,8 @@ public class AdvanceOrderDAO {
                 refund.setTenantId(tenantId);
                 refund = refundDAO.insertRefund(conn, refund);
 
-                CustomerLedgerEntry ledgerEntry = CustomerLedgerEntry.builder()
-                        .customerId(order.customerId())
-                        .transactionDate(refund.getRefundDate().toLocalDate())
-                        .transactionType("ADVANCE_REFUND")
-                        .referenceId(refund.getId())
-                        .referenceNo(refund.getRefundNo())
-                        .debitAmount(requestedRefund)
-                        .creditAmount(BigDecimal.ZERO)
-                        .notes("Advance order refund for " + order.orderNo())
-                        .build();
-                customerLedgerDAO.postEntry(conn, ledgerEntry);
+                // Advance order deposits are tracked separately and do not mutate the customer's
+                // trade receivable ledger. GL voucher handles debiting CUSTOMER_ADVANCE.
 
                 GeneralLedgerService.tryPostAdvanceRefundVoucher(conn, refund.getId(),
                         refund.getRefundDate().toLocalDate(), requestedRefund, refund.getRefundNo(), refundMode);
@@ -1105,17 +1096,10 @@ public class AdvanceOrderDAO {
     private void postAdvanceReceiptAccounting(Connection conn, int orderId, String orderNo, int customerId,
                                               BigDecimal amount, String paymentMode, int userId, int tenantId)
             throws SQLException {
-        CustomerLedgerEntry ledgerEntry = CustomerLedgerEntry.builder()
-                .customerId(customerId)
-                .transactionDate(LocalDateTime.now().toLocalDate())
-                .transactionType("ADVANCE_RECEIPT")
-                .referenceId(orderId)
-                .referenceNo(orderNo)
-                .debitAmount(BigDecimal.ZERO)
-                .creditAmount(amount)
-                .notes("Advance received for order " + orderNo)
-                .build();
-        customerLedgerDAO.postEntry(conn, ledgerEntry);
+        // The customer advance deposit is tagged specifically to this advance order (held in advance_amount_paid)
+        // and GL CUSTOMER_ADVANCE account 2100. It must NOT reduce the customer's trade receivable (customer_ledger),
+        // because the customer may have outstanding credit dues for previously delivered goods.
+        // The deposit will be credited against the sale invoice upon conversion at POS.
 
         GeneralLedgerService.tryPostAdvanceReceiptVoucher(conn, orderId, LocalDateTime.now().toLocalDate(),
                 amount, orderNo, paymentMode);

@@ -27,7 +27,7 @@ public class OwnerReportDAO {
                 + "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (tenant_id,business_date,report_version,recipient,provisional) "
                 + "DO UPDATE SET closure_id=COALESCE(EXCLUDED.closure_id,owner_report_job.closure_id), period_end=EXCLUDED.period_end, "
                 + "trigger_source=EXCLUDED.trigger_source, "
-                + "status=CASE WHEN owner_report_job.status='SENT' THEN owner_report_job.status ELSE 'PENDING' END, "
+                + "status=CASE WHEN EXCLUDED.trigger_source='CLOSURE' THEN 'PENDING' WHEN owner_report_job.status='SENT' THEN owner_report_job.status ELSE 'PENDING' END, "
                 + "next_retry_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP "
                 + "RETURNING id";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -117,6 +117,34 @@ public class OwnerReportDAO {
     }
     public void markFailed(long id, String error) throws SQLException { updateStatus(id, "FAILED", error, null, null); }
 
+    public void retryAllFailed() throws SQLException {
+        int tenantId = TenantContext.getCurrentTenantId();
+        String deleteAttempts = "DELETE FROM owner_report_attempt WHERE job_id IN ("
+                + "SELECT id FROM owner_report_job WHERE tenant_id=? AND status IN ('FAILED', 'RETRY_WAIT'))";
+        String sql = "UPDATE owner_report_job SET status='PENDING', retry_count=0, next_retry_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP "
+                + "WHERE tenant_id=? AND status IN ('FAILED', 'RETRY_WAIT')";
+        try (Connection c = DatabaseUtil.getConnection()) {
+            boolean prev = c.getAutoCommit();
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement psDel = c.prepareStatement(deleteAttempts)) {
+                    psDel.setInt(1, tenantId);
+                    psDel.executeUpdate();
+                }
+                try (PreparedStatement ps = c.prepareStatement(sql)) {
+                    ps.setInt(1, tenantId);
+                    ps.executeUpdate();
+                }
+                c.commit();
+            } catch (SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(prev);
+            }
+        }
+    }
+
     private void updateStatus(long id, String status, String error, String hash, String extra) throws SQLException {
         StringBuilder sql = new StringBuilder("UPDATE owner_report_job SET status=?, last_error=?, updated_at=CURRENT_TIMESTAMP");
         if (hash != null) sql.append(", report_hash=?");
@@ -147,8 +175,10 @@ public class OwnerReportDAO {
     }
 
     public void recordAttempt(long jobId, int attempt, String outcome, String code, String diagnostic) throws SQLException {
-        try (Connection c=DatabaseUtil.getConnection(); PreparedStatement ps=c.prepareStatement(
-                "INSERT INTO owner_report_attempt(job_id,attempt_no,outcome,error_code,diagnostic,completed_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)")) {
+        String sql = "INSERT INTO owner_report_attempt(job_id,attempt_no,outcome,error_code,diagnostic,completed_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) "
+                + "ON CONFLICT (job_id, attempt_no) DO UPDATE SET "
+                + "outcome = EXCLUDED.outcome, error_code = EXCLUDED.error_code, diagnostic = EXCLUDED.diagnostic, completed_at = CURRENT_TIMESTAMP";
+        try (Connection c=DatabaseUtil.getConnection(); PreparedStatement ps=c.prepareStatement(sql)) {
             ps.setLong(1,jobId);ps.setInt(2,attempt);ps.setString(3,outcome);ps.setString(4,code);ps.setString(5,diagnostic);ps.executeUpdate();
         }
     }

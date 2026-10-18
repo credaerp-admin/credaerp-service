@@ -22,7 +22,13 @@ public class SmtpEmailTransport implements EmailTransport {
         MimeMultipart multi=new MimeMultipart(); MimeBodyPart text=new MimeBodyPart(); text.setText(body,"UTF-8"); multi.addBodyPart(text);
         long max=(long)OwnerReportSettings.maxAttachmentMb()*1024*1024; long total=0;
         for(Path a:attachments){long size=Files.size(a);total+=size;if(total>max)throw new PermanentEmailException("Owner report attachments exceed configured size limit");MimeBodyPart part=new MimeBodyPart();part.attachFile(a.toFile());multi.addBodyPart(part);}
-        m.setContent(multi); Transport.send(m);
+        m.setContent(multi);
+        try {
+            Transport.send(m);
+        } catch (AuthenticationFailedException e) {
+            throw new PermanentEmailException("SMTP authentication failed for " + OwnerReportSettings.username()
+                    + " (535 Bad Credentials). If using Gmail, an App Password is required: " + e.getMessage());
+        }
     }
     public static class PermanentEmailException extends Exception { public PermanentEmailException(String m){super(m);} }
 }

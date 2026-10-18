@@ -367,6 +367,7 @@ public class CompanyProfileController implements Initializable {
                 ownerReportSettingsDAO.save(config);
                 com.saitech.pos.service.OwnerReportScheduler.restart();
                 new com.saitech.pos.service.SmtpEmailTransport().send("owner-report-test-"+System.currentTimeMillis(), config.getRecipient().split(",")[0].trim(), "CredaERP test email", "This is a test email from CredaERP. Automatic owner reports are configured.", java.util.List.of());
+                try { new com.saitech.pos.dao.OwnerReportDAO().retryAllFailed(); } catch(Throwable ignored) {}
                 javafx.application.Platform.runLater(() -> { ownerReportTestButton.setDisable(false); showAlert("Test Email", "Test email sent successfully."); refreshOwnerReportStatus(); });
             } catch(Exception e) { javafx.application.Platform.runLater(() -> { ownerReportTestButton.setDisable(false); showAlert("Test Email Failed", e.getMessage()); }); }
         });

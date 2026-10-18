@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SalePaymentUtilTest {
@@ -41,5 +42,17 @@ class SalePaymentUtilTest {
         assertEquals(new BigDecimal("300.00"), normalized.get(0).getAmount());
         assertEquals("UPI Rs. 300.00", SalePaymentUtil.summarize(normalized, "Cash"));
         assertEquals("Paid", SalePaymentUtil.determinePaymentStatus(normalized, new BigDecimal("300.00")));
+    }
+
+    @Test
+    void isAdvanceModeRecognizesAdvanceTokens() {
+        assertTrue(SalePaymentUtil.isAdvanceMode("Advance"));
+        assertTrue(SalePaymentUtil.isAdvanceMode("ADVANCE"));
+        assertTrue(SalePaymentUtil.isAdvanceMode("ADVANCE_ORDER"));
+        assertTrue(SalePaymentUtil.isAdvanceMode("advance order"));
+        assertFalse(SalePaymentUtil.isAdvanceMode("Cash"));
+        assertFalse(SalePaymentUtil.isAdvanceMode("Credit"));
+        assertFalse(SalePaymentUtil.isAdvanceMode(""));
+        assertFalse(SalePaymentUtil.isAdvanceMode(null));
     }
 }

@@ -392,8 +392,7 @@ public class SaleDAO {
                             .build();
                     customerLedgerDAO.postEntry(conn, saleEntry);
 
-                    // 2. Post actual new customer payments. Advance application is already represented
-                    // by the ADVANCE_RECEIPT ledger credit from the advance order.
+                    // 2. Post actual new customer payments (Cash, UPI, Card, etc.).
                     BigDecimal customerReceiptAmount = SalePaymentUtil.normalize(invoice.getPayments()).stream()
                             .filter(p -> !"Credit".equalsIgnoreCase(p.getPaymentMode()))
                             .filter(p -> !SalePaymentUtil.isAdvanceMode(p.getPaymentMode()))
@@ -414,20 +413,36 @@ public class SaleDAO {
                         customerLedgerDAO.postEntry(conn, paymentEntry);
                     }
 
-                    if (invoice.getAppliedCreditAmount() != null
-                            && invoice.getAppliedCreditAmount().compareTo(BigDecimal.ZERO) > 0) {
-                        com.saitech.pos.model.CustomerLedgerEntry creditEntry = com.saitech.pos.model.CustomerLedgerEntry.builder()
+                    // 3. Post Advance Order deposit applied specifically to this invoice.
+                    // Advance deposits are held in advance_order and GL until billed here.
+                    BigDecimal advanceAppliedAmount = SalePaymentUtil.normalize(invoice.getPayments()).stream()
+                            .filter(p -> SalePaymentUtil.isAdvanceMode(p.getPaymentMode()))
+                            .map(SalePayment::getAmount)
+                            .filter(a -> a != null)
+                            .reduce(BigDecimal.ZERO, BigDecimal::add);
+                    if (advanceAppliedAmount.compareTo(BigDecimal.ZERO) <= 0
+                            && invoice.getAppliedAdvanceAmount() != null
+                            && invoice.getAppliedAdvanceAmount().compareTo(BigDecimal.ZERO) > 0) {
+                        advanceAppliedAmount = invoice.getAppliedAdvanceAmount();
+                    }
+                    if (advanceAppliedAmount.compareTo(BigDecimal.ZERO) > 0) {
+                        com.saitech.pos.model.CustomerLedgerEntry advanceEntry = com.saitech.pos.model.CustomerLedgerEntry.builder()
                                 .customerId(invoice.getCustomerId())
                                 .transactionDate(invoice.getInvoiceDate().toLocalDate())
-                                .transactionType("CREDIT_NOTE_REDEMPTION")
+                                .transactionType("ADVANCE_ADJUSTMENT")
                                 .referenceId(invoiceId)
                                 .referenceNo(invoiceNo)
                                 .debitAmount(BigDecimal.ZERO)
-                                .creditAmount(invoice.getAppliedCreditAmount())
-                                .notes("Redeemed sales credit note")
+                                .creditAmount(advanceAppliedAmount)
+                                .notes("Advance applied from order "
+                                        + (invoice.getAdvanceOrderNo() != null ? invoice.getAdvanceOrderNo() : ""))
                                 .build();
-                        customerLedgerDAO.postEntry(conn, creditEntry);
+                        customerLedgerDAO.postEntry(conn, advanceEntry);
                     }
+
+                    // Note: Credit note returns are already credited to customer_ledger as SALE_RETURN
+                    // at return time. The SALE debit above naturally absorbs that credit in the customer's
+                    // running balance. Posting a separate credit here would duplicate the credit.
 
                     if (invoice.getLoyaltyAmountRedeemed() != null
                             && invoice.getLoyaltyAmountRedeemed().compareTo(BigDecimal.ZERO) > 0) {
